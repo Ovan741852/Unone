@@ -17,6 +17,7 @@ function harness() {
   const context=vm.createContext({...helpers,input,snapshot:{},hasWorldPointer:false,audio:null,scheduler:null,frozen:false,orderedRouter:null,textInputs:{pointer:()=>false,routeKey:()=>false,suspend(){}},
     canvas:{getBoundingClientRect:()=>({left:0,top:0,width:200,height:100}),setPointerCapture:id=>captures.add(id),hasPointerCapture:id=>captures.has(id),
       releasePointerCapture:id=>{captures.delete(id);released.push(id);},addEventListener:(name,fn)=>canvasEvents.set(name,fn)},
+    viewportChanged(){},
     window:{addEventListener:(name,fn)=>windowEvents.set(name,fn)},
     worldFromPointer:(_canvas,event)=>({x:event.clientX,y:event.clientY}),
     uiScroll:{pointer:(_e,kind)=>{uiCalls.push(kind);return false;},cancel(){}},
