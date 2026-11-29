@@ -126,6 +126,8 @@ mod verify;
 mod world;
 mod observation_fields;
 pub use observation_fields::ObservationFields;
+mod observation_scope;
+pub use observation_scope::{ObservationKeys, host_observation_keys, set_host_observation_keys};
 
 #[cfg(feature = "dev-tools")]
 pub use api::{

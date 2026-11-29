@@ -1112,8 +1112,48 @@ fn observation_digest_enabled() -> bool { OBSERVATION_DIGEST.with(std::cell::Cel
 pub extern "C" fn unone_web_set_observation_digest(enabled: i32) -> i32 {
     let enabled = enabled != 0;
     OBSERVATION_DIGEST.with(|digest| digest.set(enabled));
+    // A digest covers the complete world, so it restores every observation.
+    if enabled { unone_engine::set_host_observation_keys(None); }
     // Without digests the hash prefix cache only holds memory.
     if !enabled { CANONICAL_HASHER.with(|h| *h.borrow_mut() = unone_engine::CanonicalHasher::default()); }
+    0
+}
+
+/// Which observation keys the page reads: a JSON array of distinct non-empty keys (at
+/// most 256), or `null` for every key, the default. From the next publication only those
+/// keys are carried, and `api.observation.wanted()` tells the game it may skip building
+/// the rest. Digests compare the complete world, so keys need digests off.
+///
+/// # Safety
+/// `pointer` must reference `length` readable JSON bytes for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn unone_web_set_observation_keys(pointer: *const u8, length: usize) -> i32 {
+    if pointer.is_null() || length > 65536 {
+        write_error("OBSERVATION_KEYS_INVALID: a JSON array of keys or null, at most 65536 bytes");
+        return -1;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+    let keys = match serde_json::from_slice::<Option<Vec<String>>>(bytes) {
+        Ok(keys) => keys,
+        Err(error) => { write_error(format!("OBSERVATION_KEYS_INVALID: {error}")); return -1; }
+    };
+    let keys = match keys {
+        None => None,
+        Some(list) => {
+            let count = list.len();
+            let set: std::collections::BTreeSet<String> = list.into_iter().collect();
+            if count > 256 || set.len() != count || set.iter().any(|key| key.trim().is_empty()) {
+                write_error("OBSERVATION_KEYS_INVALID: at most 256 distinct non-empty keys");
+                return -1;
+            }
+            if observation_digest_enabled() {
+                write_error("OBSERVATION_KEYS_REQUIRE_DIGEST_OFF: digests compare every observation");
+                return -1;
+            }
+            Some(set)
+        }
+    };
+    unone_engine::set_host_observation_keys(keys);
     0
 }
 

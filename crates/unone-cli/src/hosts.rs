@@ -73,6 +73,7 @@ const WEB_PRESENTATION_KEYS: &[&str] = &[
     "interpolate_instances",
     "error_policy",
     "startup",
+    "observation_keys",
 ];
 const ANDROID_NATIVE_REQUIRES: &[&str] = &["Android SDK", "JDK", "local test signing"];
 
@@ -286,6 +287,11 @@ pub struct PresentationSettings {
     /// reads it from the packaged presentation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup: Option<StartupScreen>,
+    /// The only observation keys the production Web page reads (its own host
+    /// extensions). Undeclared, the page receives every observation. The URL
+    /// `?unone_observations=all` and `?digest=1` restore every observation for tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_keys: Option<Vec<String>>,
 }
 
 /// What the official players show while they start: a logo over a
@@ -388,6 +394,11 @@ impl PresentationSettings {
         }
         physical_input::validate(self.physical_input,self.renderer_mode==RendererMode::Official)?;
         if let Some(policy)=self.error_policy { policy.validate().map_err(anyhow::Error::msg)?; }
+        if let Some(keys)=&self.observation_keys {
+            let distinct:std::collections::BTreeSet<&str>=keys.iter().map(String::as_str).collect();
+            ensure!(keys.len()<=256 && distinct.len()==keys.len() && keys.iter().all(|key|!key.trim().is_empty()),
+                "OBSERVATION_KEYS_INVALID: at most 256 distinct non-empty observation keys");
+        }
         projected_frame::validate(self.projected_material_profile,self.projected_raster,self.antialias,self.bloom,self.renderer_mode==RendererMode::Official)?;
         projected_raster::validate(self.projected_raster,self.antialias,self.bloom,self.renderer_mode==RendererMode::Official)?;
         match self.renderer_mode {
@@ -832,6 +843,23 @@ mod tests {
         let custom:PresentationSettings=serde_json::from_value(json!({"webgl_desynchronized":true,"renderer_mode":"custom",
             "renderer_module":"r.mjs","renderer_files":["r.mjs"]})).unwrap();
         assert!(custom.validate_renderer().unwrap_err().to_string().contains("WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY"));
+    }
+
+    #[test]
+    fn observation_keys_are_optional_distinct_and_nonempty() {
+        let defaults:PresentationSettings=serde_json::from_value(json!({})).unwrap();
+        assert!(defaults.observation_keys.is_none());
+        assert!(serde_json::to_value(&defaults).unwrap().get("observation_keys").is_none());
+        let declared:PresentationSettings=serde_json::from_value(json!({"observation_keys":["screen","ui_window"]})).unwrap();
+        declared.validate_renderer().unwrap();
+        assert_eq!(serde_json::to_value(&declared).unwrap()["observation_keys"],json!(["screen","ui_window"]));
+        let empty:PresentationSettings=serde_json::from_value(json!({"observation_keys":[]})).unwrap();
+        empty.validate_renderer().unwrap();
+        for keys in [json!(["screen","screen"]),json!([" "]),json!((0..257).map(|i|format!("k{i}")).collect::<Vec<_>>())] {
+            let settings:PresentationSettings=serde_json::from_value(json!({"observation_keys":keys})).unwrap();
+            assert!(settings.validate_renderer().unwrap_err().to_string().contains("OBSERVATION_KEYS_INVALID"));
+        }
+        assert!(serde_json::from_value::<PresentationSettings>(json!({"observation_keys":"screen"})).is_err());
     }
 
     #[test]

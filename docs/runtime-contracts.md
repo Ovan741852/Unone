@@ -95,6 +95,18 @@ The official Web player only presents, so it publishes without `observation_dige
 `unone_web_set_observation_digest(0)`): hashing the complete canonical world on every tick cost
 about as much as encoding it. Open the player with `?digest=1` to compare digests; every
 other host, and the replay, parity and export tools, keep digests on by default.
+
+A presenting page reads few observations: the official player itself reads none, and a
+game's own host extension may read a few. `player.presentation.json` can declare them as
+`observation_keys` (at most 256 distinct non-empty keys). The production player then
+publishes only those keys (option `observationKeys`, ABI
+`unone_web_set_observation_keys` with a JSON array, or `null` for every key), and
+`api.observation.wanted()` answers false, so the game may skip building the others;
+`api.observation.wanted(key)` answers per key. Undeclared keys keep every observation.
+`?unone_observations=all` or `?digest=1` restore every observation for tools that read
+them from a production page; a digest always covers the complete world, so turning
+digests on clears the keys. Native runs, tests and replays always answer true. Like
+`api.application.presenting()`, it is only for skipping observation work, never for rules.
 `platform capabilities` reports core/binary information and `renderer_probe:
 not_probed`; it cannot certify a separately running renderer from target OS alone.
 

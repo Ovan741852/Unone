@@ -196,10 +196,16 @@ impl<S:serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruct
         }
         else if let Some(capture)=self.fields.capture{
             if key=="observations"{
-                self.serializer.serialize_field(key,&CapturedValue{key,value:&capture.observations.compact_json(),capture})
+                // The page may read only some keys; a digest (complete world) never filters.
+                let keys=unone_engine::host_observation_keys();
+                self.serializer.serialize_field(key,&CapturedValue{key,value:&capture.observations.compact_json_for(keys.as_deref()),capture})
             }else if key=="particle_effects"&&let Some(raw)=capture.particle_effects{
                 self.serializer.serialize_field(key,&CapturedValue{key,value:raw,capture})
             }else{self.serializer.serialize_field(key,&CapturedValue{key,value,capture})}
+        }
+        // Small observations stay inline in the presented world; they follow the same declared keys.
+        else if key=="observations"&&let Some(world)=self.fields.instances&&let Some(keys)=unone_engine::host_observation_keys(){
+            self.serializer.serialize_field(key,&world.observations.compact_json_for(Some(&keys)))
         }
         else if key=="instances3d"&&let Some(world)=self.fields.instances{self.serializer.serialize_field(key,&InstanceTransport(world))}
         else if key=="geometry3d"&&let Some(world)=self.fields.instances{self.serializer.serialize_field(key,&Geometry3DTransport(world))}
@@ -362,6 +368,32 @@ mod tests{
   super::write(project,snapshot,&prepared)?;prepared.commit();Ok(())
  }
  fn output()->serde_json::Value{OUTPUT.with(|o|serde_json::from_slice(&o.borrow()).unwrap())}
+ #[test]
+ fn declared_observation_keys_limit_only_digest_off_publications(){
+  let runtime=EngineRuntime::load_source("keys","main.luau",
+   "return {start=function(api) api.observation.set('screen','town'); api.observation.set('census',{a=1}) end,update=function() end}",None).unwrap();
+  let snapshot=runtime.observe();
+  let observations=|wire:&serde_json::Value|wire["world"]["observations"].clone();
+  let keys=br#"["screen"]"#;
+  assert_eq!(super::super::unone_web_set_observation_digest(1),0);
+  assert_eq!(unsafe{super::super::unone_web_set_observation_keys(keys.as_ptr(),keys.len())},-1,"keys need digests off");
+  assert_eq!(super::super::unone_web_set_observation_digest(0),0);
+  for bad in [&br#"["screen","screen"]"#[..],br#"[""]"#,br#""screen""#,br#"{}"#]{
+   assert_eq!(unsafe{super::super::unone_web_set_observation_keys(bad.as_ptr(),bad.len())},-1);
+  }
+  assert_eq!(unsafe{super::super::unone_web_set_observation_keys(keys.as_ptr(),keys.len())},0);
+  write("keys",&snapshot,None).unwrap();
+  assert_eq!(observations(&output()),serde_json::json!({"screen":"town"}));
+  let all=b"null";
+  assert_eq!(unsafe{super::super::unone_web_set_observation_keys(all.as_ptr(),all.len())},0);
+  write("keys",&snapshot,None).unwrap();
+  assert_eq!(observations(&output()),serde_json::json!({"census":{"a":1},"screen":"town"}));
+  assert_eq!(unsafe{super::super::unone_web_set_observation_keys(keys.as_ptr(),keys.len())},0);
+  assert_eq!(super::super::unone_web_set_observation_digest(1),0,"a digest restores every observation");
+  write("keys",&snapshot,None).unwrap();
+  assert_eq!(observations(&output())["census"],serde_json::json!({"a":1}));
+  assert!(unone_engine::host_observation_keys().is_none());
+ }
  fn load(asset:&str){
   let script=format!(r#"local q={{asset='{asset}',rect={{x=0,y=0,width=100,height=100}},opacity=0.5}}
    return {{start=function(api)

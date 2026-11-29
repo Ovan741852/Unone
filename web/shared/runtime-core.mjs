@@ -4,7 +4,7 @@ import {loadProject,readObservation,releaseObservationResources} from './load-pr
 import {createSpatialHost} from './spatial-host.mjs';
 import {createDeferredDataHost} from './deferred-data-host.mjs';
 const commandEncoder=new TextEncoder(),controlDecoder=new TextDecoder('utf-8',{fatal:true});
-export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false}={}){
+export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,observationKeys=null}={}){
  if(typeof requirePhysicalViewport!=='boolean')throw Error('VIEWPORT_POLICY_INVALID');
  if(typeof observationDigest!=='boolean')throw Error('OBSERVATION_DIGEST_POLICY_INVALID');
  // Publications carry observation_digest (SHA-256 of the canonical world) unless the host only presents: hashing every
@@ -15,6 +15,14 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
  if(typeof packEntityPoses!=='boolean')throw Error('ENTITY_TRANSPORT_POLICY_INVALID');
  const packed=packEntityPoses&&observationDigestMode==='off'&&typeof module._unone_web_set_entity_transport==='function';
  if(packed&&module._unone_web_set_entity_transport(1)!==0)throw Error('ENTITY_TRANSPORT_UNAVAILABLE');
+ // null: every observation. A presenting host (digests off) may name the only keys its page
+ // reads; publications then carry just those and api.observation.wanted() lets the game skip
+ // the rest. A digest compares the complete world, so it keeps every observation.
+ if(observationKeys!==null&&(!Array.isArray(observationKeys)||observationKeys.length>256||new Set(observationKeys).size!==observationKeys.length
+  ||observationKeys.some(key=>typeof key!=='string'||!key.trim())))throw Error('OBSERVATION_KEYS_POLICY_INVALID');
+ const scopedKeys=observationKeys!==null&&observationDigestMode==='off'&&typeof module._unone_web_set_observation_keys==='function'?[...observationKeys]:null;
+ if(scopedKeys){const bytes=commandEncoder.encode(JSON.stringify(scopedKeys)),p=module._unone_web_alloc(bytes.length);module.HEAPU8.set(bytes,p);
+  if(module._unone_web_set_observation_keys(p,bytes.length)!==0)throw Error('OBSERVATION_KEYS_UNAVAILABLE');}
  if(typeof profile!=='boolean')throw Error('RUNTIME_PROFILE_POLICY_INVALID');
  // Opt-in profiling: consecutive host-clock marks of the last executed command. The tick ABI
  // runs game update and observation serialization in one WASM call; it is reported unsplit.
@@ -91,7 +99,7 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
 
  return {module,trace:()=>lastTrace,close(){if(closed)return;closed=true;loaded=false;latest=undefined;pending=[];deferred?.close();deferred=null;pool?.close();pool=null;spatial.close();releaseObservationResources(module);module._unone_web_unload_project?.();},// Memory beside the world: linear capacity (only grows) and the Luau VM in use, garbage included.
  // Reading either never collects; a runtime without the export reports null, never a guess.
- memory(){const heap=typeof module._unone_web_luau_heap_bytes==='function'?module._unone_web_luau_heap_bytes():-1;return {wasm_linear_bytes:module.HEAPU8.buffer.byteLength,luau_heap_bytes:Number.isFinite(heap)&&heap>=0?heap:null};},report(){return {closed,policy,pool:pool?.report()??null,binary_transport:binary.report(),spatial:spatial.report(),viewport:viewportReport(),observation_digest:observationDigestMode,entity_poses:packed?'on':'off',fault:fault?String(fault):null};},async execute(command){
+ memory(){const heap=typeof module._unone_web_luau_heap_bytes==='function'?module._unone_web_luau_heap_bytes():-1;return {wasm_linear_bytes:module.HEAPU8.buffer.byteLength,luau_heap_bytes:Number.isFinite(heap)&&heap>=0?heap:null};},report(){return {closed,policy,pool:pool?.report()??null,binary_transport:binary.report(),spatial:spatial.report(),viewport:viewportReport(),observation_digest:observationDigestMode,entity_poses:packed?'on':'off',observation_keys:scopedKeys?scopedKeys.length:'all',fault:fault?String(fault):null};},async execute(command){
   if(closed)throw Error('RUNTIME_CLOSED');
   if(profile)lastTrace={kind:String(command?.kind),start_ms:performance.now(),marks:[]};
   const allowed={load:['payload','seed','data','contentBaseURL'],tick:['input','presenting'],aspect:['value'],viewport:['width','height'],safeArea:['value'],transport:['mode'],developer:['request'],ui:['request'],hostTime:['request']};

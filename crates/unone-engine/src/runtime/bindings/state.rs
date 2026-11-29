@@ -10,6 +10,10 @@ pub(super) fn observation(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
     let observations = Rc::clone(&state.observations);
     let observation_api = lua.create_table()?;
     observation_api.set("array", lua.create_function(observation_array)?)?;
+    observation_api.set(
+        "wanted",
+        lua.create_function(|_, key: Option<String>| Ok(crate::observation_scope::wanted(key.as_deref())))?,
+    )?;
     let array_observations = Rc::clone(&observations);
     let view = Rc::clone(&state.pure_view);
     observation_api.set(

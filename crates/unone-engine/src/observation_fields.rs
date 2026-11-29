@@ -1,6 +1,6 @@
 use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Value, value::RawValue};
-use std::{collections::BTreeMap, ops::Index, sync::{Arc, OnceLock}};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Index, sync::{Arc, OnceLock}};
 
 #[derive(Debug)]
 struct Field {
@@ -51,11 +51,19 @@ impl ObservationFields {
     /// Only container-sized values need an encoded copy. All other serializers
     /// continue to see ordinary JSON values (including pretty printers).
     pub fn compact_json(&self) -> impl Serialize + '_ {
-        struct Compact<'a>(&'a ObservationFields);
+        self.compact_json_for(None)
+    }
+
+    /// `compact_json` limited to the keys a host reads (`None`: every key).
+    pub fn compact_json_for<'a>(&'a self, keys: Option<&'a BTreeSet<Arc<str>>>) -> impl Serialize + 'a {
+        struct Compact<'a>(&'a ObservationFields, Option<&'a BTreeSet<Arc<str>>>);
         impl Serialize for Compact<'_> {
             fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                let mut map = serializer.serialize_map(Some(self.0.len()))?;
+                let read = |key: &Arc<str>| self.1.is_none_or(|keys| keys.contains(key));
+                let count = match self.1 { None => self.0.len(), Some(_) => self.0.0.keys().filter(|key| read(key)).count() };
+                let mut map = serializer.serialize_map(Some(count))?;
                 for (key, field) in self.0.0.iter() {
+                    if !read(key) { continue; }
                     let retain = match &field.value {
                         Value::Array(values) => values.len() >= 8,
                         Value::Object(values) => values.len() >= 8,
@@ -74,7 +82,7 @@ impl ObservationFields {
                 map.end()
             }
         }
-        Compact(self)
+        Compact(self, keys)
     }
 }
 

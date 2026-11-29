@@ -2597,6 +2597,17 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec!["log", "input.isDown"],
         ),
         descriptor(
+            "observation.wanted", "observation",
+            "Whether the host reads every observation, or the named one.",
+            "Skip building observations nobody reads: the official Web player can declare the only keys its page reads (player.presentation.json observation_keys).",
+            "Never for rules: native runs, tests, replays and digested publications always say true, so state must not depend on it.",
+            vec![parameter("key", "string?", "Omitted: whether every observation is read. Given: whether that key is read.")],
+            "boolean", vec![],
+            "Available from start/update. Changes only when the host declares or clears its keys; publications then carry only the declared keys.",
+            vec![],
+            "if not api.observation.wanted() then api.observation.set('screen', screen); return end", vec!["observation.set", "application.presenting"],
+        ),
+        descriptor(
             "observation.array", "observation",
             "Preserve a generic JSON array, including an empty array, in published observations.",
             "For empty arrays, typed numeric arrays and engine JSON round trips. Engine-produced spatial results already preserve array identity automatically. Read docs/spatial-batches.md#observation-json-arrays, bundled with the SDK.",

@@ -91,3 +91,22 @@ test('packed poses require both presenter opt-in and a digest-off capable runtim
  assert.deepEqual(boot({packEntityPoses:true}),[[],'off']);
  assert.deepEqual(boot({observationDigest:false}),[[['digest',0]],'off']);
 });
+test('observation keys narrow only a presenting host and reach the runtime as JSON',()=>{
+ const boot=(options,{keysExport=true}={})=>{
+  const calls=[],HEAPU8=new Uint8Array(8192);let next=64;
+  const module={HEAPU8,_unone_web_alloc:length=>{const at=next;next+=length;return at;},
+   _unone_web_set_observation_digest:value=>{calls.push(['digest',value]);return 0;}};
+  if(keysExport)module._unone_web_set_observation_keys=(pointer,length)=>{calls.push(['keys',JSON.parse(new TextDecoder().decode(HEAPU8.subarray(pointer,pointer+length)))]);return 0;};
+  const core=createRuntimeCore(module,options);
+  return [calls,core.report().observation_keys];
+ };
+ assert.deepEqual(boot({observationDigest:false,observationKeys:['screen','ui_window']}),[[['digest',0],['keys',['screen','ui_window']]],2]);
+ assert.deepEqual(boot({observationDigest:false,observationKeys:[]}),[[['digest',0],['keys',[]]],0],'an empty list is a page that reads none');
+ assert.deepEqual(boot({observationDigest:false}),[[['digest',0]],'all'],'undeclared keeps every observation');
+ assert.deepEqual(boot({observationKeys:['screen']}),[[],'all'],'a digest compares the complete world');
+ assert.deepEqual(boot({observationDigest:false,observationKeys:['screen']},{keysExport:false}),[[['digest',0]],'all'],'an older runtime keeps every observation');
+ for(const keys of ['screen',['screen','screen'],[' '],[1],Array.from({length:257},(_,i)=>'k'+i)])
+  assert.throws(()=>boot({observationDigest:false,observationKeys:keys}),/OBSERVATION_KEYS_POLICY_INVALID/);
+ const failing={HEAPU8:new Uint8Array(256),_unone_web_alloc:()=>16,_unone_web_set_observation_digest:()=>0,_unone_web_set_observation_keys:()=>-1};
+ assert.throws(()=>createRuntimeCore(failing,{observationDigest:false,observationKeys:['screen']}),/OBSERVATION_KEYS_UNAVAILABLE/);
+});

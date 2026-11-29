@@ -349,6 +349,10 @@ export type Camera3DApi = {
 
 export type ObservationApi = {
     set: (key: string, value: ObservationValue) -> (),
+    -- Without a key: whether the host reads every observation. With one: whether it reads
+    -- that key. Native runs, tests and replays always say true. Only for skipping work that
+    -- builds observations, never for rules.
+    wanted: (key: string?) -> boolean,
     array: ((values: nil) -> {ObservationValue}) & (<T>(values: {T}) -> {T}),
     setArray: <T>(key: string, values: {T}?) -> (),
 }
