@@ -20,6 +20,13 @@ impl ConversionBudget {
         Self { remaining: MAX_SERIALIZED_NODES, ancestors: Vec::new() }
     }
 
+    fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
+        self.remaining = self.remaining.checked_sub(nodes).ok_or_else(|| format!(
+            "observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"
+        ))?;
+        Ok(())
+    }
+
     fn consume(&mut self) -> Result<(), String> {
         self.remaining = self.remaining.checked_sub(1).ok_or_else(|| format!(
             "observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"
@@ -92,12 +99,49 @@ pub(super) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result
 }
 
 pub(in crate::runtime) fn lua_value_to_json(value: Value) -> Result<serde_json::Value, String> {
-    lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new())
+    lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), None)
+}
+
+/// Converted JSON of deeply frozen UI subtrees from the previous publication,
+/// keyed by table identity. A frozen table whose descendants are all frozen
+/// cannot change, so it converts to the same JSON again. Each entry holds its
+/// table, so the address cannot be reused while cached; entries the next
+/// publication does not reach are dropped with it.
+#[derive(Default)]
+pub(in crate::runtime) struct UiConversionCache {
+    entries: std::collections::HashMap<usize, CachedSubtree>,
+    pub(in crate::runtime) reused: u64,
+    pub(in crate::runtime) converted: u64,
+}
+struct CachedSubtree { _table: Table, value: serde_json::Value, nodes: usize }
+/// Small tables (a rectangle, a colour) convert about as fast as they clone.
+const MIN_CACHED_NODES: usize = 8;
+struct UiConversionFrame<'a> {
+    previous: &'a mut std::collections::HashMap<usize, CachedSubtree>,
+    next: std::collections::HashMap<usize, CachedSubtree>,
+    // Set when a mutable table is met, so no ancestor of it is cached.
+    thawed: bool,
+    reused: u64,
+    converted: u64,
+}
+
+/// `lua_value_to_json` for `api.ui.setRoot`, reusing unchanged frozen subtrees.
+/// The result is the same JSON the uncached conversion produces.
+pub(in crate::runtime) fn ui_value_to_json(value: Value, cache: &mut UiConversionCache) -> Result<serde_json::Value, String> {
+    let mut frame = UiConversionFrame { previous: &mut cache.entries, next: std::collections::HashMap::new(), thawed: false, reused: 0, converted: 0 };
+    let result = lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), Some(&mut frame));
+    if result.is_ok() {
+        let UiConversionFrame { next, reused, converted, .. } = frame;
+        cache.entries = next;
+        cache.reused += reused;
+        cache.converted += converted;
+    }
+    result
 }
 
 pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
     let arrays = array_registry(lua).map_err(|error| error.to_string())?;
-    lua_value_to_json_at(value, 0, false, Some(&arrays), &mut ConversionBudget::new())
+    lua_value_to_json_at(value, 0, false, Some(&arrays), &mut ConversionBudget::new(), None)
 }
 
 // Luau numbers are binary64 on both hosts, but mlua extracts integral numbers
@@ -106,10 +150,10 @@ pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_js
 // Canonicalize wide integral values to JSON floats, matching WASM's Number path.
 pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
     let arrays = array_registry(lua).map_err(|error| error.to_string())?;
-    lua_value_to_json_at(value, 0, true, Some(&arrays), &mut ConversionBudget::new())
+    lua_value_to_json_at(value, 0, true, Some(&arrays), &mut ConversionBudget::new(), None)
 }
 
-fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget) -> Result<serde_json::Value, String> {
+fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
     if depth > MAX_OBSERVATION_DEPTH {
         return Err(format!(
             "observation value exceeds maximum nesting depth of {MAX_OBSERVATION_DEPTH}"
@@ -141,9 +185,39 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
             if budget.ancestors.contains(&identity) {
                 return Err("observation value contains a table cycle".into());
             }
+            let frozen = table.is_readonly();
+            if let Some(frame) = ui.as_deref_mut() {
+                if !frozen { frame.thawed = true; }
+                else if let Some(entry) = frame.next.get(&identity) {
+                    // The same frozen subtree reached twice in one publication.
+                    budget.consume_reused(entry.nodes - 1)?;
+                    frame.reused += 1;
+                    return Ok(entry.value.clone());
+                } else if let Some(entry) = frame.previous.remove(&identity) {
+                    budget.consume_reused(entry.nodes - 1)?;
+                    frame.reused += 1;
+                    let value = entry.value.clone();
+                    frame.next.insert(identity, entry);
+                    return Ok(value);
+                }
+            }
+            // This table's own node was consumed above; count its descendants.
+            let before = budget.remaining;
+            let outer_thawed = ui.as_deref_mut().map(|frame| std::mem::replace(&mut frame.thawed, false));
             budget.ancestors.push(identity);
-            let result = table_to_json(table, depth, observation, arrays, budget);
+            let result = table_to_json(table.clone(), depth, observation, arrays, budget, ui.as_deref_mut());
             budget.ancestors.pop();
+            if let (Some(frame), Some(outer)) = (ui.as_deref_mut(), outer_thawed) {
+                let subtree_thawed = frame.thawed;
+                frame.thawed = outer || subtree_thawed;
+                if let Ok(value) = &result {
+                    frame.converted += 1;
+                    let nodes = before - budget.remaining + 1;
+                    if frozen && !subtree_thawed && nodes >= MIN_CACHED_NODES {
+                        frame.next.insert(identity, CachedSubtree { _table: table, value: value.clone(), nodes });
+                    }
+                }
+            }
             result
         }
         other => Err(format!(
@@ -153,7 +227,7 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
     }
 }
 
-fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget) -> Result<serde_json::Value, String> {
+fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
     let explicit_array = arrays.map(|registry| registry.raw_get::<bool>(table.clone()))
         .transpose().map_err(|error| error.to_string())?.unwrap_or(false);
     // Build the final object directly instead of allocating a second sorted
@@ -165,7 +239,7 @@ fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&
     let mut array_count = 0;
     for pair in table.pairs::<Value, Value>() {
         let (key, value) = pair.map_err(|error| error.to_string())?;
-        let value = lua_value_to_json_at(value, depth + 1, observation, arrays, budget)?;
+        let value = lua_value_to_json_at(value, depth + 1, observation, arrays, budget, ui.as_deref_mut())?;
         match key {
             Value::String(key) => {
                 if explicit_array {
@@ -337,11 +411,63 @@ mod tests {
     }
 
     #[test]
+    fn ui_conversion_reuses_only_deeply_frozen_subtrees_and_drops_unreached_ones() {
+        let lua = Lua::new();
+        // A frozen node with frozen descendants, a frozen node holding a mutable
+        // table, and a root that is rebuilt (unfrozen) every publication.
+        let tables = lua.load(r#"
+            local function node(id) return table.freeze({kind="image", id=id, asset="a",
+                rect=table.freeze({x=1,y=2,width=3,height=4}), style=table.freeze({opacity=1,border_width=0})}) end
+            local still = node("still")
+            local live = {x=1,y=2,width=3,height=4}
+            local thawed = table.freeze({kind="image", id="thawed", asset="a", rect=live, style=table.freeze({opacity=1,border_width=0})})
+            return still, thawed, live, node
+        "#).eval::<(Table, Table, Table, mlua::Function)>().unwrap();
+        let (still, thawed, live, node) = tables;
+        let root = |extra: Option<Table>| {
+            let children = lua.create_table().unwrap();
+            children.raw_push(still.clone()).unwrap();
+            children.raw_push(thawed.clone()).unwrap();
+            if let Some(extra) = extra { children.raw_push(extra).unwrap(); }
+            let root = lua.create_table().unwrap();
+            root.raw_set("kind", "screen").unwrap();
+            root.raw_set("children", children).unwrap();
+            Value::Table(root)
+        };
+        let mut cache = UiConversionCache::default();
+        let first = ui_value_to_json(root(None), &mut cache).unwrap();
+        assert_eq!(first, lua_value_to_json(root(None)).unwrap());
+        assert_eq!(cache.reused, 0);
+        assert_eq!(cache.entries.len(), 1, "only the deeply frozen node is cached");
+        live.raw_set("x", 9).unwrap();
+        let second = ui_value_to_json(root(None), &mut cache).unwrap();
+        assert_eq!(cache.reused, 1, "the frozen node is reused");
+        assert_eq!(second["children"][0], first["children"][0]);
+        assert_eq!(second["children"][1]["rect"]["x"], serde_json::json!(9), "a mutable descendant is converted again");
+        // A publication that no longer reaches a cached subtree drops it.
+        let fresh: Table = node.call("fresh").unwrap();
+        let only_fresh = lua.create_table().unwrap();
+        only_fresh.raw_set("kind", "screen").unwrap();
+        let children = lua.create_table().unwrap();
+        children.raw_push(fresh.clone()).unwrap();
+        only_fresh.raw_set("children", children).unwrap();
+        ui_value_to_json(Value::Table(only_fresh), &mut cache).unwrap();
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.entries.contains_key(&(fresh.to_pointer() as usize)));
+        assert!(!cache.entries.contains_key(&(still.to_pointer() as usize)));
+        // A cached subtree still counts against the node budget, and errors keep the cache.
+        assert_eq!(ui_value_to_json(root(Some(fresh)), &mut cache).unwrap(), lua_value_to_json(root(Some(node.call("fresh").unwrap()))).unwrap());
+        let cycle = lua.load("local t={};t.self=t;return {kind='screen',children={t}}").eval::<Value>().unwrap();
+        assert!(ui_value_to_json(cycle, &mut cache).unwrap_err().contains("table cycle"));
+        assert!(!cache.entries.is_empty());
+    }
+
+    #[test]
     fn conversion_bounds_expanded_aliases_and_rejects_cycles_without_rejecting_sharing() {
         let lua = Lua::new();
         let graph = lua.load("local t={1}; for _=1,40 do t={t,t} end; return t").eval::<Value>().unwrap();
         let mut budget = ConversionBudget { remaining: 128, ancestors: Vec::new() };
-        let error = lua_value_to_json_at(graph, 0, false, None, &mut budget).unwrap_err();
+        let error = lua_value_to_json_at(graph, 0, false, None, &mut budget, None).unwrap_err();
         assert!(error.contains("maximum serialized node count"));
         assert!(budget.remaining <= 1);
         assert!(budget.ancestors.is_empty());

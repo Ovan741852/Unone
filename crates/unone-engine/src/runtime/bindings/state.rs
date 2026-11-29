@@ -125,6 +125,8 @@ pub(super) fn ui(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
     // The last immutable root and the publication stamp of the tree built from it.
     let published: std::cell::RefCell<Option<(Table, u64)>> = std::cell::RefCell::new(None);
     let stamps = std::cell::Cell::new(0_u64);
+    // Unchanged frozen subtrees (the UI package freezes its nodes) convert once.
+    let conversion = std::cell::RefCell::new(super::value::UiConversionCache::default());
     ui_api.set(
         "setRoot",
         // True when the tree is published. A capacity rejection (UI_NODE_LIMIT
@@ -145,9 +147,9 @@ pub(super) fn ui(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                 }
             }
             #[cfg(feature = "phase-profile")]
-            let value=phase_profile::measure(_lua,Phase::UiConvert,||lua_value_to_json(value));
+            let value=phase_profile::measure(_lua,Phase::UiConvert,||super::value::ui_value_to_json(value,&mut conversion.borrow_mut()));
             #[cfg(not(feature = "phase-profile"))]
-            let value=lua_value_to_json(value);
+            let value=super::value::ui_value_to_json(value,&mut conversion.borrow_mut());
             let value = value.map_err(mlua::Error::RuntimeError)?;
             // Anchored nodes resolve against the host's real viewport, so the
             // same declaration lands in the same corner on any screen shape.
