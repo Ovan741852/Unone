@@ -1,12 +1,18 @@
 // Pack a large ordinary transparent layer while retaining Three.js painter order.
 // A layer with a shader sprite or a foreign primitive tied at the same depth
 // keeps its individual meshes so the transparent sort can interleave objects.
+// A layer with more textures than one batch samples is cut, in painter order,
+// into runs of at most MAX_TEXTURES textures; each run long enough is one
+// instanced draw placed at its first sprite's depth, the rest stay meshes.
 // Packed meshes are hidden only between draw() and restore(), around one
 // submission: their visibility otherwise stays the sprite presentation's, so a
 // record it skips this frame (its next picture still loading) is not lost.
 import { SPRITE_ORDER_BAND } from './sprite-cells.js';
 const MIN_SPRITES = 32;
+const MIN_RUN = 4;
 const MAX_TEXTURES = 8;
+// Breaks a depth tie between consecutive runs without leaving the order band.
+const RUN_DEPTH_STEP = 1e-12;
 // offset 2, basis 4, uv rect 4, sampler 1, alpha 1.
 const STRIDE = 12;
 
@@ -58,15 +64,15 @@ ${shader.fragmentShader}`.replace('#include <map_fragment>',
 }
 
 export function createSpriteBatcher(THREE,root,world3d,records,plane) {
-  const layers=new Map(),batches=new Map(),foreignLayers=new Set(),textureUnits=new Map(),hidden=[];
+  const layers=new Map(),batches=new Map(),foreignLayers=new Set(),textureUnits=new Map(),hidden=[],used=new Set();
   const sortCenter=new THREE.Vector3();
-  function forget(layer,batch) {
+  function forget(key,batch) {
     root.remove(batch.mesh);
     batch.material.map=null;
     batch.textures.fill(null);
     batch.material.dispose();
     batch.geometry.dispose();
-    batches.delete(layer);
+    batches.delete(key);
   }
   function restore() {
     for(const mesh of hidden)mesh.visible=true;
@@ -74,7 +80,7 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
   }
   function clear() {
     restore();
-    for(const [layer,batch] of batches)forget(layer,batch);
+    for(const [key,batch] of batches)forget(key,batch);
     layers.clear();
     foreignLayers.clear();
     textureUnits.clear();
@@ -102,18 +108,19 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       if(!Number.isFinite(z)||Math.abs(z-layer/1000)<=SPRITE_ORDER_BAND+1e-5)foreignLayers.add(layer);
     });
   }
-  function fill(layer,rows,camera) {
+  // rows[start..end) is one run, already in painter order with at most MAX_TEXTURES textures.
+  function fill(key,layer,run,rows,start,end,camera) {
+    const count=end-start;
     textureUnits.clear();
-    for(const row of rows){
-      const texture=row.material.map;
+    for(let i=start;i<end;i++){
+      const texture=rows[i].material.map;
       if(!textureUnits.has(texture))textureUnits.set(texture,textureUnits.size);
-      if(textureUnits.size>MAX_TEXTURES)return false;
     }
-    let batch=batches.get(layer);
-    if(!batch||!batch.buffer||batch.buffer.count<rows.length){
-      if(batch)forget(layer,batch);
+    let batch=batches.get(key);
+    if(!batch||!batch.buffer||batch.buffer.count<count){
+      if(batch)forget(key,batch);
       batch=createBatch(THREE,root,plane,layer);
-      const capacity=Math.max(MIN_SPRITES,2**Math.ceil(Math.log2(rows.length)));
+      const capacity=Math.max(MIN_SPRITES,2**Math.ceil(Math.log2(count)));
       const buffer=new THREE.InstancedInterleavedBuffer(new Float32Array(capacity*STRIDE),STRIDE).setUsage(THREE.DynamicDrawUsage);
       batch.geometry.setAttribute('unoneOffset',new THREE.InterleavedBufferAttribute(buffer,2,0));
       batch.geometry.setAttribute('unoneBasis',new THREE.InterleavedBufferAttribute(buffer,4,2));
@@ -121,18 +128,18 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       batch.geometry.setAttribute('unoneSampler',new THREE.InterleavedBufferAttribute(buffer,1,10));
       batch.geometry.setAttribute('unoneAlpha',new THREE.InterleavedBufferAttribute(buffer,1,11));
       batch.buffer=buffer;
-      batches.set(layer,batch);
+      batches.set(key,batch);
     }
-    const first=rows[0].material.map;
+    const first=rows[start].material.map;
     batch.material.map=first;
     batch.textures.fill(first);
     for(const [texture,index] of textureUnits)batch.textures[index]=texture;
-    // With an orthographic world camera and a shared layer, Three sorts these
-    // transparent meshes by depth (the sprite's order) and then their retained object IDs.
-    rows.sort((a,b)=>(a.mesh.position.z-b.mesh.position.z)||(a.mesh.id-b.mesh.id));
+    // The run draws where its first sprite would: unbatched sprites of the same layer
+    // and the neighbouring runs keep their painter order around it.
+    batch.mesh.position.z=rows[start].mesh.position.z+run*RUN_DEPTH_STEP;
     const {array}=batch.buffer;
-    for(let i=0;i<rows.length;i++){
-      const row=rows[i],{mesh,cellCheck:cell}=row,k=i*STRIDE;
+    for(let i=0;i<count;i++){
+      const row=rows[start+i],{mesh,cellCheck:cell}=row,k=i*STRIDE;
       mesh.updateMatrix();
       const m=mesh.matrix.elements;
       // Match the original CPU model-view multiplication before storing float
@@ -148,12 +155,29 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       array[k+11]=row.material.opacity??1;
       mesh.visible=false;hidden.push(mesh);
     }
-    batch.geometry.instanceCount=rows.length;
+    batch.geometry.instanceCount=count;
     batch.mesh.visible=true;
     batch.buffer.clearUpdateRanges();
-    batch.buffer.addUpdateRange(0,rows.length*STRIDE);
+    batch.buffer.addUpdateRange(0,count*STRIDE);
     batch.buffer.needsUpdate=true;
-    return true;
+  }
+  // Painter order (depth, then retained mesh id) cut into runs of at most MAX_TEXTURES textures.
+  function batchLayer(layer,rows,camera) {
+    // With an orthographic world camera and a shared layer, Three sorts these
+    // transparent meshes by depth (the sprite's order) and then their retained object IDs.
+    rows.sort((a,b)=>(a.mesh.position.z-b.mesh.position.z)||(a.mesh.id-b.mesh.id));
+    const seen=new Set();
+    let start=0,run=0;
+    const close=end=>{
+      if(end-start>=MIN_RUN){const key=layer+':'+run;fill(key,layer,run,rows,start,end,camera);used.add(key);run++;}
+      start=end;seen.clear();
+    };
+    for(let i=0;i<rows.length;i++){
+      const texture=rows[i].material.map;
+      if(!seen.has(texture)&&seen.size===MAX_TEXTURES)close(i);
+      seen.add(texture);
+    }
+    close(rows.length);
   }
   return {
     draw(eligible,camera) {
@@ -175,12 +199,12 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
         collectForeignLayers();
         break;
       }
+      used.clear();
       for(const [layer,entry] of layers){
-        const filled=canBatch(entry)&&!foreignLayers.has(layer)&&fill(layer,entry.rows,camera);
-        const batch=batches.get(layer);
-        if(!filled&&batch)forget(layer,batch);
+        if(canBatch(entry)&&!foreignLayers.has(layer))batchLayer(layer,entry.rows,camera);
         if(entry.rows.length===0)layers.delete(layer);
       }
+      for(const [key,batch] of batches)if(!used.has(key))forget(key,batch);
     },
     restore,
     clear,

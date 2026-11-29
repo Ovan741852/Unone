@@ -38,9 +38,11 @@ test('ordinary transparent instances preserve the retained mesh order and reuse 
   assert(f.sprites.every(sprite=>!sprite.mesh.visible));
   const offset=batch.geometry.getAttribute('unoneOffset');
   const sampler=batch.geometry.getAttribute('unoneSampler');
+  const even=sampler.getX(0),odd=sampler.getX(1);
+  assert.notEqual(even,odd);
   for(let index=0;index<50;index++){
     assert.equal(offset.getX(index),index);
-    assert.equal(sampler.getX(index),index%2===0?1:0);
+    assert.equal(sampler.getX(index),index%2===0?even:odd);
   }
   f.sprites[12].mesh.position.x=99;
   assert.equal(f.draw().geometry.getAttribute('unoneOffset'),offset);
@@ -98,6 +100,38 @@ test('packed meshes are hidden only until restore, so a record the presentation 
   f.batcher.draw(false,camera);
   assert.equal(f.sprites[3].mesh.visible,false);
   assert(f.sprites.filter(sprite=>sprite!==f.sprites[3]).every(sprite=>sprite.mesh.visible));
+});
+
+test('a layer with more textures than one batch is cut into ordered runs, short runs keep their meshes',()=>{
+  const f=fixture(60);
+  // 20 textures: a new texture every third sprite, so each run of 8 textures spans 24 sprites.
+  const textures=Array.from({length:20},()=>new THREE.Texture());
+  f.sprites.forEach((sprite,index)=>{sprite.material.map=textures[Math.floor(index/3)];sprite.mesh.position.z=.003+index*1e-9;});
+  f.draw();
+  const batches=f.root.children.filter(child=>child.geometry.isInstancedBufferGeometry).sort((a,b)=>a.position.z-b.position.z);
+  assert.deepEqual(batches.map(batch=>batch.geometry.instanceCount),[24,24,12]);
+  const firstOffsets=batches.map(batch=>batch.geometry.getAttribute('unoneOffset').getX(0));
+  assert.deepEqual(firstOffsets,[0,24,48],'runs follow painter order');
+  assert(batches[0].position.z<batches[1].position.z&&batches[1].position.z<batches[2].position.z);
+  for(const batch of batches)assert(new Set(Array.from({length:batch.geometry.instanceCount},(_,i)=>batch.geometry.getAttribute('unoneSampler').getX(i))).size<=8);
+  assert(f.sprites.every(sprite=>!sprite.mesh.visible));
+  f.batcher.restore();
+  // A run shorter than MIN_RUN at the end (two sprites with two new textures) keeps its meshes.
+  const tail=[new THREE.Texture(),new THREE.Texture()];
+  f.sprites.forEach((sprite,index)=>{sprite.material.map=index<48?textures[Math.floor(index/3)]:index<50?tail[index-48]:textures[0];sprite.mesh.visible=index<50;});
+  for(const sprite of f.sprites.slice(50))f.records.delete(f.sprites.indexOf(sprite));
+  f.batcher.draw(true,{position:{x:0,y:0}});
+  const after=f.root.children.filter(child=>child.geometry.isInstancedBufferGeometry).sort((a,b)=>a.position.z-b.position.z);
+  assert.deepEqual(after.map(batch=>batch.geometry.instanceCount),[24,24]);
+  assert(f.sprites.slice(0,48).every(sprite=>!sprite.mesh.visible));
+  assert(f.sprites[48].mesh.visible&&f.sprites[49].mesh.visible,'the short tail stays individual draws');
+  f.batcher.restore();
+  for(const [index,sprite] of f.sprites.entries())f.records.set(index,sprite);
+  // Back to one texture pair: the extra run batches are released.
+  f.sprites.forEach((sprite,index)=>{sprite.material.map=f.textures[index%2];});
+  f.draw();
+  assert.equal(f.root.children.filter(child=>child.geometry.isInstancedBufferGeometry).length,1);
+  f.batcher.restore();
 });
 
 test('batched instances carry the opacity of each sprite, mirror its cell and follow the order inside the layer',()=>{

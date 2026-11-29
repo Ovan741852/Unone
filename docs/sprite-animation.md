@@ -126,6 +126,10 @@ Defaults are omitted from snapshots, so existing games keep their digests.
 layer, order and id and multiply the alpha in the sprite shader; the Web
 renderer places `order` inside the layer's depth band (±0.0004 around
 layer/1000, so orders beyond ±400000 share its ends) and batches large layers
-with per-instance alpha and mirrored cells. The Web crowd transport sends
-`frame` and `order` with each pose, so an animating or moving crowd does not
-resend its styles.
+with per-instance alpha and mirrored cells. A batch samples at most eight
+textures, so a layer of many different pictures (a town's buildings, props and
+people) is cut in painter order into runs of at most eight textures; each run of
+four or more sprites is one instanced draw at its first sprite's depth, and the
+rest stay individual meshes in between. The Web crowd transport sends `frame`
+and `order` with each pose, so an animating or moving crowd does not resend its
+styles.
