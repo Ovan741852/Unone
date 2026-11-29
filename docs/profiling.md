@@ -648,9 +648,13 @@ bit-identical poses keep `revision`, so the host reads no WASM memory and reuses
 its previous entity map (or rebuilds only the map around a changed JSON
 remainder). With a new `revision` and the same metadata, an entity whose pose
 did not change keeps its previous immutable object. `metadata_decode` reports
-`changed:false` and zero bytes when nothing was read. A scene holding a large
-pool of hidden, unmoving sprites therefore costs a pack and a comparison per
-tick in WASM, not a decode and rebuild in JavaScript.
+`changed:false` and zero bytes when nothing was read. Hidden sprites
+(`visible:false`) send no pose: their eight pose values ride in the metadata's
+`still` list by index into `ids`, so a moving crowd beside a large hidden pool
+(a battle's idle slots, a town's off-screen props) reads only the visible poses,
+and the hidden entity objects are reused until the metadata itself changes. A
+pack may therefore hold zero poses; the crowd threshold counts visible and
+hidden sprites together.
 
 With `?unone_profile=1`, the official production host also records one `wake`
 event per admitted scheduler RAF in that same bounded profiler ring. The

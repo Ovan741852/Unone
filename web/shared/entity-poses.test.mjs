@@ -23,7 +23,7 @@ function fixture(){
  }
  expected.leader=complex;
  return {module:{HEAPU8},poses,expected,ids,value:{world:{frame:400,entities:{leader:complex}},
-  entity_poses:{format:'entity-sprite-poses-memory-v1',count:pack.length,
+  entity_poses:{format:'entity-sprite-poses-memory-v2',count:pack.length,
    metadata:{offset:32,byte_length:metadata.length},poses:{offset:4096,byte_length:poses.byteLength}}}};
 }
 test('mixed compact 2D sprite poses reconstruct exact immutable fields alongside normal entities',()=>{
@@ -92,6 +92,37 @@ test('unchanged revisions reuse decoded metadata, entity objects and the whole m
  const e=tick('14','13');
  assert.deepEqual(e,first.expected);
  assert.notEqual(e.soldier_0,a.soldier_0);
+});
+test('hidden sprites ride in the metadata and are reused while it is unchanged',()=>{
+ const HEAPU8=new Uint8Array(16000),module={HEAPU8};
+ const ids=Array.from({length:70},(_,i)=>'s_'+String(i).padStart(2,'0'));
+ const hiddenStyle={...styleSprite,visible:false};
+ const still=ids.slice(0,66).map((id,index)=>[index,[1,index,-index,0,1,1,0,0]]);
+ const write=(stillEntries,visibleCount,revision,metadataRevision,x=0)=>{
+  const metadata=new TextEncoder().encode(JSON.stringify({ids,styles:[{sprite:styleSprite},{sprite:hiddenStyle}],still:stillEntries}));
+  HEAPU8.fill(0);HEAPU8.set(metadata,32);
+  const poses=new Float64Array(HEAPU8.buffer,8192,visibleCount*8);
+  for(let i=0;i<visibleCount;i++)poses.set([0,x+i,2,0,1,1,0,0],i*8);
+  return restoreEntityPoses(module,{world:{entities:{}},entity_poses:{format:'entity-sprite-poses-memory-v2',count:visibleCount,
+   revision,metadata_revision:metadataRevision,metadata:{offset:32,byte_length:metadata.length},
+   poses:{offset:8192,byte_length:visibleCount*64}}}).world.entities;
+ };
+ const a=write(still,4,'5','4');
+ assert.deepEqual(Object.keys(a),ids);
+ assert.equal(a.s_00.sprite.visible,false);assert.deepEqual(a.s_03.transform,{x:3,y:-3});
+ assert.equal(a.s_66.sprite.visible,true);assert.equal(a.s_66.transform.x,0);
+ // A visible pose moves: the metadata is not parsed again, and every hidden object is kept.
+ const b=write(still,4,'6','4',10);
+ assert.equal(b.s_66.transform.x,10);assert.equal(b.s_00,a.s_00);assert.equal(b.s_65,a.s_65);
+ // Nothing visible at all is a valid crowd.
+ const allHidden=ids.map((id,index)=>[index,[1,index,0,0,1,1,0,0]]);
+ const c=write(allHidden,0,'8','7');
+ assert.equal(Object.keys(c).length,70);assert.equal(c.s_69.sprite.visible,false);
+ // Out-of-order, duplicate or out-of-range indices, or a count that does not add up, are rejected.
+ for(const bad of [[still[1],still[0],...still.slice(2)],[still[0],still[0],...still.slice(2)],[...still.slice(0,65),[70,[1,0,0,0,1,1,0,0]]]]){
+  assert.throws(()=>write(bad,4,'9','9'),/ENTITY_TRANSPORT_INVALID/);
+ }
+ assert.throws(()=>write(still,3,'10','10'),/ENTITY_TRANSPORT_INVALID/);
 });
 test('revisions arrive together and as positive decimal strings',()=>{
  for(const [revision,metadataRevision] of [['1',undefined],[undefined,'1'],[1,'1'],['01','1'],['1','x']]){
