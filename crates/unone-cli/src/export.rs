@@ -65,6 +65,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
         "renderer/sprite-cells.js",
         "renderer/sprite-resources.js",
         "renderer/sprite-presentation.js",
+        "renderer/sprite-batches.js",
         "renderer/texture-cache-policy.js",
         "shared/ui-tree.js",
         "shared/canvas-ui.mjs",

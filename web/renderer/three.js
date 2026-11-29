@@ -16,6 +16,7 @@ import { compareSpriteEntities, worldOf } from "../shared/webgpu-snapshot.js";
 import { syncSpriteCell } from "./sprite-cells.js";
 import {createSpriteResourcePool,parseSpriteResourceBudget} from './sprite-resources.js';
 import {createSpritePresentation} from './sprite-presentation.js';
+import {createSpriteBatcher} from './sprite-batches.js';
 import {heightfieldEntries,createHeightfieldRenderer} from '../shared/heightfields.js';
 import {configureTexture,createPerspectiveCamera} from './presentation3d.js';
 import {createProjectedRenderer,assertProjectedBackend} from './projected.js';
@@ -273,6 +274,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     onReset:()=>spritePresentation?.reset(),withPreparationTargets:compile=>bloom?bloom.withWorldPreparationTargets(compile):compile()}):null;
   if(spriteResources)spritePresentation=createSpritePresentation({THREE,root,geometry,records,recordFor,resources:spriteResources,legacy:drawLegacySprite});
   const heightfields = createHeightfieldRenderer(THREE,world3d,textureFor,lighting);
+  if(spritePresentation&&renderer.capabilities.maxTextures>=8)spriteResources.batches=createSpriteBatcher(THREE,root,world3d,records,geometry);
   const curvature = createWorldCurvature(),rectSize = new THREE.Vector2();
   const dataTextures = createDataTextures(THREE,{memory:options.instanceMemory});
   const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures});
@@ -444,6 +446,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   }
 
   function retireWorldGpuBindings() {
+    spriteResources?.batches?.clear();
     // Three replaces its WebGL managers on restore. Detach their listeners
     // while the old context is lost, keeping CPU arrays, images and owners.
     // Only explicit engine resources participate; presentation hooks own theirs.
@@ -573,6 +576,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(frameProfile)assertFrameGpuError(renderer.getContext(),'official.prepare');
     const overlay=worldVisible&&effects?()=>{effects.draw(world,activeCamera);renderer.resetState();}:null;
     const pipeline=world.render_pipeline?pipelineFrame(world.render_pipeline):null;
+    spriteResources?.batches?.draw(worldVisible&&!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
     // Projected batches composite after the world, so they cannot follow an
     // active post-processing pass; plain world rendering is fine.
     if(projectedBatches.length&&worldVisible&&bloom?.active(pipeline))throw Error('PROJECTED_POSTPROCESSING_UNSUPPORTED: disable Bloom or hide normal world3D');
@@ -603,6 +607,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   }
 
   function clearTextures() {
+    spriteResources?.batches?.clear();
     spriteResources?.public.reset();
     if(frameProfile)startupPresentation?.invalidate();
     framePublication=null;framePublicationIdentity=null;
