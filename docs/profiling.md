@@ -637,6 +637,11 @@ to locate a tail. A long restore span alone does not establish GC as its cause.
 Changed leased fields additionally emit `world_field/<name>/utf8`, `/parse` and
 `/freeze` spans. `world_field_publications` records each field's encoded bytes
 and whether it changed; unchanged generations emit `/reuse` without reparsing.
+The main Web player can publish a large crowd of ordinary 2D sprites as shared
+sprite definitions and exact binary 2D transforms. The host still receives the
+usual complete entity map. The profile reports `entity_poses/metadata_decode`
+and `entity_poses/restore` in place of the packed entities' JSON decode. Worker
+mode and the digested comparison path retain the canonical JSON transport.
 
 With `?unone_profile=1`, the official production host also records one `wake`
 event per admitted scheduler RAF in that same bounded profiler ring. The

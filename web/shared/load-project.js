@@ -1,3 +1,4 @@
+import { restoreEntityPoses } from './entity-poses.mjs';
 import {retainImageResource} from './retained-image-generation.mjs';
 import {createSavePublication,attachSavePublication} from './save-publication.mjs';
 import {decodeUiTreePublication,UI_TREE_MAX_ENCODED_BYTES} from './ui-tree-publication.mjs';
@@ -166,6 +167,7 @@ export function readObservation(module,mark) {
   const value=JSON.parse(text);if(mark)mark('observation_parse');
   const staged={};
   let restored=restoreWorldFields(module,value,staged,mark);if(mark)mark('world_fields_restore');
+  restored=restoreEntityPoses(module,restored,mark);
   restored=restoreUiTree(module,restored,staged);if(mark)mark('ui_tree_restore');
   restored=restoreImages(module,restored,staged);if(mark)mark('ui_images_restore');
   restored=restoreSave(module,restored,staged);if(mark)mark('save_restore');

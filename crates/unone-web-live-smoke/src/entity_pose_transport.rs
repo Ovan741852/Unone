@@ -1,0 +1,275 @@
+//! The official player's presentation-only transport for crowds of 2D sprites.
+//! Native and digested snapshots keep their original complete JSON representation.
+use super::*;
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, HashMap},
+};
+use unone_engine::{EntitySnapshot, SpriteData};
+
+const MIN_SPRITES: usize = 64;
+const MAX_ENTITIES: usize = 16_384;
+const POSE_VALUES: usize = 6;
+const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
+
+thread_local! {
+    static ENABLED:Cell<bool>=const{Cell::new(false)};
+    static LIVE:RefCell<Option<Prepared>>=const{RefCell::new(None)};
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_web_set_entity_transport(mode: i32) -> i32 {
+    if ![0, 1].contains(&mode) {
+        write_error("ENTITY_TRANSPORT_INVALID: use 0 (complete JSON) or 1 (2D sprite poses)");
+        return -1;
+    }
+    ENABLED.with(|enabled| enabled.set(mode == 1));
+    0
+}
+
+pub(super) fn clear() {
+    LIVE.with(|live| *live.borrow_mut() = None);
+}
+pub(super) fn unload() {
+    clear();
+    ENABLED.with(|enabled| enabled.set(false));
+}
+
+fn sprite<'a>(key: &str, entity: &'a EntitySnapshot) -> Option<&'a SpriteData> {
+    if entity.id != key
+        || entity.transform3d.is_some()
+        || entity.mesh3d.is_some()
+        || entity.rigidbody.is_some()
+        || entity.shader_material.is_some()
+        || !entity.sprite_uniforms.is_empty()
+        || entity.sprite_appearance.is_some()
+        || entity.animation.is_some()
+    {
+        return None;
+    }
+    entity.sprite.as_ref()
+}
+
+/// Only the uncommon remaining entities need the generic JSON encoder.
+pub(super) struct Remainder<'a>(pub(super) &'a BTreeMap<String, EntitySnapshot>);
+impl Serialize for Remainder<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        for (id, entity) in self.0 {
+            if sprite(id, entity).is_none() {
+                map.serialize_entry(id, entity)?;
+            }
+        }
+        map.end()
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct StyleKey<'a> {
+    name: Option<&'a str>,
+    asset: &'a str,
+    size: [u64; 2],
+    visible: bool,
+    layer: i32,
+    sheet: Option<(u32, u32)>,
+    frame: u32,
+}
+#[derive(Serialize)]
+struct Style<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    sprite: &'a SpriteData,
+}
+#[derive(Serialize)]
+struct Metadata<'a> {
+    ids: Vec<&'a str>,
+    styles: Vec<Style<'a>>,
+}
+
+pub(super) struct Prepared {
+    count: usize,
+    metadata: Vec<u8>,
+    poses: Vec<f64>,
+}
+impl Prepared {
+    pub(super) fn prepare(snapshot: &WorldSnapshot) -> Result<Option<Self>, String> {
+        if observation_digest_enabled()
+            || !ENABLED.with(Cell::get)
+            || !(MIN_SPRITES..=MAX_ENTITIES).contains(&snapshot.entities.len())
+        {
+            return Ok(None);
+        }
+        let count = snapshot
+            .entities
+            .iter()
+            .filter(|(id, entity)| sprite(id, entity).is_some())
+            .count();
+        if count < MIN_SPRITES {
+            return Ok(None);
+        }
+        let mut metadata = Metadata {
+            ids: Vec::with_capacity(snapshot.entities.len()),
+            styles: Vec::new(),
+        };
+        let mut style_ids = HashMap::new();
+        let mut poses = Vec::with_capacity(count * POSE_VALUES);
+        for (id, entity) in &snapshot.entities {
+            metadata.ids.push(id);
+            let Some(sprite) = sprite(id, entity) else {
+                continue;
+            };
+            let name = (entity.name != *id).then_some(entity.name.as_str());
+            let key = StyleKey {
+                name,
+                asset: &sprite.asset,
+                size: [sprite.size.x.to_bits(), sprite.size.y.to_bits()],
+                visible: sprite.visible,
+                layer: sprite.layer,
+                sheet: sprite.sheet.map(|sheet| (sheet.columns, sheet.rows)),
+                frame: sprite.frame,
+            };
+            let style = *style_ids.entry(key).or_insert_with(|| {
+                let index = metadata.styles.len();
+                metadata.styles.push(Style { name, sprite });
+                index
+            });
+            poses.extend_from_slice(&[
+                style as f64,
+                entity.transform.x,
+                entity.transform.y,
+                entity.rotation,
+                entity.scale.x,
+                entity.scale.y,
+            ]);
+        }
+        let metadata = serde_json::to_vec(&metadata).map_err(|error| error.to_string())?;
+        if metadata.len() > MAX_METADATA_BYTES {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            count,
+            metadata,
+            poses,
+        }))
+    }
+    pub(super) fn commit(prepared: Option<Self>) {
+        LIVE.with(|live| *live.borrow_mut() = prepared);
+    }
+}
+impl Serialize for Prepared {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Memory {
+            offset: usize,
+            byte_length: usize,
+        }
+        #[derive(Serialize)]
+        struct Wire {
+            format: &'static str,
+            count: usize,
+            metadata: Memory,
+            poses: Memory,
+        }
+        Wire {
+            format: "entity-sprite-poses-memory-v1",
+            count: self.count,
+            metadata: Memory {
+                offset: self.metadata.as_ptr() as usize,
+                byte_length: self.metadata.len(),
+            },
+            poses: Memory {
+                offset: self.poses.as_ptr() as usize,
+                byte_length: self.poses.len() * size_of::<f64>(),
+            },
+        }
+        .serialize(serializer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn crowd_snapshot() -> WorldSnapshot {
+        let runtime = EngineRuntime::load_source(
+            "crowd",
+            "main.luau",
+            "return {start=function()end,update=function()end}",
+            None,
+        )
+        .unwrap();
+        let mut snapshot = runtime.observe();
+        for i in 0..70 {
+            let id = format!("enemy_{i:02}");
+            let name = if i < 10 { "兵".into() } else { id.clone() };
+            snapshot.entities.insert(
+                id.clone(),
+                EntitySnapshot {
+                    id,
+                    name,
+                    transform: Vec2 {
+                        x: i as f64 / 7.,
+                        y: -1.25,
+                    },
+                    rotation: 0.5,
+                    scale: Vec2 { x: 1., y: 2. },
+                    transform3d: None,
+                    sprite: Some(SpriteData {
+                        asset: "texture://crowd/test".into(),
+                        size: Vec2 { x: 0.8, y: 1.6 },
+                        visible: true,
+                        layer: 3,
+                        sheet: Some(unone_engine::SpriteSheet {
+                            columns: 2,
+                            rows: 1,
+                        }),
+                        frame: 1,
+                    }),
+                    shader_material: (i == 20).then(|| "water".into()),
+                    sprite_uniforms: BTreeMap::new(),
+                    sprite_appearance: None,
+                    mesh3d: None,
+                    rigidbody: None,
+                    animation: None,
+                },
+            );
+        }
+        snapshot
+    }
+    #[test]
+    fn only_main_entity_transport_compacts_simple_sprites_without_digest() {
+        let snapshot = crowd_snapshot();
+        assert_eq!(unone_web_set_entity_transport(1), 0);
+        assert_eq!(super::super::unone_web_set_observation_digest(1), 0);
+        assert!(Prepared::prepare(&snapshot).unwrap().is_none());
+        assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
+        let pack = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert_eq!(pack.count, 69);
+        let remainder = serde_json::to_value(Remainder(&snapshot.entities)).unwrap();
+        assert_eq!(remainder.as_object().unwrap().len(), 1);
+        assert_eq!(remainder["enemy_20"]["shader_material"], "water");
+        let meta: serde_json::Value = serde_json::from_slice(&pack.metadata).unwrap();
+        assert_eq!(meta["ids"].as_array().unwrap().len(), 70);
+        assert_eq!(meta["styles"].as_array().unwrap().len(), 2);
+        assert_eq!(meta["styles"][0]["name"], "兵");
+        assert!(meta["styles"][1].get("name").is_none());
+        assert_eq!(meta["styles"][0]["sprite"]["frame"], 1);
+        assert_eq!(&pack.poses[..6], &[0., 0., -1.25, 0.5, 1., 2.]);
+        assert_eq!(&pack.poses[20 * 6..21 * 6], &[1., 3., -1.25, 0.5, 1., 2.]);
+        let save = super::super::save_transport::prepare(None, true, 1).unwrap();
+        super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
+        let wire: serde_json::Value =
+            OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
+        assert_eq!(wire["world"]["entities"], remainder);
+        assert_eq!(wire["entity_poses"]["count"], 69);
+        assert_eq!(wire["entity_poses"]["poses"]["byte_length"], 69 * 48);
+        unload();
+        super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
+        let wire: serde_json::Value =
+            OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
+        assert_eq!(wire["world"]["entities"], serde_json::Value::Null);
+        assert!(wire["world_transport"]["fields"].get("entities").is_some());
+        assert!(wire.get("entity_poses").is_none());
+        assert_eq!(super::super::unone_web_set_observation_digest(1), 0);
+    }
+}

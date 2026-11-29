@@ -78,3 +78,16 @@ test('a presenting host can turn off the observation digest; it stays on by defa
  {const {m}=make(true);m._unone_web_set_observation_digest=()=>-1;assert.throws(()=>createRuntimeCore(m,{observationDigest:false}),/OBSERVATION_DIGEST_UNAVAILABLE/);}
  assert.throws(()=>createRuntimeCore(make(true).m,{observationDigest:'no'}),/OBSERVATION_DIGEST_POLICY_INVALID/);
 });
+test('packed poses require both presenter opt-in and a digest-off capable runtime',()=>{
+ const boot=(options,withPose=true)=>{
+  const calls=[],module={HEAPU8:new Uint8Array(8192),
+   _unone_web_set_observation_digest:value=>{calls.push(['digest',value]);return 0;}};
+  if(withPose)module._unone_web_set_entity_transport=value=>{calls.push(['poses',value]);return 0;};
+  const core=createRuntimeCore(module,options);
+  return [calls,core.report().entity_poses];
+ };
+ assert.deepEqual(boot({packEntityPoses:true,observationDigest:false}),[[['digest',0],['poses',1]],'on']);
+ assert.deepEqual(boot({packEntityPoses:true,observationDigest:false},false),[[['digest',0]],'off']);
+ assert.deepEqual(boot({packEntityPoses:true}),[[],'off']);
+ assert.deepEqual(boot({observationDigest:false}),[[['digest',0]],'off']);
+});

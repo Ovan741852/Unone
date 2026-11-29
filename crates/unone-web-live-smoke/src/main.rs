@@ -7,6 +7,7 @@ mod ui_transport;
 mod save_transport;
 mod ui_tree_transport;
 mod world_transport;
+mod entity_pose_transport;
 mod deferred_data;
 use unone_engine::{
     Diagnostic, EngineRuntime, HostInputState, HostProject, Vec2, WorldSnapshot, parse_input_frame,

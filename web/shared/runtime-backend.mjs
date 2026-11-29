@@ -19,7 +19,7 @@ export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobP
    catch(error){shutdown(error);return;}
    metrics=data.metrics??metrics;current=null;clearTimeout(request.timer);request.resolve(value);
   };
- }else core=createRuntimeCore(await loadRuntime(url),{url,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,...(profiler?{profile:true}:{})});
+ }else core=createRuntimeCore(await loadRuntime(url),{url,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,...(profiler?{profile:true}:{})});
  async function dispatch(command,event=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
    const id=++serial,recycled=receiver.takeRecycled();
