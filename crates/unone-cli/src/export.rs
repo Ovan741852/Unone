@@ -45,6 +45,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
         "shared/player-errors.mjs",
         "shared/ui-tree-publication.mjs",
         "shared/world-field-publication.mjs",
+        "shared/entity-poses.mjs",
         "renderer/presentation3d.js",
         "shared/projected-geometry.js",
         "shared/projected-base64.js",
@@ -662,7 +663,7 @@ mod tests {
                 assert_eq!(output.join("web/shared").join(name).is_file(), !minimal,
                     "disabled UI cannot retain a dangling {name} module");
             }
-            for name in ["player-completion.mjs", "player-performance-feed.mjs", "player-memory.mjs", "retained-image-generation.mjs", "ui-tree-publication.mjs", "world-field-publication.mjs"] {
+            for name in ["player-completion.mjs", "player-performance-feed.mjs", "player-memory.mjs", "retained-image-generation.mjs", "ui-tree-publication.mjs", "world-field-publication.mjs", "entity-poses.mjs"] {
                 assert!(output.join("web/shared").join(name).is_file(),
                     "always-imported host dependency {name} survives the UI-disabled export");
             }
