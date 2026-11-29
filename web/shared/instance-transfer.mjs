@@ -169,7 +169,7 @@ export class InstanceReceiver {
     }else if(value?.world||value?.observation?.world){nextImages=new Map();}
     for(const id of packet.removed??[]){const old=this.buffers.get(id);if(old)this.recycled.push(old);this.buffers.delete(id);}for(const {id,buffer}of packet.updates??[]){const old=this.buffers.get(id);if(old)this.recycled.push(old);this.buffers.set(id,buffer);}
     if(Object.hasOwn(packet,'ui_tree')){const snapshot=value?.world?value:value.observation,restored={...snapshot,world:{...snapshot.world,ui:nextUi.publication.value}};value=value.world?restored:{...value,observation:restored};}
-    if(packet.save){const snapshot=value?.world?value:value.observation,restored=attachSavePublication({...snapshot,save_payload:nextSave.publication.value},nextSave.publication);value=value.world?restored:{...value,observation:restored};}
+    if(packet.save){const snapshot=value?.world?value:value.observation,restored=attachSavePublication({...snapshot},nextSave.publication);value=value.world?restored:{...value,observation:restored};}
     // The structured clone is this receiver's fresh object; attach retained values in place.
     if(packet.world_fields){const world=(value?.world?value:value.observation).world;for(const [key,entry]of nextFields)world[key]=entry.publication.value;}
     this.images=nextImages;this.save=nextSave;this.ui=nextUi;this.fields=nextFields;return value;

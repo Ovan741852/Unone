@@ -42,6 +42,9 @@ directory on Android (`save.json`, removed with the app). Other desktops use
 `$XDG_DATA_HOME` (or `~/.local/share`)`/Unone/<project name>/save.json`. Project
 name characters that are not portable in a path (`% < > : " / \ | ? *`, controls,
 a trailing dot or space, device names such as `CON`) are written as `%XX`.
+The Web player borrows the save's encoded bytes from the core when they change and
+writes that text as is; it parses the JSON (and freezes it) only if something reads
+the snapshot's `save_payload`, so a large save costs a copy and a write, not a parse.
 Both players restore the payload before `Game.start` and write it again only when
 the committed encoding changes: after `Game.start` and after each successful tick,
 never on every frame. Native writes a synced `save.json.tmp` sibling and renames it

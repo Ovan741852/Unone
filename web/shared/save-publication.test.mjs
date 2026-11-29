@@ -23,6 +23,16 @@ test('save memory lease decodes once per immutable generation across heap growth
  releaseObservationResources(r.module);r.publish({text:'{"reloaded":true}',epoch:'2'});assert.notEqual(savePublication(readObservation(r.module)),savePublication(changed));
  first.save_payload={new:true};assert.equal(savePublication(first),undefined);assert.equal(serializedSavePayload(first),'{"new":true}');
 });
+test('the player persists a save without parsing it; reading the payload parses it once',()=>{
+ const r=runtime(),parse=JSON.parse;let saveParses=0;
+ JSON.parse=(text,...args)=>{if(typeof text==='string'&&text.startsWith('{"large"'))saveParses++;return parse(text,...args);};
+ try{
+  r.publish();const first=readObservation(r.module);
+  assert.equal(serializedSavePayload(first).length>100000,true);assert.equal(saveParses,0,'persisting needs only the text');
+  assert.equal(first.save_payload.nested[0].coins,7);assert.equal(first.save_payload,first.save_payload);assert.equal(saveParses,1);
+  r.publish({offset:2100});const next=readObservation(r.module);assert.equal(next.save_payload,first.save_payload);assert.equal(saveParses,1);
+ }finally{JSON.parse=parse;}
+});
 test('invalid lease metadata never silently reuses cached contents or exposes heap descriptors',()=>{
  const r=runtime();r.publish({text:'{"coins":7}'});const first=readObservation(r.module);assert.equal(first.save_transport,undefined);
  for(const edit of [v=>v.save_transport.revision='0',v=>v.save_transport.epoch='bad',v=>v.save_transport.memory.offset=-1,v=>v.save_transport.memory.byte_length=Infinity,v=>v.save_payload={coins:9},v=>v.save_transport.extra=true]){

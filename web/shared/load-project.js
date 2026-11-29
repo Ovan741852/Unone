@@ -127,7 +127,7 @@ function restoreSave(module,value,staged){
  if(!entry||entry.epoch!==wire.epoch||entry.revision!==wire.revision||entry.bytes!==memory.byte_length){
   entry={epoch:wire.epoch,revision:wire.revision,bytes:memory.byte_length,publication:createSavePublication(observationDecoder.decode(module.HEAPU8.subarray(memory.offset,memory.offset+memory.byte_length)))};
  }
- const {save_transport,...observation}=value,result=attachSavePublication({...observation,save_payload:entry.publication.value},entry.publication);
+ const {save_transport,...observation}=value,result=attachSavePublication(observation,entry.publication);
  staged.save=entry;return result;
 }
 function restoreImages(module,value,staged){
