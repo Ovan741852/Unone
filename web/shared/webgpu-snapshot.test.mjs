@@ -34,6 +34,14 @@ const entity = (id, layer = 0, extras = {}) => ({
 
 assert.ok(compareUtf8Ids("10", "2") < 0, "UTF-8 ordering must not use numeric-looking object-key order");
 assert.ok(compareUtf8Ids("é", "𐀀") < 0, "supplementary Unicode must use UTF-8 bytes");
+const representativeIds = ["", "a", "10", "2", "a\0", "aé", "é", "武學", "\uD7FF",
+  "\uD800", "\uDC00", "\uE000", "\uFFFD", "\uFFFF", "𐀀", "🍊", "a\uDC00z"];
+for (const left of representativeIds) {
+  for (const right of representativeIds) {
+    assert.equal(Math.sign(compareUtf8Ids(left,right)), Math.sign(Buffer.compare(Buffer.from(left),Buffer.from(right))),
+      "UTF-8 comparison must preserve byte order and replacement-character ties");
+  }
+}
 
 const summary = semanticSummary({
   project: "SnapshotContract",

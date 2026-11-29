@@ -10,6 +10,7 @@ export function frameOf(snapshot) {
 }
 
 const utf8Encoder = new TextEncoder();
+const hasSurrogate = /[\uD800-\uDFFF]/;
 
 function entityId(entity) {
   return String(entity?.id ?? "");
@@ -21,8 +22,14 @@ function spriteLayer(entity) {
 
 /** Compare identifiers by their UTF-8 bytes, never by locale or JS key order. */
 export function compareUtf8Ids(left, right) {
-  const leftBytes = utf8Encoder.encode(String(left ?? ""));
-  const rightBytes = utf8Encoder.encode(String(right ?? ""));
+  const leftId = String(left ?? ""), rightId = String(right ?? "");
+  if (leftId === rightId) return 0;
+  // BMP strings without surrogate code units have the same lexicographic
+  // order in JavaScript and UTF-8. Only paired and unpaired surrogates need
+  // the encoded comparison; this avoids two byte allocations for ordinary ids.
+  if (!hasSurrogate.test(leftId) && !hasSurrogate.test(rightId)) return leftId < rightId ? -1 : 1;
+  const leftBytes = utf8Encoder.encode(leftId);
+  const rightBytes = utf8Encoder.encode(rightId);
   const length = Math.min(leftBytes.length, rightBytes.length);
   for (let index = 0; index < length; index += 1) {
     if (leftBytes[index] !== rightBytes[index]) return leftBytes[index] - rightBytes[index];
