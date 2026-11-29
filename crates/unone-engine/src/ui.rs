@@ -645,7 +645,8 @@ impl UiImageQuad {
 /// hosts move the whole subtree by the point's projected offset from the centre
 /// each frame, so the game republishes nothing while the entity or camera moves.
 /// A missing entity hides the subtree. It cannot hold interactive nodes or another
-/// follow, and layout inspection leaves it to the game.
+/// follow. Previews and checks inspect it where it is drawn
+/// (`WorldSnapshot::presented_ui`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -692,6 +693,22 @@ impl UiNode {
                 for child in children { child.translate(dx, dy); }
             }
         }
+    }
+}
+
+impl crate::world::WorldSnapshot {
+    /// The published UI as the hosts draw it this frame: every following component
+    /// where its entity projects through the 2D camera at the UI's viewport aspect.
+    /// Previews, strict checks and verification inspect this tree.
+    pub fn presented_ui(&self) -> Option<UiTree> {
+        let tree = self.ui.as_deref()?;
+        if !tree.has_follow() { return Some(tree.clone()); }
+        let height = (self.camera.view_height / self.camera.zoom).max(0.0001);
+        let aspect = if tree.viewport_aspect.is_finite() && tree.viewport_aspect > 0.0 { tree.viewport_aspect } else { 16.0 / 9.0 };
+        let width = height * aspect;
+        Some(tree.resolve_follow(|follow| self.entities.get(&follow.entity).map(|entity| (
+            UI_DESIGN_WIDTH / 2.0 + (entity.transform.x + follow.x - self.camera.position.x) / width * UI_DESIGN_WIDTH,
+            UI_DESIGN_HEIGHT / 2.0 + (entity.transform.y + follow.y - self.camera.position.y) / height * UI_DESIGN_HEIGHT))))
     }
 }
 

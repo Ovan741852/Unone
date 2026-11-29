@@ -925,7 +925,7 @@ fn run() -> Result<ExitCode> {
                 if !run.ok {
                     return print_result(run, cli.json);
                 }
-                let Some(tree) = runtime.observe().ui else {
+                let Some(tree) = runtime.observe().presented_ui() else {
                     return print_result(
                         EngineResult::<serde_json::Value>::failure(
                             unone_engine::Diagnostic::error(

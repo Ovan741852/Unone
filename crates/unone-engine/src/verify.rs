@@ -520,7 +520,7 @@ fn layout_step(
             run.diagnostics,
         );
     }
-    let Some(tree) = runtime.observe().ui else {
+    let Some(tree) = runtime.observe().presented_ui() else {
         return step(
             &name,
             command,

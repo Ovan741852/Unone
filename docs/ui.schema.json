@@ -375,7 +375,7 @@
     },
     "UiFollow": {
       "additionalProperties": false,
-      "description": "A component that follows an entity, such as a name plate over a walking person.\nThe component and its descendants are authored as if the followed point (the\nentity's position plus `x`, `y` world units) were at the stage centre (50, 50);\nhosts move the whole subtree by the point's projected offset from the centre\neach frame, so the game republishes nothing while the entity or camera moves.\nA missing entity hides the subtree. It cannot hold interactive nodes or another\nfollow, and layout inspection leaves it to the game.",
+      "description": "A component that follows an entity, such as a name plate over a walking person.\nThe component and its descendants are authored as if the followed point (the\nentity's position plus `x`, `y` world units) were at the stage centre (50, 50);\nhosts move the whole subtree by the point's projected offset from the centre\neach frame, so the game republishes nothing while the entity or camera moves.\nA missing entity hides the subtree. It cannot hold interactive nodes or another\nfollow. Previews and checks inspect it where it is drawn\n(`WorldSnapshot::presented_ui`).",
       "properties": {
         "entity": {
           "type": "string"

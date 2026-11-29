@@ -1170,7 +1170,7 @@ fn ui_preview(
         result.diagnostics.extend(run.diagnostics);
         return result;
     }
-    let Some(tree) = runtime.observe().ui else {
+    let Some(tree) = runtime.observe().presented_ui() else {
         return EngineResult::failure(Diagnostic::error(
             "UI_TREE_NOT_PUBLISHED",
             "The game has not published a UI tree",

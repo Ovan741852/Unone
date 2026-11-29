@@ -625,8 +625,10 @@ The game republishes the component only when its text, look or visibility
 changes. A missing entity hides it. A following component cannot hold
 interactive nodes (buttons, input regions, sliders, comboboxes, text inputs or
 scroll views) or another following component: hit testing places nothing in it,
-so a clickable mark stays an ordinary node. Layout inspection skips following
-components, so decluttering them against the HUD remains the game's job.
+so a clickable mark stays an ordinary node. `game ui preview`, strict checks and
+verification inspect a following component where it is drawn that frame
+(`WorldSnapshot::presented_ui`), so its overlaps are found and approved like any
+other node's.
 
 ## Verify the actual player and fonts
 

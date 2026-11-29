@@ -541,6 +541,7 @@ export type UiPanelNode = UiPlacement & {
 -- children are authored as if the followed point (the entity's position plus x, y
 -- world units) were at the stage centre (50, 50), and hosts move them with it each
 -- frame. No interactive nodes or nested follow inside; a missing entity hides it.
+-- Previews inspect it where it is drawn.
 export type UiFollow = {read entity: string, read x: number?, read y: number?}
 export type UiComponentNode = UiPlacement & {
     -- Grouping does not transform read children: their coordinates remain in the
