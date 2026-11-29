@@ -642,6 +642,15 @@ sprite definitions and exact binary 2D transforms. The host still receives the
 usual complete entity map. The profile reports `entity_poses/metadata_decode`
 and `entity_poses/restore` in place of the packed entities' JSON decode. Worker
 mode and the digested comparison path retain the canonical JSON transport.
+The pack carries two revisions. Identical metadata (ids and sprite styles) keeps
+`metadata_revision`, so the host does not parse it again; identical metadata and
+bit-identical poses keep `revision`, so the host reads no WASM memory and reuses
+its previous entity map (or rebuilds only the map around a changed JSON
+remainder). With a new `revision` and the same metadata, an entity whose pose
+did not change keeps its previous immutable object. `metadata_decode` reports
+`changed:false` and zero bytes when nothing was read. A scene holding a large
+pool of hidden, unmoving sprites therefore costs a pack and a comparison per
+tick in WASM, not a decode and rebuild in JavaScript.
 
 With `?unone_profile=1`, the official production host also records one `wake`
 event per admitted scheduler RAF in that same bounded profiler ring. The

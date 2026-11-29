@@ -15,6 +15,21 @@ const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
 thread_local! {
     static ENABLED:Cell<bool>=const{Cell::new(false)};
     static LIVE:RefCell<Option<Prepared>>=const{RefCell::new(None)};
+    // Never reset, so a revision is never reused within one module instance,
+    // across project reloads included.
+    static REVISION:Cell<u64>=const{Cell::new(0)};
+}
+
+fn next_revision() -> u64 {
+    REVISION.with(|revision| {
+        let next = revision.get() + 1;
+        revision.set(next);
+        next
+    })
+}
+/// Exact bit equality: `-0.0` and `0.0` are different poses on the wire.
+fn same_poses(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
 }
 
 #[unsafe(no_mangle)]
@@ -65,6 +80,7 @@ impl Serialize for Remainder<'_> {
     }
 }
 
+/// Every `SpriteData` field, so a new field cannot silently merge two styles.
 #[derive(PartialEq, Eq, Hash)]
 struct StyleKey<'a> {
     name: Option<&'a str>,
@@ -91,6 +107,10 @@ pub(super) struct Prepared {
     count: usize,
     metadata: Vec<u8>,
     poses: Vec<f64>,
+    // Unchanged bytes keep their revision, so the player reuses what it
+    // decoded: the metadata (ids and styles) and the entities built from poses.
+    metadata_revision: u64,
+    revision: u64,
 }
 impl Prepared {
     pub(super) fn prepare(snapshot: &WorldSnapshot) -> Result<Option<Self>, String> {
@@ -120,14 +140,15 @@ impl Prepared {
                 continue;
             };
             let name = (entity.name != *id).then_some(entity.name.as_str());
+            let SpriteData { asset, size, visible, layer, sheet, frame } = sprite;
             let key = StyleKey {
                 name,
-                asset: &sprite.asset,
-                size: [sprite.size.x.to_bits(), sprite.size.y.to_bits()],
-                visible: sprite.visible,
-                layer: sprite.layer,
-                sheet: sprite.sheet.map(|sheet| (sheet.columns, sheet.rows)),
-                frame: sprite.frame,
+                asset,
+                size: [size.x.to_bits(), size.y.to_bits()],
+                visible: *visible,
+                layer: *layer,
+                sheet: sheet.map(|sheet| (sheet.columns, sheet.rows)),
+                frame: *frame,
             };
             let style = *style_ids.entry(key).or_insert_with(|| {
                 let index = metadata.styles.len();
@@ -147,10 +168,30 @@ impl Prepared {
         if metadata.len() > MAX_METADATA_BYTES {
             return Ok(None);
         }
+        let (metadata_revision, revision) = LIVE.with(|live| {
+            let live = live.borrow();
+            let previous = live.as_ref();
+            let metadata_revision = match previous {
+                Some(previous) if previous.metadata == metadata => previous.metadata_revision,
+                _ => next_revision(),
+            };
+            let revision = match previous {
+                Some(previous)
+                    if previous.metadata_revision == metadata_revision
+                        && same_poses(&previous.poses, &poses) =>
+                {
+                    previous.revision
+                }
+                _ => next_revision(),
+            };
+            (metadata_revision, revision)
+        });
         Ok(Some(Self {
             count,
             metadata,
             poses,
+            metadata_revision,
+            revision,
         }))
     }
     pub(super) fn commit(prepared: Option<Self>) {
@@ -168,12 +209,16 @@ impl Serialize for Prepared {
         struct Wire {
             format: &'static str,
             count: usize,
+            revision: String,
+            metadata_revision: String,
             metadata: Memory,
             poses: Memory,
         }
         Wire {
             format: "entity-sprite-poses-memory-v1",
             count: self.count,
+            revision: self.revision.to_string(),
+            metadata_revision: self.metadata_revision.to_string(),
             metadata: Memory {
                 offset: self.metadata.as_ptr() as usize,
                 byte_length: self.metadata.len(),
@@ -263,6 +308,29 @@ mod tests {
         assert_eq!(wire["world"]["entities"], remainder);
         assert_eq!(wire["entity_poses"]["count"], 69);
         assert_eq!(wire["entity_poses"]["poses"]["byte_length"], 69 * 48);
+        unload();
+        assert_eq!(unone_web_set_entity_transport(1), 0);
+        assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
+        let mut snapshot = snapshot;
+        let first = Prepared::prepare(&snapshot).unwrap().unwrap();
+        let (metadata_revision, revision) = (first.metadata_revision, first.revision);
+        Prepared::commit(Some(first));
+        let same = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert_eq!((same.metadata_revision, same.revision), (metadata_revision, revision),
+            "an unchanged crowd keeps both revisions");
+        Prepared::commit(Some(same));
+        snapshot.entities.get_mut("enemy_03").unwrap().transform.x = -0.;
+        snapshot.entities.get_mut("enemy_00").unwrap().transform.x = -0.;
+        let moved = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert_eq!(moved.metadata_revision, metadata_revision, "ids and styles did not change");
+        assert!(moved.revision > revision, "a pose changed, even only the sign of zero");
+        let moved_revision = moved.revision;
+        Prepared::commit(Some(moved));
+        snapshot.entities.get_mut("enemy_04").unwrap().sprite.as_mut().unwrap().frame = 0;
+        let restyled = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert!(restyled.metadata_revision > moved_revision);
+        assert!(restyled.revision > restyled.metadata_revision);
+        Prepared::commit(Some(restyled));
         unload();
         super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
         let wire: serde_json::Value =

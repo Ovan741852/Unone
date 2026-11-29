@@ -55,3 +55,40 @@ test('legacy world and detached responses stay unchanged',()=>{
  const plan={revision:12};
  assert.equal(restoreEntityPoses({},plan),plan);
 });
+test('unchanged revisions reuse decoded metadata, entity objects and the whole map',()=>{
+ const first=fixture(),module=first.module;
+ const tick=(revision,metadataRevision,change)=>{
+  const input=fixture();
+  module.HEAPU8.set(input.module.HEAPU8);
+  change?.(new Float64Array(module.HEAPU8.buffer,4096,input.poses.length));
+  input.value.entity_poses.revision=revision;input.value.entity_poses.metadata_revision=metadataRevision;
+  return restoreEntityPoses(module,input.value).world.entities;
+ };
+ const a=tick('10','9');
+ // The same revision: WASM memory is not read again, and the remainder is a fresh JSON object.
+ module.HEAPU8.fill(0);
+ const b=tick('10','9');
+ assert.deepEqual(b,first.expected);
+ assert.equal(b.soldier_0,a.soldier_0);
+ // A moved soldier with unchanged metadata: only its object is rebuilt, metadata is not parsed.
+ const c=tick('11','9',poses=>{poses[1]=99;});
+ assert.equal(c.__proto__.transform.x,99,'pose index 0 is the first packed id');
+ assert.notEqual(c.__proto__,a.__proto__);
+ assert.equal(c.soldier_0,a.soldier_0);
+ // Corrupt metadata under an unchanged metadata revision is never parsed.
+ const d=(()=>{const input=fixture();module.HEAPU8.set(input.module.HEAPU8);module.HEAPU8.fill(0x7b,32,96);
+  input.value.entity_poses.revision='12';input.value.entity_poses.metadata_revision='9';
+  return restoreEntityPoses(module,input.value).world.entities;})();
+ assert.equal(d.soldier_0,a.soldier_0);
+ // A new metadata revision parses again and rebuilds every packed entity.
+ const e=tick('14','13');
+ assert.deepEqual(e,first.expected);
+ assert.notEqual(e.soldier_0,a.soldier_0);
+});
+test('revisions arrive together and as positive decimal strings',()=>{
+ for(const [revision,metadataRevision] of [['1',undefined],[undefined,'1'],[1,'1'],['01','1'],['1','x']]){
+  const input=fixture();
+  input.value.entity_poses.revision=revision;input.value.entity_poses.metadata_revision=metadataRevision;
+  assert.throws(()=>restoreEntityPoses(input.module,input.value),/ENTITY_TRANSPORT_INVALID/);
+ }
+});
