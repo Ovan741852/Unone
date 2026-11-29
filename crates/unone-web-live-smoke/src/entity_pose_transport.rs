@@ -1,9 +1,11 @@
 //! The official player's presentation-only transport for crowds of 2D sprites.
 //! Native and digested snapshots keep their original complete JSON representation.
 //!
-//! Visible sprites send their poses every publication; hidden ones (a battle's idle
-//! pools, a town's off-screen props) change rarely, so their poses ride in the
-//! metadata, which the player decodes again only when its revision changes.
+//! Visible sprites send their poses every publication. A hidden sprite that did not
+//! move since the last pack (an idle pool slot, a town's off-screen prop) rides in
+//! the metadata, which the player decodes again only when its revision changes; a
+//! hidden one that keeps moving (a battle actor's logical root drawn by a separate
+//! visual) stays with the poses so the metadata does not change every tick.
 use super::*;
 use std::{
     cell::Cell,
@@ -20,6 +22,9 @@ const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
 thread_local! {
     static ENABLED:Cell<bool>=const{Cell::new(false)};
     static LIVE:RefCell<Option<Prepared>>=const{RefCell::new(None)};
+    // The last pose of every hidden sprite and the pack that saw it, to tell a still
+    // hidden sprite from a moving one.
+    static HIDDEN:RefCell<(u64,HashMap<String,(u64,[f64;POSE_VALUES])>)>=RefCell::new((0,HashMap::new()));
     // Never reset, so a revision is never reused within one module instance,
     // across project reloads included.
     static REVISION:Cell<u64>=const{Cell::new(0)};
@@ -49,6 +54,7 @@ pub extern "C" fn unone_web_set_entity_transport(mode: i32) -> i32 {
 
 pub(super) fn clear() {
     LIVE.with(|live| *live.borrow_mut() = None);
+    HIDDEN.with(|hidden| hidden.borrow_mut().1.clear());
 }
 pub(super) fn unload() {
     clear();
@@ -161,6 +167,9 @@ impl Prepared {
         };
         let mut style_ids = HashMap::new();
         let mut poses = Vec::with_capacity(sprites * POSE_VALUES);
+        let mut hidden = HIDDEN.with(|hidden| std::mem::take(&mut *hidden.borrow_mut()));
+        hidden.0 += 1;
+        let pack = hidden.0;
         for (id, entity) in &snapshot.entities {
             let index = metadata.ids.len();
             metadata.ids.push(id);
@@ -195,12 +204,23 @@ impl Prepared {
                 f64::from(*frame),
                 *order,
             ];
-            if *visible {
-                poses.extend_from_slice(&pose);
-            } else {
+            let still = !*visible && match hidden.1.get_mut(id.as_str()) {
+                Some(last) => {
+                    let unmoved = same_poses(&last.1, &pose);
+                    *last = (pack, pose);
+                    unmoved
+                }
+                // Newly hidden: still once it holds for a pack.
+                None => { hidden.1.insert(id.clone(), (pack, pose)); false }
+            };
+            if still {
                 metadata.still.push((index, pose));
+            } else {
+                poses.extend_from_slice(&pose);
             }
         }
+        hidden.1.retain(|_, (seen, _)| *seen == pack);
+        HIDDEN.with(|slot| *slot.borrow_mut() = hidden);
         let count = poses.len() / POSE_VALUES;
         let metadata = serde_json::to_vec(&metadata).map_err(|error| error.to_string())?;
         if metadata.len() > MAX_METADATA_BYTES {
@@ -388,8 +408,11 @@ mod tests {
         // A hidden sprite leaves the pose packet for the metadata; moving it restyles nothing
         // the player draws every frame, only the metadata.
         snapshot.entities.get_mut("enemy_07").unwrap().sprite.as_mut().unwrap().visible = false;
+        let just_hidden = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert_eq!(just_hidden.count, 69, "a sprite hidden this pack still sends its pose");
+        Prepared::commit(Some(just_hidden));
         let hidden = Prepared::prepare(&snapshot).unwrap().unwrap();
-        assert_eq!(hidden.count, 68);
+        assert_eq!(hidden.count, 68, "unmoved for a pack, it rides in the metadata");
         assert_eq!(hidden.poses.len(), 68 * 8);
         let meta: serde_json::Value = serde_json::from_slice(&hidden.metadata).unwrap();
         assert_eq!(meta["still"].as_array().unwrap().len(), 1);
@@ -403,11 +426,24 @@ mod tests {
         assert!(visible_moved.revision > hidden_revision);
         Prepared::commit(Some(visible_moved));
         snapshot.entities.get_mut("enemy_07").unwrap().transform.y = 3.;
-        let still_moved = Prepared::prepare(&snapshot).unwrap().unwrap();
-        assert!(still_moved.metadata_revision > hidden_metadata, "a hidden pose lives in the metadata");
+        let hidden_moved = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert!(hidden_moved.metadata_revision > hidden_metadata, "a hidden sprite that moves leaves the metadata");
+        assert_eq!(hidden_moved.count, 69, "and sends its pose while it keeps moving");
+        Prepared::commit(Some(hidden_moved));
+        for step in 1..4 {
+            snapshot.entities.get_mut("enemy_07").unwrap().transform.y = 3. + f64::from(step);
+            let moving = Prepared::prepare(&snapshot).unwrap().unwrap();
+            assert_eq!(moving.count, 69);
+            let moving_metadata = moving.metadata_revision;
+            Prepared::commit(Some(moving));
+            let again = { snapshot.entities.get_mut("enemy_07").unwrap().transform.y += 0.5; Prepared::prepare(&snapshot).unwrap().unwrap() };
+            assert_eq!(again.metadata_revision, moving_metadata, "a hidden sprite moving every pack keeps the metadata unchanged");
+            Prepared::commit(Some(again));
+        }
         for entity in snapshot.entities.values_mut() {
             if let Some(sprite) = entity.sprite.as_mut() { sprite.visible = false; }
         }
+        Prepared::commit(Some(Prepared::prepare(&snapshot).unwrap().unwrap()));
         let all_hidden = Prepared::prepare(&snapshot).unwrap().unwrap();
         assert_eq!(all_hidden.count, 0, "a crowd that is all hidden sends no poses");
         assert!(all_hidden.poses.is_empty());
