@@ -105,3 +105,37 @@ test('UI, image and save generation caches commit together only after all descri
  publish(2);const changed=readObservation(r.module);
  assert.equal(changed.world.ui.children[0].text,'tree2');assert.equal(changed.world.ui_image_batches.art.quads[0].asset,'texture://2');assert.equal(changed.save_payload.coins,2);
 });
+test('a delta keeps unchanged children of the previous generation and decodes only changed ones',()=>{
+ const {module,publish}=runtime();
+ const child=(i,x)=>({kind:'text',id:'c'+i,text:'n'+i,rect:{x,y:0,width:1,height:1}});
+ const screen=children=>({kind:'screen',id:'root',node:'stage',children});
+ const first=Array.from({length:10},(_,i)=>child(i,i));
+ publish({text:JSON.stringify(screen(first)),revision:'1'});
+ const a=readObservation(module).world.ui;
+ const moved=first.map((c,i)=>i===3?child(3,30.5):c),text=JSON.stringify(screen(moved)),offset=8192;
+ const at=text.indexOf(JSON.stringify(moved[3])),end=at+JSON.stringify(moved[3]).length;
+ const delta={base:'1',count:10,changed:[[3,offset+at,offset+end]]};
+ publish({text,revision:'2',offset,extra:{}});
+ module.HEAPU8.fill(0x20,offset,offset+at);// unchanged bytes are never read
+ const wire={world:{frame:2},ui_tree_transport:{format:'ui-tree-memory-v1',epoch:'1',revision:'2',memory:{offset,byte_length:encoder.encode(text).length},delta}};
+ const bytes=encoder.encode(JSON.stringify(wire));module.HEAPU8.set(bytes,16);module._unone_web_observation_len=()=>bytes.length;
+ const b=readObservation(module).world.ui;
+ assert.equal(b.children[0],a.children[0]);assert.equal(b.children[9],a.children[9]);
+ assert.notEqual(b.children[3],a.children[3]);assert.equal(b.children[3].rect.x,30.5);
+ assert(Object.isFrozen(b)&&Object.isFrozen(b.children)&&Object.isFrozen(b.children[3].rect));
+ assert.equal(uiTreePublication(b).bytes,encoder.encode(text).length);
+});
+test('a delta that does not match the held generation, or is malformed, is not applied',async()=>{
+ const {applyUiTreeDelta}=await import('./ui-tree-publication.mjs');
+ const child=i=>({kind:'text',id:'c'+i,text:'n'+i,rect:{x:i,y:0,width:1,height:1}});
+ const previous=createUiTreePublication(JSON.stringify({kind:'screen',id:'root',node:'stage',children:Array.from({length:10},(_,i)=>child(i))}));
+ const heap=encoder.encode('    '+JSON.stringify(child(3))+'    ');const memory={offset:0,byte_length:heap.length},span=[4,heap.length-4];
+ const ok=applyUiTreeDelta(heap,memory,previous,{base:'1',count:10,changed:[[3,...span]]});
+ assert.equal(ok.value.children[2],previous.value.children[2]);assert.equal(ok.text,'    '+JSON.stringify(child(3))+'    ');
+ const grown=applyUiTreeDelta(heap,memory,previous,{base:'1',count:11,changed:[[10,...span]]});
+ assert.equal(grown.value.children.length,11);assert.equal(grown.value.children[10].id,'c3');
+ for(const delta of [{base:'1',count:10,changed:[[3,0,4]]},{base:'1',count:10,changed:[[3,...span],[3,...span]]},
+   {base:'1',count:12,changed:[[10,...span]]},{base:'1',count:10,changed:[[10,...span]]},{base:1,count:10,changed:[]},{base:'1',count:10,changed:[],extra:1}])
+  assert.throws(()=>applyUiTreeDelta(heap,memory,previous,delta),/UI_TREE_PUBLICATION_INVALID/);
+ assert.throws(()=>applyUiTreeDelta(heap,memory,createUiTreePublication('{"kind":"text"}'),{base:'1',count:1,changed:[]}),/UI_TREE_PUBLICATION_INVALID/);
+});

@@ -109,6 +109,35 @@ function reuseChildren(view,text,previous){
  const value=Object.freeze({...root,children:Object.freeze(children)});
  return {value,spans};
 }
+// Core names the changed direct children of a new generation of the same
+// screen (delta {base,count,changed:[[index,start,end]]}, heap offsets). The
+// other children are the previous generation's frozen nodes; only changed
+// bytes are decoded. The text is decoded from a private copy only if asked for
+// (worker transfer, a later full comparison).
+export function applyUiTreeDelta(heap,memory,previous,delta){
+ const root=previous?.value,invalid=()=>{throw Error('UI_TREE_PUBLICATION_INVALID');};
+ if(!root||publications.get(root)!==previous||root.kind!=='screen'||!Array.isArray(root.children))invalid();
+ if(!delta||typeof delta!=='object'||typeof delta.base!=='string'||!Number.isSafeInteger(delta.count)||delta.count<1||delta.count>4096
+  ||!Array.isArray(delta.changed)||delta.changed.length>delta.count||Object.keys(delta).some(k=>!['base','count','changed'].includes(k)))invalid();
+ const start=memory.offset,end=memory.offset+memory.byte_length;
+ if(memory.byte_length>UI_TREE_MAX_ENCODED_BYTES)throw Error('UI_TREE_PUBLICATION_LIMIT');
+ const children=new Array(delta.count);let last=-1;
+ for(const item of delta.changed){
+  if(!Array.isArray(item)||item.length!==3)invalid();
+  const [index,from,to]=item;
+  if(!Number.isSafeInteger(index)||index<=last||index>=delta.count||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)
+   ||from<start||to>end||to<=from||heap[from]!==0x7b||heap[to-1]!==0x7d)invalid();
+  last=index;
+  const node=JSON.parse(utf8.decode(heap.subarray(from,to)));
+  if(!node||typeof node!=='object'||Array.isArray(node))invalid();
+  children[index]=freezeJson(node);
+ }
+ for(let i=0;i<delta.count;i++)if(children[i]===undefined){if(i>=root.children.length)invalid();children[i]=root.children[i];}
+ const value=Object.freeze({...root,children:Object.freeze(children)});
+ const copy=heap.slice(start,end);let text=null;
+ const entry=Object.freeze({value,get text(){return text??=utf8.decode(copy);},bytes:memory.byte_length,token:Object.freeze({})});
+ publications.set(value,entry);return entry;
+}
 export function decodeUiTreePublication(view,previous){
  if(view.byteLength>UI_TREE_MAX_ENCODED_BYTES)throw Error('UI_TREE_PUBLICATION_LIMIT');
  const text=utf8.decode(view),bytes=view.byteLength-(view[0]===0xef&&view[1]===0xbb&&view[2]===0xbf?3:0);

@@ -6,15 +6,76 @@ use std::{cell::RefCell, sync::Arc};
 pub(super) const MAX_ENCODED_BYTES:usize=64*1024*1024;
 
 #[derive(Clone)]
-struct Lease { revision:u64, bytes:Arc<Vec<u8>> }
+struct Lease { revision:u64, bytes:Arc<Vec<u8>>, children:Option<Arc<Children>> }
+/// Where a screen's direct children sit in its compact serde JSON. The bytes
+/// before the first child and after the last one hold every other root field.
+struct Children { open:usize, close:usize, spans:Vec<(usize,usize)> }
+/// Fewer children parse about as fast as they compare.
+const MIN_DELTA_CHILDREN:usize=8;
+const MAX_DELTA_CHILDREN:usize=4096;
+
+/// Spans of `{"kind":"screen",...,"children":[{..},{..}],...}`'s children, found
+/// by depth over trusted compact serde output. Anything else has no spans.
+fn children_of(bytes:&[u8])->Option<Children>{
+    const KEY:&[u8]=b"\"children\":[";
+    if !bytes.starts_with(br#"{"kind":"screen","#){return None;}
+    let (mut depth,mut quoted,mut escaped)=(0usize,false,false);
+    let mut at=0;
+    // The root's own children key, at depth 1 outside any string.
+    let open=loop{
+        let byte=*bytes.get(at)?;
+        if quoted{if escaped{escaped=false}else if byte==b'\\'{escaped=true}else if byte==b'"'{quoted=false}}
+        else if byte==b'"'{if depth==1&&bytes[at..].starts_with(KEY){break at+KEY.len();}quoted=true}
+        else if byte==b'{'||byte==b'['{depth+=1}
+        else if byte==b'}'||byte==b']'{depth=depth.checked_sub(1)?}
+        at+=1;
+    };
+    let mut spans=Vec::new();
+    let mut at=open;
+    loop{
+        match *bytes.get(at)?{
+            b']'=>return Some(Children{open,close:at,spans}),
+            b','=>at+=1,
+            b'{'=>{
+                if spans.len()>=MAX_DELTA_CHILDREN{return None;}
+                let start=at;let (mut depth,mut quoted,mut escaped)=(0usize,false,false);
+                loop{
+                    let byte=*bytes.get(at)?;at+=1;
+                    if quoted{if escaped{escaped=false}else if byte==b'\\'{escaped=true}else if byte==b'"'{quoted=false}}
+                    else if byte==b'"'{quoted=true}
+                    else if byte==b'{'||byte==b'['{depth+=1}
+                    else if byte==b'}'||byte==b']'{depth-=1;if depth==0{break}}
+                }
+                spans.push((start,at));
+            }
+            _=>return None,
+        }
+    }
+}
+#[derive(Serialize)]
+struct Delta { base:String, count:usize, changed:Vec<(usize,usize,usize)> }
+/// Changed children of `next` against `previous` (the same screen root), or
+/// none when too many changed for a delta to save work.
 #[derive(Default)]
 struct State { epoch:u64, revision:u64, current:Option<Lease> }
 thread_local! { static CURRENT:RefCell<State>=RefCell::new(State::default()); }
 
 #[derive(Serialize)]
 struct Memory { offset:usize, byte_length:usize }
+fn delta(previous:&Lease,next:&[u8],children:&Children,base_offset:usize)->Option<Delta>{
+    let old=previous.children.as_ref()?;
+    let old_bytes=previous.bytes.as_slice();
+    if children.spans.len()<MIN_DELTA_CHILDREN||old_bytes[..old.open]!=next[..children.open]||old_bytes[old.close..]!=next[children.close..]{return None;}
+    let mut changed=Vec::new();
+    for (index,&(start,end)) in children.spans.iter().enumerate(){
+        let same=old.spans.get(index).is_some_and(|&(a,b)|old_bytes[a..b]==next[start..end]);
+        if !same{changed.push((index,base_offset+start,base_offset+end));}
+    }
+    (changed.len()*2<=children.spans.len()).then(||Delta{base:previous.revision.to_string(),count:children.spans.len(),changed})
+}
 #[derive(Serialize)]
-struct Descriptor { format:&'static str, epoch:String, revision:String, memory:Memory }
+struct Descriptor { format:&'static str, epoch:String, revision:String, memory:Memory,
+    #[serde(skip_serializing_if="Option::is_none")] delta:Option<Delta> }
 #[derive(Serialize)]
 pub(super) struct Prepared {
     #[serde(skip_serializing_if="Option::is_none")]
@@ -44,15 +105,25 @@ pub(super) fn prepare(encoded:Option<&[u8]>,epoch:u64)->Result<Prepared,String>{
                 else {Some(Lease{revision:previous_revision.checked_add(1).ok_or("UI_TREE_TRANSPORT_REVISION_LIMIT")?,
                     // Arc<Vec> transfers one owned allocation, without the
                     // transient second byte buffer of Vec -> Arc<[u8]>.
-                    bytes:Arc::new(bytes.to_vec())})}
+                    bytes:Arc::new(bytes.to_vec()),children:children_of(bytes).map(Arc::new)})}
             }
             None=>None,
         };
         let revision=lease.as_ref().map_or(previous_revision,|lease|lease.revision);
         let releases_large_bytes=current.current.as_ref().is_some_and(|old|
             old.bytes.capacity()>1024*1024&&lease.as_ref().is_none_or(|new|new.bytes.len()<old.bytes.capacity()/4));
-        let descriptor=lease.as_ref().map(|lease|Descriptor {format:"ui-tree-memory-v1",epoch:epoch.to_string(),revision:lease.revision.to_string(),
-            memory:Memory {offset:lease.bytes.as_ptr() as usize,byte_length:lease.bytes.len()}});
+        // A new generation of the same screen also names its changed children,
+        // so the reader keeps the decoded rest of the previous generation.
+        let previous=current.current.as_ref().filter(|old|current.epoch==epoch&&old.revision==previous_revision);
+        let descriptor=lease.as_ref().map(|lease|{
+            let offset=lease.bytes.as_ptr() as usize;
+            let delta=match (previous,lease.children.as_ref()) {
+                (Some(old),Some(children)) if old.revision!=lease.revision=>delta(old,&lease.bytes,children,offset),
+                _=>None,
+            };
+            Descriptor {format:"ui-tree-memory-v1",epoch:epoch.to_string(),revision:lease.revision.to_string(),
+                memory:Memory {offset,byte_length:lease.bytes.len()},delta}
+        });
         Ok(Prepared{ui_tree_transport:descriptor,epoch,revision,lease,releases_large_bytes})
     })
 }
@@ -80,6 +151,49 @@ mod tests {
         CURRENT.with(|v|{let state=v.borrow();assert_eq!(state.revision,1);assert_eq!(state.current.as_ref().unwrap().bytes.as_slice(),br#"{"kind":"screen","id":"one"}"#);});
         assert!(old.upgrade().is_some());
         prepare(Some(br#"{"kind":"screen","id":"two"}"#),101).unwrap().commit();assert!(old.upgrade().is_none());
+    }
+    fn screen(id:&str,children:&[String])->Vec<u8>{
+        format!(r#"{{"kind":"screen","id":"{id}","node":"n","children":[{}],"budget":{{"max_nodes":4096}}}}"#,children.join(",")).into_bytes()
+    }
+    fn child(i:usize,x:f64)->String{format!(r#"{{"kind":"text","id":"c{i}","text":"名{i} \"}}]","rect":{{"x":{x},"y":0,"width":1,"height":1}}}}"#)}
+    #[test]
+    fn a_new_generation_of_the_same_screen_names_only_its_changed_children(){
+        let base:Vec<String>=(0..10).map(|i|child(i,i as f64)).collect();
+        let first=prepare(Some(&screen("s",&base)),401).unwrap();
+        assert!(descriptor(&first)["ui_tree_transport"].get("delta").is_none(),"nothing to compare with yet");
+        first.commit();
+        let mut moved=base.clone();moved[3]=child(3,30.5);
+        let bytes=screen("s",&moved);
+        let next=prepare(Some(&bytes),401).unwrap();
+        let wire=descriptor(&next)["ui_tree_transport"].clone();
+        let offset=wire["memory"]["offset"].as_u64().unwrap() as usize;
+        assert_eq!(wire["delta"]["base"],"1");assert_eq!(wire["delta"]["count"],10);
+        let changed=wire["delta"]["changed"].as_array().unwrap();
+        assert_eq!(changed.len(),1);assert_eq!(changed[0][0],3);
+        let (start,end)=(changed[0][1].as_u64().unwrap() as usize-offset,changed[0][2].as_u64().unwrap() as usize-offset);
+        assert_eq!(&bytes[start..end],moved[3].as_bytes(),"spans skip quoted braces and brackets");
+        next.commit();
+        // An unchanged generation keeps its lease and needs no delta.
+        let same=prepare(Some(&bytes),401).unwrap();assert_eq!(revision(&same),2);
+        assert!(descriptor(&same)["ui_tree_transport"].get("delta").is_none());same.commit();
+        // Another root field, or most children changed, publishes the whole tree.
+        let renamed=prepare(Some(&screen("other",&moved)),401).unwrap();
+        assert!(descriptor(&renamed)["ui_tree_transport"].get("delta").is_none());drop(renamed);
+        let mostly:Vec<String>=(0..10).map(|i|child(i,if i<6{100.0}else{i as f64})).collect();
+        let churn=prepare(Some(&screen("s",&mostly)),401).unwrap();
+        assert!(descriptor(&churn)["ui_tree_transport"].get("delta").is_none());drop(churn);
+        // A grown screen lists its new children as changed.
+        let mut grown=moved.clone();grown.push(child(10,10.0));
+        let longer=prepare(Some(&screen("s",&grown)),401).unwrap();
+        let wire=descriptor(&longer)["ui_tree_transport"].clone();
+        assert_eq!(wire["delta"]["count"],11);assert_eq!(wire["delta"]["changed"][0][0],10);
+        // Small screens are parsed whole.
+        let small:Vec<String>=(0..4).map(|i|child(i,0.0)).collect();
+        prepare(Some(&screen("s",&small)),402).unwrap().commit();
+        let mut small2=small.clone();small2[0]=child(0,1.0);
+        assert!(descriptor(&prepare(Some(&screen("s",&small2)),402).unwrap())["ui_tree_transport"].get("delta").is_none());
+        assert!(children_of(br#"{"kind":"image"}"#).is_none());
+        assert!(children_of(br#"{"kind":"screen","id":"s","children":[{"a":[1}]}"#).is_none());
     }
     #[test]
     fn clear_disable_and_new_epoch_do_not_alias_generations(){

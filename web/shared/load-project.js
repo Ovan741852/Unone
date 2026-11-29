@@ -1,7 +1,7 @@
 import { restoreEntityPoses } from './entity-poses.mjs';
 import {retainImageResource} from './retained-image-generation.mjs';
 import {createSavePublication,attachSavePublication} from './save-publication.mjs';
-import {decodeUiTreePublication,UI_TREE_MAX_ENCODED_BYTES} from './ui-tree-publication.mjs';
+import {applyUiTreeDelta,decodeUiTreePublication,UI_TREE_MAX_ENCODED_BYTES} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,WORLD_FIELD_MAX_ENCODED_BYTES} from './world-field-publication.mjs';
 // Session selection belongs to the host load boundary; deterministic callers
 // continue passing their explicit seeds directly to loadProject.
@@ -96,14 +96,18 @@ function restoreUiTree(module,value,staged){
  if(wire===undefined){staged.uiTree=null;return value;}
  const memory=wire?.memory,invalid=()=>{throw Error('UI_TREE_TRANSPORT_INVALID');};
  if(!value.world||typeof value.world!=='object'||Array.isArray(value.world)||!wire
-  ||Object.keys(wire).some(k=>!['format','epoch','revision','memory'].includes(k))||wire.format!=='ui-tree-memory-v1'||!uint64(wire.epoch)||!uint64(wire.revision)
+  ||Object.keys(wire).some(k=>!['format','epoch','revision','memory','delta'].includes(k))||wire.format!=='ui-tree-memory-v1'||!uint64(wire.epoch)||!uint64(wire.revision)
   ||Object.hasOwn(value.world,'ui')||!memory||Object.keys(memory).some(k=>!['offset','byte_length'].includes(k))
   ||!Number.isSafeInteger(memory.offset)||memory.offset<0||!Number.isSafeInteger(memory.byte_length)||memory.byte_length<1||memory.byte_length>UI_TREE_MAX_ENCODED_BYTES
   ||!Number.isSafeInteger(memory.offset+memory.byte_length)||memory.offset+memory.byte_length>module.HEAPU8.byteLength)invalid();
  let entry=uiTrees.get(module);
  if(!entry||entry.epoch!==wire.epoch||entry.revision!==wire.revision||entry.bytes!==memory.byte_length){
   let publication;
-  try{publication=decodeUiTreePublication(module.HEAPU8.subarray(memory.offset,memory.offset+memory.byte_length),entry?.epoch===wire.epoch?entry.publication:null);}catch{invalid();}
+  // A delta against the generation this reader holds decodes only the changed children.
+  const base=entry?.epoch===wire.epoch?entry:null;
+  try{publication=wire.delta!==undefined&&base&&base.revision===wire.delta?.base
+   ?applyUiTreeDelta(module.HEAPU8,memory,base.publication,wire.delta)
+   :decodeUiTreePublication(module.HEAPU8.subarray(memory.offset,memory.offset+memory.byte_length),base?.publication??null);}catch{invalid();}
   entry={epoch:wire.epoch,revision:wire.revision,bytes:memory.byte_length,publication};
  }
  // This is the reader's fresh private JSON envelope. Restoring its one field
