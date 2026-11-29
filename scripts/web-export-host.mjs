@@ -22,7 +22,7 @@ export function resolveSystems(root,declared={}){
  return [...defaults].filter(([,d])=>d.enabled).map(([name])=>name).sort(order);
 }
 function replace(text,from,to){requireThat(text.split(from).length===2,'WEB_REFRESH_HOST_CONTRACT',from);return text.replace(from,to);}
-const disabledUi=new Set(['shared/ui-tree.js','shared/canvas-ui.mjs','shared/ui-text-input.mjs','shared/ui-cursor.mjs','shared/ui-style.mjs','shared/ui-presentation.mjs','shared/ui-image-batch.mjs','shared/ui-scroll.mjs','shared/ui-contract.mjs','shared/ui-geometry.mjs','renderer/ui-gpu.js']);
+const disabledUi=new Set(['shared/ui-tree.js','shared/canvas-ui.mjs','shared/ui-text-input.mjs','shared/ui-cursor.mjs','shared/ui-style.mjs','shared/ui-presentation.mjs','shared/ui-image-batch.mjs','shared/ui-scroll.mjs','shared/ui-follow.mjs','shared/ui-contract.mjs','shared/ui-geometry.mjs','renderer/ui-gpu.js']);
 const profileMarkers=['PROFILE_IMPORT','PROFILE_INIT','PROFILE_FRAME','PROFILE_INPUT','PROFILE_TICK_END','PROFILE_TICK','PROFILE_POST_TICK','PROFILE_WAKE','PROFILE_ERROR','DEVELOPER_IMPORT','DEVELOPER_CONNECT'];
 function player(source,on){
  if(!on.has('ui')){
@@ -30,6 +30,7 @@ function player(source,on){
   source=replace(source,"import {createUiTextInputHost} from '../shared/ui-text-input.mjs';","const createUiTextInputHost=()=>({draw:s=>s,pointer:()=>false,routeKey:()=>false,setExternalInput(){},suspend(){},dispose(){}});");
   source=replace(source,"import {createUiCursorHost,loadCursorImage} from '../shared/ui-cursor.mjs';","const createUiCursorHost=()=>({update:()=>disabledUiCompleted,ready:async()=>{},dispose(){},report:()=>({kind:'default'})});const loadCursorImage=async()=>null;");
   source=replace(source,"import {createUiScrollHost} from '../shared/ui-scroll.mjs';","const createUiScrollHost=()=>({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});");
+  source=replace(source,"import {createUiFollow} from '../shared/ui-follow.mjs';","const createUiFollow=()=>({resolve:s=>s});");
  }
  if(!on.has('audio'))source=replace(source,"import {createAudioPlayback} from '../shared/audio-playback.js';","const createAudioPlayback=async()=>null;");
  if(!on.has('save')){

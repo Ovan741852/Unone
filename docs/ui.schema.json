@@ -153,6 +153,17 @@
             "null"
           ]
         },
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UiFollow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "id": {
           "type": "string"
         },
@@ -359,6 +370,29 @@
       },
       "required": [
         "max_nodes"
+      ],
+      "type": "object"
+    },
+    "UiFollow": {
+      "additionalProperties": false,
+      "description": "A component that follows an entity, such as a name plate over a walking person.\nThe component and its descendants are authored as if the followed point (the\nentity's position plus `x`, `y` world units) were at the stage centre (50, 50);\nhosts move the whole subtree by the point's projected offset from the centre\neach frame, so the game republishes nothing while the entity or camera moves.\nA missing entity hides the subtree. It cannot hold interactive nodes or another\nfollow, and layout inspection leaves it to the game.",
+      "properties": {
+        "entity": {
+          "type": "string"
+        },
+        "x": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "entity"
       ],
       "type": "object"
     },

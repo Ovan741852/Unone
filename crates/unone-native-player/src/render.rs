@@ -2405,7 +2405,15 @@ impl Renderer {
         self.prepare(s)?;
         self.projected.prepare(&self.device,&self.queue,&self.textures,&s.projected_geometry)?;
         self.uploaded+=self.projected.uploaded;
-        self.ui.prepare(&self.device,&self.queue,s.ui.as_deref(),self.config.width,self.config.height,package)?;
+        // Following components sit where their entities project this frame.
+        let followed=s.ui.as_deref().filter(|tree|tree.has_follow()).map(|tree|{
+            let height=(s.camera.view_height/s.camera.zoom).max(0.0001);
+            let width=height*f64::from(self.config.width)/f64::from(self.config.height.max(1));
+            tree.resolve_follow(|follow|s.entities.get(&follow.entity).map(|entity|(
+                50.0+(entity.transform.x+follow.x-s.camera.position.x)/width*100.0,
+                50.0+(entity.transform.y+follow.y-s.camera.position.y)/height*100.0)))
+        });
+        self.ui.prepare(&self.device,&self.queue,followed.as_ref().or(s.ui.as_deref()),self.config.width,self.config.height,package)?;
         self.uploaded+=self.ui.upload_bytes;
         self.prepare_ms = started.elapsed().as_secs_f64() * 1000.;
         let started = std::time::Instant::now();

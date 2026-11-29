@@ -639,6 +639,102 @@ impl UiImageQuad {
     }
 }
 
+/// A component that follows an entity, such as a name plate over a walking person.
+/// The component and its descendants are authored as if the followed point (the
+/// entity's position plus `x`, `y` world units) were at the stage centre (50, 50);
+/// hosts move the whole subtree by the point's projected offset from the centre
+/// each frame, so the game republishes nothing while the entity or camera moves.
+/// A missing entity hides the subtree. It cannot hold interactive nodes or another
+/// follow, and layout inspection leaves it to the game.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UiFollow {
+    pub entity: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+}
+
+impl UiFollow {
+    fn validate(&self, id: &str) -> Result<(), String> {
+        if self.entity.is_empty() || self.entity.len() > 256 {
+            return Err(format!("UI_FOLLOW_ENTITY: '{id}' needs an entity id of 1..256 bytes"));
+        }
+        if !self.x.is_finite() || !self.y.is_finite() {
+            return Err(format!("UI_FOLLOW_OFFSET: '{id}' needs finite x and y"));
+        }
+        Ok(())
+    }
+}
+
+impl UiNode {
+    /// Moves this node and everything it draws by (dx, dy) stage units: its rect,
+    /// an image batch's quads and retained transform, and every descendant.
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        match self {
+            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            | Self::Button { rect, .. } | Self::Image { rect, .. } | Self::Slider { rect, .. }
+            | Self::ComboBox { rect, .. } | Self::Panel { rect, .. } | Self::ScrollView { rect, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+            }
+            Self::ImageBatch { rect, quads, transform, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+                for quad in quads { quad.rect.x += dx; quad.rect.y += dy; }
+                if let Some(transform) = transform { transform.tx += dx; transform.ty += dy; }
+            }
+            Self::Component { rect, children, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+                for child in children { child.translate(dx, dy); }
+            }
+        }
+    }
+}
+
+impl UiTree {
+    /// The tree with every following component moved to where `point` projects its
+    /// followed point (stage units, y up), or left out when `point` returns None.
+    pub fn resolve_follow(&self, point: impl Fn(&UiFollow) -> Option<(f64, f64)>) -> Self {
+        fn walk(nodes: &[UiNode], point: &dyn Fn(&UiFollow) -> Option<(f64, f64)>) -> Vec<UiNode> {
+            let mut out = Vec::with_capacity(nodes.len());
+            for node in nodes {
+                match node {
+                    UiNode::Component { follow: Some(follow), .. } => {
+                        if let Some((x, y)) = point(follow) {
+                            let mut moved = node.clone();
+                            moved.translate(x - UI_DESIGN_WIDTH / 2.0, y - UI_DESIGN_HEIGHT / 2.0);
+                            out.push(moved);
+                        }
+                    }
+                    UiNode::Component { id, rect, component, children, follow: None } => out.push(UiNode::Component {
+                        id: id.clone(), rect: *rect, component: component.clone(), children: walk(children, point), follow: None,
+                    }),
+                    other => out.push(other.clone()),
+                }
+            }
+            out
+        }
+        let mut tree = self.clone();
+        tree.children = walk(&self.children, &point);
+        tree
+    }
+    /// Whether any component follows an entity.
+    pub fn has_follow(&self) -> bool {
+        fn any(nodes: &[UiNode]) -> bool {
+            nodes.iter().any(|node| match node {
+                UiNode::Component { follow: Some(_), .. } => true,
+                UiNode::Component { children, .. } => any(children),
+                _ => false,
+            })
+        }
+        any(&self.children)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "kind")]
 pub enum UiNode {
@@ -761,6 +857,8 @@ pub enum UiNode {
         rect: UiRect,
         component: String,
         children: Vec<UiNode>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        follow: Option<UiFollow>,
     },
     #[serde(rename = "scroll_view")]
     ScrollView {
@@ -945,6 +1043,8 @@ struct RawUiNode {
     /// viewport shape so a screen keeps its proportions on any aspect.
     #[serde(default)]
     anchor: Option<UiAnchor>,
+    #[serde(default)]
+    follow: Option<UiFollow>,
     #[serde(default)]
     pivot: Option<UiAnchor>,
     #[serde(default)]
@@ -1392,6 +1492,9 @@ fn parse_node(
     if raw_node.expanded.is_some() && raw_node.kind != "combobox" {
         return Err(format!("ui.setRoot node '{}' only supports expanded on combobox", raw_node.id));
     }
+    if raw_node.follow.is_some() && raw_node.kind != "component" {
+        return Err(format!("UI_FOLLOW_KIND: '{}' only a component can follow an entity", raw_node.id));
+    }
     if raw_node.drag.is_some() && raw_node.kind != "slider" {
         return Err(format!("UI_SLIDER_DRAG_KIND: '{}' only accepts drag on slider", raw_node.id));
     }
@@ -1630,16 +1733,37 @@ fn parse_node(
                 format!("ui.setRoot component node '{id}' requires a component name")
             })?;
             ensure_non_empty("component name", &component)?;
+            let follow = raw_node.follow;
+            if let Some(follow) = &follow { follow.validate(&id)?; }
             let children = raw_node.children.unwrap_or_default();
             let mut parsed_children = Vec::with_capacity(children.len());
             for child in children {
                 parsed_children.push(parse_node(child, aspect, ids, node_count, depth + 1, local, resources)?);
+            }
+            if follow.is_some() {
+                // Hosts move a following subtree after hit testing would have placed it.
+                fn check(nodes: &[UiNode], id: &str) -> Result<(), String> {
+                    for node in nodes {
+                        match node {
+                            UiNode::InputRegion { .. } | UiNode::TextInput { .. } | UiNode::Button { .. }
+                            | UiNode::Slider { .. } | UiNode::ComboBox { .. } | UiNode::ScrollView { .. } =>
+                                return Err(format!("UI_FOLLOW_INTERACTIVE: '{id}' follows an entity and cannot hold the interactive node '{}'", node.id())),
+                            UiNode::Component { follow: Some(_), .. } =>
+                                return Err(format!("UI_FOLLOW_NESTED: '{id}' follows an entity and cannot hold another following component '{}'", node.id())),
+                            UiNode::Component { children, .. } => check(children, id)?,
+                            _ => {}
+                        }
+                    }
+                    Ok(())
+                }
+                check(&parsed_children, &id)?;
             }
             Ok(UiNode::Component {
                 id,
                 rect,
                 component,
                 children: parsed_children,
+                follow,
             })
         }
         "scroll_view" => {
@@ -2185,6 +2309,42 @@ mod tests {
                 ]
             })
         );
+    }
+
+    fn follow_tree(label: serde_json::Value) -> Result<UiTree, String> {
+        UiTree::from_json_for_viewport(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [label]}), 16.0 / 9.0)
+    }
+
+    #[test]
+    fn a_following_component_is_authored_at_the_centre_and_moved_by_its_projected_point() {
+        let label = serde_json::json!({"kind": "component", "id": "tag", "component": "name",
+            "follow": {"entity": "npc", "y": -1.0}, "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0},
+            "children": [
+                {"kind": "panel", "id": "tag-paper", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
+                {"kind": "text", "id": "tag-text", "text": "Hu", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
+            ]});
+        let tree = follow_tree(label.clone()).unwrap();
+        assert!(tree.has_follow());
+        let json = serde_json::to_value(&tree).unwrap();
+        assert_eq!(json["children"][0]["follow"], serde_json::json!({"entity": "npc", "x": 0.0, "y": -1.0}));
+        let moved = tree.resolve_follow(|follow| (follow.entity == "npc").then_some((60.0, 45.0)));
+        assert_eq!(*moved.children[0].rect(), UiRect { x: 57.0, y: 43.0, width: 6.0, height: 2.0 });
+        let UiNode::Component { children, .. } = &moved.children[0] else { panic!() };
+        assert_eq!(*children[1].rect(), UiRect { x: 57.0, y: 43.0, width: 6.0, height: 2.0 });
+        assert!(tree.resolve_follow(|_| None).children.is_empty(), "a missing entity hides the component");
+        assert_eq!(*tree.children[0].rect(), UiRect { x: 47.0, y: 48.0, width: 6.0, height: 2.0 }, "the published tree is unchanged");
+        // Only a component follows; nothing interactive, no nesting, a real entity id.
+        let text = serde_json::json!({"kind": "text", "id": "t", "text": "x", "follow": {"entity": "npc"}, "rect": {"x": 1.0, "y": 1.0, "width": 2.0, "height": 2.0}});
+        assert!(follow_tree(text).unwrap_err().contains("UI_FOLLOW_KIND"));
+        let mut button = label.clone();
+        button["children"][1] = serde_json::json!({"kind": "button", "id": "b", "text": "x", "action": "A", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}});
+        assert!(follow_tree(button).unwrap_err().contains("UI_FOLLOW_INTERACTIVE"));
+        let mut nested = label.clone();
+        nested["children"][1] = serde_json::json!({"kind": "component", "id": "n", "component": "n", "follow": {"entity": "other"}, "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}});
+        assert!(follow_tree(nested).unwrap_err().contains("UI_FOLLOW_NESTED"));
+        let mut empty = label;
+        empty["follow"]["entity"] = serde_json::json!("");
+        assert!(follow_tree(empty).unwrap_err().contains("UI_FOLLOW_ENTITY"));
     }
 
     fn anchored(node: serde_json::Value, aspect: f64) -> UiRect {

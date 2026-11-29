@@ -248,6 +248,9 @@ fn inspection_leaves<'a>(
     output: &mut Vec<InspectionLeaf<'a>>,
 ) {
     for node in children {
+        // A following subtree moves with its entity on the host; the game places
+        // and declutters it, so it takes no part in static layout findings.
+        if matches!(node, UiNode::Component { follow: Some(_), .. }) { continue; }
         if let UiNode::Component { children, .. } = node {
             components.push(node);
             inspection_leaves(children, components, output);

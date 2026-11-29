@@ -546,10 +546,16 @@ export type UiImageBatchNode = UiInlineImageBatchNode | UiRetainedImageBatchNode
 export type UiPanelNode = UiPlacement & {
     read kind: "panel", read id: string, read style: UiStyle?, read background_for: UiBackgroundScope?,
 }
+-- A component that follows an entity (a name plate over a walking person): it and its
+-- children are authored as if the followed point (the entity's position plus x, y
+-- world units) were at the stage centre (50, 50), and hosts move them with it each
+-- frame. No interactive nodes or nested follow inside; a missing entity hides it.
+export type UiFollow = {read entity: string, read x: number?, read y: number?}
 export type UiComponentNode = UiPlacement & {
     -- Grouping does not transform read children: their coordinates remain in the
     -- current stage/scroll space, with no relative-placement or style inheritance.
     read kind: "component", read id: string, read component: string, read children: UiReadArray<UiNode>?,
+    read follow: UiFollow?,
 }
 -- Engine-managed virtual handles are a readonly public view of helper-owned live state.
 -- They are not immutable reusable-subtree grants.
@@ -627,6 +633,7 @@ export type UiComponentSurface = {
 }
 export type UiComponentProps = UiPlacement & {
     read id: string, read component: string, read children: UiReadArray<UiNode>?, read surface: UiComponentSurface?,
+    read follow: UiFollow?,
 }
 export type UiComponentScreenProps = {
     read id: string, read node: string, read children: UiReadArray<UiNode>, read budget: UiBudget?,

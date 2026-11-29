@@ -606,6 +606,28 @@ currently rejects these new capabilities explicitly; inline unsnapped artwork
 keeps its existing native support. Stage coordinates are required: image batches
 inside scroll content fail `UI_IMAGE_BATCH_SPACE`.
 
+### Labels that follow an entity
+
+A name plate over a walking person, or a mark over the player, can follow that
+entity instead of being republished every frame. Give its component `follow`
+and author it as if the followed point (the entity's position plus `x`, `y`
+world units) were at the stage centre (50, 50); the hosts move the component and
+everything in it to where that point projects through the world camera each
+frame, snapped to whole device pixels so its text keeps its raster phase:
+
+```luau
+ui.component({id="name-17", component="game.name", follow={entity=entityId, y=-0.1},
+    rect={x=47, y=47.5, width=6, height=2.1},
+    children={paper, label}})   -- authored around (50, 50)
+```
+
+The game republishes the component only when its text, look or visibility
+changes. A missing entity hides it. A following component cannot hold
+interactive nodes (buttons, input regions, sliders, comboboxes, text inputs or
+scroll views) or another following component: hit testing places nothing in it,
+so a clickable mark stays an ordinary node. Layout inspection skips following
+components, so decluttering them against the HUD remains the game's job.
+
 ## Verify the actual player and fonts
 
 Keep `renderer_mode: "official"` and inspect the exported player, including

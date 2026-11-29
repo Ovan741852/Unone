@@ -76,6 +76,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
         "shared/ui-presentation.mjs",
         "shared/ui-image-batch.mjs",
         "shared/ui-scroll.mjs",
+        "shared/ui-follow.mjs",
         "shared/ui-contract.mjs",
         "shared/ui-geometry.mjs",
         "shared/host-input.js",
@@ -288,6 +289,7 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
             || (path == "shared/ui-presentation.mjs" && !settings.is_enabled("ui"))
             || (path == "shared/ui-image-batch.mjs" && !settings.is_enabled("ui"))
             || (path == "shared/ui-scroll.mjs" && !settings.is_enabled("ui"))
+            || (path == "shared/ui-follow.mjs" && !settings.is_enabled("ui"))
             || (path == "shared/ui-contract.mjs" && !settings.is_enabled("ui"))
             || (path == "shared/ui-geometry.mjs" && !settings.is_enabled("ui"))
             || (path == "renderer/ui-gpu.js" && !settings.is_enabled("ui"))
@@ -343,6 +345,9 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
                 text = replace_required(text,
                     "import {createUiScrollHost} from '../shared/ui-scroll.mjs';",
                     "const createUiScrollHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});")?;
+                text = replace_required(text,
+                    "import {createUiFollow} from '../shared/ui-follow.mjs';",
+                    "const createUiFollow = () => ({resolve:s=>s});")?;
             }
             if !settings.is_enabled("audio") {
                 text = replace_required(
