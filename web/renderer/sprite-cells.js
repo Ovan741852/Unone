@@ -4,6 +4,19 @@ import { spriteCellRect } from "../shared/webgpu-snapshot.js";
 const cell = {};
 
 /**
+ * World z of a sprite mesh. Three sorts transparent meshes by renderOrder (the
+ * layer), then by depth, then by mesh id; `order` moves a sprite within its
+ * layer's band, so lower orders draw first. The band stays inside +-0.0004 of
+ * layer/1000, below half the spacing between layers (orders beyond +-400000
+ * share the band's ends).
+ */
+export const SPRITE_ORDER_BAND = 4e-4;
+export function spriteDepth(sprite) {
+  const order = Math.max(-SPRITE_ORDER_BAND, Math.min(SPRITE_ORDER_BAND, (sprite?.order ?? 0) * 1e-9));
+  return (sprite?.layer ?? 0) / 1000 + order;
+}
+
+/**
  * Point a sprite record's mesh at the geometry for its sheet cell.
  *
  * Sprites without a sheet share one plane. A sheet sprite owns a clone of it
@@ -14,29 +27,32 @@ const cell = {};
  * Shader materials therefore see the cell's uv, not the whole sheet's.
  */
 export function syncSpriteCell(record, sprite, shared) {
-  const sheet = sprite.sheet;
-  if (!sheet) {
+  const sheet = sprite.sheet, flip = sprite.flip_x === true;
+  if (!sheet && !flip) {
     record.cellGeometry?.dispose();
     record.cellGeometry = null;
     record.mesh.geometry = shared;
     return;
   }
-  const frame = sprite.frame ?? 0;
+  const frame = sheet ? (sprite.frame ?? 0) : 0, columns = sheet?.columns ?? 1, rows = sheet?.rows ?? 1;
   if (!record.cellGeometry) {
     record.cellGeometry = shared.clone();
     record.cellFrame = -1;
   }
-  if (record.cellColumns !== sheet.columns || record.cellRows !== sheet.rows || record.cellFrame !== frame) {
+  // A mirrored sprite samples its cell right to left; its size stays positive.
+  if (record.cellColumns !== columns || record.cellRows !== rows || record.cellFrame !== frame || record.cellFlip !== flip) {
     spriteCellRect(sprite, cell);
     const base = shared.attributes.uv;
     const uv = record.cellGeometry.attributes.uv;
     for (let index = 0; index < uv.count; index += 1) {
-      uv.setXY(index, cell.u + base.getX(index) * cell.du, 1 - cell.v - cell.dv + base.getY(index) * cell.dv);
+      const x = flip ? 1 - base.getX(index) : base.getX(index);
+      uv.setXY(index, cell.u + x * cell.du, 1 - cell.v - cell.dv + base.getY(index) * cell.dv);
     }
     uv.needsUpdate = true;
-    record.cellColumns = sheet.columns;
-    record.cellRows = sheet.rows;
+    record.cellColumns = columns;
+    record.cellRows = rows;
     record.cellFrame = frame;
+    record.cellFlip = flip;
   }
   record.mesh.geometry = record.cellGeometry;
 }

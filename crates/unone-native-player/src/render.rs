@@ -1516,7 +1516,7 @@ impl Renderer {
                     Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<crate::sprites::Instance>() as u64,
                         step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32,6=>Float32x4],
+                        attributes: &wgpu::vertex_attr_array![2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32,6=>Float32x4,7=>Float32],
                     }),
                 ],
                 compilation_options: Default::default(),

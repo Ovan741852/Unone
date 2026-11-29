@@ -869,8 +869,8 @@ pub struct SpriteData {
     pub size: Vec2,
     #[serde(default = "default_true")]
     pub visible: bool,
-    /// Painter layer. Lower layers are drawn first; same-layer order is the
-    /// ascending entity id, which is the portable tie-break used by hosts.
+    /// Painter layer. Lower layers are drawn first; inside a layer `order`
+    /// decides, then the ascending entity id, the portable tie-break of hosts.
     #[serde(default)]
     pub layer: i32,
     /// Splits the texture into equal cells so the sprite draws one of them.
@@ -880,6 +880,16 @@ pub struct SpriteData {
     /// While a sprite animation plays, observations carry its current cell.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub frame: u32,
+    /// Multiplies the picture's alpha, from 0 (invisible) to 1 (the default).
+    #[serde(default = "default_opacity", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    /// Draws the picture mirrored left to right; size and scale stay positive.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_x: bool,
+    /// Painter order inside the layer: lower first, then the ascending entity
+    /// id for equal orders. A finite number, such as an isometric depth.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub order: f64,
 }
 
 /// A grid of equally sized cells covering the whole texture.
@@ -919,6 +929,22 @@ impl SpriteData {
 
 fn is_zero_u32(value: &u32) -> bool {
     *value == 0
+}
+
+fn default_opacity() -> f64 {
+    1.0
+}
+
+fn is_one(value: &f64) -> bool {
+    *value == 1.0
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
 }
 
 fn default_sprite_size() -> Vec2 {

@@ -1,5 +1,5 @@
 import {compareSpriteEntities,spriteCellRect} from '../shared/webgpu-snapshot.js';
-import {syncSpriteCell} from './sprite-cells.js';
+import {syncSpriteCell,spriteDepth} from './sprite-cells.js';
 import {spriteMaterialDescriptor,createSpriteMaterial,validateSpriteUniforms,applySpriteMaterialValues} from './shader-materials.js';
 import {spriteResourceError} from './sprite-resources.js';
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
@@ -15,6 +15,8 @@ function capture(record,entity,world,descriptor,values){
  d.sprite.asset=sprite.asset;d.sprite.size.x=number(sprite.size?.x,1);d.sprite.size.y=number(sprite.size?.y,1);
  if(d.sprite.size.x<=0||d.sprite.size.y<=0)throw Error('SPRITE_APPEARANCE_INVALID: positive sprite size required');
  d.sprite.layer=number(sprite.layer,0);d.sprite.frame=sprite.frame??0;
+ d.sprite.order=number(sprite.order,0);d.sprite.opacity=number(sprite.opacity,1);d.sprite.flip_x=sprite.flip_x===true;
+ if(d.sprite.opacity<0||d.sprite.opacity>1)throw Error('SPRITE_APPEARANCE_INVALID: opacity must lie in 0..1');
  if(sprite.sheet){d.sprite.sheet??={};d.sprite.sheet.columns=sprite.sheet.columns;d.sprite.sheet.rows=sprite.sheet.rows;}else delete d.sprite.sheet;
  if(record.desiredSignature!==descriptor.signature){d.uniforms={};record.desiredSignature=descriptor.signature;}
  for(const name of descriptor.names){const value=values[name];if(Array.isArray(value)){const target=d.uniforms[name]??=[];for(let i=0;i<value.length;i++)target[i]=value[i];}else d.uniforms[name]=value;}
@@ -67,7 +69,10 @@ export function createSpritePresentation({THREE,root,geometry,records,recordFor,
   // Creation failure must leave its old pixels, UVs and uniforms together.
   try{syncSpriteCell(record,desired.sprite,geometry);}catch(error){if(material!==oldMaterial)material.dispose();throw error;}
   applySpriteMaterialValues(material,entry.descriptor,entry.texture,desired.uniforms,desired);
-  record.mesh.position.set(desired.transform.x,desired.transform.y,desired.sprite.layer/1000);
+  record.mesh.position.set(desired.transform.x,desired.transform.y,spriteDepth(desired.sprite));
+  // Opacity multiplies the picture's alpha: the basic material's opacity, or a shader's base colour alpha.
+  if(material.uniforms?.unone_base_color)material.uniforms.unone_base_color.value[3]=desired.sprite.opacity;
+  else material.opacity=desired.sprite.opacity;
   record.mesh.scale.set(desired.sprite.size.x*desired.scale.x,desired.sprite.size.y*desired.scale.y,1);record.mesh.rotation.z=desired.rotation;
   record.material=material;record.mesh.material=material;record.mesh.renderOrder=desired.sprite.layer;record.mesh.visible=true;
   record.committedLease=lease;record.candidateLease=null;record.committedSignature=entry.descriptor.signature;

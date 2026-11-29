@@ -35,6 +35,9 @@ export type SpriteSheet = { columns: number, rows: number }
 export type SpriteData = {
     asset: string, size: Vec2?, visible: boolean?, layer: number?,
     sheet: SpriteSheet?, frame: number?,
+    -- opacity multiplies alpha (0..1, default 1); flip_x mirrors left to right;
+    -- order sorts inside the layer (lower first, then the entity id).
+    opacity: number?, flip_x: boolean?, order: number?,
 }
 -- Sheet cells stepped on the fixed tick; loop defaults to true.
 export type SpriteAnimationData = { frames: {number}, fps: number, loop: boolean? }
@@ -842,6 +845,7 @@ export type SpriteResourceStatus = {
 export type SpriteAppearance = {
     transform: Transform2D, size: Vec2?, visible: boolean?, layer: number?,
     sheet: SpriteSheet?, frame: number?, uniforms: {[string]: ShaderUniform}?,
+    opacity: number?, flip_x: boolean?, order: number?,
 }
 export type SpriteCommitStatus = {
     requestedRevision: number, submittedRevision: number?,

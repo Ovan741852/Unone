@@ -1405,6 +1405,10 @@
         "asset": {
           "type": "string"
         },
+        "flip_x": {
+          "description": "Draws the picture mirrored left to right; size and scale stay positive.",
+          "type": "boolean"
+        },
         "frame": {
           "description": "Sheet cell to draw, numbered from 0 left to right, then top to bottom.\nWhile a sprite animation plays, observations carry its current cell.",
           "format": "uint32",
@@ -1413,9 +1417,19 @@
         },
         "layer": {
           "default": 0,
-          "description": "Painter layer. Lower layers are drawn first; same-layer order is the\nascending entity id, which is the portable tie-break used by hosts.",
+          "description": "Painter layer. Lower layers are drawn first; inside a layer `order`\ndecides, then the ascending entity id, the portable tie-break of hosts.",
           "format": "int32",
           "type": "integer"
+        },
+        "opacity": {
+          "description": "Multiplies the picture's alpha, from 0 (invisible) to 1 (the default).",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "description": "Painter order inside the layer: lower first, then the ascending entity\nid for equal orders. A finite number, such as an isometric depth.",
+          "format": "double",
+          "type": "number"
         },
         "sheet": {
           "anyOf": [

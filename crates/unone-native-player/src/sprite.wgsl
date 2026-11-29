@@ -3,7 +3,7 @@ struct Camera2D { position: vec2f, view_height: f32, aspect: f32 };
 @group(1) @binding(0) var texture: texture_2d<f32>;
 @group(1) @binding(1) var textureSampler: sampler;
 
-struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
+struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32 };
 
 @vertex fn vs(
   @location(0) p: vec2f,
@@ -12,8 +12,10 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
   @location(3) size: vec2f,
   @location(4) rotation: f32,
   @location(5) layer: f32,
-  // Sheet cell in image space: origin and extent, v pointing down.
+  // Sheet cell in image space: origin and extent, v pointing down. A
+  // negative width samples the cell right to left (a mirrored sprite).
   @location(6) uv_rect: vec4f,
+  @location(7) opacity: f32,
 ) -> Out {
   let c = cos(rotation);
   let s = sin(rotation);
@@ -33,9 +35,11 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
     1.0,
   );
   out.uv = uv_rect.xy + uv * uv_rect.zw;
+  out.opacity = opacity;
   return out;
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-  return textureSample(texture, textureSampler, v.uv);
+  let color = textureSample(texture, textureSampler, v.uv);
+  return vec4f(color.rgb, color.a * v.opacity);
 }

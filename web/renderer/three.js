@@ -13,7 +13,7 @@ import {createLighting} from './lighting.js';
 import {createEnvironment} from './hdr.js';
 import {createEffects} from './effekseer.js';
 import { compareSpriteEntities, worldOf } from "../shared/webgpu-snapshot.js";
-import { syncSpriteCell } from "./sprite-cells.js";
+import { syncSpriteCell, spriteDepth } from "./sprite-cells.js";
 import {createSpriteResourcePool,parseSpriteResourceBudget} from './sprite-resources.js';
 import {createSpritePresentation} from './sprite-presentation.js';
 import {createSpriteBatcher} from './sprite-batches.js';
@@ -406,7 +406,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   function drawLegacySprite(record,entity,world) {
     record.material??=new THREE.MeshBasicMaterial({color:colorFor(entity,THREE),transparent:true,opacity:1});
     const sprite=entity.sprite,scale=entity.scale??{x:1,y:1};
-    record.mesh.position.set(entity.transform.x,entity.transform.y,(sprite.layer??0)/1000);
+    record.mesh.position.set(entity.transform.x,entity.transform.y,spriteDepth(sprite));record.material.opacity=sprite.opacity??1;
     record.mesh.scale.set((sprite.size?.x??1)*(scale.x??1),(sprite.size?.y??1)*(scale.y??1),1);
     record.mesh.rotation.z=entity.rotation??0;syncSpriteCell(record,sprite,geometry);record.mesh.visible=true;
     const id=String(sprite.asset??''),texture=textureFor(specsOf().get(id),'frame');
@@ -518,7 +518,8 @@ export async function createThreeRenderer(canvas, options = {}) {
       const record = recordFor(entity);
       const sprite = entity.sprite;
       const scale = entity.scale ?? { x: 1, y: 1 };
-      record.mesh.position.set(entity.transform.x, entity.transform.y, (sprite.layer ?? 0) / 1000);
+      record.mesh.position.set(entity.transform.x, entity.transform.y, spriteDepth(sprite));
+      record.material.opacity = sprite.opacity ?? 1;
       record.mesh.scale.set((sprite.size?.x ?? 1) * (scale.x ?? 1), (sprite.size?.y ?? 1) * (scale.y ?? 1), 1);
       record.mesh.rotation.z = entity.rotation ?? 0;
       syncSpriteCell(record, sprite, geometry);

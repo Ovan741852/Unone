@@ -358,8 +358,15 @@ const MAX_SHEET_CELLS: u64 = 65_536;
 /// Bounds a clip, which is copied into every entity that plays it.
 const MAX_ANIMATION_FRAMES: usize = 1_024;
 
-/// Sheet and frame rule shared by scenes, `entity.spawn` and `entity.setSprite`.
+/// Sheet, frame, opacity and order rule shared by scenes, `entity.spawn` and
+/// `entity.setSprite`.
 pub(crate) fn sprite_frame_problem(sprite: &crate::world::SpriteData) -> Option<String> {
+    if !sprite.opacity.is_finite() || !(0.0..=1.0).contains(&sprite.opacity) {
+        return Some(format!("Sprite opacity must be a number from 0 to 1, got {}.", sprite.opacity));
+    }
+    if !sprite.order.is_finite() {
+        return Some("Sprite order must be a finite number.".into());
+    }
     let Some(sheet) = sprite.sheet else {
         return (sprite.frame != 0).then(|| {
             format!("Sprite frame {} needs a sheet; add sheet = {{columns, rows}}.", sprite.frame)

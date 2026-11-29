@@ -99,3 +99,20 @@ test('packed meshes are hidden only until restore, so a record the presentation 
   assert.equal(f.sprites[3].mesh.visible,false);
   assert(f.sprites.filter(sprite=>sprite!==f.sprites[3]).every(sprite=>sprite.mesh.visible));
 });
+
+test('batched instances carry the opacity of each sprite, mirror its cell and follow the order inside the layer',()=>{
+  const f=fixture(40);
+  const camera={position:{x:0,y:0}};
+  // Orders sit in the layer band as depth; reverse them so the sort must reorder.
+  f.sprites.forEach((sprite,index)=>{sprite.mesh.position.z=.003+(40-index)*1e-9;});
+  f.sprites[5].material.opacity=.4;
+  f.sprites[7].desired={sprite:{flip_x:true}};
+  const batch=f.draw();
+  const offset=batch.geometry.getAttribute('unoneOffset'),alpha=batch.geometry.getAttribute('unoneAlpha'),uv=batch.geometry.getAttribute('unoneUvRect');
+  for(let i=0;i<40;i++)assert.equal(offset.getX(i),39-i,'lower depth (order) draws first');
+  const slot=index=>39-index;
+  assert.ok(Math.abs(alpha.getX(slot(5))-.4)<1e-6);assert.equal(alpha.getX(slot(6)),1);
+  assert.deepEqual([uv.getX(slot(7)),uv.getZ(slot(7))],[1,0],'a mirrored cell swaps its left and right edges');
+  assert.deepEqual([uv.getX(slot(6)),uv.getZ(slot(6))],[0,1]);
+  f.batcher.restore();
+});

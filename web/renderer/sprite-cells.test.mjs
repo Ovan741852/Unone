@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from '../vendor/three/three.module.js';
-import {syncSpriteCell} from './sprite-cells.js';
-import {spriteCellRect, texturedSpriteVertices} from '../shared/webgpu-snapshot.js';
+import {syncSpriteCell, spriteDepth, SPRITE_ORDER_BAND} from './sprite-cells.js';
+import {spriteCellRect, texturedSpriteVertices, compareSpriteEntities} from '../shared/webgpu-snapshot.js';
 
 const corners = geometry => [0, 1, 2, 3].map(index => [geometry.attributes.uv.getX(index), geometry.attributes.uv.getY(index)]);
 
@@ -62,4 +62,36 @@ test('raw WebGPU sprite vertices sample the cell with v pointing down', () => {
   // Bottom-left, bottom-right, top-right, bottom-left, top-right, top-left of
   // the top-right cell.
   assert.deepEqual(uvs, [[0.5, 0.5], [1, 0.5], [1, 0], [0.5, 0.5], [1, 0], [0.5, 0]]);
+});
+
+test('painter order is layer, then order inside the layer, then the entity id', () => {
+  const entity = (id, layer, order) => ({ id, sprite: { asset: 'a', layer, ...(order === undefined ? {} : { order }) } });
+  const sorted = [entity('b', 1, 2), entity('a', 1, 2), entity('c', 1), entity('d', 0, 50), entity('e', 1, -3.5)]
+    .sort(compareSpriteEntities).map(e => e.id);
+  assert.deepEqual(sorted, ['d', 'e', 'c', 'a', 'b']);
+});
+
+test('order moves a sprite inside its layer band, never into the next layer', () => {
+  assert.equal(spriteDepth({ layer: 3 }), 0.003);
+  assert.ok(spriteDepth({ layer: 3, order: 10 }) > spriteDepth({ layer: 3, order: 9.5 }));
+  assert.ok(spriteDepth({ layer: 3, order: -1 }) < 0.003);
+  assert.equal(spriteDepth({ layer: 3, order: 1e12 }), 0.003 + SPRITE_ORDER_BAND);
+  assert.ok(spriteDepth({ layer: 3, order: 1e12 }) < spriteDepth({ layer: 4, order: -1e12 }));
+});
+
+test('a mirrored sprite samples its cell right to left, with or without a sheet', () => {
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const record = { mesh: new THREE.Mesh(plane) };
+  const us = () => Array.from({ length: 4 }, (_, i) => +record.mesh.geometry.attributes.uv.getX(i).toFixed(4));
+  syncSpriteCell(record, { asset: 'a' }, plane);
+  assert.equal(record.mesh.geometry, plane, 'an ordinary sprite shares the plane');
+  syncSpriteCell(record, { asset: 'a', flip_x: true }, plane);
+  assert.notEqual(record.mesh.geometry, plane);
+  assert.deepEqual(us(), [1, 0, 1, 0]);
+  syncSpriteCell(record, { asset: 'a', flip_x: true, sheet: { columns: 4, rows: 1 }, frame: 1 }, plane);
+  assert.deepEqual(us(), [0.5, 0.25, 0.5, 0.25]);
+  syncSpriteCell(record, { asset: 'a', sheet: { columns: 4, rows: 1 }, frame: 1 }, plane);
+  assert.deepEqual(us(), [0.25, 0.5, 0.25, 0.5]);
+  syncSpriteCell(record, { asset: 'a' }, plane);
+  assert.equal(record.mesh.geometry, plane);
 });

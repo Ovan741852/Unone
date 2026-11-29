@@ -20,6 +20,10 @@ function spriteLayer(entity) {
   return entity?.sprite?.layer ?? 0;
 }
 
+function spriteOrder(entity) {
+  return entity?.sprite?.order ?? 0;
+}
+
 /** Compare identifiers by their UTF-8 bytes, never by locale or JS key order. */
 export function compareUtf8Ids(left, right) {
   const leftId = String(left ?? ""), rightId = String(right ?? "");
@@ -67,9 +71,12 @@ export function spriteCellRect(sprite, out = {}) {
 }
 
 /** Sort ordinary sprites by the shared signed layer and UTF-8 id contract. */
+/** Painter order: layer, then `order` inside the layer, then the UTF-8 entity id. */
 export function compareSpriteEntities(left, right) {
   const layerDifference = spriteLayer(left) - spriteLayer(right);
-  return layerDifference || compareUtf8Ids(entityId(left), entityId(right));
+  if (layerDifference) return layerDifference;
+  const orderDifference = spriteOrder(left) - spriteOrder(right);
+  return orderDifference || compareUtf8Ids(entityId(left), entityId(right));
 }
 
 export function semanticSummary(snapshot, pointer = null) {
@@ -244,10 +251,13 @@ export function texturedSpriteVertices(entity, world, aspect) {
     [0, 1], [1, 0], [0, 0],
   ];
   const cell = spriteCellRect(entity.sprite);
+  // A mirrored sprite samples right to left; opacity rides in the vertex alpha.
+  const flip = entity.sprite?.flip_x === true, alpha = entity.sprite?.opacity ?? 1;
   const vertices = [];
   for (let index = 0; index < 6; index += 1) {
     const point = clipCorners[[0, 1, 2, 0, 2, 3][index]];
-    vertices.push(point.x, point.y, cell.u + uvs[index][0] * cell.du, cell.v + uvs[index][1] * cell.dv, 1, 1, 1, 1);
+    const u = flip ? 1 - uvs[index][0] : uvs[index][0];
+    vertices.push(point.x, point.y, cell.u + u * cell.du, cell.v + uvs[index][1] * cell.dv, 1, 1, 1, alpha);
   }
   return new Float32Array(vertices);
 }

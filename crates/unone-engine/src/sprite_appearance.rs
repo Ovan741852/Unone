@@ -15,7 +15,8 @@ impl World {
         let entity = self.entities.get(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
         if entity.transform3d.is_some() { return Err(format!("ENTITY_DIMENSION_MISMATCH: '{id}' has Transform3D")); }
         let sprite = SpriteData { asset: asset.into(), size: appearance.size, visible: appearance.visible,
-            layer: appearance.layer, sheet: appearance.sheet, frame: appearance.frame };
+            layer: appearance.layer, sheet: appearance.sheet, frame: appearance.frame,
+            opacity: appearance.opacity, flip_x: appearance.flip_x, order: appearance.order };
         if !crate::scene::sprite_size_valid(&sprite) {
             return Err("SPRITE_APPEARANCE_INVALID: size must be finite and positive".into());
         }

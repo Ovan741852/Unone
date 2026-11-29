@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use unone_engine::EntitySnapshot;
 
-/// Center, size, rotation, layer, then the sheet cell as u, v, du, dv.
-pub type Instance = [f32; 10];
+/// Center, size, rotation, layer, the sheet cell as u, v, du, dv (du is
+/// negative for a mirrored sprite), then opacity.
+pub type Instance = [f32; 11];
 
 pub struct Run {
     pub asset: String,
@@ -34,12 +35,16 @@ impl Frame {
             })
             .collect();
         // Borrow IDs. The old draw-time sort cloned an ID at every comparison.
-        ordered.sort_unstable_by(|a, b| (a.2.layer, a.0).cmp(&(b.2.layer, b.0)));
+        // Layer, then the finite order inside it, then the entity id.
+        ordered.sort_unstable_by(|a, b| a.2.layer.cmp(&b.2.layer)
+            .then(a.2.order.total_cmp(&b.2.order)).then(a.0.cmp(b.0)));
         self.instances.clear();
         let mut run_count = 0;
         for (_, entity, sprite) in ordered {
             let start = self.instances.len() as u32;
             let [u, v, du, dv] = sprite.cell_rect();
+            // Mirror by sampling the cell right to left; size and scale stay positive.
+            let (u, du) = if sprite.flip_x { (u + du, -du) } else { (u, du) };
             self.instances.push([
                 entity.transform.x as f32,
                 entity.transform.y as f32,
@@ -51,6 +56,7 @@ impl Frame {
                 v,
                 du,
                 dv,
+                sprite.opacity as f32,
             ]);
             if run_count > 0 && self.runs[run_count - 1].asset == sprite.asset {
                 self.runs[run_count - 1].count += 1;
@@ -151,13 +157,38 @@ mod tests {
         .unwrap();
         let mut frame = Frame::default();
         frame.prepare(&runtime.observe().entities);
-        let cells: Vec<_> = frame.instances.iter().map(|v| v[6..].to_vec()).collect();
+        let cells: Vec<_> = frame.instances.iter().map(|v| v[6..10].to_vec()).collect();
         assert_eq!(
             cells,
             [[0., 0., 1., 1.], [0.5, 0.5, 0.25, 0.5], [0., 0., 0.25, 0.5]]
         );
         frame.prepare(&runtime.tick().unwrap().entities);
-        assert_eq!(frame.instances[2][6..], [0.25, 0.5, 0.25, 0.5]);
+        assert_eq!(frame.instances[2][6..10], [0.25, 0.5, 0.25, 0.5]);
+        assert!(frame.instances.iter().all(|v| v[10] == 1.0), "opaque by default");
+    }
+    #[test]
+    fn order_sorts_inside_a_layer_and_mirrored_or_faded_sprites_keep_positive_size() {
+        let scene = serde_json::from_value(serde_json::json!({"entities":[
+            {"id":"a", "transform":{"x":1,"y":0}, "sprite":{"asset":"t","layer":1,"order":5}},
+            {"id":"b", "transform":{"x":2,"y":0}, "sprite":{"asset":"t","layer":1,"order":-2.5,"flip_x":true,"opacity":0.4}},
+            {"id":"c", "transform":{"x":3,"y":0}, "sprite":{"asset":"t","layer":1}},
+            {"id":"d", "transform":{"x":4,"y":0}, "sprite":{"asset":"t","layer":0,"order":99}},
+            {"id":"e", "transform":{"x":5,"y":0}, "sprite":{"asset":"t","layer":1,"order":5,"sheet":{"columns":4,"rows":1},"frame":1,"flip_x":true}}
+        ]})).unwrap();
+        let runtime = EngineRuntime::load_source("order", "main.luau", "return {start=function()end,update=function()end}", Some(scene)).unwrap();
+        let mut frame = Frame::default();
+        frame.prepare(&runtime.observe().entities);
+        let xs: Vec<f32> = frame.instances.iter().map(|v| v[0]).collect();
+        assert_eq!(xs, [4., 2., 3., 1., 5.], "layer, then order, then id for equal orders");
+        let b = frame.instances[1];
+        assert_eq!((b[2], b[3], b[6], b[8], b[10]), (1., 1., 1., -1., 0.4), "mirrored: u from the right, positive size");
+        let e = frame.instances[4];
+        assert_eq!((e[6], e[8]), (0.5, -0.25), "a mirrored sheet cell samples right to left");
+        let rejected = match serde_json::from_value(serde_json::json!({"entities":[{"id":"x","sprite":{"asset":"t","opacity":1.5}}]})) {
+            Ok(scene) => EngineRuntime::load_source("bad", "main.luau", "return {start=function()end,update=function()end}", Some(scene)).is_err(),
+            Err(_) => true,
+        };
+        assert!(rejected, "opacity outside 0..1 is rejected");
     }
     #[test]
     fn one_prepared_snapshot_switches_texture_frame_transform_size_and_layer_together() {
@@ -173,6 +204,6 @@ mod tests {
         actor.scale=unone_engine::Vec2 {x:-2.,y:4.};
         frame.prepare_selected(&entities,|_|true);
         assert_eq!(frame.runs[0].asset,"new");
-        assert_eq!(frame.instances[0],[5.,6.,-4.,12.,0.5,7.,0.5,0.5,0.25,0.5]);
+        assert_eq!(frame.instances[0],[5.,6.,-4.,12.,0.5,7.,0.5,0.5,0.25,0.5,1.]);
     }
 }

@@ -4,9 +4,11 @@
 // Packed meshes are hidden only between draw() and restore(), around one
 // submission: their visibility otherwise stays the sprite presentation's, so a
 // record it skips this frame (its next picture still loading) is not lost.
+import { SPRITE_ORDER_BAND } from './sprite-cells.js';
 const MIN_SPRITES = 32;
 const MAX_TEXTURES = 8;
-const STRIDE = 11;
+// offset 2, basis 4, uv rect 4, sampler 1, alpha 1.
+const STRIDE = 12;
 
 const fragmentSamples = Array.from({length:MAX_TEXTURES}, (_, index) => {
   const branch = index===MAX_TEXTURES-1 ? 'else'
@@ -28,11 +30,14 @@ function createBatch(THREE,root,plane,layer) {
 attribute vec4 unoneBasis;
 attribute vec4 unoneUvRect;
 attribute float unoneSampler;
+attribute float unoneAlpha;
 varying float unoneSpriteMap;
+varying float unoneSpriteAlpha;
 ${shader.vertexShader}`;
     shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
 vMapUv = vec2(uv.x < .5 ? unoneUvRect.x : unoneUvRect.z, uv.y < .5 ? unoneUvRect.y : unoneUvRect.w);
-unoneSpriteMap = unoneSampler;`);
+unoneSpriteMap = unoneSampler;
+unoneSpriteAlpha = unoneAlpha;`);
     shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>', `
 mat4 spriteModelView = mat4(vec4(unoneBasis.xy, 0., 0.), vec4(unoneBasis.zw, 0., 0.),
   vec4(0., 0., 1., 0.), vec4(unoneOffset, modelViewMatrix[3].z, 1.));
@@ -40,8 +45,9 @@ vec4 mvPosition = spriteModelView * vec4(transformed, 1.);
 gl_Position = projectionMatrix * mvPosition;`);
     shader.fragmentShader=`uniform sampler2D unoneSpriteMaps[${MAX_TEXTURES}];
 varying float unoneSpriteMap;
+varying float unoneSpriteAlpha;
 ${shader.fragmentShader}`.replace('#include <map_fragment>',
-      `vec4 sampledDiffuseColor;\n${fragmentSamples}\ndiffuseColor *= sampledDiffuseColor;`);
+      `vec4 sampledDiffuseColor;\n${fragmentSamples}\ndiffuseColor *= sampledDiffuseColor;\ndiffuseColor.a *= unoneSpriteAlpha;`);
   };
   const mesh = new THREE.Mesh(geometry,material);
   mesh.frustumCulled=false;
@@ -91,8 +97,9 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
         if(!object.geometry.boundingSphere)object.geometry.computeBoundingSphere();
         sphere=object.geometry.boundingSphere;
       }
+      // Sprite orders spread a layer over a band around layer/1000; anything inside it interleaves.
       const z=sortCenter.copy(sphere.center).applyMatrix4(object.matrixWorld).z;
-      if(!Number.isFinite(z)||Math.abs(z-layer/1000)<1e-5)foreignLayers.add(layer);
+      if(!Number.isFinite(z)||Math.abs(z-layer/1000)<=SPRITE_ORDER_BAND+1e-5)foreignLayers.add(layer);
     });
   }
   function fill(layer,rows,camera) {
@@ -112,6 +119,7 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       batch.geometry.setAttribute('unoneBasis',new THREE.InterleavedBufferAttribute(buffer,4,2));
       batch.geometry.setAttribute('unoneUvRect',new THREE.InterleavedBufferAttribute(buffer,4,6));
       batch.geometry.setAttribute('unoneSampler',new THREE.InterleavedBufferAttribute(buffer,1,10));
+      batch.geometry.setAttribute('unoneAlpha',new THREE.InterleavedBufferAttribute(buffer,1,11));
       batch.buffer=buffer;
       batches.set(layer,batch);
     }
@@ -120,8 +128,8 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
     batch.textures.fill(first);
     for(const [texture,index] of textureUnits)batch.textures[index]=texture;
     // With an orthographic world camera and a shared layer, Three sorts these
-    // transparent meshes by their retained object IDs after renderOrder and z.
-    rows.sort((a,b)=>a.mesh.id-b.mesh.id);
+    // transparent meshes by depth (the sprite's order) and then their retained object IDs.
+    rows.sort((a,b)=>(a.mesh.position.z-b.mesh.position.z)||(a.mesh.id-b.mesh.id));
     const {array}=batch.buffer;
     for(let i=0;i<rows.length;i++){
       const row=rows[i],{mesh,cellCheck:cell}=row,k=i*STRIDE;
@@ -132,10 +140,12 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       // interpolation by an ulp at a few nearest-texel boundaries.
       array[k]=m[12]-camera.position.x;array[k+1]=m[13]-camera.position.y;
       array[k+2]=m[0];array[k+3]=m[1];array[k+4]=m[4];array[k+5]=m[5];
-      const bottom=1-cell.v-cell.dv;
-      array[k+6]=cell.u;array[k+7]=bottom;
-      array[k+8]=cell.u+cell.du;array[k+9]=bottom+cell.dv;
+      const bottom=1-cell.v-cell.dv,flip=row.desired?.sprite?.flip_x===true;
+      // A mirrored sprite swaps the cell's left and right edges.
+      array[k+6]=flip?cell.u+cell.du:cell.u;array[k+7]=bottom;
+      array[k+8]=flip?cell.u:cell.u+cell.du;array[k+9]=bottom+cell.dv;
       array[k+10]=textureUnits.get(row.material.map);
+      array[k+11]=row.material.opacity??1;
       mesh.visible=false;hidden.push(mesh);
     }
     batch.geometry.instanceCount=rows.length;

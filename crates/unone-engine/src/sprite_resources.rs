@@ -131,10 +131,18 @@ pub struct SpriteAppearance {
     pub sheet: Option<SpriteSheet>,
     #[serde(default)]
     pub frame: u32,
+    /// The sprite's `opacity`, `flip_x` and `order` (see SpriteData).
+    #[serde(default = "opaque")]
+    pub opacity: f64,
+    #[serde(default)]
+    pub flip_x: bool,
+    #[serde(default)]
+    pub order: f64,
     #[serde(default)]
     pub uniforms: BTreeMap<String, ShaderUniform>,
 }
 fn default_size() -> Vec2 { Vec2 { x: 1., y: 1. } }
+fn opaque() -> f64 { 1. }
 fn visible() -> bool { true }
 
 #[cfg(feature = "dev-tools")]

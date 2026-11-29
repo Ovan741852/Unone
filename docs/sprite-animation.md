@@ -101,5 +101,31 @@ cell's uv, not the whole sheet's. Native instances carry the rectangle as four
 extra floats.
 
 Not included: per-cell durations, events at a cell, blending between clips,
-flipping, packed atlases or a timeline editor. Game rules that react to a cell
+packed atlases or a timeline editor. Game rules that react to a cell
 read `getSpriteFrame`.
+
+## Opacity, mirroring and order inside a layer
+
+Three optional sprite fields cover what a 2.5D scene needs from plain sprites:
+
+```luau
+api.entity.setSprite(id, {asset = "texture://town/house", size = {x = 3, y = 2.6},
+    layer = 10, order = x + y,          -- isometric depth: farther first
+    opacity = 0.42,                     -- a building fading in front of the player
+    flip_x = heading == "left"})        -- the same picture, mirrored
+```
+
+- `opacity` multiplies the picture's alpha, from 0 to 1 (default 1).
+- `flip_x` samples the cell right to left. Size and scale stay positive, so a
+  mirrored sprite still batches and keeps its collision-free transform.
+- `order` sorts sprites inside one layer, lower first; equal orders fall back
+  to the ascending entity id. It must be finite. Layers still decide first.
+
+Defaults are omitted from snapshots, so existing games keep their digests.
+`api.sprite.commit` appearances accept the same fields. Native hosts sort by
+layer, order and id and multiply the alpha in the sprite shader; the Web
+renderer places `order` inside the layer's depth band (±0.0004 around
+layer/1000, so orders beyond ±400000 share its ends) and batches large layers
+with per-instance alpha and mirrored cells. The Web crowd transport sends
+`frame` and `order` with each pose, so an animating or moving crowd does not
+resend its styles.

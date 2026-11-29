@@ -1,7 +1,8 @@
 // The compact main-thread player wire changes no semantic WorldSnapshot fields.
 // Its two memory views are valid only during synchronous publication admission.
 const decoder=new TextDecoder('utf-8',{fatal:true});
-const format='entity-sprite-poses-memory-v1',valueCount=6,maxEntities=16384,maxMetadata=16*1024*1024;
+// A pose: style index, x, y, rotation, scale x, scale y, sheet frame, painter order.
+const format='entity-sprite-poses-memory-v1',valueCount=8,maxEntities=16384,maxMetadata=16*1024*1024;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const invalid=()=>{throw Error('ENTITY_TRANSPORT_INVALID');};
 const revisionOf=value=>{if(value===undefined)return null;if(typeof value!=='string'||!/^[1-9][0-9]{0,19}$/.test(value))invalid();return value;};
@@ -20,7 +21,9 @@ function readStyles(styles){
   const sprite=style?.sprite;
   if((style?.name!==undefined&&typeof style.name!=='string')||typeof sprite?.asset!=='string'||!object(sprite.size)||
      !Number.isFinite(sprite.size.x)||!Number.isFinite(sprite.size.y)||typeof sprite.visible!=='boolean'||!Number.isInteger(sprite.layer)||
-     (sprite.sheet!==undefined&&(!object(sprite.sheet)||!Number.isInteger(sprite.sheet.columns)||!Number.isInteger(sprite.sheet.rows))))invalid();
+     (sprite.sheet!==undefined&&(!object(sprite.sheet)||!Number.isInteger(sprite.sheet.columns)||!Number.isInteger(sprite.sheet.rows)))||
+     (sprite.opacity!==undefined&&!(Number.isFinite(sprite.opacity)&&sprite.opacity>=0&&sprite.opacity<=1))||
+     (sprite.flip_x!==undefined&&sprite.flip_x!==true)||sprite.frame!==undefined||sprite.order!==undefined)invalid();
   Object.freeze(sprite.size);
   if(sprite.sheet)Object.freeze(sprite.sheet);
   Object.freeze(sprite);
@@ -48,7 +51,7 @@ export function restoreEntityPoses(module,value,mark){
    entities={};let packed=0;
    for(const id of previous.ids){
     if(Object.hasOwn(remainder,id))put(entities,id,remainder[id]);
-    else{const entity=previous.packed[packed++];if(entity?.id!==id)invalid();put(entities,id,entity);}
+    else{const entry=previous.packed[packed++];if(entry?.id!==id)invalid();put(entities,id,entry.entity);}
    }
    if(packed!==wire.count)invalid();
    entities=Object.freeze(entities);
@@ -84,14 +87,21 @@ export function restoreEntityPoses(module,value,mark){
    if(i>=poses.length)invalid();
    const index=poses[i];
    if(!Number.isInteger(index)||index<0||index>=styles.length)invalid();
-   const {name=id,sprite}=styles[index],x=poses[i+1],y=poses[i+2],rotation=poses[i+3],sx=poses[i+4],sy=poses[i+5];
-   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(rotation)||!Number.isFinite(sx)||!Number.isFinite(sy))invalid();
+   const {name=id,sprite:style}=styles[index],x=poses[i+1],y=poses[i+2],rotation=poses[i+3],sx=poses[i+4],sy=poses[i+5],frame=poses[i+6],order=poses[i+7];
+   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(rotation)||!Number.isFinite(sx)||!Number.isFinite(sy)
+    ||!Number.isInteger(frame)||frame<0||frame>0xffffffff||!Number.isFinite(order))invalid();
    const was=old?.packed[k];
    // Metadata is unchanged, so the same slot is the same id; keep its object when its pose is identical.
-   if(was&&was.id===id&&was.sprite===sprite&&sameEntry(was.transform,{x,y})&&Object.is(was.rotation,rotation)&&sameEntry(was.scale,{x:sx,y:sy}))entity=was;
-   else entity=Object.freeze({id,name,transform:Object.freeze({x,y}),rotation,scale:Object.freeze({x:sx,y:sy}),
+   if(was&&was.id===id&&was.style===style&&sameEntry(was.entity.transform,{x,y})&&Object.is(was.entity.rotation,rotation)
+    &&sameEntry(was.entity.scale,{x:sx,y:sy})&&Object.is(was.frame,frame)&&Object.is(was.order,order))entity=was.entity;
+   else{
+    // The JSON wire omits a zero frame and order; so does this one, sharing the style's sprite.
+    // (Core skips -0 like 0.)
+    const sprite=frame===0&&order===0?style:Object.freeze({...style,...(frame?{frame}:{}),...(order===0?{}:{order})});
+    entity=Object.freeze({id,name,transform:Object.freeze({x,y}),rotation,scale:Object.freeze({x:sx,y:sy}),
       transform3d:null,sprite,mesh3d:null,rigidbody:null});
-   packed[k++]=entity;
+   }
+   packed[k++]={id,style,frame,order,entity};
    i+=valueCount;
   }
   put(entities,id,entity);

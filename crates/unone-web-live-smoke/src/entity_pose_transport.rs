@@ -9,7 +9,8 @@ use unone_engine::{EntitySnapshot, SpriteData};
 
 const MIN_SPRITES: usize = 64;
 const MAX_ENTITIES: usize = 16_384;
-const POSE_VALUES: usize = 6;
+// style, x, y, rotation, scale x, scale y, frame, order: what moves and animates.
+const POSE_VALUES: usize = 8;
 const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
 
 thread_local! {
@@ -89,13 +90,30 @@ struct StyleKey<'a> {
     visible: bool,
     layer: i32,
     sheet: Option<(u32, u32)>,
-    frame: u32,
+    opacity: u64,
+    flip_x: bool,
 }
+/// The sprite's fields shared by a style. `frame` and `order` change as a
+/// crowd animates and moves, so they travel with each pose instead.
+#[derive(Serialize)]
+struct StyleSprite<'a> {
+    asset: &'a str,
+    size: Vec2,
+    visible: bool,
+    layer: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sheet: Option<unone_engine::SpriteSheet>,
+    #[serde(skip_serializing_if = "is_opaque")]
+    opacity: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    flip_x: bool,
+}
+fn is_opaque(value: &f64) -> bool { *value == 1.0 }
 #[derive(Serialize)]
 struct Style<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<&'a str>,
-    sprite: &'a SpriteData,
+    sprite: StyleSprite<'a>,
 }
 #[derive(Serialize)]
 struct Metadata<'a> {
@@ -140,7 +158,7 @@ impl Prepared {
                 continue;
             };
             let name = (entity.name != *id).then_some(entity.name.as_str());
-            let SpriteData { asset, size, visible, layer, sheet, frame } = sprite;
+            let SpriteData { asset, size, visible, layer, sheet, frame, opacity, flip_x, order } = sprite;
             let key = StyleKey {
                 name,
                 asset,
@@ -148,11 +166,13 @@ impl Prepared {
                 visible: *visible,
                 layer: *layer,
                 sheet: sheet.map(|sheet| (sheet.columns, sheet.rows)),
-                frame: *frame,
+                opacity: opacity.to_bits(),
+                flip_x: *flip_x,
             };
             let style = *style_ids.entry(key).or_insert_with(|| {
                 let index = metadata.styles.len();
-                metadata.styles.push(Style { name, sprite });
+                metadata.styles.push(Style { name, sprite: StyleSprite { asset, size: *size, visible: *visible,
+                    layer: *layer, sheet: *sheet, opacity: *opacity, flip_x: *flip_x } });
                 index
             });
             poses.extend_from_slice(&[
@@ -162,6 +182,8 @@ impl Prepared {
                 entity.rotation,
                 entity.scale.x,
                 entity.scale.y,
+                f64::from(*frame),
+                *order,
             ]);
         }
         let metadata = serde_json::to_vec(&metadata).map_err(|error| error.to_string())?;
@@ -269,6 +291,9 @@ mod tests {
                             rows: 1,
                         }),
                         frame: 1,
+                        opacity: 1.,
+                        flip_x: false,
+                        order: 0.,
                     }),
                     shader_material: (i == 20).then(|| "water".into()),
                     sprite_uniforms: BTreeMap::new(),
@@ -298,16 +323,17 @@ mod tests {
         assert_eq!(meta["styles"].as_array().unwrap().len(), 2);
         assert_eq!(meta["styles"][0]["name"], "兵");
         assert!(meta["styles"][1].get("name").is_none());
-        assert_eq!(meta["styles"][0]["sprite"]["frame"], 1);
-        assert_eq!(&pack.poses[..6], &[0., 0., -1.25, 0.5, 1., 2.]);
-        assert_eq!(&pack.poses[20 * 6..21 * 6], &[1., 3., -1.25, 0.5, 1., 2.]);
+        assert!(meta["styles"][0]["sprite"].get("frame").is_none(), "frame travels with each pose");
+        assert!(meta["styles"][0]["sprite"].get("order").is_none(), "order travels with each pose");
+        assert_eq!(&pack.poses[..8], &[0., 0., -1.25, 0.5, 1., 2., 1., 0.]);
+        assert_eq!(&pack.poses[20 * 8..21 * 8], &[1., 3., -1.25, 0.5, 1., 2., 1., 0.]);
         let save = super::super::save_transport::prepare(None, true, 1).unwrap();
         super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
         let wire: serde_json::Value =
             OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
         assert_eq!(wire["world"]["entities"], remainder);
         assert_eq!(wire["entity_poses"]["count"], 69);
-        assert_eq!(wire["entity_poses"]["poses"]["byte_length"], 69 * 48);
+        assert_eq!(wire["entity_poses"]["poses"]["byte_length"], 69 * 64);
         unload();
         assert_eq!(unone_web_set_entity_transport(1), 0);
         assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
@@ -326,7 +352,17 @@ mod tests {
         assert!(moved.revision > revision, "a pose changed, even only the sign of zero");
         let moved_revision = moved.revision;
         Prepared::commit(Some(moved));
-        snapshot.entities.get_mut("enemy_04").unwrap().sprite.as_mut().unwrap().frame = 0;
+        // An animation frame or a depth order is a pose; only a shared field restyles.
+        snapshot.entities.get_mut("enemy_05").unwrap().sprite.as_mut().unwrap().frame = 0;
+        snapshot.entities.get_mut("enemy_06").unwrap().sprite.as_mut().unwrap().order = 4.5;
+        let animated = Prepared::prepare(&snapshot).unwrap().unwrap();
+        assert_eq!(animated.metadata_revision, metadata_revision, "frame and order leave the styles alone");
+        assert!(animated.revision > moved_revision);
+        assert_eq!(&animated.poses[5 * 8 + 6..5 * 8 + 8], &[0., 0.]);
+        assert_eq!(&animated.poses[6 * 8 + 6..6 * 8 + 8], &[1., 4.5]);
+        let moved_revision = animated.revision;
+        Prepared::commit(Some(animated));
+        snapshot.entities.get_mut("enemy_04").unwrap().sprite.as_mut().unwrap().opacity = 0.5;
         let restyled = Prepared::prepare(&snapshot).unwrap().unwrap();
         assert!(restyled.metadata_revision > moved_revision);
         assert!(restyled.revision > restyled.metadata_revision);
