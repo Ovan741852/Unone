@@ -255,7 +255,9 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    if(asset.startsWith(DATA_TEXTURE_ASSET)){const texture=dataTextures?.get(asset.slice(DATA_TEXTURE_ASSET.length));return texture?{image:texture.image,texture}:null;}
    const entry=images.get(asset);return entry?.image?{image:entry.image,texture:null}:null;
   };
-  const rect=(x,y,w,h,extra)=>prims.push({origin:[x,y],axisX:[w,0],axisY:[0,h],uv:FULL_UV,color:WHITE,border:NONE,box:[x,y,w,h],radius:0,width:0,opacity:1,...extra});
+  // Copy only the given fields over the defaults; a spread would build a second object per quad.
+  const rect=(x,y,w,h,extra)=>{const p={origin:[x,y],axisX:[w,0],axisY:[0,h],uv:FULL_UV,color:WHITE,border:NONE,box:[x,y,w,h],radius:0,width:0,opacity:1,mode:undefined,texture:undefined,text:undefined,clip:undefined};
+   for(const key in extra)p[key]=extra[key];prims.push(p);};
   function image(node,x,y,w,h,radius,opacity,clip){
    const entry=source(node.asset);if(!entry)return;
    const pad=node.style?.padding??{},left=(pad.left??0)*unit,top=(pad.top??0)*unit;
@@ -320,8 +322,12 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    if(!group||(texture&&group.texture&&texture!==group.texture)){group={texture:null,start:count,count:0};groups.push(group);}
    if(texture)group.texture=texture;
    const uv=p.text?p.text.uv:p.uv,o=count*STRIDE,c=p.color,b=p.border,box=p.box,clip=p.clip;
-   data.set([p.origin[0],p.origin[1],p.axisX[0],p.axisX[1],p.axisY[0],p.axisY[1],0,0,uv[0],uv[1],uv[2],uv[3],c[0],c[1],c[2],c[3],b[0],b[1],b[2],b[3],
-    box[0],box[1],box[2],box[3],p.radius,p.width,p.mode,p.opacity,clip[0],clip[1],clip[2],clip[3]],o);
+   // Write the 32 floats in place: an array literal per quad was most of this loop's garbage.
+   const d=data;
+   d[o]=p.origin[0];d[o+1]=p.origin[1];d[o+2]=p.axisX[0];d[o+3]=p.axisX[1];d[o+4]=p.axisY[0];d[o+5]=p.axisY[1];d[o+6]=0;d[o+7]=0;
+   d[o+8]=uv[0];d[o+9]=uv[1];d[o+10]=uv[2];d[o+11]=uv[3];d[o+12]=c[0];d[o+13]=c[1];d[o+14]=c[2];d[o+15]=c[3];
+   d[o+16]=b[0];d[o+17]=b[1];d[o+18]=b[2];d[o+19]=b[3];d[o+20]=box[0];d[o+21]=box[1];d[o+22]=box[2];d[o+23]=box[3];
+   d[o+24]=p.radius;d[o+25]=p.width;d[o+26]=p.mode;d[o+27]=p.opacity;d[o+28]=clip[0];d[o+29]=clip[1];d[o+30]=clip[2];d[o+31]=clip[3];
    group.count++;count++;
   }
   groups.forEach((g,i)=>{const r=runAt(i,g.count);r.buffer.array.set(data.subarray(g.start*STRIDE,(g.start+g.count)*STRIDE));
