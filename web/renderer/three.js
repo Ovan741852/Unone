@@ -576,7 +576,6 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(frameProfile)assertFrameGpuError(renderer.getContext(),'official.prepare');
     const overlay=worldVisible&&effects?()=>{effects.draw(world,activeCamera);renderer.resetState();}:null;
     const pipeline=world.render_pipeline?pipelineFrame(world.render_pipeline):null;
-    spriteResources?.batches?.draw(worldVisible&&!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
     // Projected batches composite after the world, so they cannot follow an
     // active post-processing pass; plain world rendering is fine.
     if(projectedBatches.length&&worldVisible&&bloom?.active(pipeline))throw Error('PROJECTED_POSTPROCESSING_UNSUPPORTED: disable Bloom or hide normal world3D');
@@ -586,12 +585,19 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(renderer.getDrawingBufferSize){renderer.getDrawingBufferSize(bufferSize);
       const w=bufferSize.x*(rect?rect.width:1),h=bufferSize.y*(rect?rect.height:1);
       curvature.viewport(w,h);geometry3d.viewport(bufferSize.x*(rect?rect.x:0),bufferSize.y*(rect?rect.y:0),w,h);}
+    // A sprite batch hides the meshes it packs for this submission only. The
+    // presentation's own visibility comes back afterwards, even when it throws,
+    // so a record the presentation did not touch this frame keeps its state.
+    const batches=spriteResources?.batches;
+    try{
+    batches?.draw(worldVisible&&!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
     if(rect){
       if(bloom?.active(pipeline)||pipeline&&!pipeline.scene)throw Error('CAMERA_RECT_UNSUPPORTED: a camera rect cannot combine with bloom, tone mapping or render pipeline passes yet');
       drawInRect(rect,()=>{renderer.render(scene,activeCamera);overlay?.();});
     }
     else if(bloom) bloom.draw(scene,activeCamera,overlay,pipeline);
     else {renderer.render(scene,activeCamera);overlay?.();}
+    }finally{batches?.restore();}
     worldSubmitted=true;
     if(frameProfile)assertFrameGpuError(renderer.getContext(),'official.ordinary-render');
     profile?.mark('ordinary_render_submit');

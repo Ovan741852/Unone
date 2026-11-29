@@ -71,3 +71,31 @@ test('another same-layer object at the same depth and shader sprites keep their 
   assert.equal(f.draw(),undefined,'Three flips the front face for this individual mirrored mesh');
   assert(f.sprites.every(sprite=>sprite.mesh.visible));
 });
+
+test('packed meshes are hidden only until restore, so a record the presentation skips is still drawn',()=>{
+  const f=fixture(40);
+  const camera={position:{x:0,y:0}};
+  f.batcher.draw(true,camera);
+  assert(f.sprites.every(sprite=>!sprite.mesh.visible));
+  f.batcher.restore();
+  assert(f.sprites.every(sprite=>sprite.mesh.visible),'the submission is over: presentation visibility is back');
+  // The presentation re-adopts every record but one, whose next picture is still loading:
+  // it touches nothing on that record, which must keep its committed picture in the batch.
+  const pending=f.sprites[7];
+  for(const sprite of f.sprites)if(sprite!==pending)sprite.mesh.visible=true;
+  f.batcher.draw(true,camera);
+  const batch=f.root.children.find(child=>child.geometry.isInstancedBufferGeometry);
+  assert.equal(batch.geometry.instanceCount,40);
+  f.batcher.restore();
+  assert(pending.mesh.visible);
+  // A record the presentation deliberately hid this frame stays hidden and leaves the batch.
+  f.sprites[3].mesh.visible=false;
+  f.batcher.draw(true,camera);
+  assert.equal(batch.geometry.instanceCount,39);
+  f.batcher.restore();
+  assert.equal(f.sprites[3].mesh.visible,false);
+  // Leaving the batched path restores nothing it did not hide.
+  f.batcher.draw(false,camera);
+  assert.equal(f.sprites[3].mesh.visible,false);
+  assert(f.sprites.filter(sprite=>sprite!==f.sprites[3]).every(sprite=>sprite.mesh.visible));
+});

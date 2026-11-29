@@ -1,6 +1,9 @@
 // Pack a large ordinary transparent layer while retaining Three.js painter order.
 // A layer with a shader sprite or a foreign primitive tied at the same depth
 // keeps its individual meshes so the transparent sort can interleave objects.
+// Packed meshes are hidden only between draw() and restore(), around one
+// submission: their visibility otherwise stays the sprite presentation's, so a
+// record it skips this frame (its next picture still loading) is not lost.
 const MIN_SPRITES = 32;
 const MAX_TEXTURES = 8;
 const STRIDE = 11;
@@ -49,7 +52,7 @@ ${shader.fragmentShader}`.replace('#include <map_fragment>',
 }
 
 export function createSpriteBatcher(THREE,root,world3d,records,plane) {
-  const layers=new Map(),batches=new Map(),foreignLayers=new Set(),textureUnits=new Map();
+  const layers=new Map(),batches=new Map(),foreignLayers=new Set(),textureUnits=new Map(),hidden=[];
   const sortCenter=new THREE.Vector3();
   function forget(layer,batch) {
     root.remove(batch.mesh);
@@ -59,7 +62,12 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
     batch.geometry.dispose();
     batches.delete(layer);
   }
+  function restore() {
+    for(const mesh of hidden)mesh.visible=true;
+    hidden.length=0;
+  }
   function clear() {
+    restore();
     for(const [layer,batch] of batches)forget(layer,batch);
     layers.clear();
     foreignLayers.clear();
@@ -128,7 +136,7 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
       array[k+6]=cell.u;array[k+7]=bottom;
       array[k+8]=cell.u+cell.du;array[k+9]=bottom+cell.dv;
       array[k+10]=textureUnits.get(row.material.map);
-      mesh.visible=false;
+      mesh.visible=false;hidden.push(mesh);
     }
     batch.geometry.instanceCount=rows.length;
     batch.mesh.visible=true;
@@ -164,6 +172,7 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
         if(entry.rows.length===0)layers.delete(layer);
       }
     },
+    restore,
     clear,
   };
 }
