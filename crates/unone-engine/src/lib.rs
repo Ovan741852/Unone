@@ -101,6 +101,8 @@ pub use runtime::import_nodes::{ImportNodeDefinition, ImportPortType, ImportValu
 #[cfg(feature = "dev-tools")]
 mod flac;
 #[cfg(feature = "dev-tools")]
+mod mp3;
+#[cfg(feature = "dev-tools")]
 mod import;
 #[cfg(feature = "dev-tools")]
 pub use import::{ImportReport, prepare_imports};

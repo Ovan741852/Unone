@@ -23,6 +23,7 @@ const STAMP_FILE: &str = ".unone/import-stamp.json";
 const PNG_ENCODING_VERSION: u8 = 1;
 const WEBP_ENCODING_VERSION: u8 = 1;
 const FLAC_ENCODING_VERSION: u8 = 1;
+const MP3_ENCODING_VERSION: u8 = 1;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ImportReport {
@@ -48,6 +49,11 @@ pub struct ImportReport {
     pub flac_encoded: usize,
     #[serde(default)]
     pub flac_reused: usize,
+    /// PCM WAV products of audio assets declared `.mp3`, encoded (LAME VBR) this prepare.
+    #[serde(default)]
+    pub mp3_encoded: usize,
+    #[serde(default)]
+    pub mp3_reused: usize,
     pub written: usize,
     pub unchanged: usize,
     /// Assets kept as they are because a root they read is not on this machine.
@@ -166,6 +172,12 @@ fn wants_flac(asset: &AssetSpec) -> bool {
         || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("flac")))
 }
 
+/// An audio asset declared as MP3: its importer gives PCM WAV bytes and the file holds them as LAME VBR MP3.
+fn wants_mp3(asset: &AssetSpec) -> bool {
+    asset.kind == "audio" && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+        || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("mp3")))
+}
+
 fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diagnostic>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -197,6 +209,8 @@ fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diag
 fn encode(value: &ImportValue, asset: &AssetSpec) -> Result<Vec<u8>, Box<Diagnostic>> {
     match value {
         ImportValue::Bytes(bytes) if wants_flac(asset) => crate::flac::encode_wav(bytes)
+            .map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id))),
+        ImportValue::Bytes(bytes) if wants_mp3(asset) => crate::mp3::encode_wav(bytes)
             .map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id))),
         ImportValue::Bytes(bytes) => Ok(bytes.clone()),
         // Products are read by hosts, not people: no indentation (it tripled large tables).
@@ -330,7 +344,7 @@ struct Importer { module: String, module_sha256: String, source: String, node: S
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum ImageEncoding { Png(u8), Webp(u8), Flac(u8) }
+enum ImageEncoding { Png(u8), Webp(u8), Flac(u8), Mp3(u8) }
 
 // Only read these two fields of each previous output, and only after a project stamp miss.
 #[derive(Deserialize)]
@@ -376,6 +390,9 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
     if imported.iter().any(|a| wants_flac(a)) {
         // An older preparer wrote the WAV bytes as they were.
         stamp_config["flac_encoding"] = json!(FLAC_ENCODING_VERSION);
+    }
+    if imported.iter().any(|a| wants_mp3(a)) {
+        stamp_config["mp3_encoding"] = json!(MP3_ENCODING_VERSION);
     }
     let config_digest = sha256(&serde_json::to_vec(&stamp_config).unwrap_or_default());
     if let Some(report) = stamped_report(&stamp_path, &roots, &config_digest) { return Ok(report); }
@@ -436,6 +453,13 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
             || asset.encoding.as_ref().is_some_and(|e| e.format != "flac" || e.mime != "audio/flac" || e.decoder != "audio")) {
             return Err(error("IMPORT_AUDIO_ENCODING", format!(
                 "asset '{}' needs a bytes product (PCM WAV) and a .flac source with format=flac, mime=audio/flac and decoder=audio", asset.id
+            )));
+        }
+        if wants_mp3(asset) && (*product != ImportPortType::Bytes
+            || !Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+            || asset.encoding.as_ref().is_some_and(|e| e.format != "mp3" || e.mime != "audio/mpeg" || e.decoder != "audio")) {
+            return Err(error("IMPORT_AUDIO_ENCODING", format!(
+                "asset '{}' needs a bytes product (PCM WAV) and a .mp3 source with format=mp3, mime=audio/mpeg and decoder=audio", asset.id
             )));
         }
         for (port, kind) in &importer.definition.inputs {
@@ -588,6 +612,7 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
             ImportValue::Image { .. } if wants_webp(asset) => Some(ImageEncoding::Webp(WEBP_ENCODING_VERSION)),
             ImportValue::Image { .. } => Some(ImageEncoding::Png(PNG_ENCODING_VERSION)),
             ImportValue::Bytes(_) if wants_flac(asset) => Some(ImageEncoding::Flac(FLAC_ENCODING_VERSION)),
+            ImportValue::Bytes(_) if wants_mp3(asset) => Some(ImageEncoding::Mp3(MP3_ENCODING_VERSION)),
             _ => None,
         };
         let image_key = encoding.map(|encoding| {
@@ -602,6 +627,8 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
             (Some(ImageEncoding::Webp(_)), false) => report.webp_encoded += 1,
             (Some(ImageEncoding::Flac(_)), true) => report.flac_reused += 1,
             (Some(ImageEncoding::Flac(_)), false) => report.flac_encoded += 1,
+            (Some(ImageEncoding::Mp3(_)), true) => report.mp3_reused += 1,
+            (Some(ImageEncoding::Mp3(_)), false) => report.mp3_encoded += 1,
             (None, _) => {}
         }
         let (digest, stamp) = if let Some((digest, stamp)) = verified {

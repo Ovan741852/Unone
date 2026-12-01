@@ -51,9 +51,9 @@ fn crc16(bytes: &[u8]) -> u16 {
 }
 
 /// PCM samples of a RIFF WAVE file, as signed integers by channel.
-struct Pcm { rate: u32, bits: u32, channels: Vec<Vec<i32>> }
+pub(crate) struct Pcm { pub(crate) rate: u32, pub(crate) bits: u32, pub(crate) channels: Vec<Vec<i32>> }
 
-fn read_wav(wav: &[u8]) -> Result<Pcm, String> {
+pub(crate) fn read_wav(wav: &[u8]) -> Result<Pcm, String> {
     let u16le = |at: usize| u16::from_le_bytes([wav[at], wav[at + 1]]);
     let u32le = |at: usize| u32::from_le_bytes([wav[at], wav[at + 1], wav[at + 2], wav[at + 3]]);
     if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {

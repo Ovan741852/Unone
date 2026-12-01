@@ -33,7 +33,7 @@ return {
 
 | Port type | Luau value | Becomes |
 |---|---|---|
-| `bytes` | a buffer | the file as it is; a PCM WAV for an `audio` asset whose source ends in `.flac` becomes lossless FLAC |
+| `bytes` | a buffer | the file as it is; a PCM WAV for an `audio` asset whose source ends in `.flac` becomes lossless FLAC, `.mp3` LAME VBR MP3 |
 | `image` | `{width, height, rgba}`: straight RGBA8, first row at the top | Lossless PNG by default. Up to 256 distinct RGBA values use indexed colour when it produces a smaller PNG. A `.webp` output selects lossless WebP. |
 | `json` | tables, strings, numbers, booleans | JSON text, without indentation |
 
@@ -51,6 +51,13 @@ channels) for an `audio` asset whose source ends in `.flac`. If the asset declar
 engine stores the samples as lossless FLAC, usually under half the WAV, with no outside
 tool. Web hosts decode it with `decodeAudioData` and the native player with symphonia.
 A verified file is reused while its product and declaration are unchanged.
+
+For the smallest files, end the source in `.mp3` instead (`format` `mp3`, `mime`
+`audio/mpeg`, `decoder` `audio`; mono or stereo). The engine encodes LAME VBR (quality 4)
+with a LAME tag that records the encoder delay and padding, so decoders that honour it
+return the WAV's exact length and loops stay seamless. LAME (LGPL-2.0) is compiled into
+the import tooling only; players carry no encoder. Distributions of the CLI ship LAME's
+licence.
 
 Nodes run in the same isolated VM as [jobs](jobs.md): no world, no files, no
 clock, no randomness and no output channel. Their outputs depend only on their

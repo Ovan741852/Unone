@@ -479,3 +479,44 @@ fn audio_declared_flac_is_stored_compressed_and_json_products_are_compact() {
         assert_eq!(unone_engine::prepare_imports(dir).unwrap_err().code, "IMPORT_AUDIO_ENCODING");
     }
 }
+
+#[test]
+fn audio_declared_mp3_is_encoded_once_and_reused() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut manifest = assets();
+    manifest.as_array_mut().unwrap().push(json!({"id": "audio://tone", "kind": "audio", "source": "imported/tone.mp3",
+        "encoding": {"format": "mp3", "mime": "audio/mpeg", "decoder": "audio"},
+        "import": {"importer": "wav", "inputs": {"seed": "original:DATA/pal.dat"}, "product": "wav"}}));
+    project(dir, manifest.clone());
+    let mut config: Value = serde_json::from_slice(&std::fs::read(dir.join("project.unone.json")).unwrap()).unwrap();
+    config["import"]["importers"]["wav"] = json!({"module": "import/tone.luau", "node": "tone"});
+    write(&dir.join("project.unone.json"), config.to_string());
+    write(&dir.join("import/tone.luau"), TONE);
+    let input = dir.join("original");
+    write(&dir.join(".unone/import-roots.json"), json!({"original":input}).to_string());
+    write(&input.join("DATA/pal.dat"), [9, 8, 7, 10, 20, 30]);
+    write(&input.join("DATA/pixels.dat"), [0, 1, 0]);
+
+    let report = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((report.mp3_encoded, report.mp3_reused, report.flac_encoded), (1, 0, 0));
+    let mp3 = std::fs::read(dir.join("imported/tone.mp3")).unwrap();
+    assert_eq!(mp3[0], 0xFF);
+    assert!(mp3.windows(4).any(|w| w == b"LAME"), "the LAME tag (encoder delay and padding) is filled in");
+    assert!(mp3.len() * 4 < 44 + 6000 * 4, "{} bytes", mp3.len());
+    assert!(unone_engine::prepare_imports(dir).unwrap().up_to_date);
+    manifest[3]["bundle"] = json!("world");
+    write(&dir.join("assets.json"), json!({"version":1,"assets":manifest}).to_string());
+    let again = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((again.mp3_encoded, again.mp3_reused, again.written), (0, 1, 0));
+    let mut bad = mp3.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    write(&dir.join("imported/tone.mp3"), bad);
+    let repaired = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((repaired.mp3_encoded, repaired.written), (1, 1));
+    assert_eq!(std::fs::read(dir.join("imported/tone.mp3")).unwrap(), mp3);
+    let mut wrong = manifest.clone();
+    wrong[3]["encoding"] = json!({"format": "mp3", "mime": "audio/mp3", "decoder": "audio"});
+    write(&dir.join("assets.json"), json!({"version":1,"assets":wrong}).to_string());
+    assert_eq!(unone_engine::prepare_imports(dir).unwrap_err().code, "IMPORT_AUDIO_ENCODING");
+}
