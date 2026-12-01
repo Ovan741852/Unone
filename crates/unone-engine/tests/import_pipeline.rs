@@ -410,3 +410,72 @@ fn recorded_runs_import_before_they_read() {
     assert_eq!(std::fs::read(dir.join("imported/pal.dat")).unwrap(), [1u8, 2, 3, 4]);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A tone made from a seed file, as a 16-bit stereo 22050 Hz PCM WAV (bytes).
+const TONE: &str = r#"return {tone = {
+    inputs = {seed = "bytes"}, outputs = {wav = "bytes"},
+    run = function(inputs)
+        local frames = 6000
+        local out = buffer.create(44 + frames * 4)
+        buffer.writestring(out, 0, "RIFF"); buffer.writeu32(out, 4, 36 + frames * 4); buffer.writestring(out, 8, "WAVEfmt ")
+        buffer.writeu32(out, 16, 16); buffer.writeu16(out, 20, 1); buffer.writeu16(out, 22, 2); buffer.writeu32(out, 24, 22050)
+        buffer.writeu32(out, 28, 22050 * 4); buffer.writeu16(out, 32, 4); buffer.writeu16(out, 34, 16)
+        buffer.writestring(out, 36, "data"); buffer.writeu32(out, 40, frames * 4)
+        local k = buffer.readu8(inputs.seed, 0)
+        for i = 0, frames - 1 do
+            local s = math.floor(9000 * math.sin(i * 0.02 * k / 9))
+            buffer.writei16(out, 44 + i * 4, s); buffer.writei16(out, 46 + i * 4, s // 2)
+        end
+        return {wav = out}
+    end}}"#;
+
+#[test]
+fn audio_declared_flac_is_stored_compressed_and_json_products_are_compact() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut manifest = assets();
+    manifest.as_array_mut().unwrap().push(json!({"id": "audio://tone", "kind": "audio", "source": "imported/tone.flac",
+        "encoding": {"format": "flac", "mime": "audio/flac", "decoder": "audio"},
+        "import": {"importer": "wav", "inputs": {"seed": "original:DATA/pal.dat"}, "product": "wav"}}));
+    project(dir, manifest.clone());
+    let mut config: Value = serde_json::from_slice(&std::fs::read(dir.join("project.unone.json")).unwrap()).unwrap();
+    config["import"]["importers"]["wav"] = json!({"module": "import/tone.luau", "node": "tone"});
+    write(&dir.join("project.unone.json"), config.to_string());
+    write(&dir.join("import/tone.luau"), TONE);
+    let input = dir.join("original");
+    write(&dir.join(".unone/import-roots.json"), json!({"original":input}).to_string());
+    write(&input.join("DATA/pal.dat"), [9, 8, 7, 10, 20, 30]);
+    write(&input.join("DATA/pixels.dat"), [0, 1, 0]);
+
+    let report = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((report.flac_encoded, report.flac_reused), (1, 0));
+    let flac = std::fs::read(dir.join("imported/tone.flac")).unwrap();
+    assert_eq!(&flac[..4], b"fLaC");
+    assert!(flac.len() * 2 < 44 + 6000 * 4, "{} bytes", flac.len());
+    // JSON products carry no indentation.
+    let json = std::fs::read_to_string(dir.join("imported/opaque.json")).unwrap();
+    assert_eq!(json, r#"{"opaque":1}"#);
+    assert!(unone_engine::prepare_imports(dir).unwrap().up_to_date);
+
+    // A manifest change reuses the verified file; a damaged one is encoded again, to the same bytes.
+    manifest[3]["bundle"] = json!("world");
+    write(&dir.join("assets.json"), json!({"version":1,"assets":manifest}).to_string());
+    let again = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((again.flac_encoded, again.flac_reused, again.written), (0, 1, 0));
+    let mut bad = flac.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    write(&dir.join("imported/tone.flac"), bad);
+    let repaired = unone_engine::prepare_imports(dir).unwrap();
+    assert_eq!((repaired.flac_encoded, repaired.written), (1, 1));
+    assert_eq!(std::fs::read(dir.join("imported/tone.flac")).unwrap(), flac);
+
+    // The declaration must say FLAC throughout, and the product must be bytes.
+    for (source, encoding) in [("imported/tone.wav", json!({"format": "flac", "mime": "audio/flac", "decoder": "audio"})),
+        ("imported/tone.flac", json!({"format": "flac", "mime": "audio/wav", "decoder": "audio"}))] {
+        let mut wrong = manifest.clone();
+        wrong[3]["source"] = json!(source);
+        wrong[3]["encoding"] = encoding;
+        write(&dir.join("assets.json"), json!({"version":1,"assets":wrong}).to_string());
+        assert_eq!(unone_engine::prepare_imports(dir).unwrap_err().code, "IMPORT_AUDIO_ENCODING");
+    }
+}

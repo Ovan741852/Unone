@@ -22,6 +22,7 @@ const STAMP_FILE: &str = ".unone/import-stamp.json";
 // Changes to the file encoder reuse the importer cache's straight RGBA products.
 const PNG_ENCODING_VERSION: u8 = 1;
 const WEBP_ENCODING_VERSION: u8 = 1;
+const FLAC_ENCODING_VERSION: u8 = 1;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ImportReport {
@@ -42,6 +43,11 @@ pub struct ImportReport {
     pub webp_encoded: usize,
     #[serde(default)]
     pub webp_reused: usize,
+    /// PCM WAV products of audio assets declared `.flac`, compressed (losslessly) this prepare.
+    #[serde(default)]
+    pub flac_encoded: usize,
+    #[serde(default)]
+    pub flac_reused: usize,
     pub written: usize,
     pub unchanged: usize,
     /// Assets kept as they are because a root they read is not on this machine.
@@ -154,6 +160,12 @@ fn wants_webp(asset: &AssetSpec) -> bool {
 }
 
 // Only the build host encodes WebP. Keep the encoder out of both player runtimes.
+/// An audio asset declared as FLAC: its importer gives PCM WAV bytes and the file holds them compressed losslessly.
+fn wants_flac(asset: &AssetSpec) -> bool {
+    asset.kind == "audio" && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
+        || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("flac")))
+}
+
 fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diagnostic>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -184,8 +196,11 @@ fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diag
 
 fn encode(value: &ImportValue, asset: &AssetSpec) -> Result<Vec<u8>, Box<Diagnostic>> {
     match value {
+        ImportValue::Bytes(bytes) if wants_flac(asset) => crate::flac::encode_wav(bytes)
+            .map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id))),
         ImportValue::Bytes(bytes) => Ok(bytes.clone()),
-        ImportValue::Json(value) => serde_json::to_vec_pretty(value).map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string())),
+        // Products are read by hosts, not people: no indentation (it tripled large tables).
+        ImportValue::Json(value) => serde_json::to_vec(value).map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string())),
         ImportValue::Image { width, height, rgba } => {
             if wants_webp(asset) {
                 return encode_webp(*width, *height, rgba);
@@ -315,7 +330,7 @@ struct Importer { module: String, module_sha256: String, source: String, node: S
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum ImageEncoding { Png(u8), Webp(u8) }
+enum ImageEncoding { Png(u8), Webp(u8), Flac(u8) }
 
 // Only read these two fields of each previous output, and only after a project stamp miss.
 #[derive(Deserialize)]
@@ -357,6 +372,10 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
     if imported.iter().any(|a| a.kind == "texture2d" && wants_webp(a)) {
         // An older preparer could have written PNG bytes under a WebP declaration.
         stamp_config["webp_encoding"] = json!(WEBP_ENCODING_VERSION);
+    }
+    if imported.iter().any(|a| wants_flac(a)) {
+        // An older preparer wrote the WAV bytes as they were.
+        stamp_config["flac_encoding"] = json!(FLAC_ENCODING_VERSION);
     }
     let config_digest = sha256(&serde_json::to_vec(&stamp_config).unwrap_or_default());
     if let Some(report) = stamped_report(&stamp_path, &roots, &config_digest) { return Ok(report); }
@@ -410,6 +429,13 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
                 || asset.encoding.as_ref().is_some_and(|e| e.format != "webp" || e.mime != "image/webp" || e.decoder != "image")) {
             return Err(error("IMPORT_IMAGE_ENCODING", format!(
                 "asset '{}' needs a .webp source with format=webp, mime=image/webp and decoder=image", asset.id
+            )));
+        }
+        if wants_flac(asset) && (*product != ImportPortType::Bytes
+            || !Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
+            || asset.encoding.as_ref().is_some_and(|e| e.format != "flac" || e.mime != "audio/flac" || e.decoder != "audio")) {
+            return Err(error("IMPORT_AUDIO_ENCODING", format!(
+                "asset '{}' needs a bytes product (PCM WAV) and a .flac source with format=flac, mime=audio/flac and decoder=audio", asset.id
             )));
         }
         for (port, kind) in &importer.definition.inputs {
@@ -561,6 +587,7 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
         let encoding = match value {
             ImportValue::Image { .. } if wants_webp(asset) => Some(ImageEncoding::Webp(WEBP_ENCODING_VERSION)),
             ImportValue::Image { .. } => Some(ImageEncoding::Png(PNG_ENCODING_VERSION)),
+            ImportValue::Bytes(_) if wants_flac(asset) => Some(ImageEncoding::Flac(FLAC_ENCODING_VERSION)),
             _ => None,
         };
         let image_key = encoding.map(|encoding| {
@@ -573,6 +600,8 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
             (Some(ImageEncoding::Png(_)), false) => report.png_encoded += 1,
             (Some(ImageEncoding::Webp(_)), true) => report.webp_reused += 1,
             (Some(ImageEncoding::Webp(_)), false) => report.webp_encoded += 1,
+            (Some(ImageEncoding::Flac(_)), true) => report.flac_reused += 1,
+            (Some(ImageEncoding::Flac(_)), false) => report.flac_encoded += 1,
             (None, _) => {}
         }
         let (digest, stamp) = if let Some((digest, stamp)) = verified {

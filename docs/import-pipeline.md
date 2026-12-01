@@ -33,9 +33,9 @@ return {
 
 | Port type | Luau value | Becomes |
 |---|---|---|
-| `bytes` | a buffer | the file as it is |
+| `bytes` | a buffer | the file as it is; a PCM WAV for an `audio` asset whose source ends in `.flac` becomes lossless FLAC |
 | `image` | `{width, height, rgba}`: straight RGBA8, first row at the top | Lossless PNG by default. Up to 256 distinct RGBA values use indexed colour when it produces a smaller PNG. A `.webp` output selects lossless WebP. |
-| `json` | tables, strings, numbers, booleans | JSON text |
+| `json` | tables, strings, numbers, booleans | JSON text, without indentation |
 
 For a WebP image product, set its source path to end in `.webp`. If the asset declares
 `encoding`, set `format` to `webp`, `mime` to `image/webp`, and `decoder` to `image`.
@@ -44,6 +44,13 @@ path or put it on PATH as `python` on Windows or `python3` on other platforms.
 Verify the selected interpreter with `python -I -c "from PIL import features; assert features.check('webp')"`.
 The importer verifies the dimensions and every decoded RGBA byte before publishing.
 Python runs only while preparing a WebP image output.
+
+For compressed audio, an importer returns a PCM WAV buffer (8, 16 or 24 bits, 1 to 8
+channels) for an `audio` asset whose source ends in `.flac`. If the asset declares
+`encoding`, set `format` to `flac`, `mime` to `audio/flac`, and `decoder` to `audio`. The
+engine stores the samples as lossless FLAC, usually under half the WAV, with no outside
+tool. Web hosts decode it with `decodeAudioData` and the native player with symphonia.
+A verified file is reused while its product and declaration are unchanged.
 
 Nodes run in the same isolated VM as [jobs](jobs.md): no world, no files, no
 clock, no randomness and no output channel. Their outputs depend only on their

@@ -388,7 +388,7 @@ export async function readExport(root,{allowDevelopment=false}={}){
 
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.png':'image/png',
  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif','.ttf':'font/ttf','.otf':'font/otf','.woff':'font/woff','.woff2':'font/woff2',
- '.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.m4a':'audio/mp4','.txt':'text/plain; charset=utf-8','.bin':'application/octet-stream','.glb':'model/gltf-binary','.css':'text/css'};
+ '.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.flac':'audio/flac','.m4a':'audio/mp4','.txt':'text/plain; charset=utf-8','.bin':'application/octet-stream','.glb':'model/gltf-binary','.css':'text/css'};
 const COMPRESSIBLE=new Set(['.html','.js','.mjs','.wasm','.json','.svg','.txt','.css','.bin']);
 
 // The export declares how a host should cache it (export.json cache_policy): index.html revalidates,

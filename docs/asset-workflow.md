@@ -519,7 +519,7 @@ are authored in the schema-backed manifest.
 | Native player texture loader | PNG, JPEG, WebP, and explicit self-contained static SVG; raster images use the native `image` decoder and SVG uses the bounded resvg route. Legacy sources use SVG extension detection. |
 | CLI asset loader | Explicit self-contained static SVG; legacy sources accept SVG or PNG. This is not the native player texture decoder. |
 | Web runner image loader | `image`: svg/png/jpeg/webp, matching MIME. Actual image decode may still fail. |
-| Web audio loader | `audio`: wav/mp3/ogg with audio/wav, audio/mpeg, audio/ogg. `decodeAudioData` decides actual device support. |
+| Web audio loader | `audio`: wav/mp3/ogg/flac with audio/wav, audio/mpeg, audio/ogg, audio/flac. `decodeAudioData` decides actual device support. |
 | Web presentation Spine | `spine` / `spine-json` / application/json, JSON skeleton and atlas. Uses the external runtime, not binary skeleton loading; currently one selected rig asset. |
 | Web presentation Effekseer | `effekseer` / `efkefc` / application/octet-stream for explicit declarations, external runtime loading; currently one selected effect asset. |
 | Android Canvas | Limited semantic 2D presentation, no universal asset decoder or 3D renderer. |

@@ -6,7 +6,7 @@ import {sourceFile,fileRecord,dataRecord,json,text,put,requireThat,order,encodeJ
 const assetFields=['id','source','kind','bundle','files','encoding','import'];
 const encodingFields=['format','format_version','mime','decoder','companions','on_demand'];
 const knownImages={'.png':['png','image/png'],'.jpg':['jpeg','image/jpeg'],'.jpeg':['jpeg','image/jpeg'],'.webp':['webp','image/webp'],'.svg':['svg','image/svg+xml']};
-const knownAudio={'.wav':['wav','audio/wav'],'.mp3':['mp3','audio/mpeg'],'.ogg':['ogg','audio/ogg']};
+const knownAudio={'.wav':['wav','audio/wav'],'.mp3':['mp3','audio/mpeg'],'.ogg':['ogg','audio/ogg'],'.flac':['flac','audio/flac']};
 function closed(value,allowed,code){requireThat(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>allowed.includes(k)),code);}
 function urlPath(value,code){requireThat(typeof value==='string'&&!/[\\:%?#\x00-\x1f\x7f]/.test(value),code,'expected a literal project-relative URL path');return value;}
 function normalized(asset){return{id:asset.id,source:asset.source,kind:asset.kind??'texture2d',bundle:asset.bundle??'content',files:asset.files??[],encoding:asset.encoding??null,import:asset.import??null};}

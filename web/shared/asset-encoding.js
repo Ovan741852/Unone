@@ -5,7 +5,7 @@ export function inspectAuthoredImageDimensions(bytes){return inspectImageDimensi
 export const DECODER_ROUTES = Object.freeze({
   mesh: { "unone-mesh-json": "application/json" },
   image: { svg: "image/svg+xml", png: "image/png", jpeg: "image/jpeg", webp: "image/webp" },
-  audio: { wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg" },
+  audio: { wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg", flac: "audio/flac" },
   spine: { "spine-json": "application/json" },
   effekseer: { efkefc: "application/octet-stream", efk: "application/octet-stream" },
 });
