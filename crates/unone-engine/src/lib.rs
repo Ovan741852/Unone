@@ -100,6 +100,7 @@ pub use runtime::{DebugControl, DebugTab, PreviewRequest};
 pub use runtime::import_nodes::{ImportNodeDefinition, ImportPortType, ImportValue, describe_import_nodes, run_import_node};
 #[cfg(feature = "dev-tools")]
 mod flac;
+#[cfg(feature = "dev-tools")]
 mod import;
 #[cfg(feature = "dev-tools")]
 pub use import::{ImportReport, prepare_imports};
