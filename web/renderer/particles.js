@@ -4,6 +4,9 @@
 // options.imageTexture(id); until an image is ready its particles draw sprite_shape.
 // A flipbook particle's `uv` cell is its own source: a Texture clone with offset/repeat
 // that shares the image's GPU source, disposed here (the image itself is not ours).
+// Particles that cross-fade flipbook cells (`uv_next`, `frame_blend`) or dissolve (`erosion`) are
+// drawn from 'fx:' sources instead: the whole image (or shape) with per-instance cell, next cell and
+// effect attributes, so cells of one image share a draw.
 const SHAPES = ['soft_circle', 'diamond', 'ring', 'streak'];
 const ALPHA_BINS = 8;
 const COLOR_BINS = 8;
@@ -34,6 +37,27 @@ function smoothstep(edge0, edge1, value) {
   return t * t * (3 - 2 * t);
 }
 
+// MeshBasicMaterial with per-instance flipbook cells and erosion. aFx: frame blend, erosion threshold,
+// erosion softness, erosion on. The alpha below the threshold is eaten away (alpha * smoothstep).
+function fxMaterial(material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aCell;\nattribute vec4 aCellNext;\nattribute vec4 aFx;\nvarying vec2 vCellUv;\nvarying vec2 vCellNextUv;\nvarying vec4 vFx;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCellUv = aCell.xy + uv * aCell.zw;\nvCellNextUv = aCellNext.xy + uv * aCellNext.zw;\nvFx = aFx;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCellUv;\nvarying vec2 vCellNextUv;\nvarying vec4 vFx;')
+      .replace('#include <map_fragment>', [
+        '#ifdef USE_MAP',
+        '  vec4 sampledDiffuseColor = mix(texture2D(map, vCellUv), texture2D(map, vCellNextUv), vFx.x);',
+        '  if (vFx.w > 0.5) sampledDiffuseColor.a *= smoothstep(vFx.y, vFx.y + vFx.z, sampledDiffuseColor.a);',
+        '  diffuseColor *= sampledDiffuseColor;',
+        '#endif',
+      ].join('\n'));
+  };
+  material.customProgramCacheKey = () => 'unone-particle-fx-v1';
+  return material;
+}
+
 function capacityFor(count) { return 2 ** Math.ceil(Math.log2(Math.max(1, count))); }
 function colorBin(value) { return Math.max(0, Math.min(COLOR_BINS - 1, Math.round(Math.max(0, Math.min(1, value)) * (COLOR_BINS - 1)))); }
 
@@ -42,17 +66,25 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
   const textures = new Map(SHAPES.map(shape => [shape, makeTexture(THREE, shape)]));
   // Sources are the four shapes, then each image id in the order first drawn; a group's key holds its source index.
   const sources = [...SHAPES], sourceIndex = new Map(SHAPES.map((shape, i) => [shape, i])), frameImages = new Map(), cellTextures = new Map();
-  const isImage = source => source.startsWith('image:');
+  const isFx = source => source.startsWith('fx:');
+  const baseOf = source => isFx(source) ? source.slice(3) : source;
+  const isImage = source => baseOf(source).startsWith('image:');
+  const fxOf = particle => (Array.isArray(particle.uv_next) && particle.uv_next.length === 4) || (Array.isArray(particle.erosion) && particle.erosion.length === 2);
+  function indexOf(source) { let index = sourceIndex.get(source); if (index === undefined) { index = sources.length; sources.push(source); sourceIndex.set(source, index); } return index; }
   function sourceFor(particle) {
     const id = typeof particle.texture === 'string' && particle.texture ? particle.texture : null;
+    const fx = fxOf(particle);
     if (id && imageTexture) {
       let ready = frameImages.get(id);
       if (ready === undefined) { ready = !!imageTexture(id); frameImages.set(id, ready); }
-      if (ready) { const uv = Array.isArray(particle.uv) && particle.uv.length === 4 ? particle.uv : null; const source = 'image:' + id + (uv ? '#' + uv.join(',') : ''); let index = sourceIndex.get(source); if (index === undefined) { index = sources.length; sources.push(source); sourceIndex.set(source, index); } return index; }
+      if (ready && fx) return indexOf('fx:image:' + id);
+      if (ready) { const uv = Array.isArray(particle.uv) && particle.uv.length === 4 ? particle.uv : null; return indexOf('image:' + id + (uv ? '#' + uv.join(',') : '')); }
     }
-    return Math.max(0, SHAPES.indexOf(particle.sprite_shape));
+    const shape = SHAPES[Math.max(0, SHAPES.indexOf(particle.sprite_shape))];
+    return fx ? indexOf('fx:' + shape) : SHAPES.indexOf(shape);
   }
   function mapFor(source) {
+    if (isFx(source)) { const base = baseOf(source); return base.startsWith('image:') ? imageTexture(base.slice(6)) : textures.get(base); }
     if (!isImage(source)) return textures.get(source);
     const hash = source.indexOf('#'), image = imageTexture(hash < 0 ? source.slice(6) : source.slice(6, hash));
     if (hash < 0 || !image) return image;
@@ -67,13 +99,22 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
   function aspectOf(map) { const image = map?.image; const w = Number(image?.naturalWidth ?? image?.width), h = Number(image?.naturalHeight ?? image?.height); return w > 0 && h > 0 ? w / h : 1; }
   const groups = new Map(), pending = new Map();
   const object = new THREE.Object3D(), identity = new THREE.Quaternion();
-  let count = 0, retainedCapacity = 0, compactions = 0, disposed = false;
+  let count = 0, retainedCapacity = 0, fxCapacity = 0, compactions = 0, disposed = false;
 
   function disposeGroup(group) {
     scene.remove(group.mesh); group.mesh.dispose(); group.material.dispose();retainedCapacity-=group.capacity;
+    if (group.fx) { group.mesh.geometry.dispose(); fxCapacity -= group.capacity; }
+  }
+  function fxGeometry(capacity) {
+    const instanced = geometry.clone();
+    for (const name of ['aCell', 'aCellNext', 'aFx']) {
+      const attribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+      attribute.setUsage(THREE.DynamicDrawUsage); instanced.setAttribute(name, attribute);
+    }
+    return instanced;
   }
   function createGroup(key, shape, additive, alphaBin, tint, capacity) {
-    const map = mapFor(shape);
+    const map = mapFor(shape), fx = isFx(shape);
     const material = new THREE.MeshBasicMaterial({
       map, color: tint, vertexColors: false, transparent: true,
       opacity: alphaBin / (ALPHA_BINS - 1), alphaTest: 0.01, depthTest: true, depthWrite: false,
@@ -81,16 +122,17 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
       side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
-    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    if (fx) fxMaterial(material);
+    const mesh = new THREE.InstancedMesh(fx ? fxGeometry(capacity) : geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.renderOrder = (additive ? 100 : 0) + alphaBin;
     mesh.count = 0; mesh.visible = false;
     scene.add(mesh);
-    const group = {mesh, material, capacity, shape, additive, alphaBin, idleFrames:0, aspect:isImage(shape)?aspectOf(map)*cellAspect(shape):1,
+    const group = {mesh, material, capacity, shape, additive, alphaBin, idleFrames:0, fx, flipY:map?.flipY===true, aspect:isImage(shape)?aspectOf(map)*(fx?1:cellAspect(shape)):1,
       debugKey:`${shape}|${additive?1:0}|${alphaBin}|${Math.round(tint.r*(COLOR_BINS-1))}|${Math.round(tint.g*(COLOR_BINS-1))}|${Math.round(tint.b*(COLOR_BINS-1))}`};
     groups.set(key, group);
-    retainedCapacity+=capacity;
+    retainedCapacity+=capacity; if (fx) fxCapacity += capacity;
     return group;
   }
 
@@ -155,17 +197,30 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
         group = createGroup(key, shape, additive, alphaBin, tint, capacityFor(particles.length));
       }
       group.idleFrames=0;
+      const fx = group.fx ? group.mesh.geometry.attributes : null;
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
+        let aspect = group.aspect;
+        if (fx) {
+          // Cells are top-left texture rects; a flipped image keeps its first row at the top (v from the bottom).
+          const own = Array.isArray(p.uv) && p.uv.length === 4 ? p.uv : [0, 0, 1, 1];
+          const next = Array.isArray(p.uv_next) && p.uv_next.length === 4 ? p.uv_next : own;
+          const place = (attribute, [u, v, w, h]) => attribute.setXYZW(i, u, group.flipY ? 1 - v - h : v, w, h);
+          place(fx.aCell, own); place(fx.aCellNext, next);
+          const erosion = Array.isArray(p.erosion) && p.erosion.length === 2 ? p.erosion : null;
+          fx.aFx.setXYZW(i, Number(p.frame_blend ?? 0), erosion ? erosion[0] : 0, erosion ? erosion[1] : 1, erosion ? 1 : 0);
+          if (own[2] > 0 && own[3] > 0) aspect *= own[2] / own[3];
+        }
         object.position.set(p.position.x, p.position.y, p.position.z);
         object.quaternion.copy(cameraQuaternion ?? identity);
         object.rotateZ(p.rotation ?? 0);
-        object.scale.set(p.size * group.aspect, p.size, 1);
+        object.scale.set(p.size * aspect, p.size, 1);
         object.updateMatrix(); group.mesh.setMatrixAt(i, object.matrix);
       }
       group.mesh.count = particles.length; group.mesh.visible = particles.length > 0;
       // Upload only the live instances, not the pooled capacity.
       const matrix = group.mesh.instanceMatrix;matrix.clearUpdateRanges();matrix.addUpdateRange(0, particles.length * 16);matrix.needsUpdate = true;
+      if (fx) for (const name of ['aCell', 'aCellNext', 'aFx']) { const attribute = fx[name]; attribute.clearUpdateRanges(); attribute.addUpdateRange(0, particles.length * 4); attribute.needsUpdate = true; }
     }
     for (const [key, group] of groups) {
       const list=pending.get(key);
@@ -180,11 +235,11 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
 
   return {
     draw,
-    contextLost(retire){retire(geometry);for(const texture of textures.values())retire(texture);for(const group of groups.values()){retire(group.mesh);retire(group.material);}},
+    contextLost(retire){retire(geometry);for(const texture of textures.values())retire(texture);for(const group of groups.values()){retire(group.mesh);retire(group.material);if(group.fx)retire(group.mesh.geometry);}},
     get count() { return count; },
-    metrics(){return {groups:groups.size,capacity:retainedCapacity,instance_buffer_bytes:retainedCapacity*64,compactions};},
+    metrics(){return {groups:groups.size,capacity:retainedCapacity,instance_buffer_bytes:retainedCapacity*64+fxCapacity*48,compactions};},
     get drawCalls() { let total=0; for (const group of groups.values()) if (group.mesh.count > 0) total++; return total; },
-    get debugBatches() { return [...groups.values()].map(group=>({key:group.debugKey,count:group.mesh.count,firstMatrix:[...group.mesh.instanceMatrix.array.slice(0,16)]})); },
+    get debugBatches() { return [...groups.values()].map(group=>({key:group.debugKey,count:group.mesh.count,firstMatrix:[...group.mesh.instanceMatrix.array.slice(0,16)],...(group.fx?{firstFx:[...group.mesh.geometry.attributes.aFx.array.slice(0,4)],firstCell:[...group.mesh.geometry.attributes.aCell.array.slice(0,4)],firstCellNext:[...group.mesh.geometry.attributes.aCellNext.array.slice(0,4)]}:{})})); },
     dispose() {
       if (disposed) return; disposed = true;
       for (const group of groups.values()) disposeGroup(group);

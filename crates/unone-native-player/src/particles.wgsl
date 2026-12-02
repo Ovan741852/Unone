@@ -11,16 +11,29 @@ struct Out {
     @location(2) shape: f32,
     @location(3) tex: vec2f,
     @location(4) textured: f32,
+    @location(5) tex_next: vec2f,
+    @location(6) fx: vec4f,
 };
 
+// fx: frame blend, erosion threshold, erosion softness, erosion on. Erosion eats the alpha below the threshold,
+// so a particle tears apart from its thin parts instead of fading evenly.
+fn erode(alpha: f32, fx: vec4f) -> f32 {
+    if fx.w > 0.5 {
+        return alpha * smoothstep(fx.y, fx.y + fx.z, alpha);
+    }
+    return alpha;
+}
+
 // particle: position.xyz, size (height); params: rotation, shape, aspect (width/height), textured flag;
-// cell: flipbook rect u, v, width, height in texture space (origin top left).
+// cell: flipbook rect u, v, width, height in texture space (origin top left); fx and cell_next as in Out.
 @vertex fn vs(
     @builtin(vertex_index) vertex: u32,
     @location(0) particle: vec4f,
     @location(1) color: vec4f,
     @location(2) params: vec4f,
     @location(3) cell: vec4f,
+    @location(4) fx: vec4f,
+    @location(5) cell_next: vec4f,
 ) -> Out {
     let corners = array<vec2f, 6>(
         vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
@@ -48,15 +61,18 @@ struct Out {
     out.color = color;
     out.shape = params.y;
     out.tex = vec2f(cell.x + (corner.x + 0.5) * cell.z, cell.y + (0.5 - corner.y) * cell.w);
+    out.tex_next = vec2f(cell_next.x + (corner.x + 0.5) * cell_next.z, cell_next.y + (0.5 - corner.y) * cell_next.w);
     out.textured = params.w;
+    out.fx = fx;
     return out;
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-    // Sample in uniform control flow; shape batches read the white texture.
-    let texel = textureSample(image, image_sampler, v.tex);
+    // Sample in uniform control flow; shape batches read the white texture. A blending flipbook cross-fades
+    // into the next cell.
+    let texel = mix(textureSample(image, image_sampler, v.tex), textureSample(image, image_sampler, v.tex_next), v.fx.x);
     if v.textured > 0.5 {
-        let painted = texel.a * v.color.a;
+        let painted = erode(texel.a, v.fx) * v.color.a;
         if painted < 0.005 { discard; }
         return vec4f(texel.rgb * v.color.rgb, painted);
     }
@@ -72,7 +88,7 @@ struct Out {
         let ellipse = length(vec2f(v.uv.x * 2.6, v.uv.y));
         mask = 1.0 - smoothstep(0.72, 1.0, ellipse);
     }
-    let alpha = mask * v.color.a;
+    let alpha = erode(mask, v.fx) * v.color.a;
     if alpha < 0.005 { discard; }
     return vec4f(v.color.rgb, alpha);
 }

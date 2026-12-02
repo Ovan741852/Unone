@@ -33,7 +33,12 @@ pub enum ParticleEmissionShape {
     #[default]
     Box,
     Sphere,
+    /// A circle of `emission_radius` in the 3D ground plane (XZ), `spread.y` thick.
     Ring,
+    /// A filled disc of `emission_radius` in the XY plane (the screen of a 2D scene), even over its area.
+    Circle,
+    /// The edge of a circle of `emission_radius` in the XY plane.
+    CircleEdge,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +80,15 @@ pub struct ParticleColorKey {
     pub color: [f64; 4],
 }
 
+/// One point of an erosion curve over a particle's life: the alpha below `threshold` (0..1) is eaten away.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ParticleErosionKey {
+    pub t: f64,
+    pub threshold: f64,
+}
+
 /// A sprite sheet for image particles: `columns` x `rows` equal cells read left to right, top to bottom.
 /// `fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -91,6 +105,9 @@ pub struct ParticleTextureFrames {
     /// Each particle starts on a random frame.
     #[serde(default)]
     pub random_start: bool,
+    /// Cross-fade each cell into the next instead of stepping, so a few cells play smoothly.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blend: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +117,10 @@ pub struct ParticleDefinition {
     pub version: u32,
     pub duration_frames: u32,
     pub emitters: Vec<ParticleEmitter>,
+    /// Keep emitting until `particle.finish` or `particle.stop` instead of for `duration_frames`: persistent
+    /// auras, smoke and fields. The budget is then what can be alive at once (count x lifetime / interval).
+    #[serde(default, rename = "loop", skip_serializing_if = "is_false")]
+    pub looping: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +212,26 @@ pub struct ParticleEmitter {
     /// Rotation follows the direction of travel in the XY plane; rotation fields add to it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub align_to_velocity: bool,
+    /// Multiplies each birth offset per axis, after the shape: an ellipse from a circle, a flat disc from a sphere.
+    #[serde(default = "unit_scale", skip_serializing_if = "is_unit_scale")]
+    pub emission_scale: Vec3,
+    /// Turbulence: each particle drifts up to about this far per axis through a smooth noise field that changes
+    /// over time, so nearby particles swirl together. Zero (the default) turns it off.
+    #[serde(default, skip_serializing_if = "is_zero_vector")]
+    pub noise_strength: Vec3,
+    /// Noise cells per world unit; larger is finer turbulence.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub noise_frequency: f64,
+    /// How fast the noise field changes, in cells per second.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub noise_speed: f64,
+    /// Dissolve: the alpha threshold over life as 2-8 keys. Image and shape alpha below it is eaten away, so smoke
+    /// tears apart from its thin parts instead of fading evenly.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub erosion_keys: Vec<ParticleErosionKey>,
+    /// Width of the dissolving edge above the threshold, 0.001..1.
+    #[serde(default = "default_erosion_softness", skip_serializing_if = "is_default_erosion_softness")]
+    pub erosion_softness: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -210,6 +251,14 @@ pub struct ParticleSnapshot {
     /// The flipbook cell to draw, as u, v, width, height in texture space (origin top left).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uv: Option<[f64; 4]>,
+    /// With `texture_frames.blend`: the next cell, cross-faded in by `frame_blend` (0..1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uv_next: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub frame_blend: f64,
+    /// With `erosion_keys`: the alpha threshold now and the softness of its edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erosion: Option<[f64; 2]>,
     pub additive: bool,
 }
 
@@ -229,6 +278,24 @@ fn is_zero_vector(value: &Vec3) -> bool {
 fn is_soft_circle(value: &ParticleSpriteShape) -> bool {
     *value == ParticleSpriteShape::SoftCircle
 }
+fn unit_scale() -> Vec3 {
+    Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+}
+fn is_unit_scale(value: &Vec3) -> bool {
+    value.x == 1.0 && value.y == 1.0 && value.z == 1.0
+}
+fn one() -> f64 {
+    1.0
+}
+fn is_one(value: &f64) -> bool {
+    *value == 1.0
+}
+fn default_erosion_softness() -> f64 {
+    0.15
+}
+fn is_default_erosion_softness(value: &f64) -> bool {
+    *value == 0.15
+}
 
 #[derive(Debug, Clone)]
 struct Instance {
@@ -239,19 +306,27 @@ struct Instance {
     /// keeps the world position at its emission frame, leaving older particles behind.
     path: Vec<(u64, Vec3)>,
     /// `finish` truncates future births but lets all already-born particles fade.
-    emission_frames: Option<u32>,
+    emission_frames: Option<u64>,
     seed: u64,
     started: u64,
+    /// Uniform size of this play: offsets, motion, turbulence and particle sizes scale together.
+    scale: f64,
 }
 impl Instance {
-    fn emission_frames(&self) -> u32 {
-        self.emission_frames
-            .unwrap_or(self.definition.duration_frames)
-            .min(self.definition.duration_frames)
+    fn emission_frames(&self) -> u64 {
+        if self.definition.looping {
+            return self.emission_frames.unwrap_or(u64::MAX);
+        }
+        let duration = u64::from(self.definition.duration_frames);
+        self.emission_frames.unwrap_or(duration).min(duration)
     }
     fn reserved_particles(&self) -> u64 {
-        self.definition.capacity_for(self.emission_frames())
-            * self.origins.as_ref().map_or(1, |v| v.len() as u64)
+        let emitted = if self.definition.looping {
+            self.definition.window_capacity()
+        } else {
+            self.definition.capacity_for(self.emission_frames())
+        };
+        emitted * self.origins.as_ref().map_or(1, |v| v.len() as u64)
     }
     fn max_lifetime(&self) -> u64 {
         self.definition
@@ -362,27 +437,38 @@ impl ParticleDefinition {
             validate_emitter_extensions(e)?;
         }
         if self.capacity() > 1024 {
-            return Err(
-                "PARTICLE_CAPACITY: an effect may emit at most 1024 particles per play".into(),
-            );
+            return Err(if self.looping {
+                "PARTICLE_CAPACITY: a looping effect may keep at most 1024 particles alive (count x lifetime / interval)".into()
+            } else {
+                "PARTICLE_CAPACITY: an effect may emit at most 1024 particles per play".into()
+            });
         }
         Ok(())
     }
-    fn capacity_for(&self, duration_frames: u32) -> u64 {
+    fn capacity_for(&self, duration_frames: u64) -> u64 {
         self.emitters
             .iter()
             .map(|e| {
                 u64::from(e.count)
-                    * u64::from(
-                        duration_frames
-                            .saturating_sub(e.start_delay_frames)
-                            .div_ceil(e.interval_frames.max(1)),
-                    )
+                    * duration_frames
+                        .saturating_sub(u64::from(e.start_delay_frames))
+                        .div_ceil(u64::from(e.interval_frames.max(1)))
             })
             .sum()
     }
+    /// The most particles a looping effect has alive at once.
+    fn window_capacity(&self) -> u64 {
+        self.emitters
+            .iter()
+            .map(|e| u64::from(e.count) * u64::from(e.lifetime_frames).div_ceil(u64::from(e.interval_frames.max(1))))
+            .sum()
+    }
     fn capacity(&self) -> u64 {
-        self.capacity_for(self.duration_frames)
+        if self.looping {
+            self.window_capacity()
+        } else {
+            self.capacity_for(u64::from(self.duration_frames))
+        }
     }
     /// Pure sampling supports deterministic frame scrubbing without advancing a game.
     pub fn sample(
@@ -393,14 +479,8 @@ impl ParticleDefinition {
     ) -> Result<Vec<ParticleSnapshot>, String> {
         self.validate()?;
         validate_particle_vector(position)?;
-        Ok(sample(
-            self,
-            seed,
-            age,
-            self.duration_frames,
-            |_| position,
-            "preview",
-        ))
+        let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
+        Ok(sample(self, seed, age, emission, 1.0, |_| position, "preview"))
     }
 }
 
@@ -415,6 +495,7 @@ impl ParticleWorld {
         frame: u64,
         position: Vec3,
         origins: Option<Vec<Vec3>>,
+        scale: f64,
     ) -> String {
         self.next += 1;
         let handle = format!("particle-{}", self.next);
@@ -433,6 +514,7 @@ impl ParticleWorld {
                 emission_frames: None,
                 seed,
                 started: frame,
+                scale,
             },
         );
         handle
@@ -443,8 +525,10 @@ impl ParticleWorld {
         position: Vec3,
         seed: u64,
         frame: u64,
+        scale: f64,
     ) -> Result<String, String> {
         validate_particle_vector(position)?;
+        validate_scale(scale)?;
         let definition = self
             .definitions
             .get(effect)
@@ -454,7 +538,7 @@ impl ParticleWorld {
         if self.live.len() >= 64 || self.reserved_particles() + definition.capacity() > 4096 {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, position, None))
+        Ok(self.insert(definition, seed, frame, position, None, scale))
     }
     pub fn play_batch(
         &mut self,
@@ -462,7 +546,9 @@ impl ParticleWorld {
         origins: Vec<Vec3>,
         seed: u64,
         frame: u64,
+        scale: f64,
     ) -> Result<String, String> {
+        validate_scale(scale)?;
         if origins.is_empty() || origins.len() > 4096 {
             return Err("PARTICLE_BATCH_INVALID: 1..4096 positions required".into());
         }
@@ -480,7 +566,7 @@ impl ParticleWorld {
         {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins)))
+        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), scale))
     }
     /// Move the emission origin. Existing particles keep their birth positions.
     pub fn move_to(&mut self, handle: &str, position: Vec3, frame: u64) -> Result<bool, String> {
@@ -514,7 +600,11 @@ impl ParticleWorld {
             return false;
         };
         let age = frame.saturating_sub(instance.started).saturating_add(1);
-        let until = (age.min(u64::from(instance.definition.duration_frames))) as u32;
+        let until = if instance.definition.looping {
+            age
+        } else {
+            age.min(u64::from(instance.definition.duration_frames))
+        };
         instance.emission_frames = Some(instance.emission_frames().min(until));
         true
     }
@@ -526,8 +616,8 @@ impl ParticleWorld {
     }
     pub fn advance(&mut self, frame: u64) {
         self.live.retain(|_, instance| {
-            let emission = u64::from(instance.emission_frames());
-            frame.saturating_sub(instance.started) < emission + instance.max_lifetime()
+            let emission = instance.emission_frames();
+            frame.saturating_sub(instance.started) < emission.saturating_add(instance.max_lifetime())
         });
     }
     pub fn snapshot(&self, frame: u64) -> Vec<ParticleSnapshot> {
@@ -545,6 +635,7 @@ impl ParticleWorld {
                                 instance.seed.wrapping_add(index as u64),
                                 age,
                                 instance.emission_frames(),
+                                instance.scale,
                                 |_| origin,
                                 &format!("{handle}:{index}"),
                             );
@@ -560,6 +651,7 @@ impl ParticleWorld {
                         instance.seed,
                         age,
                         instance.emission_frames(),
+                        instance.scale,
                         |born| instance.position_at(instance.started + born),
                         handle,
                     )
@@ -569,8 +661,31 @@ impl ParticleWorld {
     }
 }
 
+fn validate_scale(scale: f64) -> Result<(), String> {
+    if scale.is_finite() && (0.001..=1000.0).contains(&scale) {
+        Ok(())
+    } else {
+        Err("PARTICLE_SCALE_INVALID: scale must be finite within 0.001..1000".into())
+    }
+}
 fn validate_emitter_extensions(e: &ParticleEmitter) -> Result<(), String> {
     let finite = |v: f64, max: f64| v.is_finite() && v.abs() <= max;
+    let s = e.emission_scale;
+    if ![s.x, s.y, s.z].iter().all(|v| finite(*v, 1.0e6) && *v >= 0.0) {
+        return Err("PARTICLE_SCALE_INVALID: emission_scale needs finite, non-negative axes".into());
+    }
+    let n = e.noise_strength;
+    if ![n.x, n.y, n.z].iter().all(|v| finite(*v, 1.0e6) && *v >= 0.0)
+        || !finite(e.noise_frequency, 1.0e4)
+        || e.noise_frequency <= 0.0
+        || !finite(e.noise_speed, 1.0e4)
+        || e.noise_speed < 0.0
+    {
+        return Err("PARTICLE_NOISE_INVALID: noise_strength axes 0..1e6, noise_frequency above 0 and noise_speed 0..1e4 required".into());
+    }
+    if !(e.erosion_softness.is_finite() && (0.001..=1.0).contains(&e.erosion_softness)) {
+        return Err("PARTICLE_EROSION_INVALID: erosion_softness must be 0.001..1".into());
+    }
     if !finite(e.drag, 1000.0) || e.drag < 0.0 {
         return Err("PARTICLE_DRAG_INVALID: drag must be finite and 0..1000 per second".into());
     }
@@ -604,6 +719,11 @@ fn validate_emitter_extensions(e: &ParticleEmitter) -> Result<(), String> {
         || e.color_keys.iter().any(|k| !k.color.iter().all(|n| n.is_finite() && (0.0..=1.0).contains(n)))
     {
         return Err("PARTICLE_CURVE_INVALID: color_keys need 2-8 keys with increasing t in 0..1 and RGBA in 0..1".into());
+    }
+    if !keys(&mut e.erosion_keys.iter().map(|k| k.t), e.erosion_keys.len())
+        || e.erosion_keys.iter().any(|k| !k.threshold.is_finite() || !(0.0..=1.0).contains(&k.threshold))
+    {
+        return Err("PARTICLE_EROSION_INVALID: erosion_keys need 2-8 keys with increasing t in 0..1 and thresholds 0..1".into());
     }
     if let Some(frames) = &e.texture_frames {
         let cells = frames.columns.saturating_mul(frames.rows);
@@ -736,7 +856,64 @@ fn offset(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
                 z: angle.sin() * e.emission_radius,
             }
         }
+        ParticleEmissionShape::Circle | ParticleEmissionShape::CircleEdge => {
+            let angle = unit(seed, &e.id, index, 0) * std::f64::consts::TAU;
+            let radius = if e.emission_shape == ParticleEmissionShape::Circle {
+                unit(seed, &e.id, index, 2).sqrt() * e.emission_radius
+            } else {
+                e.emission_radius
+            };
+            Vec3 {
+                x: angle.cos() * radius,
+                y: angle.sin() * radius,
+                z: 0.0,
+            }
+        }
     }
+}
+/// The birth offset of a particle: its shape, then `emission_scale` per axis.
+fn birth(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
+    let o = offset(e, seed, index);
+    let s = e.emission_scale;
+    Vec3 { x: o.x * s.x, y: o.y * s.y, z: o.z * s.z }
+}
+fn lattice(x: i64, y: i64, z: i64) -> f64 {
+    let mut n = (x as u64).wrapping_mul(0x9e3779b97f4a7c15)
+        ^ (y as u64).wrapping_mul(0xc2b2ae3d27d4eb4f)
+        ^ (z as u64).wrapping_mul(0x165667b19e3779f9);
+    n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
+    n ^= n >> 31;
+    (n >> 11) as f64 / 9007199254740992.0
+}
+/// Smooth 3D value noise in 0..1 (quintic interpolation, so motion through it has no kinks).
+fn value_noise(x: f64, y: f64, z: f64) -> f64 {
+    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
+    let (ix, iy, iz) = (fx as i64, fy as i64, fz as i64);
+    let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let (u, v, w) = (fade(x - fx), fade(y - fy), fade(z - fz));
+    let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    let corner = |dx: i64, dy: i64, dz: i64| lattice(ix + dx, iy + dy, iz + dz);
+    lerp(
+        lerp(lerp(corner(0, 0, 0), corner(1, 0, 0), u), lerp(corner(0, 1, 0), corner(1, 1, 0), u), v),
+        lerp(lerp(corner(0, 0, 1), corner(1, 0, 1), u), lerp(corner(0, 1, 1), corner(1, 1, 1), u), v),
+        w,
+    )
+}
+/// Turbulent drift after t seconds: zero at birth, then the change of a noise field sampled where the particle was
+/// born, so neighbours move together and the path stays smooth and seekable.
+fn turbulence(e: &ParticleEmitter, seed: u64, index: u64, born_at: Vec3, t: f64) -> Vec3 {
+    let f = e.noise_frequency;
+    let phase = unit(seed, &e.id, index, 17) * 61.0;
+    let time = t * e.noise_speed;
+    let axis = |k: f64, strength: f64| {
+        if strength == 0.0 {
+            return 0.0;
+        }
+        let (x, y, z) = (born_at.x * f + phase + k * 31.7, born_at.y * f + k * 17.3, born_at.z * f + k * 11.1);
+        strength * 2.0 * (value_noise(x, y, z + time) - value_noise(x, y, z))
+    };
+    Vec3 { x: axis(0.0, e.noise_strength.x), y: axis(1.0, e.noise_strength.y), z: axis(2.0, e.noise_strength.z) }
 }
 fn velocity(e: &ParticleEmitter, seed: u64, index: u64, offset: Vec3) -> Vec3 {
     match e.velocity_mode {
@@ -803,7 +980,8 @@ fn sample<F>(
     d: &ParticleDefinition,
     seed: u64,
     age: u64,
-    emission_frames: u32,
+    emission_frames: u64,
+    scale: f64,
     origin_at: F,
     handle: &str,
 ) -> Vec<ParticleSnapshot>
@@ -817,9 +995,17 @@ where
         let size_keys: Vec<(f64, [f64; 1])> = e.size_keys.iter().map(|k| (k.t, [k.size])).collect();
         let color_keys: Vec<(f64, [f64; 4])> = e.color_keys.iter().map(|k| (k.t, k.color)).collect();
         let axis = if is_zero_vector(&e.orbit_axis) { Vec3 { x: 0.0, y: 0.0, z: 1.0 } } else { normalize(e.orbit_axis) };
-        for born in (u64::from(e.start_delay_frames)..u64::from(emission_frames))
-            .step_by(e.interval_frames as usize)
-        {
+        let erosion_keys: Vec<(f64, [f64; 1])> = e.erosion_keys.iter().map(|k| (k.t, [k.threshold])).collect();
+        let noisy = !is_zero_vector(&e.noise_strength);
+        // Only births that can still be alive: a looping emitter never walks its whole history.
+        let start = u64::from(e.start_delay_frames);
+        let interval = u64::from(e.interval_frames.max(1));
+        let end = emission_frames.min(age.saturating_add(1));
+        let earliest = (age + 1).saturating_sub(u64::from(e.lifetime_frames)).max(start);
+        let mut next_born = start + earliest.saturating_sub(start).div_ceil(interval) * interval;
+        while next_born < end {
+            let born = next_born;
+            next_born += interval;
             if born > age || age - born >= u64::from(e.lifetime_frames) {
                 continue;
             }
@@ -840,12 +1026,16 @@ where
                 let normalized = (age - born) as f64 / f64::from(lifetime);
                 let size_t = eased(e.size_easing, normalized);
                 let color_t = eased(e.color_easing, normalized);
-                let initial = offset(e, seed, index);
+                let initial = birth(e, seed, index);
                 let v = velocity(e, seed, index, initial);
                 let (dx, vx) = motion(v.x, e.gravity.x, e.drag, t);
                 let (dy, vy) = motion(v.y, e.gravity.y, e.drag, t);
                 let (dz, vz) = motion(v.z, e.gravity.z, e.drag, t);
                 let mut relative = Vec3 { x: initial.x + dx, y: initial.y + dy, z: initial.z + dz };
+                if noisy {
+                    let drift = turbulence(e, seed, index, initial, t);
+                    relative = Vec3 { x: relative.x + drift.x, y: relative.y + drift.y, z: relative.z + drift.z };
+                }
                 let mut travel = Vec3 { x: vx, y: vy, z: vz };
                 if e.orbit_velocity != 0.0 {
                     // the whole path turns around the origin: velocity gains the tangential term w x r
@@ -857,7 +1047,7 @@ where
                     relative = turned;
                 }
                 let base_size = if size_keys.is_empty() { e.size_start + (e.size_end - e.size_start) * size_t } else { curve(&size_keys, normalized)[0] };
-                let size = (base_size * (1.0 + signed(12) * e.size_random)).max(0.0);
+                let size = (base_size * (1.0 + signed(12) * e.size_random)).max(0.0) * scale;
                 let color = if color_keys.is_empty() {
                     std::array::from_fn(|i| e.color_start[i] + (e.color_end[i] - e.color_start[i]) * color_t)
                 } else {
@@ -868,22 +1058,33 @@ where
                 if e.align_to_velocity && (travel.x != 0.0 || travel.y != 0.0) {
                     rotation += travel.y.atan2(travel.x);
                 }
+                let mut uv_next = None;
+                let mut frame_blend = 0.0;
                 let uv = e.texture_frames.as_ref().filter(|_| e.texture.is_some()).map(|frames| {
                     let count = frames.count.unwrap_or(frames.columns * frames.rows).max(1);
                     let start = if frames.random_start { (unit(seed, &e.id, index, 16) * f64::from(count)).floor() as u32 } else { 0 };
-                    let step = if frames.fps > 0.0 { (t * frames.fps).floor() as u32 } else { (normalized * f64::from(count)).floor() as u32 };
+                    let progress = if frames.fps > 0.0 { t * frames.fps } else { normalized * f64::from(count) };
+                    let step = progress.floor() as u32;
                     let frame = (start + step) % count;
                     let (w, h) = (1.0 / f64::from(frames.columns), 1.0 / f64::from(frames.rows));
-                    [q(f64::from(frame % frames.columns) * w), q(f64::from(frame / frames.columns) * h), q(w), q(h)]
+                    let cell = |frame: u32| [q(f64::from(frame % frames.columns) * w), q(f64::from(frame / frames.columns) * h), q(w), q(h)];
+                    if frames.blend {
+                        // Played once over life, the last cell holds; at a rate the cells loop.
+                        let next_step = if frames.fps > 0.0 { step + 1 } else { (step + 1).min(count - 1) };
+                        uv_next = Some(cell((start + next_step) % count));
+                        frame_blend = q(progress - progress.floor());
+                    }
+                    cell(frame)
                 });
+                let erosion = (!erosion_keys.is_empty()).then(|| [q(curve(&erosion_keys, normalized)[0]), q(e.erosion_softness)]);
                 result.push(ParticleSnapshot {
                     id: format!("{handle}/{}/{index}", e.id),
                     instance: handle.into(),
                     emitter: e.id.clone(),
                     position: Vec3 {
-                        x: q(origin.x + relative.x),
-                        y: q(origin.y + relative.y),
-                        z: q(origin.z + relative.z),
+                        x: q(origin.x + relative.x * scale),
+                        y: q(origin.y + relative.y * scale),
+                        z: q(origin.z + relative.z * scale),
                     },
                     size: q(size),
                     color: color.map(|c| q(c.clamp(0.0, 1.0))),
@@ -891,6 +1092,9 @@ where
                     sprite_shape: e.sprite_shape,
                     texture: e.texture.clone(),
                     uv,
+                    uv_next,
+                    frame_blend,
+                    erosion,
                     additive: e.additive,
                 });
             }
@@ -922,6 +1126,7 @@ mod tests {
                 ],
                 42,
                 0,
+                1.0,
             )
             .unwrap();
         let a = world.snapshot(1);
@@ -943,13 +1148,14 @@ mod tests {
                         z: 0.
                     }],
                     0,
-                    0
+                    0,
+                    1.0
                 )
                 .is_err()
         );
         assert!(
             world
-                .play_batch("spark", vec![Vec3::default(); 4096], 0, 0)
+                .play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0)
                 .is_err()
         );
         assert_eq!(world.stats(1)["active_handles"], 1);
@@ -1148,14 +1354,14 @@ mod tests {
         let mut d = one(|e| {
             e.lifetime_frames = 40;
             e.texture = Some("asset://fx/sheet".into());
-            e.texture_frames = Some(ParticleTextureFrames { columns: 2, rows: 2, count: None, fps: 0.0, random_start: false });
+            e.texture_frames = Some(ParticleTextureFrames { columns: 2, rows: 2, count: None, fps: 0.0, random_start: false, blend: false });
         });
         let uv = |d: &ParticleDefinition, frame| d.sample(1, frame, Vec3::default()).unwrap()[0].uv.unwrap();
         assert_eq!(uv(&d, 0), [0.0, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 10), [0.5, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 20), [0.0, 0.5, 0.5, 0.5]);
         assert_eq!(uv(&d, 39), [0.5, 0.5, 0.5, 0.5]);
-        d.emitters[0].texture_frames = Some(ParticleTextureFrames { columns: 4, rows: 1, count: Some(3), fps: 6.0, random_start: false });
+        d.emitters[0].texture_frames = Some(ParticleTextureFrames { columns: 4, rows: 1, count: Some(3), fps: 6.0, random_start: false, blend: false });
         assert_eq!(uv(&d, 25), [0.5, 0.0, 0.25, 1.0], "6 fps after 25 frames is the third cell");
         assert_eq!(uv(&d, 35), [0.0, 0.0, 0.25, 1.0], "three frames loop back to the first");
         d.emitters[0].texture = None;
@@ -1165,10 +1371,14 @@ mod tests {
     fn extensions_are_absent_from_json_until_used() {
         let d = definition();
         let json = serde_json::to_value(&d).unwrap();
-        for key in ["drag", "orbit_velocity", "orbit_axis", "size_keys", "color_keys", "size_random", "rotation_random", "angular_velocity_random", "lifetime_random_frames", "align_to_velocity", "texture_frames"] {
+        for key in ["drag", "orbit_velocity", "orbit_axis", "size_keys", "color_keys", "size_random", "rotation_random", "angular_velocity_random", "lifetime_random_frames", "align_to_velocity", "texture_frames", "emission_scale", "noise_strength", "noise_frequency", "noise_speed", "erosion_keys", "erosion_softness"] {
             assert!(json["emitters"][0].get(key).is_none(), "{key} is not serialized when off");
         }
-        assert!(serde_json::to_value(&d.sample(7, 15, Vec3::default()).unwrap()[0]).unwrap().get("uv").is_none());
+        assert!(json.get("loop").is_none(), "loop is not serialized when off");
+        let sample = serde_json::to_value(&d.sample(7, 15, Vec3::default()).unwrap()[0]).unwrap();
+        for key in ["uv", "uv_next", "frame_blend", "erosion"] {
+            assert!(sample.get(key).is_none(), "{key} is not in a plain snapshot");
+        }
     }
     #[test]
     fn sphere_and_ring_emitters_stay_inside_authored_shapes() {
@@ -1229,7 +1439,7 @@ mod tests {
         e.gravity = Vec3::default();
         let mut world = ParticleWorld::default();
         std::sync::Arc::make_mut(&mut world.definitions).insert("trail".into(), d);
-        let h = world.play("trail", Vec3::default(), 42, 0).unwrap();
+        let h = world.play("trail", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(
             world
                 .move_to(
@@ -1276,12 +1486,149 @@ mod tests {
     fn stop_and_expiry_release_world_budget() {
         let mut world = ParticleWorld::default();
         std::sync::Arc::make_mut(&mut world.definitions).insert("spark".into(), definition());
-        let id = world.play("spark", Vec3::default(), 1, 0).unwrap();
+        let id = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         assert!(!world.snapshot(0).is_empty());
         assert!(world.stop(&id));
         assert!(world.snapshot(0).is_empty());
-        world.play("spark", Vec3::default(), 1, 0).unwrap();
+        world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         world.advance(999);
         assert!(world.live.is_empty());
+    }
+    fn still(e: &mut ParticleEmitter) {
+        e.velocity_min = Vec3::default();
+        e.velocity_max = Vec3::default();
+        e.gravity = Vec3::default();
+    }
+    #[test]
+    fn circles_lie_in_the_screen_plane_and_emission_scale_flattens_them() {
+        let disc = one(|e| {
+            still(e);
+            e.count = 200;
+            e.emission_shape = ParticleEmissionShape::Circle;
+            e.emission_radius = 4.0;
+            e.emission_scale = Vec3 { x: 1.0, y: 0.5, z: 1.0 };
+        });
+        let p = disc.sample(3, 0, Vec3::default()).unwrap();
+        assert!(p.iter().all(|v| v.position.z == 0.0), "a 2D circle has no depth");
+        assert!(p.iter().all(|v| (v.position.x / 4.0).powi(2) + (v.position.y / 2.0).powi(2) <= 1.00001), "inside the ellipse");
+        let inner = p.iter().filter(|v| (v.position.x / 4.0).powi(2) + (v.position.y / 2.0).powi(2) < 0.25).count();
+        assert!((25..=75).contains(&inner), "even over the area: about a quarter inside half the radius, got {inner}");
+        assert!(p.iter().any(|v| v.position.y.abs() > 1.5), "the flattened axis still reaches its edge");
+        let edge = one(|e| {
+            still(e);
+            e.count = 40;
+            e.emission_shape = ParticleEmissionShape::CircleEdge;
+            e.emission_radius = 3.0;
+        });
+        assert!(edge.sample(3, 0, Vec3::default()).unwrap().iter().all(|v| (v.position.x.hypot(v.position.y) - 3.0).abs() < 1e-5));
+        let mut bad = one(still);
+        bad.emitters[0].emission_scale = Vec3 { x: -1.0, y: 1.0, z: 1.0 };
+        assert!(bad.validate().unwrap_err().starts_with("PARTICLE_SCALE_INVALID"));
+    }
+    #[test]
+    fn a_play_scales_offsets_motion_and_size_together() {
+        let d = one(|e| {
+            e.emission_shape = ParticleEmissionShape::Circle;
+            e.emission_radius = 2.0;
+            e.size_start = 3.0;
+            e.size_end = 3.0;
+        });
+        let mut world = ParticleWorld::default();
+        std::sync::Arc::make_mut(&mut world.definitions).insert("puff".into(), d);
+        let origin = Vec3 { x: 10.0, y: 0.0, z: 0.0 };
+        let a = world.play("puff", origin, 4, 0, 1.0).unwrap();
+        let b = world.play("puff", origin, 4, 0, 2.5).unwrap();
+        let samples = world.snapshot(30);
+        let of = |h: &str| samples.iter().find(|p| p.instance == h).unwrap().clone();
+        let (one_x, big) = (of(&a), of(&b));
+        assert!(((big.position.x - 10.0) - 2.5 * (one_x.position.x - 10.0)).abs() < 1e-4, "the path scales about the origin");
+        assert!((big.size - 7.5).abs() < 1e-9);
+        assert!(world.play("puff", origin, 4, 0, 0.0).unwrap_err().starts_with("PARTICLE_SCALE_INVALID"));
+        assert!(world.play("puff", origin, 4, 0, f64::NAN).is_err());
+    }
+    #[test]
+    fn turbulence_starts_at_birth_stays_bounded_and_is_seeded() {
+        let calm = one(|e| {
+            still(e);
+            e.count = 32;
+            e.emission_shape = ParticleEmissionShape::Circle;
+            e.emission_radius = 5.0;
+        });
+        let mut windy = calm.clone();
+        windy.emitters[0].noise_strength = Vec3 { x: 0.8, y: 0.8, z: 0.0 };
+        windy.emitters[0].noise_frequency = 0.7;
+        windy.emitters[0].noise_speed = 1.5;
+        windy.validate().unwrap();
+        let at = |d: &ParticleDefinition, frame| d.sample(11, frame, Vec3::default()).unwrap();
+        let (c0, w0) = (at(&calm, 0), at(&windy, 0));
+        for (c, w) in c0.iter().zip(&w0) {
+            assert!((c.position.x - w.position.x).abs() < 1e-9 && (c.position.y - w.position.y).abs() < 1e-9, "no drift at birth");
+        }
+        let (c, w) = (at(&calm, 120), at(&windy, 120));
+        let drift: Vec<f64> = c.iter().zip(&w).map(|(c, w)| (w.position.x - c.position.x).hypot(w.position.y - c.position.y)).collect();
+        assert!(drift.iter().all(|d| *d <= 0.8 * 2.0 * std::f64::consts::SQRT_2 + 1e-9), "bounded by the strength");
+        assert!(drift.iter().any(|d| *d > 0.05), "but the particles do wander");
+        assert!(w.iter().all(|p| p.position.z == 0.0), "a zero axis stays still");
+        assert_eq!(serde_json::to_value(&w).unwrap(), serde_json::to_value(at(&windy, 120)).unwrap());
+        let (a, b) = (at(&windy, 60), at(&windy, 61));
+        assert!(a.iter().zip(&b).all(|(a, b)| (a.position.x - b.position.x).hypot(a.position.y - b.position.y) < 0.1), "the drift is smooth frame to frame");
+        windy.emitters[0].noise_frequency = 0.0;
+        assert!(windy.validate().unwrap_err().starts_with("PARTICLE_NOISE_INVALID"));
+    }
+    #[test]
+    fn a_looping_effect_emits_until_finished_within_its_live_budget() {
+        let mut d = one(|e| {
+            still(e);
+            e.count = 2;
+            e.interval_frames = 5;
+            e.lifetime_frames = 50;
+        });
+        d.duration_frames = 10;
+        d.looping = true;
+        d.validate().unwrap();
+        assert_eq!(d.capacity(), 20, "two every five frames for fifty frames");
+        assert_eq!(serde_json::to_value(&d).unwrap()["loop"], true);
+        let mut world = ParticleWorld::default();
+        std::sync::Arc::make_mut(&mut world.definitions).insert("aura".into(), d.clone());
+        let h = world.play("aura", Vec3::default(), 1, 0, 1.0).unwrap();
+        assert_eq!(world.stats(0)["reserved_particles"], 20);
+        world.advance(5000);
+        assert_eq!(world.snapshot(5000).len(), 20, "still emitting long after duration_frames");
+        assert!(world.finish(&h, 5000));
+        world.advance(5030);
+        assert!(!world.snapshot(5030).is_empty() && world.snapshot(5030).len() < 20, "finish lets the last ones fade");
+        world.advance(5051);
+        assert_eq!(world.stats(5051)["active_handles"], 0);
+        let mut busy = d.clone();
+        busy.emitters[0].count = 103;
+        assert!(busy.validate().unwrap_err().contains("alive"), "1030 alive at once is over budget");
+        d.looping = false;
+        let plain = d.sample(1, 5000, Vec3::default()).unwrap();
+        assert!(plain.is_empty(), "without loop the same emitter stops after its duration");
+    }
+    #[test]
+    fn erosion_rises_over_life_and_flipbooks_can_blend() {
+        let d = one(|e| {
+            still(e);
+            e.lifetime_frames = 100;
+            e.texture = Some("asset://fx/puff".into());
+            e.texture_frames = Some(ParticleTextureFrames { columns: 4, rows: 1, count: None, fps: 0.0, random_start: false, blend: true });
+            e.erosion_keys = vec![ParticleErosionKey { t: 0.0, threshold: 0.0 }, ParticleErosionKey { t: 1.0, threshold: 0.8 }];
+            e.erosion_softness = 0.25;
+        });
+        let at = |frame| d.sample(1, frame, Vec3::default()).unwrap()[0].clone();
+        assert_eq!(at(0).erosion, Some([0.0, 0.25]));
+        assert!((at(50).erosion.unwrap()[0] - 0.4).abs() < 1e-6);
+        let mid = at(30);
+        assert_eq!(mid.uv, Some([0.25, 0.0, 0.25, 1.0]));
+        assert_eq!(mid.uv_next, Some([0.5, 0.0, 0.25, 1.0]));
+        assert!((mid.frame_blend - 0.2).abs() < 1e-6, "30% of life is a fifth of the way from cell 1 to 2");
+        let last = at(90);
+        assert_eq!(last.uv, last.uv_next, "the last cell holds");
+        let json = serde_json::to_value(&mid).unwrap();
+        assert_eq!(json["erosion"][1], 0.25);
+        let mut bad = d.clone();
+        bad.emitters[0].erosion_keys[1].threshold = 1.5;
+        assert!(bad.validate().unwrap_err().starts_with("PARTICLE_EROSION_INVALID"));
     }
 }

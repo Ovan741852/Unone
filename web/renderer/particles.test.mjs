@@ -80,6 +80,32 @@ test('image particles borrow the sprite texture, keep its aspect and draw sprite
   assert.equal(heartDisposed,false,'a borrowed texture stays owned by the sprite cache');assert.equal(meshes.size,0);
 });
 
+test('blending and eroding particles share one draw per image with per-instance cells and effects',()=>{
+  const meshes=new Set(),scene={add(m){meshes.add(m);},remove(m){meshes.delete(m);}};
+  const sheet=new THREE.Texture({width:128,height:64});sheet.flipY=true;
+  const renderer=createParticleRenderer(THREE,scene,{imageTexture:()=>sheet});
+  const p=(x,uv,uv_next,frame_blend,erosion)=>({position:{x,y:0,z:0},size:3,color:[1,1,1,1],sprite_shape:'soft_circle',texture:'asset://fx/sheet',uv,uv_next,frame_blend,erosion,additive:false});
+  renderer.draw([p(0,[0,0,.5,.5],[.5,0,.5,.5],.25,[.3,.2]),p(1,[.5,.5,.5,.5],[.5,.5,.5,.5],0,undefined)]);
+  const live=[...meshes].filter(m=>m.count>0);
+  assert.equal(live.length,1,'both cells draw from one image group');
+  const mesh=live[0];assert.equal(mesh.material.map,sheet,'the whole image is the map');assert.equal(mesh.count,2);
+  const batch=renderer.debugBatches.find(b=>b.count>0);
+  assert.ok(batch.key.startsWith('fx:image:asset://fx/sheet|0|7'));
+  assert.deepEqual(batch.firstCell,[0,.5,.5,.5],'the top-left cell sits in the upper half of a flipped image');
+  assert.deepEqual(batch.firstCellNext,[.5,.5,.5,.5]);
+  assert.ok(Math.abs(batch.firstFx[0]-.25)<1e-6&&Math.abs(batch.firstFx[1]-.3)<1e-6&&Math.abs(batch.firstFx[2]-.2)<1e-6&&batch.firstFx[3]===1);
+  const m=mesh.instanceMatrix.array;assert.ok(Math.abs(Math.hypot(m[0],m[1],m[2])-6)<1e-6,'a 64x32 cell is twice as wide as tall');
+  assert.equal(mesh.material.customProgramCacheKey(),'unone-particle-fx-v1');
+  const shader={vertexShader:THREE.ShaderLib.basic.vertexShader,fragmentShader:THREE.ShaderLib.basic.fragmentShader};
+  mesh.material.onBeforeCompile(shader);
+  assert.ok(shader.vertexShader.includes('vCellUv = aCell.xy + uv * aCell.zw;'),'the cell is chosen per instance');
+  assert.ok(shader.fragmentShader.includes('mix(texture2D(map, vCellUv), texture2D(map, vCellNextUv), vFx.x)')&&shader.fragmentShader.includes('smoothstep(vFx.y, vFx.y + vFx.z'),'cells cross-fade and alpha erodes');
+  const eroding={position:{x:0,y:0,z:0},size:1,color:[1,1,1,1],sprite_shape:'soft_circle',erosion:[.5,.1],additive:true};
+  renderer.draw([eroding]);
+  assert.deepEqual(renderer.debugBatches.filter(b=>b.count>0).map(b=>b.key),['fx:soft_circle|1|7|7|7|7'],'a dissolving shape takes the effect path too');
+  renderer.dispose();assert.equal(meshes.size,0);
+});
+
 test('flipbook cells draw their part of the image with the cell aspect and their clones are released',()=>{
   const meshes=new Set(),scene={add(m){meshes.add(m);},remove(m){meshes.delete(m);}};
   const sheet=new THREE.Texture({width:128,height:64});sheet.flipY=true;let disposedClones=0,sheetDisposed=false;

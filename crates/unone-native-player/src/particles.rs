@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use unone_engine::{Camera3DData, ParticleSnapshot, ParticleSpriteShape};
 
-/// 64-byte instance: position+size, colour, rotation/shape/aspect/textured, flipbook cell.
-const STRIDE: usize = 16;
+/// 96-byte instance: position+size, colour, rotation/shape/aspect/textured, flipbook cell,
+/// effects (frame blend, erosion threshold, erosion softness, erosion on) and the next flipbook cell.
+const STRIDE: usize = 24;
 
 /// A run of instances drawn with one pipeline and one texture.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,7 +87,7 @@ impl Particles {
                     buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: (STRIDE * 4) as u64,
                         step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4],
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4],
                     })],
                     compilation_options: Default::default(),
                 },
@@ -191,6 +192,14 @@ impl Particles {
                 if textured { 1.0 } else { 0.0 },
             ]);
             data.extend(cell.map(|v| v as f32));
+            let erosion = p.erosion.unwrap_or([0.0, 1.0]);
+            data.extend([
+                p.frame_blend as f32,
+                erosion[0] as f32,
+                erosion[1] as f32,
+                if p.erosion.is_some() { 1.0 } else { 0.0 },
+            ]);
+            data.extend(p.uv_next.unwrap_or(cell).map(|v| v as f32));
         }
         self.uploaded = data.len() * 4;
         if self.uploaded > self.capacity {
@@ -239,6 +248,9 @@ mod tests {
             sprite_shape: ParticleSpriteShape::Diamond,
             texture: texture.map(str::to_owned),
             uv: None,
+            uv_next: None,
+            frame_blend: 0.0,
+            erosion: None,
             additive,
         }
     }

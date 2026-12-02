@@ -153,7 +153,7 @@ pub(crate) fn apply_operations(
                 ) => {
                     return world
                         .particles
-                        .play(effect, *position, *seed, world.frame)
+                        .play(effect, *position, *seed, world.frame, 1.0)
                         .map(|handle| json!({"handle":handle}));
                 }
                 (Selector::Scene, Change::StopParticle { handle }) => {

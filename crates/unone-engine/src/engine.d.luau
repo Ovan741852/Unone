@@ -810,16 +810,18 @@ export type AudioApi = {
     getCategoryVolume: (category: string) -> number,
 }
 
+-- Uniform size of one play: offsets, motion, turbulence and particle sizes scale together.
+export type ParticlePlayOptions = {scale: number?}
 export type ParticleApi = {
     -- Packed f32le xyz positions, copied at submission. One stoppable batch handle.
-    play_batch: (effect: string, positions: buffer, seed: number?) -> string,
+    play_batch: (effect: string, positions: buffer, seed: number?, options: ParticlePlayOptions?) -> string,
     -- Update where new births appear. Existing particles remain in world space.
     move: (handle: string, position: Vec3) -> boolean,
     -- End an emitter now and allow its existing particles to fade naturally.
     finish: (handle: string) -> boolean,
     -- Other particle fields are authored in scene particle_effects and validated against particle.schema.json.
     stats: () -> {active_handles: number, max_handles: number, reserved_particles: number, max_particles: number, live_particles: number},
-    play: (effect: string, position: Vec3, seed: number?) -> string,
+    play: (effect: string, position: Vec3, seed: number?, options: ParticlePlayOptions?) -> string,
     stop: (handle: string) -> boolean,
 }
 

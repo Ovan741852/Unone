@@ -1,7 +1,7 @@
 import {createShaderMaterials} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss} from './link-loss.js';
 import {createTextureCachePolicy,parseTextureCache} from './texture-cache-policy.js';
-import { createParticleRenderer } from "./particles.js?build=particle-image-v1";
+import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import { meshGeometry, validateMesh } from "./mesh.js";
 import {createInstanceRenderer} from './instances3d.js';
 import {createGeometry3DRenderer} from './geometry3d.js';

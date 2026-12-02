@@ -790,6 +790,10 @@
           },
           "type": "array"
         },
+        "loop": {
+          "description": "Keep emitting until `particle.finish` or `particle.stop` instead of for `duration_frames`: persistent\nauras, smoke and fields. The budget is then what can be alive at once (count x lifetime / interval).",
+          "type": "boolean"
+        },
         "version": {
           "format": "uint32",
           "minimum": 0,
@@ -813,13 +817,31 @@
       "type": "string"
     },
     "ParticleEmissionShape": {
-      "enum": [
-        "point",
-        "box",
-        "sphere",
-        "ring"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "point",
+            "box",
+            "sphere"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ring",
+          "description": "A circle of `emission_radius` in the 3D ground plane (XZ), `spread.y` thick.",
+          "type": "string"
+        },
+        {
+          "const": "circle",
+          "description": "A filled disc of `emission_radius` in the XY plane (the screen of a 2D scene), even over its area.",
+          "type": "string"
+        },
+        {
+          "const": "circle_edge",
+          "description": "The edge of a circle of `emission_radius` in the XY plane.",
+          "type": "string"
+        }
+      ]
     },
     "ParticleEmitter": {
       "additionalProperties": false,
@@ -899,9 +921,25 @@
           "format": "double",
           "type": "number"
         },
+        "emission_scale": {
+          "$ref": "#/$defs/Vec3",
+          "description": "Multiplies each birth offset per axis, after the shape: an ellipse from a circle, a flat disc from a sphere."
+        },
         "emission_shape": {
           "$ref": "#/$defs/ParticleEmissionShape",
           "default": "box"
+        },
+        "erosion_keys": {
+          "description": "Dissolve: the alpha threshold over life as 2-8 keys. Image and shape alpha below it is eaten away, so smoke\ntears apart from its thin parts instead of fading evenly.",
+          "items": {
+            "$ref": "#/$defs/ParticleErosionKey"
+          },
+          "type": "array"
+        },
+        "erosion_softness": {
+          "description": "Width of the dissolving edge above the threshold, 0.001..1.",
+          "format": "double",
+          "type": "number"
         },
         "gravity": {
           "$ref": "#/$defs/Vec3",
@@ -929,6 +967,20 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "noise_frequency": {
+          "description": "Noise cells per world unit; larger is finer turbulence.",
+          "format": "double",
+          "type": "number"
+        },
+        "noise_speed": {
+          "description": "How fast the noise field changes, in cells per second.",
+          "format": "double",
+          "type": "number"
+        },
+        "noise_strength": {
+          "$ref": "#/$defs/Vec3",
+          "description": "Turbulence: each particle drifts up to about this far per axis through a smooth noise field that changes\nover time, so nearby particles swirl together. Zero (the default) turns it off."
         },
         "orbit_axis": {
           "$ref": "#/$defs/Vec3",
@@ -1057,6 +1109,25 @@
       ],
       "type": "object"
     },
+    "ParticleErosionKey": {
+      "additionalProperties": false,
+      "description": "One point of an erosion curve over a particle's life: the alpha below `threshold` (0..1) is eaten away.",
+      "properties": {
+        "t": {
+          "format": "double",
+          "type": "number"
+        },
+        "threshold": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "threshold"
+      ],
+      "type": "object"
+    },
     "ParticleSizeKey": {
       "additionalProperties": false,
       "description": "One point of a size curve over a particle's life (`t` 0 at birth, 1 at death).",
@@ -1089,6 +1160,10 @@
       "additionalProperties": false,
       "description": "A sprite sheet for image particles: `columns` x `rows` equal cells read left to right, top to bottom.\n`fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate.",
       "properties": {
+        "blend": {
+          "description": "Cross-fade each cell into the next instead of stepping, so a few cells play smoothly.",
+          "type": "boolean"
+        },
         "columns": {
           "format": "uint32",
           "minimum": 0,
@@ -2301,6 +2376,10 @@
         "asset": {
           "type": "string"
         },
+        "flip_x": {
+          "description": "Draws the picture mirrored left to right; size and scale stay positive.",
+          "type": "boolean"
+        },
         "frame": {
           "description": "Sheet cell to draw, numbered from 0 left to right, then top to bottom.\nWhile a sprite animation plays, observations carry its current cell.",
           "format": "uint32",
@@ -2309,9 +2388,19 @@
         },
         "layer": {
           "default": 0,
-          "description": "Painter layer. Lower layers are drawn first; same-layer order is the\nascending entity id, which is the portable tie-break used by hosts.",
+          "description": "Painter layer. Lower layers are drawn first; inside a layer `order`\ndecides, then the ascending entity id, the portable tie-break of hosts.",
           "format": "int32",
           "type": "integer"
+        },
+        "opacity": {
+          "description": "Multiplies the picture's alpha, from 0 (invisible) to 1 (the default).",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "description": "Painter order inside the layer: lower first, then the ascending entity\nid for equal orders. A finite number, such as an isometric depth.",
+          "format": "double",
+          "type": "number"
         },
         "sheet": {
           "anyOf": [
@@ -2692,6 +2781,20 @@
       "format": "double",
       "type": [
         "number",
+        "null"
+      ]
+    },
+    "viewport_safe_area": {
+      "default": null,
+      "description": "Stage safe area at startup, left/top/right/bottom in percentages of their respective axes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": [
+        "array",
         "null"
       ]
     },

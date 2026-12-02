@@ -27,9 +27,9 @@ api.particle.finish(handle)              -- taper the trail; existing particles 
 api.particle.stop(handle)                -- cancel the instance immediately
 ```
 
-Definitions support per-emitter start delays for staged effects; point, box, sphere, and ring birth shapes; vector, cone, and radial velocity; gravity; eased size and RGBA interpolation or multi-key size and colour curves; drag; orbit around the emitter; per-particle size, rotation, spin and lifetime randomness; rotation aligned to velocity; start/end rotation plus angular velocity; and soft-circle, diamond, ring, or streak sprites, or a painted image per emitter (`texture`), optionally a flipbook. This covers the reusable visual building blocks for cast cues, projectile fans, impacts, fire/poison clouds, trails, persistent auras, and death bursts. A game composes cast/channel/release timing, buff rules, collisions, elemental reactions, damage, and target selection in Luau.
+Definitions support per-emitter start delays for staged effects; point, box, sphere, ring (3D ground), circle and circle-edge (2D screen plane) birth shapes, squashed per axis by `emission_scale`; vector, cone, and radial velocity; gravity; eased size and RGBA interpolation or multi-key size and colour curves; drag; orbit around the emitter; per-particle size, rotation, spin and lifetime randomness; rotation aligned to velocity; start/end rotation plus angular velocity; noise turbulence; erosion (dissolve) over life; looping emitters for persistent effects; a uniform scale per play; and soft-circle, diamond, ring, or streak sprites, or a painted image per emitter (`texture`), optionally a flipbook whose cells can cross-fade. This covers the reusable visual building blocks for cast cues, projectile fans, impacts, fire/poison clouds, trails, persistent auras, and death bursts. A game composes cast/channel/release timing, buff rules, collisions, elemental reactions, damage, and target selection in Luau.
 
-The native WGPU renderer uses a 64-byte instance record, depth-sorts alpha particles and draws them in that order, joining only adjacent particles with the same image into one draw; additive particles group by image. The web Three renderer pools instanced quads by sprite or image/blend/alpha and never creates an individual Sprite or material per particle. Both renderers draw the same four procedural silhouettes, image particles with flipbook cells, and particle rotation (the silhouette turns with the particle). Emission stays deterministic and seekable. Bloom remains a presentation-layer post-process option; AO is still part of the renderer configuration rather than particle data.
+The native WGPU renderer uses a 96-byte instance record (the extra 32 bytes carry erosion, frame blending and the next flipbook cell), depth-sorts alpha particles and draws them in that order, joining only adjacent particles with the same image into one draw; additive particles group by image. The web Three renderer pools instanced quads by sprite or image/blend/alpha and never creates an individual Sprite or material per particle; particles that erode or cross-fade cells draw from the whole image with per-instance cell and effect attributes, so every cell of one image shares a draw. Both renderers draw the same four procedural silhouettes, image particles with flipbook cells, and particle rotation (the silhouette turns with the particle). Emission stays deterministic and seekable. Bloom remains a presentation-layer post-process option; AO is still part of the renderer configuration rather than particle data.
 
 ## Image particles
 
@@ -64,7 +64,34 @@ All of these are optional emitter fields, off by default and omitted from JSON w
  "sprite_shape": "diamond", "texture": "asset://game/confetti"}
 ```
 
-Each definition is limited to 1,024 births per play; the world allows 64 active handles and 4,096 reserved births. Coordinates, colors, speed and size are validated. `finish` releases reservations after already-born particles reach their authored lifetime. `stop` releases immediately. `play_batch` remains intended for many static origins under one handle.
+## Persistent, sized and 2D effects
+
+Auras, smoke and fields that stay on for a whole fight are common enough that the engine covers them directly:
+
+- `"loop": true` on the definition keeps every emitter going until `particle.finish` (the existing particles fade) or `particle.stop`. `duration_frames` is then unused, and the budget is what can be alive at once: count x lifetime / interval per emitter, at most 1,024. The sampler only walks births that can still be alive, so a loop costs the same after an hour as after a second.
+- `api.particle.play(effect, origin, seed, {scale = n})` (and `play_batch`) sizes one play uniformly, 0.001..1000: birth offsets, velocities, gravity, turbulence and particle sizes scale together about the origin. One definition then serves an aura whose radius comes from a stat.
+- `emission_shape: "circle"` fills a disc of `emission_radius` in the XY plane, evenly over its area; `"circle_edge"` is its rim. `"ring"` stays the 3D ground circle (XZ). `emission_scale` multiplies every birth offset per axis after the shape, so `{"x": 1, "y": 0.82, "z": 1}` flattens a circle into the ellipse of a top-down 2D ground and a sphere into a lens.
+
+```json
+{"version": 1, "duration_frames": 60, "loop": true, "emitters": [
+ {"id": "smoke", "count": 3, "interval_frames": 5, "lifetime_frames": 160, "emission_shape": "circle", "emission_radius": 1,
+  "emission_scale": {"x": 1, "y": 0.82, "z": 1}, "velocity_min": {"x": -0.2, "y": 0, "z": 0}, "velocity_max": {"x": 0.2, "y": 0.25, "z": 0},
+  "noise_strength": {"x": 0.4, "y": 0.3, "z": 0}, "noise_frequency": 0.8, "noise_speed": 0.6,
+  "size_start": 0.8, "size_end": 1.8, "color_start": [0.3, 0.06, 0.62, 0.5], "color_end": [0.3, 0.06, 0.62, 0],
+  "texture": "texture://game/smoke-puff", "erosion_keys": [{"t": 0, "threshold": 0}, {"t": 1, "threshold": 0.85}], "erosion_softness": 0.3}]}
+```
+
+## Turbulence, erosion and blended flipbooks
+
+- `noise_strength` (per axis, world units), `noise_frequency` (noise cells per world unit, default 1) and `noise_speed` (how fast the field changes, default 1): each particle drifts through a smooth 3D value-noise field sampled where it was born, starting from zero at birth and staying within about the strength. Neighbours move together, so smoke and dust swirl instead of scattering. Leave an axis at 0 to keep it still (z in a 2D scene). It is closed form like every other field, so sampling stays seeded and seekable.
+- `erosion_keys` (2-8 `{ "t": 0..1, "threshold": 0..1 }`) and `erosion_softness` (0.001..1, default 0.15): dissolve. The alpha of the image (or shape) below the threshold is eaten away, `alpha * smoothstep(threshold, threshold + softness, alpha)`, so smoke tears apart from its thin parts instead of fading evenly. Paint the structure you want to tear into the image's alpha. Snapshots carry `erosion: [threshold, softness]`.
+- `texture_frames.blend`: cross-fade each flipbook cell into the next instead of stepping, so a sheet of a few cells plays smoothly. Snapshots carry `uv_next` and `frame_blend` (0..1). A sheet played once over life holds its last cell; one played at `fps` loops.
+
+Both official renderers draw these: the native shader samples the cell and the next one and erodes in the fragment stage; the web renderer moves such particles onto its per-instance effect path.
+
+## Budgets
+
+Each definition is limited to 1,024 births per play (or alive at once, for a loop); the world allows 64 active handles and 4,096 reserved births. Coordinates, colors, speed and size are validated. `finish` releases reservations after already-born particles reach their authored lifetime. `stop` releases immediately. `play_batch` remains intended for many static origins under one handle.
 
 Run `game particle --file tests/fixtures/spark.particle.json --frame 15 --seed 42 --json` for deterministic sampling. `/web/particle-lab/` provides exact-frame preview and visual presets for common effect shapes. Scene definitions work in the official browser and native wgpu players, including the NativeActivity Android path. The older Canvas/JNI Android smoke host does not render these particles; it is a separate adapter.
 

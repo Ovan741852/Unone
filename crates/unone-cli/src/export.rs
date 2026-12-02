@@ -306,7 +306,7 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
             if !settings.is_enabled("particle") {
                 text = replace_required(
                     text,
-                    "import { createParticleRenderer } from \"./particles.js?build=particle-image-v1\";",
+                    "import { createParticleRenderer } from \"./particles.js?build=particle-fx-v1\";",
                     "const createParticleRenderer = () => ({draw(){}, clear(){}, contextLost(_retire){}, dispose(){}, count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});",
                 )?;
             }

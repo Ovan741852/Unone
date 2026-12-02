@@ -380,6 +380,14 @@ export type UiAnchor =
     | "bottom_left" | "bottom" | "bottom_right"
 
 export type UiCursor = {kind:"default"}|{kind:"hidden"}|{kind:"image",asset:string,width:number,height:number,hotspot_x:number,hotspot_y:number,filter:"nearest"|"linear"}
+-- Each horizontal inset is a percentage of the stage width, each vertical
+-- inset a percentage of the stage height. Bounds use a top-left origin;
+-- rect uses the same bottom-left origin as a stage UI leaf.
+export type UiStageViewport = {
+    read aspect: number, read revision: number,
+    read safeInsets: {read left:number, read top:number, read right:number, read bottom:number},
+    read safeBounds: UiViewport, read safeRect: UiRect,
+}
 export type UiApi = {
     -- Official Web cursor overlay; pixels/hotspot use drawing-buffer units, y-down.
     setCursor: (cursor:UiCursor) -> (),
@@ -391,9 +399,10 @@ export type UiApi = {
     -- strict default and returns false in a production Web or native player,
     -- which keeps the previous screen; inspect().last_rejection says why.
     setRoot: (root: UiScreen) -> boolean,
-    -- Current host width/height ratio, also used by anchored placement.
-    -- Read-only environment data; pass to components.createResponsiveLayout().resolve.
-    getViewport: () -> {aspect: number},
+    -- Host stage observation. Use layout.resolve(view, view.safeBounds) for a safe region.
+    getViewport: () -> UiStageViewport,
+    -- Map a local 0..100, bottom-left rect into the current usable stage area.
+    fitSafeArea: (rect: UiRect) -> UiRect,
     -- Helpers return a real scroll_view node. Content is local top-left/y-down;
     -- viewport uses explicit left/top; never pass a stage x/y rect here.
     scrollView: (options: UiScrollOptions) -> UiScrollNode,
@@ -801,16 +810,18 @@ export type AudioApi = {
     getCategoryVolume: (category: string) -> number,
 }
 
+-- Uniform size of one play: offsets, motion, turbulence and particle sizes scale together.
+export type ParticlePlayOptions = {scale: number?}
 export type ParticleApi = {
     -- Packed f32le xyz positions, copied at submission. One stoppable batch handle.
-    play_batch: (effect: string, positions: buffer, seed: number?) -> string,
+    play_batch: (effect: string, positions: buffer, seed: number?, options: ParticlePlayOptions?) -> string,
     -- Update where new births appear. Existing particles remain in world space.
     move: (handle: string, position: Vec3) -> boolean,
     -- End an emitter now and allow its existing particles to fade naturally.
     finish: (handle: string) -> boolean,
     -- Other particle fields are authored in scene particle_effects and validated against particle.schema.json.
     stats: () -> {active_handles: number, max_handles: number, reserved_particles: number, max_particles: number, live_particles: number},
-    play: (effect: string, position: Vec3, seed: number?) -> string,
+    play: (effect: string, position: Vec3, seed: number?, options: ParticlePlayOptions?) -> string,
     stop: (handle: string) -> boolean,
 }
 
