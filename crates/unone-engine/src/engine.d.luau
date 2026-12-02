@@ -815,7 +815,7 @@ export type ParticlePlayOptions = {scale: number?}
 export type ParticleApi = {
     -- Packed f32le xyz positions, copied at submission. One stoppable batch handle.
     play_batch: (effect: string, positions: buffer, seed: number?, options: ParticlePlayOptions?) -> string,
-    -- Update where new births appear. Existing particles remain in world space.
+    -- Update where new births appear. Existing particles remain in world space, unless their emitter is "space": "local".
     move: (handle: string, position: Vec3) -> boolean,
     -- End an emitter now and allow its existing particles to fade naturally.
     finish: (handle: string) -> boolean,

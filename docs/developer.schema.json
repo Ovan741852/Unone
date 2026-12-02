@@ -1030,6 +1030,10 @@
           "format": "double",
           "type": "number"
         },
+        "space": {
+          "$ref": "#/$defs/ParticleSpace",
+          "description": "`local` carries live particles with the moving origin instead of leaving them where they were born."
+        },
         "speed_max": {
           "default": 0.0,
           "format": "double",
@@ -1146,6 +1150,21 @@
         "size"
       ],
       "type": "object"
+    },
+    "ParticleSpace": {
+      "description": "Where an emitter's particles live once born.",
+      "oneOf": [
+        {
+          "const": "world",
+          "description": "Each particle stays where it was born, so a moved effect leaves a trail behind it.",
+          "type": "string"
+        },
+        {
+          "const": "local",
+          "description": "Every live particle moves with the origin `particle.move` sets: a glow that clings to a running character.",
+          "type": "string"
+        }
+      ]
     },
     "ParticleSpriteShape": {
       "enum": [

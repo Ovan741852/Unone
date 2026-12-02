@@ -41,6 +41,18 @@ pub enum ParticleEmissionShape {
     CircleEdge,
 }
 
+/// Where an emitter's particles live once born.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleSpace {
+    /// Each particle stays where it was born, so a moved effect leaves a trail behind it.
+    #[default]
+    World,
+    /// Every live particle moves with the origin `particle.move` sets: a glow that clings to a running character.
+    Local,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -232,6 +244,9 @@ pub struct ParticleEmitter {
     /// Width of the dissolving edge above the threshold, 0.001..1.
     #[serde(default = "default_erosion_softness", skip_serializing_if = "is_default_erosion_softness")]
     pub erosion_softness: f64,
+    /// `local` carries live particles with the moving origin instead of leaving them where they were born.
+    #[serde(default, skip_serializing_if = "is_world_space")]
+    pub space: ParticleSpace,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -296,14 +311,18 @@ fn default_erosion_softness() -> f64 {
 fn is_default_erosion_softness(value: &f64) -> bool {
     *value == 0.15
 }
+fn is_world_space(value: &ParticleSpace) -> bool {
+    *value == ParticleSpace::World
+}
 
 #[derive(Debug, Clone)]
 struct Instance {
     definition: ParticleDefinition,
     position: Vec3,
     origins: Option<Vec<Vec3>>,
-    /// Position samples are game-authored by `api.particle.move`; each birth
-    /// keeps the world position at its emission frame, leaving older particles behind.
+    /// Position samples are game-authored by `api.particle.move`; each birth of a world-space emitter
+    /// keeps the position at its emission frame, leaving older particles behind; a local-space emitter's
+    /// particles all stand about the latest position.
     path: Vec<(u64, Vec3)>,
     /// `finish` truncates future births but lets all already-born particles fade.
     emission_frames: Option<u64>,
@@ -568,7 +587,8 @@ impl ParticleWorld {
         }
         Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), scale))
     }
-    /// Move the emission origin. Existing particles keep their birth positions.
+    /// Move the emission origin. Existing particles keep their birth positions, except those of
+    /// `"space": "local"` emitters, which move with it.
     pub fn move_to(&mut self, handle: &str, position: Vec3, frame: u64) -> Result<bool, String> {
         validate_particle_vector(position)?;
         let Some(instance) = self.live.get_mut(handle) else {
@@ -1010,7 +1030,7 @@ where
                 continue;
             }
             let t = (age - born) as f64 / 60.0;
-            let origin = origin_at(born);
+            let origin = origin_at(if e.space == ParticleSpace::Local { age } else { born });
             for j in 0..u64::from(e.count) {
                 let index = born * u64::from(e.count) + j;
                 let signed = |channel| unit(seed, &e.id, index, channel) * 2.0 - 1.0;
@@ -1469,6 +1489,33 @@ mod tests {
         world.advance(22);
         assert_eq!(world.stats(22)["active_handles"], 0);
         assert_eq!(world.stats(22)["reserved_particles"], 0);
+    }
+    #[test]
+    fn local_space_carries_live_particles_with_the_origin() {
+        let mut d = definition();
+        d.duration_frames = 10;
+        let e = &mut d.emitters[0];
+        e.count = 1;
+        e.interval_frames = 1;
+        e.lifetime_frames = 20;
+        e.spread = Vec3::default();
+        e.velocity_min = Vec3::default();
+        e.velocity_max = Vec3::default();
+        e.gravity = Vec3::default();
+        assert!(serde_json::to_value(&*e).unwrap().get("space").is_none(), "world space is the omitted default");
+        e.space = ParticleSpace::Local;
+        assert_eq!(serde_json::to_value(&*e).unwrap()["space"], "local");
+        let mut world = ParticleWorld::default();
+        std::sync::Arc::make_mut(&mut world.definitions).insert("glow".into(), d);
+        let h = world.play("glow", Vec3::default(), 42, 0, 1.0).unwrap();
+        assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
+        let samples = world.snapshot(1);
+        assert_eq!(samples.len(), 2);
+        assert!(samples.iter().all(|p| p.position.x == 5.), "the frame-0 birth follows the origin too");
+        assert!(world.move_to(&h, Vec3 { x: -3., y: 2., z: 0. }, 4).unwrap());
+        let samples = world.snapshot(4);
+        assert_eq!(samples.len(), 5);
+        assert!(samples.iter().all(|p| p.position.x == -3. && p.position.y == 2.));
     }
     #[test]
     fn capacity_and_unknown_fields_fail_closed() {
