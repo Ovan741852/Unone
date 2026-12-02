@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
+import * as PLAYER_THREE from '../vendor/three/three.player.min.js';
 import {createParticleRenderer} from './particles.js';
 
 test('particle renderer batches instances by authored shape and blend, and releases pooled resources',()=>{
@@ -103,6 +104,14 @@ test('blending and eroding particles share one draw per image with per-instance 
   const eroding={position:{x:0,y:0,z:0},size:1,color:[1,1,1,1],sprite_shape:'soft_circle',erosion:[.5,.1],additive:true};
   renderer.draw([eroding]);
   assert.deepEqual(renderer.debugBatches.filter(b=>b.count>0).map(b=>b.key),['fx:soft_circle|1|7|7|7|7'],'a dissolving shape takes the effect path too');
+  renderer.dispose();assert.equal(meshes.size,0);
+});
+
+test('the effect path runs on the trimmed Three bundle the exported player loads',()=>{
+  const meshes=new Set(),scene={add(m){meshes.add(m);},remove(m){meshes.delete(m);}};
+  const renderer=createParticleRenderer(PLAYER_THREE,scene);
+  renderer.draw([{position:{x:0,y:0,z:0},size:1,color:[1,1,1,1],sprite_shape:'soft_circle',erosion:[.4,.2],additive:false}]);
+  assert.equal(renderer.count,1);assert.equal([...meshes][0].geometry.attributes.aFx.count,1);
   renderer.dispose();assert.equal(meshes.size,0);
 });
 
