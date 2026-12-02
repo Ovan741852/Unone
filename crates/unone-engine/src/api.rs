@@ -1446,7 +1446,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 parameter(
                     "options",
                     "ParticlePlayOptions?",
-                    "{scale = n}: uniform size of this play (0.001..1000, default 1); offsets, motion, turbulence and particle sizes scale together, so one definition serves any radius.",
+                    "{scale = n, rotation = r}: uniform size of this play (0.001..1000, default 1), so one definition serves any radius; and its turn in radians about +Z (default 0): birth offsets, launch velocities and particle rotation turn together while gravity stays in world space, so one cone sprays any way.",
                 ),
             ],
             "string: stoppable instance handle.",
@@ -1517,7 +1517,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                     "number?",
                     "Each position uses seed plus its zero-based index, wrapping u64.",
                 ),
-                parameter("options", "ParticlePlayOptions?", "{scale = n}: uniform size of every origin's play, as for particle.play."),
+                parameter("options", "ParticlePlayOptions?", "{scale = n, rotation = r}: size and turn of every origin's play, as for particle.play."),
             ],
             "string: handle stopping every origin in the batch.",
             vec!["Create a bounded particle batch"],

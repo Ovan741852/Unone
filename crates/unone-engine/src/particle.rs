@@ -330,6 +330,9 @@ struct Instance {
     started: u64,
     /// Uniform size of this play: offsets, motion, turbulence and particle sizes scale together.
     scale: f64,
+    /// Turn of this play about +Z (radians, anticlockwise in the screen plane): birth offsets, launch
+    /// velocities, the orbit axis and particle rotation turn together; gravity stays in world space.
+    rotation: f64,
 }
 impl Instance {
     fn emission_frames(&self) -> u64 {
@@ -499,7 +502,7 @@ impl ParticleDefinition {
         self.validate()?;
         validate_particle_vector(position)?;
         let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
-        Ok(sample(self, seed, age, emission, 1.0, |_| position, "preview"))
+        Ok(sample(self, seed, age, emission, 1.0, 0.0, |_| position, "preview"))
     }
 }
 
@@ -515,6 +518,7 @@ impl ParticleWorld {
         position: Vec3,
         origins: Option<Vec<Vec3>>,
         scale: f64,
+        rotation: f64,
     ) -> String {
         self.next += 1;
         let handle = format!("particle-{}", self.next);
@@ -534,6 +538,7 @@ impl ParticleWorld {
                 seed,
                 started: frame,
                 scale,
+                rotation,
             },
         );
         handle
@@ -546,8 +551,21 @@ impl ParticleWorld {
         frame: u64,
         scale: f64,
     ) -> Result<String, String> {
+        self.play_turned(effect, position, seed, frame, scale, 0.0)
+    }
+    /// `play` turned by `rotation` radians about +Z: one cone or line definition aimed any way.
+    pub fn play_turned(
+        &mut self,
+        effect: &str,
+        position: Vec3,
+        seed: u64,
+        frame: u64,
+        scale: f64,
+        rotation: f64,
+    ) -> Result<String, String> {
         validate_particle_vector(position)?;
         validate_scale(scale)?;
+        validate_rotation(rotation)?;
         let definition = self
             .definitions
             .get(effect)
@@ -557,7 +575,7 @@ impl ParticleWorld {
         if self.live.len() >= 64 || self.reserved_particles() + definition.capacity() > 4096 {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, position, None, scale))
+        Ok(self.insert(definition, seed, frame, position, None, scale, rotation))
     }
     pub fn play_batch(
         &mut self,
@@ -566,8 +584,10 @@ impl ParticleWorld {
         seed: u64,
         frame: u64,
         scale: f64,
+        rotation: f64,
     ) -> Result<String, String> {
         validate_scale(scale)?;
+        validate_rotation(rotation)?;
         if origins.is_empty() || origins.len() > 4096 {
             return Err("PARTICLE_BATCH_INVALID: 1..4096 positions required".into());
         }
@@ -585,7 +605,7 @@ impl ParticleWorld {
         {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), scale))
+        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), scale, rotation))
     }
     /// Move the emission origin. Existing particles keep their birth positions, except those of
     /// `"space": "local"` emitters, which move with it.
@@ -656,6 +676,7 @@ impl ParticleWorld {
                                 age,
                                 instance.emission_frames(),
                                 instance.scale,
+                                instance.rotation,
                                 |_| origin,
                                 &format!("{handle}:{index}"),
                             );
@@ -672,6 +693,7 @@ impl ParticleWorld {
                         age,
                         instance.emission_frames(),
                         instance.scale,
+                        instance.rotation,
                         |born| instance.position_at(instance.started + born),
                         handle,
                     )
@@ -681,6 +703,16 @@ impl ParticleWorld {
     }
 }
 
+fn validate_rotation(rotation: f64) -> Result<(), String> {
+    if rotation.is_finite() && rotation.abs() <= 1000.0 {
+        Ok(())
+    } else {
+        Err("PARTICLE_ROTATION_INVALID: rotation must be finite radians within -1000..1000".into())
+    }
+}
+fn turn_z(v: Vec3, cos: f64, sin: f64) -> Vec3 {
+    Vec3 { x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos, z: v.z }
+}
 fn validate_scale(scale: f64) -> Result<(), String> {
     if scale.is_finite() && (0.001..=1000.0).contains(&scale) {
         Ok(())
@@ -1002,6 +1034,7 @@ fn sample<F>(
     age: u64,
     emission_frames: u64,
     scale: f64,
+    turn: f64,
     origin_at: F,
     handle: &str,
 ) -> Vec<ParticleSnapshot>
@@ -1014,7 +1047,8 @@ where
     for e in emitters {
         let size_keys: Vec<(f64, [f64; 1])> = e.size_keys.iter().map(|k| (k.t, [k.size])).collect();
         let color_keys: Vec<(f64, [f64; 4])> = e.color_keys.iter().map(|k| (k.t, k.color)).collect();
-        let axis = if is_zero_vector(&e.orbit_axis) { Vec3 { x: 0.0, y: 0.0, z: 1.0 } } else { normalize(e.orbit_axis) };
+        let (turn_cos, turn_sin) = (turn.cos(), turn.sin());
+        let axis = if is_zero_vector(&e.orbit_axis) { Vec3 { x: 0.0, y: 0.0, z: 1.0 } } else { turn_z(normalize(e.orbit_axis), turn_cos, turn_sin) };
         let erosion_keys: Vec<(f64, [f64; 1])> = e.erosion_keys.iter().map(|k| (k.t, [k.threshold])).collect();
         let noisy = !is_zero_vector(&e.noise_strength);
         // Only births that can still be alive: a looping emitter never walks its whole history.
@@ -1046,8 +1080,10 @@ where
                 let normalized = (age - born) as f64 / f64::from(lifetime);
                 let size_t = eased(e.size_easing, normalized);
                 let color_t = eased(e.color_easing, normalized);
-                let initial = birth(e, seed, index);
-                let v = velocity(e, seed, index, initial);
+                // The play's turn: offsets and launch velocity in the effect's frame, then turned; gravity is world.
+                let authored = birth(e, seed, index);
+                let initial = turn_z(authored, turn_cos, turn_sin);
+                let v = turn_z(velocity(e, seed, index, authored), turn_cos, turn_sin);
                 let (dx, vx) = motion(v.x, e.gravity.x, e.drag, t);
                 let (dy, vy) = motion(v.y, e.gravity.y, e.drag, t);
                 let (dz, vz) = motion(v.z, e.gravity.z, e.drag, t);
@@ -1077,6 +1113,8 @@ where
                 let mut rotation = e.rotation_start + (e.rotation_end - e.rotation_start) * size_t + spin_rate * t + signed(13) * e.rotation_random;
                 if e.align_to_velocity && (travel.x != 0.0 || travel.y != 0.0) {
                     rotation += travel.y.atan2(travel.x);
+                } else {
+                    rotation += turn;
                 }
                 let mut uv_next = None;
                 let mut frame_blend = 0.0;
@@ -1147,6 +1185,7 @@ mod tests {
                 42,
                 0,
                 1.0,
+                0.0,
             )
             .unwrap();
         let a = world.snapshot(1);
@@ -1169,13 +1208,14 @@ mod tests {
                     }],
                     0,
                     0,
-                    1.0
+                    1.0,
+                    0.0
                 )
                 .is_err()
         );
         assert!(
             world
-                .play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0)
+                .play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0, 0.0)
                 .is_err()
         );
         assert_eq!(world.stats(1)["active_handles"], 1);
@@ -1516,6 +1556,39 @@ mod tests {
         let samples = world.snapshot(4);
         assert_eq!(samples.len(), 5);
         assert!(samples.iter().all(|p| p.position.x == -3. && p.position.y == 2.));
+    }
+    #[test]
+    fn a_turned_play_aims_offsets_and_velocity_but_gravity_stays_world() {
+        let d = one(|e| {
+            still(e);
+            e.count = 1;
+            e.lifetime_frames = 30;
+            e.velocity_min = Vec3 { x: 4.0, y: 0.0, z: 0.0 };
+            e.velocity_max = Vec3 { x: 4.0, y: 0.0, z: 0.0 };
+        });
+        let mut dropping = d.clone();
+        dropping.emitters[0].gravity = Vec3 { x: 0.0, y: -8.0, z: 0.0 };
+        let mut aligned = d.clone();
+        aligned.emitters[0].align_to_velocity = true;
+        let mut world = ParticleWorld::default();
+        let defs = std::sync::Arc::make_mut(&mut world.definitions);
+        defs.insert("dart".into(), d);
+        defs.insert("drop".into(), dropping);
+        defs.insert("aligned".into(), aligned);
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let straight = world.play("dart", Vec3::default(), 3, 0, 1.0).unwrap();
+        let up = world.play_turned("dart", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
+        let fall = world.play_turned("drop", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
+        let along = world.play_turned("aligned", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
+        let samples = world.snapshot(15);
+        let of = |h: &str| samples.iter().find(|p| p.instance == h).unwrap().clone();
+        let (a, b, c, d) = (of(&straight), of(&up), of(&fall), of(&along));
+        assert!((a.position.x - 1.0).abs() < 1e-3 && a.position.y.abs() < 1e-3, "unturned flies along +x");
+        assert!(b.position.x.abs() < 1e-3 && (b.position.y - 1.0).abs() < 1e-3, "a quarter turn flies along +y");
+        assert!((b.rotation - quarter).abs() < 1e-3, "the particle turns with the play");
+        assert!(c.position.x.abs() < 1e-3 && c.position.y < b.position.y - 0.1, "gravity still pulls down, not sideways");
+        assert!((d.rotation - quarter).abs() < 1e-3, "an aligned particle follows its turned flight, not twice");
+        assert!(world.play_turned("dart", Vec3::default(), 3, 0, 1.0, f64::NAN).unwrap_err().starts_with("PARTICLE_ROTATION_INVALID"));
     }
     #[test]
     fn capacity_and_unknown_fields_fail_closed() {

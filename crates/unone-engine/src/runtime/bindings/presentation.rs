@@ -46,14 +46,18 @@ pub(super) fn animation(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
     Ok(animation_api)
 }
 
-/// `{scale = n}`: the uniform size of one particle play (offsets, motion, turbulence and sizes).
+/// `{scale = n, rotation = r}`: the uniform size of one particle play (offsets, motion, turbulence and
+/// sizes) and its turn in radians about +Z (offsets, launch velocities and particle rotation; gravity stays).
 #[cfg(feature = "particle")]
-fn particle_play_scale(options: Option<Table>, api: &str) -> mlua::Result<f64> {
+fn particle_play_options(options: Option<Table>, api: &str) -> mlua::Result<(f64, f64)> {
     let Some(options) = options else {
-        return Ok(1.0);
+        return Ok((1.0, 0.0));
     };
-    super::reject_unknown_keys(&options, &["scale"], api)?;
-    Ok(options.get::<Option<f64>>("scale")?.unwrap_or(1.0))
+    super::reject_unknown_keys(&options, &["scale", "rotation"], api)?;
+    Ok((
+        options.get::<Option<f64>>("scale")?.unwrap_or(1.0),
+        options.get::<Option<f64>>("rotation")?.unwrap_or(0.0),
+    ))
 }
 
 #[cfg(feature = "particle")]
@@ -72,12 +76,12 @@ pub(super) fn particle(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                     y: position.get("y")?,
                     z: position.get("z")?,
                 };
-                let scale = particle_play_scale(options, "particle.play options")?;
+                let (scale, rotation) = particle_play_options(options, "particle.play options")?;
                 let mut world = particle_world.borrow_mut();
                 let frame = world.frame;
                 world
                     .particles
-                    .play(&effect, position, seed.unwrap_or(0), frame, scale)
+                    .play_turned(&effect, position, seed.unwrap_or(0), frame, scale, rotation)
                     .map_err(mlua::Error::external)
             },
         )?,
@@ -125,7 +129,7 @@ pub(super) fn particle(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         lua.create_function(
             move |_, (effect, positions, seed, options): (String, mlua::Buffer, Option<u64>, Option<Table>)| {
                 super::ensure_not_view(&view, "particle.play_batch")?;
-                let scale = particle_play_scale(options, "particle.play_batch options")?;
+                let (scale, rotation) = particle_play_options(options, "particle.play_batch options")?;
                 if positions.is_empty() || positions.len() % 12 != 0 || positions.len() > 4096 * 12
                 {
                     return Err(mlua::Error::RuntimeError(
@@ -150,7 +154,7 @@ pub(super) fn particle(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                 let frame = world.frame;
                 world
                     .particles
-                    .play_batch(&effect, origins, seed.unwrap_or(0), frame, scale)
+                    .play_batch(&effect, origins, seed.unwrap_or(0), frame, scale, rotation)
                     .map_err(mlua::Error::external)
             },
         )?,

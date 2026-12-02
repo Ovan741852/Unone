@@ -811,7 +811,9 @@ export type AudioApi = {
 }
 
 -- Uniform size of one play: offsets, motion, turbulence and particle sizes scale together.
-export type ParticlePlayOptions = {scale: number?}
+-- rotation turns the play about +Z in radians (anticlockwise on screen): offsets, launch velocities and
+-- particle rotation turn with it, gravity stays in world space.
+export type ParticlePlayOptions = {scale: number?, rotation: number?}
 export type ParticleApi = {
     -- Packed f32le xyz positions, copied at submission. One stoppable batch handle.
     play_batch: (effect: string, positions: buffer, seed: number?, options: ParticlePlayOptions?) -> string,
