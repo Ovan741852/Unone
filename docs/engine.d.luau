@@ -667,7 +667,7 @@ export type UiResponsiveLayoutResult<T> = {
 export type UiResponsiveLayout<T> = {
     -- Pure: highest minAspect <= viewport.aspect, fallback first (minAspect=0).
     -- Stage bounds stay inside 0..100; scroll bounds may extend beyond 100.
-    resolve: (viewport: {aspect: number}, bounds: UiViewport?) -> UiResponsiveLayoutResult<T>,
+    resolve: (viewport: {read aspect: number}, bounds: UiViewport?) -> UiResponsiveLayoutResult<T>,
 }
 export type UiComponentKit = {
     inputRegion: (props: UiComponentInputRegionProps) -> UiInputRegionNode,
