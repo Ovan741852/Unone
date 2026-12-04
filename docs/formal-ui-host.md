@@ -115,9 +115,53 @@ remain in `allowed_overlaps` as `UI_INTENTIONAL_ART_OVERLAP`; remaining findings
 still determine readability. A panel's background is not a reason to disable
 unrelated overlap checks.
 
-Declared-background groups and exact-pair policy records share one bounded
-evidence budget: `declared_backgrounds.length + allowed_overlaps.length` cannot
-exceed `max_layout_findings` from the UI contract. A group's `pair_count` does not
+### World labels may cross one another
+
+A world label is a component that follows an entity (`ui.component({...,
+follow={entity=..., y=...}})`; see [labels that follow an
+entity](ui-components.md#labels-that-follow-an-entity)): a name under a
+person's feet, a trade over their head, a quest mark, a workstation plate. It is
+drawn where its entity projects through the camera, like Unity's
+`WorldToScreenPoint` labels, not where a screen layout puts it. Two people who
+stand close together put their labels over each other just as their sprites
+overlap, and moving or hiding one label to dodge the other would detach it from
+its entity. Screen layout rules cannot be satisfied there, so they do not apply
+between labels.
+
+Strict inspection therefore reports an overlap between leaves of two *different*
+following components as evidence, not a finding. `world_label_overlaps` holds one
+group per ordered pair of actual component instances: `code`
+(`UI_WORLD_LABEL_OVERLAP`), both component IDs in paint order, the entities they
+follow, the full `pair_count` and at most two example leaf ID pairs. Every leaf
+drawn in a following component also carries `world_label`, its component's ID,
+in report `nodes`. Such overlaps never make a screen unreadable and never fail
+`--strict`, `game verify` or `game project prepare`.
+
+This is a structural rule, not a waiver: no flag, field or policy entry turns it
+on, and it covers nothing else. These still fail as `UI_NODES_OVERLAP`:
+
+- a world label against a window, HUD, button or any other node that does not
+  follow an entity, in either paint order;
+- two leaves inside one world label (that label's own layout);
+- two ordinary texts, or text and a button, anywhere.
+
+A hint that should cross labels freely, such as a mark over a head, counts only
+if it follows its entity itself; a hint placed at computed screen coordinates is
+an ordinary node. A following component cannot hold a button, so a clickable
+hint draws its art in the following component and takes its click on an
+ordinary `input_region`, which has no paint and is compared only with other
+interactive nodes. An exact-pair policy entry that names two leaves of different
+world labels is stale (`UI_OVERLAP_POLICY_STALE`): the pair is not a finding to
+approve, so remove it. Each label's own paper still needs `background_for` or an
+exact pair, as before. See [ADR 0056](decisions/0056-world-labels-cross.md).
+
+### Evidence budget
+
+Declared-background groups, decorative-overlay groups, world-label groups and
+exact-pair policy records share one bounded evidence budget:
+`declared_backgrounds.length + declared_overlays.length +
+world_label_overlaps.length + allowed_overlaps.length` cannot exceed
+`max_layout_findings` from the UI contract. A group's `pair_count` does not
 consume another output record for each checked descendant. Findings retain their
 independent limit, and every pair still counts toward `max_layout_comparisons`;
 there is no subtree or geometry-check exemption.

@@ -350,7 +350,7 @@ or inherit styles; hosts keep the same authored drawing and input behavior.
 The inspector summarizes successful proofs in `declared_backgrounds`, grouped
 by the actual background node and scope owner, with a full `pair_count` and at
 most two example later leaf IDs. It still checks every pair individually.
-Grouped proofs and external exact-pair records share the existing evidence limit;
+Grouped proofs, world-label groups and external exact-pair records share the existing evidence limit;
 findings, comparison limits and screen/node budgets are unchanged. See the
 [diagnostic report contract](formal-ui-host.md#intentional-art-overlaps-without-disabling-strict-checks).
 

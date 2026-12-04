@@ -54,6 +54,10 @@ pub struct LayoutNode {
     /// the host obeys the declared wrapping/clipping and never resizes a styled
     /// font automatically. This is a measurement for the reader, not a verdict.
     pub text_fit: f64,
+    /// The entity-following component (a world label such as a name plate)
+    /// this leaf is drawn in, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +81,24 @@ pub struct LayoutOverlayEvidence {
     pub examples: Vec<String>,
 }
 
+/// Two different entity-following components (world labels) drawn over each
+/// other. Where each one sits is decided by where its entity stands in the world
+/// and the camera, not by the screen layout, so labels of things that stand close
+/// together cross like separate layers. This is evidence, never a finding.
+#[derive(Debug, Clone, Serialize)]
+pub struct LayoutWorldLabelEvidence {
+    /// Always `UI_WORLD_LABEL_OVERLAP`.
+    pub code: String,
+    /// The two following components, earlier in paint order first.
+    pub components: [String; 2],
+    /// The entities they follow, in the same order.
+    pub entities: [String; 2],
+    /// Every overlapping leaf pair between the two components.
+    pub pair_count: usize,
+    /// At most two overlapping leaf ID pairs, in inspection order.
+    pub examples: Vec<[String; 2]>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LayoutReport {
     pub usage: crate::ui::UiUsage,
@@ -91,6 +113,10 @@ pub struct LayoutReport {
     pub declared_backgrounds: Vec<LayoutBackgroundEvidence>,
     /// Explicit image-only transient overlays. Does not change paint or input order.
     pub declared_overlays: Vec<LayoutOverlayEvidence>,
+    /// Overlaps between two different world labels, one group per ordered pair
+    /// of actual component instances. A world label against any other node,
+    /// and leaves within one world label, are still checked as usual.
+    pub world_label_overlaps: Vec<LayoutWorldLabelEvidence>,
     /// Explicit external exact-pair policy evidence only.
     pub allowed_overlaps: Vec<LayoutFinding>,
     pub readable: bool,
@@ -127,10 +153,10 @@ pub fn apply_overlap_policy(
         return Ok(());
     };
     let evidence_limit = crate::ui::ui_contract().max_layout_findings;
-    let existing_evidence = report.declared_backgrounds.len() + report.declared_overlays.len() + report.allowed_overlaps.len();
+    let existing_evidence = report.evidence_len();
     if existing_evidence > evidence_limit {
         return Err(format!(
-            "UI_LAYOUT_WORK_LIMIT: background groups and allowed-overlap evidence already exceed max_layout_findings={evidence_limit}; the report was not changed"
+            "UI_LAYOUT_WORK_LIMIT: background groups, world-label groups and allowed-overlap evidence already exceed max_layout_findings={evidence_limit}; the report was not changed"
         ));
     }
     let mut approved = Vec::new();
@@ -158,14 +184,24 @@ pub fn apply_overlap_policy(
             return Err("UI_OVERLAP_POLICY_UNSAFE: behind must be an earlier image, image_batch or panel; interactive/text pairs and later occluding backgrounds cannot be exempted".into());
         }
         let ids = vec![pair.behind.clone(), pair.front.clone()];
-        let finding = report
+        let Some(finding) = report
             .findings
             .iter()
             .find(|f| f.code == "UI_NODES_OVERLAP" && f.nodes == ids)
-            .ok_or("UI_OVERLAP_POLICY_STALE: pair does not currently overlap")?;
+        else {
+            if let (Some(a), Some(b)) = (&report.nodes[behind].world_label, &report.nodes[front].world_label)
+                && a != b
+            {
+                return Err(format!(
+                    "UI_OVERLAP_POLICY_STALE: '{}' and '{}' are in different world labels ('{a}', '{b}'); their overlap is reported under world_label_overlaps, not as a finding, so remove the pair",
+                    pair.behind, pair.front
+                ));
+            }
+            return Err("UI_OVERLAP_POLICY_STALE: pair does not currently overlap".into());
+        };
         if existing_evidence + approved.len() >= evidence_limit {
             return Err(format!(
-                "UI_LAYOUT_WORK_LIMIT: declared background groups and external policy overlap evidence would exceed max_layout_findings={evidence_limit}; the report was not changed"
+                "UI_LAYOUT_WORK_LIMIT: declared background groups, world-label groups and external policy overlap evidence would exceed max_layout_findings={evidence_limit}; the report was not changed"
             ));
         }
         let mut finding = finding.clone();
@@ -181,6 +217,17 @@ pub fn apply_overlap_policy(
     report.allowed_overlaps.extend(approved);
     report.readable = report.findings.is_empty();
     Ok(())
+}
+
+impl LayoutReport {
+    /// Output records that share the bounded evidence budget
+    /// (`max_layout_findings`); findings have their own limit.
+    pub fn evidence_len(&self) -> usize {
+        self.declared_backgrounds.len()
+            + self.declared_overlays.len()
+            + self.world_label_overlaps.len()
+            + self.allowed_overlaps.len()
+    }
 }
 
 fn node_parts(node: &UiNode) -> (&str, &str, &UiRect, &str, Option<&str>, Option<&str>) {
@@ -263,6 +310,19 @@ fn inspection_leaves<'a>(
     }
 }
 
+/// The entity-following component (world label) a leaf is drawn in. Following
+/// components cannot nest, so a leaf has at most one.
+fn following_component<'a>(leaf: &InspectionLeaf<'a>) -> Option<&'a UiNode> {
+    leaf.components.iter().copied().find(|node| matches!(node, UiNode::Component { follow: Some(_), .. }))
+}
+
+fn followed_entity(node: &UiNode) -> &str {
+    match node {
+        UiNode::Component { follow: Some(follow), .. } => &follow.entity,
+        _ => "",
+    }
+}
+
 fn contains_rect(outer: &UiRect, inner: &UiRect) -> bool {
     const EPSILON: f64 = 1e-8;
     [outer, inner].iter().all(|rect| {
@@ -311,12 +371,12 @@ fn declared_background_scope<'a>(
     Some((background, owner))
 }
 
-fn work_limit_finding(comparisons: usize, findings: usize, background_groups: usize, allowed_overlaps: usize) -> LayoutFinding {
+fn work_limit_finding(comparisons: usize, findings: usize, background_groups: usize, overlay_groups: usize, world_label_groups: usize, allowed_overlaps: usize) -> LayoutFinding {
     LayoutFinding {
         code: "UI_LAYOUT_WORK_LIMIT".into(),
-        detail: format!("Inspection incomplete: comparisons={comparisons}, findings={findings}, declared_backgrounds={background_groups}, allowed_overlaps={allowed_overlaps}; the full UI tree is retained"),
+        detail: format!("Inspection incomplete: comparisons={comparisons}, findings={findings}, declared_backgrounds={background_groups}, declared_overlays={overlay_groups}, world_label_overlaps={world_label_groups}, allowed_overlaps={allowed_overlaps}; the full UI tree is retained"),
         nodes: Vec::new(),
-        resolution: "Inspect one component/subtree at a time. Findings and combined background-group/exact-pair evidence are each bounded by max_layout_findings. This is a diagnostic work limit, not a rendering node limit or a passing layout result.".into(),
+        resolution: "Inspect one component/subtree at a time. Findings and combined background-group/overlay/world-label/exact-pair evidence are each bounded by max_layout_findings. This is a diagnostic work limit, not a rendering node limit or a passing layout result.".into(),
     }
 }
 
@@ -340,6 +400,8 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
     let allowed_overlaps = Vec::new();
     let mut declared_backgrounds: Vec<LayoutBackgroundEvidence> = Vec::new();
     let mut declared_overlays: Vec<LayoutOverlayEvidence> = Vec::new();
+    let mut world_label_overlaps: Vec<LayoutWorldLabelEvidence> = Vec::new();
+    let mut world_label_groups = std::collections::BTreeMap::new();
     let mut overlay_groups = std::collections::BTreeMap::new();
     let mut background_groups = std::collections::BTreeMap::new();
     let mut leaves = Vec::new();
@@ -368,10 +430,19 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
             action: action.map(str::to_string),
             asset: asset.map(str::to_string),
             text_fit,
+            world_label: following_component(leaf).map(|component| component.id().to_string()),
         });
     }
 
     let mut comparisons = 0usize;
+    let evidence_limit = crate::ui::ui_contract().max_layout_findings;
+    // Every evidence group shares one output budget; findings have their own.
+    macro_rules! evidence_len {
+        () => { declared_backgrounds.len() + declared_overlays.len() + world_label_overlaps.len() + allowed_overlaps.len() };
+    }
+    macro_rules! work_limit {
+        () => { work_limit_finding(comparisons, findings.len(), declared_backgrounds.len(), declared_overlays.len(), world_label_overlaps.len(), allowed_overlaps.len()) };
+    }
     'pairs: for (index, left) in leaves.iter().enumerate() {
         let (_, left_id, left_rect, _, _, _) = node_parts(left.node);
         for (right_index, right) in leaves.iter().enumerate().skip(index + 1) {
@@ -379,7 +450,7 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
             if comparisons > crate::ui::ui_contract().max_layout_comparisons
                 || findings.len() >= crate::ui::ui_contract().max_layout_findings
             {
-                findings.push(work_limit_finding(comparisons, findings.len(), declared_backgrounds.len(), allowed_overlaps.len()));
+                findings.push(work_limit!());
                 break 'pairs;
             }
             let (_, right_id, right_rect, _, _, _) = node_parts(right.node);
@@ -392,8 +463,8 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
                     else if left.node.decorative_overlay() {Some((index,left.node,right_id))} else {None};
                 if let Some((ordinal,node,other)) = overlay {
                     let group = if let Some(group) = overlay_groups.get(&ordinal) {*group} else {
-                        if declared_backgrounds.len()+declared_overlays.len()+allowed_overlaps.len() >= crate::ui::ui_contract().max_layout_findings {
-                            findings.push(work_limit_finding(comparisons, findings.len(), declared_backgrounds.len()+declared_overlays.len(), allowed_overlaps.len()));break 'pairs;
+                        if evidence_len!() >= evidence_limit {
+                            findings.push(work_limit!());break 'pairs;
                         }
                         let group=declared_overlays.len();overlay_groups.insert(ordinal,group);
                         declared_overlays.push(LayoutOverlayEvidence {overlay:node.id().to_string(),overlay_node_index:ordinal,pair_count:0,examples:Vec::new()});group
@@ -412,8 +483,8 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
                     let group_index = if let Some(&group_index) = background_groups.get(&key) {
                         group_index
                     } else {
-                        if declared_backgrounds.len() + declared_overlays.len() + allowed_overlaps.len() >= crate::ui::ui_contract().max_layout_findings {
-                            findings.push(work_limit_finding(comparisons, findings.len(), declared_backgrounds.len(), allowed_overlaps.len()));
+                        if evidence_len!() >= evidence_limit {
+                            findings.push(work_limit!());
                             break 'pairs;
                         }
                         let group_index = declared_backgrounds.len();
@@ -427,6 +498,39 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
                     let group = &mut declared_backgrounds[group_index];
                     group.pair_count += 1;
                     if group.examples.len() < 2 { group.examples.push(right_id.to_string()); }
+                    continue;
+                }
+                // Two different world labels (entity-following components):
+                // each sits where its entity projects through the camera, not
+                // where the screen layout puts it, so labels of things standing
+                // close together cross like separate layers. Leaves inside one
+                // label, and a label against any other node, keep the normal
+                // rule. Keyed like backgrounds: actual instances, lookup only.
+                if let (Some(earlier), Some(later)) = (following_component(left), following_component(right))
+                    && !std::ptr::eq(earlier, later)
+                {
+                    let key = (earlier as *const UiNode as usize, later as *const UiNode as usize);
+                    let group_index = if let Some(&group_index) = world_label_groups.get(&key) {
+                        group_index
+                    } else {
+                        if evidence_len!() >= evidence_limit {
+                            findings.push(work_limit!());
+                            break 'pairs;
+                        }
+                        let group_index = world_label_overlaps.len();
+                        world_label_overlaps.push(LayoutWorldLabelEvidence {
+                            code: "UI_WORLD_LABEL_OVERLAP".into(),
+                            components: [earlier.id().to_string(), later.id().to_string()],
+                            entities: [followed_entity(earlier).to_string(), followed_entity(later).to_string()],
+                            pair_count: 0,
+                            examples: Vec::new(),
+                        });
+                        world_label_groups.insert(key, group_index);
+                        group_index
+                    };
+                    let group = &mut world_label_overlaps[group_index];
+                    group.pair_count += 1;
+                    if group.examples.len() < 2 { group.examples.push([left_id.to_string(), right_id.to_string()]); }
                     continue;
                 }
                 // Move along whichever axis needs the smaller change, and say
@@ -471,6 +575,7 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
         usage:tree.usage(),
         declared_backgrounds,
         declared_overlays,
+        world_label_overlaps,
         allowed_overlaps,
         screen: tree.id.clone(),
         cols,
@@ -610,6 +715,17 @@ pub fn to_markdown(report: &LayoutReport) -> String {
         out.push_str(&format!("\n### {} declared decorative overlays\n\n", report.declared_overlays.len()));
         for group in &report.declared_overlays {
             out.push_str(&format!("- **UI_DECLARED_OVERLAY** '{}' (node {}): {} explicit transient image overlaps; paint/input order unchanged.\n",group.overlay,group.overlay_node_index,group.pair_count));
+        }
+    }
+    if !report.world_label_overlaps.is_empty() {
+        let pairs: usize = report.world_label_overlaps.iter().map(|group| group.pair_count).sum();
+        out.push_str(&format!("\n### {} world-label overlaps ({pairs} leaf pairs, not findings)\n\n", report.world_label_overlaps.len()));
+        for group in &report.world_label_overlaps {
+            let examples = group.examples.iter().map(|[a, b]| format!("{a} / {b}")).collect::<Vec<_>>().join(", ");
+            out.push_str(&format!(
+                "- **{}** '{}' (follows '{}') and '{}' (follows '{}'): {} overlapping leaf pairs; examples: {examples}.\n",
+                group.code, group.components[0], group.entities[0], group.components[1], group.entities[1], group.pair_count
+            ));
         }
     }
     if !report.allowed_overlaps.is_empty() {
@@ -995,6 +1111,163 @@ mod tests {
             report.findings.len(),
             crate::ui::ui_contract().max_layout_findings + 1
         );
+    }
+
+    /// A name plate authored around the stage centre, as `follow` requires:
+    /// its paper declares itself the plate's own background.
+    fn plate(id: &str, entity: &str, text: &str) -> serde_json::Value {
+        serde_json::json!({"kind":"component","id":id,"component":"town.name","follow":{"entity":entity},
+            "rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0},"children":[
+                {"kind":"panel","id":format!("{id}-paper"),"background_for":{"component":id},"rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0}},
+                {"kind":"text","id":format!("{id}-text"),"text":text,"rect":{"x":47.5,"y":49.2,"width":5.0,"height":1.6}}]})
+    }
+
+    /// The tree as hosts draw it: each followed entity projected to a stage point.
+    fn presented(children: serde_json::Value, points: &[(&str, (f64, f64))]) -> UiTree {
+        tree(children).resolve_follow(|follow| points.iter().find(|(entity, _)| *entity == follow.entity).map(|(_, point)| *point))
+    }
+
+    #[test]
+    fn two_world_labels_crossing_are_evidence_not_findings() {
+        // A name under one person's feet and a trade over a neighbour's head.
+        let tree = presented(serde_json::json!([plate("name-1", "npc-1", "Hu"), plate("job-2", "npc-2", "Smith")]),
+            &[("npc-1", (50.0, 50.0)), ("npc-2", (52.0, 50.5))]);
+        let report = inspect(&tree, 16, 8);
+        assert!(report.readable, "{:?}", report.findings);
+        assert_eq!(report.world_label_overlaps.len(), 1);
+        let group = &report.world_label_overlaps[0];
+        assert_eq!(group.code, "UI_WORLD_LABEL_OVERLAP");
+        assert_eq!(group.components, ["name-1", "job-2"]);
+        assert_eq!(group.entities, ["npc-1", "npc-2"]);
+        assert_eq!(group.pair_count, 4, "paper/paper, paper/text, text/paper and text/text all cross");
+        assert_eq!(group.examples, [["name-1-paper", "job-2-paper"], ["name-1-paper", "job-2-text"]]);
+        // Each plate's own paper is still proven by its declaration, not by this rule.
+        assert_eq!(report.declared_backgrounds.len(), 2);
+        assert!(report.declared_backgrounds.iter().all(|group| group.pair_count == 1));
+        assert_eq!(report.nodes.iter().map(|node| node.world_label.as_deref()).collect::<Vec<_>>(),
+            [Some("name-1"), Some("name-1"), Some("job-2"), Some("job-2")]);
+        assert!(super::to_markdown(&report).contains("1 world-label overlaps (4 leaf pairs, not findings)"));
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["world_label_overlaps"][0]["code"], "UI_WORLD_LABEL_OVERLAP");
+        assert_eq!(json["nodes"][0]["world_label"], "name-1");
+    }
+
+    #[test]
+    fn a_world_label_over_a_window_hud_or_button_is_still_a_finding() {
+        let tree = presented(serde_json::json!([
+            {"kind":"text","id":"hud-title","text":"Town","rect":{"x":40.0,"y":60.0,"width":20.0,"height":3.0}},
+            plate("name-1", "npc-1", "Hu"),
+            {"kind":"component","id":"window","component":"ui.window","rect":{"x":0.0,"y":0.0,"width":40.0,"height":40.0},"children":[
+                {"kind":"text","id":"window-body","text":"Body","rect":{"x":2.0,"y":20.0,"width":30.0,"height":4.0}},
+                {"kind":"button","id":"window-close","action":"Close","text":"Close","rect":{"x":2.0,"y":2.0,"width":10.0,"height":4.0}}]}
+        ]), &[("npc-1", (50.0, 61.0))]);
+        let report = inspect(&tree, 16, 8);
+        assert!(!report.readable);
+        assert!(report.world_label_overlaps.is_empty());
+        assert!(report.findings.iter().any(|finding| finding.nodes == ["hud-title", "name-1-text"]));
+        // The same plate projected onto the window's text and its button.
+        for (point, other) in [((17.0, 21.0), "window-body"), ((7.0, 3.0), "window-close")] {
+            let report = inspect(&presented(serde_json::json!([plate("name-1", "npc-1", "Hu"),
+                {"kind":"component","id":"window","component":"ui.window","rect":{"x":0.0,"y":0.0,"width":40.0,"height":40.0},"children":[
+                    {"kind":"text","id":"window-body","text":"Body","rect":{"x":2.0,"y":20.0,"width":30.0,"height":4.0}},
+                    {"kind":"button","id":"window-close","action":"Close","text":"Close","rect":{"x":2.0,"y":2.0,"width":10.0,"height":4.0}}]}
+            ]), &[("npc-1", point)]), 16, 8);
+            assert!(!report.readable, "{other}");
+            assert!(report.world_label_overlaps.is_empty());
+            assert!(report.findings.iter().any(|finding| finding.nodes == ["name-1-text", other]), "{other}: {:?}", report.findings);
+        }
+    }
+
+    #[test]
+    fn a_clickable_head_hint_follows_as_art_and_clicks_through_an_input_region() {
+        // The envelope's art follows the person; its click stays an ordinary,
+        // paintless input region. A button in its place still collides.
+        let hint = serde_json::json!({"kind":"component","id":"tale-2","component":"town.tale","follow":{"entity":"npc-2"},
+            "rect":{"x":48.5,"y":49.0,"width":3.0,"height":3.0},"children":[
+                {"kind":"image","id":"tale-2-art","asset":"asset://envelope","rect":{"x":48.5,"y":49.0,"width":3.0,"height":3.0}}]});
+        let click = |kind: &str| {
+            let mut node = serde_json::json!({"kind":kind,"id":"tale-2-open","action":"OpenTale","rect":{"x":48.5,"y":49.0,"width":3.0,"height":3.0}});
+            if kind == "button" { node["text"] = serde_json::json!(""); }
+            node
+        };
+        let points = [("npc-2", (50.0, 50.0))];
+        let report = inspect(&presented(serde_json::json!([click("input_region"), hint.clone(), plate("job-2", "npc-2", "Smith")]), &points), 16, 8);
+        assert!(report.readable, "{:?}", report.findings);
+        assert_eq!(report.world_label_overlaps.len(), 1);
+        assert_eq!(report.world_label_overlaps[0].components, ["tale-2", "job-2"]);
+        let report = inspect(&presented(serde_json::json!([click("button"), hint, plate("job-2", "npc-2", "Smith")]), &points), 16, 8);
+        assert!(!report.readable);
+        assert!(report.findings.iter().any(|finding| finding.nodes == ["tale-2-open", "job-2-text"]));
+    }
+
+    #[test]
+    fn ordinary_texts_and_leaves_inside_one_world_label_keep_the_normal_rule() {
+        let report = inspect(&tree(serde_json::json!([
+            {"kind":"component","id":"a","component":"ui.label","rect":{"x":10.0,"y":10.0,"width":20.0,"height":5.0},"children":[
+                {"kind":"text","id":"a-text","text":"A","rect":{"x":10.0,"y":10.0,"width":20.0,"height":5.0}}]},
+            {"kind":"component","id":"b","component":"ui.label","rect":{"x":15.0,"y":11.0,"width":20.0,"height":5.0},"children":[
+                {"kind":"text","id":"b-text","text":"B","rect":{"x":15.0,"y":11.0,"width":20.0,"height":5.0}}]}
+        ])), 16, 8);
+        assert!(!report.readable);
+        assert!(report.world_label_overlaps.is_empty());
+        assert_eq!(report.findings[0].nodes, ["a-text", "b-text"]);
+        // Two texts inside one plate are that plate's own layout.
+        let crowded = presented(serde_json::json!([{"kind":"component","id":"name-1","component":"town.name","follow":{"entity":"npc-1"},
+            "rect":{"x":45.0,"y":49.0,"width":10.0,"height":2.0},"children":[
+                {"kind":"text","id":"given","text":"Hu","rect":{"x":45.0,"y":49.0,"width":6.0,"height":2.0}},
+                {"kind":"text","id":"family","text":"Fei","rect":{"x":49.0,"y":49.0,"width":6.0,"height":2.0}}]}]),
+            &[("npc-1", (50.0, 50.0))]);
+        let report = inspect(&crowded, 16, 8);
+        assert!(!report.readable);
+        assert!(report.world_label_overlaps.is_empty());
+        assert_eq!(report.findings[0].nodes, ["given", "family"]);
+    }
+
+    #[test]
+    fn world_label_groups_share_the_evidence_cap() {
+        // n mutually overlapping plates make n(n-1)/2 distinct component pairs.
+        let limit = crate::ui::ui_contract().max_layout_findings;
+        let mut count = 2;
+        while count * (count - 1) / 2 <= limit { count += 1; }
+        let plates = (0..count).map(|index| serde_json::json!({"kind":"component","id":format!("p{index}"),"component":"town.name",
+            "follow":{"entity":format!("e{index}")},"rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0},"children":[
+                {"kind":"text","id":format!("p{index}-text"),"text":"x","rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0}}]})).collect::<Vec<_>>();
+        let report = inspect(&tree(serde_json::Value::Array(plates)), 16, 8);
+        assert_eq!(report.world_label_overlaps.len(), limit);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].code, "UI_LAYOUT_WORK_LIMIT");
+        assert!(report.findings[0].detail.contains(&format!("world_label_overlaps={limit}")));
+        assert!(!report.readable, "an incomplete inspection never passes");
+
+        // An external policy cannot add evidence past the same cap.
+        let mut plates = (0..count - 1).map(|index| serde_json::json!({"kind":"component","id":format!("p{index}"),"component":"town.name",
+            "follow":{"entity":format!("e{index}")},"rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0},"children":[
+                {"kind":"text","id":format!("p{index}-text"),"text":"x","rect":{"x":47.0,"y":49.0,"width":6.0,"height":2.0}}]})).collect::<Vec<_>>();
+        let groups = (count - 1) * (count - 2) / 2;
+        let spare = limit - groups;
+        plates.push(serde_json::json!({"kind":"image","id":"art","asset":"asset://art","rect":{"x":0.0,"y":0.0,"width":20.0,"height":20.0}}));
+        plates.extend((0..=spare).map(|index| serde_json::json!({"kind":"text","id":format!("t{index}"),"text":"x",
+            "rect":{"x":1.0+index as f64 * 0.5,"y":1.0,"width":0.4,"height":0.4}})));
+        let mut report = inspect(&tree(serde_json::Value::Array(plates)), 16, 8);
+        assert_eq!(report.world_label_overlaps.len(), groups);
+        let policy = serde_json::json!({"version":1,"screens":{"test":(0..=spare).map(|index| serde_json::json!({
+            "behind":"art","front":format!("t{index}"),"reason":"Reviewed artwork beneath the label"})).collect::<Vec<_>>()}});
+        let before = serde_json::to_value(&report).unwrap();
+        let error = super::apply_overlap_policy(&mut report, &policy).unwrap_err();
+        assert!(error.starts_with("UI_LAYOUT_WORK_LIMIT:"), "{error}");
+        assert_eq!(serde_json::to_value(&report).unwrap(), before);
+    }
+
+    #[test]
+    fn a_policy_pair_between_two_world_labels_is_stale() {
+        let tree = presented(serde_json::json!([plate("name-1", "npc-1", "Hu"), plate("job-2", "npc-2", "Smith")]),
+            &[("npc-1", (50.0, 50.0)), ("npc-2", (52.0, 50.5))]);
+        let mut report = inspect(&tree, 16, 8);
+        let before = serde_json::to_value(&report).unwrap();
+        let error = super::apply_overlap_policy(&mut report, &serde_json::json!({"version":1,"screens":{"test":[
+            {"behind":"name-1-paper","front":"job-2-text","reason":"no second approval"}]}})).unwrap_err();
+        assert!(error.starts_with("UI_OVERLAP_POLICY_STALE:") && error.contains("world_label_overlaps"), "{error}");
+        assert_eq!(serde_json::to_value(&report).unwrap(), before);
     }
 
     #[test]

@@ -106,6 +106,7 @@ pub fn runtime_package_files() -> Vec<(&'static str, &'static str)> {
         ("docs/decisions/0040-official-ui-package.md", include_str!("../../../docs/decisions/0040-official-ui-package.md")),
         ("docs/decisions/0042-official-slider-input-and-scroll-inertia.md", include_str!("../../../docs/decisions/0042-official-slider-input-and-scroll-inertia.md")),
         ("docs/decisions/0043-explicit-responsive-ui-layout.md", include_str!("../../../docs/decisions/0043-explicit-responsive-ui-layout.md")),
+        ("docs/decisions/0056-world-labels-cross.md", include_str!("../../../docs/decisions/0056-world-labels-cross.md")),
     ]
 }
 

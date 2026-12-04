@@ -627,8 +627,18 @@ interactive nodes (buttons, input regions, sliders, comboboxes, text inputs or
 scroll views) or another following component: hit testing places nothing in it,
 so a clickable mark stays an ordinary node. `game ui preview`, strict checks and
 verification inspect a following component where it is drawn that frame
-(`WorldSnapshot::presented_ui`), so its overlaps are found and approved like any
-other node's.
+(`WorldSnapshot::presented_ui`), so its overlaps with windows, the HUD, buttons
+and every other ordinary node are found and approved like any other node's.
+Following components are world labels, a layer of their own: two different ones
+may cross each other freely, as the sprites of two people standing together do,
+and strict checks report that as `UI_WORLD_LABEL_OVERLAP` evidence in
+`world_label_overlaps`, not as a finding. Do not move or hide one label to dodge
+another for the checker's sake. Leaves inside one label still follow the normal
+rules; see [world labels](formal-ui-host.md#world-labels-may-cross-one-another).
+A hint that should cross labels, such as a quest mark over a head, must follow
+its entity too. If it is clickable, draw its art in the following component and
+give the click to an ordinary `input_region`: it has no paint and is compared
+only with other interactive nodes.
 
 ## Verify the actual player and fonts
 
