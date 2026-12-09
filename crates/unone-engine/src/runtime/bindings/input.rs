@@ -1,8 +1,6 @@
-//! `api.input` (this tick's actions, pointer, gamepads, UI edits and host
-//! data, plus the gestures package) and `api.random`.
+//! `api.input`: this tick's actions, pointer, gamepads, UI edits and host
+//! data, plus the gestures package.
 use super::namespace::{Args, Namespace, Package, Ungated, Xy};
-#[cfg(feature = "random")]
-use super::namespace::Whole;
 use super::value::{Json, ObservationJson};
 use super::{Lua, Value};
 use crate::project::GamepadInput;
@@ -150,12 +148,4 @@ impl IntoLua for Gamepads {
         }
         Ok(Value::Table(list))
     }
-}
-
-#[cfg(feature = "random")]
-pub(super) fn random(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
-    ns.change("nextFloat", |sim, (): ()| Ok(sim.random_mut().next_float()))?;
-    ns.change("nextInt", |sim, (min, max): (i64, i64)| {
-        sim.random_mut().next_int(min, max).map_err(mlua::Error::RuntimeError)
-    })
 }

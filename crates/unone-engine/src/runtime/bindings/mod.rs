@@ -17,6 +17,8 @@ mod debug;
 mod profile;
 mod entity;
 mod input;
+#[cfg(feature = "random")]
+mod random;
 mod heightfield;
 mod geometry3d;
 mod texture;
@@ -80,7 +82,7 @@ pub(super) fn build_api(
     api.set("entity", Namespace::ungated(lua, state, systems, "entity")?.with(entity::entity)?)?;
     api.set("input", Namespace::ungated(lua, state, systems, "input")?.with(input::input)?)?;
     api.set("observation", state::observation(lua, state)?)?;
-    optional!(api, lua, "random", #[cfg(feature = "random")] Namespace::whole(lua, state, systems, "random", "random")?.with(input::random)?, else "random");
+    optional!(api, lua, "random", #[cfg(feature = "random")] Namespace::whole(lua, state, systems, "random", "random")?.with(random::random)?, else "random");
     optional!(api, lua, "physics", #[cfg(feature = "physics2d")] Namespace::whole(lua, state, systems, "physics", "physics2d")?.with(physics::physics)?, else "physics2d");
     optional!(api, lua, "physics3d", #[cfg(feature = "physics3d")] Namespace::whole(lua, state, systems, "physics3d", "physics3d")?.with(physics::physics3d)?, else "physics3d");
     optional!(api, lua, "camera", #[cfg(any(feature = "camera2d", feature = "camera3d"))] Namespace::per_function(lua, state, systems, "camera")?.with(camera::camera)?, else "camera");

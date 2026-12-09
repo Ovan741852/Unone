@@ -1,6 +1,7 @@
 //! `api.physics` (2D impulses) and `api.physics3d` (rigid bodies, joints,
-//! queries and sphere sweeps). Neither has ever refused inside a UI view, so
-//! their changes are `change_allowed_in_view`.
+//! queries and sphere sweeps). The changes here have never refused inside a
+//! UI view, so they stay `change_allowed_in_view` until that is decided; a
+//! new physics change uses `change`.
 use super::namespace::{Namespace, Whole};
 #[cfg(feature = "physics2d")]
 use super::namespace::Xy;

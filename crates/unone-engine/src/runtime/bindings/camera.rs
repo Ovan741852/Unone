@@ -7,6 +7,8 @@ use super::{Lua, Table, Value};
 use crate::world::{Vec2, Vec3, validate_vec2, validate_vec3};
 use mlua::IntoLua;
 
+/// Only `getPosition` has always used the hint wording; new functions use
+/// `CAMERA2D`.
 const CAMERA2D_HINT: Needs = Needs::System("camera2d", Wording::CameraHint);
 const CAMERA2D: Needs = Needs::System("camera2d", Wording::Short);
 

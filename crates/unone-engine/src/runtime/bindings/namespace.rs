@@ -31,8 +31,8 @@
 //!
 //! Binding closures must be `Copy`: they keep no state of their own, because
 //! state outside the simulation cells would escape checkpoints and replay.
-//! A `static` or `thread_local!` would get around that; the source check in
-//! the tests refuses them in migrated files.
+//! A `static`, `thread_local!`, atomic, lazy global or leaked box would get
+//! around that; the source check in the tests refuses them in migrated files.
 //!
 //! Lean builds compile out namespaces, so the parts only some of them use say
 //! which with a `cfg_attr(..., allow(dead_code))`.
@@ -80,8 +80,10 @@ impl Sim<'_> {
     }
 
     /// Fail unless `system` is on, for a function whose system depends on its
-    /// arguments (register it with `Needs::Nothing`). The error has the short
-    /// wording: "SYSTEM_DISABLED: system 'x' is disabled".
+    /// arguments; in a [`PerFunction`] namespace register such a function
+    /// with `Needs::Nothing`. `system` must be a system id from `systems.rs`
+    /// (an unknown id is never on). The error has the short wording:
+    /// "SYSTEM_DISABLED: system 'x' is disabled".
     #[allow(dead_code)] // No read depends on an argument's system yet.
     pub(super) fn require(&self, system: &'static str) -> mlua::Result<()> {
         require(self.systems, system)
@@ -99,10 +101,12 @@ impl SimMut<'_> {
         self.cells.world.borrow_mut()
     }
 
-    /// The game's random generator; every draw changes it.
+    /// The game's random generator; every draw changes it. Fails while the
+    /// `random` system is off, so no other namespace can draw from it then.
     #[cfg(feature = "random")]
-    pub(super) fn random_mut(&mut self) -> RefMut<'_, DeterministicRng> {
-        self.cells.random.borrow_mut()
+    pub(super) fn random_mut(&mut self) -> mlua::Result<RefMut<'_, DeterministicRng>> {
+        require(self.systems, "random")?;
+        Ok(self.cells.random.borrow_mut())
     }
 
     /// As [`Sim::require`]; call it before `world_mut`.
