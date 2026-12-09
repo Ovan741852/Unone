@@ -26,10 +26,10 @@ impl EngineRuntime {
             )));
         }
         let started = Instant::now();
-        let before = self.lua.used_memory();
+        let before = self.script.lua.used_memory();
         let gc_ms = if collect {
             let start = Instant::now();
-            self.lua.gc_collect().map_err(|e| {
+            self.script.lua.gc_collect().map_err(|e| {
                 Box::new(Diagnostic::error(
                     "MEMORY_GC_FAILED",
                     "Explicit Luau full collection failed",
@@ -40,12 +40,12 @@ impl EngineRuntime {
         } else {
             None
         };
-        let after = self.lua.used_memory();
-        if self.lua.app_data_ref::<History>().is_none() {
-            self.lua.set_app_data(History::default());
+        let after = self.script.lua.used_memory();
+        if self.script.lua.app_data_ref::<History>().is_none() {
+            self.script.lua.set_app_data(History::default());
         }
         {
-            let mut h = self.lua.app_data_mut::<History>().unwrap();
+            let mut h = self.script.lua.app_data_mut::<History>().unwrap();
             h.sequence += 1;
             h.sampled_peak = h.sampled_peak.max(before).max(after);
             let sequence = h.sequence;
@@ -63,7 +63,7 @@ impl EngineRuntime {
     }
 
     pub fn memory_report(&self) -> Json {
-        let h = self.lua.app_data_ref::<History>();
+        let h = self.script.lua.app_data_ref::<History>();
         let Some(h) = h else {
             return report(&History::default());
         };

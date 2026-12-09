@@ -21,16 +21,16 @@ impl EngineRuntime {
                 self.state.borrow_mut().sampling_suspended = self.previous;
             }
         }
-        let state = profiling::state(&self.lua);
+        let state = profiling::state(&self.script.lua);
         let previous = state.borrow().sampling_suspended;
         state.borrow_mut().sampling_suspended = true;
         let _resume = Resume { state, previous };
-        let _watch = script_watchdog::watch(&self.lua, "A Game.replay callback", script_watchdog::limit(&self.config));
+        let _watch = script_watchdog::watch(&self.script.lua, "A Game.replay callback", script_watchdog::limit(&self.config));
         let result = (|| -> mlua::Result<serde_json::Value> {
-            let adapter: Table = self.lua.named_registry_value("unone.replay.adapter")?;
+            let adapter: Table = self.script.lua.named_registry_value("unone.replay.adapter")?;
             let callback: Function = adapter.get(method)?;
             let result: Value =
-                callback.call((json_to_lua(&self.lua, payload)?, self.api.clone()))?;
+                callback.call((json_to_lua(&self.script.lua, payload)?, self.script.api.clone()))?;
             lua_value_to_json(result).map_err(mlua::Error::RuntimeError)
         })();
         result.map_err(|e| {
@@ -43,7 +43,7 @@ impl EngineRuntime {
     }
     pub fn replay_adapter_identity(&self) -> Result<serde_json::Value, Box<Diagnostic>> {
         let result = (|| -> mlua::Result<serde_json::Value> {
-            let adapter: Table = self.lua.named_registry_value("unone.replay.adapter")?;
+            let adapter: Table = self.script.lua.named_registry_value("unone.replay.adapter")?;
             Ok(
                 serde_json::json!({"id":adapter.get::<String>("id")?,"version":adapter.get::<String>("version")?}),
             )
@@ -79,12 +79,12 @@ end,restore=function() error('restore failed') end}}
             .unwrap();
         r.replay_adapter_call("inspect", serde_json::json!({}))
             .unwrap();
-        assert_eq!(profiling::state(&r.lua).borrow().samples, 0);
+        assert_eq!(profiling::state(&r.script.lua).borrow().samples, 0);
         assert!(
             r.replay_adapter_call("restore", serde_json::json!({}))
                 .is_err()
         );
-        assert!(!profiling::state(&r.lua).borrow().sampling_suspended);
+        assert!(!profiling::state(&r.script.lua).borrow().sampling_suspended);
     }
     #[test]
     fn ordinary_game_replay_fields_and_metatables_are_not_new_requirements() {

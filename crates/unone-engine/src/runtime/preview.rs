@@ -182,7 +182,7 @@ impl EngineRuntime {
             }
             PreviewRequest::MemoryReport {} => return Ok(self.memory_report()),
             PreviewRequest::MemoryReset {} => {
-                self.lua.set_app_data(memory::History::default());
+                self.script.lua.set_app_data(memory::History::default());
                 return Ok(self.memory_report());
             }
             _ => {}
@@ -199,7 +199,7 @@ impl EngineRuntime {
                         "Use sampling=false for production-bytecode Core timings, or an ordinary preview build for function and VM sampling.",
                     )));
                 }
-                if profiling::state(&self.lua).borrow().active {
+                if profiling::state(&self.script.lua).borrow().active {
                     return Err(Box::new(Diagnostic::error(
                         "PROFILE_ACTIVE",
                         "A measurement is already active",
@@ -209,13 +209,13 @@ impl EngineRuntime {
                 self.performance = PerformanceCollector::default();
                 #[cfg(feature = "jobs")]
                 self.cells.jobs.borrow_mut().profile_start();
-                profiling::start(&self.lua, self.cells.world.borrow().frame, *sampling);
+                profiling::start(&self.script.lua, self.cells.world.borrow().frame, *sampling);
             }
             PreviewRequest::ProfileStop {} => {
                 #[cfg(feature = "jobs")]
                 self.cells.jobs.borrow_mut().profile_stop();
-                self.lua.remove_interrupt();
-                profiling::state(&self.lua).borrow_mut().active = false;
+                self.script.lua.remove_interrupt();
+                profiling::state(&self.script.lua).borrow_mut().active = false;
             }
             _ => {}
         }
@@ -226,7 +226,7 @@ impl EngineRuntime {
                 | PreviewRequest::ProfileStop {}
         ) {
             return Ok(
-                serde_json::json!({"performance":self.performance_report(),"window":profiling::state(&self.lua).borrow().report(),
+                serde_json::json!({"performance":self.performance_report(),"window":profiling::state(&self.script.lua).borrow().report(),
                 "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.cells.world.borrow().frame,"jobs":self.jobs_report()}),
             );
         }
@@ -264,7 +264,7 @@ impl EngineRuntime {
                 // No registry borrow survives arbitrary Lua execution. Failure can
                 // leave Lua/game changes; do not promise rollback of a Lua heap.
                 #[cfg(feature = "dev-tools")]
-                let _watch = script_watchdog::watch(&self.lua, "A developer tool callback", script_watchdog::limit(&self.config));
+                let _watch = script_watchdog::watch(&self.script.lua, "A developer tool callback", script_watchdog::limit(&self.config));
                 callback.call::<()>(value)?;
                 if checkbox {
                     self.cells.debug_tools
