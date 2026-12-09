@@ -1269,10 +1269,10 @@ fn parse_shard(text: &str) -> std::result::Result<(usize, usize), String> {
 
 fn print_result<T: serde::Serialize>(result: EngineResult<T>, json: bool) -> Result<ExitCode> {
     if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
+        println!("{}", unone_engine::pretty_json(&result)?);
     } else if result.ok {
         if let Some(value) = result.value {
-            println!("{}", serde_json::to_string_pretty(&value)?);
+            println!("{}", unone_engine::pretty_json(&value)?);
         }
         for diagnostic in result.diagnostics {
             eprintln!(

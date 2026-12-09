@@ -298,8 +298,7 @@ impl World {
                 "SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into(),
             );
         }
-        let definition = self
-            .shader_materials
+        let definition = crate::Shared::make_mut(&mut self.shader_materials)
             .get_mut(material)
             .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
         let current = definition.uniforms.get_mut(name).ok_or_else(|| {
@@ -336,7 +335,7 @@ impl World {
                 }
             }
         }
-        self.shader_materials.get_mut(material).expect("checked above")
+        crate::Shared::make_mut(&mut self.shader_materials).get_mut(material).expect("checked above")
             .samplers.get_mut(sampler).expect("checked above").source = source;
         Ok(())
     }
@@ -404,7 +403,7 @@ mod tests {
         assert!(fragment_only.mesh_only(), "samplers are a mesh input");
 
         let mut world = World::default();
-        world.shader_materials.insert("land".into(), definition);
+        crate::Shared::make_mut(&mut world.shader_materials).insert("land".into(), definition);
         world.set_data_texture("heights".into(), 1, 1, crate::DataTextureFormat::R32i, vec![0; 4]).unwrap();
         world.set_data_texture("palette".into(), 1, 1, crate::DataTextureFormat::Rgba8, vec![0; 4]).unwrap();
         let data = |id: &str| Some(ShaderTextureSource::Data(id.into()));

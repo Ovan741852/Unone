@@ -393,7 +393,7 @@ mod tests {
             attributes: vec![ShaderAttribute { name: "cell".into(), size: 3 }, ShaderAttribute { name: "corner".into(), size: 1 }],
             varyings: vec![], samplers: Default::default() };
         exact.validate().unwrap();
-        world.shader_materials.insert("exact".into(), exact.clone());
+        crate::Shared::make_mut(&mut world.shader_materials).insert("exact".into(), exact.clone());
         world.set_geometry3d("land".into(), mesh.clone()).unwrap();
         let json = serde_json::to_value(&world.geometry3d["land"]).unwrap();
         assert_eq!((json["format"].as_str().unwrap(), json["vertex_count"].as_u64().unwrap()), (GEOMETRY3D_ATTRIBUTE_FORMAT, 3));
@@ -405,7 +405,7 @@ mod tests {
         bad.vertices = nan;
         assert!(world.set_geometry3d("land".into(), bad).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         // A material without attributes reads plain 36-byte vertices, so these do not fit.
-        world.shader_materials.insert("plain".into(), ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
+        crate::Shared::make_mut(&mut world.shader_materials).insert("plain".into(), ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
         let mut plain = mesh.clone();
         plain.material.shader = Some("plain".into());
         assert!(world.set_geometry3d("other".into(), plain).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
@@ -418,7 +418,7 @@ mod tests {
         for (x, z) in [(0f32, 0f32), (1., 0.), (0., 1.)] {
             for n in [x, 0., z, x, z, 1., 1., 1., 1., -70000., 1.] { wide.extend_from_slice(&n.to_le_bytes()); }
         }
-        world.shader_materials.insert("pair".into(), ShaderMaterialDefinition {
+        crate::Shared::make_mut(&mut world.shader_materials).insert("pair".into(), ShaderMaterialDefinition {
             attributes: vec![ShaderAttribute { name: "cell".into(), size: 2 }], ..exact });
         let mut pair = content(wide, indices);
         pair.material.shader = Some("pair".into());

@@ -66,7 +66,8 @@ pub(crate) struct World {
     pub data_textures: BTreeMap<String, crate::DataTexture>,
     /// Monotonic per runtime, including remove/recreate and scene transitions.
     pub data_texture_revision: u64,
-    pub shader_materials: BTreeMap<String, crate::ShaderMaterialDefinition>,
+    /// Shared with every WorldSnapshot like the particle registry; a uniform or sampler change copies it.
+    pub shader_materials: crate::Shared<BTreeMap<String, crate::ShaderMaterialDefinition>>,
     pub instances3d: BTreeMap<String, crate::instances3d::InstanceBatch3D>,
     #[cfg(feature = "physics3d")]
     pub physics3d: Option<crate::rigid3d::PhysicsWorld3D>,
@@ -127,8 +128,8 @@ impl World {
         self.instances3d.clear();
         #[cfg(feature = "physics3d")]
         let physics3d = scene.physics3d;
-        self.particles.definitions = std::sync::Arc::new(scene.particle_effects);
-        self.shader_materials = scene.shader_materials;
+        self.particles.definitions = crate::Shared::new(scene.particle_effects);
+        self.shader_materials = crate::Shared::new(scene.shader_materials);
         self.physics2d.settings = scene.physics;
         self.lighting = scene.lighting;
         self.materials = scene.materials;
@@ -253,7 +254,7 @@ mod tests {
             geometry3d_revision: 0,
             data_textures: BTreeMap::new(),
             data_texture_revision: 0,
-            shader_materials: BTreeMap::new(),
+            shader_materials: Default::default(),
             instances3d: BTreeMap::new(),
             #[cfg(feature = "physics3d")]
             physics3d: None,

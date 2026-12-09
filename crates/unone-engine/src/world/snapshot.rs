@@ -70,8 +70,8 @@ pub struct RigidBodySnapshot {
     pub restitution: f64,
 }
 
-fn particle_registry_is_empty(registry: &std::sync::Arc<BTreeMap<String, crate::ParticleDefinition>>) -> bool {
-    registry.is_empty()
+fn shared_map_is_empty<T>(map: &crate::Shared<BTreeMap<String, T>>) -> bool {
+    map.is_empty()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,8 +105,8 @@ pub struct WorldSnapshot {
     /// Runtime data textures by shape and revision; texels travel on the wire.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub data_textures: BTreeMap<String, crate::DataTexture>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub shader_materials: BTreeMap<String, crate::ShaderMaterialDefinition>,
+    #[serde(default, skip_serializing_if = "shared_map_is_empty")]
+    pub shader_materials: crate::Shared<BTreeMap<String, crate::ShaderMaterialDefinition>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -114,9 +114,10 @@ pub struct WorldSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub physics3d: Option<crate::rigid3d::Snapshot3D>,
     /// The world's particle registry, shared with the world (not copied per snapshot) until a scene load or a
-    /// developer patch replaces it; the same Arc means the same definitions.
-    #[serde(default, skip_serializing_if = "particle_registry_is_empty")]
-    pub particle_effects: std::sync::Arc<BTreeMap<String, crate::ParticleDefinition>>,
+    /// developer patch replaces it; `Shared::ptr_eq` means the same definitions. Like `shader_materials` it
+    /// keeps its JSON, so an unchanged registry is not encoded again.
+    #[serde(default, skip_serializing_if = "shared_map_is_empty")]
+    pub particle_effects: crate::Shared<BTreeMap<String, crate::ParticleDefinition>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub particles: Vec<crate::ParticleSnapshot>,
     pub frame: u64,

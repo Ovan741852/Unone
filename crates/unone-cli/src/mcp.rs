@@ -1270,7 +1270,7 @@ fn argument_error(diagnostic: Diagnostic) -> Value {
 
 fn tool_result<T: serde::Serialize>(result: EngineResult<T>) -> Value {
     let is_error = !result.ok;
-    let text = serde_json::to_string_pretty(&result)
+    let text = unone_engine::pretty_json(&result)
         .unwrap_or_else(|error| json!({"serialization_error": error.to_string()}).to_string());
     json!({
         "content": [{"type": "text", "text": text}],

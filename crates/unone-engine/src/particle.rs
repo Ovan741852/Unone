@@ -370,8 +370,8 @@ impl Instance {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ParticleWorld {
     /// Shared with every WorldSnapshot rather than copied into it: it changes only when a scene loads or a developer
-    /// patch edits it (through Arc::make_mut), so a publisher can tell an unchanged registry by the Arc alone.
-    pub definitions: std::sync::Arc<BTreeMap<String, ParticleDefinition>>,
+    /// patch edits it (through Shared::make_mut), so its kept JSON is written again while nothing changes it.
+    pub definitions: crate::Shared<BTreeMap<String, ParticleDefinition>>,
     live: BTreeMap<String, Instance>,
     next: u64,
 }
@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn batch_origins_are_bounded_atomic_and_share_a_handle() {
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("spark".into(), definition());
+        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
         let h = world
             .play_batch(
                 "spark",
@@ -1495,7 +1495,7 @@ mod tests {
         e.velocity_max = Vec3::default();
         e.gravity = Vec3::default();
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("trail".into(), d);
+        crate::Shared::make_mut(&mut world.definitions).insert("trail".into(), d);
         let h = world.play("trail", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(
             world
@@ -1543,7 +1543,7 @@ mod tests {
         e.space = ParticleSpace::Local;
         assert_eq!(serde_json::to_value(&*e).unwrap()["space"], "local");
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("glow".into(), d);
+        crate::Shared::make_mut(&mut world.definitions).insert("glow".into(), d);
         let h = world.play("glow", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
         let samples = world.snapshot(1);
@@ -1568,7 +1568,7 @@ mod tests {
         let mut aligned = d.clone();
         aligned.emitters[0].align_to_velocity = true;
         let mut world = ParticleWorld::default();
-        let defs = std::sync::Arc::make_mut(&mut world.definitions);
+        let defs = crate::Shared::make_mut(&mut world.definitions);
         defs.insert("dart".into(), d);
         defs.insert("drop".into(), dropping);
         defs.insert("aligned".into(), aligned);
@@ -1602,7 +1602,7 @@ mod tests {
     #[test]
     fn stop_and_expiry_release_world_budget() {
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("spark".into(), definition());
+        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
         let id = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         assert!(!world.snapshot(0).is_empty());
         assert!(world.stop(&id));
@@ -1651,7 +1651,7 @@ mod tests {
             e.size_end = 3.0;
         });
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("puff".into(), d);
+        crate::Shared::make_mut(&mut world.definitions).insert("puff".into(), d);
         let origin = Vec3 { x: 10.0, y: 0.0, z: 0.0 };
         let a = world.play("puff", origin, 4, 0, 1.0).unwrap();
         let b = world.play("puff", origin, 4, 0, 2.5).unwrap();
@@ -1706,7 +1706,7 @@ mod tests {
         assert_eq!(d.capacity(), 20, "two every five frames for fifty frames");
         assert_eq!(serde_json::to_value(&d).unwrap()["loop"], true);
         let mut world = ParticleWorld::default();
-        std::sync::Arc::make_mut(&mut world.definitions).insert("aura".into(), d.clone());
+        crate::Shared::make_mut(&mut world.definitions).insert("aura".into(), d.clone());
         let h = world.play("aura", Vec3::default(), 1, 0, 1.0).unwrap();
         assert_eq!(world.stats(0)["reserved_particles"], 20);
         world.advance(5000);
