@@ -177,11 +177,11 @@ mod tests {
         let mut r=crate::EngineRuntime::load_source("callbacks","main.luau",
             "return {start=function()end,update=function() check_callbacks();local t=table.create(500,1) end}",None).unwrap();
         r.preview_request(crate::PreviewRequest::ProfileStart {sampling:false}).unwrap();
-        let expected=callbacks(&r.lua);
-        r.lua.globals().set("check_callbacks",r.lua.create_function(move |lua,()| {
+        let expected=callbacks(&r.script.lua);
+        r.script.lua.globals().set("check_callbacks",r.script.lua.create_function(move |lua,()| {
             assert_eq!(callbacks(lua),expected,"phase-profile must not replace VM callbacks during update");Ok(())
         }).unwrap()).unwrap();
         r.tick().unwrap();
-        assert_eq!(callbacks(&r.lua),expected);
+        assert_eq!(callbacks(&r.script.lua),expected);
     }
 }
