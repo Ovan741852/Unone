@@ -60,7 +60,7 @@ report.completed=report.ok;report.passed=checks.length;report.inputs={};
 report.cliSha256=createHash('sha256').update(await fs.readFile(cli)).digest('hex');
 report.testScriptSha256=createHash('sha256').update(await fs.readFile(import.meta.filename)).digest('hex');
 for(const file of ['crates/unone-engine/src/project.rs','crates/unone-engine/src/ui_preview_fixture.rs','crates/unone-engine/src/verify.rs',
- 'crates/unone-cli/src/main.rs','crates/unone-cli/src/mcp.rs','docs/project.schema.json','docs/host-project.schema.json'])
+ 'crates/unone-cli/src/main.rs','crates/unone-cli/src/mcp.rs','crates/unone-cli/src/mcp/tools/diagnostics.rs','docs/project.schema.json','docs/host-project.schema.json'])
  report.inputs[file]=createHash('sha256').update(await fs.readFile(path.join(root,file))).digest('hex');
 await fs.mkdir(path.dirname(evidence),{recursive:true});await fs.writeFile(evidence,JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify({ok:report.ok,passed:checks.length,evidence,error:report.error}));
