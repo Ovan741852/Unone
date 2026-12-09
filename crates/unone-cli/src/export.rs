@@ -182,6 +182,40 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
             "dist/player-runtime"
         })
     });
+    let manifest = read_runtime_manifest(project, &runtime, development)?;
+    // Select compatibility before reading/executing authored game content or
+    // creating output, just as portable SDK selection does. A source exporter
+    // must not pair a new package declaration with a stale cached runtime.
+    let (package_config, _) = unone_engine::ProjectPaths::discover(project)
+        .map_err(|error| anyhow::anyhow!(error.explanation))?;
+    validate_runtime_packages(&package_config.runtime_packages, &manifest)?;
+    let mut export = WebExport { project, repo, development, manifest: &manifest, files: Vec::new() };
+    export.push_runtime_binaries(&runtime)?;
+    let (game, game_text) = export.push_game_content()?;
+    let compiled = export.compiled_systems(&game.settings)?;
+    let player = export.push_presentation(&game.assets, game_text)?;
+    export.files.push((
+        "runtime/runtime.json".into(),
+        serde_json::to_vec(&manifest)?,
+    ));
+    export.push_player_templates(&game.settings, compiled)?;
+    if development {
+        export.push_developer_files(&game.config)?;
+    }
+    if uses_effekseer(&game.settings, &game.assets) {
+        export.push_effekseer_vendor()?;
+    }
+    let index = export.player_index(&player.presentation, &game.config.name)?;
+    let module_dependencies=crate::web_dependencies::validate(&export.files)?;
+    let generation = seal_web_generation(export.files, &index)?;
+    let report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
+    // All validation and reads finish first. Remove only our newly created tree on write failure.
+    write_web_export(output, &generation, &report)?;
+    Ok(report)
+}
+
+/// Reads the runtime descriptor and requires a release build of the requested variant.
+fn read_runtime_manifest(project: &Path, runtime: &Path, development: bool) -> Result<Value> {
     let manifest: Value = serde_json::from_slice(&fs::read(runtime.join("runtime.json")).with_context(|| format!("Build this project runtime first: powershell -File scripts/build-web-live.ps1 -Player -Project \"{}\"{}; or pass --runtime <directory>", project.display(), if development { " -Development" } else { "" }))?)?;
     ensure!(
         manifest["profile"] == "release"
@@ -189,52 +223,185 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
             && manifest["preview_tools"].as_bool().unwrap_or(false) == development,
         "runtime variant mismatch; build -Player (production) or -Player -Development (development)"
     );
-    // Select compatibility before reading/executing authored game content or
-    // creating output, just as portable SDK selection does. A source exporter
-    // must not pair a new package declaration with a stale cached runtime.
-    let (package_config, _) = unone_engine::ProjectPaths::discover(project)
-        .map_err(|error| anyhow::anyhow!(error.explanation))?;
-    validate_runtime_packages(&package_config.runtime_packages, &manifest)?;
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    for (field, hash) in [("javascript", "javascript_sha256"), ("wasm", "wasm_sha256")] {
-        let name = manifest[field]
-            .as_str()
-            .context("runtime filename missing")?;
-        ensure!(
-            Path::new(name).components().count() == 1,
-            "invalid runtime filename"
-        );
-        let bytes = fs::read(inside(&runtime, name)?)?;
-        ensure!(
-            digest(&bytes) == manifest[hash],
-            "runtime hash mismatch: {name}"
-        );
-        if field == "wasm" {
-            ensure!(bytes.starts_with(b"\0asm\x01\0\0\0"), "invalid wasm header");
-            for forbidden in [
-                ".debug_info",
-                "unone_web_reload_script",
-                "unone_web_bundle_begin",
-            ] {
-                ensure!(
-                    !bytes
-                        .windows(forbidden.len())
-                        .any(|v| v == forbidden.as_bytes()),
-                    "player contains development section/export: {forbidden}"
-                );
+    Ok(manifest)
+}
+
+/// The inputs every stage of one web export reads, and the file list they build up together.
+struct WebExport<'a> {
+    project: &'a Path,
+    repo: &'a Path,
+    development: bool,
+    manifest: &'a Value,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+/// What the export read from the game's own files, kept for later stages and the report.
+struct GameContent {
+    config: unone_engine::ProjectConfig,
+    settings: unone_engine::SystemSettings,
+    assets: Value,
+    script_sources: Option<Value>,
+}
+
+/// The presentation this export ships, with the error policy and font subset it settled on.
+struct PlayerPresentation {
+    presentation: crate::hosts::PresentationSettings,
+    error_policy: unone_engine::ErrorPolicy,
+    font_subset: Option<Value>,
+}
+
+impl<'a> WebExport<'a> {
+    /// Ships the runtime's script and wasm only when their names and hashes match the descriptor.
+    fn push_runtime_binaries(&mut self, runtime: &Path) -> Result<()> {
+        for (field, hash) in [("javascript", "javascript_sha256"), ("wasm", "wasm_sha256")] {
+            let name = self.manifest[field]
+                .as_str()
+                .context("runtime filename missing")?;
+            ensure!(
+                Path::new(name).components().count() == 1,
+                "invalid runtime filename"
+            );
+            let bytes = fs::read(inside(runtime, name)?)?;
+            ensure!(
+                digest(&bytes) == self.manifest[hash],
+                "runtime hash mismatch: {name}"
+            );
+            if field == "wasm" {
+                ensure_player_wasm(&bytes, self.development)?;
             }
-            if !development {
-                ensure!(
-                    !bytes
-                        .windows("unone_web_developer_request".len())
-                        .any(|v| v == b"unone_web_developer_request"),
-                    "production runtime contains developer operation export"
-                );
-            }
+            self.files.push((format!("runtime/{name}"), bytes));
         }
-        files.push((format!("runtime/{name}"), bytes));
+        Ok(())
     }
-    let (config, settings, assets, content) = content(project)?;
+
+    /// Packages the game's content and, for production, its scripts as bytecode.
+    /// Also returns the game's text when the font subset needs it.
+    fn push_game_content(&mut self) -> Result<(GameContent, Option<crate::font_subset::GameText>)> {
+        let (config, settings, assets, content) = content(self.project)?;
+        ensure_on_demand_data_exports(&assets, self.manifest)?;
+        // Validate the configuration actually serialized into this export as well,
+        // in case authoring files changed after the early compatibility preflight.
+        validate_runtime_packages(&config.runtime_packages, self.manifest)?;
+        self.files.extend(content);
+        // Font subsets cover the text this export ships, read before scripts become bytecode.
+        let subset_requested = crate::hosts::load_presentation(self.project)?.is_some_and(|p| p.ui.subset_enabled());
+        let game_text = if subset_requested { Some(crate::font_subset::collect_text(&self.files)?) } else { None };
+        // Production players load the entry script and its modules precompiled with
+        // their exact compiler settings; development players keep source for hot reload.
+        let script_sources = if self.development { None } else {
+            let native_codegen = self.manifest["cargo_features"].as_array().is_some_and(|f| f.iter().any(|v| v == "native-codegen"));
+            Some(precompile_scripts(&mut self.files, native_codegen)?)
+        };
+        Ok((GameContent { config, settings, assets, script_sources }, game_text))
+    }
+
+    /// The systems compiled into the runtime, which must include every system the game enables.
+    fn compiled_systems(&self, settings: &unone_engine::SystemSettings) -> Result<&'a [Value]> {
+        let manifest: &'a Value = self.manifest;
+        let compiled = manifest["compiled_systems"].as_array()
+            .context("RUNTIME_CAPABILITIES_MISSING: rebuild the runtime with scripts/build-web-live.ps1 -Player -Project <project-directory>")?;
+        for id in settings.enabled_ids() {
+            ensure!(
+                compiled.iter().any(|entry| entry.as_str() == Some(&id)),
+                "SYSTEM_NOT_COMPILED: runtime does not contain {id}; rebuild with scripts/build-web-live.ps1 -Player -Project {} and pass its directory using --runtime",
+                self.project.display()
+            );
+        }
+        Ok(compiled)
+    }
+
+    /// Packages the presentation with the error policy this variant runs, then the
+    /// font subset for the game's text.
+    fn push_presentation(&mut self, assets: &Value, game_text: Option<crate::font_subset::GameText>) -> Result<PlayerPresentation> {
+        let mut presentation = append_presentation(self.project, &mut self.files)?;
+        presentation.windows_gpu_memory = None;
+        let error_policy = resolve_error_policy(&mut presentation, &mut self.files, self.development)?;
+        let font_subset = match game_text {
+            Some(text) => crate::font_subset::apply(self.project, &presentation.ui, assets, text, &mut self.files, self.development)?,
+            None => None,
+        };
+        Ok(PlayerPresentation { presentation, error_policy, font_subset })
+    }
+
+    /// Ships the player and renderer modules the enabled systems use, each patched for them.
+    fn push_player_templates(&mut self, settings: &unone_engine::SystemSettings, compiled: &[Value]) -> Result<()> {
+        for &path in WEB_FILES {
+            if template_unused(path, settings, compiled, self.development) {
+                continue;
+            }
+            let source=self.repo.join("web").join(path);
+            let mut bytes = fs::read(&source).with_context(||format!("PLAYER_TEMPLATE_MISSING: {}; CLI and host templates must come from the same SDK/source revision",source.display()))?;
+            if path == "renderer/three.js" {
+                bytes = patch_renderer_template(bytes, settings)?;
+            }
+            if path == "player/main.js" {
+                bytes = patch_player_template(bytes, settings, self.development)?;
+            }
+            self.files.push((format!("web/{path}"), bytes));
+        }
+        Ok(())
+    }
+
+    /// Development players also ship the asset usage index and the developer panel.
+    fn push_developer_files(&mut self, config: &unone_engine::ProjectConfig) -> Result<()> {
+        self.files.push(("content/asset-usages.json".into(), serde_json::to_vec(&development_asset_usage_index(self.project, config)?)?));
+        for path in ["main.js", "api.js", "asset-usages.js", "panel.js", "panel.css"] {
+            self.files.push((
+                format!("web/developer/{path}"),
+                fs::read(self.repo.join("web/developer").join(path))?,
+            ));
+        }
+        Ok(())
+    }
+
+    fn push_effekseer_vendor(&mut self) -> Result<()> {
+        for name in ["effekseer.js", "effekseer.wasm", "LICENSE"] {
+            let path = format!("vendor/effekseer/{name}");
+            self.files.push((
+                format!("web/{path}"),
+                fs::read(self.repo.join("web").join(path))?,
+            ));
+        }
+        Ok(())
+    }
+
+    /// The player page, pointed at this runtime's script and showing the project's startup screen.
+    fn player_index(&self, presentation: &crate::hosts::PresentationSettings, name: &str) -> Result<String> {
+        let index = fs::read_to_string(self.repo.join("web/player/index.html"))?
+            .replace("__RUNTIME_JS__", self.manifest["javascript"].as_str().unwrap());
+        apply_startup_screen(index, presentation.startup.as_ref(), name)
+    }
+}
+
+/// The wasm must be a real module without development sections or exports; a
+/// production one must also lack the developer operation export.
+fn ensure_player_wasm(bytes: &[u8], development: bool) -> Result<()> {
+    ensure!(bytes.starts_with(b"\0asm\x01\0\0\0"), "invalid wasm header");
+    for forbidden in [
+        ".debug_info",
+        "unone_web_reload_script",
+        "unone_web_bundle_begin",
+    ] {
+        ensure!(
+            !bytes
+                .windows(forbidden.len())
+                .any(|v| v == forbidden.as_bytes()),
+            "player contains development section/export: {forbidden}"
+        );
+    }
+    if !development {
+        ensure!(
+            !bytes
+                .windows("unone_web_developer_request".len())
+                .any(|v| v == b"unone_web_developer_request"),
+            "production runtime contains developer operation export"
+        );
+    }
+    Ok(())
+}
+
+/// A game with on-demand data assets needs a runtime that exports the data request ABI.
+fn ensure_on_demand_data_exports(assets: &Value, manifest: &Value) -> Result<()> {
     if assets["assets"].as_array().is_some_and(|rows| rows.iter().any(|asset|
         asset["kind"] == "data" && asset["encoding"]["on_demand"] == true
     )) {
@@ -245,211 +412,182 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
             );
         }
     }
-    // Validate the configuration actually serialized into this export as well,
-    // in case authoring files changed after the early compatibility preflight.
-    validate_runtime_packages(&config.runtime_packages, &manifest)?;
-    files.extend(content);
-    // Font subsets cover the text this export ships, read before scripts become bytecode.
-    let subset_requested = crate::hosts::load_presentation(project)?.is_some_and(|p| p.ui.subset_enabled());
-    let game_text = if subset_requested { Some(crate::font_subset::collect_text(&files)?) } else { None };
-    // Production players load the entry script and its modules precompiled with
-    // their exact compiler settings; development players keep source for hot reload.
-    let script_sources = if development { None } else {
-        let native_codegen = manifest["cargo_features"].as_array().is_some_and(|f| f.iter().any(|v| v == "native-codegen"));
-        Some(precompile_scripts(&mut files, native_codegen)?)
-    };
-    let compiled = manifest["compiled_systems"].as_array()
-        .context("RUNTIME_CAPABILITIES_MISSING: rebuild the runtime with scripts/build-web-live.ps1 -Player -Project <project-directory>")?;
-    for id in settings.enabled_ids() {
-        ensure!(
-            compiled.iter().any(|entry| entry.as_str() == Some(&id)),
-            "SYSTEM_NOT_COMPILED: runtime does not contain {id}; rebuild with scripts/build-web-live.ps1 -Player -Project {} and pass its directory using --runtime",
-            project.display()
-        );
+    Ok(())
+}
+
+/// Template modules that only serve a disabled system, an uncompiled one, or development.
+fn template_unused(path: &str, settings: &unone_engine::SystemSettings, compiled: &[Value], development: bool) -> bool {
+    (path == "shared/profile-window.js" && !development)
+        || (path == "shared/audio-playback.js" && !settings.is_enabled("audio"))
+        || (path == "shared/ui-tree.js" && !settings.is_enabled("ui"))
+        || (path == "shared/canvas-ui.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-text-input.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-cursor.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-style.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-presentation.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-image-batch.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-scroll.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-follow.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-contract.mjs" && !settings.is_enabled("ui"))
+        || (path == "shared/ui-geometry.mjs" && !settings.is_enabled("ui"))
+        || (path == "renderer/ui-gpu.js" && !settings.is_enabled("ui"))
+        // VFX presentation statically imports particles even with simulation disabled.
+        || (path == "renderer/effekseer.js" && !settings.is_enabled("effekseer"))
+        || (path == "vendor/rapier/LICENSE" && !compiled.iter().any(|v| v == "physics3d"))
+}
+
+/// Stubs the renderer's imports of disabled systems and points it at the minified three.js build.
+fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings) -> Result<Vec<u8>> {
+    let mut text = String::from_utf8(bytes)?;
+    if !settings.is_enabled("particle") {
+        text = replace_required(
+            text,
+            "import { createParticleRenderer } from \"./particles.js?build=particle-fx-v1\";",
+            "const createParticleRenderer = () => ({draw(){}, clear(){}, contextLost(_retire){}, dispose(){}, count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});",
+        )?;
     }
-    let mut presentation = append_presentation(project, &mut files)?;
-    presentation.windows_gpu_memory = None;
-    let error_policy = resolve_error_policy(&mut presentation, &mut files, development)?;
-    let font_subset = match game_text {
-        Some(text) => crate::font_subset::apply(project, &presentation.ui, &assets, text, &mut files, development)?,
-        None => None,
-    };
-    files.push((
-        "runtime/runtime.json".into(),
-        serde_json::to_vec(&manifest)?,
-    ));
-    for &path in WEB_FILES {
-        if (path == "shared/profile-window.js" && !development)
-            || (path == "shared/audio-playback.js" && !settings.is_enabled("audio"))
-            || (path == "shared/ui-tree.js" && !settings.is_enabled("ui"))
-            || (path == "shared/canvas-ui.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-text-input.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-cursor.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-style.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-presentation.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-image-batch.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-scroll.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-follow.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-contract.mjs" && !settings.is_enabled("ui"))
-            || (path == "shared/ui-geometry.mjs" && !settings.is_enabled("ui"))
-            || (path == "renderer/ui-gpu.js" && !settings.is_enabled("ui"))
-            // VFX presentation statically imports particles even with simulation disabled.
-            || (path == "renderer/effekseer.js" && !settings.is_enabled("effekseer"))
-            || (path == "vendor/rapier/LICENSE" && !compiled.iter().any(|v| v == "physics3d"))
-        {
-            continue;
-        }
-        let source=repo.join("web").join(path);
-        let mut bytes = fs::read(&source).with_context(||format!("PLAYER_TEMPLATE_MISSING: {}; CLI and host templates must come from the same SDK/source revision",source.display()))?;
-        if path == "renderer/three.js" {
-            let mut text = String::from_utf8(bytes)?;
-            if !settings.is_enabled("particle") {
-                text = replace_required(
-                    text,
-                    "import { createParticleRenderer } from \"./particles.js?build=particle-fx-v1\";",
-                    "const createParticleRenderer = () => ({draw(){}, clear(){}, contextLost(_retire){}, dispose(){}, count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});",
-                )?;
-            }
-            if !settings.is_enabled("effekseer") {
-                text = replace_required(
-                    text,
-                    "import {createEffects} from './effekseer.js';",
-                    "const createEffects = async () => null;",
-                )?;
-            }
-            if !settings.is_enabled("ui") {
-                text = replace_required(text, "import {createGpuUi} from './ui-gpu.js';", "const createGpuUi = () => null;")?;
-            }
-            bytes = text.into_bytes();
-            bytes = String::from_utf8(bytes)?
-                .replace(
-                    "../vendor/three/three.module.js",
-                    "../vendor/three/three.player.min.js",
-                )
-                .into_bytes();
-        }
-        if path == "player/main.js" {
-            let mut text = String::from_utf8(bytes)?;
-            if !settings.is_enabled("ui") {
-                text = replace_required(
-                    text,
-                    "import {createCanvasUi,loadPresentationFonts} from '../shared/canvas-ui.mjs';",
-                    "const disabledUiCompleted = Object.freeze({status:'completed'}); const createCanvasUi = () => ({draw:()=>disabledUiCompleted,ready:async()=>{},pointer(){return false},hitTest(){return null},releaseAll(){},setFont(){},setAssetObserver(){},assetDiagnostics:()=>null,report:()=>({backend:'disabled',nodes:0,render_regions:0,assets:[],diagnostics:[]})}); const loadPresentationFonts = async () => {};",
-                )?;
-                text = replace_required(text,
-                    "import {createUiTextInputHost} from '../shared/ui-text-input.mjs';",
-                    "const createUiTextInputHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,setExternalInput(){},suspend(){},dispose(){}});")?;
-                text = replace_required(text,
-                    "import {createUiCursorHost,loadCursorImage} from '../shared/ui-cursor.mjs';",
-                    "const createUiCursorHost = () => ({update:()=>disabledUiCompleted,ready:async()=>{},dispose(){},report:()=>({kind:'default'})}); const loadCursorImage = async () => null;")?;
-                text = replace_required(text,
-                    "import {createUiScrollHost} from '../shared/ui-scroll.mjs';",
-                    "const createUiScrollHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});")?;
-                text = replace_required(text,
-                    "import {createUiFollow} from '../shared/ui-follow.mjs';",
-                    "const createUiFollow = () => ({resolve:s=>s});")?;
-            }
-            if !settings.is_enabled("audio") {
-                text = replace_required(
-                    text,
-                    "import {createAudioPlayback} from '../shared/audio-playback.js';",
-                    "const createAudioPlayback = async () => null;",
-                )?;
-            }
-            if !settings.is_enabled("save") {
-                text = replace_required(
-                    text,
-                    "const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}",
-                    "",
-                )?;
-                text = replace_required(
-                    text,
-                    "try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
-                    "project.restored_save=null;",
-                )?;
-            }
-            for (marker, code) in [
-                (
-                    "/* PROFILE_IMPORT */",
-                    "import {createProfileWindow} from '../shared/profile-window.js';",
-                ),
-                (
-                    "/* PROFILE_INIT */",
-                    "const profileWindow=createProfileWindow();",
-                ),
-                (
-                    "/* PROFILE_FRAME */",
-                    "profileWindow.frame(renderMs,{start_ms:began,frame:snapshot.world?.frame??snapshot.frame,paused:frozen});",
-                ),
-                ("/* PROFILE_INPUT */", "const inputEnd=performance.now();"),
-                ("/* PROFILE_TICK_END */", "const tickEnd=performance.now();"),
-                ("/* PROFILE_TICK */", ""),
-                (
-                    "/* PROFILE_POST_TICK */",
-                    "const postEnd=performance.now();profileWindow.tick({frame:snapshot.world?.frame??snapshot.frame,start_ms:began,end_ms:postEnd,input_ms:inputEnd-began,wasm_tick_publish_ms:tickEnd-inputEnd,decode_ms:decodeEnd-tickEnd,post_tick_ms:postEnd-decodeEnd});",
-                ),
-                (
-                    "/* PROFILE_WAKE */",
-                    "onWake:span=>profileWindow.wake(span),",
-                ),
-                (
-                    "/* PROFILE_ERROR */",
-                    "profileWindow.stop({dropped_steps:scheduler?.totalDroppedSteps??0});",
-                ),
-            ] {
-                text = replace_required(text, marker, if development { code } else { "" })?;
-            }
-            bytes=if development {text.replace("/* DEVELOPER_IMPORT */", "import {createDeveloper} from '../developer/main.js';\nconst developer=createDeveloper();").replace("/* DEVELOPER_CONNECT */", "developer.connect({profileWindow,getSnapshot:()=>snapshot,acceptSnapshot,coreRequest,setTransport,restart,backendReport:()=>backend.report(),getStats:()=>({...lastStats,dropped_steps:scheduler?.totalDroppedSteps??0}),getBoot:()=>metrics,draw,tick:tickOnce,releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>renderer.setBloom(value),queueInput:frame=>{manualInput=frame;}});")} else {text.replace("/* DEVELOPER_IMPORT */", "").replace("/* DEVELOPER_CONNECT */", "")}.into_bytes();
-        }
-        files.push((format!("web/{path}"), bytes));
+    if !settings.is_enabled("effekseer") {
+        text = replace_required(
+            text,
+            "import {createEffects} from './effekseer.js';",
+            "const createEffects = async () => null;",
+        )?;
     }
-    if development {
-        files.push(("content/asset-usages.json".into(), serde_json::to_vec(&development_asset_usage_index(project, &config)?)?));
-        for path in ["main.js", "api.js", "asset-usages.js", "panel.js", "panel.css"] {
-            files.push((
-                format!("web/developer/{path}"),
-                fs::read(repo.join("web/developer").join(path))?,
-            ));
-        }
+    if !settings.is_enabled("ui") {
+        text = replace_required(text, "import {createGpuUi} from './ui-gpu.js';", "const createGpuUi = () => null;")?;
     }
-    if settings.is_enabled("effekseer") || assets["assets"]
+    Ok(text
+        .replace(
+            "../vendor/three/three.module.js",
+            "../vendor/three/three.player.min.js",
+        )
+        .into_bytes())
+}
+
+/// Stubs the player's imports of disabled systems and fills its profiling and
+/// developer hooks for this variant.
+fn patch_player_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings, development: bool) -> Result<Vec<u8>> {
+    let mut text = String::from_utf8(bytes)?;
+    if !settings.is_enabled("ui") {
+        text = stub_player_ui(text)?;
+    }
+    if !settings.is_enabled("audio") {
+        text = replace_required(
+            text,
+            "import {createAudioPlayback} from '../shared/audio-playback.js';",
+            "const createAudioPlayback = async () => null;",
+        )?;
+    }
+    if !settings.is_enabled("save") {
+        text = replace_required(
+            text,
+            "const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}",
+            "",
+        )?;
+        text = replace_required(
+            text,
+            "try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
+            "project.restored_save=null;",
+        )?;
+    }
+    text = fill_profile_markers(text, development)?;
+    Ok(fill_developer_markers(text, development).into_bytes())
+}
+
+fn stub_player_ui(text: String) -> Result<String> {
+    let text = replace_required(
+        text,
+        "import {createCanvasUi,loadPresentationFonts} from '../shared/canvas-ui.mjs';",
+        "const disabledUiCompleted = Object.freeze({status:'completed'}); const createCanvasUi = () => ({draw:()=>disabledUiCompleted,ready:async()=>{},pointer(){return false},hitTest(){return null},releaseAll(){},setFont(){},setAssetObserver(){},assetDiagnostics:()=>null,report:()=>({backend:'disabled',nodes:0,render_regions:0,assets:[],diagnostics:[]})}); const loadPresentationFonts = async () => {};",
+    )?;
+    let text = replace_required(text,
+        "import {createUiTextInputHost} from '../shared/ui-text-input.mjs';",
+        "const createUiTextInputHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,setExternalInput(){},suspend(){},dispose(){}});")?;
+    let text = replace_required(text,
+        "import {createUiCursorHost,loadCursorImage} from '../shared/ui-cursor.mjs';",
+        "const createUiCursorHost = () => ({update:()=>disabledUiCompleted,ready:async()=>{},dispose(){},report:()=>({kind:'default'})}); const loadCursorImage = async () => null;")?;
+    let text = replace_required(text,
+        "import {createUiScrollHost} from '../shared/ui-scroll.mjs';",
+        "const createUiScrollHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});")?;
+    replace_required(text,
+        "import {createUiFollow} from '../shared/ui-follow.mjs';",
+        "const createUiFollow = () => ({resolve:s=>s});")
+}
+
+/// Development players get the profile window's code at each marker; production players get nothing there.
+fn fill_profile_markers(mut text: String, development: bool) -> Result<String> {
+    for (marker, code) in [
+        (
+            "/* PROFILE_IMPORT */",
+            "import {createProfileWindow} from '../shared/profile-window.js';",
+        ),
+        (
+            "/* PROFILE_INIT */",
+            "const profileWindow=createProfileWindow();",
+        ),
+        (
+            "/* PROFILE_FRAME */",
+            "profileWindow.frame(renderMs,{start_ms:began,frame:snapshot.world?.frame??snapshot.frame,paused:frozen});",
+        ),
+        ("/* PROFILE_INPUT */", "const inputEnd=performance.now();"),
+        ("/* PROFILE_TICK_END */", "const tickEnd=performance.now();"),
+        ("/* PROFILE_TICK */", ""),
+        (
+            "/* PROFILE_POST_TICK */",
+            "const postEnd=performance.now();profileWindow.tick({frame:snapshot.world?.frame??snapshot.frame,start_ms:began,end_ms:postEnd,input_ms:inputEnd-began,wasm_tick_publish_ms:tickEnd-inputEnd,decode_ms:decodeEnd-tickEnd,post_tick_ms:postEnd-decodeEnd});",
+        ),
+        (
+            "/* PROFILE_WAKE */",
+            "onWake:span=>profileWindow.wake(span),",
+        ),
+        (
+            "/* PROFILE_ERROR */",
+            "profileWindow.stop({dropped_steps:scheduler?.totalDroppedSteps??0});",
+        ),
+    ] {
+        text = replace_required(text, marker, if development { code } else { "" })?;
+    }
+    Ok(text)
+}
+
+/// Development players connect the developer panel at its markers; production players drop the markers.
+fn fill_developer_markers(text: String, development: bool) -> String {
+    if development {text.replace("/* DEVELOPER_IMPORT */", "import {createDeveloper} from '../developer/main.js';\nconst developer=createDeveloper();").replace("/* DEVELOPER_CONNECT */", "developer.connect({profileWindow,getSnapshot:()=>snapshot,acceptSnapshot,coreRequest,setTransport,restart,backendReport:()=>backend.report(),getStats:()=>({...lastStats,dropped_steps:scheduler?.totalDroppedSteps??0}),getBoot:()=>metrics,draw,tick:tickOnce,releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>renderer.setBloom(value),queueInput:frame=>{manualInput=frame;}});")} else {text.replace("/* DEVELOPER_IMPORT */", "").replace("/* DEVELOPER_CONNECT */", "")}
+}
+
+/// Effekseer's vendor files ship when the system is enabled or any asset is an Effekseer effect.
+fn uses_effekseer(settings: &unone_engine::SystemSettings, assets: &Value) -> bool {
+    settings.is_enabled("effekseer") || assets["assets"]
         .as_array()
         .unwrap()
         .iter()
         .any(|a| a["kind"] == "effekseer")
-    {
-        for name in ["effekseer.js", "effekseer.wasm", "LICENSE"] {
-            let path = format!("vendor/effekseer/{name}");
-            files.push((
-                format!("web/{path}"),
-                fs::read(repo.join("web").join(path))?,
-            ));
-        }
-    }
-    let index = fs::read_to_string(repo.join("web/player/index.html"))?
-        .replace("__RUNTIME_JS__", manifest["javascript"].as_str().unwrap());
-    let index = apply_startup_screen(index, presentation.startup.as_ref(), &config.name)?;
-    let module_dependencies=crate::web_dependencies::validate(&files)?;
-    let generation = seal_web_generation(files, &index)?;
+}
+
+fn web_export_report(game: GameContent, player: PlayerPresentation, compiled: &[Value], generation: &WebGeneration, module_dependencies: usize, development: bool) -> Result<Value> {
+    let (config, settings, presentation) = (&game.config, &game.settings, &player.presentation);
     let mut report = json!({"version":1,"project":config.name,"release_root":generation.root,"module_dependencies_checked":module_dependencies,"cache_policy":{"index.html":"no-cache, must-revalidate","releases/":"public, max-age=31536000, immutable","deployment":"publish complete generation before index; retain old generations for open clients","legacy_aliases":"unversioned files retained for existing CLI inspection tools; browser entry uses only release_root"},"enabled_systems":settings.enabled_ids(),"compiled_systems":compiled,"profile":"release","variant":if development {"development"} else {"production"},"dev_tools":false,"preview_tools":development,"renderer_mode":presentation.renderer_mode,"renderer_module":presentation.renderer_module,"renderer":if presentation.renderer_mode == crate::hosts::RendererMode::Official {"three-webgl"} else {"custom-module"},"total_bytes":generation.files.iter().map(|(_, content)| content.bytes.len()).sum::<usize>(),"files":generation.inventory()});
-    report["error_policy"] = serde_json::to_value(error_policy)?;
-    if let Some(sources) = script_sources { report["script_sources"] = sources; }
-    if let Some(font_subset) = font_subset { report["font_subset"] = font_subset; }
-    // All validation and reads finish first. Remove only our newly created tree on write failure.
+    report["error_policy"] = serde_json::to_value(player.error_policy)?;
+    if let Some(sources) = game.script_sources { report["script_sources"] = sources; }
+    if let Some(font_subset) = player.font_subset { report["font_subset"] = font_subset; }
+    Ok(report)
+}
+
+/// Writes the sealed generation and its report, removing the output tree again if any write fails.
+fn write_web_export(output: &Path, generation: &WebGeneration, report: &Value) -> Result<()> {
     fs::create_dir_all(output)?;
     let write = (|| -> Result<()> {
         generation.write_files(output)?;
         fs::write(
             output.join("export.json"),
-            serde_json::to_vec_pretty(&report)?,
+            serde_json::to_vec_pretty(report)?,
         )?;
         Ok(())
     })();
     if write.is_err() {
         let _ = fs::remove_dir_all(output);
     }
-    write?;
-    Ok(report)
+    write
 }
 
 fn development_asset_usage_index(project: &Path, config: &unone_engine::ProjectConfig) -> Result<unone_engine::AssetUsageIndex> {
