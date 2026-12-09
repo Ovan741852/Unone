@@ -1,5 +1,5 @@
 //! Seeded, fixed-frame 3D particles. Definitions are data; no host clock or script eval.
-use crate::Vec3;
+use crate::{Vec3, world::quantize_observation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -838,9 +838,6 @@ fn unit(seed: u64, emitter: &str, index: u64, channel: u64) -> f64 {
     n ^= n >> 31;
     (n >> 11) as f64 / 9007199254740992.0
 }
-fn q(v: f64) -> f64 {
-    (v * 1_000_000.0).round() / 1_000_000.0
-}
 fn vector_length(v: Vec3) -> f64 {
     (v.x * v.x + v.y * v.y + v.z * v.z).sqrt()
 }
@@ -1125,28 +1122,28 @@ where
                     let step = progress.floor() as u32;
                     let frame = (start + step) % count;
                     let (w, h) = (1.0 / f64::from(frames.columns), 1.0 / f64::from(frames.rows));
-                    let cell = |frame: u32| [q(f64::from(frame % frames.columns) * w), q(f64::from(frame / frames.columns) * h), q(w), q(h)];
+                    let cell = |frame: u32| [quantize_observation(f64::from(frame % frames.columns) * w), quantize_observation(f64::from(frame / frames.columns) * h), quantize_observation(w), quantize_observation(h)];
                     if frames.blend {
                         // Played once over life, the last cell holds; at a rate the cells loop.
                         let next_step = if frames.fps > 0.0 { step + 1 } else { (step + 1).min(count - 1) };
                         uv_next = Some(cell((start + next_step) % count));
-                        frame_blend = q(progress - progress.floor());
+                        frame_blend = quantize_observation(progress - progress.floor());
                     }
                     cell(frame)
                 });
-                let erosion = (!erosion_keys.is_empty()).then(|| [q(curve(&erosion_keys, normalized)[0]), q(e.erosion_softness)]);
+                let erosion = (!erosion_keys.is_empty()).then(|| [quantize_observation(curve(&erosion_keys, normalized)[0]), quantize_observation(e.erosion_softness)]);
                 result.push(ParticleSnapshot {
                     id: format!("{handle}/{}/{index}", e.id),
                     instance: handle.into(),
                     emitter: e.id.clone(),
                     position: Vec3 {
-                        x: q(origin.x + relative.x * scale),
-                        y: q(origin.y + relative.y * scale),
-                        z: q(origin.z + relative.z * scale),
+                        x: quantize_observation(origin.x + relative.x * scale),
+                        y: quantize_observation(origin.y + relative.y * scale),
+                        z: quantize_observation(origin.z + relative.z * scale),
                     },
-                    size: q(size),
-                    color: color.map(|c| q(c.clamp(0.0, 1.0))),
-                    rotation: q(rotation),
+                    size: quantize_observation(size),
+                    color: color.map(|c| quantize_observation(c.clamp(0.0, 1.0))),
+                    rotation: quantize_observation(rotation),
                     sprite_shape: e.sprite_shape,
                     texture: e.texture.clone(),
                     uv,

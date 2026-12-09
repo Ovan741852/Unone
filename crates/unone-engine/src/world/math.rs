@@ -171,13 +171,14 @@ pub(super) fn quantize_vec3(value: Vec3) -> Vec3 {
     }
 }
 
-pub(super) fn quantize_vec2(value: Vec2) -> Vec2 {
+pub(crate) fn quantize_vec2(value: Vec2) -> Vec2 {
     Vec2 {
         x: quantize_observation(value.x),
         y: quantize_observation(value.y),
     }
 }
 
-pub(super) fn quantize_observation(value: f64) -> f64 {
+/// Rounds to six decimals, so observations and digests agree across platforms.
+pub(crate) fn quantize_observation(value: f64) -> f64 {
     (value * 1_000_000.0).round() / 1_000_000.0
 }

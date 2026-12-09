@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::world::Vec2;
+use crate::world::{Vec2, quantize_observation, quantize_vec2};
 
 /// A game leaking loops should fail loudly rather than grow without bound.
 pub const MAX_LIVE_AUDIO_LOOPS: usize = 64;
@@ -308,6 +308,45 @@ pub struct AudioBus {
 }
 
 impl AudioBus {
+    /// This frame's one-shot events as an observation shows them.
+    pub(crate) fn observed_events(&self) -> Vec<AudioEvent> {
+        self.events
+            .iter()
+            .map(|event| AudioEvent {
+                volume: quantize_observation(event.volume),
+                speed: quantize_observation(event.speed),
+                position: event.position.map(quantize_vec2),
+                ..event.clone()
+            })
+            .collect()
+    }
+
+    /// The playing loops as an observation shows them.
+    pub(crate) fn observed_loops(&self) -> Vec<AudioLoop> {
+        self.loops
+            .iter()
+            .map(|source| AudioLoop {
+                volume: quantize_observation(source.volume),
+                speed: quantize_observation(source.speed),
+                position: source.position.map(quantize_vec2),
+                ..source.clone()
+            })
+            .collect()
+    }
+
+    /// The mix, only when it differs from the configured default.
+    pub(crate) fn observed_mix(&self) -> Option<AudioMix> {
+        let mix = self.mix();
+        (!mix.is_default(&self.config)).then(|| AudioMix {
+            master: quantize_observation(mix.master),
+            categories: mix
+                .categories
+                .into_iter()
+                .map(|(name, level)| (name, quantize_observation(level)))
+                .collect(),
+        })
+    }
+
     /// Open a frame: the events of earlier frames have been observed and go.
     ///
     /// Events are dropped here rather than at the end of the frame that made

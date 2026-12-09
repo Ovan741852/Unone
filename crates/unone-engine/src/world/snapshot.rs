@@ -8,9 +8,8 @@ use serde::Serialize;
 use crate::audio::{AudioEvent, AudioLoop, AudioMix};
 
 use super::{
-    Camera2DData, Camera3DData, CameraProjection, Contact, EffectInstance, Mesh3DData, RigidBodyType, SpriteData,
-    Transform3DData, Vec2, World,
-    math::{quantize_observation, quantize_vec2, quantize_vec3},
+    Camera2DData, Camera3DData, Contact, EffectInstance, Mesh3DData, RigidBodyType, SpriteData, Transform3DData, Vec2,
+    World,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,84 +151,10 @@ pub struct WorldSnapshot {
 }
 
 impl World {
+    /// One frame's observation. Each part quantizes its own numbers (see each
+    /// `observed`); field order here does not matter, the declaration does.
     pub(crate) fn snapshot(&self) -> WorldSnapshot {
-        let entities =
-            self.entities
-                .iter()
-                .map(|(id, entity)| {
-                    (
-                        id.clone(),
-                        EntitySnapshot {
-                            id: entity.id.clone(),
-                            name: entity.name.clone(),
-                            transform: Vec2 {
-                                x: quantize_observation(entity.transform.x),
-                                y: quantize_observation(entity.transform.y),
-                            },
-                            rotation: quantize_observation(entity.rotation),
-                            scale: quantize_vec2(entity.scale),
-                            transform3d: entity.transform3d.as_ref().map(|transform| {
-                                Transform3DData {
-                                    position: quantize_vec3(transform.position),
-                                    rotation: quantize_vec3(transform.rotation),
-                                    scale: quantize_vec3(transform.scale),
-                                }
-                            }),
-                            sprite: entity.sprite.as_ref().map(|sprite| {
-                                let mut sprite = sprite.clone();
-                                if let Some(playing) = &entity.sprite_animation {
-                                    sprite.frame = playing.at(self.frame).0;
-                                }
-                                sprite
-                            }),
-                            shader_material: entity.shader_material.clone(),
-                            sprite_uniforms: entity.sprite_uniforms.clone(),
-                            sprite_appearance: entity.sprite_appearance.clone(),
-                            mesh3d: entity.mesh3d.clone(),
-                            rigidbody: entity.rigidbody.as_ref().map(|body| RigidBodySnapshot {
-                                body_type: body.body_type,
-                                mass: quantize_observation(body.mass),
-                                radius: quantize_observation(body.radius),
-                                velocity: Vec2 {
-                                    x: quantize_observation(body.velocity.x),
-                                    y: quantize_observation(body.velocity.y),
-                                },
-                                restitution: quantize_observation(body.restitution),
-                            }),
-                            animation: entity.animation.as_ref().map(|animation| {
-                                AnimationSnapshot {
-                                    asset: animation.asset.clone(),
-                                    animation: animation.animation.clone(),
-                                    looping: animation.looping,
-                                    speed: quantize_observation(animation.speed),
-                                    started_frame: animation.started_frame,
-                                }
-                            }),
-                        },
-                    )
-                })
-                .collect();
-        let camera = self.camera.orthographic_data();
-        let camera = Camera2DData {
-            position: Vec2 {
-                x: quantize_observation(camera.position.x),
-                y: quantize_observation(camera.position.y),
-            },
-            zoom: quantize_observation(camera.zoom),
-            view_height: quantize_observation(camera.view_height),
-        };
-        let camera3d = (self.camera.projection == CameraProjection::Perspective).then(|| {
-            let camera = self.camera.perspective_data();
-            Camera3DData {
-                position: quantize_vec3(camera.position),
-                target: quantize_vec3(camera.target),
-                fov_degrees: quantize_observation(camera.fov_degrees),
-                // Small coefficients are meaningful; quantizing would erase them.
-                curvature: camera.curvature,
-                rect: camera.rect,
-                handedness: camera.handedness,
-            }
-        });
+        let (camera, camera3d) = self.camera.observed();
         WorldSnapshot {
             render_pipeline: self.render_pipeline.clone(),
             lighting: self.lighting.clone(),
@@ -258,7 +183,11 @@ impl World {
             time_seconds: self.time_seconds,
             camera,
             camera3d,
-            entities,
+            entities: self
+                .entities
+                .iter()
+                .map(|(id, entity)| (id.clone(), entity.observed(self.frame)))
+                .collect(),
             observations: crate::ObservationFields::default(),
             ui: None,
             ui_cursor:self.ui_cursor.clone(),
@@ -267,71 +196,13 @@ impl World {
             particles: self.particles.snapshot(self.frame),
             #[cfg(not(feature = "particle"))]
             particles: Vec::new(),
-            effects: self
-                .effects
-                .iter()
-                .map(|effect| EffectInstance {
-                    handle: effect.handle.clone(),
-                    asset: effect.asset.clone(),
-                    position: Vec2 {
-                        x: quantize_observation(effect.position.x),
-                        y: quantize_observation(effect.position.y),
-                    },
-                    scale: quantize_observation(effect.scale),
-                    rotation: quantize_observation(effect.rotation),
-                    started_frame: effect.started_frame,
-                })
-                .collect(),
-            contacts: self
-                .physics2d
-                .contacts
-                .iter()
-                .map(|contact| Contact {
-                    a: contact.a.clone(),
-                    b: contact.b.clone(),
-                    normal: Vec2 {
-                        x: quantize_observation(contact.normal.x),
-                        y: quantize_observation(contact.normal.y),
-                    },
-                    penetration: quantize_observation(contact.penetration),
-                    impulse: quantize_observation(contact.impulse),
-                })
-                .collect(),
+            effects: self.effects.iter().map(EffectInstance::observed).collect(),
+            contacts: self.physics2d.contacts.iter().map(Contact::observed).collect(),
             ground_contacts: self.physics2d.ground_contacts.clone(),
             network_commands: self.network.of_tick(self.frame.wrapping_sub(1)),
-            audio_events: self
-                .audio
-                .events
-                .iter()
-                .map(|event| AudioEvent {
-                    volume: quantize_observation(event.volume),
-                    speed: quantize_observation(event.speed),
-                    position: event.position.map(quantize_vec2),
-                    ..event.clone()
-                })
-                .collect(),
-            audio_loops: self
-                .audio
-                .loops
-                .iter()
-                .map(|source| AudioLoop {
-                    volume: quantize_observation(source.volume),
-                    speed: quantize_observation(source.speed),
-                    position: source.position.map(quantize_vec2),
-                    ..source.clone()
-                })
-                .collect(),
-            audio_mix: {
-                let mix = self.audio.mix();
-                (!mix.is_default(&self.audio.config)).then(|| AudioMix {
-                    master: quantize_observation(mix.master),
-                    categories: mix
-                        .categories
-                        .into_iter()
-                        .map(|(name, level)| (name, quantize_observation(level)))
-                        .collect(),
-                })
-            },
+            audio_events: self.audio.observed_events(),
+            audio_loops: self.audio.observed_loops(),
+            audio_mix: self.audio.observed_mix(),
         }
     }
 }

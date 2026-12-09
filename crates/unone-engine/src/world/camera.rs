@@ -3,7 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Vec2, Vec3, validate_vec2, validate_vec3};
+use super::{
+    Vec2, Vec3,
+    math::{quantize_observation, quantize_vec3},
+    validate_vec2, validate_vec3,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -374,5 +378,33 @@ impl CameraState {
         }
         self.target = target;
         Ok(())
+    }
+
+    /// What an observation shows: the orthographic view always, the perspective
+    /// one only while it is active. Zoom is derived from the orthographic size
+    /// before it is quantized.
+    pub(super) fn observed(&self) -> (Camera2DData, Option<Camera3DData>) {
+        let camera = self.orthographic_data();
+        let camera2d = Camera2DData {
+            position: Vec2 {
+                x: quantize_observation(camera.position.x),
+                y: quantize_observation(camera.position.y),
+            },
+            zoom: quantize_observation(camera.zoom),
+            view_height: quantize_observation(camera.view_height),
+        };
+        let camera3d = (self.projection == CameraProjection::Perspective).then(|| {
+            let camera = self.perspective_data();
+            Camera3DData {
+                position: quantize_vec3(camera.position),
+                target: quantize_vec3(camera.target),
+                fov_degrees: quantize_observation(camera.fov_degrees),
+                // Small coefficients are meaningful; quantizing would erase them.
+                curvature: camera.curvature,
+                rect: camera.rect,
+                handedness: camera.handedness,
+            }
+        });
+        (camera2d, camera3d)
     }
 }

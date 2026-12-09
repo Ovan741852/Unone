@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "physics2d")]
 use std::collections::BTreeMap;
 
-use super::{EntityState, Vec2, World, validate_vec2};
+#[cfg(any(feature = "physics2d", test))]
+use super::EntityState;
+use super::{Vec2, World, math::quantize_observation, validate_vec2};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -105,6 +107,22 @@ pub(crate) struct RigidBodyState {
     pub restitution: f64,
 }
 
+impl Contact {
+    /// This contact as an observation shows it, its numbers quantized.
+    pub(super) fn observed(&self) -> Self {
+        Contact {
+            a: self.a.clone(),
+            b: self.b.clone(),
+            normal: Vec2 {
+                x: quantize_observation(self.normal.x),
+                y: quantize_observation(self.normal.y),
+            },
+            penetration: quantize_observation(self.penetration),
+            impulse: quantize_observation(self.impulse),
+        }
+    }
+}
+
 /// The 2D simulation's own state. Bodies live on their entities.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Physics2D {
@@ -122,10 +140,22 @@ impl Physics2D {
         self.ground_contacts.retain(|entity| entity != id);
     }
 
+    /// One fixed step: gravity and damping, then the ground, then overlaps.
+    /// The contacts describe this step only.
     #[cfg(feature = "physics2d")]
     pub(super) fn step(&mut self, dt: f64, entities: &mut BTreeMap<String, EntityState>) {
         self.contacts.clear();
         self.ground_contacts.clear();
+        self.integrate(dt, entities);
+        if let Some(ground_y) = self.settings.ground_y {
+            self.ground_contacts = self.land(ground_y, dt, entities);
+        }
+        self.resolve_overlaps(entities);
+    }
+
+    /// Moves dynamic bodies by gravity and linear damping.
+    #[cfg(feature = "physics2d")]
+    fn integrate(&self, dt: f64, entities: &mut BTreeMap<String, EntityState>) {
         let damping = (1.0 - self.settings.linear_damping * dt).clamp(0.0, 1.0);
         for entity in entities.values_mut() {
             let Some(body) = &mut entity.rigidbody else {
@@ -140,34 +170,43 @@ impl Physics2D {
                 entity.transform.y += body.velocity.y * dt;
             }
         }
+    }
 
-        if let Some(ground_y) = self.settings.ground_y {
-            let friction = (1.0 - self.settings.ground_friction * dt).clamp(0.0, 1.0);
-            let mut touched = Vec::new();
-            for (id, entity) in entities.iter_mut() {
-                let Some(body) = &mut entity.rigidbody else {
-                    continue;
-                };
-                if body.body_type == RigidBodyType::Dynamic
-                    && entity.transform.y - body.radius < ground_y
-                {
-                    entity.transform.y = ground_y + body.radius;
-                    if body.velocity.y < 0.0 {
-                        body.velocity.y = -body.velocity.y * body.restitution;
-                        if body.velocity.y.abs() < 0.01 {
-                            body.velocity.y = 0.0;
-                        }
+    /// Stops dynamic bodies at the ground line, with bounce and friction, and
+    /// returns the ids that touch it.
+    #[cfg(feature = "physics2d")]
+    fn land(&self, ground_y: f64, dt: f64, entities: &mut BTreeMap<String, EntityState>) -> Vec<String> {
+        let friction = (1.0 - self.settings.ground_friction * dt).clamp(0.0, 1.0);
+        let mut touched = Vec::new();
+        for (id, entity) in entities.iter_mut() {
+            let Some(body) = &mut entity.rigidbody else {
+                continue;
+            };
+            if body.body_type == RigidBodyType::Dynamic
+                && entity.transform.y - body.radius < ground_y
+            {
+                entity.transform.y = ground_y + body.radius;
+                if body.velocity.y < 0.0 {
+                    body.velocity.y = -body.velocity.y * body.restitution;
+                    if body.velocity.y.abs() < 0.01 {
+                        body.velocity.y = 0.0;
                     }
-                    body.velocity.x *= friction;
-                    if body.velocity.x.abs() < 0.01 {
-                        body.velocity.x = 0.0;
-                    }
-                    touched.push(id.clone());
                 }
+                body.velocity.x *= friction;
+                if body.velocity.x.abs() < 0.01 {
+                    body.velocity.x = 0.0;
+                }
+                touched.push(id.clone());
             }
-            self.ground_contacts = touched;
         }
+        touched
+    }
 
+    /// Pushes overlapping bodies apart one pair at a time, recording a contact
+    /// for each. A resolved pair moves both bodies in the grid before the next
+    /// candidates are taken.
+    #[cfg(feature = "physics2d")]
+    fn resolve_overlaps(&mut self, entities: &mut BTreeMap<String, EntityState>) {
         // Visual-only entities cannot collide. Keep them out of the pair list
         // so the common scene case does not pay for O(n²) no-op resolver calls.
         // BTreeMap iteration keeps the candidate order deterministic.
@@ -205,6 +244,21 @@ impl Physics2D {
     }
 }
 
+/// Two bodies whose circles overlap: the push-apart direction and depth, and
+/// how their masses and velocities share the response. Read before either
+/// body moves.
+#[cfg(any(feature = "physics2d", test))]
+struct Overlap {
+    normal: Vec2,
+    penetration: f64,
+    left_inverse_mass: f64,
+    right_inverse_mass: f64,
+    inverse_mass_sum: f64,
+    relative_velocity: Vec2,
+    restitution: f64,
+}
+
+#[cfg(any(feature = "physics2d", test))]
 pub(super) fn resolve_circle_pair(
     left_id: &str,
     left: &mut EntityState,
@@ -214,12 +268,30 @@ pub(super) fn resolve_circle_pair(
 ) -> bool {
     // Ids arrive in sorted order from the caller, so a pair always reads
     // the same way and the contact list stays deterministic.
-    let (Some(left_body), Some(right_body)) = (&left.rigidbody, &right.rigidbody) else {
+    let Some(overlap) = circle_overlap(left, right) else {
         return false;
+    };
+    let (impulse_magnitude, correction, impulse) = overlap.response();
+    contacts.push(Contact {
+        a: left_id.to_string(),
+        b: right_id.to_string(),
+        normal: overlap.normal,
+        penetration: overlap.penetration,
+        impulse: impulse_magnitude,
+    });
+    push_apart(left, right, &overlap, correction, impulse);
+    true
+}
+
+/// How two bodies overlap, or None when they do not touch or neither can move.
+#[cfg(any(feature = "physics2d", test))]
+fn circle_overlap(left: &EntityState, right: &EntityState) -> Option<Overlap> {
+    let (Some(left_body), Some(right_body)) = (&left.rigidbody, &right.rigidbody) else {
+        return None;
     };
     if left_body.body_type == RigidBodyType::Static && right_body.body_type == RigidBodyType::Static
     {
-        return false;
+        return None;
     }
     let delta = Vec2 {
         x: right.transform.x - left.transform.x,
@@ -240,7 +312,7 @@ pub(super) fn resolve_circle_pair(
     };
     let penetration = left_body.radius + right_body.radius - distance;
     if penetration <= 0.0 {
-        return false;
+        return None;
     }
 
     let left_inverse_mass = if left_body.body_type == RigidBodyType::Dynamic {
@@ -255,57 +327,72 @@ pub(super) fn resolve_circle_pair(
     };
     let inverse_mass_sum = left_inverse_mass + right_inverse_mass;
     if inverse_mass_sum <= 0.0 {
-        return false;
+        return None;
     }
 
     let left_velocity = left_body.velocity;
     let right_velocity = right_body.velocity;
-    let relative_velocity = Vec2 {
-        x: right_velocity.x - left_velocity.x,
-        y: right_velocity.y - left_velocity.y,
-    };
-    let velocity_along_normal = relative_velocity.x * normal.x + relative_velocity.y * normal.y;
-    let restitution = (left_body.restitution + right_body.restitution) * 0.5;
-    let impulse_magnitude = if velocity_along_normal < 0.0 {
-        -(1.0 + restitution) * velocity_along_normal / inverse_mass_sum
-    } else {
-        0.0
-    };
-    let correction_magnitude = penetration * 0.8 / inverse_mass_sum;
-    let correction = Vec2 {
-        x: normal.x * correction_magnitude,
-        y: normal.y * correction_magnitude,
-    };
-    let impulse = Vec2 {
-        x: normal.x * impulse_magnitude,
-        y: normal.y * impulse_magnitude,
-    };
-
-    contacts.push(Contact {
-        a: left_id.to_string(),
-        b: right_id.to_string(),
+    Some(Overlap {
         normal,
         penetration,
-        impulse: impulse_magnitude,
-    });
+        left_inverse_mass,
+        right_inverse_mass,
+        inverse_mass_sum,
+        relative_velocity: Vec2 {
+            x: right_velocity.x - left_velocity.x,
+            y: right_velocity.y - left_velocity.y,
+        },
+        restitution: (left_body.restitution + right_body.restitution) * 0.5,
+    })
+}
 
+#[cfg(any(feature = "physics2d", test))]
+impl Overlap {
+    /// The impulse along the normal (none while the bodies already separate)
+    /// and the positional correction that removes most of the penetration.
+    /// Returns the impulse's magnitude, the correction and the impulse.
+    fn response(&self) -> (f64, Vec2, Vec2) {
+        let normal = self.normal;
+        let relative_velocity = self.relative_velocity;
+        let velocity_along_normal = relative_velocity.x * normal.x + relative_velocity.y * normal.y;
+        let impulse_magnitude = if velocity_along_normal < 0.0 {
+            -(1.0 + self.restitution) * velocity_along_normal / self.inverse_mass_sum
+        } else {
+            0.0
+        };
+        let correction_magnitude = self.penetration * 0.8 / self.inverse_mass_sum;
+        let correction = Vec2 {
+            x: normal.x * correction_magnitude,
+            y: normal.y * correction_magnitude,
+        };
+        let impulse = Vec2 {
+            x: normal.x * impulse_magnitude,
+            y: normal.y * impulse_magnitude,
+        };
+        (impulse_magnitude, correction, impulse)
+    }
+}
+
+/// Moves each dynamic body by its inverse-mass share of the correction and
+/// the impulse; a static body does not move.
+#[cfg(any(feature = "physics2d", test))]
+fn push_apart(left: &mut EntityState, right: &mut EntityState, overlap: &Overlap, correction: Vec2, impulse: Vec2) {
     if let Some(body) = &mut left.rigidbody
         && body.body_type == RigidBodyType::Dynamic
     {
-        left.transform.x -= correction.x * left_inverse_mass;
-        left.transform.y -= correction.y * left_inverse_mass;
-        body.velocity.x -= impulse.x * left_inverse_mass;
-        body.velocity.y -= impulse.y * left_inverse_mass;
+        left.transform.x -= correction.x * overlap.left_inverse_mass;
+        left.transform.y -= correction.y * overlap.left_inverse_mass;
+        body.velocity.x -= impulse.x * overlap.left_inverse_mass;
+        body.velocity.y -= impulse.y * overlap.left_inverse_mass;
     }
     if let Some(body) = &mut right.rigidbody
         && body.body_type == RigidBodyType::Dynamic
     {
-        right.transform.x += correction.x * right_inverse_mass;
-        right.transform.y += correction.y * right_inverse_mass;
-        body.velocity.x += impulse.x * right_inverse_mass;
-        body.velocity.y += impulse.y * right_inverse_mass;
+        right.transform.x += correction.x * overlap.right_inverse_mass;
+        right.transform.y += correction.y * overlap.right_inverse_mass;
+        body.velocity.x += impulse.x * overlap.right_inverse_mass;
+        body.velocity.y += impulse.y * overlap.right_inverse_mass;
     }
-    true
 }
 
 impl World {

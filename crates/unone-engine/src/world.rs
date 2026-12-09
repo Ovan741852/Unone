@@ -16,18 +16,24 @@ mod math;
 mod physics2d;
 mod scene;
 mod snapshot;
+mod sprite;
 
 pub use camera::{Camera2DData, Camera3DData, CameraHandedness, CameraRect};
-pub(crate) use camera::{CameraProjection, CameraState, validate_camera_curvature};
+pub(crate) use camera::{CameraState, validate_camera_curvature};
 pub use effects::EffectInstance;
-pub use entity::{AnimationData, Mesh3DData, SpriteAnimationData, SpriteData, SpriteSheet};
+pub use entity::{AnimationData, Mesh3DData};
 pub(crate) use entity::EntityState;
 pub use math::{Transform2DData, Transform3DData, Vec2, Vec3};
-pub(crate) use math::{validate_scale3d, validate_transform2d, validate_vec2, validate_vec3};
+pub(crate) use math::{
+    quantize_observation, quantize_vec2, validate_scale3d, validate_transform2d, validate_vec2,
+    validate_vec3,
+};
 pub use physics2d::{Contact, PhysicsSettings, RigidBody2DData, RigidBodyType};
 pub(crate) use physics2d::{Physics2D, RigidBodyState};
 pub use scene::{SceneEntity, SceneFile};
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
+pub use sprite::{SpriteAnimationData, SpriteData, SpriteSheet};
+pub(crate) use sprite::SpriteAnimationState;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct World {
