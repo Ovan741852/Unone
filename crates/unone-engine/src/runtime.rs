@@ -287,6 +287,8 @@ struct PointerState {
     down: bool,
 }
 
+/// The state the host and the Luau API share. The runtime owns one; the API
+/// bindings hold clones of the same cells. Every field is listed once here.
 #[derive(Clone)]
 struct ApiState {
     sprite_resources: Rc<RefCell<sprite_resources::Registry>>,
@@ -306,13 +308,61 @@ struct ApiState {
     ui: Rc<RefCell<Option<Arc<UiTree>>>>,
     ui_viewport: Rc<RefCell<UiViewportState>>,
     save_payload: Rc<RefCell<SaveState>>,
+    /// The on-demand request registry.
     data_assets: Rc<RefCell<crate::data_assets::DataAssets>>,
+    /// What the game measured with api.profile.
     script_profile: Rc<RefCell<crate::performance::ScriptProfile>>,
     /// Depth of host-driven UI view callbacks (virtual renderItem). Simulation
     /// mutators refuse to run while it is nonzero.
     pure_view: Rc<std::cell::Cell<usize>>,
-    /// Error policy and recoveries, shared with the runtime.
+    /// The host-chosen error policy and what it recovered from.
     errors: Rc<RefCell<crate::error_policy::ErrorState>>,
+}
+
+impl ApiState {
+    /// Spatial batches and jobs accept work once a script generation has loaded.
+    fn loaded(&self) {
+        self.spatial.borrow_mut().loaded();
+        #[cfg(feature = "jobs")]
+        self.jobs.borrow_mut().loaded();
+    }
+
+    /// The cells a hot-reload candidate runs `onReload` against. Resources,
+    /// time, spatial work, jobs and debug tools are private copies; with
+    /// `private_world` the world is too, so a failed candidate discards every
+    /// world-owned subsystem together. The rest are the live cells.
+    #[cfg(feature = "dev-tools")]
+    fn reload_candidate(&self, private_world: bool) -> ApiState {
+        let world = if private_world {
+            Rc::new(RefCell::new(self.world.borrow().clone()))
+        } else {
+            Rc::clone(&self.world)
+        };
+        ApiState {
+            sprite_resources: Rc::new(RefCell::new(self.sprite_resources.borrow().clone())),
+            image_groups: Rc::new(RefCell::new(self.image_groups.borrow().clone())),
+            host_time: Rc::new(RefCell::new(self.host_time.borrow().clone())),
+            spatial: Rc::new(RefCell::new(self.spatial.borrow().reload_candidate())),
+            runtime_packages: self.runtime_packages.clone(),
+            #[cfg(feature = "jobs")]
+            jobs: Rc::new(RefCell::new(self.jobs.borrow().reload_candidate())),
+            debug_tools: Rc::new(RefCell::new(preview::DebugTools::with_revision(
+                self.debug_tools.borrow().revision + 1,
+            ))),
+            world,
+            input: Rc::clone(&self.input),
+            random: Rc::clone(&self.random),
+            trace: Rc::clone(&self.trace),
+            observations: Rc::clone(&self.observations),
+            ui: Rc::clone(&self.ui),
+            ui_viewport: Rc::clone(&self.ui_viewport),
+            save_payload: Rc::clone(&self.save_payload),
+            data_assets: Rc::clone(&self.data_assets),
+            script_profile: Rc::clone(&self.script_profile),
+            pure_view: Rc::new(std::cell::Cell::new(0)),
+            errors: Rc::clone(&self.errors),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -382,33 +432,17 @@ struct ReloadRollbackState {
 }
 
 pub struct EngineRuntime {
-    sprite_resources: Rc<RefCell<sprite_resources::Registry>>,
-    image_groups: Rc<RefCell<crate::image_groups::Registry>>,
-    host_time: Rc<RefCell<crate::host_time::HostTime>>,
-    spatial: Rc<RefCell<spatial::SpatialJobs>>,
-    #[cfg(feature = "jobs")]
-    jobs: Rc<RefCell<jobs::Jobs>>,
-    #[cfg(feature = "preview-tools")]
-    debug_tools: Rc<RefCell<preview::DebugTools>>,
+    /// The state the host and the Luau API share. It comes first so that each
+    /// cell's last strong reference still dies with the VM when a runtime drops.
+    cells: ApiState,
     config: ProjectConfig,
     paths: ProjectPaths,
     systems: SystemSettings,
-    world: Rc<RefCell<World>>,
-    input: Rc<RefCell<InputState>>,
-    /// The game's random generator; rollback checkpoints copy it.
-    random: Rc<RefCell<DeterministicRng>>,
     lua: Lua,
     api: Table,
     update_fn: Function,
     /// Game.saveState and Game.loadState, when the game defines them.
     state_hooks: Option<(Function, Function)>,
-    trace: Rc<RefCell<Vec<TraceEvent>>>,
-    observations: Rc<RefCell<crate::ObservationFields>>,
-    ui: Rc<RefCell<Option<Arc<UiTree>>>>,
-    ui_viewport: Rc<RefCell<UiViewportState>>,
-    save_payload: Rc<RefCell<SaveState>>,
-    /// The host and the active VM share the on-demand request registry.
-    data_assets: Rc<RefCell<crate::data_assets::DataAssets>>,
     #[cfg(feature = "dev-tools")]
     generation: u64,
     #[cfg(feature = "dev-tools")]
@@ -420,14 +454,10 @@ pub struct EngineRuntime {
     script_bytecode: Option<Vec<u8>>,
     performance: PerformanceCollector,
     performance_counts: FrameCounts,
-    /// What the game measured with api.profile; shared with the API.
-    script_profile: Rc<RefCell<crate::performance::ScriptProfile>>,
     startup: crate::performance::StartupCost,
     /// Whether to time the observation a host would receive. Off by default:
     /// only a profiling run should pay for a cost it is measuring.
     measure_serialization: bool,
-    /// The host-chosen error policy and what it recovered from.
-    errors: Rc<RefCell<crate::error_policy::ErrorState>>,
     #[cfg(feature = "dev-tools")]
     loaded_script_digest: String,
 }
@@ -921,30 +951,14 @@ impl EngineRuntime {
             ))
         })?;
         let mut runtime = Self {
-            sprite_resources,
-            image_groups,
-            host_time,
-            spatial: Rc::clone(&api_state.spatial),
-            #[cfg(feature = "jobs")]
-            jobs: Rc::clone(&api_state.jobs),
-            #[cfg(feature = "preview-tools")]
-            debug_tools,
+            cells: api_state,
             config,
             paths,
             systems,
-            world,
-            input,
-            random,
             lua,
             api,
             update_fn: placeholder,
             state_hooks: None,
-            trace,
-            observations,
-            ui,
-            ui_viewport,
-            save_payload,
-            data_assets,
             #[cfg(feature = "dev-tools")]
             generation: 0,
             #[cfg(feature = "dev-tools")]
@@ -954,10 +968,8 @@ impl EngineRuntime {
             script_bytecode,
             performance: PerformanceCollector::default(),
             performance_counts: FrameCounts::default(),
-            script_profile,
             startup: crate::performance::StartupCost::default(),
             measure_serialization: false,
-            errors,
             #[cfg(feature = "dev-tools")]
             loaded_script_digest: String::new(),
         };
@@ -965,7 +977,7 @@ impl EngineRuntime {
             runtime.set_viewport_aspect(aspect)?;
         }
         if let Some(insets) = initial_safe_area {
-            runtime.ui_viewport.borrow_mut().set_insets(insets)?;
+            runtime.cells.ui_viewport.borrow_mut().set_insets(insets)?;
         }
         if !runtime.config.job_scripts.is_empty() && !runtime.systems.is_enabled("jobs") {
             return Err(Box::new(script_diagnostic(
@@ -1014,19 +1026,18 @@ impl EngineRuntime {
                 })?
             };
             runtime
+                .cells
                 .jobs
                 .borrow_mut()
                 .register_file(id.clone(), source, path.clone())
                 .map_err(|e| Box::new(script_diagnostic(&runtime.paths, e)))?;
         }
-        runtime.host_time.borrow_mut().begin("start", 0)
+        runtime.cells.host_time.borrow_mut().begin("start", 0)
             .map_err(|e| Box::new(script_diagnostic(&runtime.paths, e)))?;
         runtime.load_script(false, None)?;
-        runtime.host_time.borrow_mut().finish()
+        runtime.cells.host_time.borrow_mut().finish()
             .map_err(|e| Box::new(script_diagnostic(&runtime.paths, e)))?;
-        runtime.spatial.borrow_mut().loaded();
-        #[cfg(feature = "jobs")]
-        runtime.jobs.borrow_mut().loaded();
+        runtime.cells.loaded();
         runtime.cache_performance_counts(&runtime.observe());
         Ok(runtime)
     }
@@ -1044,7 +1055,7 @@ impl EngineRuntime {
                 format!("The host provided {aspect}; the engine will not infer UI layout from it."),
             )));
         }
-        let mut view = self.ui_viewport.borrow_mut();
+        let mut view = self.cells.ui_viewport.borrow_mut();
         if view.aspect != aspect {
             view.aspect = aspect;
             view.revision += 1;
@@ -1055,19 +1066,19 @@ impl EngineRuntime {
     /// Update normalized stage insets. Left/right are percentages of the stage
     /// width, top/bottom of its height. Equal values leave the revision untouched.
     pub fn set_viewport_safe_area(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Result<(), Box<Diagnostic>> {
-        self.ui_viewport.borrow_mut().set_insets([left, top, right, bottom])
+        self.cells.ui_viewport.borrow_mut().set_insets([left, top, right, bottom])
     }
 
     /// The policy in force; strict unless the host's load payload chose one.
     pub fn error_policy(&self) -> crate::ErrorPolicy {
-        self.errors.borrow().policy
+        self.cells.errors.borrow().policy
     }
 
     /// Change how later ticks and publishes answer recoverable errors.
     /// Counts already recovered stay, but the consecutive run starts over.
     pub fn set_error_policy(&mut self, policy: crate::ErrorPolicy) -> Result<(), Box<Diagnostic>> {
         policy.validate().map_err(|e| Box::new(Diagnostic::error("ERROR_POLICY_INVALID", "Invalid error policy", e)))?;
-        let mut errors = self.errors.borrow_mut();
+        let mut errors = self.cells.errors.borrow_mut();
         errors.policy = policy;
         errors.recovered.consecutive_script_errors = 0;
         Ok(())
@@ -1075,25 +1086,25 @@ impl EngineRuntime {
 
     /// What a lenient policy has recovered from; None until the first recovery.
     pub fn recovered_errors(&self) -> Option<crate::RecoveredErrors> {
-        self.errors.borrow().report()
+        self.cells.errors.borrow().report()
     }
 
     /// The image groups the game wants held, outside World. `groups` is
     /// present only when they changed since revision `after`.
     pub fn image_group_plan_since(&self, after: Option<u64>) -> crate::ImageGroupPlanUpdate {
-        self.image_groups.borrow().plan_since(after)
+        self.cells.image_groups.borrow().plan_since(after)
     }
 
     /// Changes only when the game records an `api.profile.mark`, so a host can
     /// poll it every frame and read the marks themselves only then.
     pub fn profile_marks_revision(&self) -> u64 {
-        self.script_profile.borrow().marks_revision()
+        self.cells.script_profile.borrow().marks_revision()
     }
 
     /// The game's `api.profile.mark` milestones after sequence `after` (0 for all),
     /// with their world frames. Outside World: never part of a snapshot or digest.
     pub fn profile_marks_since(&self, after: u64) -> crate::ProfileMarksUpdate {
-        self.script_profile.borrow().marks_since(after)
+        self.cells.script_profile.borrow().marks_since(after)
     }
 
     /// Bytes the main Luau VM holds right now, garbage not yet collected
@@ -1108,21 +1119,21 @@ impl EngineRuntime {
     }
 
     pub fn viewport_aspect(&self) -> f64 {
-        self.ui_viewport.borrow().aspect
+        self.cells.ui_viewport.borrow().aspect
     }
 
     /// Physical render-target pixels. Hosts report this before each resized frame.
     pub fn set_viewport_size(&mut self,width:u32,height:u32)->Result<(),Box<Diagnostic>> {
-        self.world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
+        self.cells.world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
         self.set_viewport_aspect(width as f64/height as f64)
     }
 
     pub fn set_input(&mut self, action: impl Into<String>, is_down: bool) {
-        self.input.borrow_mut().down.insert(action.into(), is_down);
+        self.cells.input.borrow_mut().down.insert(action.into(), is_down);
     }
 
     pub fn set_pointer_position(&mut self, position: Vec2) {
-        let mut input = self.input.borrow_mut();
+        let mut input = self.cells.input.borrow_mut();
         input.pointer.position = position;
         input.pointer.screen_position = position;
     }
@@ -1131,11 +1142,11 @@ impl EngineRuntime {
     /// world-space pointer. Native/Web hosts should use this when their
     /// viewport mapping can provide both coordinates.
     pub fn set_screen_pointer_position(&mut self, position: Vec2) {
-        self.input.borrow_mut().pointer.screen_position = position;
+        self.cells.input.borrow_mut().pointer.screen_position = position;
     }
 
     pub fn set_pointer_down(&mut self, is_down: bool) {
-        self.input.borrow_mut().pointer.down = is_down;
+        self.cells.input.borrow_mut().pointer.down = is_down;
     }
 
     /// Provide an opaque, host-loaded save payload to the game script.
@@ -1143,11 +1154,11 @@ impl EngineRuntime {
     /// The engine validates the transport as JSON but does not interpret the
     /// game schema. The game owns versioning and migration decisions.
     pub fn set_save_payload(&mut self, payload: Option<serde_json::Value>) {
-        self.save_payload.borrow_mut().replace(payload);
+        self.cells.save_payload.borrow_mut().replace(payload);
     }
 
     pub fn save_payload(&self) -> Option<serde_json::Value> {
-        self.save_payload.borrow().owned()
+        self.cells.save_payload.borrow().owned()
     }
 
     /// Immutable encoding of the current save for host publication. Repeated
@@ -1155,7 +1166,7 @@ impl EngineRuntime {
     /// The returned Rc holds no RefCell borrow and remains valid after writes.
     /// The ordinary owned getter and Lua save.get remain detached copies.
     pub fn serialized_save_payload(&self) -> Option<Rc<serde_json::value::RawValue>> {
-        self.save_payload.borrow().encoded()
+        self.cells.save_payload.borrow().encoded()
     }
 
     #[cfg(feature = "dev-tools")]
@@ -1212,7 +1223,7 @@ impl EngineRuntime {
     ) -> Result<WorldSnapshot, Box<Diagnostic>> {
         frame.validate()?;
         let data_tick={
-            let input=self.input.borrow();
+            let input=self.cells.input.borrow();
             if let (Some(pending),Some(incoming))=(&input.pending_data_assets,&frame.data_assets)
                 && pending!=incoming {
                 return Err(Box::new(Diagnostic::error("INPUT_DATA_ASSETS_PENDING","Data receipts are pending",
@@ -1232,7 +1243,7 @@ impl EngineRuntime {
             host_data.push((channel.clone(), Rc::new(value)));
         }
         {
-            let mut input = self.input.borrow_mut();
+            let mut input = self.cells.input.borrow_mut();
             // Retryable host barriers must not discard an unconsumed semantic
             // event. Repeated frames are idempotent; conflicting replacements
             // are rejected before admitting any part of the new frame.
@@ -1266,12 +1277,12 @@ impl EngineRuntime {
             if !frame.presentation_resources.is_empty() { input.pending_presentation = frame.presentation_resources.clone(); }
         }
         if let Some(pointer) = &frame.pointer {
-            let mut input = self.input.borrow_mut();
+            let mut input = self.cells.input.borrow_mut();
             input.pointer.position = pointer.position;
             input.pointer.screen_position = pointer.screen_position.unwrap_or(pointer.position);
             input.pointer.down = pointer.down;
         } else {
-            self.input.borrow_mut().pointer.down = false;
+            self.cells.input.borrow_mut().pointer.down = false;
         }
         self.tick_admitted(data_tick).map_err(|mut diagnostic|{
             if frame.physical.is_some(){diagnostic.facts["physical_input"]=self.physical_input_report();}
@@ -1286,7 +1297,7 @@ impl EngineRuntime {
         input_sequence: Option<&[InputFrame]>,
     ) -> EngineResult<RunReport> {
         #[cfg(feature = "dev-tools")]
-        let mut actions = crate::input_actions::RunActions::new(self.input.borrow().down.keys(), input_sequence);
+        let mut actions = crate::input_actions::RunActions::new(self.cells.input.borrow().down.keys(), input_sequence);
         for frame_index in 0..frames {
             let tick = if let Some(input_sequence) = input_sequence {
                 let default_frame;
@@ -1305,7 +1316,7 @@ impl EngineRuntime {
                 return EngineResult::failure(*err);
             }
             #[cfg(feature = "dev-tools")]
-            actions.note_ui(self.ui.borrow().as_ref());
+            actions.note_ui(self.cells.ui.borrow().as_ref());
         }
         let world = self.observe();
         let digest = match observation_digest(&world) {
@@ -1330,12 +1341,12 @@ impl EngineRuntime {
             observation_digest: digest,
             world,
             save_payload: self.save_payload(),
-            trace: self.trace.borrow().clone(),
+            trace: self.cells.trace.borrow().clone(),
             performance: self.performance_report(),
         });
         #[cfg(feature = "dev-tools")]
         {
-            let reads = Rc::clone(&self.input.borrow().action_reads);
+            let reads = Rc::clone(&self.cells.input.borrow().action_reads);
             let reads = reads.borrow();
             let diagnostic = actions.diagnostic(&self.config, &reads, || {
                 let mut scripts = crate::input_actions::ScriptActions::default();
@@ -1363,37 +1374,37 @@ impl EngineRuntime {
     }
 
     pub fn tick(&mut self) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        let data_tick=self.begin_data_tick(self.input.borrow().pending_data_assets.as_deref())?;
+        let data_tick=self.begin_data_tick(self.cells.input.borrow().pending_data_assets.as_deref())?;
         self.tick_admitted(data_tick)
     }
 
     fn tick_admitted(&mut self, data_tick:Option<crate::data_assets::deferred::Tick>) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        self.input.borrow().physical.healthy().map_err(|e|Box::new(Diagnostic::error("INPUT_PHYSICAL_TERMINAL","Physical input session faulted",e)))?;
-        self.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        self.cells.input.borrow().physical.healthy().map_err(|e|Box::new(Diagnostic::error("INPUT_PHYSICAL_TERMINAL","Physical input session faulted",e)))?;
+        self.cells.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         let started = std::time::Instant::now();
         // External jobs may still be pending. Keep that preflight retryable
         // before activating the spatial update phase.
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            self.jobs.borrow_mut().begin(self.world.borrow().frame)
+            self.cells.jobs.borrow_mut().begin(self.cells.world.borrow().frame)
                 .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         }
-        self.spatial.borrow_mut().begin(self.world.borrow().frame)
+        self.cells.spatial.borrow_mut().begin(self.cells.world.borrow().frame)
             .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        let host_time_tick = host_time::TimeScope::begin(&self.host_time, "tick", self.world.borrow().frame)
+        let host_time_tick = host_time::TimeScope::begin(&self.cells.host_time, "tick", self.cells.world.borrow().frame)
             .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         // Input becomes accepted execution only after every retryable host
         // barrier has passed. A pending spatial/job result is not a failed
         // physical-input execution and must leave the staged batch intact.
-        let input_tick = InputTick::begin(&self.input);
-        let sprite_tick = sprite_resources::Tick::begin(&self.sprite_resources, &self.world,
-            &self.input.borrow().pending_presentation)
+        let input_tick = InputTick::begin(&self.cells.input);
+        let sprite_tick = sprite_resources::Tick::begin(&self.cells.sprite_resources, &self.cells.world,
+            &self.cells.input.borrow().pending_presentation)
             .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        let image_group_tick = crate::image_groups::Tick::begin(&self.image_groups,
-            &self.input.borrow().pending_presentation.image_groups);
+        let image_group_tick = crate::image_groups::Tick::begin(&self.cells.image_groups,
+            &self.cells.input.borrow().pending_presentation.image_groups);
         #[cfg(feature = "phase-profile")]
-        let phase_tick = phase_profile::TickScope::begin(&self.lua, self.world.borrow().frame + 1);
-        let spatial_fault = Rc::clone(&self.spatial);
+        let phase_tick = phase_profile::TickScope::begin(&self.lua, self.cells.world.borrow().frame + 1);
+        let spatial_fault = Rc::clone(&self.cells.spatial);
         let spatial_paths = self.paths.clone();
         let fail_spatial = |message: String| {
             spatial_fault.borrow_mut().abort_tick(message.clone());
@@ -1401,10 +1412,10 @@ impl EngineRuntime {
         };
         let allocated_before = self.lua.used_memory();
         {
-            let mut world = self.world.borrow_mut();
+            let mut world = self.cells.world.borrow_mut();
             world.ticking = true;
             let frame = world.frame;
-            self.script_profile.borrow_mut().begin_update(frame + 1);
+            self.cells.script_profile.borrow_mut().begin_update(frame + 1);
             #[cfg(feature = "audio")]
             if self.systems.is_enabled("audio") {
                 world.audio.begin_frame(frame);
@@ -1429,7 +1440,7 @@ impl EngineRuntime {
             let _watch = script_watchdog::watch(&self.lua, "Game.update", script_watchdog::limit(&self.config));
             #[cfg(feature = "jobs")]
             if self.systems.is_enabled("jobs") {
-                jobs::pump_schedules(&self.lua, &self.jobs, &self.api)
+                jobs::pump_schedules(&self.lua, &self.cells.jobs, &self.api)
                     .map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
             }
             Ok(self.update_fn.call::<()>((self.api.clone(), FIXED_DT)))
@@ -1440,7 +1451,7 @@ impl EngineRuntime {
         if let Some(scope)=&phase_tick { scope.record(phase_profile::Phase::Script,script_time); }
         #[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
         if let Some(probe) = vm_probe {
-            let frame = probe.finish(self.world.borrow().frame + 1, update_returned);
+            let frame = probe.finish(self.cells.world.borrow().frame + 1, update_returned);
             profiling::state(&self.lua).borrow_mut().record_vm(frame);
         }
         #[cfg(feature = "preview-tools")]
@@ -1454,32 +1465,32 @@ impl EngineRuntime {
         let script = match script {
             Err(host) => Err(host),
             Ok(Ok(())) => {
-                self.errors.borrow_mut().recovered.consecutive_script_errors = 0;
+                self.cells.errors.borrow_mut().recovered.consecutive_script_errors = 0;
                 Ok(())
             }
             Ok(Err(error)) => {
                 let diagnostic = Box::new(script_diagnostic(&self.paths, error.to_string()));
                 let recoverable = recoverable_update_error(&error, &diagnostic);
-                let frame = self.world.borrow().frame + 1;
-                self.errors.borrow_mut().recover_script_error(frame, diagnostic, recoverable)
+                let frame = self.cells.world.borrow().frame + 1;
+                self.cells.errors.borrow_mut().recover_script_error(frame, diagnostic, recoverable)
             }
         };
         #[cfg(feature = "jobs")]
         if let Err(error) = &script {
-            self.jobs.borrow_mut().fail(error.explanation.clone());
+            self.cells.jobs.borrow_mut().fail(error.explanation.clone());
         }
         if let Err(error) = &script {
-            self.spatial.borrow_mut().abort_tick(error.explanation.clone());
+            self.cells.spatial.borrow_mut().abort_tick(error.explanation.clone());
         }
         script?;
         let (physics_result, physics_time) = timed(|| -> Result<(), Box<Diagnostic>> {
             #[cfg(feature = "physics2d")]
             if self.systems.is_enabled("physics2d") {
-                self.world.borrow_mut().step_physics(FIXED_DT);
+                self.cells.world.borrow_mut().step_physics(FIXED_DT);
             }
             #[cfg(feature = "physics3d")]
             if self.systems.is_enabled("physics3d") {
-                let mut world = self.world.borrow_mut();
+                let mut world = self.cells.world.borrow_mut();
                 let world = &mut *world;
                 if let Some(physics) = &mut world.physics3d {
                     physics
@@ -1499,29 +1510,29 @@ impl EngineRuntime {
         if let Some(scope)=&phase_tick { scope.record(phase_profile::Phase::Physics,physics_time); }
         #[cfg(feature = "jobs")]
         if let Err(error) = &physics_result {
-            self.jobs.borrow_mut().fail(error.explanation.clone());
+            self.cells.jobs.borrow_mut().fail(error.explanation.clone());
         }
         if let Err(error) = &physics_result {
-            self.spatial.borrow_mut().abort_tick(error.explanation.clone());
+            self.cells.spatial.borrow_mut().abort_tick(error.explanation.clone());
         }
         physics_result?;
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            self.jobs
+            self.cells.jobs
                 .borrow_mut()
                 .finish()
                 .map_err(&fail_spatial)?;
         }
-        let spatial_result = self.spatial.borrow_mut().finish();
+        let spatial_result = self.cells.spatial.borrow_mut().finish();
         if let Err(error) = spatial_result {
             #[cfg(feature = "jobs")]
-            self.jobs.borrow_mut().fail(error.clone());
+            self.cells.jobs.borrow_mut().fail(error.clone());
             // finish already retired work and retained its detailed terminal
             // diagnostic. Do not overwrite it with a generic host failure.
             return Err(Box::new(script_diagnostic(&self.paths, error)));
         }
         {
-            let mut world = self.world.borrow_mut();
+            let mut world = self.cells.world.borrow_mut();
             // Before the frame advances, so an attached source is observed at
             // the position its entity actually holds this frame.
             #[cfg(feature = "audio")]
@@ -1533,7 +1544,7 @@ impl EngineRuntime {
             world.time_seconds = world.frame as f64 / 60.0;
         }
         {
-            let mut world = self.world.borrow_mut();
+            let mut world = self.cells.world.borrow_mut();
             let frame = world.frame;
             #[cfg(feature = "audio")]
             if self.systems.is_enabled("audio") {
@@ -1573,7 +1584,7 @@ impl EngineRuntime {
             }
 
             let (total, spans) = {
-                let mut profile = self.script_profile.borrow_mut();
+                let mut profile = self.cells.script_profile.borrow_mut();
                 profile.end_frame();
                 let total = started.elapsed();
                 (total, profile.frame_spans(self.performance.keeps(total)))
@@ -1594,7 +1605,7 @@ impl EngineRuntime {
         sprite_tick.commit();
         image_group_tick.commit();
         if let Some(tick)=data_tick {tick.commit();}
-        snapshot.physical_input_receipt=self.input.borrow().physical.receipt.clone();
+        snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
         #[cfg(feature = "phase-profile")]
         if let Some(scope)=phase_tick { scope.complete(); }
         Ok(snapshot)
@@ -1648,22 +1659,22 @@ impl EngineRuntime {
             std::time::Duration::from_secs_f64(FIXED_DT),
         );
         report.startup = Some(self.startup);
-        self.script_profile.borrow().apply(&mut report);
+        self.cells.script_profile.borrow().apply(&mut report);
         report
     }
 
     pub fn observe(&self) -> WorldSnapshot {
         #[cfg(feature = "phase-profile")]
-        let mut snapshot = phase_profile::measure(&self.lua,phase_profile::Phase::WorldSnapshot,||self.world.borrow().snapshot());
+        let mut snapshot = phase_profile::measure(&self.lua,phase_profile::Phase::WorldSnapshot,||self.cells.world.borrow().snapshot());
         #[cfg(not(feature = "phase-profile"))]
-        let mut snapshot = self.world.borrow().snapshot();
+        let mut snapshot = self.cells.world.borrow().snapshot();
         let host_state=|| {
-            snapshot.physical_input_receipt=self.input.borrow().physical.receipt.clone();
-            snapshot.spatial = self.spatial.borrow().snapshot();
-            snapshot.recovered_errors = self.errors.borrow().report();
+            snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
+            snapshot.spatial = self.cells.spatial.borrow().snapshot();
+            snapshot.recovered_errors = self.cells.errors.borrow().report();
             #[cfg(feature = "jobs")]
             if self.systems.is_enabled("jobs") {
-                snapshot.jobs = Some(self.jobs.borrow().snapshot());
+                snapshot.jobs = Some(self.cells.jobs.borrow().snapshot());
             }
         };
         #[cfg(feature = "phase-profile")]
@@ -1671,79 +1682,79 @@ impl EngineRuntime {
         #[cfg(not(feature = "phase-profile"))]
         { let mut host_state=host_state;host_state(); }
         #[cfg(feature = "phase-profile")]
-        { snapshot.observations = phase_profile::measure(&self.lua,phase_profile::Phase::ObservationsClone,||self.observations.borrow().clone());
-          snapshot.ui = phase_profile::measure(&self.lua,phase_profile::Phase::UiClone,||self.ui.borrow().clone()); }
+        { snapshot.observations = phase_profile::measure(&self.lua,phase_profile::Phase::ObservationsClone,||self.cells.observations.borrow().clone());
+          snapshot.ui = phase_profile::measure(&self.lua,phase_profile::Phase::UiClone,||self.cells.ui.borrow().clone()); }
         #[cfg(not(feature = "phase-profile"))]
         {
-        snapshot.observations = self.observations.borrow().clone();
+        snapshot.observations = self.cells.observations.borrow().clone();
         // The validated Rust tree has no authored/live Lua aliases. A snapshot
         // retains its immutable generation; writers detach with Arc::make_mut.
-        snapshot.ui = self.ui.borrow().clone();
+        snapshot.ui = self.cells.ui.borrow().clone();
         }
         snapshot
     }
 
-    pub fn physical_input_report(&self)->serde_json::Value {self.input.borrow().physical.report()}
+    pub fn physical_input_report(&self)->serde_json::Value {self.cells.input.borrow().physical.report()}
 
     /// Return only the semantic observations used by host-side agents.
     ///
     /// Unlike `observe`, this avoids cloning the complete world snapshot
     /// (entities, particles, UI, and jobs) for frequent polling requests.
     pub fn semantic_observations(&self) -> BTreeMap<String, serde_json::Value> {
-        self.observations.borrow().to_owned_map()
+        self.cells.observations.borrow().to_owned_map()
     }
 
     /// Current simulation frame without constructing a world snapshot.
     pub fn current_frame(&self) -> u64 {
-        self.world.borrow().frame
+        self.cells.world.borrow().frame
     }
 
     /// Host-owned executor selection. Configure before the first simulation tick.
     pub fn set_spatial_executor(&mut self, executor: Box<dyn crate::spatial::SpatialExecutor>) -> Result<(), String> {
-        self.spatial.borrow_mut().set_executor(executor)
+        self.cells.spatial.borrow_mut().set_executor(executor)
     }
 
     /// The asynchronous host executes drained tasks before the following tick.
     pub fn set_spatial_external_backend(&mut self, name: String) -> Result<(), String> {
-        self.spatial.borrow_mut().set_external_backend(name)
+        self.cells.spatial.borrow_mut().set_external_backend(name)
     }
 
     pub fn drain_spatial_tasks(&mut self) -> Vec<SpatialTask> {
-        self.spatial.borrow_mut().drain_tasks()
+        self.cells.spatial.borrow_mut().drain_tasks()
     }
 
     pub fn complete_spatial_task(&mut self, id: u64, result: crate::spatial::SpatialBatchResult) -> Result<(), String> {
-        self.spatial.borrow_mut().complete(id, result)
+        self.cells.spatial.borrow_mut().complete(id, result)
     }
 
     /// Optional host diagnostics accompany completion without changing the
     /// result, ticket lifecycle, or canonical state. Older hosts may omit them.
     pub fn complete_spatial_task_with_profile(&mut self, id: u64, result: crate::spatial::SpatialBatchResult, profile: Option<crate::spatial::SpatialExecutionProfile>) -> Result<(), String> {
-        self.spatial.borrow_mut().complete_with_profile(id, result, profile)
+        self.cells.spatial.borrow_mut().complete_with_profile(id, result, profile)
     }
 
     pub fn spatial_profile(&self) -> serde_json::Value {
-        self.spatial.borrow().profile()
+        self.cells.spatial.borrow().profile()
     }
 
     /// The latest detached diagnostic remains readable after a failed tick.
     pub fn spatial_diagnostic(&self) -> Option<crate::diagnostics::EngineDiagnostic> {
-        self.spatial.borrow().last_diagnostic()
+        self.cells.spatial.borrow().last_diagnostic()
     }
 
     pub fn spatial_report(&self) -> serde_json::Value {
-        self.spatial.borrow().info()
+        self.cells.spatial.borrow().info()
     }
 
     pub fn fail_spatial(&mut self, message: String) {
-        self.spatial.borrow_mut().fail(message);
+        self.cells.spatial.borrow_mut().fail(message);
     }
 
     /// UJB1 host transport; opaque payloads never pass through JSON values.
     pub fn jobs_binary_request(&mut self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            return self.jobs.borrow_mut().binary(bytes);
+            return self.cells.jobs.borrow_mut().binary(bytes);
         }
         let _ = bytes;
         Err("JOBS_SYSTEM_DISABLED".into())
@@ -1767,7 +1778,7 @@ impl EngineRuntime {
     ) -> Result<serde_json::Value, String> {
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            return self.jobs.borrow_mut().host(request);
+            return self.cells.jobs.borrow_mut().host(request);
         }
         let _ = request;
         Err("JOBS_SYSTEM_DISABLED".into())
@@ -1788,7 +1799,7 @@ impl EngineRuntime {
     pub fn jobs_report(&self) -> Option<serde_json::Value> {
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            return Some(self.jobs.borrow().report());
+            return Some(self.cells.jobs.borrow().report());
         }
         None
     }
@@ -1805,7 +1816,7 @@ impl EngineRuntime {
 
     #[cfg(feature = "dev-tools")]
     pub(crate) fn take_developer_trace(&mut self) -> Vec<serde_json::Value> {
-        std::mem::take(&mut *self.trace.borrow_mut())
+        std::mem::take(&mut *self.cells.trace.borrow_mut())
             .into_iter()
             .map(|event| serde_json::to_value(event).expect("trace serializes"))
             .collect()
@@ -1824,17 +1835,17 @@ impl EngineRuntime {
         operations: &[crate::developer::EnactOperation],
         dry_run: bool,
     ) -> Result<(WorldSnapshot, Vec<serde_json::Value>), Box<Diagnostic>> {
-        let mut world = self.world.borrow().clone();
-        let mut ui = self.ui.borrow().clone();
+        let mut world = self.cells.world.borrow().clone();
+        let mut ui = self.cells.ui.borrow().clone();
         let results =
             crate::developer::apply_operations(&mut world, &mut ui, &self.systems, operations)?;
         world.follow_audio_entities();
         let mut snapshot = world.snapshot();
-        snapshot.observations = self.observations.borrow().clone();
+        snapshot.observations = self.cells.observations.borrow().clone();
         snapshot.ui = ui.clone();
         if !dry_run {
-            *self.world.borrow_mut() = world;
-            *self.ui.borrow_mut() = ui;
+            *self.cells.world.borrow_mut() = world;
+            *self.cells.ui.borrow_mut() = ui;
         }
         Ok((snapshot, results))
     }
@@ -1929,8 +1940,8 @@ impl EngineRuntime {
 
         // A candidate gets its own Lua state so top-level evaluation cannot
         // mutate the live script state before the candidate is accepted.
-        self.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        self.input.borrow().physical.healthy().map_err(|e|Box::new(script_diagnostic(&self.paths,e)))?;
+        self.cells.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        self.cells.input.borrow().physical.healthy().map_err(|e|Box::new(script_diagnostic(&self.paths,e)))?;
         let candidate_lua = determinism::new_vm()?;
         install_require(&candidate_lua, &self.config, &self.paths, ScriptModules::Source(Rc::clone(&modules)))?;
         let watch = script_watchdog::watch(&candidate_lua, script_watchdog::TOP_LEVEL, limit);
@@ -1948,39 +1959,9 @@ impl EngineRuntime {
         let has_on_reload = on_reload.is_some();
         let rollback = self.capture_reload_state();
 
-        // onReload is allowed to update the world. Run it against a complete
-        // private clone so every world-owned subsystem, including audio and
-        // effect handles, is discarded together if the candidate fails. The
-        // old Rc cell remains the live cell until commit.
-        let candidate_world = if on_reload.is_some() {
-            Rc::new(RefCell::new(self.world.borrow().clone()))
-        } else {
-            Rc::clone(&self.world)
-        };
-        let candidate_api_state = ApiState {
-            sprite_resources: Rc::new(RefCell::new(self.sprite_resources.borrow().clone())),
-            image_groups: Rc::new(RefCell::new(self.image_groups.borrow().clone())),
-            host_time: Rc::new(RefCell::new(self.host_time.borrow().clone())),
-            spatial: Rc::new(RefCell::new(self.spatial.borrow().reload_candidate())),
-            runtime_packages: self.config.runtime_packages.clone(),
-            #[cfg(feature = "jobs")]
-            jobs: Rc::new(RefCell::new(self.jobs.borrow().reload_candidate())),
-            debug_tools: Rc::new(RefCell::new(preview::DebugTools::with_revision(
-                self.debug_tools.borrow().revision + 1,
-            ))),
-            world: Rc::clone(&candidate_world),
-            input: Rc::clone(&self.input),
-            random: Rc::clone(&self.random),
-            trace: Rc::clone(&self.trace),
-            observations: Rc::clone(&self.observations),
-            ui: Rc::clone(&self.ui),
-            ui_viewport: Rc::clone(&self.ui_viewport),
-            save_payload: Rc::clone(&self.save_payload),
-            data_assets: Rc::clone(&self.data_assets),
-            script_profile: Rc::clone(&self.script_profile),
-            pure_view: Rc::new(std::cell::Cell::new(0)),
-            errors: Rc::clone(&self.errors),
-        };
+        // onReload is allowed to update the world, so it gets a private world
+        // (see ApiState::reload_candidate). The live cells stay live until commit.
+        let candidate_api_state = self.cells.reload_candidate(has_on_reload);
         let candidate_api = match build_api(&candidate_lua, &candidate_api_state, &self.systems) {
             Ok(api) => api,
             Err(err) => {
@@ -1992,7 +1973,7 @@ impl EngineRuntime {
                 )));
             }
         };
-        let candidate_time = host_time::TimeScope::begin(&candidate_api_state.host_time, "reload", self.world.borrow().frame)
+        let candidate_time = host_time::TimeScope::begin(&candidate_api_state.host_time, "reload", self.cells.world.borrow().frame)
             .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         let watch = script_watchdog::watch(&candidate_lua, "Game.onReload", limit);
         let reloaded = on_reload.map_or(Ok(()), |on_reload| on_reload.call::<()>(candidate_api.clone()));
@@ -2007,26 +1988,14 @@ impl EngineRuntime {
             return Err(Box::new(script_diagnostic(&self.paths, error)));
         }
 
-        if has_on_reload {
-            self.world = candidate_world;
-        }
-        self.spatial = Rc::clone(&candidate_api_state.spatial);
-        self.sprite_resources = Rc::clone(&candidate_api_state.sprite_resources);
-        self.image_groups = Rc::clone(&candidate_api_state.image_groups);
-        self.host_time = Rc::clone(&candidate_api_state.host_time);
-        self.spatial.borrow_mut().loaded();
-        #[cfg(feature = "jobs")]
-        {
-            candidate_api_state.jobs.borrow_mut().loaded();
-            self.jobs = Rc::clone(&candidate_api_state.jobs);
-        }
+        self.cells = candidate_api_state;
+        self.cells.loaded();
         self.generation += 1;
-        self.trace.borrow_mut().push(TraceEvent {
-            frame: self.world.borrow().frame,
+        self.cells.trace.borrow_mut().push(TraceEvent {
+            frame: self.cells.world.borrow().frame,
             event: "script_reloaded".to_string(),
             details: serde_json::json!({"generation": self.generation, "state_policy": "rust_owned_state_preserved"}),
         });
-        self.debug_tools = Rc::clone(&candidate_api_state.debug_tools);
         self.lua = candidate_lua;
         self.api = candidate_api;
         self.update_fn = update_fn;
@@ -2053,14 +2022,14 @@ impl EngineRuntime {
     #[cfg(feature = "dev-tools")]
     fn capture_reload_state(&self) -> ReloadRollbackState {
         ReloadRollbackState {
-            deferred:self.data_assets.borrow().deferred.clone(),
-            input: self.input.borrow().clone(),
-            random: self.random.borrow().clone(),
-            trace: self.trace.borrow().clone(),
-            observations: self.observations.borrow().clone(),
-            ui: self.ui.borrow().clone(),
-            ui_viewport: *self.ui_viewport.borrow(),
-            save_payload: self.save_payload.borrow().clone(),
+            deferred:self.cells.data_assets.borrow().deferred.clone(),
+            input: self.cells.input.borrow().clone(),
+            random: self.cells.random.borrow().clone(),
+            trace: self.cells.trace.borrow().clone(),
+            observations: self.cells.observations.borrow().clone(),
+            ui: self.cells.ui.borrow().clone(),
+            ui_viewport: *self.cells.ui_viewport.borrow(),
+            save_payload: self.cells.save_payload.borrow().clone(),
             generation: self.generation,
             last_seen_script_stamp: self.last_seen_script_stamp.clone(),
             script_source: self.script_source.clone(),
@@ -2069,14 +2038,14 @@ impl EngineRuntime {
 
     #[cfg(feature = "dev-tools")]
     fn restore_failed_reload(&mut self, state: ReloadRollbackState) {
-        self.data_assets.borrow_mut().deferred=state.deferred;
-        *self.input.borrow_mut() = state.input;
-        *self.random.borrow_mut() = state.random;
-        *self.trace.borrow_mut() = state.trace;
-        *self.observations.borrow_mut() = state.observations;
-        *self.ui.borrow_mut() = state.ui;
-        *self.ui_viewport.borrow_mut() = state.ui_viewport;
-        *self.save_payload.borrow_mut() = state.save_payload;
+        self.cells.data_assets.borrow_mut().deferred=state.deferred;
+        *self.cells.input.borrow_mut() = state.input;
+        *self.cells.random.borrow_mut() = state.random;
+        *self.cells.trace.borrow_mut() = state.trace;
+        *self.cells.observations.borrow_mut() = state.observations;
+        *self.cells.ui.borrow_mut() = state.ui;
+        *self.cells.ui_viewport.borrow_mut() = state.ui_viewport;
+        *self.cells.save_payload.borrow_mut() = state.save_payload;
         self.generation = state.generation;
         self.last_seen_script_stamp = state.last_seen_script_stamp;
         self.script_source = state.script_source;

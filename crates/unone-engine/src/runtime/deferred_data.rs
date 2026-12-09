@@ -6,7 +6,7 @@ impl EngineRuntime {
         &self,
         explicit: Option<&[DataAssetReceipt]>,
     ) -> Result<Option<Tick>, Box<Diagnostic>> {
-        Tick::begin(&self.data_assets, explicit).map_err(|e| {
+        Tick::begin(&self.cells.data_assets, explicit).map_err(|e| {
             Box::new(Diagnostic::error(
                 "INPUT_DATA_ASSETS_INVALID",
                 "Deferred data did not match its receipt",
@@ -20,17 +20,17 @@ impl EngineRuntime {
         &mut self,
         read: impl FnMut(&str) -> Result<Vec<u8>, String> + 'static,
     ) {
-        self.data_assets.borrow_mut().reader.0 = Some(Box::new(read));
+        self.cells.data_assets.borrow_mut().reader.0 = Some(Box::new(read));
     }
     pub fn last_data_receipts(&self) -> Option<Vec<DataAssetReceipt>> {
-        let store = self.data_assets.borrow();
+        let store = self.cells.data_assets.borrow();
         (!store.deferred.is_empty()).then(|| store.last_receipts.clone())
     }
     #[cfg(feature = "dev-tools")]
     pub(crate) fn data_receipt_recording_bound(&self) -> usize {
         // A token can complete at most once per tick. Include the longest
         // encoded receipt for each id in the debugger's admission budget.
-        let assets = self.data_assets.borrow();
+        let assets = self.cells.data_assets.borrow();
         if assets.deferred.is_empty() {
             return 0;
         }
@@ -42,7 +42,7 @@ impl EngineRuntime {
         }).sum()
     }
     pub fn data_asset_request_plan(&self, session: u32, after: u32) -> Option<serde_json::Value> {
-        let store = self.data_assets.borrow();
+        let store = self.cells.data_assets.borrow();
         let deferred = &store.deferred;
         (after!=deferred.revision).then(||{
             let requests:Vec<_>=deferred.requests().map(|(request,id)|serde_json::json!({ "id":id, "request":request })).collect();
@@ -51,7 +51,7 @@ impl EngineRuntime {
     }
     /// The host fills this allocation synchronously before the next Core call.
     pub fn reserve_deferred_bytes(&mut self, request: u32, length: usize) -> Option<*mut u8> {
-        self.data_assets
+        self.cells.data_assets
             .borrow_mut()
             .deferred
             .reserve(request, length)

@@ -33,11 +33,11 @@ impl EngineRuntime {
         Ok(())
     }
     /// Detached diagnostics. Reading does not sample time or advance replay.
-    pub fn host_time_report(&self) -> serde_json::Value { self.host_time.borrow().report() }
-    pub fn host_time_tape(&self) -> Option<crate::HostTimeTape> { self.host_time.borrow().tape() }
+    pub fn host_time_report(&self) -> serde_json::Value { self.cells.host_time.borrow().report() }
+    pub fn host_time_tape(&self) -> Option<crate::HostTimeTape> { self.cells.host_time.borrow().tape() }
     #[cfg(feature = "dev-tools")]
-    pub(crate) fn host_time_recorded_prefix(&self) -> Option<crate::HostTimeTape> { self.host_time.borrow().recorded_prefix() }
-    pub fn host_time_replay_complete(&self) -> Result<(), String> { self.host_time.borrow().replay_complete() }
+    pub(crate) fn host_time_recorded_prefix(&self) -> Option<crate::HostTimeTape> { self.cells.host_time.borrow().recorded_prefix() }
+    pub fn host_time_replay_complete(&self) -> Result<(), String> { self.cells.host_time.borrow().replay_complete() }
 
     /// Recorder override is applied before Game.start, including file-backed scenes/jobs.
     #[cfg(feature = "dev-tools")]

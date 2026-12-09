@@ -188,7 +188,7 @@ impl EngineRuntime {
             _ => {}
         }
         if matches!(request, PreviewRequest::Tools {}) {
-            return Ok(serde_json::json!({"tools":self.debug_tools.borrow().describe()}));
+            return Ok(serde_json::json!({"tools":self.cells.debug_tools.borrow().describe()}));
         }
         match &request {
             PreviewRequest::ProfileStart { sampling } => {
@@ -208,12 +208,12 @@ impl EngineRuntime {
                 }
                 self.performance = PerformanceCollector::default();
                 #[cfg(feature = "jobs")]
-                self.jobs.borrow_mut().profile_start();
-                profiling::start(&self.lua, self.world.borrow().frame, *sampling);
+                self.cells.jobs.borrow_mut().profile_start();
+                profiling::start(&self.lua, self.cells.world.borrow().frame, *sampling);
             }
             PreviewRequest::ProfileStop {} => {
                 #[cfg(feature = "jobs")]
-                self.jobs.borrow_mut().profile_stop();
+                self.cells.jobs.borrow_mut().profile_stop();
                 self.lua.remove_interrupt();
                 profiling::state(&self.lua).borrow_mut().active = false;
             }
@@ -227,7 +227,7 @@ impl EngineRuntime {
         ) {
             return Ok(
                 serde_json::json!({"performance":self.performance_report(),"window":profiling::state(&self.lua).borrow().report(),
-                "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.world.borrow().frame,"jobs":self.jobs_report()}),
+                "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.cells.world.borrow().frame,"jobs":self.jobs_report()}),
             );
         }
         if let PreviewRequest::Invoke {
@@ -238,7 +238,7 @@ impl EngineRuntime {
         {
             let result = (|| -> mlua::Result<()> {
                 let (callback, checkbox) = {
-                    let tools = self.debug_tools.borrow();
+                    let tools = self.cells.debug_tools.borrow();
                     if revision != tools.revision {
                         return Err(error("DEBUG_STALE_REVISION: refresh tools before invoking"));
                     }
@@ -267,7 +267,7 @@ impl EngineRuntime {
                 let _watch = script_watchdog::watch(&self.lua, "A developer tool callback", script_watchdog::limit(&self.config));
                 callback.call::<()>(value)?;
                 if checkbox {
-                    self.debug_tools
+                    self.cells.debug_tools
                         .borrow_mut()
                         .set(&id, Value::Boolean(value.unwrap()))?;
                 }
@@ -283,9 +283,9 @@ impl EngineRuntime {
                 error.to_string(),
             ))
         })?;
-        let trace = self.trace.borrow();
+        let trace = self.cells.trace.borrow();
         Ok(serde_json::json!({
-            "tools":self.debug_tools.borrow().describe(),
+            "tools":self.cells.debug_tools.borrow().describe(),
             "observation":{"project":self.config.name,"world":snapshot,"observation_digest":digest,"save_payload":self.save_payload()},
             "performance":self.performance_report(),
             "logs":trace.iter().rev().take(200).rev().collect::<Vec<_>>(),

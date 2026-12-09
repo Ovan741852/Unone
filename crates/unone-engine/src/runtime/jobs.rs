@@ -899,7 +899,7 @@ end}
     fn binary_and_inline_match_every_tick_without_json_byte_arrays() {
         let mut a = runtime(SOURCE);
         let mut b = runtime(SOURCE);
-        b.jobs.borrow_mut().inline = true;
+        b.cells.jobs.borrow_mut().inline = true;
         a.jobs_host_request(serde_json::json!({"kind":"configure","workers":2}))
             .unwrap();
         for _ in 0..30 {
@@ -932,7 +932,7 @@ end}
         let source=SOURCE.replace("id=api.jobs.submit('twice',input)","id=api.jobs.submit('twice',input);local extra=api.jobs.submit('twice',input);api.jobs.cancel(extra)");
         let mut external = runtime(&source);
         let mut inline = runtime(&source);
-        inline.jobs.borrow_mut().inline = true;
+        inline.cells.jobs.borrow_mut().inline = true;
         external
             .jobs_host_request(serde_json::json!({"kind":"configure","workers":2}))
             .unwrap();
@@ -958,7 +958,7 @@ end}
         let r = runtime(
             "return {start=function(api)api.jobs.register('a','return function(b)return b end');api.jobs.schedule('a',{every_ticks=1},function()local unused=api;return buffer.create(0)end,function()local unused=api end)end,update=function()end}",
         );
-        let weak = std::rc::Rc::downgrade(&r.jobs);
+        let weak = std::rc::Rc::downgrade(&r.cells.jobs);
         drop(r);
         assert!(
             weak.upgrade().is_none(),
@@ -976,7 +976,7 @@ return {start=function(api)
 end,update=function(api)n+=1 end}"#;
         let mut a = runtime(source);
         let mut b = runtime(source);
-        b.jobs.borrow_mut().inline = true;
+        b.cells.jobs.borrow_mut().inline = true;
         for tick in 1..=10 {
             let x = a.tick().unwrap();
             let y = b.tick().unwrap();
@@ -992,7 +992,7 @@ end,update=function(api)n+=1 end}"#;
                 assert_eq!(x.observations["occurrence"], 3);
             }
         }
-        assert!(a.jobs.borrow().schedules.is_empty());
+        assert!(a.cells.jobs.borrow().schedules.is_empty());
         assert_eq!(a.jobs_report().unwrap()["totals"]["completed"], 3);
     }
     #[test]
@@ -1043,7 +1043,7 @@ end,update=function(api)n+=1 end}"#;
     fn real_lua_jobs_copy_input_and_match_inline_replay_every_tick() {
         let mut threaded = runtime(SOURCE);
         let mut inline = runtime(SOURCE);
-        inline.jobs.borrow_mut().inline = true;
+        inline.cells.jobs.borrow_mut().inline = true;
         for frame in 1..=30 {
             let a = threaded.tick().unwrap();
             let b = inline.tick().unwrap();
@@ -1094,7 +1094,7 @@ end,update=function(api)n+=1 end}"#;
         for _ in 0..10 {
             r.tick().unwrap();
         }
-        assert_eq!(r.jobs.borrow().entries.len(), 1);
+        assert_eq!(r.cells.jobs.borrow().entries.len(), 1);
     }
     #[test]
     fn unconsumed_results_and_submission_limits_are_bounded() {
@@ -1185,16 +1185,16 @@ end,update=function(api)n+=1 end}"#;
             .unwrap();
         assert_eq!(later["jobs"]["totals"], stopped["jobs"]["totals"]);
         assert_eq!(later["jobs"]["recent"], stopped["jobs"]["recent"]);
-        let old = r.jobs.borrow().entries.keys().next().unwrap().clone();
+        let old = r.cells.jobs.borrow().entries.keys().next().unwrap().clone();
         r.reload_source("return {start=function()end,update=function()end,onReload=function(api)api.jobs.register('twice','return function(b)return b end')end}").unwrap();
         assert!(
-            r.jobs
+            r.cells.jobs
                 .borrow()
                 .validate_id(&old)
                 .unwrap_err()
                 .contains("JOB_HANDLE_STALE")
         );
-        assert!(r.jobs.borrow().entries.is_empty());
+        assert!(r.cells.jobs.borrow().entries.is_empty());
         r.tick().unwrap();
     }
     #[test]
@@ -1248,11 +1248,11 @@ end,update=function(api)n+=1 end}"#;
                     .unwrap()
                     .into_runtime(42)
                     .unwrap();
-                r.jobs.borrow_mut().inline = inline;
+                r.cells.jobs.borrow_mut().inline = inline;
                 for _ in 0..20 {
                     r.tick().unwrap();
                 }
-                r.jobs.borrow_mut().metrics = Metrics::default();
+                r.cells.jobs.borrow_mut().metrics = Metrics::default();
                 let mut raw = Vec::new();
                 let mut digests = Vec::new();
                 for _ in 0..120 {

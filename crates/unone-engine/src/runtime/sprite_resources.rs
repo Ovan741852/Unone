@@ -244,13 +244,13 @@ impl Drop for Tick {
 impl EngineRuntime {
     /// A detached plan, reconciled against live entities without changing World.
     pub fn sprite_resource_plan(&self) -> Vec<SpriteResourcePlan> {
-        let mut registry = self.sprite_resources.borrow_mut();
-        registry.reconcile(&self.world.borrow()); registry.plan()
+        let mut registry = self.cells.sprite_resources.borrow_mut();
+        registry.reconcile(&self.cells.world.borrow()); registry.plan()
     }
     /// Unchanged polls do not copy shader definitions or asset strings.
     pub fn sprite_resource_plan_since(&self, after: Option<u64>) -> SpriteResourcePlanUpdate {
-        let mut registry = self.sprite_resources.borrow_mut();
-        registry.reconcile(&self.world.borrow()); registry.plan_since(after)
+        let mut registry = self.cells.sprite_resources.borrow_mut();
+        registry.reconcile(&self.cells.world.borrow()); registry.plan_since(after)
     }
 }
 

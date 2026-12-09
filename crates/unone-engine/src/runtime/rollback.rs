@@ -55,14 +55,14 @@ impl EngineRuntime {
 
     /// Why this runtime cannot be checkpointed right now, if it cannot.
     fn rollback_blocker(&self) -> Option<&'static str> {
-        if !self.data_assets.borrow().deferred.is_empty() {
+        if !self.cells.data_assets.borrow().deferred.is_empty() {
             return Some("the project declares on-demand data, whose delivery and host requests cross ticks");
         }
-        if self.spatial.borrow().rollback_blocked() {
+        if self.cells.spatial.borrow().rollback_blocked() {
             return Some("the game uses spatial batches (api.spatial), whose queries finish on later ticks");
         }
         #[cfg(feature = "jobs")]
-        if self.jobs.borrow().rollback_blocked() {
+        if self.cells.jobs.borrow().rollback_blocked() {
             return Some("jobs are scheduled or in flight (api.jobs), and their results arrive on later ticks");
         }
         None
@@ -95,15 +95,15 @@ impl EngineRuntime {
             }
         };
         Ok(Checkpoint {
-            world: copy(&self.world),
-            input: copy(&self.input),
-            random: copy(&self.random),
-            observations: copy(&self.observations),
-            ui: copy(&self.ui),
-            save_payload: copy(&self.save_payload),
-            sprite_resources: copy(&self.sprite_resources),
-            host_time: copy(&self.host_time),
-            spatial_frame: self.spatial.borrow().frame_mark(),
+            world: copy(&self.cells.world),
+            input: copy(&self.cells.input),
+            random: copy(&self.cells.random),
+            observations: copy(&self.cells.observations),
+            ui: copy(&self.cells.ui),
+            save_payload: copy(&self.cells.save_payload),
+            sprite_resources: copy(&self.cells.sprite_resources),
+            host_time: copy(&self.cells.host_time),
+            spatial_frame: self.cells.spatial.borrow().frame_mark(),
             game,
         })
     }
@@ -117,15 +117,15 @@ impl EngineRuntime {
                 format!("Rollback checkpoints are not available while {reason}."),
             )));
         }
-        *self.world.borrow_mut() = checkpoint.world.clone();
-        *self.input.borrow_mut() = checkpoint.input.clone();
-        *self.random.borrow_mut() = checkpoint.random.clone();
-        *self.observations.borrow_mut() = checkpoint.observations.clone();
-        *self.ui.borrow_mut() = checkpoint.ui.clone();
-        *self.save_payload.borrow_mut() = checkpoint.save_payload.clone();
-        *self.sprite_resources.borrow_mut() = checkpoint.sprite_resources.clone();
-        *self.host_time.borrow_mut() = checkpoint.host_time.clone();
-        self.spatial.borrow_mut().restore_frame_mark(checkpoint.spatial_frame);
+        *self.cells.world.borrow_mut() = checkpoint.world.clone();
+        *self.cells.input.borrow_mut() = checkpoint.input.clone();
+        *self.cells.random.borrow_mut() = checkpoint.random.clone();
+        *self.cells.observations.borrow_mut() = checkpoint.observations.clone();
+        *self.cells.ui.borrow_mut() = checkpoint.ui.clone();
+        *self.cells.save_payload.borrow_mut() = checkpoint.save_payload.clone();
+        *self.cells.sprite_resources.borrow_mut() = checkpoint.sprite_resources.clone();
+        *self.cells.host_time.borrow_mut() = checkpoint.host_time.clone();
+        self.cells.spatial.borrow_mut().restore_frame_mark(checkpoint.spatial_frame);
         if let (Some((_, load)), Some(state)) = (&self.state_hooks, &checkpoint.game) {
             let state = bindings::value::json_to_lua(&self.lua, state.clone())
                 .map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;

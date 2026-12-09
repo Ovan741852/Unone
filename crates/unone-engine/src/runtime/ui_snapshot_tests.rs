@@ -23,7 +23,7 @@ fn unchanged_observation_and_snapshot_clones_share_the_validated_generation() {
     let mut runtime=game("return {start=function(api)api.ui.setRoot(root)end,update=function()end}");
     let before=runtime.observe();
     let tree=before.ui.as_ref().unwrap();
-    assert!(Arc::ptr_eq(tree,runtime.ui.borrow().as_ref().unwrap()));
+    assert!(Arc::ptr_eq(tree,runtime.cells.ui.borrow().as_ref().unwrap()));
     for _ in 0..4 {
         let observed=runtime.observe();
         assert!(Arc::ptr_eq(tree,observed.ui.as_ref().unwrap()));
@@ -72,7 +72,7 @@ fn detached_snapshot_edits_and_runtime_clear_do_not_mutate_or_retain_other_gener
     assert_eq!(runtime.observe().ui.as_ref().unwrap().id,"screen");
     assert_eq!(saved.ui.as_ref().unwrap().id,"screen");
     assert!(!Arc::ptr_eq(detached.ui.as_ref().unwrap(),saved.ui.as_ref().unwrap()));
-    *runtime.ui.borrow_mut()=None;
+    *runtime.cells.ui.borrow_mut()=None;
     assert!(runtime.observe().ui.is_none());
     drop(runtime);
     assert!(weak.upgrade().is_some(),"a snapshot owns its tree after runtime reset/drop");
