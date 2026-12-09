@@ -39,8 +39,7 @@ struct ReloadRollbackState {
     save_payload: SaveState,
 }
 
-/// A script evaluated in its own VM, not yet bound to an Engine API. The VM
-/// is declared last so it is dropped after the functions that live in it.
+/// A script evaluated in its own VM, not yet bound to an Engine API.
 #[cfg(feature = "dev-tools")]
 struct ReloadCandidate {
     update_fn: Function,
@@ -69,14 +68,7 @@ impl EngineRuntime {
             })?;
             timed_startup(&mut self.startup, StartupPhase::Script, || evaluate_script(&self.script.lua, &self.paths, &source))?
         };
-        let update_fn = script_entrypoint(&table, "update", &self.paths)?;
-        let start_fn = script_entrypoint(&table, "start", &self.paths)?;
-        self.script.state_hooks = state_hooks(&table)?;
-        timed_startup(&mut self.startup, StartupPhase::Start, || start_fn.call::<()>(self.script.api.clone()))
-            .map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
-        self.startup.luau_heap_after_start_bytes = self.script.lua.used_memory();
-        self.script.update_fn = update_fn;
-        Ok(())
+        self.run_start(&table)
     }
 
     /// Loads the entry script into the runtime's VM and runs `Game.start`.
@@ -94,18 +86,25 @@ impl EngineRuntime {
         if let Ok(Value::Table(adapter)) = table.raw_get::<Value>("replay") {
             self.script.lua.set_named_registry_value("unone.replay.adapter", adapter).map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
         }
-        let update_fn = script_entrypoint(&table, "update", &self.paths)?;
-        let start_fn = script_entrypoint(&table, "start", &self.paths)?;
-        self.script.state_hooks = state_hooks(&table)?;
-        timed_startup(&mut self.startup, StartupPhase::Start, || {
-            let _watch = script_watchdog::watch(&self.script.lua, "Game.start", limit);
-            start_fn.call::<()>(self.script.api.clone())
-        })
-        .map_err(|err| Box::new(script_diagnostic(&self.paths, err.to_string())))?;
-        self.startup.luau_heap_after_start_bytes = self.script.lua.used_memory();
-        self.script.update_fn = update_fn;
+        self.run_start(&table)?;
         self.loaded_script_digest = script_digest(&source, &modules);
         self.last_seen_script_stamp = Some(script_stamp);
+        Ok(())
+    }
+
+    /// Binds the evaluated entry table's hooks and runs `Game.start`.
+    fn run_start(&mut self, table: &Table) -> Result<(), Box<Diagnostic>> {
+        let update_fn = script_entrypoint(table, "update", &self.paths)?;
+        let start_fn = script_entrypoint(table, "start", &self.paths)?;
+        self.script.state_hooks = state_hooks(table)?;
+        timed_startup(&mut self.startup, StartupPhase::Start, || {
+            #[cfg(feature = "dev-tools")]
+            let _watch = script_watchdog::watch(&self.script.lua, "Game.start", script_watchdog::limit(&self.config));
+            start_fn.call::<()>(self.script.api.clone())
+        })
+        .map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
+        self.startup.luau_heap_after_start_bytes = self.script.lua.used_memory();
+        self.script.update_fn = update_fn;
         Ok(())
     }
 
@@ -227,17 +226,35 @@ impl EngineRuntime {
         }
     }
 
+    /// Every cell is named, so a new one has to be placed: put back after a
+    /// failed reload, or left out with the reason.
     #[cfg(feature = "dev-tools")]
     fn capture_reload_state(&self) -> ReloadRollbackState {
+        let ApiState {
+            data_assets, input, random, trace, observations, ui, ui_viewport, save_payload,
+            // The candidate gets private copies (reload_candidate) that a
+            // failure discards. The world is private when `onReload` exists;
+            // without it nothing runs against the live world before adoption.
+            sprite_resources: _, image_groups: _, host_time: _, spatial: _, world: _,
+            #[cfg(feature = "jobs")]
+            jobs: _,
+            #[cfg(feature = "preview-tools")]
+            debug_tools: _,
+            // Fixed after load, or only nonzero inside a UI view callback.
+            runtime_packages: _, pure_view: _,
+            // Shared live and not put back: profile marks and recovered-error
+            // counts that a failed `onReload` made stay.
+            script_profile: _, errors: _,
+        } = &self.cells;
         ReloadRollbackState {
-            deferred:self.cells.data_assets.borrow().deferred.clone(),
-            input: self.cells.input.borrow().clone(),
-            random: self.cells.random.borrow().clone(),
-            trace: self.cells.trace.borrow().clone(),
-            observations: self.cells.observations.borrow().clone(),
-            ui: self.cells.ui.borrow().clone(),
-            ui_viewport: *self.cells.ui_viewport.borrow(),
-            save_payload: self.cells.save_payload.borrow().clone(),
+            deferred: data_assets.borrow().deferred.clone(),
+            input: input.borrow().clone(),
+            random: random.borrow().clone(),
+            trace: trace.borrow().clone(),
+            observations: observations.borrow().clone(),
+            ui: ui.borrow().clone(),
+            ui_viewport: *ui_viewport.borrow(),
+            save_payload: save_payload.borrow().clone(),
         }
     }
 

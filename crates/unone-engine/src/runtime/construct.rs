@@ -345,6 +345,13 @@ impl EngineRuntime {
         Ok(runtime)
     }
 
+    /// Load with `policy` as the project's host time, overriding project.host_time
+    /// before Game.start, including file-backed scenes and jobs.
+    #[cfg(feature = "dev-tools")]
+    pub fn load_with_host_time(project_root: impl AsRef<Path>, seed: u64, policy: crate::HostTimeConfig) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_save_and_host_time(project_root, seed, None, Some(policy))
+    }
+
     /// Create a runtime from host-provided source instead of a native filesystem.
     ///
     /// Browser hosts fetch the manifest, scene and Luau source themselves, then

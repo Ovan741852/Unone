@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc, sync::Arc};
 #[cfg(feature = "dev-tools")]
-use std::{path::{Path, PathBuf}, time::SystemTime};
+use std::{path::PathBuf, time::SystemTime};
 
 use mlua::{Function, Lua, Table};
 use serde::Serialize;
@@ -140,7 +140,14 @@ pub struct SourceProject {
 }
 
 /// The state the host and the Luau API share. The runtime owns one; the API
-/// bindings hold clones of the same cells. Every field is listed once here.
+/// bindings hold clones of the same cells.
+///
+/// A new cell needs three decisions, and the compiler asks for each because
+/// these name every field: what a hot-reload candidate gets
+/// (`reload_candidate`), what a failed reload puts back
+/// (`capture_reload_state`), and what a rollback checkpoint copies
+/// (`EngineRuntime::checkpoint`). State that a failed frame must undo also
+/// needs a scope in `FrameScopes` (runtime/frame.rs); nothing checks that.
 #[derive(Clone)]
 struct ApiState {
     sprite_resources: Rc<RefCell<sprite_resources::Registry>>,
@@ -270,7 +277,9 @@ struct ScriptStamp {
 }
 
 /// One loaded script generation: the VM, the Engine API bound in it, and the
-/// entry points the runtime calls. Fields drop in this order.
+/// entry points the runtime calls. Field order does not matter for teardown:
+/// mlua values hold a weak handle to their VM, so a value dropped after its VM
+/// releases nothing (vendor/mlua/src/types/value_ref.rs).
 struct Script {
     lua: Lua,
     api: Table,
@@ -280,8 +289,7 @@ struct Script {
 }
 
 pub struct EngineRuntime {
-    /// The state the host and the Luau API share. It comes first so that each
-    /// cell's last strong reference still dies with the VM when a runtime drops.
+    /// The state the host and the Luau API share.
     cells: ApiState,
     config: ProjectConfig,
     paths: ProjectPaths,

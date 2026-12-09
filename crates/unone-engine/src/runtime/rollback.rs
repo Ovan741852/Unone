@@ -11,7 +11,7 @@
 //! asynchronous work between ticks and are not checkpointed yet.
 use std::{cell::RefCell, sync::Arc};
 
-use super::{DeterministicRng, EngineRuntime, InputState, SaveState, bindings, script_diagnostic, sprite_resources};
+use super::{ApiState, DeterministicRng, EngineRuntime, InputState, SaveState, bindings, script_diagnostic, sprite_resources};
 use crate::{diagnostics::Diagnostic, ui::UiTree, world::World};
 
 /// Everything the simulation needs to continue from one tick.
@@ -94,16 +94,38 @@ impl EngineRuntime {
                 })?)
             }
         };
+        // Every cell is named, so a new one has to be placed: copied, or left
+        // out with the reason.
+        let ApiState {
+            world, input, random, observations, ui, save_payload, sprite_resources, host_time, spatial,
+            // What the host saw, not what the simulation continues from
+            // (docs/rollback.md).
+            trace: _, script_profile: _, ui_viewport: _, errors: _,
+            #[cfg(feature = "preview-tools")]
+            debug_tools: _,
+            // On-demand data crosses ticks, so rollback_blocker refuses any
+            // project that declares it; the rest is fixed after load.
+            data_assets: _,
+            // Work that finishes on later ticks: rollback_blocker refuses
+            // while any is pending.
+            #[cfg(feature = "jobs")]
+            jobs: _,
+            // Fixed after load, or only nonzero inside a UI view callback.
+            runtime_packages: _, pure_view: _,
+            // Not copied, unlike sprite resources: a restore keeps the
+            // image-group requests of the ticks it discards.
+            image_groups: _,
+        } = &self.cells;
         Ok(Checkpoint {
-            world: copy(&self.cells.world),
-            input: copy(&self.cells.input),
-            random: copy(&self.cells.random),
-            observations: copy(&self.cells.observations),
-            ui: copy(&self.cells.ui),
-            save_payload: copy(&self.cells.save_payload),
-            sprite_resources: copy(&self.cells.sprite_resources),
-            host_time: copy(&self.cells.host_time),
-            spatial_frame: self.cells.spatial.borrow().frame_mark(),
+            world: copy(world),
+            input: copy(input),
+            random: copy(random),
+            observations: copy(observations),
+            ui: copy(ui),
+            save_payload: copy(save_payload),
+            sprite_resources: copy(sprite_resources),
+            host_time: copy(host_time),
+            spatial_frame: spatial.borrow().frame_mark(),
             game,
         })
     }
