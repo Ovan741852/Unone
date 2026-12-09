@@ -1,0 +1,134 @@
+//! The published tree, and its construction from a script's JSON value: the
+//! capacity guard, typed deserialization, then node parsing and the checks
+//! that span the whole tree.
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use super::background::validate_background_scopes;
+use super::capacity::{check_capacity, requested_node_limit};
+use super::parse::{Parser, Scope, ensure_non_empty};
+use super::raw::RawUiTree;
+use super::{UI_REFERENCE_ASPECT, UiBudget, UiImageBatchResource, UiNode, UiPublishError};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiTree {
+    #[serde(skip)]
+    pub(crate) viewport_aspect: f64,
+    #[serde(skip)]
+    pub(crate) string_bytes: usize,
+    /// Which `setRoot` publication built this tree, or 0 when anything else
+    /// built or edited it. Not part of the tree's value.
+    #[serde(skip)]
+    pub(crate) publication: u64,
+    pub kind: String,
+    pub id: String,
+    pub node: String,
+    pub children: Vec<UiNode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<UiBudget>,
+}
+
+impl PartialEq for UiTree {
+    fn eq(&self,other:&Self)->bool {
+        self.viewport_aspect==other.viewport_aspect && self.kind==other.kind
+            && self.id==other.id && self.node==other.node && self.children==other.children
+            && self.budget==other.budget
+    }
+}
+
+impl UiTree {
+    /// Validate the UI representation the engine understands.
+    ///
+    /// Ordinary stage nodes use the design-space contract. Components preserve
+    /// their containing coordinate space and introduce no layout. ScrollView is
+    /// the explicit exception: its content uses non-negative local top-left
+    /// coordinates, while its viewport uses the containing space.
+    pub fn from_json(value: serde_json::Value) -> Result<Self, String> {
+        Self::from_json_for_viewport(value, UI_REFERENCE_ASPECT)
+    }
+
+    /// Validate a UI tree against the viewport the host actually has.
+    ///
+    /// Absolute rects are unchanged. Anchored nodes are resolved here, in the
+    /// engine, so every host receives the same plain rects and layout has one
+    /// implementation that tests can pin.
+    pub fn from_json_for_viewport(
+        value: serde_json::Value,
+        viewport_aspect: f64,
+    ) -> Result<Self, String> {
+        Self::from_json_for_viewport_with_resources(value, viewport_aspect, &BTreeMap::new())
+    }
+
+    pub fn from_json_for_viewport_with_resources(
+        value: serde_json::Value,
+        viewport_aspect: f64,
+        resources: &BTreeMap<String,UiImageBatchResource>,
+    ) -> Result<Self, String> {
+        Self::try_from_json_for_viewport_with_resources(value, viewport_aspect, resources).map_err(String::from)
+    }
+
+    /// Like `from_json_for_viewport_with_resources`, but keeps a capacity
+    /// rejection apart from a malformed tree so a publisher can decide whether
+    /// to keep its previous screen.
+    pub fn try_from_json_for_viewport_with_resources(
+        value: serde_json::Value,
+        viewport_aspect: f64,
+        resources: &BTreeMap<String,UiImageBatchResource>,
+    ) -> Result<Self, UiPublishError> {
+        let aspect = checked_aspect(viewport_aspect)?;
+        refuse_empty_screen(&value)?;
+        let limit = requested_node_limit(&value)?;
+        let bytes = check_capacity(&value, limit)?;
+        let raw: RawUiTree = serde_json::from_value(value)
+            .map_err(|error| format!("ui.setRoot expects a valid UI tree object: {error}"))?;
+        if raw.kind != "screen" {
+            return Err(format!(
+                "ui.setRoot root kind must be 'screen', got '{}'",
+                raw.kind
+            ).into());
+        }
+        ensure_non_empty("root id", &raw.id)?;
+        ensure_non_empty("root node", &raw.node)?;
+        let children = Parser::new(aspect, resources).nodes(raw.children, Scope::TOP)?;
+        validate_background_scopes(&children, &mut Vec::new(), false)?;
+
+        let tree=Self {
+            viewport_aspect: aspect,
+            string_bytes: bytes,
+            publication: 0,
+            kind: raw.kind,
+            id: raw.id,
+            node: raw.node,
+            children,
+            budget: raw.budget,
+        };
+        tree.validate_image_batch_resources(resources)?;
+        Ok(tree)
+    }
+}
+
+fn checked_aspect(viewport_aspect: f64) -> Result<f64, String> {
+    if viewport_aspect.is_finite() && viewport_aspect > 0.0 {
+        Ok(viewport_aspect)
+    } else {
+        Err(format!(
+            "viewport aspect must be a positive finite ratio, got {viewport_aspect}"
+        ))
+    }
+}
+
+/// A screen is itself a node that holds the page; one without children
+/// is refused on purpose, not a blank page to support. Name the rule
+/// before serde reports an empty Luau table as "invalid type: map".
+fn refuse_empty_screen(value: &serde_json::Value) -> Result<(), String> {
+    if value.get("children").is_some_and(|children| {
+        children.as_array().is_some_and(Vec::is_empty) || children.as_object().is_some_and(serde_json::Map::is_empty)
+    }) {
+        return Err(format!(
+            "UI_SCREEN_EMPTY: screen '{}' has no children; a screen is itself a node that holds the page, so give it at least one child node (for example a title text or a background panel)",
+            value["id"].as_str().unwrap_or("?"),
+        ));
+    }
+    Ok(())
+}

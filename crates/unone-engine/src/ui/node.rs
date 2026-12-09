@@ -1,0 +1,286 @@
+//! The node types of a published tree and their accessors.
+use serde::{Deserialize, Serialize};
+
+use super::{UiBackgroundScope, UiFollow, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle};
+
+fn is_false(value:&bool)->bool { !*value }
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "kind")]
+pub enum UiNode {
+    /// Nonvisual action/capture leaf using ordinary button boundaries and lifetime.
+    #[serde(rename = "input_region")]
+    InputRegion { id: String, rect: UiRect, action: String },
+    #[serde(rename = "text_input")]
+    TextInput {
+        id: String, rect: UiRect, text: String,
+        placeholder: String, max_length: u32, focused: bool, enabled: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+    },
+    #[serde(rename = "text")]
+    Text {
+        id: String,
+        rect: UiRect,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+    },
+    #[serde(rename = "button")]
+    Button {
+        id: String,
+        rect: UiRect,
+        text: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+    },
+    /// A host-rendered texture. The asset field is a stable asset id, not a
+    /// project-relative path; the host resolves the id through the verified
+    /// asset bundle and decides whether SVG is decoded directly or via a
+    /// derived texture.
+    #[serde(rename = "image")]
+    Image {
+        id: String,
+        rect: UiRect,
+        asset: String,
+        fit: UiImageFit,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        slice: Option<UiSlice>,
+        /// Optional accessibility/inspection text. Hosts may use it as the
+        /// image alt text; Core does not interpret or localize it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        background_for: Option<UiBackgroundScope>,
+    },
+    /// Ordered, non-interactive artwork in stage coordinates. Quads are budgeted
+    /// individually, while layout inspects this explicit composite's bounds.
+    #[serde(rename = "image_batch")]
+    ImageBatch {
+        id: String,
+        rect: UiRect,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        quads: Vec<UiImageQuad>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transform: Option<UiImageTransform>,
+        /// Presentation-only edge rounding in physical framebuffer pixels.
+        #[serde(skip_serializing_if = "is_false")]
+        pixel_snap: bool,
+        /// Explicit non-interactive transient artwork; preserves authored draw order.
+        #[serde(skip_serializing_if = "is_false")]
+        decorative_overlay: bool,
+        #[serde(skip)]
+        resource_quad_count: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        background_for: Option<UiBackgroundScope>,
+    },
+    /// A semantic slider input. Official models declare `drag` geometry so
+    /// hosts capture gestures and report normalized ratios through input.
+    /// Leaves without drag retain the legacy project-owned pointer path.
+    /// Artwork and value formatting remain reusable component concerns.
+    #[serde(rename = "slider")]
+    Slider {
+        id: String,
+        rect: UiRect,
+        text: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drag: Option<UiSliderDrag>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+    },
+    /// A skinnable selection field. Hosts route the whole rect to `action`;
+    /// selected text and expanded state remain controlled by the UI author.
+    /// Put field/value/arrow/popup visuals beside it in a reusable component.
+    #[serde(rename = "combobox")]
+    ComboBox {
+        id: String,
+        rect: UiRect,
+        text: String,
+        action: String,
+        expanded: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+    },
+    /// A decorative box with no input, text, image, or child ownership.
+    #[serde(rename = "panel")]
+    Panel {
+        id: String,
+        rect: UiRect,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<UiStyle>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        background_for: Option<UiBackgroundScope>,
+    },
+    /// A reusable semantic component instance. Core owns the tree boundary and
+    /// validates its children, while the host decides how the component is
+    /// styled. Children retain the same screen design space as the existing
+    /// flat nodes, so adding nesting does not introduce a second layout system.
+    #[serde(rename = "component")]
+    Component {
+        id: String,
+        rect: UiRect,
+        component: String,
+        children: Vec<UiNode>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        follow: Option<UiFollow>,
+    },
+    #[serde(rename = "scroll_view")]
+    ScrollView {
+        id: String,
+        rect: UiRect,
+        scroll: UiScroll,
+        children: Vec<UiNode>,
+    },
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum UiImageFit {
+    #[default]
+    Contain,
+    Cover,
+    Stretch,
+}
+
+impl UiNode {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::InputRegion { id, .. } | Self::TextInput { id, .. } | Self::Text { id, .. }
+            | Self::Button { id, .. }
+            | Self::Image { id, .. }
+            | Self::ImageBatch { id, .. }
+            | Self::Slider { id, .. }
+            | Self::ComboBox { id, .. }
+            | Self::Panel { id, .. }
+            | Self::Component { id, .. }
+            | Self::ScrollView { id, .. } => id,
+        }
+    }
+
+    pub fn rect(&self) -> &UiRect {
+        match self {
+            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            | Self::Button { rect, .. }
+            | Self::Image { rect, .. }
+            | Self::ImageBatch { rect, .. }
+            | Self::Slider { rect, .. }
+            | Self::ComboBox { rect, .. }
+            | Self::Panel { rect, .. }
+            | Self::Component { rect, .. }
+            | Self::ScrollView { rect, .. } => rect,
+        }
+    }
+
+    pub fn rect_mut(&mut self) -> &mut UiRect {
+        match self {
+            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            | Self::Button { rect, .. }
+            | Self::Image { rect, .. }
+            | Self::ImageBatch { rect, .. }
+            | Self::Slider { rect, .. }
+            | Self::ComboBox { rect, .. }
+            | Self::Panel { rect, .. }
+            | Self::Component { rect, .. }
+            | Self::ScrollView { rect, .. } => rect,
+        }
+    }
+
+    pub fn text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::TextInput { text, .. } | Self::Text { text, .. }
+            | Self::Button { text, .. }
+            | Self::Slider { text, .. }
+            | Self::ComboBox { text, .. } => Some(text),
+            Self::InputRegion { .. } | Self::Image { .. } | Self::ImageBatch { .. } | Self::Panel { .. } | Self::Component { .. } | Self::ScrollView { .. } => None,
+        }
+    }
+
+    pub fn style(&self) -> Option<&UiStyle> {
+        match self {
+            Self::TextInput { style, .. } | Self::Text { style, .. } | Self::Button { style, .. } | Self::Image { style, .. }
+            | Self::Slider { style, .. } | Self::ComboBox { style, .. } | Self::Panel { style, .. } => style.as_ref(),
+            Self::InputRegion { .. } | Self::ImageBatch { .. } | Self::Component { .. } | Self::ScrollView { .. } => None,
+        }
+    }
+
+    pub fn decorative_overlay(&self) -> bool {
+        matches!(self, Self::ImageBatch { decorative_overlay: true, .. })
+    }
+
+    pub fn background_for(&self) -> Option<&UiBackgroundScope> {
+        match self {
+            Self::Image { background_for, .. } | Self::ImageBatch { background_for, .. } | Self::Panel { background_for, .. } => {
+                background_for.as_ref()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn children(&self) -> &[UiNode] {
+        match self {
+            Self::Component { children, .. } | Self::ScrollView { children, .. } => children,
+            _ => &[],
+        }
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut Self> {
+        if self.id() == id {
+            return Some(self);
+        }
+        if let Self::Component { children, .. } | Self::ScrollView { children, .. } = self {
+            for child in children {
+                if let Some(found) = child.find_mut(id) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn leaf_nodes<'a>(&'a self, output: &mut Vec<&'a Self>) {
+        match self {
+            Self::Component { children, .. } => {
+                for child in children {
+                    child.leaf_nodes(output);
+                }
+            }
+            // Legacy render/layout backends must not mistake local content for
+            // stage coordinates. The scroll viewport is an explicit capability.
+            Self::ScrollView { .. } => output.push(self),
+            _ => output.push(self),
+        }
+    }
+}
+
+impl UiNode {
+    /// Moves this node and everything it draws by (dx, dy) stage units: its rect,
+    /// an image batch's quads and retained transform, and every descendant.
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        match self {
+            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            | Self::Button { rect, .. } | Self::Image { rect, .. } | Self::Slider { rect, .. }
+            | Self::ComboBox { rect, .. } | Self::Panel { rect, .. } | Self::ScrollView { rect, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+            }
+            Self::ImageBatch { rect, quads, transform, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+                for quad in quads { quad.rect.x += dx; quad.rect.y += dy; }
+                if let Some(transform) = transform { transform.tx += dx; transform.ty += dy; }
+            }
+            Self::Component { rect, children, .. } => {
+                rect.x += dx;
+                rect.y += dy;
+                for child in children { child.translate(dx, dy); }
+            }
+        }
+    }
+}
