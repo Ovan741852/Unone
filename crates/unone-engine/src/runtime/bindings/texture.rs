@@ -1,7 +1,7 @@
 //! api.texture: runtime data textures that shader materials sample.
-use super::{ApiState, Lua, Table, Value};
+use super::namespace::{Namespace, RawKind, SimMut, Ungated};
+use super::{Table, Value};
 use crate::{DataTextureFormat, DataTextureRegion, MAX_DATA_TEXTURE_BYTES};
-use std::rc::Rc;
 
 fn error(message: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::RuntimeError(format!("DATA_TEXTURE_INVALID: {message}"))
@@ -22,29 +22,31 @@ fn data(t: &Table) -> mlua::Result<Vec<u8>> {
     Ok(data.to_vec())
 }
 
-pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let api = lua.create_table()?;
-    let world = Rc::clone(&state.world);
-    api.set("set", lua.create_function(move |_, (id, t): (String, Table)| {
-        super::reject_unknown_keys(&t, &["width", "height", "format", "data"], "texture.set")?;
-        let format: DataTextureFormat = match t.get::<Value>("format")? {
-            Value::String(s) => serde_json::from_value(serde_json::Value::String(s.to_str()?.to_owned()))
-                .map_err(|_| error("format must be rgba8, r32i, rgba32i, r32f or rgba32f"))?,
-            _ => return Err(error("format must be rgba8, r32i, rgba32i, r32f or rgba32f")),
-        };
-        let (width, height) = (dimension(&t, "width", 1)?, dimension(&t, "height", 1)?);
-        world.borrow_mut().set_data_texture(id, width, height, format, data(&t)?).map_err(mlua::Error::RuntimeError)
-    })?)?;
-    let world = Rc::clone(&state.world);
-    api.set("update", lua.create_function(move |_, (id, t): (String, Table)| {
-        super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
-        let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
-            width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };
-        world.borrow_mut().update_data_texture(&id, region, &data(&t)?).map_err(mlua::Error::RuntimeError)
-    })?)?;
-    let world = Rc::clone(&state.world);
-    api.set("remove", lua.create_function(move |_, id: String| {
-        world.borrow_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError)
-    })?)?;
-    Ok(api)
+pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
+    // Raw, and allowed in a UI view as they always were: both read `data`
+    // from the table after they borrow the world (a method call evaluates its
+    // receiver, `world_mut()`, before its arguments).
+    ns.raw("set", RawKind::ChangeAllowedInView, set)?;
+    ns.raw("update", RawKind::ChangeAllowedInView, update)?;
+    ns.change_allowed_in_view("remove", |sim, id: String| {
+        sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError)
+    })
+}
+
+fn set(sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
+    super::reject_unknown_keys(&t, &["width", "height", "format", "data"], "texture.set")?;
+    let format: DataTextureFormat = match t.get::<Value>("format")? {
+        Value::String(s) => serde_json::from_value(serde_json::Value::String(s.to_str()?.to_owned()))
+            .map_err(|_| error("format must be rgba8, r32i, rgba32i, r32f or rgba32f"))?,
+        _ => return Err(error("format must be rgba8, r32i, rgba32i, r32f or rgba32f")),
+    };
+    let (width, height) = (dimension(&t, "width", 1)?, dimension(&t, "height", 1)?);
+    sim.world_mut().set_data_texture(id, width, height, format, data(&t)?).map_err(mlua::Error::RuntimeError)
+}
+
+fn update(sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
+    super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
+    let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
+        width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };
+    sim.world_mut().update_data_texture(&id, region, &data(&t)?).map_err(mlua::Error::RuntimeError)
 }

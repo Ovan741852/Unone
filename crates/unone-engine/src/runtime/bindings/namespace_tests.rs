@@ -1,25 +1,52 @@
-//! What every migrated namespace keeps: a kind per function, frozen escape
-//! hatches, and no way around the namespace to the simulation.
-use super::{Kind, Registered};
+//! What the API keeps while it moves onto `Namespace`: every live function is
+//! registered with a kind or listed as not moved yet, the escape hatches and
+//! that list only shrink, and migrated files have no way around the
+//! namespace to the simulation.
+use super::{Kind, RawKind, Registered};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Files whose every function registers through `Namespace`, with the
-/// namespaces each builds. Adding a file here covers both tests.
+/// namespaces each builds. Adding a file here covers the source check.
 const MIGRATED: &[(&str, &str, &[&str])] = &[
+    ("application.rs", include_str!("application.rs"), &["application"]),
     ("audio.rs", include_str!("audio.rs"), &["audio"]),
     ("camera.rs", include_str!("camera.rs"), &["camera", "camera3d"]),
     ("entity.rs", include_str!("entity.rs"), &["entity"]),
+    ("geometry3d.rs", include_str!("geometry3d.rs"), &["geometry3d"]),
+    ("heightfield.rs", include_str!("heightfield.rs"), &["heightfield"]),
     ("input.rs", include_str!("input.rs"), &["input"]),
+    ("lighting.rs", include_str!("lighting.rs"), &["lighting"]),
+    ("material.rs", include_str!("material.rs"), &["material"]),
+    ("network.rs", include_str!("network.rs"), &["network"]),
     ("physics.rs", include_str!("physics.rs"), &["physics", "physics3d"]),
+    ("presentation.rs", include_str!("presentation.rs"), &["animation", "effect", "instances3d", "particle"]),
     ("random.rs", include_str!("random.rs"), &["random"]),
+    ("render.rs", include_str!("render.rs"), &["render"]),
+    ("shader.rs", include_str!("shader.rs"), &["shader"]),
+    ("texture.rs", include_str!("texture.rs"), &["texture"]),
 ];
 /// Changes that do not refuse inside a UI view yet. Only shrinks.
 const CHANGE_ALLOWED_IN_VIEW: &[&str] = &[
+    "application.requestQuit",
+    "application.setEscapeBehavior",
     "camera.setPosition",
     "camera.setProjection",
     "camera.setZoom",
     "camera3d.setPosition",
     "camera3d.setTarget",
+    "geometry3d.remove",
+    "geometry3d.set",
+    "geometry3d.setTransform",
+    "geometry3d.setTransforms",
+    "geometry3d.setVisible",
+    "heightfield.remove",
+    "heightfield.set",
+    "heightfield.update",
+    "instances3d.remove",
+    "instances3d.set",
+    "network.close",
+    "network.open",
+    "network.send",
     "physics.applyImpulse",
     "physics3d.addBody",
     "physics3d.addForce",
@@ -38,33 +65,141 @@ const CHANGE_ALLOWED_IN_VIEW: &[&str] = &[
     "physics3d.setGravity",
     "physics3d.setVelocity",
     "physics3d.teleport",
+    "shader.clearMaterial",
+    "shader.setMaterial",
+    "shader.setTexture",
+    "shader.setUniform",
+    "texture.remove",
 ];
-/// Changes that read their own Luau arguments. Only shrinks.
-const RAW_CHANGE_ALLOWED_IN_VIEW: &[&str] = &["camera.setTransform"];
+/// Functions that read their own Luau arguments: what each does, and why it
+/// cannot decode them first. Only shrinks.
+const RAW: &[(&str, RawKind, &str)] = &[
+    ("camera.setTransform", RawKind::ChangeAllowedInView, "reads the transform table while it decides and changes the camera"),
+    ("texture.set", RawKind::ChangeAllowedInView, "reads its data buffer from the table after it borrows the world"),
+    ("texture.update", RawKind::ChangeAllowedInView, "reads its data buffer from the table after it borrows the world"),
+];
+/// Live functions not registered through `Namespace` yet, by path from
+/// `api` (`log` is `api.log`). Only shrinks: a function moved onto
+/// `Namespace` leaves it, and a new function registers through `Namespace`.
+const UNMIGRATED: &[&str] = &[
+    "assets.imageGroups.load",
+    "assets.imageGroups.owners",
+    "assets.imageGroups.preload",
+    "assets.imageGroups.releaseOwner",
+    "assets.imageGroups.retry",
+    "assets.imageGroups.setOwner",
+    "assets.imageGroups.status",
+    "assets.imageGroups.unload",
+    "assets.imagePreloads.load",
+    "assets.imagePreloads.owners",
+    "assets.imagePreloads.preload",
+    "assets.imagePreloads.releaseOwner",
+    "assets.imagePreloads.retry",
+    "assets.imagePreloads.setOwner",
+    "assets.imagePreloads.status",
+    "assets.imagePreloads.unload",
+    "assets.load",
+    "assets.registerLoader",
+    "assets.release",
+    "assets.request",
+    "assets.status",
+    "bytes.equals",
+    "bytes.equalsRange",
+    "bytes.freeze",
+    "bytes.isFrozen",
+    "bytes.snapshot",
+    "bytes.span",
+    "bytes.yuv420ToRgba",
+    "debug.register",
+    "debug.registerTab",
+    "debug.set",
+    "hostTime.sample",
+    "jobs.cancel",
+    "jobs.register",
+    "jobs.reset",
+    "jobs.schedule",
+    "jobs.submit",
+    "jobs.take",
+    "log",
+    "observation.array",
+    "observation.set",
+    "observation.setArray",
+    "observation.wanted",
+    "profile.count",
+    "profile.mark",
+    "profile.span",
+    "projected.getViewport",
+    "projected.remove",
+    "projected.set",
+    "projected.setFrame",
+    "projected.setWorldVisible",
+    "save.get",
+    "save.set",
+    "spatial.cancel",
+    "spatial.create",
+    "spatial.destroy",
+    "spatial.info",
+    "spatial.lastDiagnostic",
+    "spatial.pack",
+    "spatial.profile",
+    "spatial.submit",
+    "spatial.take",
+    "spatial.update",
+    "sprite.commit",
+    "sprite.getCommit",
+    "sprite.prepare",
+    "sprite.release",
+    "sprite.status",
+    "ui._materialize",
+    "ui.fitSafeArea",
+    "ui.getViewport",
+    "ui.imageBatch.define",
+    "ui.imageBatch.remove",
+    "ui.inspect",
+    "ui.scrollView",
+    "ui.setCursor",
+    "ui.setRoot",
+    "ui.virtualGrid",
+    "ui.virtualList",
+];
+/// Bundled Luau packages: tables of Luau functions that keep their own state
+/// and borrow no cell, so they have no kind and the walk skips them.
+const PACKAGES: &[&str] = &["input.gestures", "ui.components"];
 
 fn namespaces() -> impl Iterator<Item = &'static str> {
     MIGRATED.iter().flat_map(|(_, _, namespaces)| namespaces.iter().copied())
 }
 
-#[test]
-fn every_migrated_function_has_a_kind_and_the_escape_hatches_only_shrink() {
-    let names: Vec<String> = namespaces().map(|name| format!("{name:?}")).collect();
+/// Every function reachable from `api`, by path, walking nested tables but
+/// not [`PACKAGES`]; and every function registered through a namespace.
+fn surface() -> (BTreeSet<String>, BTreeMap<String, Kind>) {
+    let skip: Vec<String> = PACKAGES.iter().map(|path| format!("[{path:?}] = true")).collect();
     let source = format!(
         r#"
 local Game = {{}}
 function Game.start(api)
-    local found = {{}}
-    for _, name in {{{}}} do
-        for key, value in api[name] do
-            if type(value) == "function" then table.insert(found, name .. "." .. key) end
+    local skip = {{{}}}
+    local found, seen = {{}}, {{}}
+    local function walk(prefix, value)
+        if seen[value] then return end
+        seen[value] = true
+        for key, child in value do
+            local path = if prefix == "" then key else prefix .. "." .. key
+            if type(child) == "function" then
+                table.insert(found, path)
+            elseif type(child) == "table" and not skip[path] then
+                walk(path, child)
+            end
         end
+        seen[value] = nil -- Distinct paths may share one table.
     end
+    walk("", api)
     api.observation.set("surface", found)
 end
 function Game.update(api) end
 return Game
 "#,
-        names.join(", ")
+        skip.join(", ")
     );
     let runtime = crate::EngineRuntime::load_source("kinds", "main.luau", &source, None).unwrap();
     let live: BTreeSet<String> = runtime.semantic_observations()["surface"]
@@ -73,7 +208,6 @@ return Game
         .iter()
         .map(|path| path.as_str().unwrap().to_string())
         .collect();
-    assert!(!live.is_empty(), "the walk found the migrated functions");
     let registered: BTreeMap<String, Kind> = runtime
         .script
         .lua
@@ -84,8 +218,31 @@ return Game
         .iter()
         .cloned()
         .collect();
-    let missing: Vec<&String> = live.iter().filter(|path| !registered.contains_key(*path)).collect();
-    assert!(missing.is_empty(), "registered without Namespace: {missing:?}");
+    (live, registered)
+}
+
+#[test]
+fn every_live_function_is_registered_or_unmigrated() {
+    let (live, registered) = surface();
+    assert!(live.contains("log") && live.contains("entity.spawn"), "the walk reaches root functions and namespaces");
+    let unmigrated: BTreeSet<&str> = UNMIGRATED.iter().copied().collect();
+    let missing: Vec<String> = live
+        .iter()
+        .filter(|path| !registered.contains_key(*path) && !unmigrated.contains(path.as_str()))
+        .map(|path| format!("    {path:?},"))
+        .collect();
+    assert!(missing.is_empty(), "live but neither registered through Namespace nor on UNMIGRATED:\n{}", missing.join("\n"));
+    let moved: Vec<&&str> = unmigrated.iter().filter(|path| registered.contains_key(**path)).collect();
+    assert!(moved.is_empty(), "registered through Namespace, so take these off UNMIGRATED: {moved:?}");
+    let gone: Vec<&&str> = unmigrated.iter().filter(|path| !live.contains(**path)).collect();
+    assert!(gone.is_empty(), "UNMIGRATED names functions api does not have: {gone:?}");
+    let unreachable: Vec<&String> = registered.keys().filter(|path| !live.contains(*path)).collect();
+    assert!(unreachable.is_empty(), "registered but not reachable from api: {unreachable:?}");
+}
+
+#[test]
+fn every_registered_function_has_a_kind_and_the_escape_hatches_only_shrink() {
+    let (_, registered) = surface();
     let listed: BTreeSet<&str> = namespaces().collect();
     let unlisted: BTreeSet<&str> = registered
         .keys()
@@ -96,9 +253,18 @@ return Game
     let with = |kind: Kind| -> BTreeSet<String> {
         registered.iter().filter(|(_, k)| **k == kind).map(|(path, _)| path.clone()).collect()
     };
-    let frozen = |list: &[&str]| -> BTreeSet<String> { list.iter().map(|path| path.to_string()).collect() };
-    assert_eq!(with(Kind::ChangeAllowedInView), frozen(CHANGE_ALLOWED_IN_VIEW), "change_allowed_in_view only shrinks");
-    assert_eq!(with(Kind::RawChangeAllowedInView), frozen(RAW_CHANGE_ALLOWED_IN_VIEW), "raw_change_allowed_in_view only shrinks");
+    let frozen: BTreeSet<String> = CHANGE_ALLOWED_IN_VIEW.iter().map(|path| path.to_string()).collect();
+    assert_eq!(with(Kind::ChangeAllowedInView), frozen, "change_allowed_in_view only shrinks");
+    let raw: BTreeMap<String, RawKind> = registered
+        .iter()
+        .filter_map(|(path, kind)| match kind {
+            Kind::Raw(kind) => Some((path.clone(), *kind)),
+            _ => None,
+        })
+        .collect();
+    let frozen: BTreeMap<String, RawKind> = RAW.iter().map(|(path, kind, _)| (path.to_string(), *kind)).collect();
+    assert_eq!(raw, frozen, "raw only shrinks, and each entry keeps its kind");
+    assert!(RAW.iter().all(|(_, _, reason)| !reason.is_empty()), "every raw function says why");
 }
 
 /// Ways to reach state or keep it outside the simulation cells.

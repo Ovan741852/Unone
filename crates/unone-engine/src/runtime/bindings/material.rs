@@ -1,32 +1,37 @@
 //! `api.material`: add, replace or read the scene's surface materials
 //! (ADR 0055, docs/materials.md). Materials are engine state, so replays and
 //! every host shade the same surfaces.
-use super::{ApiState, Lua, Table, Value};
-use std::rc::Rc;
+use super::namespace::{Arg, Namespace, Ungated};
+use super::Value;
+use super::value::ObservationJson;
 
-pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let api = lua.create_table()?;
-    let world = Rc::clone(&state.world);
-    let view = Rc::clone(&state.pure_view);
-    api.set("set", lua.create_function(move |_, (name, value): (String, Value)| {
-        super::ensure_not_view(&view, "material.set")?;
-        let invalid = |error: String| mlua::Error::RuntimeError(format!("MATERIAL_INVALID: {error}"));
-        let json = super::value::lua_value_to_json(value).map_err(invalid)?;
-        let material: crate::Material = serde_json::from_value(json).map_err(|error| invalid(error.to_string()))?;
+fn invalid(error: String) -> mlua::Error {
+    mlua::Error::RuntimeError(format!("MATERIAL_INVALID: {error}"))
+}
+
+pub(super) fn material(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
+    ns.change("set", |sim, (name, Surface(material)): (String, Surface)| {
         material.validate(&name).map_err(invalid)?;
-        let mut world = world.borrow_mut();
+        let mut world = sim.world_mut();
         if !world.materials.contains_key(&name) && world.materials.len() >= crate::material::MAX_MATERIALS {
             return Err(invalid(format!("at most {} materials", crate::material::MAX_MATERIALS)));
         }
         world.materials.insert(name, material);
         Ok(())
-    })?)?;
-    let world = Rc::clone(&state.world);
-    api.set("get", lua.create_function(move |lua, name: String| match world.borrow().materials.get(&name) {
-        None => Ok(Value::Nil),
-        Some(material) => {
-            super::value::observation_json_to_lua(lua, serde_json::to_value(material).map_err(mlua::Error::external)?)
-        }
-    })?)?;
-    Ok(api)
+    })?;
+    ns.read("get", |sim, name: String| match sim.world().materials.get(&name) {
+        None => Ok(None),
+        Some(material) => Ok(Some(ObservationJson(serde_json::to_value(material).map_err(mlua::Error::external)?))),
+    })
+}
+
+/// A material as `set` takes it, before it is checked against its name.
+struct Surface(crate::Material);
+
+impl Arg for Surface {
+    type Raw = Value;
+    fn decode(value: Value) -> mlua::Result<Self> {
+        let json = super::value::lua_value_to_json(value).map_err(invalid)?;
+        serde_json::from_value(json).map(Surface).map_err(|error| invalid(error.to_string()))
+    }
 }
