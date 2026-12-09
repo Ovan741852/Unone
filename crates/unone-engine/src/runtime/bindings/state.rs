@@ -1,55 +1,11 @@
-use super::super::TraceEvent;
-use super::value::{json_to_lua, lua_value_to_json, observation_value_to_json, observation_array, portable_value_to_json};
+//! `api.ui`. Not registered through the namespace API yet: every function
+//! here is on its UNMIGRATED list.
+use super::value::{json_to_lua, lua_value_to_json};
 use super::{ApiState, Lua, Table, Value};
 use crate::ui::{UiPublishError, UiTree};
 use std::{rc::Rc, sync::Arc};
 #[cfg(feature = "phase-profile")]
 use super::super::phase_profile::{self, Phase};
-
-pub(super) fn observation(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let observations = Rc::clone(&state.observations);
-    let observation_api = lua.create_table()?;
-    observation_api.set("array", lua.create_function(observation_array)?)?;
-    observation_api.set(
-        "wanted",
-        lua.create_function(|_, key: Option<String>| Ok(crate::observation_scope::wanted(key.as_deref())))?,
-    )?;
-    let array_observations = Rc::clone(&observations);
-    let view = Rc::clone(&state.pure_view);
-    observation_api.set(
-        "setArray",
-        lua.create_function(move |lua, (key, values): (String, Option<Table>)| {
-            super::ensure_not_view(&view, "observation.setArray")?;
-            if key.trim().is_empty() {
-                return Err(mlua::Error::RuntimeError(
-                    "observation key must not be empty".to_string(),
-                ));
-            }
-            let values = observation_array(lua, values)?;
-            let value = observation_value_to_json(lua, Value::Table(values))
-                .map_err(mlua::Error::RuntimeError)?;
-            array_observations.borrow_mut().set(key, value);
-            Ok(())
-        })?,
-    )?;
-    let observation_state = Rc::clone(&observations);
-    let view = Rc::clone(&state.pure_view);
-    observation_api.set(
-        "set",
-        lua.create_function(move |lua, (key, value): (String, Value)| {
-            super::ensure_not_view(&view, "observation.set")?;
-            if key.trim().is_empty() {
-                return Err(mlua::Error::RuntimeError(
-                    "observation key must not be empty".to_string(),
-                ));
-            }
-            let value = observation_value_to_json(lua, value).map_err(mlua::Error::RuntimeError)?;
-            observation_state.borrow_mut().set(key, value);
-            Ok(())
-        })?,
-    )?;
-    Ok(observation_api)
-}
 
 #[cfg(feature = "ui")]
 pub(super) fn ui(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
@@ -210,60 +166,4 @@ pub(super) fn ui(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             helpers.get::<mlua::Function>("isManagedNode")?, helpers))?;
     ui_api.set("components", components)?;
     Ok(ui_api)
-}
-
-#[cfg(feature = "save")]
-pub(super) fn save(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let save_payload = Rc::clone(&state.save_payload);
-    let save_api = lua.create_table()?;
-    let save_state = Rc::clone(&save_payload);
-    let view = Rc::clone(&state.pure_view);
-    save_api.set(
-        "set",
-        lua.create_function(move |lua, value: Value| {
-            super::ensure_not_view(&view, "save.set")?;
-            let value = portable_value_to_json(lua, value).map_err(mlua::Error::RuntimeError)?;
-            save_state.borrow_mut().replace(Some(value));
-            Ok(())
-        })?,
-    )?;
-    let save_state = Rc::clone(&save_payload);
-    save_api.set(
-        "get",
-        lua.create_function(move |lua, ()| {
-            let Some(value) = save_state.borrow().owned() else {
-                return Ok(Value::Nil);
-            };
-            json_to_lua(lua, value)
-        })?,
-    )?;
-    Ok(save_api)
-}
-
-pub(super) fn log(lua: &Lua, state: &ApiState, api: &Table) -> mlua::Result<()> {
-    let trace = Rc::clone(&state.trace);
-    let world = Rc::clone(&state.world);
-    let log_trace = Rc::clone(&trace);
-    let log_world = Rc::clone(&world);
-    api.set(
-        "log",
-        lua.create_function(move |_, message: String| {
-            if message.len() > 8192 {
-                return Err(mlua::Error::RuntimeError(
-                    "LOG_MESSAGE_LIMIT: maximum 8192 UTF-8 bytes".into(),
-                ));
-            }
-            let mut trace = log_trace.borrow_mut();
-            if trace.len() >= 512 {
-                trace.remove(0);
-            }
-            trace.push(TraceEvent {
-                frame: log_world.borrow().frame,
-                event: "script_log".to_string(),
-                details: serde_json::json!({"message": message}),
-            });
-            Ok(())
-        })?,
-    )?;
-    Ok(())
 }

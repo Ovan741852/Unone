@@ -17,10 +17,43 @@ pub(in crate::runtime::bindings) trait Arg: Sized + Send + 'static {
 /// All of a function's arguments: `()`, one [`Arg`], or a tuple of up to
 /// five decoded left to right. `()` accepts and ignores any arguments, as it
 /// always has. Write one by hand when the checks must run in an order a
-/// tuple cannot give (see `particle.play_batch`).
+/// tuple cannot give (see `particle.play_batch`), or to use the [`Decode`]
+/// context, which only a hand-written `Args` receives.
 pub(in crate::runtime::bindings) trait Args: Sized + Send + 'static {
     type Raw: FromLuaMulti + 'static;
-    fn decode(raw: Self::Raw) -> mlua::Result<Self>;
+    fn decode(raw: Self::Raw, cx: &Decode<'_>) -> mlua::Result<Self>;
+}
+
+/// What decoding may use besides its arguments: the VM's array registry,
+/// which records the tables that are JSON arrays (`api.observation.array`,
+/// and every array the engine hands to Luau). It is VM state, not a cell:
+/// it survives rollback restores, as it always has. It gives no other access
+/// to the VM.
+pub(in crate::runtime::bindings) struct Decode<'l> {
+    lua: &'l Lua,
+}
+
+impl<'l> Decode<'l> {
+    pub(super) fn new(lua: &'l Lua) -> Self {
+        Decode { lua }
+    }
+
+    /// An observation value as JSON, arrays as the registry marks them.
+    pub(in crate::runtime::bindings) fn observation_json(&self, value: Value) -> Result<serde_json::Value, String> {
+        super::super::value::observation_value_to_json(self.lua, value)
+    }
+
+    /// A save payload as JSON, arrays as the registry marks them.
+    #[cfg(feature = "save")]
+    pub(in crate::runtime::bindings) fn portable_json(&self, value: Value) -> Result<serde_json::Value, String> {
+        super::super::value::portable_value_to_json(self.lua, value)
+    }
+
+    /// Check `table` (a new empty table for nil) is an observation array and
+    /// mark it as one, as `api.observation.array` does.
+    pub(in crate::runtime::bindings) fn observation_array(&self, table: Option<Table>) -> mlua::Result<Table> {
+        super::super::value::observation_array(self.lua, table)
+    }
 }
 
 macro_rules! plain_args {
@@ -44,14 +77,14 @@ impl<T: Arg> Arg for Option<T> {
 
 impl Args for () {
     type Raw = ();
-    fn decode((): ()) -> mlua::Result<()> {
+    fn decode((): (), _: &Decode<'_>) -> mlua::Result<()> {
         Ok(())
     }
 }
 
 impl<T: Arg> Args for T {
     type Raw = T::Raw;
-    fn decode(raw: T::Raw) -> mlua::Result<T> {
+    fn decode(raw: T::Raw, _: &Decode<'_>) -> mlua::Result<T> {
         T::decode(raw)
     }
 }
@@ -61,7 +94,7 @@ macro_rules! tuple_args {
         impl<$($name: Arg),+> Args for ($($name,)+) {
             type Raw = ($($name::Raw,)+);
             #[allow(non_snake_case)]
-            fn decode(($($name,)+): Self::Raw) -> mlua::Result<Self> {
+            fn decode(($($name,)+): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
                 // Left to right: each decode finishes before the next starts.
                 Ok(($($name::decode($name)?,)+))
             }
@@ -135,6 +168,16 @@ impl IntoLua for Xyz {
         table.set("y", self.0.y)?;
         table.set("z", self.0.z)?;
         Ok(Value::Table(table))
+    }
+}
+
+/// Bytes a binding returns, as a new Luau buffer.
+#[cfg_attr(not(feature = "jobs"), allow(dead_code))] // Only jobs.take returns bytes.
+pub(in crate::runtime::bindings) struct Bytes(pub(in crate::runtime::bindings) Vec<u8>);
+
+impl IntoLua for Bytes {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        lua.create_buffer(self.0).map(Value::Buffer)
     }
 }
 

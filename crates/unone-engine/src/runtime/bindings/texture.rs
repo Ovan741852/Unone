@@ -1,6 +1,6 @@
 //! api.texture: runtime data textures that shader materials sample.
 use super::namespace::{Namespace, RawKind, SimMut, Ungated};
-use super::{Table, Value};
+use super::{Lua, Table, Value};
 use crate::{DataTextureFormat, DataTextureRegion, MAX_DATA_TEXTURE_BYTES};
 
 fn error(message: impl std::fmt::Display) -> mlua::Error {
@@ -33,7 +33,7 @@ pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     })
 }
 
-fn set(sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
+fn set(_: &Lua, sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
     super::reject_unknown_keys(&t, &["width", "height", "format", "data"], "texture.set")?;
     let format: DataTextureFormat = match t.get::<Value>("format")? {
         Value::String(s) => serde_json::from_value(serde_json::Value::String(s.to_str()?.to_owned()))
@@ -44,7 +44,7 @@ fn set(sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
     sim.world_mut().set_data_texture(id, width, height, format, data(&t)?).map_err(mlua::Error::RuntimeError)
 }
 
-fn update(sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
+fn update(_: &Lua, sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
     super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
     let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
         width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };

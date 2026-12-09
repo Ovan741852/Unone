@@ -2,7 +2,7 @@
 //! `api.instances3d`: what the host draws for the world, beyond sprites.
 #[cfg(any(feature = "spine", feature = "particle", feature = "effekseer"))]
 use super::namespace::{Arg, Fields, Whole};
-use super::namespace::{Args, Namespace, Ungated};
+use super::namespace::{Args, Decode, Namespace, Ungated};
 #[cfg(feature = "particle")]
 use super::namespace::Xyz;
 #[cfg(any(feature = "spine", feature = "particle", feature = "effekseer"))]
@@ -121,7 +121,7 @@ struct Batch {
 #[cfg(feature = "particle")]
 impl Args for Batch {
     type Raw = (String, mlua::Buffer, Option<u64>, Option<Table>);
-    fn decode((effect, positions, seed, options): Self::Raw) -> mlua::Result<Self> {
+    fn decode((effect, positions, seed, options): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
         let turn = Turn::read(options, "particle.play_batch options")?;
         if positions.is_empty() || positions.len() % 12 != 0 || positions.len() > 4096 * 12 {
             return Err(mlua::Error::RuntimeError("PARTICLE_BATCH_INVALID: packed f32le xyz positions required".into()));
@@ -214,7 +214,7 @@ struct Instances {
 
 impl Args for Instances {
     type Raw = (String, String, mlua::Buffer);
-    fn decode((id, asset, buffer): Self::Raw) -> mlua::Result<Self> {
+    fn decode((id, asset, buffer): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
         if id.is_empty() || id.len() > 128 {
             return Err(mlua::Error::RuntimeError("INSTANCE_INVALID: batch ID required (1..128 bytes)".into()));
         }

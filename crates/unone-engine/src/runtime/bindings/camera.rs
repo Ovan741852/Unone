@@ -139,7 +139,7 @@ impl IntoLua for Transform3d {
     }
 }
 
-fn set_transform(sim: &mut SimMut<'_>, transform: Table) -> mlua::Result<()> {
+fn set_transform(_: &Lua, sim: &mut SimMut<'_>, transform: Table) -> mlua::Result<()> {
     // Scene JSON spells these orthographic_size/fov_degrees; a copied
     // snake_case key must fail instead of leaving the camera unchanged.
     super::reject_unknown_keys(&transform, &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness"], "camera.setTransform")?;

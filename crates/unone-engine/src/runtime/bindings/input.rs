@@ -1,6 +1,6 @@
 //! `api.input`: this tick's actions, pointer, gamepads, UI edits and host
 //! data, plus the gestures package.
-use super::namespace::{Args, Namespace, Package, Ungated, Xy};
+use super::namespace::{Args, Decode, Namespace, Package, Ungated, Xy};
 use super::value::{Json, ObservationJson};
 use super::{Lua, Value};
 use crate::project::GamepadInput;
@@ -84,7 +84,7 @@ struct NoArguments;
 
 impl Args for NoArguments {
     type Raw = mlua::MultiValue;
-    fn decode(arguments: mlua::MultiValue) -> mlua::Result<Self> {
+    fn decode(arguments: mlua::MultiValue, _: &Decode<'_>) -> mlua::Result<Self> {
         if !arguments.is_empty() {
             return Err(mlua::Error::RuntimeError(
                 "INPUT_ARGUMENTS_INVALID: input.hasPressedActions takes no arguments or options".into(),
