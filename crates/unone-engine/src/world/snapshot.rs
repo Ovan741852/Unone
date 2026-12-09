@@ -209,7 +209,7 @@ impl World {
                     )
                 })
                 .collect();
-        let camera = self.camera_state.orthographic_data();
+        let camera = self.camera.orthographic_data();
         let camera = Camera2DData {
             position: Vec2 {
                 x: quantize_observation(camera.position.x),
@@ -218,8 +218,8 @@ impl World {
             zoom: quantize_observation(camera.zoom),
             view_height: quantize_observation(camera.view_height),
         };
-        let camera3d = (self.camera_state.projection == CameraProjection::Perspective).then(|| {
-            let camera = self.camera_state.perspective_data();
+        let camera3d = (self.camera.projection == CameraProjection::Perspective).then(|| {
+            let camera = self.camera.perspective_data();
             Camera3DData {
                 position: quantize_vec3(camera.position),
                 target: quantize_vec3(camera.target),
@@ -283,6 +283,7 @@ impl World {
                 })
                 .collect(),
             contacts: self
+                .physics2d
                 .contacts
                 .iter()
                 .map(|contact| Contact {
@@ -296,7 +297,7 @@ impl World {
                     impulse: quantize_observation(contact.impulse),
                 })
                 .collect(),
-            ground_contacts: self.ground_contacts.clone(),
+            ground_contacts: self.physics2d.ground_contacts.clone(),
             network_commands: self.network.of_tick(self.frame.wrapping_sub(1)),
             audio_events: self
                 .audio

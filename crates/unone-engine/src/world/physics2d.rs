@@ -3,6 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "physics2d")]
+use std::collections::BTreeMap;
+
 use super::{EntityState, Vec2, World, validate_vec2};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,6 +103,106 @@ pub(crate) struct RigidBodyState {
     pub radius: f64,
     pub velocity: Vec2,
     pub restitution: f64,
+}
+
+/// The 2D simulation's own state. Bodies live on their entities.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Physics2D {
+    pub(super) settings: PhysicsSettings,
+    /// Contacts from the most recent step, rebuilt every frame.
+    pub(super) contacts: Vec<Contact>,
+    pub(super) ground_contacts: Vec<String>,
+}
+
+impl Physics2D {
+    /// Drops a removed entity from this frame's contacts.
+    pub(super) fn forget(&mut self, id: &str) {
+        self.contacts
+            .retain(|contact| contact.a != id && contact.b != id);
+        self.ground_contacts.retain(|entity| entity != id);
+    }
+
+    #[cfg(feature = "physics2d")]
+    pub(super) fn step(&mut self, dt: f64, entities: &mut BTreeMap<String, EntityState>) {
+        self.contacts.clear();
+        self.ground_contacts.clear();
+        let damping = (1.0 - self.settings.linear_damping * dt).clamp(0.0, 1.0);
+        for entity in entities.values_mut() {
+            let Some(body) = &mut entity.rigidbody else {
+                continue;
+            };
+            if body.body_type == RigidBodyType::Dynamic {
+                body.velocity.x += self.settings.gravity.x * dt;
+                body.velocity.y += self.settings.gravity.y * dt;
+                body.velocity.x *= damping;
+                body.velocity.y *= damping;
+                entity.transform.x += body.velocity.x * dt;
+                entity.transform.y += body.velocity.y * dt;
+            }
+        }
+
+        if let Some(ground_y) = self.settings.ground_y {
+            let friction = (1.0 - self.settings.ground_friction * dt).clamp(0.0, 1.0);
+            let mut touched = Vec::new();
+            for (id, entity) in entities.iter_mut() {
+                let Some(body) = &mut entity.rigidbody else {
+                    continue;
+                };
+                if body.body_type == RigidBodyType::Dynamic
+                    && entity.transform.y - body.radius < ground_y
+                {
+                    entity.transform.y = ground_y + body.radius;
+                    if body.velocity.y < 0.0 {
+                        body.velocity.y = -body.velocity.y * body.restitution;
+                        if body.velocity.y.abs() < 0.01 {
+                            body.velocity.y = 0.0;
+                        }
+                    }
+                    body.velocity.x *= friction;
+                    if body.velocity.x.abs() < 0.01 {
+                        body.velocity.x = 0.0;
+                    }
+                    touched.push(id.clone());
+                }
+            }
+            self.ground_contacts = touched;
+        }
+
+        // Visual-only entities cannot collide. Keep them out of the pair list
+        // so the common scene case does not pay for O(n²) no-op resolver calls.
+        // BTreeMap iteration keeps the candidate order deterministic.
+        let mut bodies: Vec<(&String, &mut EntityState)> = entities
+            .iter_mut()
+            .filter(|(_, entity)| entity.rigidbody.is_some())
+            .collect();
+        let circles = bodies
+            .iter()
+            .map(|(_, entity)| (entity.transform, entity.rigidbody.as_ref().unwrap().radius))
+            .collect::<Vec<_>>();
+        let mut grid = crate::broadphase::CircleGrid::new(&circles);
+        let contacts = &mut self.contacts;
+        for left_index in 0..bodies.len() {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut pending = std::collections::BTreeSet::new();
+            grid.extend_candidates(left_index, &mut seen, &mut pending, left_index);
+            while let Some(right_index) = pending.pop_first() {
+                let (left_slice, right_slice) = bodies.split_at_mut(right_index);
+                let (left_id, left_entity) = &mut left_slice[left_index];
+                let (right_id, right_entity) = &mut right_slice[0];
+                if resolve_circle_pair(left_id, left_entity, right_id, right_entity, contacts) {
+                    for index in [left_index, right_index] {
+                        let (_, entity) = &bodies[index];
+                        grid.update(
+                            index,
+                            entity.transform,
+                            entity.rigidbody.as_ref().unwrap().radius,
+                        );
+                    }
+                    grid.extend_candidates(left_index, &mut seen, &mut pending, right_index);
+                }
+            }
+        }
+    }
 }
 
 pub(super) fn resolve_circle_pair(
@@ -256,84 +359,6 @@ impl World {
 
     #[cfg(feature = "physics2d")]
     pub(crate) fn step_physics(&mut self, dt: f64) {
-        self.contacts.clear();
-        self.ground_contacts.clear();
-        let damping = (1.0 - self.physics.linear_damping * dt).clamp(0.0, 1.0);
-        for entity in self.entities.values_mut() {
-            let Some(body) = &mut entity.rigidbody else {
-                continue;
-            };
-            if body.body_type == RigidBodyType::Dynamic {
-                body.velocity.x += self.physics.gravity.x * dt;
-                body.velocity.y += self.physics.gravity.y * dt;
-                body.velocity.x *= damping;
-                body.velocity.y *= damping;
-                entity.transform.x += body.velocity.x * dt;
-                entity.transform.y += body.velocity.y * dt;
-            }
-        }
-
-        if let Some(ground_y) = self.physics.ground_y {
-            let friction = (1.0 - self.physics.ground_friction * dt).clamp(0.0, 1.0);
-            let mut touched = Vec::new();
-            for (id, entity) in self.entities.iter_mut() {
-                let Some(body) = &mut entity.rigidbody else {
-                    continue;
-                };
-                if body.body_type == RigidBodyType::Dynamic
-                    && entity.transform.y - body.radius < ground_y
-                {
-                    entity.transform.y = ground_y + body.radius;
-                    if body.velocity.y < 0.0 {
-                        body.velocity.y = -body.velocity.y * body.restitution;
-                        if body.velocity.y.abs() < 0.01 {
-                            body.velocity.y = 0.0;
-                        }
-                    }
-                    body.velocity.x *= friction;
-                    if body.velocity.x.abs() < 0.01 {
-                        body.velocity.x = 0.0;
-                    }
-                    touched.push(id.clone());
-                }
-            }
-            self.ground_contacts = touched;
-        }
-
-        // Visual-only entities cannot collide. Keep them out of the pair list
-        // so the common scene case does not pay for O(n²) no-op resolver calls.
-        // BTreeMap iteration keeps the candidate order deterministic.
-        let mut bodies: Vec<(&String, &mut EntityState)> = self
-            .entities
-            .iter_mut()
-            .filter(|(_, entity)| entity.rigidbody.is_some())
-            .collect();
-        let circles = bodies
-            .iter()
-            .map(|(_, entity)| (entity.transform, entity.rigidbody.as_ref().unwrap().radius))
-            .collect::<Vec<_>>();
-        let mut grid = crate::broadphase::CircleGrid::new(&circles);
-        let contacts = &mut self.contacts;
-        for left_index in 0..bodies.len() {
-            let mut seen = std::collections::BTreeSet::new();
-            let mut pending = std::collections::BTreeSet::new();
-            grid.extend_candidates(left_index, &mut seen, &mut pending, left_index);
-            while let Some(right_index) = pending.pop_first() {
-                let (left_slice, right_slice) = bodies.split_at_mut(right_index);
-                let (left_id, left_entity) = &mut left_slice[left_index];
-                let (right_id, right_entity) = &mut right_slice[0];
-                if resolve_circle_pair(left_id, left_entity, right_id, right_entity, contacts) {
-                    for index in [left_index, right_index] {
-                        let (_, entity) = &bodies[index];
-                        grid.update(
-                            index,
-                            entity.transform,
-                            entity.rigidbody.as_ref().unwrap().radius,
-                        );
-                    }
-                    grid.extend_candidates(left_index, &mut seen, &mut pending, right_index);
-                }
-            }
-        }
+        self.physics2d.step(dt, &mut self.entities);
     }
 }

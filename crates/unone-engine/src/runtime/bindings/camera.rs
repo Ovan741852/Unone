@@ -21,7 +21,7 @@ pub(super) fn camera(
                     "SYSTEM_DISABLED: system 'camera2d' is disabled; use the unified Camera with an enabled projection system".into(),
                 ));
             }
-            let position = camera_get_world.borrow().get_camera_position();
+            let position = camera_get_world.borrow().camera.position2d();
             let table = lua.create_table()?;
             table.set("x", position.x)?;
             table.set("y", position.y)?;
@@ -45,7 +45,7 @@ pub(super) fn camera(
             };
             camera_set_world
                 .borrow_mut()
-                .set_camera_position(position)
+                .camera.set_position2d(position)
                 .map_err(mlua::Error::RuntimeError)
         })?,
     )?;
@@ -60,7 +60,7 @@ pub(super) fn camera(
                     "SYSTEM_DISABLED: system 'camera2d' is disabled".into(),
                 ));
             }
-            Ok(camera_zoom_world.borrow().get_camera_zoom())
+            Ok(camera_zoom_world.borrow().camera.zoom())
         })?,
     )?;
 
@@ -76,7 +76,7 @@ pub(super) fn camera(
             }
             camera_set_zoom_world
                 .borrow_mut()
-                .set_camera_zoom(zoom)
+                .camera.set_zoom(zoom)
                 .map_err(mlua::Error::RuntimeError)
         })?,
     )?;
@@ -89,7 +89,7 @@ pub(super) fn camera(
     camera.set(
         "getProjection",
         lua.create_function(move |_, _: ()| {
-            Ok(camera_get_projection_world.borrow().camera_projection())
+            Ok(camera_get_projection_world.borrow().camera.projection_name())
         })?,
     )?;
 
@@ -98,9 +98,9 @@ pub(super) fn camera(
         "getTransform",
         lua.create_function(move |lua, _: ()| {
             let world = camera_get_transform_world.borrow();
-            let perspective = world.get_camera3d().ok();
+            let perspective = world.camera.perspective().ok();
             let result = lua.create_table()?;
-            result.set("projection", world.camera_projection())?;
+            result.set("projection", world.camera.projection_name())?;
             let position = lua.create_table()?;
             let target = lua.create_table()?;
             if let Some(camera) = perspective {
@@ -119,7 +119,7 @@ pub(super) fn camera(
                     result.set("rect", value)?;
                 }
             } else {
-                let camera_position = world.get_camera_position();
+                let camera_position = world.camera.position2d();
                 position.set("x", camera_position.x)?;
                 position.set("y", camera_position.y)?;
                 position.set("z", 0.0)?;
@@ -129,8 +129,8 @@ pub(super) fn camera(
             }
             result.set("position", position)?;
             result.set("target", target)?;
-            if world.camera_projection() == "orthographic" {
-                result.set("orthographicSize", world.camera_orthographic_size())?;
+            if world.camera.projection_name() == "orthographic" {
+                result.set("orthographicSize", world.camera.orthographic_size())?;
             }
             Ok(result)
         })?,
@@ -153,7 +153,7 @@ pub(super) fn camera(
             }
             camera_set_projection_world
                 .borrow_mut()
-                .set_camera_projection(&projection)
+                .camera.set_projection(&projection)
                 .map_err(mlua::Error::RuntimeError)
         })?,
     )?;
@@ -168,7 +168,7 @@ pub(super) fn camera(
             super::reject_unknown_keys(&transform, &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness"], "camera.setTransform")?;
             let projection = match transform.get::<Option<String>>("projection")? {
                 Some(projection) => projection,
-                None => camera_set_transform_world.borrow().camera_projection().to_string(),
+                None => camera_set_transform_world.borrow().camera.projection_name().to_string(),
             };
             let required = match projection.as_str() {
                 "orthographic" => "camera2d",
@@ -214,14 +214,14 @@ pub(super) fn camera(
                     }
                     let mut world = camera_set_transform_world.borrow_mut();
                     world
-                        .set_camera_projection(&projection)
+                        .camera.set_projection(&projection)
                         .map_err(mlua::Error::RuntimeError)?;
                     world
-                        .set_camera_position(position)
+                        .camera.set_position2d(position)
                         .map_err(mlua::Error::RuntimeError)?;
                     if let Some(size) = size {
                         world
-                            .set_camera_orthographic_size(size)
+                            .camera.set_orthographic_size(size)
                             .map_err(mlua::Error::RuntimeError)?;
                     }
                 }
@@ -272,10 +272,10 @@ pub(super) fn camera(
                     }
                     let mut world = camera_set_transform_world.borrow_mut();
                     world
-                        .set_camera_projection(&projection)
+                        .camera.set_projection(&projection)
                         .map_err(mlua::Error::RuntimeError)?;
                     let mut camera = world
-                        .get_camera3d()
+                        .camera.perspective()
                         .map_err(mlua::Error::RuntimeError)?;
                     camera.position = position;
                     camera.target = target;
@@ -303,7 +303,7 @@ pub(super) fn camera(
                         }
                     }
                     world
-                        .set_camera_perspective(camera)
+                        .camera.set_perspective(camera)
                         .map_err(mlua::Error::RuntimeError)?;
                 }
                 _ => unreachable!("set_camera_projection validates the value"),
@@ -324,7 +324,7 @@ pub(super) fn camera3d(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         lua.create_function(move |lua, _: ()| {
             let camera = camera3d_get_world
                 .borrow()
-                .get_camera3d()
+                .camera.perspective()
                 .map_err(mlua::Error::RuntimeError)?;
             let result = lua.create_table()?;
             let position = lua.create_table()?;
@@ -353,7 +353,7 @@ pub(super) fn camera3d(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             };
             camera3d_set_position_world
                 .borrow_mut()
-                .set_camera3d_position(position)
+                .camera.set_position3d(position)
                 .map_err(mlua::Error::RuntimeError)
         })?,
     )?;
@@ -369,7 +369,7 @@ pub(super) fn camera3d(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             };
             camera3d_set_target_world
                 .borrow_mut()
-                .set_camera3d_target(target)
+                .camera.set_target(target)
                 .map_err(mlua::Error::RuntimeError)
         })?,
     )?;

@@ -3,9 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "dev-tools")]
-use super::SceneFile;
-use super::{Vec2, Vec3, World, validate_vec2, validate_vec3};
+use super::{Vec2, Vec3, validate_vec2, validate_vec3};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -151,14 +149,14 @@ pub(crate) enum CameraProjection {
 
 #[derive(Debug, Clone)]
 pub(crate) struct CameraState {
-    pub(crate) projection: CameraProjection,
-    pub(crate) position: Vec3,
-    pub(crate) target: Vec3,
-    pub(crate) fov_degrees: f64,
-    pub(crate) orthographic_size: f64,
-    pub(crate) curvature: f64,
-    pub(crate) rect: Option<CameraRect>,
-    pub(crate) handedness: CameraHandedness,
+    pub(super) projection: CameraProjection,
+    pub(super) position: Vec3,
+    pub(super) target: Vec3,
+    pub(super) fov_degrees: f64,
+    pub(super) orthographic_size: f64,
+    pub(super) curvature: f64,
+    pub(super) rect: Option<CameraRect>,
+    pub(super) handedness: CameraHandedness,
 }
 
 impl Default for CameraState {
@@ -181,7 +179,7 @@ impl Default for CameraState {
 }
 
 impl CameraState {
-    pub(crate) fn from_orthographic(camera: Camera2DData) -> Self {
+    pub(super) fn from_orthographic(camera: Camera2DData) -> Self {
         Self {
             projection: CameraProjection::Orthographic,
             position: Vec3 {
@@ -194,7 +192,7 @@ impl CameraState {
         }
     }
 
-    pub(crate) fn from_perspective(camera: Camera3DData) -> Self {
+    pub(super) fn from_perspective(camera: Camera3DData) -> Self {
         Self {
             projection: CameraProjection::Perspective,
             position: camera.position,
@@ -207,6 +205,9 @@ impl CameraState {
         }
     }
 
+    /// The public camera contract is one camera with a projection mode.  The
+    /// old `camera`/`camera3d` fields remain as storage adapters for existing
+    /// scenes and hosts, but new callers should not need to know that split.
     pub(crate) fn projection_name(&self) -> &'static str {
         match self.projection {
             CameraProjection::Orthographic => "orthographic",
@@ -214,7 +215,7 @@ impl CameraState {
         }
     }
 
-    pub(crate) fn orthographic_data(&self) -> Camera2DData {
+    pub(super) fn orthographic_data(&self) -> Camera2DData {
         Camera2DData {
             position: Vec2 {
                 x: self.position.x,
@@ -225,7 +226,7 @@ impl CameraState {
         }
     }
 
-    pub(crate) fn perspective_data(&self) -> Camera3DData {
+    pub(super) fn perspective_data(&self) -> Camera3DData {
         Camera3DData {
             position: self.position,
             target: self.target,
@@ -235,76 +236,68 @@ impl CameraState {
             handedness: self.handedness,
         }
     }
-}
 
-impl World {
-    pub(crate) fn get_camera_position(&self) -> Vec2 {
+    pub(crate) fn position2d(&self) -> Vec2 {
         Vec2 {
-            x: self.camera_state.position.x,
-            y: self.camera_state.position.y,
+            x: self.position.x,
+            y: self.position.y,
         }
     }
 
-    pub(crate) fn set_camera_position(&mut self, position: Vec2) -> Result<(), String> {
+    pub(crate) fn set_position2d(&mut self, position: Vec2) -> Result<(), String> {
         validate_vec2(position, "Camera position")
             .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
-        self.camera_state.position.x = position.x;
-        self.camera_state.position.y = position.y;
+        self.position.x = position.x;
+        self.position.y = position.y;
         Ok(())
     }
 
-    pub(crate) fn get_camera_zoom(&self) -> f64 {
-        default_view_height() / self.camera_state.orthographic_size.max(f64::EPSILON)
+    pub(crate) fn zoom(&self) -> f64 {
+        default_view_height() / self.orthographic_size.max(f64::EPSILON)
     }
 
-    pub(crate) fn set_camera_zoom(&mut self, zoom: f64) -> Result<(), String> {
+    pub(crate) fn set_zoom(&mut self, zoom: f64) -> Result<(), String> {
         if zoom <= 0.0 || !zoom.is_finite() {
             return Err("Camera2D zoom must be a finite number greater than 0.".to_string());
         }
-        if self.camera_state.projection != CameraProjection::Orthographic {
+        if self.projection != CameraProjection::Orthographic {
             return Err(
                 "CAMERA_PROJECTION_INVALID: zoom is only available for orthographic projection"
                     .into(),
             );
         }
-        self.camera_state.orthographic_size = default_view_height() / zoom;
+        self.orthographic_size = default_view_height() / zoom;
         Ok(())
     }
 
-    pub(crate) fn get_camera3d(&self) -> Result<Camera3DData, String> {
-        if self.camera_state.projection == CameraProjection::Perspective {
-            Ok(self.camera_state.perspective_data())
+    pub(crate) fn perspective(&self) -> Result<Camera3DData, String> {
+        if self.projection == CameraProjection::Perspective {
+            Ok(self.perspective_data())
         } else {
             Err("The current scene has no perspective Camera.".to_string())
         }
     }
 
-    /// The public camera contract is one camera with a projection mode.  The
-    /// old `camera`/`camera3d` fields remain as storage adapters for existing
-    /// scenes and hosts, but new callers should not need to know that split.
-    pub(crate) fn camera_projection(&self) -> &'static str {
-        self.camera_state.projection_name()
-    }
 
-    pub(crate) fn set_camera_projection(&mut self, projection: &str) -> Result<(), String> {
+    pub(crate) fn set_projection(&mut self, projection: &str) -> Result<(), String> {
         match projection {
             "orthographic" => {
-                self.camera_state.projection = CameraProjection::Orthographic;
+                self.projection = CameraProjection::Orthographic;
                 Ok(())
             }
             "perspective" => {
-                if self.camera_state.projection == CameraProjection::Orthographic
-                    && self.camera_state.position.z == 0.0
-                    && self.camera_state.target.z == -1.0
+                if self.projection == CameraProjection::Orthographic
+                    && self.position.z == 0.0
+                    && self.target.z == -1.0
                 {
-                    self.camera_state.position.z = default_camera3d_position().z;
-                    self.camera_state.target = Vec3 {
-                        x: self.camera_state.position.x,
-                        y: self.camera_state.position.y,
+                    self.position.z = default_camera3d_position().z;
+                    self.target = Vec3 {
+                        x: self.position.x,
+                        y: self.position.y,
                         z: 0.0,
                     };
                 }
-                self.camera_state.projection = CameraProjection::Perspective;
+                self.projection = CameraProjection::Perspective;
                 Ok(())
             }
             other => Err(format!(
@@ -313,43 +306,33 @@ impl World {
         }
     }
 
-    pub(crate) fn camera_orthographic_size(&self) -> f64 {
-        self.camera_state.orthographic_size
+    pub(crate) fn orthographic_size(&self) -> f64 {
+        self.orthographic_size
     }
 
-    pub(crate) fn set_camera_orthographic_size(&mut self, size: f64) -> Result<(), String> {
+    pub(crate) fn set_orthographic_size(&mut self, size: f64) -> Result<(), String> {
         if !size.is_finite() || size <= 0.0 {
             return Err(
                 "CAMERA_ORTHOGRAPHIC_SIZE_INVALID: size must be finite and greater than 0"
                     .into(),
             );
         }
-        if self.camera_state.projection != CameraProjection::Orthographic {
+        if self.projection != CameraProjection::Orthographic {
             return Err(
                 "CAMERA_PROJECTION_INVALID: orthographicSize is only available for orthographic projection"
                     .into(),
             );
         }
-        self.camera_state.orthographic_size = size;
+        self.orthographic_size = size;
         Ok(())
     }
 
-    #[cfg(feature = "dev-tools")]
-    pub(crate) fn set_camera3d(&mut self, camera: Camera3DData) -> Result<(), String> {
-        // Reuse scene camera validation rather than a second set of FOV rules.
-        crate::scene::validate_typed_scene(&SceneFile {
-            camera3d: Some(camera.clone()),
-            ..SceneFile::default()
-        })
-        .map_err(|diagnostic| diagnostic.explanation.clone())?;
-        self.set_camera_perspective(camera)
-    }
 
     /// Replace the active perspective projection after runtime/API validation.
     /// This method is intentionally separate from the dev-tools scene editor:
     /// regular Luau can update the active Camera without depending on the
     /// filesystem validation feature.
-    pub(crate) fn set_camera_perspective(&mut self, camera: Camera3DData) -> Result<(), String> {
+    pub(crate) fn set_perspective(&mut self, camera: Camera3DData) -> Result<(), String> {
         validate_vec3(camera.position, "Camera position")
             .map_err(|diagnostic| diagnostic.explanation.clone())?;
         validate_vec3(camera.target, "Camera target")
@@ -361,35 +344,35 @@ impl World {
         }
         validate_camera_curvature(camera.curvature)?;
         if let Some(rect) = &camera.rect { rect.validate()?; }
-        if self.camera_state.projection != CameraProjection::Perspective {
+        if self.projection != CameraProjection::Perspective {
             return Err("The current scene has no perspective Camera.".into());
         }
-        self.camera_state.position = camera.position;
-        self.camera_state.target = camera.target;
-        self.camera_state.fov_degrees = camera.fov_degrees;
-        self.camera_state.curvature = camera.curvature;
-        self.camera_state.rect = camera.rect;
-        self.camera_state.handedness = camera.handedness;
+        self.position = camera.position;
+        self.target = camera.target;
+        self.fov_degrees = camera.fov_degrees;
+        self.curvature = camera.curvature;
+        self.rect = camera.rect;
+        self.handedness = camera.handedness;
         Ok(())
     }
 
-    pub(crate) fn set_camera3d_position(&mut self, position: Vec3) -> Result<(), String> {
+    pub(crate) fn set_position3d(&mut self, position: Vec3) -> Result<(), String> {
         validate_vec3(position, "Camera3D position")
             .map_err(|diagnostic| diagnostic.explanation.clone())?;
-        if self.camera_state.projection != CameraProjection::Perspective {
+        if self.projection != CameraProjection::Perspective {
             return Err("The current scene has no perspective Camera.".to_string());
         }
-        self.camera_state.position = position;
+        self.position = position;
         Ok(())
     }
 
-    pub(crate) fn set_camera3d_target(&mut self, target: Vec3) -> Result<(), String> {
+    pub(crate) fn set_target(&mut self, target: Vec3) -> Result<(), String> {
         validate_vec3(target, "Camera3D target")
             .map_err(|diagnostic| diagnostic.explanation.clone())?;
-        if self.camera_state.projection != CameraProjection::Perspective {
+        if self.projection != CameraProjection::Perspective {
             return Err("The current scene has no perspective Camera.".to_string());
         }
-        self.camera_state.target = target;
+        self.target = target;
         Ok(())
     }
 }

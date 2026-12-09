@@ -408,9 +408,7 @@ impl World {
         if self.entities.remove(id).is_none() {
             return Err(format!("Entity '{id}' does not exist; cannot remove it."));
         }
-        self.contacts
-            .retain(|contact| contact.a != id && contact.b != id);
-        self.ground_contacts.retain(|entity| entity != id);
+        self.physics2d.forget(id);
         #[cfg(feature = "physics3d")]
         if let Some(p) = &mut self.physics3d
             && p.contains(id) {

@@ -25,7 +25,7 @@ pub(crate) use entity::EntityState;
 pub use math::{Transform2DData, Transform3DData, Vec2, Vec3};
 pub(crate) use math::{validate_scale3d, validate_transform2d, validate_vec2, validate_vec3};
 pub use physics2d::{Contact, PhysicsSettings, RigidBody2DData, RigidBodyType};
-pub(crate) use physics2d::RigidBodyState;
+pub(crate) use physics2d::{Physics2D, RigidBodyState};
 pub use scene::{SceneEntity, SceneFile};
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
 
@@ -64,15 +64,12 @@ pub(crate) struct World {
     pub ticking: bool,
     pub time_seconds: f64,
     pub entities: BTreeMap<String, EntityState>,
-    pub physics: PhysicsSettings,
+    pub physics2d: Physics2D,
     /// One active camera. Legacy camera fields are derived only when crossing
     /// the scene/snapshot boundary; they are never independently mutable.
-    pub camera_state: CameraState,
+    pub camera: CameraState,
     pub effects: Vec<EffectInstance>,
     next_effect_handle: u64,
-    /// Contacts from the most recent physics step, rebuilt every frame.
-    pub contacts: Vec<Contact>,
-    pub ground_contacts: Vec<String>,
     pub audio: AudioBus,
     /// The declared render pipeline as api.render.setPass last left it.
     pub render_pipeline: Option<crate::RenderPipeline>,
@@ -112,10 +109,10 @@ impl World {
         let physics3d = scene.physics3d;
         self.particles.definitions = std::sync::Arc::new(scene.particle_effects);
         self.shader_materials = scene.shader_materials;
-        self.physics = scene.physics;
+        self.physics2d.settings = scene.physics;
         self.lighting = scene.lighting;
         self.materials = scene.materials;
-        self.camera_state = match scene.camera3d {
+        self.camera = match scene.camera3d {
             Some(camera) => CameraState::from_perspective(camera),
             None => CameraState::from_orthographic(scene.camera),
         };
@@ -241,17 +238,18 @@ mod tests {
             ticking: false,
             time_seconds: 0.0,
             entities,
-            physics: PhysicsSettings {
-                gravity: Vec2 { x: 0.0, y: -9.8 },
-                ground_y: Some(0.0),
-                linear_damping: 0.0,
-                ground_friction: 0.0,
+            physics2d: super::Physics2D {
+                settings: PhysicsSettings {
+                    gravity: Vec2 { x: 0.0, y: -9.8 },
+                    ground_y: Some(0.0),
+                    linear_damping: 0.0,
+                    ground_friction: 0.0,
+                },
+                ..Default::default()
             },
-            camera_state: super::CameraState::default(),
+            camera: super::CameraState::default(),
             effects: Vec::new(),
             next_effect_handle: 0,
-            contacts: Vec::new(),
-            ground_contacts: Vec::new(),
             audio: AudioBus::default(),
             particles: crate::particle::ParticleWorld::default(),
             render_pipeline: None,
@@ -261,14 +259,14 @@ mod tests {
     }
 
     fn brute_pairs(world: &mut World) {
-        world.contacts.clear();
+        world.physics2d.contacts.clear();
         let mut bodies = world.entities.iter_mut().collect::<Vec<_>>();
         for i in 0..bodies.len() {
             for j in i + 1..bodies.len() {
                 let (left, right) = bodies.split_at_mut(j);
                 let (left_id, left) = &mut left[i];
                 let (right_id, right) = &mut right[0];
-                resolve_circle_pair(left_id, left, right_id, right, &mut world.contacts);
+                resolve_circle_pair(left_id, left, right_id, right, &mut world.physics2d.contacts);
             }
         }
     }
@@ -301,7 +299,7 @@ mod tests {
                 );
             }
             let mut grid = world_with(entities);
-            grid.physics.ground_y = None;
+            grid.physics2d.settings.ground_y = None;
             let mut brute = grid.clone();
             for frame in 0..6 {
                 grid.step_physics(0.0);
@@ -317,8 +315,8 @@ mod tests {
                     );
                 }
                 assert_eq!(
-                    serde_json::to_value(&grid.contacts).unwrap(),
-                    serde_json::to_value(&brute.contacts).unwrap()
+                    serde_json::to_value(&grid.physics2d.contacts).unwrap(),
+                    serde_json::to_value(&brute.physics2d.contacts).unwrap()
                 );
             }
         }
@@ -341,7 +339,7 @@ mod tests {
                 );
             }
             let mut grid = world_with(entities);
-            grid.physics.ground_y = None;
+            grid.physics2d.settings.ground_y = None;
             let mut brute = grid.clone();
             let mut grid_times = Vec::new();
             let mut brute_times = Vec::new();
@@ -375,10 +373,11 @@ mod tests {
             entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())),
         );
         let mut world = world_with(entities);
-        world.physics.ground_y = None;
+        world.physics2d.settings.ground_y = None;
         world.step_physics(1.0 / 60.0);
 
         let contact = world
+            .physics2d
             .contacts
             .iter()
             .find(|contact| contact.a == "bird" && contact.b == "pig")
@@ -390,7 +389,7 @@ mod tests {
         // A separated pair stops being reported rather than lingering.
         world.entities.get_mut("pig").unwrap().transform.x = 40.0;
         world.step_physics(1.0 / 60.0);
-        assert!(world.contacts.is_empty(), "{:?}", world.contacts);
+        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
     }
 
     #[test]
@@ -402,7 +401,7 @@ mod tests {
         );
         let mut frictionless = world_with(entities.clone());
         let mut with_friction = world_with(entities);
-        with_friction.physics.ground_friction = 8.0;
+        with_friction.physics2d.settings.ground_friction = 8.0;
         for _ in 0..120 {
             frictionless.step_physics(1.0 / 60.0);
             with_friction.step_physics(1.0 / 60.0);
@@ -415,7 +414,7 @@ mod tests {
             "friction took the horizontal speed"
         );
         assert!(
-            with_friction.ground_contacts.contains(&"block".to_string()),
+            with_friction.physics2d.ground_contacts.contains(&"block".to_string()),
             "a body resting on the ground is reported"
         );
     }
@@ -432,13 +431,13 @@ mod tests {
             entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())),
         );
         let mut world = world_with(entities);
-        world.physics.ground_y = None;
+        world.physics2d.settings.ground_y = None;
         world.step_physics(1.0 / 60.0);
-        assert!(!world.contacts.is_empty());
+        assert!(!world.physics2d.contacts.is_empty());
 
         world.despawn("pig").unwrap();
         assert!(!world.entities.contains_key("pig"));
-        assert!(world.contacts.is_empty(), "{:?}", world.contacts);
+        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
         assert_eq!(
             world.despawn("pig").unwrap_err(),
             "Entity 'pig' does not exist; cannot remove it."
@@ -610,7 +609,7 @@ mod tests {
         let mut world = world_with(entities);
         let original_position = world.get_transform2d("player").unwrap().position;
         let original_velocity = world.get_velocity("player").unwrap();
-        let original_camera = world.get_camera_position();
+        let original_camera = world.camera.position2d();
 
         let error = world
             .set_position(
@@ -652,13 +651,13 @@ mod tests {
         assert_eq!(world.get_velocity("player").unwrap(), original_velocity);
 
         let error = world
-            .set_camera_position(Vec2 {
+            .camera.set_position2d(Vec2 {
                 x: f64::NAN,
                 y: 1.0,
             })
             .unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
-        assert_eq!(world.get_camera_position(), original_camera);
+        assert_eq!(world.camera.position2d(), original_camera);
     }
 
     #[test]
@@ -698,8 +697,8 @@ mod tests {
 
         assert_eq!(error.code, "SCENE_TRANSFORM2D_INVALID");
         assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
-        assert_eq!(world.physics.gravity, Vec2 { x: 0.0, y: -3.0 });
-        assert_eq!(world.get_camera_position(), Vec2 { x: 4.0, y: 5.0 });
+        assert_eq!(world.physics2d.settings.gravity, Vec2 { x: 0.0, y: -3.0 });
+        assert_eq!(world.camera.position2d(), Vec2 { x: 4.0, y: 5.0 });
         assert!(world.entities.contains_key("player"));
         assert!(!world.entities.contains_key("bad"));
     }
@@ -708,12 +707,12 @@ mod tests {
     fn camera_projection_switch_keeps_one_state_and_preserves_mode_settings() {
         let mut world = World::default();
         world
-            .set_camera_position(Vec2 { x: 4.0, y: 5.0 })
+            .camera.set_position2d(Vec2 { x: 4.0, y: 5.0 })
             .unwrap();
-        world.set_camera_orthographic_size(6.0).unwrap();
-        world.set_camera_projection("perspective").unwrap();
+        world.camera.set_orthographic_size(6.0).unwrap();
+        world.camera.set_projection("perspective").unwrap();
         world
-            .set_camera_perspective(Camera3DData {
+            .camera.set_perspective(Camera3DData {
                 position: Vec3 {
                     x: 4.0,
                     y: 5.0,
@@ -729,15 +728,15 @@ mod tests {
             })
             .unwrap();
 
-        world.set_camera_projection("orthographic").unwrap();
-        assert_eq!(world.camera_projection(), "orthographic");
-        assert_eq!(world.camera_orthographic_size(), 6.0);
-        assert_eq!(world.get_camera_position(), Vec2 { x: 4.0, y: 5.0 });
+        world.camera.set_projection("orthographic").unwrap();
+        assert_eq!(world.camera.projection_name(), "orthographic");
+        assert_eq!(world.camera.orthographic_size(), 6.0);
+        assert_eq!(world.camera.position2d(), Vec2 { x: 4.0, y: 5.0 });
 
-        world.set_camera_projection("perspective").unwrap();
-        assert_eq!(world.camera_projection(), "perspective");
-        assert_eq!(world.get_camera3d().unwrap().fov_degrees, 48.0);
-        assert_eq!(world.get_camera3d().unwrap().position.z, 12.0);
+        world.camera.set_projection("perspective").unwrap();
+        assert_eq!(world.camera.projection_name(), "perspective");
+        assert_eq!(world.camera.perspective().unwrap().fov_degrees, 48.0);
+        assert_eq!(world.camera.perspective().unwrap().position.z, 12.0);
     }
 
     #[test]
@@ -753,9 +752,9 @@ mod tests {
         );
 
         let mut baseline = world_with(entities.clone());
-        baseline.physics.ground_y = Some(0.0);
+        baseline.physics2d.settings.ground_y = Some(0.0);
         let mut visual_only = world_with(entities);
-        visual_only.physics.ground_y = Some(0.0);
+        visual_only.physics2d.settings.ground_y = Some(0.0);
         visual_only.entities.get_mut("bird").unwrap().rotation = 1.25;
         visual_only.entities.get_mut("bird").unwrap().scale = Vec2 { x: 2.0, y: 0.5 };
         visual_only.entities.get_mut("pig").unwrap().rotation = -0.75;
@@ -767,14 +766,14 @@ mod tests {
             baseline.step_physics(1.0 / 60.0);
             visual_only.step_physics(1.0 / 60.0);
 
-            saw_contact |= !baseline.contacts.is_empty();
-            saw_ground_contact |= !baseline.ground_contacts.is_empty();
+            saw_contact |= !baseline.physics2d.contacts.is_empty();
+            saw_ground_contact |= !baseline.physics2d.ground_contacts.is_empty();
             assert_eq!(
-                visual_only.contacts, baseline.contacts,
+                visual_only.physics2d.contacts, baseline.physics2d.contacts,
                 "contacts at frame {frame}"
             );
             assert_eq!(
-                visual_only.ground_contacts, baseline.ground_contacts,
+                visual_only.physics2d.ground_contacts, baseline.physics2d.ground_contacts,
                 "ground contacts at frame {frame}"
             );
             for id in ["bird", "pig"] {

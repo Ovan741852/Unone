@@ -173,7 +173,7 @@ pub(crate) fn apply_operations(
                     world.set_transform3d(id, transform.clone())?
                 }
                 (Selector::Scene, Change::SetCamera3d { camera }) => {
-                    world.set_camera3d(camera.clone())?
+                    set_camera3d(&mut world.camera, camera.clone())?
                 }
                 (Selector::Entity { id }, Change::SetPosition { position }) => {
                     world.set_position(id, *position)?
@@ -198,8 +198,8 @@ pub(crate) fn apply_operations(
                 ) => world.play_animation(id, animation, asset.clone(), *looping, *speed)?,
                 (Selector::Entity { id }, Change::StopAnimation) => world.stop_animation(id)?,
                 (Selector::Scene, Change::SetCamera { position, zoom }) => {
-                    world.set_camera_position(*position)?;
-                    world.set_camera_zoom(*zoom)?;
+                    world.camera.set_position2d(*position)?;
+                    world.camera.set_zoom(*zoom)?;
                 }
                 (
                     Selector::Scene,
@@ -1262,6 +1262,18 @@ fn differences(before: &Value, after: &Value) -> (Vec<Value>, usize) {
     let mut omitted = 0;
     walk("", Some(before), Some(after), &mut out, &mut omitted);
     (out, omitted)
+}
+
+
+/// Sets the perspective camera after the validation a scene's camera3d gets,
+/// rather than a second set of FOV rules.
+fn set_camera3d(camera: &mut crate::world::CameraState, camera3d: crate::Camera3DData) -> Result<(), String> {
+    crate::scene::validate_typed_scene(&crate::SceneFile {
+        camera3d: Some(camera3d.clone()),
+        ..crate::SceneFile::default()
+    })
+    .map_err(|diagnostic| diagnostic.explanation.clone())?;
+    camera.set_perspective(camera3d)
 }
 
 #[cfg(test)]
