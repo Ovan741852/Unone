@@ -26,15 +26,14 @@ pub(super) enum Kind {
 /// What a `raw` function does, as the kind of the same name would.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime::bindings) enum RawKind {
-    /// Changes no cell; it may run anywhere.
+    /// Looks at Sim cells only (`raw_read`); it may run anywhere.
     Read,
     /// Changes the simulation and refuses inside a UI view first.
     Change,
     /// Changes the simulation and does not refuse inside a view, as it never
     /// has.
     ChangeAllowedInView,
-    /// Writes only Host cells; it may run anywhere. Registered with
-    /// `raw_note`, which gives it [`Host`] instead of [`SimMut`].
+    /// Writes only Host cells (`raw_note`); it may run anywhere.
     Note,
 }
 
@@ -95,6 +94,12 @@ pub(in crate::runtime::bindings) struct Ungated;
 #[derive(Clone, Copy)]
 pub(in crate::runtime::bindings) struct PerFunction;
 
+/// A system id must name an optional system (`systems::build_feature`); a
+/// misspelt id would leave the function switched off for good.
+fn assert_system_id(system: &str) {
+    assert!(crate::systems::build_feature(system).is_some(), "'{system}' is not an optional system id");
+}
+
 /// Gates whose functions say nothing about systems.
 pub(in crate::runtime::bindings) trait NoNeeds: Gate<Needs = ()> {}
 impl NoNeeds for Whole {}
@@ -121,8 +126,11 @@ impl Gate for PerFunction {
     type Needs = Needs;
     fn disabled(&self, needs: Needs, systems: &SystemSettings) -> Option<Rc<str>> {
         match needs {
-            Needs::System(system, wording) if !systems.is_enabled(system) => Some(wording.message(system).into()),
-            _ => None,
+            Needs::System(system, wording) => {
+                assert_system_id(system);
+                (!systems.is_enabled(system)).then(|| wording.message(system).into())
+            }
+            Needs::Nothing => None,
         }
     }
 }
@@ -131,6 +139,7 @@ impl Gate for PerFunction {
 impl<'a> Namespace<'a, Whole> {
     /// A namespace switched by `system` as a whole.
     pub(in crate::runtime::bindings) fn whole(lua: &'a Lua, state: &'a ApiState, systems: &SystemSettings, path: &'static str, system: &'static str) -> mlua::Result<Self> {
+        assert_system_id(system);
         Ok(Namespace::with_gate(lua, state, systems, path, lua.create_table()?, Whole(system)))
     }
 }
@@ -177,21 +186,32 @@ impl<G: NoNeeds> Namespace<'_, G> {
 
     /// A function that writes only what the host sees (Host cells: the
     /// trace, the script profile), which rollback ignores. It changes no
-    /// replay state, so it may run anywhere, as a read may.
-    pub(in crate::runtime::bindings) fn note<A: Args, R: Out>(&self, name: &'static str, f: impl Fn(&Host<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    /// replay state and returns nothing to the game, so it may run anywhere,
+    /// as a read may.
+    pub(in crate::runtime::bindings) fn note<A: Args>(&self, name: &'static str, f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static) -> mlua::Result<()> {
         self.add_note(name, (), f)
     }
 
-    /// A function that gets the VM and takes its Luau arguments as mlua
-    /// converted them, reading them itself, even while it borrows; it may
-    /// return Luau values. Only for functions on the frozen `RAW` list, each
-    /// with its reason; `kind` says what it does (not `Note`: see
-    /// `raw_note`).
-    pub(in crate::runtime::bindings) fn raw<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, kind: RawKind, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_raw(name, kind, (), f)
+    // The raw kinds get the VM and take their Luau arguments as mlua
+    // converted them, reading them themselves, even while they borrow; they
+    // may return Luau values. Each is on the `RAW` list with its reason.
+
+    /// A raw `read`: looks at Sim cells only.
+    pub(in crate::runtime::bindings) fn raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+        self.add_raw_read(name, (), f)
     }
 
-    /// As `raw`, for a note: it gets [`Host`] (`RawKind::Note`).
+    /// A raw `change`: refuses inside a UI view first.
+    pub(in crate::runtime::bindings) fn raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+        self.add_raw(name, RawKind::Change, (), f)
+    }
+
+    /// A raw `change_allowed_in_view`; it is on both lists.
+    pub(in crate::runtime::bindings) fn raw_change_allowed_in_view<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+        self.add_raw(name, RawKind::ChangeAllowedInView, (), f)
+    }
+
+    /// A raw `note`: it gets [`Host`].
     pub(in crate::runtime::bindings) fn raw_note<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &Host<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
         self.add_raw_note(name, (), f)
     }
@@ -216,8 +236,8 @@ impl Namespace<'_, PerFunction> {
         self.add_change(name, Kind::ChangeAllowedInView, needs, f)
     }
 
-    /// As the [`NoNeeds`] `raw`, after checking `needs`.
-    pub(in crate::runtime::bindings) fn raw<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, kind: RawKind, needs: Needs, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_raw(name, kind, needs, f)
+    /// As the [`NoNeeds`] `raw_change_allowed_in_view`, after checking `needs`.
+    pub(in crate::runtime::bindings) fn raw_change_allowed_in_view<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: Needs, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+        self.add_raw(name, RawKind::ChangeAllowedInView, needs, f)
     }
 }

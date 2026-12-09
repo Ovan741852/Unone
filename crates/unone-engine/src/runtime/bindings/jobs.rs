@@ -1,6 +1,6 @@
 //! `api.jobs`: pure Luau work the host runs off the simulation thread, whose
 //! results arrive on later ticks.
-use super::namespace::{Arg, Bytes, Namespace, RawKind, SimMut, Whole};
+use super::namespace::{Arg, Bytes, Namespace, SimMut, Whole};
 use super::super::jobs::{MAX_BYTES, ScheduleOptions};
 use super::{Lua, Table};
 use mlua::{Function, Value};
@@ -19,7 +19,7 @@ pub(super) fn jobs(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change_allowed_in_view("reset", |sim, (): ()| sim.jobs_mut().reset().map_err(mlua::Error::RuntimeError))?;
     // Raw, and allowed in a UI view as it always was: it keeps its two Luau
     // callbacks in the VM's registry, which needs the VM.
-    ns.raw("schedule", RawKind::ChangeAllowedInView, schedule)
+    ns.raw_change_allowed_in_view("schedule", schedule)
 }
 
 /// A job's input buffer, refused when too large before it is copied out of

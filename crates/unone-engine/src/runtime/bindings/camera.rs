@@ -1,6 +1,6 @@
 //! `api.camera` (one camera, orthographic or perspective) and the older
 //! `api.camera3d` alias.
-use super::namespace::{Namespace, Needs, PerFunction, RawKind, SimMut, Wording, Xy, Xyz};
+use super::namespace::{Namespace, Needs, PerFunction, SimMut, Wording, Xy, Xyz};
 #[cfg(feature = "camera3d")]
 use super::namespace::Whole;
 use super::{Lua, Table, Value};
@@ -41,7 +41,7 @@ pub(super) fn camera(ns: &Namespace<'_, PerFunction>) -> mlua::Result<()> {
     // Raw: it reads the transform table while it decides and changes, and a
     // failed check after `set_projection` leaves the projection switched.
     // Both are kept as they are until the binding fix decides them.
-    ns.raw("setTransform", RawKind::ChangeAllowedInView, Needs::Nothing, set_transform)
+    ns.raw_change_allowed_in_view("setTransform", Needs::Nothing, set_transform)
 }
 
 #[cfg(feature = "camera3d")]

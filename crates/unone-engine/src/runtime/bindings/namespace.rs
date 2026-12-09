@@ -17,7 +17,8 @@
 //! 3. The function's own system requirement ([`Needs`]) is checked.
 //! 4. [`Args::decode`] reads option tables, in the order the binding lists.
 //!    A hand-written `Args` may use the [`Decode`] context (the VM's array
-//!    registry) and nothing else.
+//!    registry) and nothing else; it never calls a Luau function (a binding
+//!    that calls Luau is raw).
 //! 5. The binding runs with [`Sim`] or [`SimMut`] (Sim cells) or [`Host`]
 //!    (Host cells, `note`), borrowing what it needs; a system chosen by an
 //!    argument is checked here (`require`).
@@ -33,16 +34,25 @@
 //! each on a frozen list in the tests (namespace_tests.rs):
 //! - `change_allowed_in_view`: a change that does not refuse inside a view
 //!   yet (whether it should is decided separately);
-//! - `raw` (and `raw_note`): a function that gets the VM and reads its Luau
-//!   arguments itself, skipping step 4, because it checks something before
-//!   it reads a table, reads Luau values while it borrows, returns or keeps
-//!   Luau values, or calls Luau. Its [`RawKind`] says whether it reads,
-//!   changes (refusing inside a view, step 2), changes without refusing, or
-//!   notes; the `RAW` list gives each one's reason.
+//! - `raw_read`, `raw_change`, `raw_change_allowed_in_view`, `raw_note`: a
+//!   function that gets the VM and reads its Luau arguments itself, skipping
+//!   step 4, because it checks something before it reads a table, reads Luau
+//!   values while it borrows, returns or keeps Luau values, or calls Luau.
+//!   Each does what the kind of the same name does; the `RAW` list gives
+//!   each one's reason (it is reviewed, not a debt list: calling Luau is a
+//!   reason a new function may have).
+//!
+//! Adding a function: register it at the end of its namespace's bind
+//! function (members' insertion order decides the order Luau `pairs` sees,
+//! which the bindings golden records), give it a typing in `engine.d.luau`
+//! and an entry in the API catalogue (`api.rs`), and regenerate the bindings
+//! golden, since the API's behaviour changes on purpose. A function in a file
+//! that is still unmigrated (`UNMIGRATED`) moves its whole file first, or
+//! sits in a new migrated file the old bind function calls.
 //!
 //! Binding closures must be `Copy`: they keep no state of their own, because
 //! state outside the cells would escape checkpoints and replay. A `static`,
-//! `thread_local!`, atomic, lazy global or leaked box would get around that;
+//! `thread_local!`, atomic, lock, lazy global or leaked value would get around that;
 //! the source check in the tests refuses them in migrated files.
 //!
 //! The parts: `cells` (what a binding may borrow), `args` (how arguments and
@@ -65,8 +75,8 @@ mod kinds;
 
 pub(super) use args::{Arg, Args, Decode, Fields, Xy, Xyz};
 use args::Out;
-pub(super) use cells::{Host, SimMut};
-use cells::{Cells, Sim};
+pub(super) use cells::{Host, Sim, SimMut};
+use cells::Cells;
 #[cfg(test)]
 pub(super) use kinds::Registered;
 use kinds::{Gate, Kind};
@@ -146,9 +156,9 @@ impl<'a, G: Gate> Namespace<'a, G> {
             gate: self.gate,
         };
         bind(&child)?;
-        self.table.set(name, child.table.clone())?;
+        self.publish(name, child.table.clone())?;
         match alias {
-            Some(alias) => self.table.set(alias, child.table),
+            Some(alias) => self.publish(alias, child.table),
             None => Ok(()),
         }
     }
@@ -157,7 +167,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
     /// table keeps the order Luau `pairs` sees. Only for functions on the
     /// frozen `UNMIGRATED` list.
     pub(super) fn unmigrated(&self, name: &'static str, function: Function) -> mlua::Result<()> {
-        self.table.set(name, function)
+        self.publish(name, function)
     }
 
     /// Publish a bundled Luau package as member `name` (`input.gestures`).
@@ -175,7 +185,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
         let guard = self.lua.create_function(move |_, ()| super::ensure_not_view(&view, &label))?;
         let table: Table = self.lua.load(package.source).set_name(package.chunk)
             .call((super::value::json_to_lua(self.lua, package.manifest)?, declared, guard))?;
-        self.table.set(name, table)
+        self.publish(name, table)
     }
 
     fn add_read<A: Args, R: Out>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
@@ -200,7 +210,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_note<A: Args, R: Out>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Host<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_note<A: Args>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static) -> mlua::Result<()> {
         let cells = Rc::clone(&self.cells);
         let disabled = self.gate.disabled(needs, &self.systems);
         self.register(name, Kind::Note, move |lua, raw: A::Raw| {
@@ -211,7 +221,6 @@ impl<'a, G: Gate> Namespace<'a, G> {
     }
 
     fn add_raw<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, kind: RawKind, needs: G::Needs, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        assert!(kind != RawKind::Note, "{}: a raw note registers with raw_note", self.label(name));
         let (cells, systems) = (Rc::clone(&self.cells), Rc::clone(&self.systems));
         let disabled = self.gate.disabled(needs, &systems);
         let guard = self.view_guard(name, kind == RawKind::Change);
@@ -219,6 +228,15 @@ impl<'a, G: Gate> Namespace<'a, G> {
             refuse_in_view(&guard)?;
             refuse_if(&disabled)?;
             f(lua, &mut SimMut::new(&cells, &systems), raw)
+        })
+    }
+
+    fn add_raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+        let (cells, systems) = (Rc::clone(&self.cells), Rc::clone(&self.systems));
+        let disabled = self.gate.disabled(needs, &systems);
+        self.register(name, Kind::Raw(RawKind::Read), move |lua, raw: Raw| {
+            refuse_if(&disabled)?;
+            f(lua, &Sim::new(&cells, &systems), raw)
         })
     }
 
@@ -251,7 +269,14 @@ impl<'a, G: Gate> Namespace<'a, G> {
         }
         #[cfg(not(test))]
         let _ = kind;
-        self.table.set(name, self.lua.create_function(call)?)
+        self.publish(name, self.lua.create_function(call)?)
+    }
+
+    /// Set member `name` once: registering a name twice would silently
+    /// replace the first function.
+    fn publish(&self, name: &'static str, value: impl mlua::IntoLua) -> mlua::Result<()> {
+        assert!(!self.table.contains_key(name)?, "{} is registered twice", self.label(name));
+        self.table.set(name, value)
     }
 }
 

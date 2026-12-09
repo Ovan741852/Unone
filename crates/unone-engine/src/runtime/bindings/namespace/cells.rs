@@ -118,6 +118,10 @@ impl<'c> Sim<'c> {
         self.cells.save_payload.borrow()
     }
 
+    pub(in crate::runtime::bindings) fn sprite_resources(&self) -> Ref<'_, sprite_resources::Registry> {
+        self.cells.sprite_resources.borrow()
+    }
+
     /// Fail unless `system` is on, for a function whose system depends on its
     /// arguments; in a `PerFunction` namespace register such a function
     /// with `Needs::Nothing`. `system` must be a system id from `systems.rs`
@@ -176,10 +180,6 @@ impl<'c> SimMut<'c> {
     #[cfg(feature = "save")]
     pub(in crate::runtime::bindings) fn save_payload_mut(&self) -> RefMut<'_, SaveState> {
         self.cells.save_payload.borrow_mut()
-    }
-
-    pub(in crate::runtime::bindings) fn sprite_resources(&self) -> Ref<'_, sprite_resources::Registry> {
-        self.cells.sprite_resources.borrow()
     }
 
     pub(in crate::runtime::bindings) fn sprite_resources_mut(&self) -> RefMut<'_, sprite_resources::Registry> {

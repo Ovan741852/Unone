@@ -36,7 +36,11 @@ const MIGRATED: &[(&str, &str, &[&str])] = &[
     ("sprite.rs", include_str!("sprite.rs"), &["sprite"]),
     ("texture.rs", include_str!("texture.rs"), &["texture"]),
 ];
-/// Changes that do not refuse inside a UI view yet. Only shrinks.
+/// Changes that do not refuse inside a UI view yet: a debt list that only
+/// shrinks. Its length may not pass [`CHANGE_ALLOWED_IN_VIEW_CEILING`]; lower
+/// the ceiling when an entry leaves, never raise it (a new change refuses
+/// inside a view: `change`).
+const CHANGE_ALLOWED_IN_VIEW_CEILING: usize = 49;
 const CHANGE_ALLOWED_IN_VIEW: &[&str] = &[
     "application.requestQuit",
     "application.setEscapeBehavior",
@@ -89,7 +93,9 @@ const CHANGE_ALLOWED_IN_VIEW: &[&str] = &[
     "texture.remove",
 ];
 /// Functions that read their own Luau arguments: what each does, and why it
-/// cannot decode them first. Only shrinks.
+/// cannot decode them first. Not a debt list: a new function that calls Luau
+/// or keeps Luau values belongs here, so every addition needs its reason
+/// reviewed.
 const RAW: &[(&str, RawKind, &str)] = &[
     ("camera.setTransform", RawKind::ChangeAllowedInView, "reads the transform table while it decides and changes the camera"),
     ("jobs.schedule", RawKind::ChangeAllowedInView, "keeps its two Luau callbacks in the VM's registry"),
@@ -104,8 +110,11 @@ const RAW: &[(&str, RawKind, &str)] = &[
     ("texture.update", RawKind::ChangeAllowedInView, "reads its data buffer from the table after it borrows the world"),
 ];
 /// Live functions not registered through `Namespace` yet, by path from
-/// `api` (`log` is `api.log`). Only shrinks: a function moved onto
-/// `Namespace` leaves it, and a new function registers through `Namespace`.
+/// `api` (`log` is `api.log`): a debt list that only shrinks. A function
+/// moved onto `Namespace` leaves it, a new function registers through
+/// `Namespace`, and its length may not pass [`UNMIGRATED_CEILING`]; lower the
+/// ceiling when an entry leaves, never raise it.
+const UNMIGRATED_CEILING: usize = 38;
 const UNMIGRATED: &[&str] = &[
     "assets.load",
     "assets.registerLoader",
@@ -238,7 +247,9 @@ fn every_registered_function_has_a_kind_and_the_escape_hatches_only_shrink() {
         registered.iter().filter(|(_, k)| **k == kind).map(|(path, _)| path.clone()).collect()
     };
     let frozen: BTreeSet<String> = CHANGE_ALLOWED_IN_VIEW.iter().map(|path| path.to_string()).collect();
-    assert_eq!(with(Kind::ChangeAllowedInView), frozen, "change_allowed_in_view only shrinks");
+    assert_eq!(with(Kind::ChangeAllowedInView), frozen, "change_allowed_in_view matches its list");
+    assert!(CHANGE_ALLOWED_IN_VIEW.len() <= CHANGE_ALLOWED_IN_VIEW_CEILING, "CHANGE_ALLOWED_IN_VIEW only shrinks");
+    assert!(UNMIGRATED.len() <= UNMIGRATED_CEILING, "UNMIGRATED only shrinks");
     let raw: BTreeMap<String, RawKind> = registered
         .iter()
         .filter_map(|(path, kind)| match kind {
@@ -247,7 +258,7 @@ fn every_registered_function_has_a_kind_and_the_escape_hatches_only_shrink() {
         })
         .collect();
     let frozen: BTreeMap<String, RawKind> = RAW.iter().map(|(path, kind, _)| (path.to_string(), *kind)).collect();
-    assert_eq!(raw, frozen, "raw only shrinks, and each entry keeps its kind");
+    assert_eq!(raw, frozen, "every raw function is on RAW with its kind");
     assert!(RAW.iter().all(|(_, _, reason)| !reason.is_empty()), "every raw function says why");
 }
 
@@ -258,8 +269,10 @@ const FORBIDDEN: &[&str] = &[
     "pure_view",
     "Rc::clone",
     "thread_local",
-    "Box::leak",
+    "leak(",
     "Atomic",
+    "Mutex",
+    "RwLock",
     "OnceLock",
     "OnceCell",
     "LazyLock",
@@ -273,7 +286,11 @@ fn migrated_bindings_reach_state_only_through_the_namespace() {
             assert!(!source.contains(forbidden), "{file} uses {forbidden}; register through Namespace instead");
         }
         for (number, line) in source.lines().enumerate() {
-            let code = line.trim_start().trim_start_matches("pub(super) ").trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+            let code = line.trim_start();
+            let code = match code.strip_prefix("pub(") {
+                Some(rest) => rest.split_once(") ").map_or(rest, |(_, item)| item),
+                None => code.strip_prefix("pub ").unwrap_or(code),
+            };
             assert!(!code.starts_with("static "), "{file}:{} declares a static; bindings keep no state of their own", number + 1);
         }
     }

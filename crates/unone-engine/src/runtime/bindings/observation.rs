@@ -1,6 +1,6 @@
 //! `api.observation`: named values a run publishes for hosts, tests and
 //! replays.
-use super::namespace::{Args, Decode, Namespace, RawKind, Ungated};
+use super::namespace::{Args, Decode, Namespace, Ungated};
 use super::value::observation_array;
 use super::{Table, Value};
 
@@ -8,7 +8,7 @@ pub(super) fn observation(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     // Raw: it returns the caller's own table (a new one for nil), marked in
     // the VM's array registry, which needs the VM. The mark is VM state, not
     // a cell, and it may be made anywhere, as it always could.
-    ns.raw("array", RawKind::Read, |lua, _, table: Option<Table>| observation_array(lua, table))?;
+    ns.raw_read("array", |lua, _, table: Option<Table>| observation_array(lua, table))?;
     // Not simulation state: whether the host wants this key this tick, a
     // thread-local flag that crate::observation_scope owns and the host sets.
     ns.read("wanted", |_, key: Option<String>| Ok(crate::observation_scope::wanted(key.as_deref())))?;

@@ -5,7 +5,7 @@
 //! Each checks its argument count as mlua converts the arguments
 //! ([`Counted`]), so a wrong count fails before the UI-view check, as it
 //! always has.
-use super::namespace::{Namespace, RawKind, SimMut, Ungated};
+use super::namespace::{Namespace, Sim, SimMut, Ungated};
 use super::value::{json_to_lua, lua_value_to_json};
 use super::{Lua, Value};
 use crate::runtime::sprite_resources::Resource;
@@ -63,11 +63,11 @@ impl<F: Arity> FromLuaMulti for Counted<F> {
 }
 
 pub(super) fn sprite(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.raw("prepare", RawKind::Change, prepare)?;
-    ns.raw("commit", RawKind::Change, commit)?;
-    ns.raw("status", RawKind::Read, status)?;
-    ns.raw("getCommit", RawKind::Read, get_commit)?;
-    ns.raw("release", RawKind::Change, |_, sim, Counted(args, _): Counted<Release>| {
+    ns.raw_change("prepare", prepare)?;
+    ns.raw_change("commit", commit)?;
+    ns.raw_read("status", status)?;
+    ns.raw_read("getCommit", get_commit)?;
+    ns.raw_change("release", |_, sim, Counted(args, _): Counted<Release>| {
         sim.sprite_resources_mut().release(&handle(&args[0])?).map_err(mlua::Error::RuntimeError)
     })
 }
@@ -88,12 +88,12 @@ fn commit(_: &Lua, sim: &mut SimMut<'_>, Counted(args, _): Counted<Commit>) -> m
         .map(|revision| revision.map(|v| v as f64)).map_err(mlua::Error::RuntimeError)
 }
 
-fn status(lua: &Lua, sim: &mut SimMut<'_>, Counted(args, _): Counted<Status>) -> mlua::Result<Value> {
+fn status(lua: &Lua, sim: &Sim<'_>, Counted(args, _): Counted<Status>) -> mlua::Result<Value> {
     let status = sim.sprite_resources().status(&handle(&args[0])?).map_err(mlua::Error::RuntimeError)?;
     json_to_lua(lua, status)
 }
 
-fn get_commit(lua: &Lua, sim: &mut SimMut<'_>, Counted(args, _): Counted<GetCommit>) -> mlua::Result<Value> {
+fn get_commit(lua: &Lua, sim: &Sim<'_>, Counted(args, _): Counted<GetCommit>) -> mlua::Result<Value> {
     let status = sim.sprite_resources().get_commit(&sim.world(), &string(&args[0], "entityId")?).map_err(mlua::Error::RuntimeError)?;
     json_to_lua(lua, serde_json::to_value(status).map_err(mlua::Error::external)?)
 }

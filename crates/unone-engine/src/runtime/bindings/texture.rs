@@ -1,5 +1,5 @@
 //! api.texture: runtime data textures that shader materials sample.
-use super::namespace::{Namespace, RawKind, SimMut, Ungated};
+use super::namespace::{Namespace, SimMut, Ungated};
 use super::{Lua, Table, Value};
 use crate::{DataTextureFormat, DataTextureRegion, MAX_DATA_TEXTURE_BYTES};
 
@@ -26,8 +26,8 @@ pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     // Raw, and allowed in a UI view as they always were: both read `data`
     // from the table after they borrow the world (a method call evaluates its
     // receiver, `world_mut()`, before its arguments).
-    ns.raw("set", RawKind::ChangeAllowedInView, set)?;
-    ns.raw("update", RawKind::ChangeAllowedInView, update)?;
+    ns.raw_change_allowed_in_view("set", set)?;
+    ns.raw_change_allowed_in_view("update", update)?;
     ns.change_allowed_in_view("remove", |sim, id: String| {
         sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError)
     })

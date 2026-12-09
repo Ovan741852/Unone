@@ -7,8 +7,12 @@ use mlua::{FromLua, FromLuaMulti, IntoLua, IntoLuaMulti, Lua, Table, Value};
 ///
 /// `Send` keeps Luau handles out: `Table`, `Function` and `Value` are not
 /// `Send`, so no `Arg` can carry one into the binding. Types that read a table
-/// take `Raw = Table` and read it with [`Fields`] in `decode`; they must not
-/// implement `FromLua`, or field errors would be reported as argument errors.
+/// take `Raw = Table` and must not implement `FromLua`, or field errors would
+/// be reported as argument errors. A new option table reads its keys with
+/// [`Fields::checked`], which rejects unknown keys; [`Xy`], [`Xyz`] and the
+/// entity transforms read only the keys they need and ignore the rest, as
+/// they always have, so do not copy them for a table whose keys must be
+/// checked.
 pub(in crate::runtime::bindings) trait Arg: Sized + Send + 'static {
     type Raw: FromLua + 'static;
     fn decode(raw: Self::Raw) -> mlua::Result<Self>;
