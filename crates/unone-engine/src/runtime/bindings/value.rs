@@ -342,6 +342,24 @@ pub(super) fn observation_json_to_lua(lua: &Lua, value: serde_json::Value) -> ml
     json_to_lua_at(lua, value, true)
 }
 
+/// JSON a binding returns, converted by `json_to_lua` after its borrows end.
+pub(super) struct Json(pub(super) serde_json::Value);
+
+impl mlua::IntoLua for Json {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        json_to_lua(lua, self.0)
+    }
+}
+
+/// As [`Json`], by `observation_json_to_lua`.
+pub(super) struct ObservationJson(pub(super) serde_json::Value);
+
+impl mlua::IntoLua for ObservationJson {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        observation_json_to_lua(lua, self.0)
+    }
+}
+
 fn json_to_lua_at(lua: &Lua, value: serde_json::Value, observation: bool) -> mlua::Result<Value> {
     match value {
         serde_json::Value::Null => Ok(Value::Nil),

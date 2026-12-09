@@ -1,224 +1,95 @@
-use super::{ApiState, Lua, Table};
+//! `api.audio`: sounds the world starts, changes and stops.
+use super::namespace::{Arg, Fields, Namespace, Whole};
 use crate::{
-    audio::{AudioChange, AudioOptions},
+    audio::{AudioBus, AudioChange, AudioOptions},
     world::Vec2,
 };
-use std::rc::Rc;
+use mlua::Table;
 
-#[cfg(feature = "audio")]
-pub(super) fn audio(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let world = Rc::clone(&state.world);
-    let audio_api = lua.create_table()?;
-    let play_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "play",
-        lua.create_function(move |_, (asset, options): (String, Option<Table>)| {
-            super::ensure_not_view(&view, "audio.play")?;
-            let options = audio_options(options)?;
-            let mut world = play_audio_world.borrow_mut();
-            let frame = world.frame;
-            world
-                .audio
-                .play(&asset, &options, frame)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let loop_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "loop",
-        lua.create_function(move |_, (asset, options): (String, Option<Table>)| {
-            super::ensure_not_view(&view, "audio.loop")?;
-            let options = audio_options(options)?;
-            let mut world = loop_audio_world.borrow_mut();
-            let frame = world.frame;
-            world
-                .audio
-                .start_loop(&asset, &options, frame)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let voice_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "voice",
-        lua.create_function(move |_, (asset, options): (String, Option<Table>)| {
-            super::ensure_not_view(&view, "audio.voice")?;
-            let options = audio_options(options)?;
-            let mut world = voice_audio_world.borrow_mut();
-            let frame = world.frame;
-            world
-                .audio
-                .start_voice(&asset, &options, frame)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let set_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "set",
-        lua.create_function(move |_, (handle, change): (String, Table)| {
-            super::ensure_not_view(&view, "audio.set")?;
-            super::reject_unknown_keys(&change, &["x", "y", "volume", "speed", "pan"], "audio.set change")?;
-            let x = change.get::<Option<f64>>("x")?;
-            let y = change.get::<Option<f64>>("y")?;
-            let position = match (x, y) {
-                (None, None) => None,
-                (x, y) => Some(Vec2 {
-                    x: x.unwrap_or(0.0),
-                    y: y.unwrap_or(0.0),
-                }),
-            };
-            let change = AudioChange {
-                volume: change.get::<Option<f64>>("volume")?,
-                speed: change.get::<Option<f64>>("speed")?,
-                pan: change.get::<Option<f64>>("pan")?,
-                position,
-            };
-            set_audio_world
-                .borrow_mut()
-                .audio
-                .change(&handle, &change)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let stop_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "stop",
-        lua.create_function(move |_, handle: String| {
-            super::ensure_not_view(&view, "audio.stop")?;
-            let mut world = stop_audio_world.borrow_mut();
-            let frame = world.frame;
-            Ok(world.audio.stop(&handle, frame))
-        })?,
-    )?;
-    let stop_all_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "stopAll",
-        lua.create_function(move |_, ()| {
-            super::ensure_not_view(&view, "audio.stopAll")?;
-            let mut world = stop_all_audio_world.borrow_mut();
-            let frame = world.frame;
-            Ok(world.audio.stop_all(frame) as i64)
-        })?,
-    )?;
+type Start = fn(&mut AudioBus, &str, &AudioOptions, u64) -> Result<String, String>;
 
-    let pause_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "pause",
-        lua.create_function(move |_, handle: String| {
-            super::ensure_not_view(&view, "audio.pause")?;
-            Ok(pause_audio_world
-                .borrow_mut()
-                .audio
-                .set_paused(&handle, true))
-        })?,
-    )?;
-    let resume_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "resume",
-        lua.create_function(move |_, handle: String| {
-            super::ensure_not_view(&view, "audio.resume")?;
-            Ok(resume_audio_world
-                .borrow_mut()
-                .audio
-                .set_paused(&handle, false))
-        })?,
-    )?;
-    let pause_all_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "pauseAll",
-        lua.create_function(move |_, ()| {
-            super::ensure_not_view(&view, "audio.pauseAll")?;
-            Ok(pause_all_audio_world
-                .borrow_mut()
-                .audio
-                .set_all_paused(true) as i64)
-        })?,
-    )?;
-    let resume_all_audio_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "resumeAll",
-        lua.create_function(move |_, ()| {
-            super::ensure_not_view(&view, "audio.resumeAll")?;
-            Ok(resume_all_audio_world
-                .borrow_mut()
-                .audio
-                .set_all_paused(false) as i64)
-        })?,
-    )?;
-    let set_master_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "setMasterVolume",
-        lua.create_function(move |_, volume: f64| {
-            super::ensure_not_view(&view, "audio.setMasterVolume")?;
-            set_master_world
-                .borrow_mut()
-                .audio
-                .set_master_volume(volume)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let get_master_world = Rc::clone(&world);
-    audio_api.set(
-        "getMasterVolume",
-        lua.create_function(move |_, ()| Ok(get_master_world.borrow().audio.master_volume()))?,
-    )?;
-    let set_category_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    audio_api.set(
-        "setCategoryVolume",
-        lua.create_function(move |_, (category, volume): (String, f64)| {
-            super::ensure_not_view(&view, "audio.setCategoryVolume")?;
-            set_category_world
-                .borrow_mut()
-                .audio
-                .set_category_volume(&category, volume)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let get_category_world = Rc::clone(&world);
-    audio_api.set(
-        "getCategoryVolume",
-        lua.create_function(move |_, category: String| {
-            Ok(get_category_world.borrow().audio.category_volume(&category))
-        })?,
-    )?;
-    Ok(audio_api)
+pub(super) fn bind(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
+    let starts: [(&'static str, Start); 3] =
+        [("play", AudioBus::play), ("loop", AudioBus::start_loop), ("voice", AudioBus::start_voice)];
+    for (name, start) in starts {
+        ns.change(name, move |sim, (asset, options): (String, Option<Options>)| {
+            let options = options.map(|options| options.0).unwrap_or_default();
+            let mut world = sim.world_mut();
+            let frame = world.frame;
+            start(&mut world.audio, &asset, &options, frame).map_err(mlua::Error::RuntimeError)
+        })?;
+    }
+    ns.change("set", |sim, (handle, Change(change)): (String, Change)| {
+        sim.world_mut().audio.change(&handle, &change).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("stop", |sim, handle: String| {
+        let mut world = sim.world_mut();
+        let frame = world.frame;
+        Ok(world.audio.stop(&handle, frame))
+    })?;
+    ns.change("stopAll", |sim, (): ()| {
+        let mut world = sim.world_mut();
+        let frame = world.frame;
+        Ok(world.audio.stop_all(frame) as i64)
+    })?;
+    ns.change("pause", |sim, handle: String| Ok(sim.world_mut().audio.set_paused(&handle, true)))?;
+    ns.change("resume", |sim, handle: String| Ok(sim.world_mut().audio.set_paused(&handle, false)))?;
+    ns.change("pauseAll", |sim, (): ()| Ok(sim.world_mut().audio.set_all_paused(true) as i64))?;
+    ns.change("resumeAll", |sim, (): ()| Ok(sim.world_mut().audio.set_all_paused(false) as i64))?;
+    ns.change("setMasterVolume", |sim, volume: f64| {
+        sim.world_mut().audio.set_master_volume(volume).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getMasterVolume", |sim, (): ()| Ok(sim.world().audio.master_volume()))?;
+    ns.change("setCategoryVolume", |sim, (category, volume): (String, f64)| {
+        sim.world_mut().audio.set_category_volume(&category, volume).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getCategoryVolume", |sim, category: String| Ok(sim.world().audio.category_volume(&category)))
 }
 
-/// Read the option table a game passes to `api.audio.*`.
-///
-/// A missing table means "defaults", not an error: the common call is a bare
-/// `api.audio.play("sfx://click")`.
-fn audio_options(options: Option<Table>) -> mlua::Result<AudioOptions> {
-    let Some(options) = options else {
-        return Ok(AudioOptions::default());
-    };
-    super::reject_unknown_keys(&options, &["x", "y", "volume", "speed", "category", "entity", "pan"], "audio options")?;
-    let x = options.get::<Option<f64>>("x")?;
-    let y = options.get::<Option<f64>>("y")?;
-    let position = match (x, y) {
+/// The option table of `play`, `loop` and `voice`. A missing table means
+/// defaults: the common call is a bare `api.audio.play("sfx://click")`.
+struct Options(AudioOptions);
+
+impl Arg for Options {
+    type Raw = Table;
+    fn decode(options: Table) -> mlua::Result<Self> {
+        let options = Fields::checked(options, &["x", "y", "volume", "speed", "category", "entity", "pan"], "audio options")?;
+        let position = position(&options)?;
+        Ok(Options(AudioOptions {
+            volume: options.get::<Option<f64>>("volume")?,
+            speed: options.get::<Option<f64>>("speed")?,
+            category: options.get::<Option<String>>("category")?,
+            position,
+            entity: options.get::<Option<String>>("entity")?,
+            pan: options.get::<Option<f64>>("pan")?,
+        }))
+    }
+}
+
+/// The change table of `set`.
+struct Change(AudioChange);
+
+impl Arg for Change {
+    type Raw = Table;
+    fn decode(change: Table) -> mlua::Result<Self> {
+        let change = Fields::checked(change, &["x", "y", "volume", "speed", "pan"], "audio.set change")?;
+        let position = position(&change)?;
+        Ok(Change(AudioChange {
+            volume: change.get::<Option<f64>>("volume")?,
+            speed: change.get::<Option<f64>>("speed")?,
+            pan: change.get::<Option<f64>>("pan")?,
+            position,
+        }))
+    }
+}
+
+/// `x` and `y`, read in that order; either one alone places the sound with
+/// the other at 0.
+fn position(table: &Fields) -> mlua::Result<Option<Vec2>> {
+    let x = table.get::<Option<f64>>("x")?;
+    let y = table.get::<Option<f64>>("y")?;
+    Ok(match (x, y) {
         (None, None) => None,
-        (x, y) => Some(Vec2 {
-            x: x.unwrap_or(0.0),
-            y: y.unwrap_or(0.0),
-        }),
-    };
-    Ok(AudioOptions {
-        volume: options.get::<Option<f64>>("volume")?,
-        speed: options.get::<Option<f64>>("speed")?,
-        category: options.get::<Option<String>>("category")?,
-        position,
-        entity: options.get::<Option<String>>("entity")?,
-        pan: options.get::<Option<f64>>("pan")?,
+        (x, y) => Some(Vec2 { x: x.unwrap_or(0.0), y: y.unwrap_or(0.0) }),
     })
 }

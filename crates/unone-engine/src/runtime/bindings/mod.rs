@@ -7,8 +7,11 @@ mod assets;
 mod render;
 mod lighting;
 mod material;
+mod namespace;
+#[cfg(feature = "audio")]
 mod audio;
 mod bytes;
+#[cfg(any(feature = "camera2d", feature = "camera3d"))]
 mod camera;
 mod debug;
 mod profile;
@@ -22,6 +25,7 @@ mod projected;
 mod projected_frame;
 #[cfg(feature = "jobs")]
 mod jobs;
+#[cfg(any(feature = "physics2d", feature = "physics3d"))]
 mod physics;
 mod presentation;
 mod state;
@@ -32,11 +36,26 @@ mod sprite;
 pub(super) mod value;
 mod network;
 
+/// Publish `$name` from `$build` when `$cfg` is compiled in, or else the stub
+/// that names the missing feature. Members keep the order of the calls, which
+/// is the order Luau `pairs` sees.
+macro_rules! optional {
+    ($api:ident, $lua:ident, $name:literal, #[cfg($($cfg:tt)*)] $build:expr, else $missing:literal) => {
+        #[cfg($($cfg)*)]
+        $api.set($name, $build)?;
+        #[cfg(not($($cfg)*))]
+        $api.set($name, unavailable($lua, $missing)?)?;
+    };
+}
+
 pub(super) fn build_api(
     lua: &Lua,
     state: &ApiState,
     systems: &SystemSettings,
 ) -> mlua::Result<Table> {
+    use namespace::Namespace;
+    #[cfg(test)]
+    lua.set_app_data(namespace::Registered::default());
     let api = lua.create_table()?;
     api.set("bytes", bytes::bind(lua)?)?;
     api.set("sprite", sprite::bind(lua, state)?)?;
@@ -53,99 +72,25 @@ pub(super) fn build_api(
     api.set("projected", projected::bind(lua, state)?)?;
     api.set("shader", shader::bind(lua, state)?)?;
     api.set("spatial", spatial::bind(lua, state)?)?;
-    #[cfg(feature = "jobs")]
-    api.set("jobs",disable_if_off(lua,systems,"jobs",jobs::bind(lua,state)?)?)?;
-    #[cfg(not(feature = "jobs"))]
-    api.set("jobs",unavailable(lua,"jobs")?)?;
+    optional!(api, lua, "jobs", #[cfg(feature = "jobs")] disable_if_off(lua, systems, "jobs", jobs::bind(lua, state)?)?, else "jobs");
     api.set("instances3d", presentation::instances3d(lua, state)?)?;
     api.set("debug", debug::bind(lua, state)?)?;
     api.set("profile", profile::bind(lua, state)?)?;
     state::log(lua, state, &api)?;
-    api.set("entity", entity::entity(lua, state)?)?;
-    api.set("input", input::input(lua, state)?)?;
+    api.set("entity", Namespace::ungated(lua, state, systems, "entity")?.with(entity::entity)?)?;
+    api.set("input", Namespace::ungated(lua, state, systems, "input")?.with(input::input)?)?;
     api.set("observation", state::observation(lua, state)?)?;
-    #[cfg(feature = "random")]
-    api.set(
-        "random",
-        disable_if_off(lua, systems, "random", input::random(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "random"))]
-    api.set("random", unavailable(lua, "random")?)?;
-    #[cfg(feature = "physics2d")]
-    api.set(
-        "physics",
-        disable_if_off(lua, systems, "physics2d", physics::physics(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "physics2d"))]
-    api.set("physics", unavailable(lua, "physics2d")?)?;
-    #[cfg(feature = "physics3d")]
-    api.set(
-        "physics3d",
-        disable_if_off(lua, systems, "physics3d", physics::physics3d(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "physics3d"))]
-    api.set("physics3d", unavailable(lua, "physics3d")?)?;
-    #[cfg(any(feature = "camera2d", feature = "camera3d"))]
-    api.set(
-        "camera",
-        camera::camera(lua, state, systems)?,
-    )?;
-    #[cfg(not(any(feature = "camera2d", feature = "camera3d")))]
-    api.set("camera", unavailable(lua, "camera")?)?;
-    #[cfg(feature = "camera3d")]
-    api.set(
-        "camera3d",
-        disable_if_off(lua, systems, "camera3d", camera::camera3d(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "camera3d"))]
-    api.set("camera3d", unavailable(lua, "camera3d")?)?;
-    #[cfg(feature = "ui")]
-    api.set(
-        "ui",
-        disable_if_off(lua, systems, "ui", state::ui(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "ui"))]
-    api.set("ui", unavailable(lua, "ui")?)?;
-    #[cfg(feature = "save")]
-    api.set(
-        "save",
-        disable_if_off(lua, systems, "save", state::save(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "save"))]
-    api.set("save", unavailable(lua, "save")?)?;
-    #[cfg(feature = "spine")]
-    api.set(
-        "animation",
-        disable_if_off(lua, systems, "spine", presentation::animation(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "spine"))]
-    api.set("animation", unavailable(lua, "spine")?)?;
-    #[cfg(feature = "effekseer")]
-    api.set(
-        "effect",
-        disable_if_off(lua, systems, "effekseer", presentation::effect(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "effekseer"))]
-    api.set("effect", unavailable(lua, "effekseer")?)?;
-    #[cfg(feature = "particle")]
-    api.set(
-        "particle",
-        disable_if_off(
-            lua,
-            systems,
-            "particle",
-            presentation::particle(lua, state)?,
-        )?,
-    )?;
-    #[cfg(not(feature = "particle"))]
-    api.set("particle", unavailable(lua, "particle")?)?;
-    #[cfg(feature = "audio")]
-    api.set(
-        "audio",
-        disable_if_off(lua, systems, "audio", audio::audio(lua, state)?)?,
-    )?;
-    #[cfg(not(feature = "audio"))]
-    api.set("audio", unavailable(lua, "audio")?)?;
+    optional!(api, lua, "random", #[cfg(feature = "random")] Namespace::whole(lua, state, systems, "random", "random")?.with(input::random)?, else "random");
+    optional!(api, lua, "physics", #[cfg(feature = "physics2d")] Namespace::whole(lua, state, systems, "physics", "physics2d")?.with(physics::physics)?, else "physics2d");
+    optional!(api, lua, "physics3d", #[cfg(feature = "physics3d")] Namespace::whole(lua, state, systems, "physics3d", "physics3d")?.with(physics::physics3d)?, else "physics3d");
+    optional!(api, lua, "camera", #[cfg(any(feature = "camera2d", feature = "camera3d"))] Namespace::per_function(lua, state, systems, "camera")?.with(camera::camera)?, else "camera");
+    optional!(api, lua, "camera3d", #[cfg(feature = "camera3d")] Namespace::whole(lua, state, systems, "camera3d", "camera3d")?.with(camera::camera3d)?, else "camera3d");
+    optional!(api, lua, "ui", #[cfg(feature = "ui")] disable_if_off(lua, systems, "ui", state::ui(lua, state)?)?, else "ui");
+    optional!(api, lua, "save", #[cfg(feature = "save")] disable_if_off(lua, systems, "save", state::save(lua, state)?)?, else "save");
+    optional!(api, lua, "animation", #[cfg(feature = "spine")] disable_if_off(lua, systems, "spine", presentation::animation(lua, state)?)?, else "spine");
+    optional!(api, lua, "effect", #[cfg(feature = "effekseer")] disable_if_off(lua, systems, "effekseer", presentation::effect(lua, state)?)?, else "effekseer");
+    optional!(api, lua, "particle", #[cfg(feature = "particle")] disable_if_off(lua, systems, "particle", presentation::particle(lua, state)?)?, else "particle");
+    optional!(api, lua, "audio", #[cfg(feature = "audio")] Namespace::whole(lua, state, systems, "audio", "audio")?.with(audio::bind)?, else "audio");
     name_unknown_members(lua, &api, "api".to_string())?;
     Ok(api)
 }

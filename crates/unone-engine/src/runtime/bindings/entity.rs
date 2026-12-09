@@ -1,271 +1,150 @@
-use super::{ApiState, Lua, Table};
+//! `api.entity`: spawning entities, their transforms, velocity and sprites.
+use super::namespace::{Arg, Namespace, Ungated, Xy, Xyz};
 use super::value::lua_value_to_json;
-use crate::world::{SpriteAnimationData, SpriteData, Transform2DData, Transform3DData, Vec2, Vec3};
-use std::rc::Rc;
+use super::{Lua, Table, Value};
+use crate::world::{SpriteAnimationData, SpriteData, Transform2DData, Transform3DData};
+use mlua::IntoLua;
 
-pub(super) fn entity(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
-    let world = Rc::clone(&state.world);
-    let entity = lua.create_table()?;
-    let spawn_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "spawn",
-        lua.create_function(move |_, (name, components): (String, Option<mlua::Value>)| {
-            super::ensure_not_view(&view, "entity.spawn")?;
-            let Some(components) = components else {
-                return Ok(spawn_world.borrow_mut().spawn(&name));
-            };
-            let components = lua_value_to_json(components).map_err(mlua::Error::RuntimeError)?;
-            spawn_world.borrow_mut().spawn_with(&name, components).map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
+pub(super) fn entity(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
+    ns.change("spawn", |sim, (name, components): (String, Option<Components>)| match components {
+        None => Ok(sim.world_mut().spawn(&name)),
+        Some(Components(components)) => sim.world_mut().spawn_with(&name, components).map_err(mlua::Error::RuntimeError),
+    })?;
+    ns.read("getPosition", |sim, id: String| {
+        let transform = sim.world().get_transform2d(&id).map_err(mlua::Error::RuntimeError)?;
+        Ok(Xy(transform.position))
+    })?;
+    ns.change("setPosition", |sim, (id, Xy(position)): (String, Xy)| {
+        sim.world_mut().set_position(&id, position).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getTransform2D", |sim, id: String| {
+        sim.world().get_transform2d(&id).map(Transform2d).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setTransform2D", |sim, (id, Transform2d(transform)): (String, Transform2d)| {
+        sim.world_mut().set_transform2d(&id, transform).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getTransform3D", |sim, id: String| {
+        sim.world().get_transform3d(&id).map(Transform3d).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setTransform3D", |sim, (id, Transform3d(transform)): (String, Transform3d)| {
+        sim.world_mut().set_transform3d(&id, transform).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getVelocity", |sim, id: String| {
+        sim.world().get_velocity(&id).map(Xy).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setVelocity", |sim, (id, Xy(velocity)): (String, Xy)| {
+        sim.world_mut().set_velocity(&id, velocity).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("despawn", |sim, id: String| sim.world_mut().despawn(&id).map_err(mlua::Error::RuntimeError))?;
+    ns.change("setSpriteVisible", |sim, (id, visible): (String, bool)| {
+        sim.world_mut().set_sprite_visible(&id, visible).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setSprite", |sim, (id, sprite): (String, Option<Sprite>)| {
+        sim.world_mut().set_sprite(&id, sprite.map(|Sprite(sprite)| sprite)).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setSpriteFrame", |sim, (id, frame): (String, f64)| {
+        if frame.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&frame) {
+            return Err(mlua::Error::RuntimeError(format!(
+                "SPRITE_FRAME_INVALID: frame must be a whole sheet cell number from 0, got {frame}"
+            )));
+        }
+        sim.world_mut().set_sprite_frame(&id, frame as u32).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("playSpriteAnimation", |sim, (id, Clip(clip)): (String, Clip)| {
+        sim.world_mut().play_sprite_animation(&id, clip).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.read("getSpriteFrame", |sim, id: String| sim.world().sprite_frame(&id).map_err(mlua::Error::RuntimeError))
+}
 
-    let get_world = Rc::clone(&world);
-    entity.set(
-        "getPosition",
-        lua.create_function(move |lua, id: String| {
-            let world = get_world.borrow();
-            let transform = world.get_transform2d(&id).map_err(mlua::Error::RuntimeError)?;
-            let table = lua.create_table()?;
-            table.set("x", transform.position.x)?;
-            table.set("y", transform.position.y)?;
-            Ok(table)
-        })?,
-    )?;
+/// The components `spawn` starts an entity with, as JSON.
+struct Components(serde_json::Value);
 
-    let set_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setPosition",
-        lua.create_function(move |_, (id, position): (String, Table)| {
-            super::ensure_not_view(&view, "entity.setPosition")?;
-            let x: f64 = position.get("x")?;
-            let y: f64 = position.get("y")?;
-            set_world
-                .borrow_mut()
-                .set_position(&id, Vec2 { x, y })
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
+impl Arg for Components {
+    type Raw = Value;
+    fn decode(components: Value) -> mlua::Result<Self> {
+        lua_value_to_json(components).map(Components).map_err(mlua::Error::RuntimeError)
+    }
+}
 
-    let get_transform2d_world = Rc::clone(&world);
-    entity.set(
-        "getTransform2D",
-        lua.create_function(move |lua, id: String| {
-            let transform = get_transform2d_world
-                .borrow()
-                .get_transform2d(&id)
-                .map_err(mlua::Error::RuntimeError)?;
-            let result = lua.create_table()?;
-            let position = lua.create_table()?;
-            position.set("x", transform.position.x)?;
-            position.set("y", transform.position.y)?;
-            let scale = lua.create_table()?;
-            scale.set("x", transform.scale.x)?;
-            scale.set("y", transform.scale.y)?;
-            result.set("position", position)?;
-            result.set("rotation", transform.rotation)?;
-            result.set("scale", scale)?;
-            Ok(result)
-        })?,
-    )?;
+/// A 2D transform. As an argument it reads the `position` and `scale`
+/// tables, then position x and y, `rotation`, then scale x and y.
+struct Transform2d(Transform2DData);
 
-    let set_transform2d_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setTransform2D",
-        lua.create_function(move |_, (id, value): (String, Table)| {
-            super::ensure_not_view(&view, "entity.setTransform2D")?;
-            let position: Table = value.get("position")?;
-            let scale: Table = value.get("scale")?;
-            let transform = Transform2DData {
-                position: Vec2 {
-                    x: position.get("x")?,
-                    y: position.get("y")?,
-                },
-                rotation: value.get("rotation")?,
-                scale: Vec2 {
-                    x: scale.get("x")?,
-                    y: scale.get("y")?,
-                },
-            };
-            set_transform2d_world
-                .borrow_mut()
-                .set_transform2d(&id, transform)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
+impl Arg for Transform2d {
+    type Raw = Table;
+    fn decode(value: Table) -> mlua::Result<Self> {
+        let position: Table = value.get("position")?;
+        let scale: Table = value.get("scale")?;
+        let Xy(position) = Xy::decode(position)?;
+        let rotation = value.get("rotation")?;
+        let Xy(scale) = Xy::decode(scale)?;
+        Ok(Transform2d(Transform2DData { position, rotation, scale }))
+    }
+}
 
-    let get_transform3d_world = Rc::clone(&world);
-    entity.set(
-        "getTransform3D",
-        lua.create_function(move |lua, id: String| {
-            let transform = get_transform3d_world
-                .borrow()
-                .get_transform3d(&id)
-                .map_err(mlua::Error::RuntimeError)?;
-            let result = lua.create_table()?;
-            let position = lua.create_table()?;
-            position.set("x", transform.position.x)?;
-            position.set("y", transform.position.y)?;
-            position.set("z", transform.position.z)?;
-            let rotation = lua.create_table()?;
-            rotation.set("x", transform.rotation.x)?;
-            rotation.set("y", transform.rotation.y)?;
-            rotation.set("z", transform.rotation.z)?;
-            let scale = lua.create_table()?;
-            scale.set("x", transform.scale.x)?;
-            scale.set("y", transform.scale.y)?;
-            scale.set("z", transform.scale.z)?;
-            result.set("position", position)?;
-            result.set("rotation", rotation)?;
-            result.set("scale", scale)?;
-            Ok(result)
-        })?,
-    )?;
+impl IntoLua for Transform2d {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        let result = lua.create_table()?;
+        let position = Xy(self.0.position).into_lua(lua)?;
+        let scale = Xy(self.0.scale).into_lua(lua)?;
+        result.set("position", position)?;
+        result.set("rotation", self.0.rotation)?;
+        result.set("scale", scale)?;
+        Ok(Value::Table(result))
+    }
+}
 
-    let set_transform3d_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setTransform3D",
-        lua.create_function(move |_, (id, value): (String, Table)| {
-            super::ensure_not_view(&view, "entity.setTransform3D")?;
-            let position: Table = value.get("position")?;
-            let rotation: Table = value.get("rotation")?;
-            let scale: Table = value.get("scale")?;
-            let transform = Transform3DData {
-                position: Vec3 {
-                    x: position.get("x")?,
-                    y: position.get("y")?,
-                    z: position.get("z")?,
-                },
-                rotation: Vec3 {
-                    x: rotation.get("x")?,
-                    y: rotation.get("y")?,
-                    z: rotation.get("z")?,
-                },
-                scale: Vec3 {
-                    x: scale.get("x")?,
-                    y: scale.get("y")?,
-                    z: scale.get("z")?,
-                },
-            };
-            set_transform3d_world
-                .borrow_mut()
-                .set_transform3d(&id, transform)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
+/// A 3D transform. As an argument it reads the `position`, `rotation` and
+/// `scale` tables, then x, y and z of each in that order.
+struct Transform3d(Transform3DData);
 
-    let get_velocity_world = Rc::clone(&world);
-    entity.set(
-        "getVelocity",
-        lua.create_function(move |lua, id: String| {
-            let velocity = get_velocity_world
-                .borrow()
-                .get_velocity(&id)
-                .map_err(mlua::Error::RuntimeError)?;
-            let table = lua.create_table()?;
-            table.set("x", velocity.x)?;
-            table.set("y", velocity.y)?;
-            Ok(table)
-        })?,
-    )?;
+impl Arg for Transform3d {
+    type Raw = Table;
+    fn decode(value: Table) -> mlua::Result<Self> {
+        let position: Table = value.get("position")?;
+        let rotation: Table = value.get("rotation")?;
+        let scale: Table = value.get("scale")?;
+        let Xyz(position) = Xyz::decode(position)?;
+        let Xyz(rotation) = Xyz::decode(rotation)?;
+        let Xyz(scale) = Xyz::decode(scale)?;
+        Ok(Transform3d(Transform3DData { position, rotation, scale }))
+    }
+}
 
-    let set_velocity_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setVelocity",
-        lua.create_function(move |_, (id, velocity): (String, Table)| {
-            super::ensure_not_view(&view, "entity.setVelocity")?;
-            let velocity = Vec2 {
-                x: velocity.get("x")?,
-                y: velocity.get("y")?,
-            };
-            set_velocity_world
-                .borrow_mut()
-                .set_velocity(&id, velocity)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let despawn_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "despawn",
-        lua.create_function(move |_, id: String| {
-            super::ensure_not_view(&view, "entity.despawn")?;
-            despawn_world
-                .borrow_mut()
-                .despawn(&id)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let visibility_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setSpriteVisible",
-        lua.create_function(move |_, (id, visible): (String, bool)| {
-            super::ensure_not_view(&view, "entity.setSpriteVisible")?;
-            visibility_world
-                .borrow_mut()
-                .set_sprite_visible(&id, visible)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let sprite_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setSprite",
-        lua.create_function(move |_, (id, sprite): (String, Option<mlua::Value>)| {
-            super::ensure_not_view(&view, "entity.setSprite")?;
-            let sprite = sprite
-                .map(|value| {
-                    let value = lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
-                    serde_json::from_value::<SpriteData>(value)
-                        .map_err(|error| mlua::Error::RuntimeError(format!("ENTITY_SPRITE_INVALID: {error}")))
-                })
-                .transpose()?;
-            sprite_world.borrow_mut().set_sprite(&id, sprite).map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let frame_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "setSpriteFrame",
-        lua.create_function(move |_, (id, frame): (String, f64)| {
-            super::ensure_not_view(&view, "entity.setSpriteFrame")?;
-            if frame.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&frame) {
-                return Err(mlua::Error::RuntimeError(format!(
-                    "SPRITE_FRAME_INVALID: frame must be a whole sheet cell number from 0, got {frame}"
-                )));
-            }
-            frame_world
-                .borrow_mut()
-                .set_sprite_frame(&id, frame as u32)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let play_world = Rc::clone(&world);
-    let view = Rc::clone(&state.pure_view);
-    entity.set(
-        "playSpriteAnimation",
-        lua.create_function(move |_, (id, clip): (String, mlua::Value)| {
-            super::ensure_not_view(&view, "entity.playSpriteAnimation")?;
-            let clip = sprite_clip(clip)?;
-            play_world
-                .borrow_mut()
-                .play_sprite_animation(&id, clip)
-                .map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    let read_world = Rc::clone(&world);
-    entity.set(
-        "getSpriteFrame",
-        lua.create_function(move |_, id: String| {
-            read_world.borrow().sprite_frame(&id).map_err(mlua::Error::RuntimeError)
-        })?,
-    )?;
-    Ok(entity)
+impl IntoLua for Transform3d {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        let result = lua.create_table()?;
+        let position = Xyz(self.0.position).into_lua(lua)?;
+        let rotation = Xyz(self.0.rotation).into_lua(lua)?;
+        let scale = Xyz(self.0.scale).into_lua(lua)?;
+        result.set("position", position)?;
+        result.set("rotation", rotation)?;
+        result.set("scale", scale)?;
+        Ok(Value::Table(result))
+    }
+}
+
+/// The sprite of `setSprite`; a missing one removes it.
+struct Sprite(SpriteData);
+
+impl Arg for Sprite {
+    type Raw = Value;
+    fn decode(sprite: Value) -> mlua::Result<Self> {
+        let value = lua_value_to_json(sprite).map_err(mlua::Error::RuntimeError)?;
+        serde_json::from_value::<SpriteData>(value)
+            .map(Sprite)
+            .map_err(|error| mlua::Error::RuntimeError(format!("ENTITY_SPRITE_INVALID: {error}")))
+    }
+}
+
+/// The clip of `playSpriteAnimation`.
+struct Clip(SpriteAnimationData);
+
+impl Arg for Clip {
+    type Raw = Value;
+    fn decode(clip: Value) -> mlua::Result<Self> {
+        sprite_clip(clip).map(Clip)
+    }
 }
 
 /// Read a clip straight from its Lua table. Games are told to call
