@@ -36,7 +36,7 @@ mod presentation;
 #[cfg(feature = "save")]
 mod save;
 #[cfg(feature = "ui")]
-mod state;
+mod ui;
 mod ui_cursor;
 mod shader;
 mod spatial;
@@ -93,7 +93,7 @@ pub(super) fn build_api(
     optional!(api, lua, "physics3d", #[cfg(feature = "physics3d")] Namespace::whole(lua, state, systems, "physics3d", "physics3d")?.with(physics::physics3d)?, else "physics3d");
     optional!(api, lua, "camera", #[cfg(any(feature = "camera2d", feature = "camera3d"))] Namespace::per_function(lua, state, systems, "camera")?.with(camera::camera)?, else "camera");
     optional!(api, lua, "camera3d", #[cfg(feature = "camera3d")] Namespace::whole(lua, state, systems, "camera3d", "camera3d")?.with(camera::camera3d)?, else "camera3d");
-    optional!(api, lua, "ui", #[cfg(feature = "ui")] disable_if_off(lua, systems, "ui", state::ui(lua, state)?)?, else "ui");
+    optional!(api, lua, "ui", #[cfg(feature = "ui")] disable_if_off(lua, systems, "ui", ui::bind(lua, state)?)?, else "ui");
     optional!(api, lua, "save", #[cfg(feature = "save")] Namespace::whole(lua, state, systems, "save", "save")?.with(save::save)?, else "save");
     optional!(api, lua, "animation", #[cfg(feature = "spine")] Namespace::whole(lua, state, systems, "animation", "spine")?.with(presentation::animation)?, else "spine");
     optional!(api, lua, "effect", #[cfg(feature = "effekseer")] Namespace::whole(lua, state, systems, "effect", "effekseer")?.with(presentation::effect)?, else "effekseer");

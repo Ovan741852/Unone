@@ -153,7 +153,7 @@ pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> 
     lua_value_to_json_at(value, 0, true, Some(&arrays), &mut ConversionBudget::new(), None)
 }
 
-fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
+fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
     if depth > MAX_OBSERVATION_DEPTH {
         return Err(format!(
             "observation value exceeds maximum nesting depth of {MAX_OBSERVATION_DEPTH}"
@@ -180,51 +180,57 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
             .to_str()
             .map(|value| serde_json::Value::String(value.to_string()))
             .map_err(|error| format!("observation string is not valid UTF-8: {error}")),
-        Value::Table(table) => {
-            let identity = table.to_pointer() as usize;
-            if budget.ancestors.contains(&identity) {
-                return Err("observation value contains a table cycle".into());
-            }
-            let frozen = table.is_readonly();
-            if let Some(frame) = ui.as_deref_mut() {
-                if !frozen { frame.thawed = true; }
-                else if let Some(entry) = frame.next.get(&identity) {
-                    // The same frozen subtree reached twice in one publication.
-                    budget.consume_reused(entry.nodes - 1)?;
-                    frame.reused += 1;
-                    return Ok(entry.value.clone());
-                } else if let Some(entry) = frame.previous.remove(&identity) {
-                    budget.consume_reused(entry.nodes - 1)?;
-                    frame.reused += 1;
-                    let value = entry.value.clone();
-                    frame.next.insert(identity, entry);
-                    return Ok(value);
-                }
-            }
-            // This table's own node was consumed above; count its descendants.
-            let before = budget.remaining;
-            let outer_thawed = ui.as_deref_mut().map(|frame| std::mem::replace(&mut frame.thawed, false));
-            budget.ancestors.push(identity);
-            let result = table_to_json(table.clone(), depth, observation, arrays, budget, ui.as_deref_mut());
-            budget.ancestors.pop();
-            if let (Some(frame), Some(outer)) = (ui.as_deref_mut(), outer_thawed) {
-                let subtree_thawed = frame.thawed;
-                frame.thawed = outer || subtree_thawed;
-                if let Ok(value) = &result {
-                    frame.converted += 1;
-                    let nodes = before - budget.remaining + 1;
-                    if frozen && !subtree_thawed && nodes >= MIN_CACHED_NODES {
-                        frame.next.insert(identity, CachedSubtree { _table: table, value: value.clone(), nodes });
-                    }
-                }
-            }
-            result
-        }
+        Value::Table(table) => cached_table_to_json(table, depth, observation, arrays, budget, ui),
         other => Err(format!(
             "observation value kind '{}' is not serializable",
             other.type_name()
         )),
     }
+}
+
+/// A table whose own node `lua_value_to_json_at` has counted: refuse a cycle
+/// back to an ancestor, and for `ui_value_to_json` reuse a frozen subtree
+/// converted before, or keep this one when it and all its descendants are
+/// frozen.
+fn cached_table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
+    let identity = table.to_pointer() as usize;
+    if budget.ancestors.contains(&identity) {
+        return Err("observation value contains a table cycle".into());
+    }
+    let frozen = table.is_readonly();
+    if let Some(frame) = ui.as_deref_mut() {
+        if !frozen { frame.thawed = true; }
+        else if let Some(entry) = frame.next.get(&identity) {
+            // The same frozen subtree reached twice in one publication.
+            budget.consume_reused(entry.nodes - 1)?;
+            frame.reused += 1;
+            return Ok(entry.value.clone());
+        } else if let Some(entry) = frame.previous.remove(&identity) {
+            budget.consume_reused(entry.nodes - 1)?;
+            frame.reused += 1;
+            let value = entry.value.clone();
+            frame.next.insert(identity, entry);
+            return Ok(value);
+        }
+    }
+    // This table's own node was consumed above; count its descendants.
+    let before = budget.remaining;
+    let outer_thawed = ui.as_deref_mut().map(|frame| std::mem::replace(&mut frame.thawed, false));
+    budget.ancestors.push(identity);
+    let result = table_to_json(table.clone(), depth, observation, arrays, budget, ui.as_deref_mut());
+    budget.ancestors.pop();
+    if let (Some(frame), Some(outer)) = (ui.as_deref_mut(), outer_thawed) {
+        let subtree_thawed = frame.thawed;
+        frame.thawed = outer || subtree_thawed;
+        if let Ok(value) = &result {
+            frame.converted += 1;
+            let nodes = before - budget.remaining + 1;
+            if frozen && !subtree_thawed && nodes >= MIN_CACHED_NODES {
+                frame.next.insert(identity, CachedSubtree { _table: table, value: value.clone(), nodes });
+            }
+        }
+    }
+    result
 }
 
 fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
