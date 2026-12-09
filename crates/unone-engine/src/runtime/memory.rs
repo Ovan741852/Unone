@@ -113,6 +113,7 @@ fn report(h: &History) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::InputFrame;
     #[test]
     fn collecting_idle_vm_does_not_retain_history_in_lua() {
         let mut r = EngineRuntime::load_source(

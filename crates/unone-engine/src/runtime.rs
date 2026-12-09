@@ -1,70 +1,86 @@
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, path::PathBuf, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc, sync::Arc};
 #[cfg(feature = "dev-tools")]
-use std::{env, fs, path::Path, process::Command, time::SystemTime};
+use std::{path::{Path, PathBuf}, time::SystemTime};
 
-use mlua::{Function, Lua, Table, Value};
+use mlua::{Function, Lua, Table};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    diagnostics::{ActionSuggestion, Diagnostic, EngineResult, SourceLocation},
-    performance::{FrameCounts, PerformanceCollector, PerformanceReport, StartupPhase, timed},
-    project::{InputFrame, ProjectConfig, ProjectPaths},
+    diagnostics::{ActionSuggestion, Diagnostic, SourceLocation},
+    performance::{FrameCounts, PerformanceCollector, StartupPhase, timed},
+    project::{ProjectConfig, ProjectPaths},
     systems::SystemSettings,
     ui::UiTree,
-    world::{SceneFile, Vec2, World, WorldSnapshot},
+    world::{SceneFile, World, WorldSnapshot},
 };
 
 const FIXED_DT: f64 = 1.0 / 60.0;
-mod bindings;
-mod ui_viewport;
-use ui_viewport::UiViewportState;
-mod host_time;
-mod deferred_data;
-mod save_state;
-mod sprite_resources;
+
+// Building a runtime and loading its script.
 mod construct;
-mod frame;
-mod rollback;
-mod script_load;
-pub use rollback::Checkpoint;
-#[cfg(all(test, feature = "ui"))]
-mod ui_snapshot_tests;
-use save_state::SaveState;
-mod spatial;
-mod spatial_metrics;
-pub use spatial::SpatialTask;
 mod determinism;
+mod script_load;
 mod script_modules;
-pub use script_modules::{MAX_SCRIPT_MODULES, ScriptModuleSources};
-use script_modules::ScriptModules;
-#[cfg(feature = "dev-tools")]
-pub use script_modules::read_from_disk as read_script_modules;
-#[cfg(feature = "dev-tools")]
-pub(crate) mod import_nodes;
+// One frame: the input it admits, the transaction, rollback checkpoints, runs.
+mod frame;
+mod input;
+mod rollback;
+mod run;
+// State the Engine API reads and writes, and the API itself.
+mod bindings;
+mod deferred_data;
+mod host_time;
 #[cfg(feature = "jobs")]
 mod jobs;
+mod save_state;
+mod spatial;
+mod spatial_metrics;
+mod sprite_resources;
+mod ui_viewport;
+// What hosts hand the runtime and what it reports back.
+mod host_work;
+mod reports;
+// Developer and preview tools.
+#[cfg(feature = "dev-tools")]
+mod analyzer;
+#[cfg(feature = "dev-tools")]
+pub(crate) mod import_nodes;
+#[cfg(feature = "preview-tools")]
+mod memory;
+#[cfg(feature = "phase-profile")]
+mod phase_profile;
 #[cfg(feature = "preview-tools")]
 mod preview;
 #[cfg(feature = "preview-tools")]
 mod profiling;
-#[cfg(feature = "phase-profile")]
-mod phase_profile;
-#[cfg(feature = "preview-tools")]
-mod memory;
 #[cfg(feature = "dev-tools")]
 mod replay_adapter;
 #[cfg(feature = "dev-tools")]
-mod test_suite;
-#[cfg(feature = "dev-tools")]
-pub use test_suite::{SelectedTest, TestSelection, test_suite_diagnostics};
-#[cfg(feature = "dev-tools")]
 pub(crate) mod script_watchdog;
+#[cfg(feature = "dev-tools")]
+mod test_suite;
 #[cfg(feature = "preview-tools")]
 mod vm_metrics;
-use bindings::build_api;
+#[cfg(all(test, feature = "ui"))]
+mod ui_snapshot_tests;
+
 #[cfg(feature = "preview-tools")]
 pub use preview::{DebugControl, DebugTab, PreviewRequest};
+pub use reports::{CheckReport, RunReport, TestCaseReport, TestSuiteReport, TraceEvent, TypeCheckReport};
+pub use rollback::Checkpoint;
+#[cfg(feature = "dev-tools")]
+pub use script_modules::read_from_disk as read_script_modules;
+pub use script_modules::{MAX_SCRIPT_MODULES, ScriptModuleSources};
+pub use spatial::SpatialTask;
+#[cfg(feature = "dev-tools")]
+pub use test_suite::{SelectedTest, TestSelection, test_suite_diagnostics};
+
+use bindings::build_api;
+use input::{InputState, InputTick};
+use save_state::SaveState;
+use script_modules::ScriptModules;
+use ui_viewport::UiViewportState;
 
 /// Compute the canonical digest for an already generated observation snapshot.
 ///
@@ -121,173 +137,6 @@ pub struct SourceProject {
     pub image_streams: Vec<String>,
     /// The host applies api.assets.imageGroups requests and reports their state.
     pub image_group_host: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct CheckReport {
-    pub project: String,
-    pub script: String,
-    pub strict_mode: bool,
-    pub entrypoints: Vec<String>,
-    pub type_check: Option<TypeCheckReport>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct TypeCheckReport {
-    pub tool: String,
-    pub files: Vec<String>,
-    pub passed: bool,
-    pub output: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RunReport {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub jobs: Option<serde_json::Value>,
-    pub project: String,
-    pub seed: u64,
-    pub status: String,
-    pub frames: u64,
-    pub observation_digest: String,
-    pub world: WorldSnapshot,
-    pub save_payload: Option<serde_json::Value>,
-    pub trace: Vec<TraceEvent>,
-    /// Where the time went. Wall clock, so it is not part of the digest.
-    pub performance: PerformanceReport,
-}
-
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
-pub struct TestCaseReport {
-    pub name: String,
-    /// The test file, relative to the project root.
-    #[serde(default)]
-    pub path: String,
-    pub passed: bool,
-    pub frames: u64,
-    pub observation_digest: Option<String>,
-    pub save_payload: Option<serde_json::Value>,
-    pub failures: Vec<String>,
-    /// Wall-clock milliseconds the case took, loading included; not part of any digest.
-    #[serde(default)]
-    pub elapsed_ms: u64,
-}
-
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
-pub struct TestSuiteReport {
-    pub project: String,
-    pub passed: bool,
-    pub cases: Vec<TestCaseReport>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct TraceEvent {
-    pub frame: u64,
-    pub event: String,
-    pub details: serde_json::Value,
-}
-
-#[derive(Debug, Clone, Default)]
-struct InputState {
-    physical: crate::physical_input_session::PhysicalSession,
-    down: BTreeMap<String, bool>,
-    previous_down: BTreeMap<String, bool>,
-    pressed: BTreeSet<String>,
-    released: BTreeSet<String>,
-    pointer: PointerState,
-    /// Connected gamepads' sticks and triggers this tick (buttons are actions).
-    gamepads: Vec<crate::project::GamepadInput>,
-    ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    pending_ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    pending_ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    /// Host data parsed at admission (shared, so a tick and its retry do not copy it).
-    host_data: BTreeMap<String, Rc<serde_json::Value>>,
-    pending_host_data: BTreeMap<String, Rc<serde_json::Value>>,
-    pending_presentation: crate::PresentationResourceInput,
-    pending_data_assets: Option<Vec<crate::DataAssetReceipt>>,
-    /// Every name scripts have asked about, for INPUT_ACTION_UNKNOWN. Shared, not
-    /// copied, when a reload snapshots this state.
-    #[cfg(feature = "dev-tools")]
-    action_reads: Rc<RefCell<BTreeSet<String>>>,
-}
-
-#[cfg(feature = "dev-tools")]
-impl InputState {
-    fn note_action_read(&self, action: &str) {
-        let mut reads = self.action_reads.borrow_mut();
-        if !reads.contains(action) {
-            reads.insert(action.to_string());
-        }
-    }
-}
-
-// Host writes may arrive several times between ticks. Publish one read-only
-// edge snapshot for the tick and advance its held baseline only on success.
-// A failed script/physics/job step must not consume the next retry's edges.
-struct InputTick {
-    input: Rc<RefCell<InputState>>,
-    down: BTreeMap<String, bool>,
-    previous_pressed: BTreeSet<String>,
-    previous_released: BTreeSet<String>,
-    previous_ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    previous_ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    previous_host_data: BTreeMap<String, Rc<serde_json::Value>>,
-    committed: bool,
-}
-
-impl InputTick {
-    fn begin(input: &Rc<RefCell<InputState>>) -> Self {
-        let mut state = input.borrow_mut();
-        state.physical.begin();
-        let pressed = state.down.iter().filter(|(action, down)| **down && !state.previous_down.get(*action).copied().unwrap_or(false)).map(|(action, _)| action.clone()).collect();
-        let released = state.previous_down.iter().filter(|(action, down)| **down && !state.down.get(*action).copied().unwrap_or(false)).map(|(action, _)| action.clone()).collect();
-        let sliders = state.pending_ui_sliders.clone();
-        let text_inputs=state.pending_ui_text_inputs.clone();
-        let host_data=state.pending_host_data.clone();
-        Self {
-            input: Rc::clone(input),
-            down: state.down.clone(),
-            previous_pressed: std::mem::replace(&mut state.pressed, pressed),
-            previous_released: std::mem::replace(&mut state.released, released),
-            previous_ui_sliders: std::mem::replace(&mut state.ui_sliders, sliders),
-            previous_ui_text_inputs: std::mem::replace(&mut state.ui_text_inputs,text_inputs),
-            previous_host_data: std::mem::replace(&mut state.host_data,host_data),
-            committed: false,
-        }
-    }
-
-    fn commit(mut self) {
-        let mut input = self.input.borrow_mut();
-        input.previous_down = std::mem::take(&mut self.down);
-        input.pending_ui_sliders.clear();
-        input.pending_ui_text_inputs.clear();
-        input.pending_host_data.clear();
-        input.pending_presentation = Default::default();
-        input.pending_data_assets = None;
-        input.physical.commit();
-        self.committed = true;
-    }
-}
-
-impl Drop for InputTick {
-    fn drop(&mut self) {
-        if !self.committed {
-            let mut input = self.input.borrow_mut();
-            input.physical.fail();
-            input.pressed = std::mem::take(&mut self.previous_pressed);
-            input.released = std::mem::take(&mut self.previous_released);
-            input.ui_sliders = std::mem::take(&mut self.previous_ui_sliders);
-            input.ui_text_inputs = std::mem::take(&mut self.previous_ui_text_inputs);
-            input.host_data = std::mem::take(&mut self.previous_host_data);
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct PointerState {
-    position: Vec2,
-    screen_position: Vec2,
-    down: bool,
 }
 
 /// The state the host and the Luau API share. The runtime owns one; the API
@@ -470,387 +319,6 @@ impl EngineRuntime {
         render.call::<bool>(request).map_err(|e| e.to_string())?;
         Ok(())
     }
-    #[cfg(feature = "dev-tools")]
-    pub fn check(project_root: impl AsRef<Path>) -> EngineResult<CheckReport> {
-        let (config, paths) = match ProjectPaths::discover(project_root) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        let settings = match SystemSettings::from_config(&config) {
-            Ok(settings) => settings,
-            Err(error) => return EngineResult::failure(*error),
-        };
-        if let Err(error) = crate::runtime_packages::validate_runtime_packages(&config.runtime_packages, &settings) {
-            return EngineResult::failure(*error);
-        }
-        let source = match fs::read_to_string(&paths.entry_script) {
-            Ok(source) => source,
-            Err(err) => {
-                return EngineResult::failure(Diagnostic::error(
-                    "SCRIPT_READ_FAILED",
-                    "Unable to read entry script",
-                    format!("{}: {}", paths.entry_script.display(), err),
-                ));
-            }
-        };
-        let lua = match determinism::new_vm() {
-            Ok(lua) => lua,
-            Err(error) => return EngineResult::failure(*error),
-        };
-        let modules = match script_modules::read_from_disk(&paths.entry_script) {
-            Ok(modules) => ScriptModules::Source(Rc::new(modules)),
-            Err(error) => return EngineResult::failure(*error),
-        };
-        if let Err(error) = install_require(&lua, &config, &paths, modules) {
-            return EngineResult::failure(*error);
-        }
-        let watch = script_watchdog::watch(&lua, script_watchdog::TOP_LEVEL, script_watchdog::limit(&config));
-        let evaluated = lua
-            .load(&source)
-            .set_name(paths.entry_script.to_string_lossy())
-            .set_mode(mlua::ChunkMode::Text)
-            .eval::<Value>();
-        drop(watch);
-        let value = match evaluated {
-            Ok(value) => value,
-            Err(err) => return EngineResult::failure(script_diagnostic(&paths, err.to_string())),
-        };
-        let table = match value {
-            Value::Table(table) => table,
-            _ => {
-                return EngineResult::failure(Diagnostic::error(
-                    "SCRIPT_ENTRY_INVALID",
-                    "Entry script must return a Game table",
-                    "The entry script must return a table containing start and update functions.",
-                ));
-            }
-        };
-        let mut entrypoints = Vec::new();
-        for name in ["start", "update"] {
-            match table.get::<Value>(name) {
-                Ok(Value::Function(_)) => entrypoints.push(name.to_string()),
-                Ok(_) => {
-                    return EngineResult::failure(Diagnostic::error(
-                        "SCRIPT_ENTRYPOINT_INVALID",
-                        format!("Game.{name} is not a function"),
-                        format!(
-                            "The engine requires Game.{name}(api{}) to run the project.",
-                            if name == "update" { ", dt" } else { "" }
-                        ),
-                    ));
-                }
-                Err(err) => {
-                    return EngineResult::failure(script_diagnostic(&paths, err.to_string()));
-                }
-            }
-        }
-        let strict_mode = source
-            .lines()
-            .next()
-            .map(|line| line.trim() == "--!strict")
-            .unwrap_or(false);
-        let mut result = EngineResult::success(CheckReport {
-            project: config.name.clone(),
-            script: paths.entry_script.display().to_string(),
-            strict_mode,
-            entrypoints,
-            type_check: None,
-        });
-        let mut actions = crate::input_actions::ScriptActions::default();
-        for (path, text) in project_scripts(&paths, &source) {
-            let shown = path.strip_prefix(&paths.root).unwrap_or(&path);
-            if let Some(diagnostic) = crate::script_data::embedded_data_diagnostic(shown, &text) {
-                result.ok = false;
-                result.diagnostics.push(diagnostic);
-            }
-            actions.scan(shown, &text);
-        }
-        if let Some(diagnostic) = actions.diagnostic(&config) {
-            result.ok &= !crate::input_actions::is_error(&diagnostic);
-            result.diagnostics.push(diagnostic);
-        }
-        if !strict_mode {
-            result.diagnostics.push(Diagnostic::warning(
-                "STRICT_MODE_NOT_ENABLED",
-                "Entry script does not enable strict mode",
-                "Only Luau syntax and the Engine entrypoint contract are checked currently; add --!strict so type analysis can report problems earlier.",
-            ));
-        }
-        result
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub fn check_with_types(project_root: impl AsRef<Path>) -> EngineResult<CheckReport> {
-        let mut result = Self::check(&project_root);
-        if !result.ok {
-            return result;
-        }
-        let (_, paths) = match ProjectPaths::discover(project_root) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        match run_luau_analyzer(&paths) {
-            Ok(report) => {
-                if let Some(check) = result.value.as_mut() {
-                    check.type_check = Some(report);
-                }
-            }
-            Err(diagnostic) => {
-                result.ok = false;
-                result.diagnostics.push(*diagnostic);
-            }
-        }
-        result
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub fn load(project_root: impl AsRef<Path>) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed(project_root, 42)
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed_and_save(project_root, seed, None)
-    }
-
-    /// Load a project with a host-provided save payload already restored.
-    ///
-    /// The payload is visible to `api.save.get()` inside `Game.start`, so a game
-    /// can rebuild its state before the first frame instead of detecting the
-    /// restore on its first update.
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed_and_save(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-        restored_save: Option<serde_json::Value>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed_save_and_host_time(project_root, seed, restored_save, None)
-    }
-
-    /// As `load_with_seed_and_save`, with `host_time` (when given) replacing
-    /// the project's host-time policy before `Game.start`.
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed_save_and_host_time(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-        restored_save: Option<serde_json::Value>,
-        host_time: Option<crate::HostTimeConfig>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        // Imported assets' files are brought up to date before anything reads them.
-        let mut startup = crate::performance::StartupCost::default();
-        timed_startup(&mut startup, StartupPhase::Imports, || crate::import::prepare_imports(project_root.as_ref()))?;
-        let (config, paths, world, data_assets, catalog, image_groups) = timed_startup(&mut startup, StartupPhase::Project, || {
-            let (mut config, paths) = ProjectPaths::discover(project_root)?;
-            if host_time.is_some() {
-                config.host_time = host_time;
-            }
-            let world = Rc::new(RefCell::new(World::default()));
-            if let Some(scene) = &paths.main_scene {
-                world.borrow_mut().load_scene(scene)?;
-            }
-            let (decls, data) = crate::data_assets::read_from_project(&paths)?;
-            let data_assets = crate::data_assets::DataAssets::new(decls, data)?;
-            let catalog = crate::sprite_resources::read_catalog(&paths)?;
-            let image_groups = crate::image_preload_declarations(&paths.root)?;
-            Ok::<_, Box<Diagnostic>>((config, paths, world, data_assets, catalog, image_groups))
-        })?;
-        // Tools validate requests against the plan, but no host holds the images.
-        let mut runtime = Self::with_world(config, paths, world, None, None, None, seed, restored_save, (None, None), None, data_assets, catalog, crate::ErrorPolicy::strict(), (image_groups, false))?;
-        (runtime.startup.imports_ms, runtime.startup.project_ms) = (startup.imports_ms, startup.project_ms);
-        Ok(runtime)
-    }
-
-    /// Create a runtime from host-provided source instead of a native filesystem.
-    ///
-    /// Browser hosts fetch the manifest, scene and Luau source themselves, then
-    /// hand the bytes to this same engine runtime. This keeps storage, fetch and
-    /// hot-update policy in the platform host while preserving one simulation
-    /// contract across native and Web.
-    pub fn load_source(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_seed(project_name, script_name, source, scene, 42)
-    }
-
-    pub fn load_source_with_seed(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_systems(
-            project_name,
-            script_name,
-            source,
-            scene,
-            seed,
-            BTreeMap::new(),
-        )
-    }
-
-    /// Load an in-memory project that declares its own engine systems.
-    ///
-    /// Web and mobile hosts receive a project payload instead of a directory,
-    /// so they need the same `systems` switches a file-backed project gets.
-    /// Unknown or impossible switches fail here, exactly as they do on disk.
-    pub fn load_source_with_systems(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-        systems: BTreeMap<String, bool>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_options(
-            project_name,
-            script_name,
-            source,
-            scene,
-            seed,
-            systems,
-            None,
-        )
-    }
-
-    /// Load a host-provided project with its systems and a restored save.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "kept for existing callers; new declarations go on SourceProject"
-    )]
-    pub fn load_source_with_options(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-        systems: BTreeMap<String, bool>,
-        restored_save: Option<serde_json::Value>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_project(SourceProject {
-            config: ProjectConfig {
-                name: project_name.into(),
-                entry_script: script_name.into(),
-                systems,
-                ..ProjectConfig::default()
-            },
-            source: source.into(),
-            scene,
-            seed,
-            restored_save,
-            ..SourceProject::default()
-        })
-    }
-
-    /// Load the canonical ProjectConfig and separately resolved source bytes.
-    /// Host and disk loading reach the same with_world configuration path.
-    pub fn load_source_project(project: SourceProject) -> Result<Self, Box<Diagnostic>> {
-        let SourceProject {
-            mut config,
-            source,
-            script_bytecode,
-            job_sources,
-            script_modules,
-            script_module_bytecode,
-            scene,
-            seed,
-            restored_save,
-            viewport_aspect,
-            viewport_size,
-            viewport_safe_area,
-            data_assets,
-            data,
-            asset_catalog,
-            error_policy,
-            image_groups,
-            image_streams,
-            image_group_host,
-        } = project;
-        let module_count = script_modules.len().max(script_module_bytecode.len());
-        if module_count > MAX_SCRIPT_MODULES {
-            return Err(Box::new(Diagnostic::error("SCRIPT_MODULE_LIMIT", "Too many script modules",
-                format!("{module_count} modules exceed the limit of {MAX_SCRIPT_MODULES}."))));
-        }
-        let modules = match (script_modules.is_empty(), script_module_bytecode.is_empty()) {
-            (_, true) => ScriptModules::Source(Rc::new(script_modules)),
-            (true, false) => ScriptModules::Bytecode(Rc::new(script_module_bytecode)),
-            (false, false) => return Err(Box::new(Diagnostic::error("SCRIPT_MODULE_CONFLICT", "Modules declared twice",
-                "Declare either script_modules or script_module_bytecode."))),
-        };
-        let data_assets = crate::data_assets::DataAssets::new(data_assets, data)?;
-        let script_name = if config.entry_script.is_empty() {
-            "main.luau".to_string()
-        } else {
-            config.entry_script.clone()
-        };
-        config.entry_script = script_name.clone();
-        let paths = ProjectPaths {
-            root: PathBuf::from("<memory>"),
-            config: PathBuf::from("<memory>/project.unone.json"),
-            entry_script: PathBuf::from(script_name),
-            main_scene: None,
-            test_files: Vec::new(),
-            bundle_manifest: None,
-            asset_manifest: None,
-        };
-        let world = Rc::new(RefCell::new(World::default()));
-        if let Some(scene) = scene {
-            world.borrow_mut().load_scene_data(scene)?;
-        }
-        let viewport_aspect=if let Some([width,height])=viewport_size {
-            world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
-            Some(width as f64/height as f64)
-        } else {viewport_aspect};
-        Self::with_world(
-            config,
-            paths,
-            world,
-            Some(source),
-            script_bytecode,
-            Some(modules),
-            seed,
-            restored_save,
-            (viewport_aspect, viewport_safe_area),
-            Some(job_sources),
-            data_assets,
-            asset_catalog,
-            error_policy,
-            (crate::ImagePreloadDeclarations { groups: image_groups, streams: image_streams }, image_group_host),
-        )
-    }
-
-    /// Tell the engine the shape of the viewport the host is drawing into.
-    ///
-    /// Anchored UI nodes resolve against this, so a host that never calls it
-    /// gets the project's declared design shape (`display`), else the
-    /// reference 16:9 layout; headless runs and tests use the same.
-    pub fn set_viewport_aspect(&mut self, aspect: f64) -> Result<(), Box<Diagnostic>> {
-        if !aspect.is_finite() || aspect <= 0.0 {
-            return Err(Box::new(Diagnostic::error(
-                "VIEWPORT_ASPECT_INVALID",
-                "viewport aspect must be a finite number greater than 0",
-                format!("The host provided {aspect}; the engine will not infer UI layout from it."),
-            )));
-        }
-        let mut view = self.cells.ui_viewport.borrow_mut();
-        if view.aspect != aspect {
-            view.aspect = aspect;
-            view.revision += 1;
-        }
-        Ok(())
-    }
-
-    /// Update normalized stage insets. Left/right are percentages of the stage
-    /// width, top/bottom of its height. Equal values leave the revision untouched.
-    pub fn set_viewport_safe_area(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Result<(), Box<Diagnostic>> {
-        self.cells.ui_viewport.borrow_mut().set_insets([left, top, right, bottom])
-    }
 
     /// The policy in force; strict unless the host's load payload chose one.
     pub fn error_policy(&self) -> crate::ErrorPolicy {
@@ -901,350 +369,10 @@ impl EngineRuntime {
         &self.config.name
     }
 
-    pub fn viewport_aspect(&self) -> f64 {
-        self.cells.ui_viewport.borrow().aspect
-    }
-
-    /// Physical render-target pixels. Hosts report this before each resized frame.
-    pub fn set_viewport_size(&mut self,width:u32,height:u32)->Result<(),Box<Diagnostic>> {
-        self.cells.world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
-        self.set_viewport_aspect(width as f64/height as f64)
-    }
-
-    pub fn set_input(&mut self, action: impl Into<String>, is_down: bool) {
-        self.cells.input.borrow_mut().down.insert(action.into(), is_down);
-    }
-
-    pub fn set_pointer_position(&mut self, position: Vec2) {
-        let mut input = self.cells.input.borrow_mut();
-        input.pointer.position = position;
-        input.pointer.screen_position = position;
-    }
-
-    /// Set the host's normalized screen-space pointer without changing the
-    /// world-space pointer. Native/Web hosts should use this when their
-    /// viewport mapping can provide both coordinates.
-    pub fn set_screen_pointer_position(&mut self, position: Vec2) {
-        self.cells.input.borrow_mut().pointer.screen_position = position;
-    }
-
-    pub fn set_pointer_down(&mut self, is_down: bool) {
-        self.cells.input.borrow_mut().pointer.down = is_down;
-    }
-
-    /// Provide an opaque, host-loaded save payload to the game script.
-    ///
-    /// The engine validates the transport as JSON but does not interpret the
-    /// game schema. The game owns versioning and migration decisions.
-    pub fn set_save_payload(&mut self, payload: Option<serde_json::Value>) {
-        self.cells.save_payload.borrow_mut().replace(payload);
-    }
-
-    pub fn save_payload(&self) -> Option<serde_json::Value> {
-        self.cells.save_payload.borrow().owned()
-    }
-
-    /// Immutable encoding of the current save for host publication. Repeated
-    /// reads reuse one encoding; every accepted replacement invalidates it.
-    /// The returned Rc holds no RefCell borrow and remains valid after writes.
-    /// The ordinary owned getter and Lua save.get remain detached copies.
-    pub fn serialized_save_payload(&self) -> Option<Rc<serde_json::value::RawValue>> {
-        self.cells.save_payload.borrow().encoded()
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub fn reload(&mut self) -> Result<(), Box<Diagnostic>> {
-        self.reload_script(None)
-    }
-
-    /// Replace a host-provided script while keeping Rust-owned world state.
-    ///
-    /// A failed source keeps the previous update function active, matching
-    /// filesystem hot reload behavior. The host can fix the source and retry.
-    #[cfg(feature = "dev-tools")]
-    pub fn reload_source(&mut self, source: impl Into<String>) -> Result<(), Box<Diagnostic>> {
-        self.reload_script(Some(source.into()))
-    }
-
-    /// Reload the entry script once its file metadata changes.
-    ///
-    /// The changed stamp is remembered before attempting the reload so an
-    /// invalid file does not spam the preview every frame. A later file edit
-    /// produces a new stamp and can be retried.
-    #[cfg(feature = "dev-tools")]
-    pub fn reload_if_changed(&mut self) -> Result<bool, Box<Diagnostic>> {
-        let current = self.script_stamp()?;
-        if self.last_seen_script_stamp.as_ref() == Some(&current) {
-            return Ok(false);
-        }
-        self.last_seen_script_stamp = Some(current);
-        self.reload()?;
-        Ok(true)
-    }
-
-    pub fn run(&mut self, frames: u64, seed: u64) -> EngineResult<RunReport> {
-        self.run_internal(frames, seed, None)
-    }
-
-    pub fn run_with_input_sequence(
-        &mut self,
-        frames: u64,
-        seed: u64,
-        input_sequence: &[InputFrame],
-    ) -> EngineResult<RunReport> {
-        self.run_internal(frames, seed, Some(input_sequence))
-    }
-
-    /// Apply one host-normalized input frame, advance the fixed-step runtime,
-    /// and return the resulting observation.
-    ///
-    /// Native, Web, iOS and Android adapters should converge on this method
-    /// instead of each maintaining a separate input-to-tick convention.
-    pub fn tick_with_input(
-        &mut self,
-        frame: &InputFrame,
-    ) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        frame.validate()?;
-        let data_tick={
-            let input=self.cells.input.borrow();
-            if let (Some(pending),Some(incoming))=(&input.pending_data_assets,&frame.data_assets)
-                && pending!=incoming {
-                return Err(Box::new(Diagnostic::error("INPUT_DATA_ASSETS_PENDING","Data receipts are pending",
-                    "Complete the pending tick before replacing its data receipts.")));
-            }
-            self.begin_data_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))?
-        };
-        // Host data is parsed once, here, before any part of the frame is admitted: a channel
-        // that is not JSON rejects the whole frame. Admitted values replace pending ones per
-        // channel (latest state wins); they never conflict like one-shot UI edits.
-        let mut host_data = Vec::with_capacity(frame.host_data.len());
-        for (channel, text) in &frame.host_data {
-            let value = serde_json::from_str::<serde_json::Value>(text).map_err(|error| Box::new(Diagnostic::error(
-                "INPUT_HOST_DATA_INVALID", "Host data is not JSON",
-                format!("host_data channel {channel:?} is not one JSON value ({error}); no part of this frame was admitted."),
-            )))?;
-            host_data.push((channel.clone(), Rc::new(value)));
-        }
-        {
-            let mut input = self.cells.input.borrow_mut();
-            // Retryable host barriers must not discard an unconsumed semantic
-            // event. Repeated frames are idempotent; conflicting replacements
-            // are rejected before admitting any part of the new frame.
-            let conflicts = frame.ui_sliders.iter().any(|(id, event)|
-                input.pending_ui_sliders.get(id).is_some_and(|old| old != event))
-                || frame.ui_text_inputs.iter().any(|(id, event)|
-                    input.pending_ui_text_inputs.get(id).is_some_and(|old| old != event));
-            let presentation_conflict = !input.pending_presentation.is_empty()
-                && !frame.presentation_resources.is_empty()
-                && input.pending_presentation != frame.presentation_resources;
-            let slider_count = input.pending_ui_sliders.len() + frame.ui_sliders.keys()
-                .filter(|id| !input.pending_ui_sliders.contains_key(*id)).count();
-            let text_count = input.pending_ui_text_inputs.len() + frame.ui_text_inputs.keys()
-                .filter(|id| !input.pending_ui_text_inputs.contains_key(*id)).count();
-            let host_count = input.pending_host_data.len() + frame.host_data.keys()
-                .filter(|channel| !input.pending_host_data.contains_key(*channel)).count();
-            if conflicts || presentation_conflict || slider_count > 256 || text_count > 64
-                || host_count > crate::project::HOST_DATA_MAX_CHANNELS {
-                return Err(Box::new(Diagnostic::error(
-                    "INPUT_UI_PENDING", "Semantic input is still pending",
-                    "Complete the pending tick with tick() or an unchanged input frame before submitting replacement UI events; no part of this frame was admitted.",
-                )));
-            }
-            input.physical.stage(frame.physical.clone()).map_err(|e|Box::new(Diagnostic::error("INPUT_PHYSICAL_INVALID","Physical input admission rejected",e)))?;
-            if frame.data_assets.is_some() {input.pending_data_assets=frame.data_assets.clone();}
-            input.down = frame.actions.clone();
-            input.gamepads = frame.gamepads.clone();
-            input.pending_ui_sliders.extend(frame.ui_sliders.clone());
-            input.pending_ui_text_inputs.extend(frame.ui_text_inputs.clone());
-            input.pending_host_data.extend(host_data);
-            if !frame.presentation_resources.is_empty() { input.pending_presentation = frame.presentation_resources.clone(); }
-        }
-        if let Some(pointer) = &frame.pointer {
-            let mut input = self.cells.input.borrow_mut();
-            input.pointer.position = pointer.position;
-            input.pointer.screen_position = pointer.screen_position.unwrap_or(pointer.position);
-            input.pointer.down = pointer.down;
-        } else {
-            self.cells.input.borrow_mut().pointer.down = false;
-        }
-        self.tick_admitted(data_tick).map_err(|mut diagnostic|{
-            if frame.physical.is_some(){diagnostic.facts["physical_input"]=self.physical_input_report();}
-            diagnostic
-        })
-    }
-
-    fn run_internal(
-        &mut self,
-        frames: u64,
-        seed: u64,
-        input_sequence: Option<&[InputFrame]>,
-    ) -> EngineResult<RunReport> {
-        #[cfg(feature = "dev-tools")]
-        let mut actions = crate::input_actions::RunActions::new(self.cells.input.borrow().down.keys(), input_sequence);
-        for frame_index in 0..frames {
-            let tick = if let Some(input_sequence) = input_sequence {
-                let default_frame;
-                let frame = match input_sequence.get(frame_index as usize) {
-                    Some(frame) => frame,
-                    None => {
-                        default_frame = InputFrame::default();
-                        &default_frame
-                    }
-                };
-                self.tick_with_input(frame)
-            } else {
-                self.tick()
-            };
-            if let Err(err) = tick {
-                return EngineResult::failure(*err);
-            }
-            #[cfg(feature = "dev-tools")]
-            actions.note_ui(self.cells.ui.borrow().as_ref());
-        }
-        let world = self.observe();
-        let digest = match observation_digest(&world) {
-            Ok(digest) => digest,
-            Err(error) => {
-                return EngineResult::failure(Diagnostic::error(
-                    "OBSERVATION_SERIALIZATION_FAILED",
-                    "Unable to serialize observation snapshot",
-                    format!(
-                        "WorldSnapshot could not be serialized, so the observation digest cannot be computed: {error}"
-                    ),
-                ));
-            }
-        };
-        #[allow(unused_mut)]
-        let mut result = EngineResult::success(RunReport {
-            jobs: self.jobs_report(),
-            project: self.config.name.clone(),
-            seed,
-            status: "completed".to_string(),
-            frames,
-            observation_digest: digest,
-            world,
-            save_payload: self.save_payload(),
-            trace: self.cells.trace.borrow().clone(),
-            performance: self.performance_report(),
-        });
-        #[cfg(feature = "dev-tools")]
-        {
-            let reads = Rc::clone(&self.cells.input.borrow().action_reads);
-            let reads = reads.borrow();
-            let diagnostic = actions.diagnostic(&self.config, &reads, || {
-                let mut scripts = crate::input_actions::ScriptActions::default();
-                let entry = fs::read_to_string(&self.paths.entry_script).unwrap_or_default();
-                for (path, text) in project_scripts(&self.paths, &entry) {
-                    scripts.scan(path.strip_prefix(&self.paths.root).unwrap_or(&path), &text);
-                }
-                scripts
-            });
-            if let Some(diagnostic) = diagnostic {
-                result.ok = !crate::input_actions::is_error(&diagnostic);
-                result.diagnostics.push(diagnostic);
-            }
-        }
-        result
-    }
-
-    /// Time what a host pays to receive each observation.
-    ///
-    /// Opt-in canonical JSON serialization probe for CLI profiling. This adds
-    /// work to the measured tick. It is not the Web bridge's presentation or
-    /// decode cost; use its publication and host-window metrics for those.
-    pub fn measure_serialization(&mut self, measure: bool) {
-        self.measure_serialization = measure;
-    }
-
-    pub fn tick(&mut self) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        let data_tick=self.begin_data_tick(self.cells.input.borrow().pending_data_assets.as_deref())?;
-        self.tick_admitted(data_tick)
-    }
-
-    fn cache_performance_counts(&mut self, snapshot: &WorldSnapshot) {
-        let instances: usize = snapshot.instances3d.values().map(|b| b.count).sum();
-        self.performance_counts = FrameCounts {
-            entities: snapshot.entities.len(),
-            rigidbodies: snapshot
-                .entities
-                .values()
-                .filter(|e| e.rigidbody.is_some())
-                .count()
-                + snapshot.physics3d.as_ref().map_or(0, |p| p.bodies.len()),
-            ui_nodes: snapshot.ui.as_ref().map_or(0, |t| t.children.len()),
-            effects: snapshot.effects.len(),
-            particles: snapshot.particles.len(),
-            observations: snapshot.observations.len(),
-            instances,
-            instance_bytes: instances * 40,
-        };
-    }
     /// The screen the project declares it is designed for, if it does.
     pub fn display(&self) -> Option<crate::DisplayConfig> {
         self.config.display
     }
-
-    /// A measurement of this runtime compared with the project's performance targets.
-    #[cfg(feature = "dev-tools")]
-    pub fn performance_review(&self, report: &PerformanceReport, asked: crate::PerformanceReview) -> Vec<Diagnostic> {
-        crate::performance_targets::review(report, self.config.performance.as_ref(), asked)
-    }
-
-    /// A run's result with the project's performance targets compared, as the
-    /// `run` commands report it.
-    #[cfg(feature = "dev-tools")]
-    pub fn reviewed(&self, mut result: EngineResult<RunReport>) -> EngineResult<RunReport> {
-        if let Some(report) = result.value.as_ref() {
-            let found = self.performance_review(&report.performance, crate::PerformanceReview::Run);
-            result.diagnostics.extend(found);
-        }
-        result
-    }
-
-    /// Cached counters: profiling must not clone/serialize the full scene.
-    fn performance_report(&self) -> PerformanceReport {
-        let mut report = self.performance.report(
-            self.performance_counts,
-            self.script.lua.used_memory(),
-            std::time::Duration::from_secs_f64(FIXED_DT),
-        );
-        report.startup = Some(self.startup);
-        self.cells.script_profile.borrow().apply(&mut report);
-        report
-    }
-
-    pub fn observe(&self) -> WorldSnapshot {
-        #[cfg(feature = "phase-profile")]
-        let mut snapshot = phase_profile::measure(&self.script.lua,phase_profile::Phase::WorldSnapshot,||self.cells.world.borrow().snapshot());
-        #[cfg(not(feature = "phase-profile"))]
-        let mut snapshot = self.cells.world.borrow().snapshot();
-        let host_state=|| {
-            snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
-            snapshot.spatial = self.cells.spatial.borrow().snapshot();
-            snapshot.recovered_errors = self.cells.errors.borrow().report();
-            #[cfg(feature = "jobs")]
-            if self.systems.is_enabled("jobs") {
-                snapshot.jobs = Some(self.cells.jobs.borrow().snapshot());
-            }
-        };
-        #[cfg(feature = "phase-profile")]
-        phase_profile::measure(&self.script.lua,phase_profile::Phase::ObserveHostState,host_state);
-        #[cfg(not(feature = "phase-profile"))]
-        { let mut host_state=host_state;host_state(); }
-        #[cfg(feature = "phase-profile")]
-        { snapshot.observations = phase_profile::measure(&self.script.lua,phase_profile::Phase::ObservationsClone,||self.cells.observations.borrow().clone());
-          snapshot.ui = phase_profile::measure(&self.script.lua,phase_profile::Phase::UiClone,||self.cells.ui.borrow().clone()); }
-        #[cfg(not(feature = "phase-profile"))]
-        {
-        snapshot.observations = self.cells.observations.borrow().clone();
-        // The validated Rust tree has no authored/live Lua aliases. A snapshot
-        // retains its immutable generation; writers detach with Arc::make_mut.
-        snapshot.ui = self.cells.ui.borrow().clone();
-        }
-        snapshot
-    }
-
-    pub fn physical_input_report(&self)->serde_json::Value {self.cells.input.borrow().physical.report()}
 
     /// Return only the semantic observations used by host-side agents.
     ///
@@ -1259,100 +387,7 @@ impl EngineRuntime {
         self.cells.world.borrow().frame
     }
 
-    /// Host-owned executor selection. Configure before the first simulation tick.
-    pub fn set_spatial_executor(&mut self, executor: Box<dyn crate::spatial::SpatialExecutor>) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().set_executor(executor)
-    }
 
-    /// The asynchronous host executes drained tasks before the following tick.
-    pub fn set_spatial_external_backend(&mut self, name: String) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().set_external_backend(name)
-    }
-
-    pub fn drain_spatial_tasks(&mut self) -> Vec<SpatialTask> {
-        self.cells.spatial.borrow_mut().drain_tasks()
-    }
-
-    pub fn complete_spatial_task(&mut self, id: u64, result: crate::spatial::SpatialBatchResult) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().complete(id, result)
-    }
-
-    /// Optional host diagnostics accompany completion without changing the
-    /// result, ticket lifecycle, or canonical state. Older hosts may omit them.
-    pub fn complete_spatial_task_with_profile(&mut self, id: u64, result: crate::spatial::SpatialBatchResult, profile: Option<crate::spatial::SpatialExecutionProfile>) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().complete_with_profile(id, result, profile)
-    }
-
-    pub fn spatial_profile(&self) -> serde_json::Value {
-        self.cells.spatial.borrow().profile()
-    }
-
-    /// The latest detached diagnostic remains readable after a failed tick.
-    pub fn spatial_diagnostic(&self) -> Option<crate::diagnostics::EngineDiagnostic> {
-        self.cells.spatial.borrow().last_diagnostic()
-    }
-
-    pub fn spatial_report(&self) -> serde_json::Value {
-        self.cells.spatial.borrow().info()
-    }
-
-    pub fn fail_spatial(&mut self, message: String) {
-        self.cells.spatial.borrow_mut().fail(message);
-    }
-
-    /// UJB1 host transport; opaque payloads never pass through JSON values.
-    pub fn jobs_binary_request(&mut self, bytes: &[u8]) -> Result<Vec<u8>, String> {
-        #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return self.cells.jobs.borrow_mut().binary(bytes);
-        }
-        let _ = bytes;
-        Err("JOBS_SYSTEM_DISABLED".into())
-    }
-    pub fn execute_job_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
-        #[cfg(feature = "jobs")]
-        {
-            jobs::execute_binary(bytes)
-        }
-        #[cfg(not(feature = "jobs"))]
-        {
-            let _ = bytes;
-            Err("JOBS_SYSTEM_NOT_COMPILED".into())
-        }
-    }
-
-    /// Host-only executor transport. Never exposed to game Lua.
-    pub fn jobs_host_request(
-        &mut self,
-        request: serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
-        #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return self.cells.jobs.borrow_mut().host(request);
-        }
-        let _ = request;
-        Err("JOBS_SYSTEM_DISABLED".into())
-    }
-    pub fn execute_job_host(request: serde_json::Value) -> Result<serde_json::Value, String> {
-        #[cfg(feature = "jobs")]
-        {
-            jobs::execute_host(request)
-        }
-        #[cfg(not(feature = "jobs"))]
-        {
-            let _ = request;
-            Err("JOBS_SYSTEM_NOT_COMPILED".into())
-        }
-    }
-
-    /// Diagnostic-only executor capabilities and costs; never available to gameplay.
-    pub fn jobs_report(&self) -> Option<serde_json::Value> {
-        #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return Some(self.cells.jobs.borrow().report());
-        }
-        None
-    }
 
     #[cfg(feature = "dev-tools")]
     pub(crate) fn developer_generation(&self) -> u64 {
@@ -1370,11 +405,6 @@ impl EngineRuntime {
             .into_iter()
             .map(|event| serde_json::to_value(event).expect("trace serializes"))
             .collect()
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub(crate) fn developer_performance(&self) -> PerformanceReport {
-        self.performance_report()
     }
 
     /// Validate an entire developer batch on candidate Rust state, then publish once.
@@ -1401,396 +431,6 @@ impl EngineRuntime {
     }
 }
 
-/// Installs `require` for the entry script's modules in `lua`.
-fn install_require(lua: &Lua, config: &ProjectConfig, paths: &ProjectPaths, modules: ScriptModules) -> Result<(), Box<Diagnostic>> {
-    let entry = std::path::Path::new(&config.entry_script);
-    let entry_key = entry.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let prefix = match entry.parent().map(|dir| dir.to_string_lossy().replace('\\', "/")) {
-        Some(dir) if !dir.is_empty() => format!("{dir}/"),
-        _ => String::new(),
-    };
-    script_modules::install(lua, modules, &paths.entry_script.to_string_lossy(), &entry_key, &prefix)
-        .map_err(|error| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to install script modules", error.to_string())))
-}
-
-/// The entry source alone for a single-file game; with modules, every source.
-#[cfg(feature = "dev-tools")]
-fn script_digest(source: &str, modules: &ScriptModuleSources) -> String {
-    if modules.is_empty() {
-        return format!("sha256:{}", hex_digest(source.as_bytes()));
-    }
-    let mut hasher = Sha256::new();
-    hasher.update(source.as_bytes());
-    for (key, text) in modules {
-        hasher.update([0]);
-        hasher.update(key.as_bytes());
-        hasher.update([0]);
-        hasher.update(text.as_bytes());
-    }
-    format!("sha256:{:x}", hasher.finalize())
-}
-
-fn evaluate_script(
-    lua: &Lua,
-    paths: &ProjectPaths,
-    source: &str,
-) -> Result<Table, Box<Diagnostic>> {
-    evaluate_chunk(lua, paths, source.as_bytes(), mlua::ChunkMode::Text)
-}
-
-// The mode is always explicit: auto-detection treats any source whose first
-// byte is below '\n' (a leading tab, for one) as unchecked bytecode.
-fn evaluate_chunk(
-    lua: &Lua,
-    paths: &ProjectPaths,
-    chunk: &[u8],
-    mode: mlua::ChunkMode,
-) -> Result<Table, Box<Diagnostic>> {
-    let value = lua
-        .load(chunk)
-        .set_name(paths.entry_script.to_string_lossy())
-        .set_mode(mode)
-        .eval::<Value>()
-        .map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))?;
-    match value {
-        Value::Table(table) => {
-            reject_misspelled_hooks(&table)?;
-            Ok(table)
-        }
-        _ => Err(Box::new(Diagnostic::error(
-            "SCRIPT_ENTRY_INVALID",
-            "Entry script must return a Game table",
-            "The entry script must return a table containing start and update functions.",
-        ))),
-    }
-}
-
-/// Game.saveState and Game.loadState (rollback checkpoints, docs/rollback.md):
-/// both or neither, since a restore hands back what the save returned.
-fn state_hooks(table: &Table) -> Result<Option<(Function, Function)>, Box<Diagnostic>> {
-    let hook = |name: &str| match table.get::<Value>(name) {
-        Ok(Value::Function(function)) => Ok(Some(function)),
-        Ok(Value::Nil) | Err(_) => Ok(None),
-        Ok(other) => Err(Box::new(Diagnostic::error(
-            "GAME_STATE_HOOKS_INCOMPLETE",
-            "Game state hooks must be functions",
-            format!("Game.{name} is a {}; define it as a function, or leave both hooks out.", other.type_name()),
-        ))),
-    };
-    let (save, load) = (hook("saveState")?, hook("loadState")?);
-    match (save, load) {
-        (Some(save), Some(load)) => Ok(Some((save, load))),
-        (None, None) => Ok(None),
-        _ => Err(Box::new(Diagnostic::error(
-            "GAME_STATE_HOOKS_INCOMPLETE",
-            "Game.saveState and Game.loadState come as a pair",
-            "A rollback restore calls Game.loadState(api, state) with what Game.saveState(api) returned; define both or neither.",
-        ))),
-    }
-}
-
-/// Optional hooks are looked up by exact name, so `Game.onreload` or
-/// `Game.on_reload` would never run and never fail. Other helper keys on the
-/// Game table remain allowed.
-fn reject_misspelled_hooks(table: &Table) -> Result<(), Box<Diagnostic>> {
-    const HOOKS: [&str; 6] = ["start", "update", "onReload", "replay", "saveState", "loadState"];
-    for pair in table.pairs::<Value, Value>() {
-        let Ok((Value::String(key), _)) = pair else { continue };
-        let Ok(key) = key.to_str() else { continue };
-        let normalized: String = key.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect();
-        if let Some(hook) = HOOKS.iter().find(|hook| hook.to_lowercase() == normalized)
-            && *hook != &*key
-        {
-            return Err(Box::new(Diagnostic::error(
-                "GAME_HOOK_MISSPELLED",
-                "Game table declares a misspelled engine hook",
-                format!("Game.{} is never called; the engine hook is Game.{hook}.", &*key),
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn script_entrypoint(
-    table: &Table,
-    name: &str,
-    paths: &ProjectPaths,
-) -> Result<Function, Box<Diagnostic>> {
-    table
-        .get::<Function>(name)
-        .map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))
-}
-
-/// Strip Windows' extended-length prefix before handing a path to another tool.
-///
-/// `fs::canonicalize` returns `\\\\?\\D:\\...` on Windows, and luau-analyze cannot
-/// open that form. Measured against the same file carrying a deliberate type
-/// error, the plain path exits 1 and reports the TypeError while the prefixed
-/// path exits 0 and says nothing. Since exit 0 means "nothing found", the whole
-/// type gate silently passed for every project.
-#[cfg(feature = "dev-tools")]
-fn analyzer_argument(path: &Path) -> String {
-    let text = path.display().to_string();
-    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
-        return format!("\\\\{rest}");
-    }
-    text.strip_prefix("\\\\?\\")
-        .map(str::to_string)
-        .unwrap_or(text)
-}
-
-#[cfg(feature = "dev-tools")]
-fn run_luau_analyzer(paths: &ProjectPaths) -> Result<TypeCheckReport, Box<Diagnostic>> {
-    run_luau_analyzer_with(&analyzer_path(), &paths.entry_script)
-}
-
-/// The analyzer call itself, with the tool and script named explicitly so a test
-/// can prove the gate still rejects a bad script.
-#[cfg(feature = "dev-tools")]
-fn run_luau_analyzer_with(
-    analyzer: &Path,
-    entry_script: &Path,
-) -> Result<TypeCheckReport, Box<Diagnostic>> {
-    let script_argument = analyzer_argument(entry_script);
-    let output = Command::new(analyzer)
-        .arg("--formatter=gnu")
-        .arg(&script_argument)
-        .output()
-        .map_err(|err| {
-            let mut diagnostic = Diagnostic::error(
-                "LUAU_ANALYZER_NOT_FOUND",
-                "Luau static analyzer not found",
-                "`game check --types` requires the official luau-analyze; the runtime embeds only the Luau interpreter and does not pretend to run full type analysis.",
-            );
-            diagnostic.facts = serde_json::json!({
-                "requested_tool": analyzer.display().to_string(),
-                "error": err.to_string(),
-                "override_environment": "UNONE_LUAU_ANALYZER",
-            });
-            diagnostic.suggested_actions = vec![
-                ActionSuggestion {
-                    action: "install_luau_analyzer".to_string(),
-                    description: "Fetch the pinned official analyzer into .toolcache. Run it from the engine repository root; it verifies the download against a recorded hash.".to_string(),
-                    command: Some(
-                        "powershell -File scripts/install-luau-analyze.ps1".to_string(),
-                    ),
-                },
-                ActionSuggestion {
-                    action: "use_existing_luau_analyzer".to_string(),
-                    description: "Or point the engine at an analyzer you already have.".to_string(),
-                    command: Some(
-                        "$env:UNONE_LUAU_ANALYZER = 'D:/tools/luau-analyze.exe'".to_string(),
-                    ),
-                },
-            ];
-            Box::new(diagnostic)
-        })?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let combined = [stdout, stderr]
-        .into_iter()
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let tool = analyzer.display().to_string();
-    let files = vec![script_argument.clone()];
-    classify_analyzer_result(
-        output.status.success(),
-        output.status.code(),
-        combined,
-        tool,
-        files,
-    )
-}
-
-/// Decide what a finished analyzer run means.
-///
-/// The exit code alone cannot say this. `--formatter=gnu` exists so that a real
-/// type error is reported as text, so a run that failed while saying nothing did
-/// not find a type error — it did not get far enough to look. Reporting that as
-/// a type error sends the author to rewrite a script that is fine, which is what
-/// an analyzer killed by an antivirus scan or a file lock looks like from here.
-#[cfg(feature = "dev-tools")]
-fn classify_analyzer_result(
-    success: bool,
-    exit_code: Option<i32>,
-    output: String,
-    tool: String,
-    files: Vec<String>,
-) -> Result<TypeCheckReport, Box<Diagnostic>> {
-    if success {
-        return Ok(TypeCheckReport {
-            tool,
-            files,
-            passed: true,
-            output,
-        });
-    }
-    if output.is_empty() {
-        let mut diagnostic = Diagnostic::error(
-            "LUAU_ANALYZER_FAILED",
-            "Luau static analyzer did not complete",
-            "The analyzer exited with a failure but reported nothing, so it never got as far as              checking types. This is a tool or environment problem, not a problem with the game              script; the script has not been type checked either way.",
-        );
-        diagnostic.facts = serde_json::json!({
-            "tool": tool,
-            "exit_code": exit_code,
-            "files": files,
-            "output": "",
-        });
-        diagnostic.likely_causes = vec![
-            "an antivirus or endpoint agent stopped the analyzer process".to_string(),
-            "the analyzer executable or the script was locked by another process".to_string(),
-            "the analyzer crashed before producing output".to_string(),
-        ];
-        diagnostic.suggested_actions = vec![ActionSuggestion {
-            action: "retry_type_check".to_string(),
-            description: "Run the type check again. If it keeps failing with no output, check                           antivirus and file locks on the analyzer and the entry script."
-                .to_string(),
-            command: Some("game check --types --json".to_string()),
-        }];
-        return Err(Box::new(diagnostic));
-    }
-    // What to read first: the first real error, not a lint line printed before it.
-    let issues: Vec<AnalyzerIssue> = output.lines().filter_map(parse_analyzer_issue).collect();
-    let first = issues.iter().find(|issue| issue.kind.ends_with("Error")).or(issues.first());
-    let mut diagnostic = Diagnostic::error(
-        "LUAU_TYPECHECK_FAILED",
-        match first {
-            Some(issue) => format!("{}: {}", issue.kind, issue.message),
-            None => "Luau static analyzer found type or lint issues".to_string(),
-        },
-        match first {
-            Some(issue) => format!(
-                "luau-analyze reported {} issue(s); this one is at {}:{}:{}. Scripts must pass it before hot reload or running tests.",
-                issues.len(), issue.file, issue.line, issue.column
-            ),
-            None => "The scripts pass the runtime contract but not official luau-analyze; fix the typecheck output before hot reload or running tests.".to_string(),
-        },
-    );
-    diagnostic.source = first.map(|issue| SourceLocation {
-        file: issue.file.clone(),
-        line: Some(issue.line),
-        column: Some(issue.column),
-    });
-    diagnostic.facts = serde_json::json!({
-        "tool": tool,
-        "exit_code": exit_code,
-        "files": files,
-        "issues": issues.iter().take(20).map(|issue| serde_json::json!({
-            "file": issue.file, "line": issue.line, "column": issue.column,
-            "kind": issue.kind, "message": issue.message,
-        })).collect::<Vec<_>>(),
-        "output": output,
-    });
-    if let Some(member) = first.and_then(|issue| missing_api_member(&issue.message)) {
-        diagnostic.suggested_actions.push(ActionSuggestion {
-            action: "search_api".to_string(),
-            description: format!("{member} is not part of that API; find the one that does this and use its exact name."),
-            command: Some(format!("game api search \"{}\"", crate::suggest::words(member).join(" "))),
-        });
-    }
-    diagnostic.suggested_actions.push(ActionSuggestion {
-        action: "fix_typecheck".to_string(),
-        description: "Fix the issues listed in facts.issues, then run the check again.".to_string(),
-        command: Some("game check --types --json".to_string()),
-    });
-    Err(Box::new(diagnostic))
-}
-
-/// One `file:line.col-line.col: Kind: message` line of `--formatter=gnu` output.
-#[cfg(feature = "dev-tools")]
-#[derive(Debug, PartialEq)]
-struct AnalyzerIssue {
-    file: String,
-    line: u32,
-    column: u32,
-    kind: String,
-    message: String,
-}
-
-#[cfg(feature = "dev-tools")]
-fn parse_analyzer_issue(text: &str) -> Option<AnalyzerIssue> {
-    // A Windows path has a colon of its own, so find the one before the position.
-    for (colon, _) in text.match_indices(':') {
-        let Some((span, detail)) = text[colon + 1..].split_once(": ") else { return None };
-        let start = span.split_once('-').map_or(span, |(start, _)| start);
-        let Some((line, column)) = start.split_once('.') else { continue };
-        let (Ok(line), Ok(column)) = (line.parse(), column.parse()) else { continue };
-        let (kind, message) = detail.split_once(": ")?;
-        return Some(AnalyzerIssue {
-            file: text[..colon].to_string(),
-            line,
-            column,
-            kind: kind.to_string(),
-            message: message.to_string(),
-        });
-    }
-    None
-}
-
-/// `isActionJustPressed` from "Key 'isActionJustPressed' not found in table 'InputApi'".
-#[cfg(feature = "dev-tools")]
-fn missing_api_member(message: &str) -> Option<&str> {
-    let (member, table) = message.strip_prefix("Key '")?.split_once("' not found in table '")?;
-    table.strip_suffix('\'')?.ends_with("Api").then_some(member)
-}
-
-#[cfg(feature = "dev-tools")]
-fn analyzer_path() -> PathBuf {
-    if let Ok(path) = env::var("UNONE_LUAU_ANALYZER") {
-        return PathBuf::from(path);
-    }
-    let tool_name = if cfg!(windows) {
-        "luau-analyze.exe"
-    } else {
-        "luau-analyze"
-    };
-    if let Ok(executable) = env::current_exe()
-        && let Some(bin_dir) = executable.parent()
-    {
-        let packaged_tool = bin_dir.join(tool_name);
-        if packaged_tool.is_file() {
-            return packaged_tool;
-        }
-    }
-    // Walk up from the working directory, not just look in it: an author
-    // running the CLI from a subdirectory of the engine repository should get
-    // the same analyzer as one standing at the root, rather than a silent
-    // "analyzer not found" that depends on where they happened to be.
-    if let Ok(cwd) = env::current_dir() {
-        for root in cwd.ancestors() {
-            let candidate = root.join(".toolcache/luau-0.734").join(tool_name);
-            if candidate.is_file() {
-                return candidate;
-            }
-        }
-    }
-    PathBuf::from("luau-analyze")
-}
-
-/// The entry script and every other Luau file beside it or below it, so data
-/// moved into another module is still found. Asset and build folders are skipped.
-#[cfg(feature = "dev-tools")]
-fn project_scripts(paths: &ProjectPaths, entry_source: &str) -> Vec<(PathBuf, String)> {
-    const SKIP: [&str; 5] = ["assets", "bundles", "dist", "target", "node_modules"];
-    let mut scripts = vec![(paths.entry_script.clone(), entry_source.to_string())];
-    let mut pending: Vec<PathBuf> = paths.entry_script.parent().map(Path::to_path_buf).into_iter().collect();
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if path.is_dir() {
-                if !name.starts_with('.') && !SKIP.contains(&name.as_str()) { pending.push(path); }
-            } else if path.extension().is_some_and(|ext| ext == "luau") && path != paths.entry_script {
-                if let Ok(text) = fs::read_to_string(&path) { scripts.push((path, text)); }
-            }
-        }
-    }
-    scripts
-}
-
 /// Whether a lenient policy may skip the rest of a failed update and run the
 /// next one. Running out of memory and the developer time limit never are.
 fn recoverable_update_error(error: &mlua::Error, diagnostic: &Diagnostic) -> bool {
@@ -1804,18 +444,21 @@ fn recoverable_update_error(error: &mlua::Error, diagnostic: &Diagnostic) -> boo
     diagnostic.code == "LUAU_RUNTIME_ERROR" && !out_of_memory(error)
 }
 
-fn script_diagnostic(paths: &ProjectPaths, message: String) -> Diagnostic {
-    // Only promote a location explicitly reported for this exact loaded chunk.
-    // Unknown/truncated chunk names remain unknown rather than guessing a line.
-    let script_file = paths.entry_script.display().to_string();
-    let reported_line = [format!("[string \"{script_file}\"]:"), format!("{script_file}:")]
+/// Only promote a location explicitly reported for this exact loaded chunk.
+/// Unknown/truncated chunk names remain unknown rather than guessing a line.
+fn reported_chunk_line(script_file: &str, message: &str) -> Option<u32> {
+    [format!("[string \"{script_file}\"]:"), format!("{script_file}:")]
         .iter().find_map(|prefix| {
             let offset = message.find(prefix)? + prefix.len();
             let suffix = &message[offset..];
             let digits = suffix.split_once(':')?.0;
             if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
             digits.parse::<u32>().ok().filter(|n| *n > 0)
-        });
+        })
+}
+
+fn script_diagnostic(paths: &ProjectPaths, message: String) -> Diagnostic {
+    let reported_line = reported_chunk_line(&paths.entry_script.display().to_string(), &message);
     let mut diagnostic = Diagnostic::error(
         "LUAU_RUNTIME_ERROR",
         "Luau script could not be loaded or executed",
@@ -1870,6 +513,13 @@ fn script_diagnostic(paths: &ProjectPaths, message: String) -> Diagnostic {
 fn hex_digest(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Run one loading phase and record how long it took.
+fn timed_startup<T>(startup: &mut crate::performance::StartupCost, phase: StartupPhase, work: impl FnOnce() -> T) -> T {
+    let (value, elapsed) = timed(work);
+    startup.set(phase, elapsed);
+    value
 }
 
 #[cfg(all(test, feature = "dev-tools"))]
@@ -2228,134 +878,6 @@ return Game
                 .unwrap_err()
                 .code,
             "VIEWPORT_ASPECT_INVALID"
-        );
-    }
-
-    /// The type gate silently passed for every project because the engine handed
-    /// luau-analyze a canonicalized `\\\\?\\` path it cannot open, and a tool that
-    /// opens nothing exits 0 with nothing to say. Nothing caught it, because no
-    /// test ever proved the gate could still fail.
-    #[test]
-    fn the_type_gate_still_rejects_a_script_with_a_type_error() {
-        let analyzer = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.toolcache/luau-0.734/luau-analyze.exe");
-        if !analyzer.is_file() {
-            eprintln!("skipped: no analyzer at {}", analyzer.display());
-            return;
-        }
-        let dir = tempdir().unwrap();
-        let bad = dir.path().join("bad.luau");
-        fs::write(&bad, "--!strict\nlocal x: number = \"text\"\nreturn x\n").unwrap();
-        // Canonicalize on purpose: this is the shape the engine really passes.
-        let canonical = fs::canonicalize(&bad).unwrap();
-        let error = super::run_luau_analyzer_with(&analyzer, &canonical)
-            .expect_err("a script with a type error must not pass the gate");
-        assert_eq!(error.code, "LUAU_TYPECHECK_FAILED", "{error:?}");
-        assert!(
-            error.facts["output"]
-                .as_str()
-                .is_some_and(|output| output.contains("TypeError")),
-            "the failure must carry the analyzer own message: {:?}",
-            error.facts
-        );
-
-        let good = dir.path().join("good.luau");
-        fs::write(&good, "--!strict\nlocal x: number = 1\nreturn x\n").unwrap();
-        let report =
-            super::run_luau_analyzer_with(&analyzer, &fs::canonicalize(&good).unwrap()).unwrap();
-        assert!(report.passed);
-    }
-
-    #[test]
-    fn the_analyzer_argument_drops_the_extended_length_prefix() {
-        let prefixed = "\\\\?\\D:\\game\\main.luau";
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new(prefixed)),
-            "D:\\game\\main.luau"
-        );
-
-        let unc = "\\\\?\\UNC\\server\\share\\main.luau";
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new(unc)),
-            "\\\\server\\share\\main.luau"
-        );
-
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new("scripts/main.luau")),
-            "scripts/main.luau"
-        );
-    }
-
-    /// Measured against the real analyzer: a good script exits 0 with no output,
-    /// a genuine type error exits 1 carrying the TypeError text. So a failing
-    /// exit with nothing to say is the tool dying, never a type error, and the
-    /// author must not be told to fix a script that was never checked.
-    #[test]
-    fn a_type_error_is_stated_in_the_summary_with_its_location() {
-        let output = "C:/game/scripts/main.luau:3.1-3.5: LocalUnused: Variable 'x' is never used\n\
-            C:/game/scripts/helper.luau:1018.8-1018.36: TypeError: Key 'isActionJustPressed' not found in table 'InputApi'\n\
-            a line that is not an issue"
-            .to_string();
-        let error = super::classify_analyzer_result(false, Some(1), output, "tool".to_string(), Vec::new())
-            .expect_err("a reported type error fails");
-        assert_eq!(error.code, "LUAU_TYPECHECK_FAILED");
-        assert_eq!(error.summary, "TypeError: Key 'isActionJustPressed' not found in table 'InputApi'", "the error, not the lint before it");
-        assert!(error.explanation.contains("2 issue(s)"), "{}", error.explanation);
-        let source = error.source.as_ref().expect("the issue's location");
-        assert_eq!((source.file.as_str(), source.line, source.column), ("C:/game/scripts/helper.luau", Some(1018), Some(8)));
-        assert_eq!(error.facts["issues"].as_array().unwrap().len(), 2);
-        assert_eq!(error.suggested_actions[0].command.as_deref(), Some(r#"game api search "is action just pressed""#));
-
-        let other = super::classify_analyzer_result(false, Some(1), "main.luau:2.19-2.32: TypeError: Expected 'number', but got 'string'".to_string(), "tool".to_string(), Vec::new())
-            .expect_err("a reported type error fails");
-        assert_eq!(other.summary, "TypeError: Expected 'number', but got 'string'");
-        assert_eq!(other.suggested_actions[0].action, "fix_typecheck", "only a missing API member points at the API search");
-
-        let unparsed = super::classify_analyzer_result(false, Some(1), "something unexpected".to_string(), "tool".to_string(), Vec::new())
-            .expect_err("output means it failed");
-        assert_eq!(unparsed.summary, "Luau static analyzer found type or lint issues");
-        assert!(unparsed.source.is_none());
-    }
-
-    #[test]
-    fn an_analyzer_that_fails_silently_is_not_reported_as_a_type_error() {
-        let tool = "luau-analyze".to_string();
-        let files = vec!["scripts/main.luau".to_string()];
-
-        let passed = super::classify_analyzer_result(
-            true,
-            Some(0),
-            String::new(),
-            tool.clone(),
-            files.clone(),
-        )
-        .expect("a successful run passes");
-        assert!(passed.passed);
-
-        let type_error = super::classify_analyzer_result(
-            false,
-            Some(1),
-            "main.luau:2.19-2.32: TypeError: Expected 'number', but got 'string'".to_string(),
-            tool.clone(),
-            files.clone(),
-        )
-        .expect_err("a reported type error still fails");
-        assert_eq!(type_error.code, "LUAU_TYPECHECK_FAILED");
-
-        let tool_failure =
-            super::classify_analyzer_result(false, Some(1), String::new(), tool, files)
-                .expect_err("a silent failure still fails the gate");
-        assert_eq!(
-            tool_failure.code, "LUAU_ANALYZER_FAILED",
-            "a silent analyzer failure must not be blamed on the script"
-        );
-        assert!(
-            !tool_failure.suggested_actions.is_empty(),
-            "a tool failure must say what to do next"
-        );
-        assert!(
-            !tool_failure.likely_causes.is_empty(),
-            "a tool failure must name what tends to cause it"
         );
     }
 
@@ -3267,29 +1789,4 @@ return Game
         }
         assert!(rng.next_int(2, -2).is_err());
     }
-}
-
-#[cfg(test)]
-mod text_input_tick_tests {
-    use super::*;
-    #[test]
-    fn unsuccessful_input_tick_restores_snapshot_and_keeps_pending_edit() {
-        let state=Rc::new(RefCell::new(InputState::default()));
-        let edit=crate::project::TextInputInteraction{phase:crate::project::TextInputPhase::Change,text:"王重陽".into(),composing:false};
-        state.borrow_mut().pending_ui_text_inputs.insert("name".into(),edit.clone());
-        {let _tick=InputTick::begin(&state);assert_eq!(state.borrow().ui_text_inputs["name"],edit);}
-        assert!(state.borrow().ui_text_inputs.is_empty());
-        assert_eq!(state.borrow().pending_ui_text_inputs["name"],edit);
-        InputTick::begin(&state).commit();
-        assert!(state.borrow().pending_ui_text_inputs.is_empty());
-        InputTick::begin(&state).commit();
-        assert!(state.borrow().ui_text_inputs.is_empty());
-    }
-}
-
-/// Run one loading phase and record how long it took.
-fn timed_startup<T>(startup: &mut crate::performance::StartupCost, phase: StartupPhase, work: impl FnOnce() -> T) -> T {
-    let (value, elapsed) = timed(work);
-    startup.set(phase, elapsed);
-    value
 }

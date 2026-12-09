@@ -5,25 +5,25 @@
 #[cfg(feature = "dev-tools")]
 use std::{fs, rc::Rc, sync::Arc, time::SystemTime};
 
+use mlua::{Function, Lua, Table, Value};
 #[cfg(feature = "dev-tools")]
-use mlua::{Function, Lua, Value};
+use sha2::{Digest, Sha256};
 #[cfg(not(feature = "dev-tools"))]
 use std::rc::Rc;
 
 #[cfg(feature = "dev-tools")]
 use super::{
     ApiState, DeterministicRng, InputState, SaveState, Script, ScriptModuleSources, ScriptStamp, TraceEvent, build_api,
-    determinism, host_time, script_digest, script_modules, script_watchdog, ui_viewport::UiViewportState,
+    determinism, hex_digest, host_time, script_watchdog, ui_viewport::UiViewportState,
 };
-use super::{
-    EngineRuntime, ScriptModules, evaluate_script, install_require, script_diagnostic, script_entrypoint, state_hooks,
-    timed_startup,
-};
-#[cfg(not(feature = "dev-tools"))]
-use super::evaluate_chunk;
+use super::{EngineRuntime, ScriptModules, script_diagnostic, script_modules, timed_startup};
 #[cfg(feature = "dev-tools")]
 use crate::ui::UiTree;
-use crate::{diagnostics::Diagnostic, performance::StartupPhase};
+use crate::{
+    diagnostics::Diagnostic,
+    performance::StartupPhase,
+    project::{ProjectConfig, ProjectPaths},
+};
 
 /// What a failed hot reload puts back: the live cells `onReload` may have
 /// written through the candidate API.
@@ -281,5 +281,157 @@ impl EngineRuntime {
             size: metadata.len(),
             modules: script_modules::stamp(&self.paths.entry_script),
         })
+    }
+}
+
+/// Installs `require` for the entry script's modules in `lua`.
+pub(super) fn install_require(lua: &Lua, config: &ProjectConfig, paths: &ProjectPaths, modules: ScriptModules) -> Result<(), Box<Diagnostic>> {
+    let entry = std::path::Path::new(&config.entry_script);
+    let entry_key = entry.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let prefix = match entry.parent().map(|dir| dir.to_string_lossy().replace('\\', "/")) {
+        Some(dir) if !dir.is_empty() => format!("{dir}/"),
+        _ => String::new(),
+    };
+    script_modules::install(lua, modules, &paths.entry_script.to_string_lossy(), &entry_key, &prefix)
+        .map_err(|error| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to install script modules", error.to_string())))
+}
+
+/// The entry source alone for a single-file game; with modules, every source.
+#[cfg(feature = "dev-tools")]
+fn script_digest(source: &str, modules: &ScriptModuleSources) -> String {
+    if modules.is_empty() {
+        return format!("sha256:{}", hex_digest(source.as_bytes()));
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(source.as_bytes());
+    for (key, text) in modules {
+        hasher.update([0]);
+        hasher.update(key.as_bytes());
+        hasher.update([0]);
+        hasher.update(text.as_bytes());
+    }
+    format!("sha256:{:x}", hasher.finalize())
+}
+
+fn evaluate_script(
+    lua: &Lua,
+    paths: &ProjectPaths,
+    source: &str,
+) -> Result<Table, Box<Diagnostic>> {
+    evaluate_chunk(lua, paths, source.as_bytes(), mlua::ChunkMode::Text)
+}
+
+// The mode is always explicit: auto-detection treats any source whose first
+// byte is below '\n' (a leading tab, for one) as unchecked bytecode.
+fn evaluate_chunk(
+    lua: &Lua,
+    paths: &ProjectPaths,
+    chunk: &[u8],
+    mode: mlua::ChunkMode,
+) -> Result<Table, Box<Diagnostic>> {
+    let value = lua
+        .load(chunk)
+        .set_name(paths.entry_script.to_string_lossy())
+        .set_mode(mode)
+        .eval::<Value>()
+        .map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))?;
+    match value {
+        Value::Table(table) => {
+            reject_misspelled_hooks(&table)?;
+            Ok(table)
+        }
+        _ => Err(Box::new(Diagnostic::error(
+            "SCRIPT_ENTRY_INVALID",
+            "Entry script must return a Game table",
+            "The entry script must return a table containing start and update functions.",
+        ))),
+    }
+}
+
+/// Game.saveState and Game.loadState (rollback checkpoints, docs/rollback.md):
+/// both or neither, since a restore hands back what the save returned.
+fn state_hooks(table: &Table) -> Result<Option<(Function, Function)>, Box<Diagnostic>> {
+    let hook = |name: &str| match table.get::<Value>(name) {
+        Ok(Value::Function(function)) => Ok(Some(function)),
+        Ok(Value::Nil) | Err(_) => Ok(None),
+        Ok(other) => Err(Box::new(Diagnostic::error(
+            "GAME_STATE_HOOKS_INCOMPLETE",
+            "Game state hooks must be functions",
+            format!("Game.{name} is a {}; define it as a function, or leave both hooks out.", other.type_name()),
+        ))),
+    };
+    let (save, load) = (hook("saveState")?, hook("loadState")?);
+    match (save, load) {
+        (Some(save), Some(load)) => Ok(Some((save, load))),
+        (None, None) => Ok(None),
+        _ => Err(Box::new(Diagnostic::error(
+            "GAME_STATE_HOOKS_INCOMPLETE",
+            "Game.saveState and Game.loadState come as a pair",
+            "A rollback restore calls Game.loadState(api, state) with what Game.saveState(api) returned; define both or neither.",
+        ))),
+    }
+}
+
+/// Optional hooks are looked up by exact name, so `Game.onreload` or
+/// `Game.on_reload` would never run and never fail. Other helper keys on the
+/// Game table remain allowed.
+fn reject_misspelled_hooks(table: &Table) -> Result<(), Box<Diagnostic>> {
+    const HOOKS: [&str; 6] = ["start", "update", "onReload", "replay", "saveState", "loadState"];
+    for pair in table.pairs::<Value, Value>() {
+        let Ok((Value::String(key), _)) = pair else { continue };
+        let Ok(key) = key.to_str() else { continue };
+        let normalized: String = key.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect();
+        if let Some(hook) = HOOKS.iter().find(|hook| hook.to_lowercase() == normalized)
+            && *hook != &*key
+        {
+            return Err(Box::new(Diagnostic::error(
+                "GAME_HOOK_MISSPELLED",
+                "Game table declares a misspelled engine hook",
+                format!("Game.{} is never called; the engine hook is Game.{hook}.", &*key),
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn script_entrypoint(
+    table: &Table,
+    name: &str,
+    paths: &ProjectPaths,
+) -> Result<Function, Box<Diagnostic>> {
+    table
+        .get::<Function>(name)
+        .map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))
+}
+
+impl EngineRuntime {
+    #[cfg(feature = "dev-tools")]
+    pub fn reload(&mut self) -> Result<(), Box<Diagnostic>> {
+        self.reload_script(None)
+    }
+
+    /// Replace a host-provided script while keeping Rust-owned world state.
+    ///
+    /// A failed source keeps the previous update function active, matching
+    /// filesystem hot reload behavior. The host can fix the source and retry.
+    #[cfg(feature = "dev-tools")]
+    pub fn reload_source(&mut self, source: impl Into<String>) -> Result<(), Box<Diagnostic>> {
+        self.reload_script(Some(source.into()))
+    }
+
+    /// Reload the entry script once its file metadata changes.
+    ///
+    /// The changed stamp is remembered before attempting the reload so an
+    /// invalid file does not spam the preview every frame. A later file edit
+    /// produces a new stamp and can be retried.
+    #[cfg(feature = "dev-tools")]
+    pub fn reload_if_changed(&mut self) -> Result<bool, Box<Diagnostic>> {
+        let current = self.script_stamp()?;
+        if self.last_seen_script_stamp.as_ref() == Some(&current) {
+            return Ok(false);
+        }
+        self.last_seen_script_stamp = Some(current);
+        self.reload()?;
+        Ok(true)
     }
 }

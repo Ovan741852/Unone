@@ -1,5 +1,6 @@
 //! Development-only Lua tool registry. Callbacks execute between simulation ticks.
 use super::*;
+use mlua::Value;
 use serde::Deserialize;
 
 #[derive(Clone, Serialize, Deserialize)]

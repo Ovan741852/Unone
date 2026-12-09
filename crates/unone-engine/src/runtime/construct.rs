@@ -2,22 +2,28 @@
 //! must pass in this build, the VM with the Engine API, job modules, and the
 //! first load of the script.
 
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+#[cfg(feature = "dev-tools")]
+use std::path::Path;
+use std::{cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc};
 
 use super::{
-    ApiState, DeterministicRng, EngineRuntime, InputState, SaveState, Script, ScriptModules, build_api, determinism,
-    script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
+    ApiState, DeterministicRng, EngineRuntime, InputState, MAX_SCRIPT_MODULES, SaveState, Script, ScriptModules,
+    SourceProject, build_api, determinism, script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
 };
+#[cfg(feature = "dev-tools")]
+use super::timed_startup;
 #[cfg(feature = "jobs")]
 use super::jobs;
 #[cfg(feature = "preview-tools")]
 use super::preview;
+#[cfg(feature = "dev-tools")]
+use crate::performance::StartupPhase;
 use crate::{
     diagnostics::Diagnostic,
     performance::{FrameCounts, PerformanceCollector},
     project::{ProjectConfig, ProjectPaths},
     systems::SystemSettings,
-    world::World,
+    world::{SceneFile, World},
 };
 
 impl ApiState {
@@ -41,11 +47,7 @@ impl ApiState {
         let data_assets = Rc::new(RefCell::new(data_assets));
         #[cfg(feature="dev-tools")]
         if file_backed && !data_assets.borrow().deferred.is_empty() {
-            let root=paths.root.clone();
-            data_assets.borrow_mut().reader.0=Some(Box::new(move |source| {
-                let file=crate::project::resolve_project_path(&root,source).map_err(|e|e.explanation)?;
-                std::fs::read(file).map_err(|e|e.to_string())
-            }));
+            read_deferred_data_from(&data_assets, paths.root.clone());
         }
         let sprite_resources = Rc::new(RefCell::new(sprite_resources::Registry::new(asset_catalog)
             .map_err(|e| Box::new(script_diagnostic(paths, e)))?));
@@ -280,4 +282,252 @@ impl EngineRuntime {
         self.cache_performance_counts(&self.observe());
         Ok(())
     }
+}
+
+impl EngineRuntime {
+    #[cfg(feature = "dev-tools")]
+    pub fn load(project_root: impl AsRef<Path>) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed(project_root, 42)
+    }
+
+    #[cfg(feature = "dev-tools")]
+    pub fn load_with_seed(
+        project_root: impl AsRef<Path>,
+        seed: u64,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_and_save(project_root, seed, None)
+    }
+
+    /// Load a project with a host-provided save payload already restored.
+    ///
+    /// The payload is visible to `api.save.get()` inside `Game.start`, so a game
+    /// can rebuild its state before the first frame instead of detecting the
+    /// restore on its first update.
+    #[cfg(feature = "dev-tools")]
+    pub fn load_with_seed_and_save(
+        project_root: impl AsRef<Path>,
+        seed: u64,
+        restored_save: Option<serde_json::Value>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_save_and_host_time(project_root, seed, restored_save, None)
+    }
+
+    /// As `load_with_seed_and_save`, with `host_time` (when given) replacing
+    /// the project's host-time policy before `Game.start`.
+    #[cfg(feature = "dev-tools")]
+    pub fn load_with_seed_save_and_host_time(
+        project_root: impl AsRef<Path>,
+        seed: u64,
+        restored_save: Option<serde_json::Value>,
+        host_time: Option<crate::HostTimeConfig>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        // Imported assets' files are brought up to date before anything reads them.
+        let mut startup = crate::performance::StartupCost::default();
+        timed_startup(&mut startup, StartupPhase::Imports, || crate::import::prepare_imports(project_root.as_ref()))?;
+        let (config, paths, world, data_assets, catalog, image_groups) = timed_startup(&mut startup, StartupPhase::Project, || {
+            let (mut config, paths) = ProjectPaths::discover(project_root)?;
+            if host_time.is_some() {
+                config.host_time = host_time;
+            }
+            let world = Rc::new(RefCell::new(World::default()));
+            if let Some(scene) = &paths.main_scene {
+                world.borrow_mut().load_scene(scene)?;
+            }
+            let (decls, data) = crate::data_assets::read_from_project(&paths)?;
+            let data_assets = crate::data_assets::DataAssets::new(decls, data)?;
+            let catalog = crate::sprite_resources::read_catalog(&paths)?;
+            let image_groups = crate::image_preload_declarations(&paths.root)?;
+            Ok::<_, Box<Diagnostic>>((config, paths, world, data_assets, catalog, image_groups))
+        })?;
+        // Tools validate requests against the plan, but no host holds the images.
+        let mut runtime = Self::with_world(config, paths, world, None, None, None, seed, restored_save, (None, None), None, data_assets, catalog, crate::ErrorPolicy::strict(), (image_groups, false))?;
+        (runtime.startup.imports_ms, runtime.startup.project_ms) = (startup.imports_ms, startup.project_ms);
+        Ok(runtime)
+    }
+
+    /// Create a runtime from host-provided source instead of a native filesystem.
+    ///
+    /// Browser hosts fetch the manifest, scene and Luau source themselves, then
+    /// hand the bytes to this same engine runtime. This keeps storage, fetch and
+    /// hot-update policy in the platform host while preserving one simulation
+    /// contract across native and Web.
+    pub fn load_source(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_with_seed(project_name, script_name, source, scene, 42)
+    }
+
+    pub fn load_source_with_seed(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+        seed: u64,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_with_systems(
+            project_name,
+            script_name,
+            source,
+            scene,
+            seed,
+            BTreeMap::new(),
+        )
+    }
+
+    /// Load an in-memory project that declares its own engine systems.
+    ///
+    /// Web and mobile hosts receive a project payload instead of a directory,
+    /// so they need the same `systems` switches a file-backed project gets.
+    /// Unknown or impossible switches fail here, exactly as they do on disk.
+    pub fn load_source_with_systems(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+        seed: u64,
+        systems: BTreeMap<String, bool>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_with_options(
+            project_name,
+            script_name,
+            source,
+            scene,
+            seed,
+            systems,
+            None,
+        )
+    }
+
+    /// Load a host-provided project with its systems and a restored save.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "kept for existing callers; new declarations go on SourceProject"
+    )]
+    pub fn load_source_with_options(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+        seed: u64,
+        systems: BTreeMap<String, bool>,
+        restored_save: Option<serde_json::Value>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_project(SourceProject {
+            config: ProjectConfig {
+                name: project_name.into(),
+                entry_script: script_name.into(),
+                systems,
+                ..ProjectConfig::default()
+            },
+            source: source.into(),
+            scene,
+            seed,
+            restored_save,
+            ..SourceProject::default()
+        })
+    }
+
+    /// Load the canonical ProjectConfig and separately resolved source bytes.
+    /// Host and disk loading reach the same with_world configuration path.
+    pub fn load_source_project(project: SourceProject) -> Result<Self, Box<Diagnostic>> {
+        let SourceProject {
+            mut config,
+            source,
+            script_bytecode,
+            job_sources,
+            script_modules,
+            script_module_bytecode,
+            scene,
+            seed,
+            restored_save,
+            viewport_aspect,
+            viewport_size,
+            viewport_safe_area,
+            data_assets,
+            data,
+            asset_catalog,
+            error_policy,
+            image_groups,
+            image_streams,
+            image_group_host,
+        } = project;
+        let modules = source_modules(script_modules, script_module_bytecode)?;
+        let data_assets = crate::data_assets::DataAssets::new(data_assets, data)?;
+        let paths = memory_paths(&mut config);
+        let world = Rc::new(RefCell::new(World::default()));
+        if let Some(scene) = scene {
+            world.borrow_mut().load_scene_data(scene)?;
+        }
+        let viewport_aspect=if let Some([width,height])=viewport_size {
+            world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
+            Some(width as f64/height as f64)
+        } else {viewport_aspect};
+        Self::with_world(
+            config,
+            paths,
+            world,
+            Some(source),
+            script_bytecode,
+            Some(modules),
+            seed,
+            restored_save,
+            (viewport_aspect, viewport_safe_area),
+            Some(job_sources),
+            data_assets,
+            asset_catalog,
+            error_policy,
+            (crate::ImagePreloadDeclarations { groups: image_groups, streams: image_streams }, image_group_host),
+        )
+    }
+}
+
+/// Script modules arrive as source or as bytecode, never both, and within
+/// the module limit.
+fn source_modules(
+    script_modules: BTreeMap<String, String>,
+    script_module_bytecode: BTreeMap<String, Vec<u8>>,
+) -> Result<ScriptModules, Box<Diagnostic>> {
+    let module_count = script_modules.len().max(script_module_bytecode.len());
+    if module_count > MAX_SCRIPT_MODULES {
+        return Err(Box::new(Diagnostic::error("SCRIPT_MODULE_LIMIT", "Too many script modules",
+            format!("{module_count} modules exceed the limit of {MAX_SCRIPT_MODULES}."))));
+    }
+    match (script_modules.is_empty(), script_module_bytecode.is_empty()) {
+        (_, true) => Ok(ScriptModules::Source(Rc::new(script_modules))),
+        (true, false) => Ok(ScriptModules::Bytecode(Rc::new(script_module_bytecode))),
+        (false, false) => Err(Box::new(Diagnostic::error("SCRIPT_MODULE_CONFLICT", "Modules declared twice",
+            "Declare either script_modules or script_module_bytecode."))),
+    }
+}
+
+/// The paths of a project that lives in memory; the entry script defaults to
+/// `main.luau`.
+fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
+    let script_name = if config.entry_script.is_empty() {
+        "main.luau".to_string()
+    } else {
+        config.entry_script.clone()
+    };
+    config.entry_script = script_name.clone();
+    ProjectPaths {
+        root: PathBuf::from("<memory>"),
+        config: PathBuf::from("<memory>/project.unone.json"),
+        entry_script: PathBuf::from(script_name),
+        main_scene: None,
+        test_files: Vec::new(),
+        bundle_manifest: None,
+        asset_manifest: None,
+    }
+}
+
+/// A file-backed project reads its on-demand data from the project folder.
+#[cfg(feature = "dev-tools")]
+fn read_deferred_data_from(data_assets: &RefCell<crate::data_assets::DataAssets>, root: PathBuf) {
+    data_assets.borrow_mut().reader.0=Some(Box::new(move |source| {
+        let file=crate::project::resolve_project_path(&root,source).map_err(|e|e.explanation)?;
+        std::fs::read(file).map_err(|e|e.to_string())
+    }));
 }

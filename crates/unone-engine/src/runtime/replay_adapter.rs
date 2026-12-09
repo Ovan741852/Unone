@@ -1,5 +1,6 @@
 //! Narrow developer hook. Scenario meaning and invariant values remain in Luau.
 use super::*;
+use mlua::Value;
 use bindings::value::{json_to_lua, lua_value_to_json};
 
 impl EngineRuntime {

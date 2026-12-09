@@ -20,7 +20,7 @@ use super::vm_metrics;
 use super::script_watchdog;
 use crate::{
     diagnostics::Diagnostic,
-    performance::{FrameTiming, timed},
+    performance::{FrameCounts, FrameTiming, timed},
     world::WorldSnapshot,
 };
 
@@ -360,5 +360,62 @@ impl EngineRuntime {
             (total, profile.frame_spans(self.performance.keeps(total)))
         };
         self.performance.record(snapshot.frame, FrameTiming { script, physics, observe, total }, spans);
+    }
+}
+
+impl EngineRuntime {
+    pub fn tick(&mut self) -> Result<WorldSnapshot, Box<Diagnostic>> {
+        let data_tick=self.begin_data_tick(self.cells.input.borrow().pending_data_assets.as_deref())?;
+        self.tick_admitted(data_tick)
+    }
+
+    pub(super) fn cache_performance_counts(&mut self, snapshot: &WorldSnapshot) {
+        let instances: usize = snapshot.instances3d.values().map(|b| b.count).sum();
+        self.performance_counts = FrameCounts {
+            entities: snapshot.entities.len(),
+            rigidbodies: snapshot
+                .entities
+                .values()
+                .filter(|e| e.rigidbody.is_some())
+                .count()
+                + snapshot.physics3d.as_ref().map_or(0, |p| p.bodies.len()),
+            ui_nodes: snapshot.ui.as_ref().map_or(0, |t| t.children.len()),
+            effects: snapshot.effects.len(),
+            particles: snapshot.particles.len(),
+            observations: snapshot.observations.len(),
+            instances,
+            instance_bytes: instances * 40,
+        };
+    }
+
+    pub fn observe(&self) -> WorldSnapshot {
+        #[cfg(feature = "phase-profile")]
+        let mut snapshot = phase_profile::measure(&self.script.lua,phase_profile::Phase::WorldSnapshot,||self.cells.world.borrow().snapshot());
+        #[cfg(not(feature = "phase-profile"))]
+        let mut snapshot = self.cells.world.borrow().snapshot();
+        let host_state=|| {
+            snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
+            snapshot.spatial = self.cells.spatial.borrow().snapshot();
+            snapshot.recovered_errors = self.cells.errors.borrow().report();
+            #[cfg(feature = "jobs")]
+            if self.systems.is_enabled("jobs") {
+                snapshot.jobs = Some(self.cells.jobs.borrow().snapshot());
+            }
+        };
+        #[cfg(feature = "phase-profile")]
+        phase_profile::measure(&self.script.lua,phase_profile::Phase::ObserveHostState,host_state);
+        #[cfg(not(feature = "phase-profile"))]
+        { let mut host_state=host_state;host_state(); }
+        #[cfg(feature = "phase-profile")]
+        { snapshot.observations = phase_profile::measure(&self.script.lua,phase_profile::Phase::ObservationsClone,||self.cells.observations.borrow().clone());
+          snapshot.ui = phase_profile::measure(&self.script.lua,phase_profile::Phase::UiClone,||self.cells.ui.borrow().clone()); }
+        #[cfg(not(feature = "phase-profile"))]
+        {
+        snapshot.observations = self.cells.observations.borrow().clone();
+        // The validated Rust tree has no authored/live Lua aliases. A snapshot
+        // retains its immutable generation; writers detach with Arc::make_mut.
+        snapshot.ui = self.cells.ui.borrow().clone();
+        }
+        snapshot
     }
 }

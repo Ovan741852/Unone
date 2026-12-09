@@ -1,3 +1,4 @@
+use super::EngineRuntime;
 use crate::{Diagnostic, UiInsets, UiRect};
 
 /// Stage coordinates span 0..100 on each axis. Insets are measured inward from
@@ -66,5 +67,44 @@ impl UiViewportState {
             width: local.width * safe.width / 100.0,
             height: local.height * safe.height / 100.0,
         }
+    }
+}
+
+impl EngineRuntime {
+    /// Tell the engine the shape of the viewport the host is drawing into.
+    ///
+    /// Anchored UI nodes resolve against this, so a host that never calls it
+    /// gets the project's declared design shape (`display`), else the
+    /// reference 16:9 layout; headless runs and tests use the same.
+    pub fn set_viewport_aspect(&mut self, aspect: f64) -> Result<(), Box<Diagnostic>> {
+        if !aspect.is_finite() || aspect <= 0.0 {
+            return Err(Box::new(Diagnostic::error(
+                "VIEWPORT_ASPECT_INVALID",
+                "viewport aspect must be a finite number greater than 0",
+                format!("The host provided {aspect}; the engine will not infer UI layout from it."),
+            )));
+        }
+        let mut view = self.cells.ui_viewport.borrow_mut();
+        if view.aspect != aspect {
+            view.aspect = aspect;
+            view.revision += 1;
+        }
+        Ok(())
+    }
+
+    /// Update normalized stage insets. Left/right are percentages of the stage
+    /// width, top/bottom of its height. Equal values leave the revision untouched.
+    pub fn set_viewport_safe_area(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Result<(), Box<Diagnostic>> {
+        self.cells.ui_viewport.borrow_mut().set_insets([left, top, right, bottom])
+    }
+
+    pub fn viewport_aspect(&self) -> f64 {
+        self.cells.ui_viewport.borrow().aspect
+    }
+
+    /// Physical render-target pixels. Hosts report this before each resized frame.
+    pub fn set_viewport_size(&mut self,width:u32,height:u32)->Result<(),Box<Diagnostic>> {
+        self.cells.world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
+        self.set_viewport_aspect(width as f64/height as f64)
     }
 }
