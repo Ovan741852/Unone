@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Vec2, Vec3,
-    math::{quantize_observation, quantize_vec3},
+    math::{quantize_observation, quantize_vec2, quantize_vec3},
     validate_vec2, validate_vec3,
 };
 
@@ -139,18 +139,21 @@ impl Default for Camera2DData {
     }
 }
 
+/// Which projection the camera uses now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CameraProjection {
+    Orthographic,
+    Perspective,
+}
+
 /// The runtime's single source of truth for the active camera.
 ///
 /// Orthographic is deliberately a projection of the same Camera concept, not
 /// a second camera object. Projection-specific values live together so
 /// switching modes does not throw away FOV or orthographic framing, while the
 /// old `Camera2DData`/`Camera3DData` types remain boundary adapters for hosts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CameraProjection {
-    Orthographic,
-    Perspective,
-}
-
+/// Fields are private to the world module: change them through the methods,
+/// which validate.
 #[derive(Debug, Clone)]
 pub(crate) struct CameraState {
     pub(super) projection: CameraProjection,
@@ -332,10 +335,9 @@ impl CameraState {
     }
 
 
-    /// Replace the active perspective projection after runtime/API validation.
-    /// This method is intentionally separate from the dev-tools scene editor:
-    /// regular Luau can update the active Camera without depending on the
-    /// filesystem validation feature.
+    /// Replace every perspective value at once, after checking them all.
+    /// Fails, changing nothing, unless the camera is already perspective.
+    /// Luau bindings and developer edits both come here.
     pub(crate) fn set_perspective(&mut self, camera: Camera3DData) -> Result<(), String> {
         validate_vec3(camera.position, "Camera position")
             .map_err(|diagnostic| diagnostic.explanation.clone())?;
@@ -386,10 +388,7 @@ impl CameraState {
     pub(super) fn observed(&self) -> (Camera2DData, Option<Camera3DData>) {
         let camera = self.orthographic_data();
         let camera2d = Camera2DData {
-            position: Vec2 {
-                x: quantize_observation(camera.position.x),
-                y: quantize_observation(camera.position.y),
-            },
+            position: quantize_vec2(camera.position),
             zoom: quantize_observation(camera.zoom),
             view_height: quantize_observation(camera.view_height),
         };

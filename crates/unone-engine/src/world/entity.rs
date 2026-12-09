@@ -362,10 +362,7 @@ impl EntityState {
         EntitySnapshot {
             id: self.id.clone(),
             name: self.name.clone(),
-            transform: Vec2 {
-                x: quantize_observation(self.transform.x),
-                y: quantize_observation(self.transform.y),
-            },
+            transform: quantize_vec2(self.transform),
             rotation: quantize_observation(self.rotation),
             scale: quantize_vec2(self.scale),
             transform3d: self.transform3d.as_ref().map(|transform| {
@@ -390,10 +387,7 @@ impl EntityState {
                 body_type: body.body_type,
                 mass: quantize_observation(body.mass),
                 radius: quantize_observation(body.radius),
-                velocity: Vec2 {
-                    x: quantize_observation(body.velocity.x),
-                    y: quantize_observation(body.velocity.y),
-                },
+                velocity: quantize_vec2(body.velocity),
                 restitution: quantize_observation(body.restitution),
             }),
             animation: self.animation.as_ref().map(|animation| {

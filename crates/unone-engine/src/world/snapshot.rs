@@ -1,5 +1,23 @@
-//! What one frame's observation holds. Field order is the serialized order,
-//! which the observation digest and the host protocol depend on.
+//! What one frame's observation holds. Recorded games compare the digest of
+//! its serialized form byte for byte, so a new observed value follows rules
+//! the compiler does not check:
+//!
+//! - Field order is the serialized order. Add a field at the end of its
+//!   struct; `WorldSnapshot` keeps large static data first for prefix hashing.
+//! - Skip the field while it holds its default (`skip_serializing_if`), so
+//!   recordings made before it existed keep their digests.
+//! - Round every number with `quantize_observation` (or `quantize_vec2`,
+//!   `quantize_vec3`) in the owning part's `observed`. The world test
+//!   `observed_numbers_are_rounded_except_the_listed_raw_ones` fails for a
+//!   number it feeds that is not rounded; feed it the new number too.
+//!
+//! Shown as they are, so rounding them now would change digests: the 3D
+//! camera's curvature (small coefficients matter), rect and handedness;
+//! sprite data except the animated frame; sprite uniforms; 3D physics (f32
+//! values from a solver built for cross-platform determinism); audio pan;
+//! `time_seconds` (frame / 60); and data a scene or script sets and the world
+//! only stores (lighting, materials, render pipeline, geometry, textures,
+//! instances, projected data).
 
 use std::collections::BTreeMap;
 
@@ -151,8 +169,8 @@ pub struct WorldSnapshot {
 }
 
 impl World {
-    /// One frame's observation. Each part quantizes its own numbers (see each
-    /// `observed`); field order here does not matter, the declaration does.
+    /// One frame's observation (rules at the top of this file). The order of
+    /// the fields written here does not matter; the declaration's order does.
     pub(crate) fn snapshot(&self) -> WorldSnapshot {
         let (camera, camera3d) = self.camera.observed();
         WorldSnapshot {

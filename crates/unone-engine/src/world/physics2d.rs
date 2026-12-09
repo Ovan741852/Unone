@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "physics2d")]
 use std::collections::BTreeMap;
 
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 use super::EntityState;
-use super::{Vec2, World, math::quantize_observation, validate_vec2};
+use super::{Vec2, World, math::{quantize_observation, quantize_vec2}, validate_vec2};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -113,10 +113,7 @@ impl Contact {
         Contact {
             a: self.a.clone(),
             b: self.b.clone(),
-            normal: Vec2 {
-                x: quantize_observation(self.normal.x),
-                y: quantize_observation(self.normal.y),
-            },
+            normal: quantize_vec2(self.normal),
             penetration: quantize_observation(self.penetration),
             impulse: quantize_observation(self.impulse),
         }
@@ -247,7 +244,7 @@ impl Physics2D {
 /// Two bodies whose circles overlap: the push-apart direction and depth, and
 /// how their masses and velocities share the response. Read before either
 /// body moves.
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 struct Overlap {
     normal: Vec2,
     penetration: f64,
@@ -258,7 +255,7 @@ struct Overlap {
     restitution: f64,
 }
 
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 pub(super) fn resolve_circle_pair(
     left_id: &str,
     left: &mut EntityState,
@@ -284,7 +281,7 @@ pub(super) fn resolve_circle_pair(
 }
 
 /// How two bodies overlap, or None when they do not touch or neither can move.
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 fn circle_overlap(left: &EntityState, right: &EntityState) -> Option<Overlap> {
     let (Some(left_body), Some(right_body)) = (&left.rigidbody, &right.rigidbody) else {
         return None;
@@ -346,7 +343,7 @@ fn circle_overlap(left: &EntityState, right: &EntityState) -> Option<Overlap> {
     })
 }
 
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 impl Overlap {
     /// The impulse along the normal (none while the bodies already separate)
     /// and the positional correction that removes most of the penetration.
@@ -375,7 +372,7 @@ impl Overlap {
 
 /// Moves each dynamic body by its inverse-mass share of the correction and
 /// the impulse; a static body does not move.
-#[cfg(any(feature = "physics2d", test))]
+#[cfg(feature = "physics2d")]
 fn push_apart(left: &mut EntityState, right: &mut EntityState, overlap: &Overlap, correction: Vec2, impulse: Vec2) {
     if let Some(body) = &mut left.rigidbody
         && body.body_type == RigidBodyType::Dynamic

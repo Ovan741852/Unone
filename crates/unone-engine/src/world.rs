@@ -1,6 +1,14 @@
 //! The simulation's state: one value that rollback checkpoints, hot reload and
-//! developer edits clone whole. Each part lives in its own module; the types
-//! are re-exported here, so paths stay `crate::world::X`.
+//! developer edits clone whole. The modules below hold the parts the world
+//! itself simulates (camera, entities, sprites, effects, 2D physics, scene
+//! files, the observation). Other subsystems own a type kept in a World field
+//! (audio, particle, rigid3d, application, network), and some add `impl World`
+//! blocks in their own module (projected, geometry3d, heightfield, shader,
+//! data_texture, sprite_appearance, ui image batches). Types are re-exported
+//! here, so paths stay `crate::world::X`.
+//!
+//! Tests live in `mod tests` below: `world_with` builds a world directly (no
+//! scene validation); `World::default()` plus `load_scene_data` goes through it.
 #[cfg(feature = "dev-tools")]
 use crate::scene::parse_scene_file;
 use std::collections::BTreeMap;
@@ -101,6 +109,12 @@ impl World {
         Ok(())
     }
 
+    /// Replace what a scene declares. Hosts only load into a fresh world, so
+    /// what this keeps matters only to tests and to the rules it states:
+    /// entities merge (same id replaces, others stay), revision counters keep
+    /// rising, and application state, frame, time, network, effects, audio,
+    /// playing particles, the render pipeline and 2D contacts are left as they
+    /// are. Everything assigned or cleared below is the scene's.
     fn apply_scene(&mut self, scene: SceneFile) {
         self.ui_cursor=None;
         self.ui_image_batches.clear();
@@ -184,8 +198,10 @@ impl World {
 mod tests {
     use super::{
         AudioBus, EntityState, PhysicsSettings, RigidBodyState, RigidBodyType, SceneFile,
-        Camera3DData, Transform2DData, Vec2, Vec3, World, physics2d::resolve_circle_pair,
+        Camera3DData, Transform2DData, Vec2, Vec3, World,
     };
+    #[cfg(feature = "physics2d")]
+    use super::physics2d::resolve_circle_pair;
     use std::collections::BTreeMap;
 
     fn body(body_type: RigidBodyType, radius: f64) -> RigidBodyState {
@@ -239,6 +255,7 @@ mod tests {
             data_texture_revision: 0,
             shader_materials: BTreeMap::new(),
             instances3d: BTreeMap::new(),
+            #[cfg(feature = "physics3d")]
             physics3d: None,
             frame: 0,
             ticking: false,
@@ -264,6 +281,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "physics2d")]
     fn brute_pairs(world: &mut World) {
         world.physics2d.contacts.clear();
         let mut bodies = world.entities.iter_mut().collect::<Vec<_>>();
@@ -276,6 +294,7 @@ mod tests {
             }
         }
     }
+    #[cfg(feature = "physics2d")]
     #[test]
     fn broadphase_matches_brute_solver_even_after_correction_creates_contacts() {
         for seed in 0..32 {
@@ -327,6 +346,7 @@ mod tests {
             }
         }
     }
+    #[cfg(feature = "physics2d")]
     #[test]
     #[ignore = "manual release physics-only timing; not an end-to-end FPS claim"]
     fn broadphase_benchmark() {
@@ -367,6 +387,7 @@ mod tests {
     }
 
     /// The solver already knew every collision; a game just could not be told.
+    #[cfg(feature = "physics2d")]
     #[test]
     fn a_resolved_collision_is_published_as_a_contact() {
         let mut entities = BTreeMap::new();
@@ -398,6 +419,7 @@ mod tests {
         assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
     }
 
+    #[cfg(feature = "physics2d")]
     #[test]
     fn ground_friction_stops_a_landed_body_sliding_forever() {
         let mut entities = BTreeMap::new();
@@ -425,6 +447,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "physics2d")]
     #[test]
     fn despawn_removes_the_entity_and_its_contacts() {
         let mut entities = BTreeMap::new();
@@ -450,6 +473,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "physics2d")]
     #[test]
     fn dynamic_body_falls_and_stops_on_ground() {
         let mut entities = BTreeMap::new();
@@ -468,6 +492,7 @@ mod tests {
         assert_eq!(ball.rigidbody.as_ref().unwrap().velocity.y, 0.0);
     }
 
+    #[cfg(feature = "physics2d")]
     #[test]
     fn dynamic_body_resolves_against_static_circle() {
         let mut entities = BTreeMap::new();
@@ -571,6 +596,78 @@ mod tests {
             out_of_range.is_err(),
             "layer must remain a portable signed32"
         );
+    }
+
+    /// Every number an observation shows is rounded to six decimals except
+    /// the paths in `RAW` (the rules are at the top of snapshot.rs). A new
+    /// observed number that skips rounding fails here once this world feeds it.
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn observed_numbers_are_rounded_except_the_listed_raw_ones() {
+        const NOISE: f64 = 0.123_456_789_1;
+        const RAW: [&str; 3] = ["camera3d/curvature", "audio_events/*/pan", "audio_loops/*/pan"];
+        fn unrounded(value: &serde_json::Value, path: String, found: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Number(number) => {
+                    let number = number.as_f64().unwrap();
+                    if super::quantize_observation(number) != number { found.push(path) }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items { unrounded(item, format!("{path}/*"), found) }
+                }
+                serde_json::Value::Object(fields) => {
+                    for (key, field) in fields {
+                        let path = if path.is_empty() { key.clone() } else { format!("{path}/{key}") };
+                        unrounded(field, path, found)
+                    }
+                }
+                _ => {}
+            }
+        }
+        let noisy = |id: &str, x: f64, y: f64| {
+            let mut entity = entity(id, x + NOISE, y + 1.0 + NOISE, RigidBodyState {
+                mass: 1.0 + NOISE,
+                radius: 0.5 + NOISE,
+                ..dynamic_body(Vec2 { x: NOISE, y: -NOISE })
+            });
+            entity.rotation = NOISE;
+            entity.scale = Vec2 { x: 1.0 + NOISE, y: 1.0 + NOISE };
+            entity.transform3d = Some(super::Transform3DData {
+                position: Vec3 { x: NOISE, y: NOISE, z: NOISE },
+                rotation: Vec3 { x: NOISE, y: NOISE, z: NOISE },
+                scale: Vec3 { x: 1.0 + NOISE, y: 1.0 + NOISE, z: 1.0 + NOISE },
+            });
+            (id.to_string(), entity)
+        };
+        let mut world = world_with(BTreeMap::from([noisy("a", 0.0, 0.0), noisy("b", 0.3, 0.2)]));
+        world.step_physics(1.0 / 60.0);
+        world.camera.set_projection("perspective").unwrap();
+        world.camera.set_perspective(Camera3DData {
+            position: Vec3 { x: NOISE, y: 1.0 + NOISE, z: 5.0 + NOISE },
+            target: Vec3 { x: NOISE, y: NOISE, z: NOISE },
+            fov_degrees: 60.0 + NOISE,
+            curvature: NOISE,
+            ..Camera3DData::default()
+        }).unwrap();
+        world.spawn_effect("asset://spark", Vec2 { x: NOISE, y: NOISE }, Some(1.0 + NOISE), Some(NOISE)).unwrap();
+        let sound = crate::audio::AudioOptions {
+            volume: Some(0.5 + NOISE),
+            speed: Some(1.0 + NOISE),
+            position: Some(Vec2 { x: NOISE, y: NOISE }),
+            pan: Some(NOISE),
+            ..Default::default()
+        };
+        world.audio.play("asset://hit", &sound, 0).unwrap();
+        world.audio.start_loop("asset://wind", &sound, 0).unwrap();
+
+        let observed = serde_json::to_value(world.snapshot()).unwrap();
+        for part in ["/camera3d", "/entities/a/rigidbody", "/entities/a/transform3d", "/effects/0", "/contacts/0", "/audio_events/0", "/audio_loops/0"] {
+            assert!(observed.pointer(part).is_some(), "this world should show {part}");
+        }
+        let mut found = Vec::new();
+        unrounded(&observed, String::new(), &mut found);
+        found.retain(|path| !RAW.contains(&path.as_str()));
+        assert!(found.is_empty(), "observed numbers not rounded to six decimals: {found:?}");
     }
 
     #[test]
@@ -745,6 +842,7 @@ mod tests {
         assert_eq!(world.camera.perspective().unwrap().position.z, 12.0);
     }
 
+    #[cfg(feature = "physics2d")]
     #[test]
     fn visual_transform_does_not_change_physics_position_velocity_or_contacts() {
         let mut entities = BTreeMap::new();

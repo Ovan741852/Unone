@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::{Vec2, World, math::quantize_observation};
+use super::{Vec2, World, math::{quantize_observation, quantize_vec2}};
 
 /// A game that leaks effect handles should fail loudly, not grow forever.
 const MAX_LIVE_EFFECTS: usize = 256;
@@ -74,10 +74,7 @@ impl EffectInstance {
         EffectInstance {
             handle: self.handle.clone(),
             asset: self.asset.clone(),
-            position: Vec2 {
-                x: quantize_observation(self.position.x),
-                y: quantize_observation(self.position.y),
-            },
+            position: quantize_vec2(self.position),
             scale: quantize_observation(self.scale),
             rotation: quantize_observation(self.rotation),
             started_frame: self.started_frame,
