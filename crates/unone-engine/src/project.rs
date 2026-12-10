@@ -215,7 +215,6 @@ pub struct ProjectInitAction {
 }
 
 #[cfg(feature = "dev-tools")]
-#[path = "project_authoring.rs"]
 mod authoring;
 #[cfg(feature = "dev-tools")]
 pub(crate) use authoring::resolve_project_path;
