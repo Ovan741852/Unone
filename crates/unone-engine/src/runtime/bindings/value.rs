@@ -291,24 +291,14 @@ fn table_to_json(
                 let key = key.to_str().map_err(|error| format!("observation key is not valid UTF-8: {error}"))?.to_string();
                 object.insert(key, value);
             }
-            Value::Integer(key) if key > 0 => {
+            key => {
+                let Some(index) = array_index(&key) else {
+                    return Err("observation table keys must be UTF-8 strings or positive integers".to_string());
+                };
                 if !object.is_empty() {
                     return Err("observation table cannot mix string and integer keys".to_string());
                 }
-                let key = ensure_portable_integer(luau_integer_to_i64(key))? as usize;
-                insert_array_value(&mut array, &mut array_count, array_len, key, value, budget.remaining)?;
-            }
-            Value::Number(key) if key.is_finite() && key.fract() == 0.0 && key > 0.0 => {
-                if !object.is_empty() {
-                    return Err("observation table cannot mix string and integer keys".to_string());
-                }
-                if key > PORTABLE_INTEGER_MAX as f64 {
-                    return Err("observation array key is outside the portable integer range".to_string());
-                }
-                insert_array_value(&mut array, &mut array_count, array_len, key as usize, value, budget.remaining)?;
-            }
-            _ => {
-                return Err("observation table keys must be UTF-8 strings or positive integers".to_string());
+                insert_array_value(&mut array, &mut array_count, array_len, index?, value, budget.remaining)?;
             }
         }
     }
@@ -319,6 +309,20 @@ fn table_to_json(
         return Ok(serde_json::Value::Array(array));
     }
     Ok(serde_json::Value::Object(object))
+}
+
+/// The array index a positive integral key names, or an error when it is past
+/// the portable integer range; None when the key is not a positive integer.
+fn array_index(key: &Value) -> Option<Result<usize, String>> {
+    match *key {
+        Value::Integer(key) if key > 0 => Some(ensure_portable_integer(luau_integer_to_i64(key)).map(|key| key as usize)),
+        Value::Number(key) if key.is_finite() && key.fract() == 0.0 && key > 0.0 => Some(if key > PORTABLE_INTEGER_MAX as f64 {
+            Err("observation array key is outside the portable integer range".to_string())
+        } else {
+            Ok(key as usize)
+        }),
+        _ => None,
+    }
 }
 
 fn insert_array_value(
