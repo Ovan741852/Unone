@@ -1,6 +1,15 @@
 //! One fixed tick: begin, finish with every ticket delivered, or fail.
 use super::*;
 
+/// One ticket the local executor ran and whose result passed validation.
+struct LocalCompletion {
+    id: u64,
+    result: SpatialBatchResult,
+    measured: Option<SpatialExecutionProfile>,
+    executor_ms: f64,
+    result_validation_ms: f64,
+}
+
 impl SpatialBatches {
     pub fn begin(&mut self, frame: u64) -> Result<(), String> {
         self.alive("spatial.begin", None, None)?;
@@ -58,51 +67,11 @@ impl SpatialBatches {
             Backend::Local(executor) => {
                 let executor = Rc::clone(executor);
                 let mut completed = Vec::with_capacity(ids.len());
-                for id in &ids {
-                    let batch = &self.tickets[id].batch;
-                    let mut executor = executor.borrow_mut();
-                    let started = Instant::now();
-                    let execution = executor.execute(batch);
-                    let executor_ms = elapsed_ms(started);
-                    let measured = executor.take_profile();
-                    let result = execution.map_err(|message| {
-                        self.reject(
-                            "spatial.finish",
-                            "SPATIAL_EXECUTOR_FAILED",
-                            &message,
-                            ("new_session", "Inspect the executor failure and create a new runtime or successfully reload."),
-                            None,
-                            Some(*id),
-                        )
-                    })?;
-                    let measured = measured.or_else(|| {
-                        (executor.name() == "cpu").then(|| SpatialExecutionProfile {
-                            clock: "host_monotonic".into(),
-                            total_ms: executor_ms,
-                            phases_ms: SpatialExecutionPhases { cpu_execute: Some(executor_ms), ..Default::default() },
-                            gpu_kernel_unavailable_reason: Some("CPU backend does not dispatch GPU work".into()),
-                            upload_bytes: 0,
-                            readback_bytes: 0,
-                        })
-                    });
-                    if let Some(profile) = &measured {
-                        profile
-                            .validate_detailed()
-                            .map_err(|issue| self.validation_failure("spatial.finish", "SPATIAL_PROFILE_INVALID", issue, true, *id))?;
-                    }
-                    let started = Instant::now();
-                    validate_result_detailed(batch, &result)
-                        .map_err(|issue| self.validation_failure("spatial.finish", "SPATIAL_RESULT_INVALID", issue, true, *id))?;
-                    completed.push((*id, result, measured, executor_ms, elapsed_ms(started)));
+                for id in ids {
+                    completed.push(self.execute_local(&executor, id)?);
                 }
-                for (id, result, measured, executor_ms, result_validation_ms) in completed {
-                    let started = Instant::now();
-                    let entry = self.tickets.get_mut(&id).expect("ticket cannot change during execution");
-                    entry.dispatched = true;
-                    entry.result = Some(result);
-                    entry.manager_ms.result_validation = result_validation_ms;
-                    entry.manager_ms.result_apply = elapsed_ms(started);
-                    self.record_completion(id, measured, executor_ms);
+                for completion in completed {
+                    self.apply_local(completion);
                 }
             }
             Backend::External(_) => {
@@ -113,6 +82,57 @@ impl SpatialBatches {
             }
         }
         Ok(())
+    }
+
+    /// Run one ticket on the local executor and validate its profile and
+    /// result. Nothing is applied: one failure leaves every ticket undispatched.
+    fn execute_local(&self, executor: &RefCell<Box<dyn SpatialExecutor>>, id: u64) -> Result<LocalCompletion, String> {
+        let batch = &self.tickets[&id].batch;
+        let mut executor = executor.borrow_mut();
+        let started = Instant::now();
+        let execution = executor.execute(batch);
+        let executor_ms = elapsed_ms(started);
+        let measured = executor.take_profile();
+        let result = execution.map_err(|message| {
+            self.reject(
+                "spatial.finish",
+                "SPATIAL_EXECUTOR_FAILED",
+                &message,
+                ("new_session", "Inspect the executor failure and create a new runtime or successfully reload."),
+                None,
+                Some(id),
+            )
+        })?;
+        let measured = measured.or_else(|| {
+            (executor.name() == "cpu").then(|| SpatialExecutionProfile {
+                clock: "host_monotonic".into(),
+                total_ms: executor_ms,
+                phases_ms: SpatialExecutionPhases { cpu_execute: Some(executor_ms), ..Default::default() },
+                gpu_kernel_unavailable_reason: Some("CPU backend does not dispatch GPU work".into()),
+                upload_bytes: 0,
+                readback_bytes: 0,
+            })
+        });
+        if let Some(profile) = &measured {
+            profile
+                .validate_detailed()
+                .map_err(|issue| self.validation_failure("spatial.finish", "SPATIAL_PROFILE_INVALID", issue, true, id))?;
+        }
+        let started = Instant::now();
+        validate_result_detailed(batch, &result)
+            .map_err(|issue| self.validation_failure("spatial.finish", "SPATIAL_RESULT_INVALID", issue, true, id))?;
+        Ok(LocalCompletion { id, result, measured, executor_ms, result_validation_ms: elapsed_ms(started) })
+    }
+
+    fn apply_local(&mut self, completion: LocalCompletion) {
+        let LocalCompletion { id, result, measured, executor_ms, result_validation_ms } = completion;
+        let started = Instant::now();
+        let entry = self.tickets.get_mut(&id).expect("ticket cannot change during execution");
+        entry.dispatched = true;
+        entry.result = Some(result);
+        entry.manager_ms.result_validation = result_validation_ms;
+        entry.manager_ms.result_apply = elapsed_ms(started);
+        self.record_completion(id, measured, executor_ms);
     }
 
     /// A generic failed game tick must not make an unused spatial subsystem
