@@ -81,6 +81,15 @@ pub fn sync_project(project_root: &Path) -> EngineResult<ProjectSyncReport> {
         }
     };
 
+    activate(result, &manager)
+}
+
+/// Activate the verified bundles, or keep the active generation when it
+/// already holds exactly these bundles.
+fn activate(
+    mut result: EngineResult<ProjectSyncReport>,
+    manager: &BundleManager,
+) -> EngineResult<ProjectSyncReport> {
     // Re-running an unchanged project is intentionally idempotent. The
     // active generation is already the verified result, so avoid creating a
     // new generation merely because an AI repeated the same sync request.
