@@ -68,6 +68,26 @@ impl EngineRuntime {
         None
     }
 
+    /// What Game.saveState returns as plain data, or None when the game has no
+    /// state hooks.
+    fn save_game_state(&self) -> Result<Option<serde_json::Value>, Box<Diagnostic>> {
+        let Some((save, _)) = &self.script.state_hooks else {
+            return Ok(None);
+        };
+        #[cfg(feature = "dev-tools")]
+        let _watch = super::script_watchdog::watch(&self.script.lua, "Game.saveState", super::script_watchdog::limit(&self.config));
+        let value: mlua::Value =
+            save.call(self.script.api.clone()).map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
+        let state = bindings::value::lua_value_to_json(value).map_err(|error| {
+            Box::new(Diagnostic::error(
+                "GAME_STATE_INVALID",
+                "Game.saveState returned something that is not plain data",
+                format!("Return tables of numbers, strings and booleans (no functions, buffers or cycles): {error}"),
+            ))
+        })?;
+        Ok(Some(state))
+    }
+
     /// Copy everything needed to continue from the current tick.
     pub fn checkpoint(&self) -> Result<Checkpoint, Box<Diagnostic>> {
         if let Some(reason) = self.rollback_blocker() {
@@ -77,22 +97,7 @@ impl EngineRuntime {
                 format!("Rollback checkpoints are not available while {reason}."),
             )));
         }
-        let game = match &self.script.state_hooks {
-            None => None,
-            Some((save, _)) => {
-                #[cfg(feature = "dev-tools")]
-                let _watch = super::script_watchdog::watch(&self.script.lua, "Game.saveState", super::script_watchdog::limit(&self.config));
-                let value: mlua::Value =
-                    save.call(self.script.api.clone()).map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
-                Some(bindings::value::lua_value_to_json(value).map_err(|error| {
-                    Box::new(Diagnostic::error(
-                        "GAME_STATE_INVALID",
-                        "Game.saveState returned something that is not plain data",
-                        format!("Return tables of numbers, strings and booleans (no functions, buffers or cycles): {error}"),
-                    ))
-                })?)
-            }
-        };
+        let game = self.save_game_state()?;
         // Every cell is named, so a new one has to be placed: copied, or left
         // out with the reason.
         let ApiState {
