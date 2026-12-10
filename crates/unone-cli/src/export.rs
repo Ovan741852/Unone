@@ -32,7 +32,7 @@ fn inside(root: &Path, relative: &str) -> Result<PathBuf> {
 }
 
 fn replace_required(text: String, old: &str, new: &str) -> Result<String> {
-    ensure!(text.matches(old).count() == 1, "PLAYER_MODULE_CONTRACT_CHANGED: expected exactly one {old}");
+    ensure!(text.matches(old).count() == 1, coded!("PLAYER_MODULE_CONTRACT_CHANGED", "expected exactly one {old}"));
     Ok(text.replacen(old, new, 1))
 }
 
@@ -153,14 +153,20 @@ impl<'a> WebExport<'a> {
     /// The systems compiled into the runtime, which must include every system the game enables.
     fn compiled_systems(&self, settings: &unone_engine::SystemSettings) -> Result<&'a [Value]> {
         let manifest: &'a Value = self.manifest;
-        let compiled = manifest["compiled_systems"].as_array().context(
-            "RUNTIME_CAPABILITIES_MISSING: rebuild the runtime with scripts/build-web-live.ps1 -Player -Project <project-directory>",
-        )?;
+        let compiled = manifest["compiled_systems"].as_array().with_context(|| {
+            coded!(
+                "RUNTIME_CAPABILITIES_MISSING",
+                "rebuild the runtime with scripts/build-web-live.ps1 -Player -Project <project-directory>"
+            )
+        })?;
         for id in settings.enabled_ids() {
             ensure!(
                 compiled.iter().any(|entry| entry.as_str() == Some(&id)),
-                "SYSTEM_NOT_COMPILED: runtime does not contain {id}; rebuild with scripts/build-web-live.ps1 -Player -Project {} and pass its directory using --runtime",
-                self.project.display()
+                coded!(
+                    "SYSTEM_NOT_COMPILED",
+                    "runtime does not contain {id}; rebuild with scripts/build-web-live.ps1 -Player -Project {} and pass its directory using --runtime",
+                    self.project.display()
+                )
             );
         }
         Ok(compiled)
@@ -187,7 +193,11 @@ impl<'a> WebExport<'a> {
             }
             let source = self.repo.join("web").join(path);
             let mut bytes = fs::read(&source).with_context(|| {
-                format!("PLAYER_TEMPLATE_MISSING: {}; CLI and host templates must come from the same SDK/source revision", source.display())
+                coded!(
+                    "PLAYER_TEMPLATE_MISSING",
+                    "{}; CLI and host templates must come from the same SDK/source revision",
+                    source.display()
+                )
             })?;
             if path == "renderer/three.js" {
                 bytes = patch_renderer_template(bytes, settings)?;
@@ -253,7 +263,7 @@ fn ensure_on_demand_data_exports(assets: &Value, manifest: &Value) -> Result<()>
         for name in ["data_requests", "deferred_reserve"] {
             ensure!(
                 manifest["exports"].as_array().is_some_and(|exports| exports.iter().any(|e| e.as_str() == Some(name))),
-                "DATA_ASSET_RUNTIME_ABI_MISSING: rebuild the web player with support for on-demand data ({name})"
+                coded!("DATA_ASSET_RUNTIME_ABI_MISSING", "rebuild the web player with support for on-demand data ({name})")
             );
         }
     }
@@ -302,8 +312,8 @@ fn write_web_export(output: &Path, generation: &WebGeneration, report: &Value) -
 fn development_asset_usage_index(project: &Path, config: &unone_engine::ProjectConfig) -> Result<unone_engine::AssetUsageIndex> {
     if config.asset_manifest.is_some() {
         let usage = unone_engine::asset_usages(project, None);
-        ensure!(usage.ok, "ASSET_USAGE_INDEX_FAILED: {:?}", usage.diagnostics);
-        return usage.value.context("ASSET_USAGE_INDEX_FAILED: successful scan returned no index");
+        ensure!(usage.ok, coded!("ASSET_USAGE_INDEX_FAILED", "{:?}", usage.diagnostics));
+        return usage.value.with_context(|| coded!("ASSET_USAGE_INDEX_FAILED", "successful scan returned no index"));
     }
     Ok(unone_engine::AssetUsageIndex {
         version: 1,
@@ -321,18 +331,19 @@ fn development_asset_usage_index(project: &Path, config: &unone_engine::ProjectC
 /// Runtime descriptors are compatibility metadata. This gate does not execute
 /// the selected WASM and cannot certify its implementation or visual output.
 fn validate_runtime_packages(required: &std::collections::BTreeMap<String, String>, descriptor: &Value) -> Result<()> {
-    let available = crate::sdk::descriptor_packages(descriptor).context(
-        "RUNTIME_PACKAGES_INVALID: runtime.json runtime_packages must be a string-to-string object; rebuild or select a matching runtime and keep project declarations intact",
-    )?;
+    let available = crate::sdk::descriptor_packages(descriptor).with_context(|| coded!("RUNTIME_PACKAGES_INVALID", "runtime.json runtime_packages must be a string-to-string object; rebuild or select a matching runtime and keep project declarations intact"))?;
     let missing = crate::sdk::package_version_gaps(required, &available);
     ensure!(
         missing.is_empty(),
-        "RUNTIME_PACKAGE_UNAVAILABLE: runtime.json package mismatches [{}]. Rebuild or select a runtime supporting every required exact package version and pass its directory using --runtime; keep project runtime_packages declarations intact",
-        missing
-            .iter()
-            .map(|(name, gap)| format!("{name}: expected {}, found {}", gap.expected, gap.found.as_deref().unwrap_or("<missing>")))
-            .collect::<Vec<_>>()
-            .join(", ")
+        coded!(
+            "RUNTIME_PACKAGE_UNAVAILABLE",
+            "runtime.json package mismatches [{}]. Rebuild or select a runtime supporting every required exact package version and pass its directory using --runtime; keep project runtime_packages declarations intact",
+            missing
+                .iter()
+                .map(|(name, gap)| format!("{name}: expected {}, found {}", gap.expected, gap.found.as_deref().unwrap_or("<missing>")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     );
     Ok(())
 }
@@ -372,7 +383,7 @@ impl WebGeneration {
 
 /// The generation and each legacy destination share their in-memory bytes and digest.
 fn seal_web_generation(files: Vec<(String, Vec<u8>)>, index: &str) -> Result<WebGeneration> {
-    ensure!(!index.contains("<base"), "PLAYER_BASE_CONFLICT: template must not supply a base element");
+    ensure!(!index.contains("<base"), coded!("PLAYER_BASE_CONFLICT", "template must not supply a base element"));
     let mut files: Vec<_> = files.into_iter().map(|(path, bytes)| (path, Rc::new(WebFileContent::new(bytes)))).collect();
     // Identity includes every supplied row, even when equivalent destinations coalesce below.
     let mut inventory: Vec<_> = files.iter().map(|(path, content)| (path, &content.sha256)).collect();

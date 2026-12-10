@@ -168,15 +168,15 @@ fn resolve(source: &str, specifier: &str) -> Result<Option<String>> {
     {
         return Ok(None);
     }
-    ensure!(specifier.starts_with('.'), "WEB_MODULE_SPECIFIER_UNSUPPORTED: {source} -> {specifier}");
+    ensure!(specifier.starts_with('.'), coded!("WEB_MODULE_SPECIFIER_UNSUPPORTED", "{source} -> {specifier}"));
     let path = specifier.split(['?', '#']).next().unwrap();
-    ensure!(!path.contains(['\\', '%', '\0']), "WEB_MODULE_PATH_INVALID: {source} -> {specifier}");
+    ensure!(!path.contains(['\\', '%', '\0']), coded!("WEB_MODULE_PATH_INVALID", "{source} -> {specifier}"));
     let mut parts: Vec<_> = source.rsplit_once('/').map(|(parent, _)| parent.split('/').collect()).unwrap_or_default();
     for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                ensure!(parts.pop().is_some(), "WEB_MODULE_PATH_ESCAPE: {source} -> {specifier}");
+                ensure!(parts.pop().is_some(), coded!("WEB_MODULE_PATH_ESCAPE", "{source} -> {specifier}"));
             }
             _ => parts.push(part),
         }
@@ -194,7 +194,7 @@ pub(crate) fn validate(files: &[(String, Vec<u8>)]) -> Result<usize> {
         for specifier in specifiers(source) {
             if let Some(target) = resolve(path, &specifier)? {
                 if !available.contains(target.as_str()) {
-                    bail!("WEB_MODULE_DEPENDENCY_MISSING: {path} -> {specifier} ({target})");
+                    bail!(coded!("WEB_MODULE_DEPENDENCY_MISSING", "{path} -> {specifier} ({target})"));
                 }
                 edges += 1;
             }

@@ -42,7 +42,7 @@ pub(crate) fn append_presentation(project: &Path, files: &mut Vec<(String, Vec<u
     }
     ensure!(
         presentation.job_policy.max_workers <= 4 && presentation.job_policy.memory_budget_mb <= 1024,
-        "JOB_POLICY_INVALID: max_workers must be 0..4 and memory_budget_mb 0..1024"
+        coded!("JOB_POLICY_INVALID", "max_workers must be 0..4 and memory_budget_mb 0..1024")
     );
     if let Some(path) = &presentation.ui.font_source {
         append_font(project, path, files)?;
@@ -51,7 +51,7 @@ pub(crate) fn append_presentation(project: &Path, files: &mut Vec<(String, Vec<u
         append_font(project, &face.source, files)?;
     }
     if let Some(logo) = presentation.startup.as_ref().and_then(|startup| startup.logo.as_ref()) {
-        let bytes = fs::read(inside(project, logo).with_context(|| format!("STARTUP_LOGO_MISSING: {logo}"))?)?;
+        let bytes = fs::read(inside(project, logo).with_context(|| coded!("STARTUP_LOGO_MISSING", "{logo}"))?)?;
         crate::hosts::validate_startup_logo(logo, &bytes)?;
         push_unique_content_file(files, format!("content/{logo}"), bytes)?;
     }
@@ -71,10 +71,10 @@ pub(super) fn apply_startup_screen(mut index: String, startup: Option<&crate::ho
     if let Some(logo) = &startup.logo {
         ensure!(
             index.matches(STARTUP_LOGO_BEGIN).count() == 1 && index.matches(STARTUP_LOGO_END).count() == 1,
-            "PLAYER_TEMPLATE_CONTRACT_CHANGED: expected one startup logo region"
+            coded!("PLAYER_TEMPLATE_CONTRACT_CHANGED", "expected one startup logo region")
         );
         let (begin, end) = (index.find(STARTUP_LOGO_BEGIN).unwrap(), index.find(STARTUP_LOGO_END).unwrap() + STARTUP_LOGO_END.len());
-        ensure!(begin < end, "PLAYER_TEMPLATE_CONTRACT_CHANGED: startup logo region is out of order");
+        ensure!(begin < end, coded!("PLAYER_TEMPLATE_CONTRACT_CHANGED", "startup logo region is out of order"));
         index.replace_range(
             begin..end,
             &format!("<img class=\"unone-startup-logo\" src=\"content/{}\" alt=\"{}\">", html_attribute(logo), html_attribute(name)),
@@ -106,10 +106,10 @@ fn append_font(project: &Path, path: &str, files: &mut Vec<(String, Vec<u8>)>) -
             && !path.chars().any(char::is_control)
             && !path.starts_with('/')
             && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
-        "UI_FONT_PATH_INVALID: fonts must use safe project-relative forward-slash paths: {path}"
+        coded!("UI_FONT_PATH_INVALID", "fonts must use safe project-relative forward-slash paths: {path}")
     );
     let bytes = fs::read(inside(project, path)?)?;
-    ensure!(!bytes.is_empty(), "UI_FONT_EMPTY: packaged font must not be empty: {path}");
+    ensure!(!bytes.is_empty(), coded!("UI_FONT_EMPTY", "packaged font must not be empty: {path}"));
     push_unique_content_file(files, format!("content/{path}"), bytes)
 }
 
@@ -120,7 +120,7 @@ fn validate_renderer_file_path(path: &str) -> Result<()> {
             && !path.chars().any(char::is_control)
             && !path.starts_with('/')
             && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
-        "RENDERER_PATH_INVALID: custom renderer files must use safe project-relative forward-slash paths: {path}"
+        coded!("RENDERER_PATH_INVALID", "custom renderer files must use safe project-relative forward-slash paths: {path}")
     );
     Ok(())
 }

@@ -12,7 +12,7 @@ type ExportContent = (unone_engine::ProjectConfig, unone_engine::SystemSettings,
 
 pub(crate) fn content(project: &Path) -> Result<ExportContent> {
     // Imported assets' files are produced before any export reads them.
-    unone_engine::prepare_imports(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+    unone_engine::prepare_imports(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
     let mut files = Vec::new();
     let (config, _) = unone_engine::ProjectPaths::discover(project).map_err(|e| anyhow::anyhow!(e.explanation))?;
     let settings = unone_engine::SystemSettings::from_config(&config).map_err(|e| anyhow::anyhow!(e.explanation))?;
@@ -25,7 +25,7 @@ pub(crate) fn content(project: &Path) -> Result<ExportContent> {
             ensure!(
                 ["mesh://primitive/box", "mesh://primitive/sphere"].contains(&mesh)
                     || assets["assets"].as_array().unwrap().iter().any(|a| a["id"] == mesh && a["kind"] == "mesh3d"),
-                "PLAYER_DECODER_UNAVAILABLE: mesh {mesh}; declare a supported mesh asset"
+                coded!("PLAYER_DECODER_UNAVAILABLE", "mesh {mesh}; declare a supported mesh asset")
             );
         }
     }
@@ -48,14 +48,14 @@ fn player_payload(
     let job_sources: std::collections::BTreeMap<_, _> =
         config.job_scripts.iter().map(|(id, path)| Ok((id.clone(), fs::read_to_string(inside(project, path)?)?))).collect::<Result<_>>()?;
     let entry = inside(project, &config.entry_script)?;
-    let script_modules = unone_engine::read_script_modules(&entry).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+    let script_modules = unone_engine::read_script_modules(&entry).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
     let mut payload = json!({"job_sources":job_sources,"config":config,"script":fs::read_to_string(&entry)?,"scene":scene});
     if !script_modules.is_empty() {
         payload["script_modules"] = json!(script_modules);
     }
     // Every player validates api.assets.imageGroups names against the plan the
     // project declares, whether or not its host holds the images.
-    let preloads = unone_engine::image_preload_declarations(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+    let preloads = unone_engine::image_preload_declarations(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
     if !preloads.groups.is_empty() {
         payload["image_groups"] = json!(preloads.groups);
     }
@@ -113,10 +113,10 @@ fn packaged_assets(
         ensure!(assets.version == 1, "unsupported asset manifest version");
         for asset in &assets.assets {
             if !["texture2d", "audio", "mesh3d", "effekseer", "data"].contains(&asset.kind.as_str()) {
-                bail!("PLAYER_DECODER_UNAVAILABLE: {} ({})", asset.id, asset.kind);
+                bail!(coded!("PLAYER_DECODER_UNAVAILABLE", "{} ({})", asset.id, asset.kind));
             }
             if asset.kind == "effekseer" {
-                ensure!(settings.is_enabled("effekseer"), "SYSTEM_DISABLED: effekseer assets require systems.effekseer=true");
+                ensure!(settings.is_enabled("effekseer"), coded!("SYSTEM_DISABLED", "effekseer assets require systems.effekseer=true"));
                 validate_effekseer(project, asset)?;
             }
             if asset.kind == "mesh3d" {
@@ -139,17 +139,16 @@ fn validate_effekseer(project: &Path, asset: &unone_engine::AssetSpec) -> Result
     let bytes = fs::read(inside(project, &asset.source)?)?;
     ensure!(
         bytes.starts_with(b"SKFE") && bytes.get(4..8) == Some(1500_i32.to_le_bytes().as_slice()),
-        "PLAYER_DECODER_UNAVAILABLE: {} requires legacy SKFE 1500 with declared companions",
-        asset.id
+        coded!("PLAYER_DECODER_UNAVAILABLE", "{} requires legacy SKFE 1500 with declared companions", asset.id)
     );
     let mut table = ResourceTable { bytes: &bytes, offset: 8 };
     for _ in 0..6 {
         let count = table.count()?;
         for _ in 0..count {
             let name = table.name()?;
-            ensure!(!name.is_empty() && !name.split('/').any(|p| p == ".."), "EFFEKSEER_INVALID: resource path");
+            ensure!(!name.is_empty() && !name.split('/').any(|p| p == ".."), coded!("EFFEKSEER_INVALID", "resource path"));
             let companion = Path::new(&asset.source).parent().unwrap().join(name).to_string_lossy().replace('\\', "/");
-            ensure!(asset.files.contains(&companion), "EFFEKSEER_COMPANION_MISSING: {companion}; declare it in asset.files");
+            ensure!(asset.files.contains(&companion), coded!("EFFEKSEER_COMPANION_MISSING", "{companion}; declare it in asset.files"));
             inside(project, &companion)?;
         }
     }
@@ -164,23 +163,28 @@ struct ResourceTable<'a> {
 }
 
 impl ResourceTable<'_> {
-    fn i32(&mut self, truncated: &'static str) -> Result<i32> {
-        let value = i32::from_le_bytes(self.bytes.get(self.offset..self.offset + 4).context(truncated)?.try_into()?);
+    /// The next little-endian i32; EFFEKSEER_INVALID naming `what` when the table ends first.
+    fn i32(&mut self, what: &str) -> Result<i32> {
+        let bytes = self.bytes.get(self.offset..self.offset + 4).with_context(|| coded!("EFFEKSEER_INVALID", "{what}"))?;
+        let value = i32::from_le_bytes(bytes.try_into()?);
         self.offset += 4;
         Ok(value)
     }
 
     fn count(&mut self) -> Result<usize> {
-        let value = self.i32("EFFEKSEER_INVALID: truncated resource table")?;
-        ensure!((0..=4096).contains(&value), "EFFEKSEER_INVALID: resource count/length");
+        let value = self.i32("truncated resource table")?;
+        ensure!((0..=4096).contains(&value), coded!("EFFEKSEER_INVALID", "resource count/length"));
         Ok(value as usize)
     }
 
     /// The next name, without trailing NULs and with forward slashes.
     fn name(&mut self) -> Result<String> {
-        let length = self.i32("EFFEKSEER_INVALID: resource length")?;
-        ensure!((1..=4096).contains(&length), "EFFEKSEER_INVALID: resource name");
-        let raw = self.bytes.get(self.offset..self.offset + length as usize * 2).context("EFFEKSEER_INVALID: truncated resource name")?;
+        let length = self.i32("resource length")?;
+        ensure!((1..=4096).contains(&length), coded!("EFFEKSEER_INVALID", "resource name"));
+        let raw = self
+            .bytes
+            .get(self.offset..self.offset + length as usize * 2)
+            .with_context(|| coded!("EFFEKSEER_INVALID", "truncated resource name"))?;
         self.offset += raw.len();
         let name = String::from_utf16(&raw.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>())?;
         Ok(name.trim_end_matches('\0').replace('\\', "/"))
@@ -189,10 +193,13 @@ impl ResourceTable<'_> {
 
 /// A mesh asset is converted .mesh.json whose texture is a declared texture.
 fn validate_mesh(project: &Path, asset: &unone_engine::AssetSpec, manifest: &unone_engine::AssetManifest) -> Result<()> {
-    ensure!(asset.source.ends_with(".mesh.json"), "PLAYER_DECODER_UNAVAILABLE: {} requires .mesh.json conversion", asset.id);
+    ensure!(asset.source.ends_with(".mesh.json"), coded!("PLAYER_DECODER_UNAVAILABLE", "{} requires .mesh.json conversion", asset.id));
     let data: StaticMesh = serde_json::from_slice(&fs::read(inside(project, &asset.source)?)?)?;
     data.validate()?;
-    ensure!(manifest.assets.iter().any(|a| a.id == data.texture && a.kind == "texture2d"), "MESH_TEXTURE_MISSING: {}", data.texture);
+    ensure!(
+        manifest.assets.iter().any(|a| a.id == data.texture && a.kind == "texture2d"),
+        coded!("MESH_TEXTURE_MISSING", "{}", data.texture)
+    );
     Ok(())
 }
 
@@ -221,11 +228,11 @@ fn share_data_sources(assets: &mut [unone_engine::DataAssetDecl], files: &[(Stri
 pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_codegen: bool) -> Result<Value> {
     let index = files.iter().position(|(path, _)| path == "content/project.json").context("content/project.json missing")?;
     let mut payload: Value = serde_json::from_slice(&files[index].1)?;
-    let source = payload.as_object_mut().and_then(|p| p.remove("script")).context("ENTRY_SCRIPT_MISSING")?;
-    let source = source.as_str().context("ENTRY_SCRIPT_MISSING")?.to_owned();
+    let source = payload.as_object_mut().and_then(|p| p.remove("script")).with_context(|| coded!("ENTRY_SCRIPT_MISSING"))?;
+    let source = source.as_str().with_context(|| coded!("ENTRY_SCRIPT_MISSING"))?.to_owned();
     let mut sources = json!({"entry_sha256": digest(source.as_bytes())});
     let compiled = unone_engine::compile_production_script(&source, native_codegen)
-        .map_err(|error| anyhow::anyhow!("SCRIPT_COMPILE_FAILED: {error}"))?;
+        .map_err(|error| anyhow::anyhow!(coded!("SCRIPT_COMPILE_FAILED", "{error}")))?;
     let decl =
         unone_engine::ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len() };
     payload["script_bytecode"] = serde_json::to_value(&decl)?;
@@ -235,7 +242,7 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
         sources["modules"] =
             json!(modules.iter().map(|(path, text)| (path.clone(), digest(text.as_bytes()))).collect::<std::collections::BTreeMap<_, _>>());
         let compiled = unone_engine::compile_production_modules(&modules, native_codegen)
-            .map_err(|error| anyhow::anyhow!("SCRIPT_COMPILE_FAILED: {error}"))?;
+            .map_err(|error| anyhow::anyhow!(coded!("SCRIPT_COMPILE_FAILED", "{error}")))?;
         let decl = unone_engine::ScriptModuleBytecodeDecl {
             source: "script-modules.luaubc".into(),
             format: compiled.format,
@@ -263,14 +270,17 @@ pub(crate) fn native_shader_gate(files: &[(String, Vec<u8>)]) -> Result<()> {
     let payload: Value = serde_json::from_slice(bytes)?;
     ensure!(
         payload["scene"]["shader_materials"].as_object().is_none_or(|materials| materials.is_empty()),
-        "HOST_SHADER_UNSUPPORTED: scene.shader_materials currently requires the official WebGL2 player; native wgpu custom shaders are not implemented. Export --target web or remove custom shader declarations"
+        coded!(
+            "HOST_SHADER_UNSUPPORTED",
+            "scene.shader_materials currently requires the official WebGL2 player; native wgpu custom shaders are not implemented. Export --target web or remove custom shader declarations"
+        )
     );
     Ok(())
 }
 
 pub(super) fn push_unique_content_file(files: &mut Vec<(String, Vec<u8>)>, path: String, bytes: Vec<u8>) -> Result<()> {
     if let Some((_, existing)) = files.iter().find(|(existing_path, _)| existing_path == &path) {
-        ensure!(existing == &bytes, "PLAYER_CONTENT_CONFLICT: {path} is referenced with different bytes");
+        ensure!(existing == &bytes, coded!("PLAYER_CONTENT_CONFLICT", "{path} is referenced with different bytes"));
         return Ok(());
     }
     files.push((path, bytes));
