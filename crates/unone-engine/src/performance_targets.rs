@@ -249,9 +249,16 @@ fn frame_over(report: &PerformanceReport, target: f64) -> Diagnostic {
             "profile": report.profile,
         }),
     );
+    diagnostic.suggested_actions.push(frame_action(report, dominant.map(|phase| phase.name.as_str()), spans.first().copied()));
+    diagnostic
+}
+
+/// What to do about a slow frame, by the phase that costs most (and, for
+/// script, the costliest span).
+fn frame_action(report: &PerformanceReport, dominant: Option<&str>, costliest: Option<&SpanCost>) -> ActionSuggestion {
     let counts = &report.counts;
-    let action = match dominant.map(|phase| phase.name.as_str()) {
-        Some("script") => match spans.first() {
+    match dominant {
+        Some("script") => match costliest {
             Some(span) => suggestion(
                 "optimise_span",
                 format!("Start with span '{}' ({:.3} ms a call, {} calls), then measure again.", span.name, span.mean_ms, span.calls),
@@ -280,9 +287,7 @@ fn frame_over(report: &PerformanceReport, target: f64) -> Diagnostic {
             ),
         ),
         _ => suggestion("measure_again", "Measure again with more frames to see which phase costs most.".to_string()),
-    };
-    diagnostic.suggested_actions.push(action);
-    diagnostic
+    }
 }
 
 fn startup_over(report: &PerformanceReport, total: f64, target: f64) -> Diagnostic {
