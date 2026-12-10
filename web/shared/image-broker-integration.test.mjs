@@ -129,7 +129,7 @@ test('actual failure cleanup accepts the exported UI-disabled stub and retires t
     scheduler:{stop:()=>trace.push('scheduler')},resourceHost:{close:()=>trace.push('resources')},imageGroupHost:null,renderer:{},disposeRenderer:()=>trace.push('renderer'),
     imageAssets:retire('images'),audio:retire('audio'),backend:{close:()=>trace.push('backend')},
     startupScreen:createStartupScreen({schedule(){}}),document:{body:{dataset:{}}},console:{error(){}}};
-  const producer=fs.readFileSync(new URL('../../crates/unone-cli/src/export.rs',import.meta.url),'utf8');
+  const producer=fs.readFileSync(new URL('../../crates/unone-cli/src/export/templates.rs',import.meta.url),'utf8');
   const line=producer.split(/\r?\n/).find(value=>value.includes('const disabledUiCompleted =')&&value.includes('const createCanvasUi ='));
   assert(line,'use the real exporter stub, not an invented disabled-host contract');
   const disabled=JSON.parse(line.trim().replace(/,$/,''));

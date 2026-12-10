@@ -8,8 +8,9 @@ let helpers={};
 try { helpers=await import('./player-input.js'); }
 catch(error) { if(error.code!=='ERR_MODULE_NOT_FOUND')throw error; }
 const source=readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
-const native=readFileSync(new URL('../../crates/unone-native-player/src/lib.rs',import.meta.url),'utf8');
-const mappings=[...native.slice(native.indexOf('fn key_action('),native.indexOf('\nfn hash('))
+const native=readFileSync(new URL('../../crates/unone-native-player/src/keyboard.rs',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const keyAction=native.indexOf('fn key_action(');
+const mappings=[...native.slice(keyAction,native.indexOf('\n}\n',keyAction))
   .matchAll(/KeyCode::(\w+)\s*=>\s*Some\("([^"]+)"\)/g)].map(m=>[m[1],m[2]]);
 
 function harness() {

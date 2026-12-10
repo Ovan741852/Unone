@@ -70,7 +70,7 @@ function pngPixels() {
 }
 
 test('static mesh UV plus TextureLoader flipY matches native 1-v for asymmetric PNG',()=>{
-  assert.ok(native('render.rs').includes('uvs[i * 2], 1. - uvs[i * 2 + 1]'));
+  assert.ok(native('render/meshes.rs').includes('uvs[i * 2], 1. - uvs[i * 2 + 1]'));
   const pixels=pngPixels(),texture=new THREE.Texture();
   const mesh={version:1,positions:[-1,-1,0,1,-1,0,-1,1,0,1,1,0],
     uvs:[0.25,0.25,0.75,0.25,0.25,0.75,0.75,0.75],indices:[0,1,2,1,3,2],texture:'texture://test'};
@@ -117,7 +117,7 @@ async function adapter(t) {
 }
 
 test('official host texture sampling matches native nearest clamp and one mip',async t=>{
-  const source=native('render.rs');
+  const source=native('render/textures.rs');
   assert.ok(source.includes('mag_filter: wgpu::FilterMode::Nearest'));
   assert.ok(source.includes('min_filter: wgpu::FilterMode::Nearest'));
   const {context}=await adapter(t),texture=context.root.children[0].material.map;

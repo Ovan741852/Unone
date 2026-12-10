@@ -1,6 +1,6 @@
-// Check that player templates still satisfy crates/unone-cli/src/export.rs replace_required()
+// Check that player templates still satisfy crates/unone-cli/src/export/templates.rs replace_required()
 // targets and PROFILE_/DEVELOPER_ markers, then write production/development substituted main.js.
-// Usage: node tools/profiling/claude-c01-export-sim.mjs <export.rs> <templates/web> <out-dir>
+// Usage: node tools/profiling/claude-c01-export-sim.mjs <export/templates.rs> <templates/web> <out-dir>
 import fs from 'node:fs';
 const [exportRs,tpl,out]=process.argv.slice(2);const rs=fs.readFileSync(exportRs,'utf8');
 const BS=String.fromCharCode(92),unrust=s=>s.split(BS+'"').join('"').split(BS+BS).join(BS);

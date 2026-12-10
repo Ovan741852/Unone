@@ -1,5 +1,5 @@
 // The refresh tool assembles a production player like `game export web`, so it
-// must write the same resolved error_policy (crates/unone-cli/src/export.rs).
+// must write the same resolved error_policy (crates/unone-cli/src/export/presentation.rs resolve_error_policy).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveErrorPolicy} from './web-export-content.mjs';

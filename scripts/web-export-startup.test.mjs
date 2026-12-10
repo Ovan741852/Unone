@@ -1,5 +1,5 @@
 // The refresh tool writes the startup screen like `game export web` does
-// (crates/unone-cli/src/export.rs apply_startup_screen and its test).
+// (crates/unone-cli/src/export/presentation.rs apply_startup_screen; its test is in export.rs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

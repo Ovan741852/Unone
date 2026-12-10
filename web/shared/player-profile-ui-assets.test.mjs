@@ -29,7 +29,7 @@ test('actual main UI draw span receives lightweight correlation fields without a
  }finally{f.ui.dispose();}
 });
 
-for(const producerPath of ['../../scripts/web-export-host.mjs','../../crates/unone-cli/src/export.rs'])test(`actual UI-disabled producer ${producerPath} supports production profile-on without asset observation`,async()=>{
+for(const producerPath of ['../../scripts/web-export-host.mjs','../../crates/unone-cli/src/export/templates.rs'])test(`actual UI-disabled producer ${producerPath} supports production profile-on without asset observation`,async()=>{
  const producer=fs.readFileSync(new URL(producerPath,import.meta.url),'utf8'),line=producer.split(/\r?\n/).find(value=>value.includes('const disabledUiCompleted')&&value.includes('const createCanvasUi'));
  assert(line,'Actual producer UI-off replacement exists');const begin=line.indexOf('const disabledUiCompleted'),end=line.lastIndexOf('"'),stub=line.slice(begin,end);
  const context={profiler:null,uiRenderer:null,location:{search:'?unone_profile=1'},window:{},document:{body:{dataset:{}}},createPlayerProfiler,playerProfileOptions};

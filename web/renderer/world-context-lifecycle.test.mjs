@@ -8,7 +8,7 @@ import {createTextureCachePolicy} from './texture-cache-policy.js';
 const source=await readFile(new URL('./three.js',import.meta.url),'utf8');
 const section=(start,end)=>source.slice(source.indexOf(`  function ${start}(`),source.indexOf(end,source.indexOf(`  function ${start}(`)));
 test('actual disabled-particle export stub implements the ordinary world owner lifecycle without GPU work',async()=>{
- const exporter=await readFile(new URL('../../crates/unone-cli/src/export.rs',import.meta.url),'utf8'),line=exporter.split('\n').find(line=>line.includes('"const createParticleRenderer = () =>'));
+ const exporter=await readFile(new URL('../../crates/unone-cli/src/export/templates.rs',import.meta.url),'utf8'),line=exporter.split('\n').find(line=>line.includes('"const createParticleRenderer = () =>'));
  assert.ok(line,'official exporter particle stub');const declaration=JSON.parse(line.trim().replace(/,$/,'')),disabled=new Function(`${declaration}\nreturn createParticleRenderer();`)();
  assert.equal(typeof disabled.contextLost,'function');assert.doesNotThrow(()=>disabled.contextLost(()=>{throw Error('disabled owner cannot own GPU resources');}));
  const context={particles:disabled};vm.createContext(context);vm.runInContext('particles.contextLost(()=>{throw Error("unreachable")});',context);
