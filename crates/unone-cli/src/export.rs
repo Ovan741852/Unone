@@ -1,126 +1,11 @@
-pub(crate) const WEB_FILES: &[&str] = &[
-        "player/main.js",
-        "renderer/three.js",
-        "renderer/webgl-desynchronized.js",
-        "renderer/mesh.js",
-        "renderer/projected.js",
-        "renderer/ui-image-batch-prefix.js",
-        "renderer/ui-gpu.js",
-        "renderer/ui-text-atlas-policy.js",
-        "renderer/mesh-entities.js",
-        "renderer/geometry3d.js",
-        "renderer/data-textures.js",
-        "renderer/world-curvature.js",
-        "renderer/projected-frame-shaders.js",
-        "renderer/projected-frame-material.js",
-        "renderer/projected-frame-draws.js",
-        "renderer/projected-frame-target-query.js",
-        "renderer/projected-frame-target.js",
-        "renderer/projected-frame-pass.js",
-        "renderer/projected-frame-profile.js",
-        "renderer/projected-frame-gouraud-profile.js",
-        "renderer/projected-frame-validator.js",
-        "renderer/projected-frame-policy.js",
-        "renderer/projected-frame-publication.js",
-        "shared/projected-frame.mjs",
-        "shared/projected-frame-material.mjs",
-        "renderer/projected-raster.js",
-        "renderer/projected-raster-target.js",
-        "renderer/projected-raster-shaders.js",
-        "renderer/projected-raster-policy.js",
-        "renderer/projected-raster-capability.js",
-        "renderer/startup-presentation-state.js",
-        "renderer/projected-raster-validator.js",
-        "renderer/projected-raster-profile.js",
-        "renderer/projected-raster-profile-expected.js",
-        "renderer/renderer-clear-lifecycle.js",
-        "shared/startup-presentation.mjs",
-        "shared/startup-screen.mjs",
-        "shared/player-completion.mjs",
-        "shared/player-performance-feed.mjs",
-        "shared/player-memory.mjs",
-        "shared/retained-image-generation.mjs",
-        "shared/save-publication.mjs",
-        "shared/player-seed.mjs",
-        "shared/player-errors.mjs",
-        "shared/ui-tree-publication.mjs",
-        "shared/world-field-publication.mjs",
-        "shared/entity-poses.mjs",
-        "renderer/presentation3d.js",
-        "shared/projected-geometry.js",
-        "shared/projected-base64.js",
-        "renderer/instances3d.js",
-        "renderer/bloom.js",
-        "renderer/bloom-timer.js",
-        "renderer/lighting.js",
-        "renderer/hdr.js",
-        "renderer/effekseer.js",
-        "renderer/particles.js",
-        "renderer/vfx.js",
-        "renderer/vfx-contract.js",
-        "renderer/vfx-batch.js",
-        "renderer/vfx-player.js",
-        "renderer/vfx-native.js",
-        "renderer/shader-materials.js",
-        "renderer/link-loss.js",
-        "renderer/sprite-cells.js",
-        "renderer/sprite-resources.js",
-        "renderer/sprite-presentation.js",
-        "renderer/sprite-batches.js",
-        "renderer/texture-cache-policy.js",
-        "shared/ui-tree.js",
-        "shared/canvas-ui.mjs",
-        "shared/ui-text-input.mjs",
-        "shared/ui-cursor.mjs",
-        "shared/ui-style.mjs",
-        "shared/ui-presentation.mjs",
-        "shared/ui-image-batch.mjs",
-        "shared/ui-scroll.mjs",
-        "shared/ui-follow.mjs",
-        "shared/ui-contract.mjs",
-        "shared/ui-geometry.mjs",
-        "shared/host-input.js",
-        "shared/player-input.js",
-        "shared/ordered-physical-events.mjs",
-        "shared/ordered-physical-queue.mjs",
-        "shared/ordered-physical-router.mjs",
-        "shared/physical-input.js",
-        "shared/network-host.mjs",
-        "shared/webgpu-snapshot.js",
-        "shared/heightfields.js",
-        "shared/audio-playback.js",
-        "shared/asset-encoding.js",
-        "shared/image-dimensions.mjs",
-        "shared/load-project.js",
-        "shared/fixed-step-scheduler.mjs",
-        "shared/async-scheduler.mjs",
-        "shared/runtime-core.mjs",
-        "shared/viewport-safe-area.mjs",
-        "shared/sprite-resource-host.mjs",
-        "shared/image-group-host.mjs",
-        "shared/deferred-data-host.mjs",
-        "shared/spatial-host.mjs",
-        "shared/spatial-metrics.mjs",
-        "shared/spatial-gpu.mjs",
-        "shared/spatial.wgsl",
-        "shared/runtime-backend.mjs",
-        "shared/runtime-worker.js",
-        "shared/job-pool.mjs",
-        "shared/job-binary.mjs",
-        "shared/job-worker.js",
-        "shared/instance-transfer.mjs",
-        "shared/presentation-interpolation.mjs",
-        "shared/renderer-selection.mjs",
-        "shared/presentation-policy.mjs",
-        "shared/raster-diagnostics.mjs",
-        "shared/profile-window.js",
-        "vendor/three/three.player.min.js",
-        "vendor/three/three.webgpu.js",
-        "vendor/three/three.core.js",
-        "vendor/three/LICENSE",
-        "vendor/rapier/LICENSE",
-    ];
-use anyhow::{Context, Result, bail, ensure};
+//! `game export --target web`: the runtime, the game's content, the player
+//! templates its systems use and the presentation, sealed into one
+//! content-addressed generation.
+mod content;
+mod presentation;
+mod templates;
+
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -129,11 +14,16 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) use content::{content, native_shader_gate, precompile_scripts};
+pub(crate) use presentation::{append_presentation, resolve_error_policy};
+use presentation::apply_startup_screen;
+pub(crate) use templates::WEB_FILES;
+use templates::{patch_player_template, patch_renderer_template, template_unused};
+
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-use unone_engine::MeshAsset as StaticMesh;
 fn inside(root: &Path, relative: &str) -> Result<PathBuf> {
     ensure!(
         !Path::new(relative).is_absolute() && !relative.split(['/', '\\']).any(|p| p == ".."),
@@ -415,146 +305,6 @@ fn ensure_on_demand_data_exports(assets: &Value, manifest: &Value) -> Result<()>
     Ok(())
 }
 
-/// Template modules that only serve a disabled system, an uncompiled one, or development.
-fn template_unused(path: &str, settings: &unone_engine::SystemSettings, compiled: &[Value], development: bool) -> bool {
-    (path == "shared/profile-window.js" && !development)
-        || (path == "shared/audio-playback.js" && !settings.is_enabled("audio"))
-        || (path == "shared/ui-tree.js" && !settings.is_enabled("ui"))
-        || (path == "shared/canvas-ui.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-text-input.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-cursor.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-style.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-presentation.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-image-batch.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-scroll.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-follow.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-contract.mjs" && !settings.is_enabled("ui"))
-        || (path == "shared/ui-geometry.mjs" && !settings.is_enabled("ui"))
-        || (path == "renderer/ui-gpu.js" && !settings.is_enabled("ui"))
-        // VFX presentation statically imports particles even with simulation disabled.
-        || (path == "renderer/effekseer.js" && !settings.is_enabled("effekseer"))
-        || (path == "vendor/rapier/LICENSE" && !compiled.iter().any(|v| v == "physics3d"))
-}
-
-/// Stubs the renderer's imports of disabled systems and points it at the minified three.js build.
-fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings) -> Result<Vec<u8>> {
-    let mut text = String::from_utf8(bytes)?;
-    if !settings.is_enabled("particle") {
-        text = replace_required(
-            text,
-            "import { createParticleRenderer } from \"./particles.js?build=particle-fx-v1\";",
-            "const createParticleRenderer = () => ({draw(){}, clear(){}, contextLost(_retire){}, dispose(){}, count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});",
-        )?;
-    }
-    if !settings.is_enabled("effekseer") {
-        text = replace_required(
-            text,
-            "import {createEffects} from './effekseer.js';",
-            "const createEffects = async () => null;",
-        )?;
-    }
-    if !settings.is_enabled("ui") {
-        text = replace_required(text, "import {createGpuUi} from './ui-gpu.js';", "const createGpuUi = () => null;")?;
-    }
-    Ok(text
-        .replace(
-            "../vendor/three/three.module.js",
-            "../vendor/three/three.player.min.js",
-        )
-        .into_bytes())
-}
-
-/// Stubs the player's imports of disabled systems and fills its profiling and
-/// developer hooks for this variant.
-fn patch_player_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings, development: bool) -> Result<Vec<u8>> {
-    let mut text = String::from_utf8(bytes)?;
-    if !settings.is_enabled("ui") {
-        text = stub_player_ui(text)?;
-    }
-    if !settings.is_enabled("audio") {
-        text = replace_required(
-            text,
-            "import {createAudioPlayback} from '../shared/audio-playback.js';",
-            "const createAudioPlayback = async () => null;",
-        )?;
-    }
-    if !settings.is_enabled("save") {
-        text = replace_required(
-            text,
-            "const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}",
-            "",
-        )?;
-        text = replace_required(
-            text,
-            "try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
-            "project.restored_save=null;",
-        )?;
-    }
-    text = fill_profile_markers(text, development)?;
-    Ok(fill_developer_markers(text, development).into_bytes())
-}
-
-fn stub_player_ui(text: String) -> Result<String> {
-    let text = replace_required(
-        text,
-        "import {createCanvasUi,loadPresentationFonts} from '../shared/canvas-ui.mjs';",
-        "const disabledUiCompleted = Object.freeze({status:'completed'}); const createCanvasUi = () => ({draw:()=>disabledUiCompleted,ready:async()=>{},pointer(){return false},hitTest(){return null},releaseAll(){},setFont(){},setAssetObserver(){},assetDiagnostics:()=>null,report:()=>({backend:'disabled',nodes:0,render_regions:0,assets:[],diagnostics:[]})}); const loadPresentationFonts = async () => {};",
-    )?;
-    let text = replace_required(text,
-        "import {createUiTextInputHost} from '../shared/ui-text-input.mjs';",
-        "const createUiTextInputHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,setExternalInput(){},suspend(){},dispose(){}});")?;
-    let text = replace_required(text,
-        "import {createUiCursorHost,loadCursorImage} from '../shared/ui-cursor.mjs';",
-        "const createUiCursorHost = () => ({update:()=>disabledUiCompleted,ready:async()=>{},dispose(){},report:()=>({kind:'default'})}); const loadCursorImage = async () => null;")?;
-    let text = replace_required(text,
-        "import {createUiScrollHost} from '../shared/ui-scroll.mjs';",
-        "const createUiScrollHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});")?;
-    replace_required(text,
-        "import {createUiFollow} from '../shared/ui-follow.mjs';",
-        "const createUiFollow = () => ({resolve:s=>s});")
-}
-
-/// Development players get the profile window's code at each marker; production players get nothing there.
-fn fill_profile_markers(mut text: String, development: bool) -> Result<String> {
-    for (marker, code) in [
-        (
-            "/* PROFILE_IMPORT */",
-            "import {createProfileWindow} from '../shared/profile-window.js';",
-        ),
-        (
-            "/* PROFILE_INIT */",
-            "const profileWindow=createProfileWindow();",
-        ),
-        (
-            "/* PROFILE_FRAME */",
-            "profileWindow.frame(renderMs,{start_ms:began,frame:snapshot.world?.frame??snapshot.frame,paused:frozen});",
-        ),
-        ("/* PROFILE_INPUT */", "const inputEnd=performance.now();"),
-        ("/* PROFILE_TICK_END */", "const tickEnd=performance.now();"),
-        ("/* PROFILE_TICK */", ""),
-        (
-            "/* PROFILE_POST_TICK */",
-            "const postEnd=performance.now();profileWindow.tick({frame:snapshot.world?.frame??snapshot.frame,start_ms:began,end_ms:postEnd,input_ms:inputEnd-began,wasm_tick_publish_ms:tickEnd-inputEnd,decode_ms:decodeEnd-tickEnd,post_tick_ms:postEnd-decodeEnd});",
-        ),
-        (
-            "/* PROFILE_WAKE */",
-            "onWake:span=>profileWindow.wake(span),",
-        ),
-        (
-            "/* PROFILE_ERROR */",
-            "profileWindow.stop({dropped_steps:scheduler?.totalDroppedSteps??0});",
-        ),
-    ] {
-        text = replace_required(text, marker, if development { code } else { "" })?;
-    }
-    Ok(text)
-}
-
-/// Development players connect the developer panel at its markers; production players drop the markers.
-fn fill_developer_markers(text: String, development: bool) -> String {
-    if development {text.replace("/* DEVELOPER_IMPORT */", "import {createDeveloper} from '../developer/main.js';\nconst developer=createDeveloper();").replace("/* DEVELOPER_CONNECT */", "developer.connect({profileWindow,getSnapshot:()=>snapshot,acceptSnapshot,coreRequest,setTransport,restart,backendReport:()=>backend.report(),getStats:()=>({...lastStats,dropped_steps:scheduler?.totalDroppedSteps??0}),getBoot:()=>metrics,draw,tick:tickOnce,releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>renderer.setBloom(value),queueInput:frame=>{manualInput=frame;}});")} else {text.replace("/* DEVELOPER_IMPORT */", "").replace("/* DEVELOPER_CONNECT */", "")}
-}
-
 /// Effekseer's vendor files ship when the system is enabled or any asset is an Effekseer effect.
 fn uses_effekseer(settings: &unone_engine::SystemSettings, assets: &Value) -> bool {
     settings.is_enabled("effekseer") || assets["assets"]
@@ -626,9 +376,73 @@ fn validate_runtime_packages(
     Ok(())
 }
 
+struct WebFileContent {
+    bytes: Vec<u8>,
+    sha256: String,
+}
+
+impl WebFileContent {
+    fn new(bytes: Vec<u8>) -> Self {
+        let sha256 = digest(&bytes);
+        Self { bytes, sha256 }
+    }
+}
+
+struct WebGeneration {
+    root: String,
+    files: Vec<(String, Rc<WebFileContent>)>,
+}
+
+impl WebGeneration {
+    fn inventory(&self) -> Vec<Value> {
+        self.files.iter().map(|(path, content)| {
+            json!({"path": path, "bytes": content.bytes.len(), "sha256": content.sha256})
+        }).collect()
+    }
+
+    fn write_files(&self, output: &Path) -> Result<()> {
+        for (path, content) in &self.files {
+            // A legacy alias is independently writable after export.
+            let destination = output.join(path);
+            fs::create_dir_all(destination.parent().unwrap())?;
+            fs::write(destination, &content.bytes)?;
+        }
+        Ok(())
+    }
+}
+
+/// The generation and each legacy destination share their in-memory bytes and digest.
+fn seal_web_generation(files: Vec<(String, Vec<u8>)>, index: &str) -> Result<WebGeneration> {
+    ensure!(!index.contains("<base"), "PLAYER_BASE_CONFLICT: template must not supply a base element");
+    let mut files: Vec<_> = files.into_iter()
+        .map(|(path, bytes)| (path, Rc::new(WebFileContent::new(bytes)))).collect();
+    // Identity includes every supplied row, even when equivalent destinations coalesce below.
+    let mut inventory: Vec<_> = files.iter().map(|(path, content)| (path, &content.sha256)).collect();
+    inventory.sort_unstable();
+    let identity = serde_json::to_vec(&(index, inventory))?;
+    let root = format!("releases/{}/", digest(&identity));
+    let index = replace_required(index.to_owned(), "<head>", &format!("<head><base href=\"{root}\">"))?;
+
+    let count = files.len();
+    files.reserve(count + 1);
+    for i in 0..count {
+        let (path, content) = &files[i];
+        files.push((format!("{root}{path}"), Rc::clone(content)));
+    }
+    files.push(("index.html".to_owned(), Rc::new(WebFileContent::new(index.into_bytes()))));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.dedup_by(|a, b| a.0 == b.0 && a.1.bytes == b.1.bytes);
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, _) in &files {
+        ensure!(seen.insert(path.replace('\\', "/").to_lowercase()), "export destination collision: {path}");
+    }
+    Ok(WebGeneration { root, files })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unone_engine::MeshAsset as StaticMesh;
     #[test]
     fn package_metadata_gate_uses_generic_exact_versions_and_validates_present_maps() {
         use std::collections::BTreeMap;
@@ -1171,470 +985,4 @@ mod tests {
                 .contains("already exists")
         );
     }
-}
-
-/// Write the error policy a player runs into its presentation.json, so the
-/// exported player never guesses its own variant. A development player fails
-/// fast like every CLI run; a production Web or native player recovers by
-/// default.
-pub(crate) fn resolve_error_policy(presentation: &mut crate::hosts::PresentationSettings, files: &mut [(String, Vec<u8>)], development: bool) -> Result<unone_engine::ErrorPolicy> {
-    let policy = if development { unone_engine::ErrorPolicy::strict() } else { presentation.error_policy.unwrap_or(unone_engine::ErrorPolicy::release()) };
-    presentation.error_policy = Some(policy);
-    let file = files.iter_mut().find(|(path, _)| path == "content/presentation.json").context("content/presentation.json missing")?;
-    file.1 = serde_json::to_vec(&*presentation)?;
-    Ok(policy)
-}
-
-/// Shared validated host payload and asset bytes for all player exporters.
-pub(crate) fn append_presentation(project:&Path, files:&mut Vec<(String,Vec<u8>)>)->Result<crate::hosts::PresentationSettings> {
-    let presentation = crate::hosts::load_presentation(project)?.unwrap_or_default();
-    presentation.validate_renderer()?;
-    presentation.ui.validate_fonts()?;
-    for path in &presentation.renderer_files {
-        validate_renderer_file_path(path)?;
-        push_unique_content_file(files, format!("content/{path}"), fs::read(inside(project, path)?)?)?;
-    }
-    for extension in &presentation.render_extensions {
-        for path in std::iter::once(&extension.module).chain(&extension.files) {
-            validate_renderer_file_path(path)?;
-            push_unique_content_file(files, format!("content/{path}"), fs::read(inside(project, path)?)?)?;
-        }
-    }
-    ensure!(presentation.job_policy.max_workers<=4 && presentation.job_policy.memory_budget_mb<=1024,"JOB_POLICY_INVALID: max_workers must be 0..4 and memory_budget_mb 0..1024");
-    if let Some(path)=&presentation.ui.font_source {
-        append_font(project, path, files)?;
-    }
-    for face in &presentation.ui.fonts {
-        append_font(project, &face.source, files)?;
-    }
-    if let Some(logo) = presentation.startup.as_ref().and_then(|startup| startup.logo.as_ref()) {
-        let bytes = fs::read(inside(project, logo).with_context(|| format!("STARTUP_LOGO_MISSING: {logo}"))?)?;
-        crate::hosts::validate_startup_logo(logo, &bytes)?;
-        push_unique_content_file(files, format!("content/{logo}"), bytes)?;
-    }
-    push_unique_content_file(files, "content/presentation.json".into(), serde_json::to_vec(&presentation)?)?;
-    Ok(presentation)
-}
-
-const STARTUP_LOGO_BEGIN: &str = "<!--UNONE_STARTUP_LOGO-->";
-const STARTUP_LOGO_END: &str = "<!--/UNONE_STARTUP_LOGO-->";
-const STARTUP_THEME: &str = "/*UNONE_STARTUP_THEME*/";
-
-/// Writes the project's startup screen into the player page, so the logo and
-/// background show before any script loads. scripts/web-export-host.mjs
-/// applies the same rules for source refreshes.
-pub(crate) fn apply_startup_screen(mut index: String, startup: Option<&crate::hosts::StartupScreen>, name: &str) -> Result<String> {
-    let Some(startup) = startup else { return Ok(index) };
-    if let Some(logo) = &startup.logo {
-        ensure!(index.matches(STARTUP_LOGO_BEGIN).count() == 1 && index.matches(STARTUP_LOGO_END).count() == 1,
-            "PLAYER_TEMPLATE_CONTRACT_CHANGED: expected one startup logo region");
-        let (begin, end) = (index.find(STARTUP_LOGO_BEGIN).unwrap(), index.find(STARTUP_LOGO_END).unwrap() + STARTUP_LOGO_END.len());
-        ensure!(begin < end, "PLAYER_TEMPLATE_CONTRACT_CHANGED: startup logo region is out of order");
-        index.replace_range(begin..end, &format!("<img class=\"unone-startup-logo\" src=\"content/{}\" alt=\"{}\">", html_attribute(logo), html_attribute(name)));
-    }
-    if let Some(background) = &startup.background {
-        // The page's own colours suit its dark default; a light background also
-        // gets the theme's darker bar and error colours (unone_engine::StartupTheme).
-        let theme = unone_engine::StartupTheme::for_background(Some(background)).map_err(anyhow::Error::msg)?;
-        let color = unone_engine::hex_color;
-        let mut css = format!("#unone-startup{{--startup-bg:{};--startup-fg:{}", color(theme.background), color(theme.foreground));
-        if theme.is_light() {
-            css += &format!(";--startup-accent:{};--startup-error:{}", color(theme.accent), color(theme.error));
-        }
-        css.push('}');
-        index = replace_required(index, STARTUP_THEME, &css)?;
-    }
-    Ok(index)
-}
-
-fn html_attribute(value: &str) -> String {
-    value.replace('&', "&amp;").replace('"', "&quot;").replace('\'', "&#39;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-
-fn append_font(project: &Path, path: &str, files: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
-    ensure!(!path.is_empty() && !path.contains(['\\', ':', '%', '?', '#']) && !path.chars().any(char::is_control)
-        && !path.starts_with('/') && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
-        "UI_FONT_PATH_INVALID: fonts must use safe project-relative forward-slash paths: {path}");
-    let bytes = fs::read(inside(project, path)?)?;
-    ensure!(!bytes.is_empty(), "UI_FONT_EMPTY: packaged font must not be empty: {path}");
-    push_unique_content_file(files, format!("content/{path}"), bytes)
-}
-
-fn validate_renderer_file_path(path: &str) -> Result<()> {
-    ensure!(!path.is_empty() && !path.contains(['\\', ':', '%', '?', '#']) && !path.chars().any(char::is_control)
-        && !path.starts_with('/') && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
-        "RENDERER_PATH_INVALID: custom renderer files must use safe project-relative forward-slash paths: {path}");
-    Ok(())
-}
-
-/// Replaces the payload's entry and module sources with production bytecode
-/// served beside it, so the player neither parses source out of JSON nor
-/// compiles at load. Every module is compiled, required at start or not.
-/// `native_codegen` must match the target runtime, whose bytecode format
-/// includes its type-information level. Returns the SHA-256 of each source it
-/// compiled, so tools that check an export against its project (the image
-/// plan publisher) can still do so once the source is gone.
-pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_codegen: bool) -> Result<Value> {
-    let index = files.iter().position(|(path, _)| path == "content/project.json").context("content/project.json missing")?;
-    let mut payload: Value = serde_json::from_slice(&files[index].1)?;
-    let source = payload.as_object_mut().and_then(|p| p.remove("script")).context("ENTRY_SCRIPT_MISSING")?;
-    let source = source.as_str().context("ENTRY_SCRIPT_MISSING")?.to_owned();
-    let mut sources = json!({"entry_sha256": digest(source.as_bytes())});
-    let compiled = unone_engine::compile_production_script(&source, native_codegen)
-        .map_err(|error| anyhow::anyhow!("SCRIPT_COMPILE_FAILED: {error}"))?;
-    let decl = unone_engine::ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len() };
-    payload["script_bytecode"] = serde_json::to_value(&decl)?;
-    let mut bytecode_files = vec![(decl.source, compiled.bytes)];
-    if let Some(modules) = payload.as_object_mut().and_then(|p| p.remove("script_modules")) {
-        let modules: std::collections::BTreeMap<String, String> = serde_json::from_value(modules)?;
-        sources["modules"] = json!(modules.iter().map(|(path, text)| (path.clone(), digest(text.as_bytes()))).collect::<std::collections::BTreeMap<_, _>>());
-        let compiled = unone_engine::compile_production_modules(&modules, native_codegen)
-            .map_err(|error| anyhow::anyhow!("SCRIPT_COMPILE_FAILED: {error}"))?;
-        let decl = unone_engine::ScriptModuleBytecodeDecl { source: "script-modules.luaubc".into(), format: compiled.format,
-            byte_length: compiled.bytes.len(), modules: compiled.modules };
-        payload["script_module_bytecode"] = serde_json::to_value(&decl)?;
-        bytecode_files.push((decl.source, compiled.bytes));
-    }
-    let encoded = serde_json::to_vec(&payload)?;
-    unone_engine::HostProject::parse(&encoded).map_err(|e| anyhow::anyhow!(e.explanation))?;
-    files[index].1 = encoded;
-    for (source, bytes) in bytecode_files {
-        push_unique_content_file(files, format!("content/{source}"), bytes)?;
-    }
-    Ok(sources)
-}
-
-/// Initial engine-owned custom shader API executes on the WebGL2 player only.
-/// Native exports must report the gap instead of silently dropping the effect.
-pub(crate) fn native_shader_gate(files: &[(String, Vec<u8>)]) -> Result<()> {
-    let Some((_, bytes)) = files.iter().find(|(path, _)| path == "content/project.json") else { return Ok(()); };
-    let payload: Value = serde_json::from_slice(bytes)?;
-    ensure!(payload["scene"]["shader_materials"].as_object().is_none_or(|materials| materials.is_empty()),
-        "HOST_SHADER_UNSUPPORTED: scene.shader_materials currently requires the official WebGL2 player; native wgpu custom shaders are not implemented. Export --target web or remove custom shader declarations");
-    Ok(())
-}
-
-struct WebFileContent {
-    bytes: Vec<u8>,
-    sha256: String,
-}
-
-impl WebFileContent {
-    fn new(bytes: Vec<u8>) -> Self {
-        let sha256 = digest(&bytes);
-        Self { bytes, sha256 }
-    }
-}
-
-struct WebGeneration {
-    root: String,
-    files: Vec<(String, Rc<WebFileContent>)>,
-}
-
-impl WebGeneration {
-    fn inventory(&self) -> Vec<Value> {
-        self.files.iter().map(|(path, content)| {
-            json!({"path": path, "bytes": content.bytes.len(), "sha256": content.sha256})
-        }).collect()
-    }
-
-    fn write_files(&self, output: &Path) -> Result<()> {
-        for (path, content) in &self.files {
-            // A legacy alias is independently writable after export.
-            let destination = output.join(path);
-            fs::create_dir_all(destination.parent().unwrap())?;
-            fs::write(destination, &content.bytes)?;
-        }
-        Ok(())
-    }
-}
-
-/// The generation and each legacy destination share their in-memory bytes and digest.
-fn seal_web_generation(files: Vec<(String, Vec<u8>)>, index: &str) -> Result<WebGeneration> {
-    ensure!(!index.contains("<base"), "PLAYER_BASE_CONFLICT: template must not supply a base element");
-    let mut files: Vec<_> = files.into_iter()
-        .map(|(path, bytes)| (path, Rc::new(WebFileContent::new(bytes)))).collect();
-    // Identity includes every supplied row, even when equivalent destinations coalesce below.
-    let mut inventory: Vec<_> = files.iter().map(|(path, content)| (path, &content.sha256)).collect();
-    inventory.sort_unstable();
-    let identity = serde_json::to_vec(&(index, inventory))?;
-    let root = format!("releases/{}/", digest(&identity));
-    let index = replace_required(index.to_owned(), "<head>", &format!("<head><base href=\"{root}\">"))?;
-
-    let count = files.len();
-    files.reserve(count + 1);
-    for i in 0..count {
-        let (path, content) = &files[i];
-        files.push((format!("{root}{path}"), Rc::clone(content)));
-    }
-    files.push(("index.html".to_owned(), Rc::new(WebFileContent::new(index.into_bytes()))));
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    files.dedup_by(|a, b| a.0 == b.0 && a.1.bytes == b.1.bytes);
-    let mut seen = std::collections::BTreeSet::new();
-    for (path, _) in &files {
-        ensure!(seen.insert(path.replace('\\', "/").to_lowercase()), "export destination collision: {path}");
-    }
-    Ok(WebGeneration { root, files })
-}
-fn push_unique_content_file(
-    files: &mut Vec<(String, Vec<u8>)>,
-    path: String,
-    bytes: Vec<u8>,
-) -> Result<()> {
-    if let Some((_, existing)) = files.iter().find(|(existing_path, _)| existing_path == &path) {
-        ensure!(
-            existing == &bytes,
-            "PLAYER_CONTENT_CONFLICT: {path} is referenced with different bytes"
-        );
-        return Ok(());
-    }
-    files.push((path, bytes));
-    Ok(())
-}
-
-#[cfg(test)]
-mod content_file_tests {
-    use super::{push_unique_content_file, share_data_sources};
-
-    #[test]
-    fn shared_data_sources_keep_logical_ids_loaders_and_distinct_bytes() {
-        let decl = |name: &str, loader: &str| unone_engine::DataAssetDecl {
-            id: name.into(), source: format!("{name}.bin"), loader: loader.into(), on_demand: false,
-        };
-        let mut assets = vec![decl("a", "bytes"), decl("b", "text"), decl("c", "bytes")];
-        let files = vec![
-            ("content/c.bin".into(), vec![0, 2]),
-            ("content/b.bin".into(), vec![0, 1]),
-            ("content/a.bin".into(), vec![0, 1]),
-        ];
-        share_data_sources(&mut assets, &files).unwrap();
-        assert_eq!(assets[0], decl("a", "bytes"));
-        assert_eq!(assets[1], unone_engine::DataAssetDecl { source: "a.bin".into(), ..decl("b", "text") });
-        assert_eq!(assets[2], decl("c", "bytes"));
-    }
-
-    #[test]
-    fn identical_references_are_deduplicated() {
-        let mut files = Vec::new();
-        push_unique_content_file(&mut files, "content/shared.png".into(), vec![1, 2, 3]).unwrap();
-        push_unique_content_file(&mut files, "content/shared.png".into(), vec![1, 2, 3]).unwrap();
-        assert_eq!(files.len(), 1);
-    }
-
-    #[test]
-    fn conflicting_references_are_rejected() {
-        let mut files = Vec::new();
-        push_unique_content_file(&mut files, "content/shared.png".into(), vec![1, 2, 3]).unwrap();
-        let error = push_unique_content_file(&mut files, "content/shared.png".into(), vec![9]);
-        assert!(error.is_err());
-        assert_eq!(files.len(), 1);
-    }
-}
-
-// Logical IDs and their decoders remain independent. Pick the first declared
-// source for identical packaged bytes, even when their original paths differ.
-fn share_data_sources(assets: &mut [unone_engine::DataAssetDecl], files: &[(String, Vec<u8>)]) -> Result<()> {
-    use std::collections::HashMap;
-    let packaged: HashMap<_, _> = files.iter()
-        .filter_map(|(path, bytes)| Some((path.strip_prefix("content/")?, bytes.as_slice())))
-        .collect();
-    let mut sources = HashMap::new();
-    for asset in assets {
-        let bytes = *packaged.get(asset.source.as_str()).with_context(|| format!("Missing packaged data asset {}", asset.source))?;
-        let source = sources.entry(bytes).or_insert_with(|| asset.source.clone());
-        asset.source.clone_from(source);
-    }
-    Ok(())
-}
-
-type ExportContent = (unone_engine::ProjectConfig, unone_engine::SystemSettings, Value, Vec<(String, Vec<u8>)>);
-
-pub(crate) fn content(project:&Path)->Result<ExportContent>{
-    // Imported assets' files are produced before any export reads them.
-    unone_engine::prepare_imports(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
-    let mut files=Vec::new();
-    let (config, _) = unone_engine::ProjectPaths::discover(project)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?;
-    let settings = unone_engine::SystemSettings::from_config(&config)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?;
-    let scene: Value = if let Some(path) = &config.main_scene {
-        serde_json::from_slice(&fs::read(inside(project, path)?)?)?
-    } else {
-        Value::Null
-    };
-    let job_sources: std::collections::BTreeMap<_,_>=config.job_scripts.iter().map(|(id,path)|Ok((id.clone(),fs::read_to_string(inside(project,path)?)?))).collect::<Result<_>>()?;
-    let entry = inside(project,&config.entry_script)?;
-    let script_modules = unone_engine::read_script_modules(&entry).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
-    let mut payload = json!({"job_sources":job_sources,"config":config,"script":fs::read_to_string(&entry)?,"scene":scene});
-    if !script_modules.is_empty() { payload["script_modules"] = json!(script_modules); }
-    // Every player validates api.assets.imageGroups names against the plan the
-    // project declares, whether or not its host holds the images.
-    let preloads = unone_engine::image_preload_declarations(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
-    if !preloads.groups.is_empty() { payload["image_groups"] = json!(preloads.groups); }
-    if !preloads.streams.is_empty() { payload["image_streams"] = json!(preloads.streams); }
-    // Data assets travel as content files; the payload only declares them.
-    let mut asset_catalog = Vec::new();
-    let mut data_assets: Vec<unone_engine::DataAssetDecl> = match &config.asset_manifest {
-        Some(path) => {
-            let manifest: unone_engine::AssetManifest = serde_json::from_slice(&fs::read(inside(project, path)?)?)?;
-            // Only textures can back sprite resources.
-            asset_catalog = manifest.assets.iter().filter(|asset| asset.kind == "texture2d")
-                .map(|asset| json!({"id":asset.id,"kind":asset.kind})).collect();
-            manifest.assets.iter().filter(|asset| asset.kind == "data").map(unone_engine::data_asset_decl).collect()
-        },
-        None => Vec::new(),
-    };
-    let data = data_assets.iter().filter(|asset| !asset.on_demand)
-        .map(|asset| Ok((asset.id.clone(), fs::read(inside(project, &asset.source)?)?)))
-        .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
-    if !data_assets.is_empty() {
-        payload["data_assets"] = serde_json::to_value(&data_assets)?;
-    }
-    if !asset_catalog.is_empty() {
-        payload["asset_catalog"] = serde_json::to_value(&asset_catalog)?;
-    }
-    // Exercise the exact player ingestion contract before creating any output.
-    unone_engine::HostProject::parse(&serde_json::to_vec(&payload)?)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?
-        .into_runtime_with_data(42, data)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?;
-    // Players derive the catalog from content/assets.json, which they load
-    // anyway; shipping a second copy would grow project.json by the manifest.
-    if let Some(payload) = payload.as_object_mut() { payload.remove("asset_catalog"); }
-    let assets = if let Some(path) = &config.asset_manifest {
-        let assets: unone_engine::AssetManifest =
-            serde_json::from_slice(&fs::read(inside(project, path)?)?)?;
-        ensure!(assets.version == 1, "unsupported asset manifest version");
-        for asset in &assets.assets {
-            if !["texture2d", "audio", "mesh3d", "effekseer", "data"].contains(&asset.kind.as_str()) {
-                bail!("PLAYER_DECODER_UNAVAILABLE: {} ({})", asset.id, asset.kind);
-            }
-            if asset.kind == "effekseer" {
-                ensure!(
-                    settings.is_enabled("effekseer"),
-                    "SYSTEM_DISABLED: effekseer assets require systems.effekseer=true"
-                );
-                let bytes = fs::read(inside(project, &asset.source)?)?;
-                ensure!(
-                    bytes.starts_with(b"SKFE")
-                        && bytes.get(4..8) == Some(1500_i32.to_le_bytes().as_slice()),
-                    "PLAYER_DECODER_UNAVAILABLE: {} requires legacy SKFE 1500 with declared companions",
-                    asset.id
-                );
-                let mut offset = 8usize;
-                for _ in 0..6 {
-                    let mut integer = || -> Result<usize> {
-                        let value = i32::from_le_bytes(
-                            bytes
-                                .get(offset..offset + 4)
-                                .context("EFFEKSEER_INVALID: truncated resource table")?
-                                .try_into()?,
-                        );
-                        offset += 4;
-                        ensure!(
-                            (0..=4096).contains(&value),
-                            "EFFEKSEER_INVALID: resource count/length"
-                        );
-                        Ok(value as usize)
-                    };
-                    let count = integer()?;
-                    for _ in 0..count {
-                        let length = i32::from_le_bytes(
-                            bytes
-                                .get(offset..offset + 4)
-                                .context("EFFEKSEER_INVALID: resource length")?
-                                .try_into()?,
-                        );
-                        offset += 4;
-                        ensure!(
-                            (1..=4096).contains(&length),
-                            "EFFEKSEER_INVALID: resource name"
-                        );
-                        let raw = bytes
-                            .get(offset..offset + length as usize * 2)
-                            .context("EFFEKSEER_INVALID: truncated resource name")?;
-                        offset += raw.len();
-                        let name = String::from_utf16(
-                            &raw.chunks_exact(2)
-                                .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                                .collect::<Vec<_>>(),
-                        )?;
-                        let name = name.trim_end_matches('\0').replace('\\', "/");
-                        ensure!(
-                            !name.is_empty() && !name.split('/').any(|p| p == ".."),
-                            "EFFEKSEER_INVALID: resource path"
-                        );
-                        let companion = Path::new(&asset.source)
-                            .parent()
-                            .unwrap()
-                            .join(name)
-                            .to_string_lossy()
-                            .replace('\\', "/");
-                        ensure!(
-                            asset.files.contains(&companion),
-                            "EFFEKSEER_COMPANION_MISSING: {companion}; declare it in asset.files"
-                        );
-                        inside(project, &companion)?;
-                    }
-                }
-            }
-            if asset.kind == "mesh3d" {
-                ensure!(
-                    asset.source.ends_with(".mesh.json"),
-                    "PLAYER_DECODER_UNAVAILABLE: {} requires .mesh.json conversion",
-                    asset.id
-                );
-                let data: StaticMesh =
-                    serde_json::from_slice(&fs::read(inside(project, &asset.source)?)?)?;
-                data.validate()?;
-                ensure!(
-                    assets
-                        .assets
-                        .iter()
-                        .any(|a| a.id == data.texture && a.kind == "texture2d"),
-                    "MESH_TEXTURE_MISSING: {}",
-                    data.texture
-                );
-            }
-            for path in std::iter::once(&asset.source).chain(&asset.files) {
-                push_unique_content_file(
-                    &mut files,
-                    format!("content/{path}"),
-                    fs::read(inside(project, path)?)?,
-                )?;
-            }
-        }
-        serde_json::to_value(assets)?
-    } else {
-        json!({"version":1,"assets":[]})
-    };
-    for entity in scene["entities"].as_array().into_iter().flatten() {
-        if let Some(mesh) = entity["mesh3d"]["asset"].as_str() {
-            ensure!(
-                ["mesh://primitive/box", "mesh://primitive/sphere"].contains(&mesh)
-                    || assets["assets"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|a| a["id"] == mesh && a["kind"] == "mesh3d"),
-                "PLAYER_DECODER_UNAVAILABLE: mesh {mesh}; declare a supported mesh asset"
-            );
-        }
-    }
-    if !data_assets.is_empty() {
-        share_data_sources(&mut data_assets, &files)?;
-        payload["data_assets"] = serde_json::to_value(&data_assets)?;
-    }
-    push_unique_content_file(
-        &mut files,
-        "content/project.json".into(),
-        serde_json::to_vec(&payload)?,
-    )?;
-    push_unique_content_file(
-        &mut files,
-        "content/assets.json".into(),
-        serde_json::to_vec(&assets)?,
-    )?;
-    Ok((config,settings,assets,files))
 }
