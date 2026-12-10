@@ -277,75 +277,84 @@ impl Registry {
             return Ok(());
         }
         for receipt in &input.resources {
-            let Some(record) = self.records.get(&receipt.id) else {
-                continue;
-            };
-            if record.state == receipt.state
-                && record.epoch == receipt.epoch
-                && record.bytes == receipt.bytes
-                && record.error == receipt.error
-            {
-                continue;
-            }
-            let committed = self.owners.values().any(|r| r.id == receipt.id);
-            if ((record.released || record.caller.strong_count() == 0) && !committed) || receipt.epoch < record.epoch {
-                continue;
-            }
-            let record = Rc::make_mut(&mut self.records).get_mut(&receipt.id).unwrap();
-            record.state = receipt.state;
-            record.epoch = receipt.epoch;
-            record.bytes = receipt.bytes;
-            record.error = receipt.error.clone();
-            for c in Rc::make_mut(&mut self.commits).values_mut().filter(|c| c.resource_id == receipt.id) {
-                let c = Rc::make_mut(c);
-                if c.status.epoch != receipt.epoch || receipt.state != SpriteResourceState::Ready {
-                    c.status.submitted_revision = None;
-                    c.status.state = "pending".into();
-                    c.status.epoch = receipt.epoch;
-                    c.status.error = None;
-                }
-            }
+            self.resource_feedback(receipt);
         }
         for receipt in &input.appearances {
-            let Some(c) = self.commits.get(&receipt.entity) else {
-                continue;
-            };
-            if receipt.revision != c.status.requested_revision {
-                continue;
-            }
-            if !c.appearance.visible {
-                // Rendering absence needs no retained texture, including after restore.
-                if receipt.epoch < c.status.epoch {
-                    continue;
-                }
-            } else {
-                let Some(r) = self.records.get(&c.resource_id) else {
-                    continue;
-                };
-                if receipt.epoch != r.epoch || (receipt.state == SpriteSubmissionState::Submitted && r.state != SpriteResourceState::Ready)
-                {
-                    continue;
-                }
-            }
-            let state = match receipt.state {
-                SpriteSubmissionState::Submitted => "submitted",
-                SpriteSubmissionState::Error => "error",
-            };
-            let submitted = (receipt.state == SpriteSubmissionState::Submitted).then_some(receipt.revision);
-            if c.status.epoch == receipt.epoch
-                && c.status.error == receipt.error
-                && c.status.state == state
-                && c.status.submitted_revision == submitted
-            {
-                continue;
-            }
-            let c = Rc::make_mut(Rc::make_mut(&mut self.commits).get_mut(&receipt.entity).unwrap());
-            c.status.epoch = receipt.epoch;
-            c.status.error = receipt.error.clone();
-            c.status.state = state.into();
-            c.status.submitted_revision = submitted;
+            self.appearance_feedback(receipt);
         }
         Ok(())
+    }
+
+    /// Takes the host's state of one resource, unless it is unchanged, stale or
+    /// for a resource nothing holds; commits on it go back to pending when its
+    /// texture changed or is not ready.
+    fn resource_feedback(&mut self, receipt: &SpriteResourceReceipt) {
+        let Some(record) = self.records.get(&receipt.id) else {
+            return;
+        };
+        if record.state == receipt.state && record.epoch == receipt.epoch && record.bytes == receipt.bytes && record.error == receipt.error
+        {
+            return;
+        }
+        let committed = self.owners.values().any(|r| r.id == receipt.id);
+        if ((record.released || record.caller.strong_count() == 0) && !committed) || receipt.epoch < record.epoch {
+            return;
+        }
+        let record = Rc::make_mut(&mut self.records).get_mut(&receipt.id).unwrap();
+        record.state = receipt.state;
+        record.epoch = receipt.epoch;
+        record.bytes = receipt.bytes;
+        record.error = receipt.error.clone();
+        for c in Rc::make_mut(&mut self.commits).values_mut().filter(|c| c.resource_id == receipt.id) {
+            let c = Rc::make_mut(c);
+            if c.status.epoch != receipt.epoch || receipt.state != SpriteResourceState::Ready {
+                c.status.submitted_revision = None;
+                c.status.state = "pending".into();
+                c.status.epoch = receipt.epoch;
+                c.status.error = None;
+            }
+        }
+    }
+
+    /// Takes the host's submission of one entity's current commit, unless it is
+    /// for another revision, stale, or changes nothing.
+    fn appearance_feedback(&mut self, receipt: &SpriteAppearanceReceipt) {
+        let Some(c) = self.commits.get(&receipt.entity) else {
+            return;
+        };
+        if receipt.revision != c.status.requested_revision {
+            return;
+        }
+        if !c.appearance.visible {
+            // Rendering absence needs no retained texture, including after restore.
+            if receipt.epoch < c.status.epoch {
+                return;
+            }
+        } else {
+            let Some(r) = self.records.get(&c.resource_id) else {
+                return;
+            };
+            if receipt.epoch != r.epoch || (receipt.state == SpriteSubmissionState::Submitted && r.state != SpriteResourceState::Ready) {
+                return;
+            }
+        }
+        let state = match receipt.state {
+            SpriteSubmissionState::Submitted => "submitted",
+            SpriteSubmissionState::Error => "error",
+        };
+        let submitted = (receipt.state == SpriteSubmissionState::Submitted).then_some(receipt.revision);
+        if c.status.epoch == receipt.epoch
+            && c.status.error == receipt.error
+            && c.status.state == state
+            && c.status.submitted_revision == submitted
+        {
+            return;
+        }
+        let c = Rc::make_mut(Rc::make_mut(&mut self.commits).get_mut(&receipt.entity).unwrap());
+        c.status.epoch = receipt.epoch;
+        c.status.error = receipt.error.clone();
+        c.status.state = state.into();
+        c.status.submitted_revision = submitted;
     }
 }
 
