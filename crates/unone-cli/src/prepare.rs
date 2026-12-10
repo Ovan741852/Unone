@@ -87,19 +87,9 @@ pub(crate) fn project_preflight(
         "output": null,
         "runtime": null,
     });
-    if !matches!(target, "web" | "windows") {
+    if let Some(unsupported) = unsupported_target(target, "Choose one of those targets.") {
         value["status"] = json!("unsupported");
-        let diagnostic = retarget_to_preflight(
-            Diagnostic::error(
-                "PROJECT_PREPARE_TARGET_UNSUPPORTED",
-                "Project prepare target is unsupported",
-                format!(
-                    "project prepare supports only web and windows, not {target}. Choose one of those targets."
-                ),
-            ),
-            project,
-            request,
-        );
+        let diagnostic = retarget_to_preflight(unsupported, project, request);
         return EngineResult {
             ok: false,
             value: Some(value),
@@ -192,17 +182,9 @@ pub(crate) fn project_prepare(
 /// A target prepare does not support, or an output that already exists:
 /// the status the report takes, and why.
 fn rejected_request(target: &str, output: &Path) -> Option<(&'static str, Diagnostic)> {
-    if !matches!(target, "web" | "windows") {
-        return Some((
-            "preflight_failed",
-            Diagnostic::error(
-                "PROJECT_PREPARE_TARGET_UNSUPPORTED",
-                "Project prepare target is unsupported",
-                format!(
-                    "project prepare supports only web and windows, not {target}. Choose --target web or --target windows; Android packaging and iOS remain separate workflows."
-                ),
-            ),
-        ));
+    let choose = "Choose --target web or --target windows; Android packaging and iOS remain separate workflows.";
+    if let Some(unsupported) = unsupported_target(target, choose) {
+        return Some(("preflight_failed", unsupported));
     }
     if path_exists_including_link(output) {
         return Some((
@@ -218,6 +200,18 @@ fn rejected_request(target: &str, output: &Path) -> Option<(&'static str, Diagno
         ));
     }
     None
+}
+
+/// PROJECT_PREPARE_TARGET_UNSUPPORTED unless prepare and preflight support
+/// `target`; `choose` ends the explanation.
+fn unsupported_target(target: &str, choose: &str) -> Option<Diagnostic> {
+    (!matches!(target, "web" | "windows")).then(|| {
+        Diagnostic::error(
+            "PROJECT_PREPARE_TARGET_UNSUPPORTED",
+            "Project prepare target is unsupported",
+            format!("project prepare supports only web and windows, not {target}. {choose}"),
+        )
+    })
 }
 
 /// Sync the project, export a complete generation into the new output, then
@@ -503,6 +497,23 @@ mod tests {
             result.diagnostics[0].code,
             "PROJECT_PREPARE_TARGET_UNSUPPORTED"
         );
+    }
+
+    #[test]
+    fn prepare_and_preflight_reject_an_unsupported_target_in_their_own_words() {
+        let project = tempdir().unwrap();
+        let prepared = project_prepare(project.path(), None, "ios", &project.path().join("output"), None, false);
+        let checked = project_preflight(project.path(), None, "ios", None, false);
+        assert_eq!(checked.value.unwrap()["status"], "unsupported");
+        for (result, explanation) in [
+            (&prepared.diagnostics[0], "project prepare supports only web and windows, not ios. Choose --target web or --target windows; Android packaging and iOS remain separate workflows."),
+            (&checked.diagnostics[0], "project prepare supports only web and windows, not ios. Choose one of those targets."),
+        ] {
+            assert_eq!(result.code, "PROJECT_PREPARE_TARGET_UNSUPPORTED");
+            assert_eq!(result.summary, "Project prepare target is unsupported");
+            assert_eq!(result.explanation, explanation);
+        }
+        assert_eq!(checked.diagnostics[0].suggested_actions.last().unwrap().action, "retry_project_preflight");
     }
 
     #[test]
