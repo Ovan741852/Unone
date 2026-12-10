@@ -224,7 +224,7 @@ impl Rasterizer {
                 + h / 2.
                 + (i as f64 - (lines.len() - 1) as f64 / 2.) * size * 1.2;
             *svg += &format!(
-                "<text x='{}' y='{cy}' text-anchor='middle' dominant-baseline='central' font-family='{}' font-size='{size}' fill='white'>{}</text>",
+                "<text x='{}' y='{cy}' xml:space='preserve' text-anchor='middle' dominant-baseline='central' font-family='{}' font-size='{size}' fill='white'>{}</text>",
                 x + w / 2.,
                 escape(&self.family),
                 escape(line)

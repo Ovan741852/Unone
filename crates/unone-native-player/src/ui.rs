@@ -61,6 +61,38 @@ mod tests {
         }
     }
 
+    /// A rasterizer over the installed fonts, or none on a host without fonts.
+    fn installed_font_raster() -> Option<Rasterizer> {
+        let raster = Rasterizer::new(&empty_package(serde_json::json!({}))).unwrap();
+        let found = raster.options.fontdb.faces().next().is_some();
+        if !found {
+            eprintln!("native text pixel fixture requires an installed font");
+        }
+        found.then_some(raster)
+    }
+
+    /// One leaf alone on a 400x200 surface.
+    fn leaf_pixels(raster: &Rasterizer, node: serde_json::Value) -> Vec<u8> {
+        let tree = UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[node]})).unwrap();
+        raster.rasterize_tree(&tree, 400, 200).unwrap()
+    }
+
+    #[test]
+    fn unstyled_text_keeps_leading_and_repeated_spaces() {
+        let Some(raster) = installed_font_raster() else { return };
+        // The leftmost and rightmost columns with a lit pixel.
+        let columns = |text: &str| {
+            let node = serde_json::json!({"kind":"text","id":"t","text":text,"rect":{"x":0,"y":0,"width":100,"height":20}});
+            let lit: Vec<_> = leaf_pixels(&raster, node).chunks_exact(4).enumerate()
+                .filter(|(_, p)| p[3] > 64).map(|(at, _)| at as u32 % 400).collect();
+            (*lit.iter().min().unwrap(), *lit.iter().max().unwrap())
+        };
+        let (single, triple) = (columns("I I"), columns("I   I"));
+        assert!(triple.1 - triple.0 > single.1 - single.0 + 4, "repeated spaces widen the line: {single:?} {triple:?}");
+        let (bare, leading) = (columns("I"), columns("   I"));
+        assert!(leading.0 > bare.0 + 4, "leading spaces move centred text right: {bare:?} {leading:?}");
+    }
+
     #[test]
     fn styled_panel_opacity_border_radius_and_noninteractive_input() {
         let raster = Rasterizer::new(&empty_package(serde_json::json!({}))).unwrap();
