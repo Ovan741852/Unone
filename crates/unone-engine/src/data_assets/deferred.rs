@@ -201,54 +201,14 @@ impl super::DataAssets {
         &mut self,
         explicit: Option<&[DataAssetReceipt]>,
     ) -> Result<Vec<DataAssetReceipt>, String> {
-        let mut receipts = Vec::new();
-        let mut changes = Vec::new();
-        let load = |this: &mut Self, id: &str, request: u32| -> Option<Rc<Vec<u8>>> {
-            if let Some(bytes) = this.deferred.staged.get(&request) {
-                return Some(bytes.clone());
+        let (receipts, changes) = match explicit {
+            Some(rows) => {
+                let changes = self.explicit_changes(rows)?;
+                (rows.to_vec(), changes)
             }
-            let path = &this.decls.get(id)?.source;
-            this.reader.0.as_mut()?(path).ok().map(Rc::new)
+            None if self.reader.0.is_some() => self.native_completions(),
+            None => (Vec::new(), Vec::new()),
         };
-        if let Some(rows) = explicit {
-            for row in rows {
-                let (id, request) = row.key();
-                if self.deferred.pending.get(&request).map(String::as_str) != Some(id) {
-                    return Err(format!(
-                        "DEFERRED_DATA_REQUEST_MISMATCH: '{id}' request {request} is not active"
-                    ));
-                }
-                let bytes = if let DataAssetReceipt::Ready { sha256, .. } = row {
-                    let bytes = load(self, id, request)
-                        .ok_or_else(|| format!("DEFERRED_DATA_BYTES_MISSING: '{id}'"))?;
-                    if format!("{:x}", Sha256::digest(bytes.as_slice())) != *sha256 {
-                        return Err(format!("DEFERRED_DATA_HASH_MISMATCH: '{id}'"));
-                    }
-                    Some(bytes)
-                } else {
-                    None
-                };
-                changes.push((id.to_owned(), request, bytes));
-            }
-            receipts.extend_from_slice(rows);
-        } else if self.reader.0.is_some() {
-            let pending = Rc::clone(&self.deferred.pending);
-            for (&request, id) in pending.iter() {
-                let bytes = load(self, id, request);
-                receipts.push(match &bytes {
-                    Some(raw) => DataAssetReceipt::Ready {
-                        id: id.clone(),
-                        request,
-                        sha256: format!("{:x}", Sha256::digest(raw.as_slice())),
-                    },
-                    None => DataAssetReceipt::Failed {
-                        id: id.clone(),
-                        request,
-                    },
-                });
-                changes.push((id.clone(), request, bytes));
-            }
-        }
         if !changes.is_empty() {
             self.deferred.change()?;
         }
@@ -266,7 +226,70 @@ impl super::DataAssets {
         }
         Ok(receipts)
     }
+
+    /// What an explicit receipt set changes. Every row must answer an active
+    /// request, and a ready row's bytes must match its hash.
+    fn explicit_changes(&mut self, rows: &[DataAssetReceipt]) -> Result<Vec<Change>, String> {
+        let mut changes = Vec::new();
+        for row in rows {
+            let (id, request) = row.key();
+            if self.deferred.pending.get(&request).map(String::as_str) != Some(id) {
+                return Err(format!(
+                    "DEFERRED_DATA_REQUEST_MISMATCH: '{id}' request {request} is not active"
+                ));
+            }
+            let bytes = if let DataAssetReceipt::Ready { sha256, .. } = row {
+                let bytes = self
+                    .request_bytes(id, request)
+                    .ok_or_else(|| format!("DEFERRED_DATA_BYTES_MISSING: '{id}'"))?;
+                if format!("{:x}", Sha256::digest(bytes.as_slice())) != *sha256 {
+                    return Err(format!("DEFERRED_DATA_HASH_MISMATCH: '{id}'"));
+                }
+                Some(bytes)
+            } else {
+                None
+            };
+            changes.push((id.to_owned(), request, bytes));
+        }
+        Ok(changes)
+    }
+
+    /// With a native reader every pending request completes now: ready with
+    /// its bytes' hash, or failed.
+    fn native_completions(&mut self) -> (Vec<DataAssetReceipt>, Vec<Change>) {
+        let mut receipts = Vec::new();
+        let mut changes = Vec::new();
+        let pending = Rc::clone(&self.deferred.pending);
+        for (&request, id) in pending.iter() {
+            let bytes = self.request_bytes(id, request);
+            receipts.push(match &bytes {
+                Some(raw) => DataAssetReceipt::Ready {
+                    id: id.clone(),
+                    request,
+                    sha256: format!("{:x}", Sha256::digest(raw.as_slice())),
+                },
+                None => DataAssetReceipt::Failed {
+                    id: id.clone(),
+                    request,
+                },
+            });
+            changes.push((id.clone(), request, bytes));
+        }
+        (receipts, changes)
+    }
+
+    /// A request's bytes: staged by the host, or read through the native reader.
+    fn request_bytes(&mut self, id: &str, request: u32) -> Option<Rc<Vec<u8>>> {
+        if let Some(bytes) = self.deferred.staged.get(&request) {
+            return Some(bytes.clone());
+        }
+        let path = &self.decls.get(id)?.source;
+        self.reader.0.as_mut()?(path).ok().map(Rc::new)
+    }
 }
+
+/// One request's outcome: its asset id, the request, and its bytes when ready.
+type Change = (String, u32, Option<Rc<Vec<u8>>>);
 
 pub(crate) struct Tick {
     store: Rc<RefCell<super::DataAssets>>,
