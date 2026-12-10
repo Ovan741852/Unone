@@ -26,6 +26,7 @@ pub const MAX_COORDINATE: f32 = 1_000_000.0;
 pub const PACKED_BODY_BYTES: usize = 40;
 const PACKED_HEADER_BYTES: usize = 8;
 const PACKED_MAGIC: &[u8; 4] = b"USB1";
+const PROFILE_INVALID: &str = "SPATIAL_PROFILE_INVALID: expected bounded finite host measurements and explicit GPU timing availability";
 
 const fn default_category() -> u32 {
     1
@@ -159,15 +160,55 @@ impl SpatialExecutionProfile {
 
     pub(crate) fn validate_detailed(&self) -> Result<(), crate::diagnostics::InputDiagnostic> {
         use crate::diagnostics::InputDiagnostic;
-        const MESSAGE: &str = "SPATIAL_PROFILE_INVALID: expected bounded finite host measurements and explicit GPU timing availability";
+        if self.clock != "host_monotonic" {
+            return Err(InputDiagnostic::new(
+                PROFILE_INVALID,
+                "profile.clock",
+                serde_json::json!(self.clock),
+                serde_json::json!("host_monotonic"),
+            ));
+        }
+        self.validate_durations()?;
+        let p = &self.phases_ms;
+        for (name, value) in [("upload_bytes", self.upload_bytes), ("readback_bytes", self.readback_bytes)] {
+            if value > 1_073_741_824 {
+                return Err(InputDiagnostic::new(
+                    PROFILE_INVALID,
+                    format!("profile.{name}"),
+                    serde_json::json!(value),
+                    serde_json::json!({"max":1_073_741_824u64}),
+                ));
+            }
+        }
+        if let Some(reason) = &self.gpu_kernel_unavailable_reason
+            && (reason.is_empty() || reason.len() > 256)
+        {
+            return Err(InputDiagnostic::new(
+                PROFILE_INVALID,
+                "profile.gpu_kernel_unavailable_reason",
+                serde_json::json!({"byte_length":reason.len()}),
+                serde_json::json!({"min_bytes":1,"max_bytes":256}),
+            ));
+        }
+        if p.gpu_kernel.is_some() == self.gpu_kernel_unavailable_reason.is_some() {
+            return Err(InputDiagnostic::new(
+                PROFILE_INVALID,
+                "profile.gpu_kernel_unavailable_reason",
+                serde_json::json!({"has_gpu_kernel":p.gpu_kernel.is_some(),"has_reason":self.gpu_kernel_unavailable_reason.is_some()}),
+                serde_json::json!("exactly one of gpu_kernel measurement or unavailable reason"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The total and every measured phase: finite and within 0..=3_600_000 ms.
+    fn validate_durations(&self) -> Result<(), crate::diagnostics::InputDiagnostic> {
+        use crate::diagnostics::InputDiagnostic;
         let duration = |value: f64| value.is_finite() && (0.0..=3_600_000.0).contains(&value);
         let fact = |value: f64| if value.is_finite() { serde_json::json!(value) } else { serde_json::json!(value.to_string()) };
-        if self.clock != "host_monotonic" {
-            return Err(InputDiagnostic::new(MESSAGE, "profile.clock", serde_json::json!(self.clock), serde_json::json!("host_monotonic")));
-        }
         if !duration(self.total_ms) {
             return Err(InputDiagnostic::new(
-                MESSAGE,
+                PROFILE_INVALID,
                 "profile.total_ms",
                 fact(self.total_ms),
                 serde_json::json!({"finite":true,"min":0,"max":3_600_000}),
@@ -190,40 +231,12 @@ impl SpatialExecutionProfile {
                 && !duration(value)
             {
                 return Err(InputDiagnostic::new(
-                    MESSAGE,
+                    PROFILE_INVALID,
                     format!("profile.phases_ms.{name}"),
                     fact(value),
                     serde_json::json!({"finite":true,"min":0,"max":3_600_000}),
                 ));
             }
-        }
-        for (name, value) in [("upload_bytes", self.upload_bytes), ("readback_bytes", self.readback_bytes)] {
-            if value > 1_073_741_824 {
-                return Err(InputDiagnostic::new(
-                    MESSAGE,
-                    format!("profile.{name}"),
-                    serde_json::json!(value),
-                    serde_json::json!({"max":1_073_741_824u64}),
-                ));
-            }
-        }
-        if let Some(reason) = &self.gpu_kernel_unavailable_reason
-            && (reason.is_empty() || reason.len() > 256)
-        {
-            return Err(InputDiagnostic::new(
-                MESSAGE,
-                "profile.gpu_kernel_unavailable_reason",
-                serde_json::json!({"byte_length":reason.len()}),
-                serde_json::json!({"min_bytes":1,"max_bytes":256}),
-            ));
-        }
-        if p.gpu_kernel.is_some() == self.gpu_kernel_unavailable_reason.is_some() {
-            return Err(InputDiagnostic::new(
-                MESSAGE,
-                "profile.gpu_kernel_unavailable_reason",
-                serde_json::json!({"has_gpu_kernel":p.gpu_kernel.is_some(),"has_reason":self.gpu_kernel_unavailable_reason.is_some()}),
-                serde_json::json!("exactly one of gpu_kernel measurement or unavailable reason"),
-            ));
         }
         Ok(())
     }
