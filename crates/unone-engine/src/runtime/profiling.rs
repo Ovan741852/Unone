@@ -116,76 +116,91 @@ pub(super) fn start(lua: &Lua, frame: u64, sampling: bool) {
         return;
     }
     lua.set_interrupt(move |lua| {
-        let mut p = shared.borrow_mut();
-        if p.sampling_suspended {
-            return Ok(mlua::VmState::Continue);
-        }
-        p.hooks += 1;
-        // Clock checks themselves have a cost, especially through WASM.
-        if !p.hooks.is_multiple_of(64) {
-            return Ok(mlua::VmState::Continue);
-        }
-        let now = Instant::now();
-        if p.last_sample
-            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(1))
-        {
-            return Ok(mlua::VmState::Continue);
-        }
-        p.last_sample = Some(now);
-        let mut stack = Vec::new();
-        for level in 0..32 {
-            let Some((source, line, name)) = lua.inspect_stack(level, |d| {
-                let s = d.source();
-                (
-                    s.source
-                        .as_deref()
-                        .unwrap_or("[native]")
-                        .chars()
-                        .take(256)
-                        .collect::<String>(),
-                    s.line_defined,
-                    d.names()
-                        .name
-                        .as_deref()
-                        .unwrap_or("<anonymous>")
-                        .chars()
-                        .take(128)
-                        .collect::<String>(),
-                )
-            }) else {
-                break;
-            };
-            let key = format!("{source}:{}:{name}", line.unwrap_or(0));
-            if !p.functions.contains_key(&key) && p.functions.len() >= 1024 {
-                p.dropped += 1;
-                return Ok(mlua::VmState::Continue);
-            }
-            p.functions.entry(key.clone()).or_insert(FunctionSamples {
-                source,
-                line,
-                name,
-                ..FunctionSamples::default()
-            });
-            stack.push(key);
-        }
-        if stack.len() == 32 {
-            p.truncated += 1;
-        }
-        if stack.is_empty() {
-            return Ok(mlua::VmState::Continue);
-        }
-        if !p.stacks.contains_key(&stack) && p.stacks.len() >= 4096 {
-            p.dropped += 1;
-            return Ok(mlua::VmState::Continue);
-        }
-        p.samples += 1;
-        p.functions.get_mut(&stack[0]).unwrap().self_samples += 1;
-        for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
-            p.functions.get_mut(key).unwrap().inclusive_samples += 1;
-        }
-        *p.stacks.entry(stack).or_default() += 1;
+        sample(lua, &mut shared.borrow_mut());
         Ok(mlua::VmState::Continue)
     });
+}
+
+/// One VM safe point: every 64th checks the clock, and at most one a
+/// millisecond records the stack.
+fn sample(lua: &Lua, p: &mut Profile) {
+    if p.sampling_suspended {
+        return;
+    }
+    p.hooks += 1;
+    // Clock checks themselves have a cost, especially through WASM.
+    if !p.hooks.is_multiple_of(64) {
+        return;
+    }
+    let now = Instant::now();
+    if p.last_sample
+        .is_some_and(|last| now.duration_since(last) < Duration::from_millis(1))
+    {
+        return;
+    }
+    p.last_sample = Some(now);
+    let Some(stack) = sampled_stack(lua, p) else {
+        return;
+    };
+    if stack.is_empty() {
+        return;
+    }
+    if !p.stacks.contains_key(&stack) && p.stacks.len() >= 4096 {
+        p.dropped += 1;
+        return;
+    }
+    p.samples += 1;
+    p.functions.get_mut(&stack[0]).unwrap().self_samples += 1;
+    for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
+        p.functions.get_mut(key).unwrap().inclusive_samples += 1;
+    }
+    *p.stacks.entry(stack).or_default() += 1;
+}
+
+/// The running stack, leaf first and at most 32 deep, with every function on
+/// it registered. None (and a dropped sample) when a new function would pass
+/// the function limit.
+fn sampled_stack(lua: &Lua, p: &mut Profile) -> Option<Vec<String>> {
+    let mut stack = Vec::new();
+    for level in 0..32 {
+        let Some((source, line, name)) = lua.inspect_stack(level, |d| {
+            let s = d.source();
+            (
+                s.source
+                    .as_deref()
+                    .unwrap_or("[native]")
+                    .chars()
+                    .take(256)
+                    .collect::<String>(),
+                s.line_defined,
+                d.names()
+                    .name
+                    .as_deref()
+                    .unwrap_or("<anonymous>")
+                    .chars()
+                    .take(128)
+                    .collect::<String>(),
+            )
+        }) else {
+            break;
+        };
+        let key = format!("{source}:{}:{name}", line.unwrap_or(0));
+        if !p.functions.contains_key(&key) && p.functions.len() >= 1024 {
+            p.dropped += 1;
+            return None;
+        }
+        p.functions.entry(key.clone()).or_insert(FunctionSamples {
+            source,
+            line,
+            name,
+            ..FunctionSamples::default()
+        });
+        stack.push(key);
+    }
+    if stack.len() == 32 {
+        p.truncated += 1;
+    }
+    Some(stack)
 }
 
 #[cfg(all(test, not(feature = "phase-profile")))]
