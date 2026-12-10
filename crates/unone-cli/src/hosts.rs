@@ -184,12 +184,13 @@ pub fn lookup(id: &str) -> Option<&'static Host> {
 pub fn require_exportable(id: &str) -> Result<&'static Host> {
     match lookup(id) {
         Some(host) if host.exportable => Ok(host),
-        Some(host) if host.family == "webview-wraps-web" => bail!(
-            "SDK_TARGET_UNSUPPORTED: {id} wraps a web export in System WebView, it is not wgpu native. Export --target web, then {}. Native Android is android-arm64 or android-x86_64.",
+        Some(host) if host.family == "webview-wraps-web" => bail!(coded!(
+            "SDK_TARGET_UNSUPPORTED",
+            "{id} wraps a web export in System WebView, it is not wgpu native. Export --target web, then {}. Native Android is android-arm64 or android-x86_64.",
             host.packager
-        ),
-        Some(host) => bail!("SDK_TARGET_UNSUPPORTED: {}; {}", host.id, host.note),
-        None => bail!("SDK_TARGET_UNSUPPORTED: {id}; run game sdk inspect --json to list implemented packagers"),
+        )),
+        Some(host) => bail!(coded!("SDK_TARGET_UNSUPPORTED", "{}; {}", host.id, host.note)),
+        None => bail!(coded!("SDK_TARGET_UNSUPPORTED", "{id}; run game sdk inspect --json to list implemented packagers")),
     }
 }
 
@@ -233,7 +234,10 @@ pub fn native_wgpu_export_gate(settings: &unone_engine::SystemSettings, presenta
     for id in host.export_blocked_systems {
         ensure!(
             !settings.is_enabled(id),
-            "HOST_PRESENTATION_UNSUPPORTED: native wgpu does not render {id}; disable systems.{id} or export --target web. For a WebView APK, export web then run scripts/build-android-player.ps1."
+            coded!(
+                "HOST_PRESENTATION_UNSUPPORTED",
+                "native wgpu does not render {id}; disable systems.{id} or export --target web. For a WebView APK, export web then run scripts/build-android-player.ps1."
+            )
         );
     }
     let Some(presentation) = presentation else {
@@ -242,17 +246,34 @@ pub fn native_wgpu_export_gate(settings: &unone_engine::SystemSettings, presenta
     presentation.validate_renderer()?;
     ensure!(
         presentation.renderer_mode == RendererMode::Official,
-        "HOST_RENDERER_UNSUPPORTED: renderer_mode custom is a Web-only extension; native wgpu requires the official renderer"
+        coded!("HOST_RENDERER_UNSUPPORTED", "renderer_mode custom is a Web-only extension; native wgpu requires the official renderer")
     );
     ensure!(
         presentation.render_extensions.is_empty(),
-        "HOST_RENDER_EXTENSIONS_UNSUPPORTED: render_extensions are JavaScript passes for the official Web renderer; native wgpu has no pass registry yet"
+        coded!(
+            "HOST_RENDER_EXTENSIONS_UNSUPPORTED",
+            "render_extensions are JavaScript passes for the official Web renderer; native wgpu has no pass registry yet"
+        )
     );
     projected_frame::native_gate(presentation.projected_material_profile)?;
     physical_input::native_gate(presentation.physical_input)?;
     projected_raster::native_gate(presentation.projected_raster)?;
-    // antialias true selects 4x MSAA in the native player (single sample when
-    // omitted or false), fixed until relaunch like the Web context option.
+    let keys = web_only_fields(presentation);
+    ensure!(
+        keys.is_empty(),
+        coded!(
+            "HOST_PRESENTATION_UNSUPPORTED",
+            "player.presentation.json fields {} are not supported by native wgpu. Export --target web or remove those keys.",
+            keys.join(", ")
+        )
+    );
+    Ok(())
+}
+
+/// The declared presentation fields only the Web player reads. antialias is
+/// not one: true selects 4x MSAA in the native player (single sample when
+/// omitted or false), fixed until relaunch like the Web context option.
+fn web_only_fields(presentation: &PresentationSettings) -> Vec<&'static str> {
     let mut keys = Vec::new();
     if presentation.webgl_desynchronized.is_some() {
         keys.push("webgl_desynchronized");
@@ -278,12 +299,7 @@ pub fn native_wgpu_export_gate(settings: &unone_engine::SystemSettings, presenta
     if presentation.job_policy != JobPolicy::default() {
         keys.push("job_policy");
     }
-    ensure!(
-        keys.is_empty(),
-        "HOST_PRESENTATION_UNSUPPORTED: player.presentation.json fields {} are not supported by native wgpu. Export --target web or remove those keys.",
-        keys.join(", ")
-    );
-    Ok(())
+    keys
 }
 
 #[cfg(test)]

@@ -19,15 +19,15 @@ pub fn validate(
     if profile.is_none() {
         return Ok(());
     }
-    ensure!(official, "PROJECTED_FRAME_OFFICIAL_WEBGL_ONLY: custom renderer cannot declare material profile");
+    ensure!(official, coded!("PROJECTED_FRAME_OFFICIAL_WEBGL_ONLY", "custom renderer cannot declare material profile"));
     ensure!(
         raster == Some(super::projected_raster::ProjectedRasterPolicy::UpperLeftChecked) && aa == Some(false) && !bloom,
-        "PROJECTED_FRAME_PROFILE_UNSUPPORTED: explicit upper_left_checked/antialias false/Bloom off required"
+        coded!("PROJECTED_FRAME_PROFILE_UNSUPPORTED", "explicit upper_left_checked/antialias false/Bloom off required")
     );
     Ok(())
 }
 pub fn native_gate(profile: Option<ProjectedMaterialProfile>) -> Result<()> {
-    ensure!(profile.is_none(), "HOST_PROJECTED_FRAME_UNSUPPORTED: encoded reference Frame is official WebGL2 only");
+    ensure!(profile.is_none(), coded!("HOST_PROJECTED_FRAME_UNSUPPORTED", "encoded reference Frame is official WebGL2 only"));
     Ok(())
 }
 pub fn capability(web: bool) -> serde_json::Value {

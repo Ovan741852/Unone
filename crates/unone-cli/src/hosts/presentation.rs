@@ -104,11 +104,11 @@ impl StartupScreen {
         if let Some(logo) = &self.logo {
             ensure!(
                 safe_relative_path(logo),
-                "STARTUP_LOGO_PATH_INVALID: startup.logo must be a safe project-relative forward-slash path: {logo}"
+                coded!("STARTUP_LOGO_PATH_INVALID", "startup.logo must be a safe project-relative forward-slash path: {logo}")
             );
             ensure!(
                 startup_logo_format(logo).is_some(),
-                "STARTUP_LOGO_FORMAT_UNSUPPORTED: startup.logo must be a .png, .jpg, .jpeg, .webp or .svg file: {logo}"
+                coded!("STARTUP_LOGO_FORMAT_UNSUPPORTED", "startup.logo must be a .png, .jpg, .jpeg, .webp or .svg file: {logo}")
             );
         }
         if let Some(color) = &self.background {
@@ -133,8 +133,7 @@ fn startup_logo_format(path: &str) -> Option<&'static str> {
 pub fn validate_startup_logo(path: &str, bytes: &[u8]) -> Result<()> {
     ensure!(
         !bytes.is_empty() && bytes.len() <= STARTUP_LOGO_MAX_BYTES,
-        "STARTUP_LOGO_SIZE_INVALID: startup.logo must hold 1..{STARTUP_LOGO_MAX_BYTES} bytes, {path} has {}",
-        bytes.len()
+        coded!("STARTUP_LOGO_SIZE_INVALID", "startup.logo must hold 1..{STARTUP_LOGO_MAX_BYTES} bytes, {path} has {}", bytes.len())
     );
     let matches = match startup_logo_format(path) {
         Some("png") => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
@@ -143,7 +142,7 @@ pub fn validate_startup_logo(path: &str, bytes: &[u8]) -> Result<()> {
         Some("svg") => std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")),
         _ => false,
     };
-    ensure!(matches, "STARTUP_LOGO_FORMAT_UNSUPPORTED: {path} does not hold the image its extension names");
+    ensure!(matches, coded!("STARTUP_LOGO_FORMAT_UNSUPPORTED", "{path} does not hold the image its extension names"));
     Ok(())
 }
 
@@ -185,14 +184,14 @@ fn declared_ui_text_atlas_size<'de, D: serde::Deserializer<'de>>(deserializer: D
 impl PresentationSettings {
     pub fn validate_renderer(&self) -> Result<()> {
         if let Some(size) = self.ui_text_atlas_size {
-            ensure!(self.renderer_mode == RendererMode::Official, "UI_TEXT_ATLAS_OFFICIAL_ONLY");
+            ensure!(self.renderer_mode == RendererMode::Official, coded!("UI_TEXT_ATLAS_OFFICIAL_ONLY"));
             ensure!(
                 (256..=4096).contains(&size) && size.is_power_of_two(),
-                "UI_TEXT_ATLAS_SIZE_INVALID: expected a power of two from 256 to 4096"
+                coded!("UI_TEXT_ATLAS_SIZE_INVALID", "expected a power of two from 256 to 4096")
             );
         }
         if let Some(policy) = &self.texture_cache {
-            ensure!(self.renderer_mode == RendererMode::Official, "TEXTURE_CACHE_OFFICIAL_ONLY");
+            ensure!(self.renderer_mode == RendererMode::Official, coded!("TEXTURE_CACHE_OFFICIAL_ONLY"));
             policy.validate()?;
         }
         physical_input::validate(self.physical_input, self.renderer_mode == RendererMode::Official)?;
@@ -203,7 +202,7 @@ impl PresentationSettings {
             let distinct: std::collections::BTreeSet<&str> = keys.iter().map(String::as_str).collect();
             ensure!(
                 keys.len() <= 256 && distinct.len() == keys.len() && keys.iter().all(|key| !key.trim().is_empty()),
-                "OBSERVATION_KEYS_INVALID: at most 256 distinct non-empty observation keys"
+                coded!("OBSERVATION_KEYS_INVALID", "at most 256 distinct non-empty observation keys")
             );
         }
         projected_frame::validate(
@@ -217,7 +216,10 @@ impl PresentationSettings {
         match self.renderer_mode {
             RendererMode::Official => ensure!(
                 self.renderer_module.is_none() && self.renderer_files.is_empty(),
-                "RENDERER_REPLACEMENT_NOT_DECLARED: renderer_module/renderer_files require explicit renderer_mode: custom; use engine particle and shader APIs with the official renderer by default"
+                coded!(
+                    "RENDERER_REPLACEMENT_NOT_DECLARED",
+                    "renderer_module/renderer_files require explicit renderer_mode: custom; use engine particle and shader APIs with the official renderer by default"
+                )
             ),
             RendererMode::Custom => self.validate_custom_renderer()?,
         }
@@ -229,30 +231,34 @@ impl PresentationSettings {
     fn validate_custom_renderer(&self) -> Result<()> {
         ensure!(
             self.render_extensions.is_empty(),
-            "RENDER_EXTENSIONS_OFFICIAL_ONLY: render_extensions add passes to the official renderer; a custom renderer owns its own passes"
+            coded!(
+                "RENDER_EXTENSIONS_OFFICIAL_ONLY",
+                "render_extensions add passes to the official renderer; a custom renderer owns its own passes"
+            )
         );
         ensure!(
             self.antialias.is_none(),
-            "ANTIALIAS_OFFICIAL_ONLY: antialias is an official renderer construction option; omit it for a custom renderer"
+            coded!("ANTIALIAS_OFFICIAL_ONLY", "antialias is an official renderer construction option; omit it for a custom renderer")
         );
-        ensure!(self.webgl_desynchronized.is_none(), "WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY: omit this WebGL option for a custom renderer");
-        let module = self
-            .renderer_module
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .context("RENDERER_MODULE_REQUIRED: renderer_mode custom requires a project-relative .js/.mjs renderer_module")?;
+        ensure!(
+            self.webgl_desynchronized.is_none(),
+            coded!("WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY", "omit this WebGL option for a custom renderer")
+        );
+        let module = self.renderer_module.as_deref().filter(|v| !v.trim().is_empty()).with_context(|| {
+            coded!("RENDERER_MODULE_REQUIRED", "renderer_mode custom requires a project-relative .js/.mjs renderer_module")
+        })?;
         ensure!(
             module.ends_with(".js") || module.ends_with(".mjs"),
-            "RENDERER_MODULE_INVALID: renderer_module must be a .js/.mjs ES module exporting createRenderer"
+            coded!("RENDERER_MODULE_INVALID", "renderer_module must be a .js/.mjs ES module exporting createRenderer")
         );
         ensure!(
             self.renderer_files.iter().any(|path| path == module),
-            "RENDERER_FILES_INCOMPLETE: renderer_files must explicitly include renderer_module and all its local imports/assets"
+            coded!("RENDERER_FILES_INCOMPLETE", "renderer_files must explicitly include renderer_module and all its local imports/assets")
         );
         let unique: std::collections::BTreeSet<_> = self.renderer_files.iter().collect();
         ensure!(
             unique.len() == self.renderer_files.len(),
-            "RENDERER_FILES_DUPLICATE: renderer_files must contain unique project-relative paths"
+            coded!("RENDERER_FILES_DUPLICATE", "renderer_files must contain unique project-relative paths")
         );
         Ok(())
     }
@@ -267,19 +273,23 @@ impl PresentationSettings {
                 && extension.kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'));
             ensure!(
                 kind_ok,
-                "RENDER_EXTENSION_INVALID: kind '{}' must be namespaced (such as studio.vignette) with a-z, 0-9, '.', '_' or '-'",
-                extension.kind
+                coded!(
+                    "RENDER_EXTENSION_INVALID",
+                    "kind '{}' must be namespaced (such as studio.vignette) with a-z, 0-9, '.', '_' or '-'",
+                    extension.kind
+                )
             );
             ensure!(
                 !unone_engine::BUILTIN_RENDER_PASSES.contains(&extension.kind.as_str()),
-                "RENDER_EXTENSION_INVALID: '{}' is a built-in pass kind",
-                extension.kind
+                coded!("RENDER_EXTENSION_INVALID", "'{}' is a built-in pass kind", extension.kind)
             );
-            ensure!(kinds.insert(extension.kind.as_str()), "RENDER_EXTENSION_DUPLICATE: kind '{}' is declared twice", extension.kind);
+            ensure!(
+                kinds.insert(extension.kind.as_str()),
+                coded!("RENDER_EXTENSION_DUPLICATE", "kind '{}' is declared twice", extension.kind)
+            );
             ensure!(
                 extension.module.ends_with(".js") || extension.module.ends_with(".mjs"),
-                "RENDER_EXTENSION_INVALID: module '{}' must be a .js/.mjs ES module exporting createPass",
-                extension.module
+                coded!("RENDER_EXTENSION_INVALID", "module '{}' must be a .js/.mjs ES module exporting createPass", extension.module)
             );
         }
         Ok(())
@@ -351,25 +361,28 @@ impl PresentationUi {
                 .font_family
                 .as_deref()
                 .filter(|value| !value.trim().is_empty())
-                .context("UI_FONT_FAMILY_REQUIRED: specify the packaged font's family name")?;
+                .with_context(|| coded!("UI_FONT_FAMILY_REQUIRED", "specify the packaged font's family name"))?;
             faces.insert((family, 400));
         }
         ensure!(
             self.fonts.len() + usize::from(self.font_source.is_some()) <= 32,
-            "UI_FONT_LIMIT: at most 32 font faces may be packaged, including font_source"
+            coded!("UI_FONT_LIMIT", "at most 32 font faces may be packaged, including font_source")
         );
         for face in &self.fonts {
             ensure!(
                 !face.family.trim().is_empty() && face.family.len() <= 128 && !face.family.chars().any(char::is_control),
-                "UI_FONT_FAMILY_INVALID: family must contain 1..128 UTF-8 bytes without control characters"
+                coded!("UI_FONT_FAMILY_INVALID", "family must contain 1..128 UTF-8 bytes without control characters")
             );
-            ensure!((100..=900).contains(&face.weight), "UI_FONT_WEIGHT_INVALID: weight must be an integer from 100 to 900");
+            ensure!((100..=900).contains(&face.weight), coded!("UI_FONT_WEIGHT_INVALID", "weight must be an integer from 100 to 900"));
             let extension = std::path::Path::new(&face.source).extension().and_then(|value| value.to_str()).unwrap_or_default();
             ensure!(
                 extension.eq_ignore_ascii_case("ttf") || extension.eq_ignore_ascii_case("otf"),
-                "UI_FONT_FORMAT_UNSUPPORTED: ui.fonts supports shared TTF/OTF faces"
+                coded!("UI_FONT_FORMAT_UNSUPPORTED", "ui.fonts supports shared TTF/OTF faces")
             );
-            ensure!(faces.insert((&face.family, face.weight)), "UI_FONT_DUPLICATE: family and weight must identify a unique packaged face");
+            ensure!(
+                faces.insert((&face.family, face.weight)),
+                coded!("UI_FONT_DUPLICATE", "family and weight must identify a unique packaged face")
+            );
         }
         // Subsetting rewrites a packaged file, so it is a property of the source.
         let mut subset_by_source = std::collections::BTreeMap::new();
@@ -377,18 +390,21 @@ impl PresentationUi {
         for (source, subset) in legacy.chain(self.fonts.iter().map(|face| (face.source.as_str(), face.subset))) {
             ensure!(
                 *subset_by_source.entry(source).or_insert(subset) == subset,
-                "UI_FONT_SUBSET_CONFLICT: every face packaging {source} must declare the same \"subset\" (font_source faces are never subset)"
+                coded!(
+                    "UI_FONT_SUBSET_CONFLICT",
+                    "every face packaging {source} must declare the same \"subset\" (font_source faces are never subset)"
+                )
             );
         }
         if let Some(settings) = &self.font_subset {
             ensure!(
                 self.subset_enabled(),
-                "UI_FONT_SUBSET_UNUSED: ui.font_subset has no effect because no ui.fonts face declares \"subset\": true"
+                coded!("UI_FONT_SUBSET_UNUSED", "ui.font_subset has no effect because no ui.fonts face declares \"subset\": true")
             );
             for path in &settings.runtime_text_files {
                 ensure!(
                     safe_relative_path(path),
-                    "UI_FONT_SUBSET_PATH_INVALID: runtime_text_files must use safe project-relative forward-slash paths: {path}"
+                    coded!("UI_FONT_SUBSET_PATH_INVALID", "runtime_text_files must use safe project-relative forward-slash paths: {path}")
                 );
             }
         }

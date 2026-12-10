@@ -33,11 +33,11 @@ fn declared_overrides<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<V
 }
 impl TextureCachePolicy {
     pub fn validate(&self) -> Result<()> {
-        ensure!((1..=1_073_741_824).contains(&self.max_bytes), "TEXTURE_CACHE_INVALID: max_bytes out of range");
-        ensure!((1..=65_536).contains(&self.max_entries), "TEXTURE_CACHE_INVALID: max_entries out of range");
-        ensure!((1..=36_000).contains(&self.idle_frames), "TEXTURE_CACHE_INVALID: idle_frames out of range");
+        ensure!((1..=1_073_741_824).contains(&self.max_bytes), coded!("TEXTURE_CACHE_INVALID", "max_bytes out of range"));
+        ensure!((1..=65_536).contains(&self.max_entries), coded!("TEXTURE_CACHE_INVALID", "max_entries out of range"));
+        ensure!((1..=36_000).contains(&self.idle_frames), coded!("TEXTURE_CACHE_INVALID", "idle_frames out of range"));
         if let Some(rules) = &self.idle_overrides {
-            ensure!(rules.len() <= 64, "TEXTURE_CACHE_INVALID: idle_overrides exceeds 64 rules");
+            ensure!(rules.len() <= 64, coded!("TEXTURE_CACHE_INVALID", "idle_overrides exceeds 64 rules"));
             let mut seen = std::collections::HashSet::new();
             let mut seen_ids = std::collections::HashSet::new();
             let mut total_ids = 0;
@@ -45,22 +45,28 @@ impl TextureCachePolicy {
             for rule in rules {
                 ensure!(
                     rule.asset_prefix.is_some() != rule.asset_ids.is_some(),
-                    "TEXTURE_CACHE_INVALID: idle override requires exactly one selector"
+                    coded!("TEXTURE_CACHE_INVALID", "idle override requires exactly one selector")
                 );
                 if let Some(prefix) = &rule.asset_prefix {
                     ensure!(
                         valid(prefix) && prefix.ends_with('/') && seen.insert(prefix),
-                        "TEXTURE_CACHE_INVALID: invalid or duplicate asset_prefix"
+                        coded!("TEXTURE_CACHE_INVALID", "invalid or duplicate asset_prefix")
                     );
                 }
                 if let Some(ids) = &rule.asset_ids {
                     total_ids += ids.len();
-                    ensure!(!ids.is_empty() && total_ids <= 1024, "TEXTURE_CACHE_INVALID: asset_ids must contain 1..1024 total IDs");
+                    ensure!(
+                        !ids.is_empty() && total_ids <= 1024,
+                        coded!("TEXTURE_CACHE_INVALID", "asset_ids must contain 1..1024 total IDs")
+                    );
                     for id in ids {
-                        ensure!(valid(id) && seen_ids.insert(id), "TEXTURE_CACHE_INVALID: invalid or duplicate asset ID");
+                        ensure!(valid(id) && seen_ids.insert(id), coded!("TEXTURE_CACHE_INVALID", "invalid or duplicate asset ID"));
                     }
                 }
-                ensure!((1..=36_000).contains(&rule.idle_frames), "TEXTURE_CACHE_INVALID: idle override idle_frames out of range");
+                ensure!(
+                    (1..=36_000).contains(&rule.idle_frames),
+                    coded!("TEXTURE_CACHE_INVALID", "idle override idle_frames out of range")
+                );
             }
         }
         Ok(())

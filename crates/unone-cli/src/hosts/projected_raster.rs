@@ -16,11 +16,14 @@ pub fn validate(policy: Option<ProjectedRasterPolicy>, antialias: Option<bool>, 
     if policy.is_none() {
         return Ok(());
     }
-    ensure!(official, "PROJECTED_RASTER_OFFICIAL_WEBGL_ONLY: omit projected_raster for a custom renderer");
+    ensure!(official, coded!("PROJECTED_RASTER_OFFICIAL_WEBGL_ONLY", "omit projected_raster for a custom renderer"));
     if policy == Some(ProjectedRasterPolicy::UpperLeftChecked) {
         ensure!(
             antialias == Some(false) && !bloom,
-            "PROJECTED_RASTER_PROFILE_UNSUPPORTED: upper_left_checked requires explicit antialias false and Bloom off; actual WebGL2/AA/target capability is checked by the player"
+            coded!(
+                "PROJECTED_RASTER_PROFILE_UNSUPPORTED",
+                "upper_left_checked requires explicit antialias false and Bloom off; actual WebGL2/AA/target capability is checked by the player"
+            )
         );
     }
     Ok(())
@@ -29,7 +32,7 @@ pub fn validate(policy: Option<ProjectedRasterPolicy>, antialias: Option<bool>, 
 pub fn native_gate(policy: Option<ProjectedRasterPolicy>) -> Result<()> {
     ensure!(
         policy.is_none(),
-        "HOST_PROJECTED_RASTER_UNSUPPORTED: projected_raster is an official WebGL2 declaration; omit it for native host raster"
+        coded!("HOST_PROJECTED_RASTER_UNSUPPORTED", "projected_raster is an official WebGL2 declaration; omit it for native host raster")
     );
     Ok(())
 }
