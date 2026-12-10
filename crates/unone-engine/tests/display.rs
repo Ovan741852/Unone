@@ -5,7 +5,8 @@ use tempfile::tempdir;
 use unone_engine::{AspectMode, EngineRuntime};
 
 /// A game that publishes the viewport shape it sees.
-const SCRIPT: &str = "return {start=function(api) end, update=function(api)\napi.observation.set('aspect', api.ui.getViewport().aspect)\nend}";
+const SCRIPT: &str =
+    "return {start=function(api) end, update=function(api)\napi.observation.set('aspect', api.ui.getViewport().aspect)\nend}";
 
 fn write_project(root: &Path, config: Value) {
     fs::create_dir_all(root.join("scripts")).unwrap();

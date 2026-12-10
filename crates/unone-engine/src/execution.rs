@@ -50,11 +50,7 @@ pub fn execution_mode() -> ExecutionMode {
     // Luau's side-effect-free CPU/ABI support query; no VM or executable memory.
     let supported = Some(unsafe { mlua::ffi::luau_codegen_supported() != 0 });
     #[cfg(not(feature = "native-codegen"))]
-    let supported = if cfg!(target_arch = "wasm32") {
-        Some(false)
-    } else {
-        None
-    };
+    let supported = if cfg!(target_arch = "wasm32") { Some(false) } else { None };
     let requested = cfg!(feature = "native-codegen") && !cfg!(feature = "preview-tools");
     ExecutionMode {
         schema_version: 2,
@@ -63,11 +59,7 @@ pub fn execution_mode() -> ExecutionMode {
         host_binding: "rust-mlua",
         target_arch: std::env::consts::ARCH,
         target_os: std::env::consts::OS,
-        rust_profile: if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        },
+        rust_profile: if cfg!(debug_assertions) { "debug" } else { "release" },
         build_intent: if cfg!(feature = "phase-profile") {
             "phase-diagnostic"
         } else if cfg!(feature = "sampling-profile") {
@@ -86,18 +78,10 @@ pub fn execution_mode() -> ExecutionMode {
         native_codegen_supported: supported,
         native_codegen_requested: requested,
         native_codegen_fallback: "interpreter",
-        luau_execution: if requested && supported == Some(true) {
-            "native-codegen-eligible"
-        } else {
-            "interpreter"
-        },
+        luau_execution: if requested && supported == Some(true) { "native-codegen-eligible" } else { "interpreter" },
         bytecode_optimization_level: bytecode_optimization_level(),
         bytecode_type_info_level: bytecode_type_info_level(),
-        wasm_host_compilation: if cfg!(target_arch = "wasm32") {
-            "host-managed-not-probed"
-        } else {
-            "not-applicable"
-        },
+        wasm_host_compilation: if cfg!(target_arch = "wasm32") { "host-managed-not-probed" } else { "not-applicable" },
         determinism_contract: "fixed-tick-seeded-replay;cross-target-float-policy-explicit",
         limitation: "Eligibility is not per-function compilation proof. Preview diagnostics disable Luau codegen. Ordinary preview uses bytecode optimization 1; sampling-profile retains optimization 2 with safe-point/VM probes, whose overhead and optimized/inlined attribution require a separate unsampled comparison. Phase-profile takes precedence and uses optimization 2 without function or VM allocation/GC callbacks. Non-preview VMs default to optimization 2, including interpreters and Wasm. Source directives and cached job bytecode can differ. Wasm host JIT does not imply a Luau-to-Wasm JIT backend; pair diagnosis with unsampled production-mode replay.",
     }
@@ -115,12 +99,24 @@ mod tests {
         assert_eq!(mode.native_codegen_fallback, "interpreter");
         assert_eq!(mode.phase_profile, cfg!(feature = "phase-profile"));
         assert_eq!(mode.sampling_profile, cfg!(feature = "sampling-profile") && !mode.phase_profile);
-        assert_eq!(mode.bytecode_optimization_level, if mode.preview_tools && !mode.phase_profile && !mode.sampling_profile { 1 } else { 2 });
+        assert_eq!(
+            mode.bytecode_optimization_level,
+            if mode.preview_tools && !mode.phase_profile && !mode.sampling_profile { 1 } else { 2 }
+        );
         assert_eq!(mode.bytecode_type_info_level, if mode.native_codegen_requested { 1 } else { 0 });
         if mode.preview_tools {
             assert!(!mode.native_codegen_requested);
             assert_eq!(mode.luau_execution, "interpreter");
-            assert_eq!(mode.build_intent, if mode.phase_profile { "phase-diagnostic" } else if mode.sampling_profile { "sampling-diagnostic" } else { "diagnostic" });
+            assert_eq!(
+                mode.build_intent,
+                if mode.phase_profile {
+                    "phase-diagnostic"
+                } else if mode.sampling_profile {
+                    "sampling-diagnostic"
+                } else {
+                    "diagnostic"
+                }
+            );
         }
     }
 }

@@ -26,7 +26,8 @@ fn decl(id: &str, loader: &str) -> serde_json::Value {
 #[test]
 fn built_in_loaders_decode_once_into_frozen_shared_values() {
     let runtime = host(
-        &game(r#"
+        &game(
+            r#"
     local rom = api.assets.load("data://rom")
     assert(typeof(rom) == "buffer" and api.bytes.isFrozen(rom) and buffer.readu32(rom, 0) == 0x04030201)
     assert(rawequal(api.assets.load("data://rom"), rom), "a data asset decodes once")
@@ -39,7 +40,8 @@ fn built_in_loaders_decode_once_into_frozen_shared_values() {
     assert(not pcall(function() level.name = "x" end), "decoded JSON is read-only")
     api.observation.set("text", api.assets.load("data://notes"))
     api.observation.set("level", level.name)
-"#),
+"#,
+        ),
         serde_json::json!([decl("data://rom", "bytes"), decl("data://level", "json"), decl("data://notes", "text")]),
         &[
             ("data://rom", &[1, 2, 3, 4]),
@@ -56,7 +58,8 @@ fn built_in_loaders_decode_once_into_frozen_shared_values() {
 #[test]
 fn games_extend_the_pipeline_with_runtime_loaders() {
     let runtime = host(
-        &game(r#"
+        &game(
+            r#"
     -- A tiny CSV of numbers: the manifest names "csv", the game supplies it.
     api.assets.registerLoader("csv", function(data, id)
         local rows = {}
@@ -73,7 +76,8 @@ fn games_extend_the_pipeline_with_runtime_loaders() {
     assert(not pcall(function() grid.rows[1][1] = 0 end), "loader results are deep-frozen")
     api.observation.set("cell", grid.rows[2][3])
     api.observation.set("id", grid.id)
-"#),
+"#,
+        ),
         serde_json::json!([decl("data://grid", "csv")]),
         &[("data://grid", b"1,2,3\n4,5,6\n")],
     )
@@ -98,9 +102,24 @@ fn misuse_fails_with_a_named_reason() {
     let cases: Vec<Case> = vec![
         (r#"api.assets.load("data://missing")"#, serde_json::json!([]), vec![], "ASSET_ID_NOT_DECLARED"),
         (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "zip")]), vec![("data://a", b"x")], "ASSET_LOADER_UNKNOWN"),
-        (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "json")]), vec![("data://a", b"{\"a\":")], "ASSET_JSON_INVALID"),
-        (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "json")]), vec![("data://a", b"[9007199254740993]")], "not exactly representable"),
-        (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "text")]), vec![("data://a", b"\xff")], "ASSET_TEXT_INVALID"),
+        (
+            r#"api.assets.load("data://a")"#,
+            serde_json::json!([decl("data://a", "json")]),
+            vec![("data://a", b"{\"a\":")],
+            "ASSET_JSON_INVALID",
+        ),
+        (
+            r#"api.assets.load("data://a")"#,
+            serde_json::json!([decl("data://a", "json")]),
+            vec![("data://a", b"[9007199254740993]")],
+            "not exactly representable",
+        ),
+        (
+            r#"api.assets.load("data://a")"#,
+            serde_json::json!([decl("data://a", "text")]),
+            vec![("data://a", b"\xff")],
+            "ASSET_TEXT_INVALID",
+        ),
         (r#"api.assets.registerLoader("json", function() return 1 end)"#, serde_json::json!([]), vec![], "ASSET_LOADER_RESERVED"),
         (r#"api.assets.registerLoader("Bad Name", function() return 1 end)"#, serde_json::json!([]), vec![], "ASSET_LOADER_INVALID"),
         (
@@ -127,11 +146,17 @@ fn a_project_on_disk_reads_data_assets_from_its_manifest() {
     std::fs::create_dir_all(root.join("data")).unwrap();
     std::fs::write(root.join("data/level.json"), br#"{"width":12}"#).unwrap();
     std::fs::write(root.join("main.luau"), game(r#"api.observation.set("width", api.assets.load("data://level").width)"#)).unwrap();
-    std::fs::write(root.join("assets.json"), serde_json::to_vec(&serde_json::json!({"version": 1, "assets": [{
-        "id": "data://level", "kind": "data", "source": "data/level.json", "bundle": "content",
-        "encoding": {"format": "json", "mime": "application/json", "decoder": "json"}
-    }]})).unwrap()).unwrap();
-    std::fs::write(root.join("project.unone.json"), br#"{"name":"disk data","entry_script":"main.luau","asset_manifest":"assets.json"}"#).unwrap();
+    std::fs::write(
+        root.join("assets.json"),
+        serde_json::to_vec(&serde_json::json!({"version": 1, "assets": [{
+            "id": "data://level", "kind": "data", "source": "data/level.json", "bundle": "content",
+            "encoding": {"format": "json", "mime": "application/json", "decoder": "json"}
+        }]}))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(root.join("project.unone.json"), br#"{"name":"disk data","entry_script":"main.luau","asset_manifest":"assets.json"}"#)
+        .unwrap();
     let runtime = EngineRuntime::load(root).unwrap();
     assert_eq!(runtime.semantic_observations()["width"].as_f64(), Some(12.0));
 }
@@ -139,7 +164,7 @@ fn a_project_on_disk_reads_data_assets_from_its_manifest() {
 #[test]
 fn deferred_lifecycle_is_one_request_per_attempt_and_validates_the_entire_receipt_set() {
     use serde_json::json;
-    let script=r#"
+    let script = r#"
         local id="data://intro"
         local tick=0
         return {
@@ -171,40 +196,48 @@ fn deferred_lifecycle_is_one_request_per_attempt_and_validates_the_entire_receip
             end,
         }
     "#;
-    let mut runtime=host(script,json!([{"id":"data://intro","source":"intro.bin","loader":"bytes","on_demand":true}]),&[]).unwrap();
-    let input=|rows| serde_json::from_value(json!({"data_assets":rows})).unwrap();
-    let plan=runtime.data_asset_request_plan(9,0).unwrap();
-    assert_eq!(plan["requests"],json!([{"id":"data://intro","request":1}]));
-    assert!(runtime.data_asset_request_plan(9,plan["revision"].as_u64().unwrap() as u32).is_none());
+    let mut runtime = host(script, json!([{"id":"data://intro","source":"intro.bin","loader":"bytes","on_demand":true}]), &[]).unwrap();
+    let input = |rows| serde_json::from_value(json!({"data_assets":rows})).unwrap();
+    let plan = runtime.data_asset_request_plan(9, 0).unwrap();
+    assert_eq!(plan["requests"], json!([{"id":"data://intro","request":1}]));
+    assert!(runtime.data_asset_request_plan(9, plan["revision"].as_u64().unwrap() as u32).is_none());
     runtime.tick_with_input(&input(json!([]))).unwrap();
-    assert!(runtime.reserve_deferred_bytes(1,3).is_none());
-    let failed=|request|json!({"id":"data://intro","request":request,"state":"failed"});
+    assert!(runtime.reserve_deferred_bytes(1, 3).is_none());
+    let failed = |request| json!({"id":"data://intro","request":request,"state":"failed"});
     assert!(runtime.tick_with_input(&input(json!([failed(1)]))).unwrap_err().explanation.contains("REQUEST_MISMATCH"));
     runtime.tick_with_input(&input(json!([failed(2)]))).unwrap();
-    let ptr=runtime.reserve_deferred_bytes(3,3).unwrap();
-    unsafe {std::ptr::copy_nonoverlapping(b"abc".as_ptr(),ptr,3)};
-    let ready=|hash:&str|json!({"id":"data://intro","state":"ready","request":3,"sha256":hash});
-    let sha="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let ptr = runtime.reserve_deferred_bytes(3, 3).unwrap();
+    unsafe { std::ptr::copy_nonoverlapping(b"abc".as_ptr(), ptr, 3) };
+    let ready = |hash: &str| json!({"id":"data://intro","state":"ready","request":3,"sha256":hash});
+    let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     assert!(runtime.tick_with_input(&input(json!([ready(&"0".repeat(64))]))).unwrap_err().explanation.contains("HASH_MISMATCH"));
-    let mixed=input(json!([ready(sha),{"id":"data://unknown","state":"failed","request":56}]));
+    let mixed = input(json!([ready(sha),{"id":"data://unknown","state":"failed","request":56}]));
     assert!(runtime.tick_with_input(&mixed).unwrap_err().explanation.contains("REQUEST_MISMATCH"));
-    assert_eq!(runtime.current_frame(),2);
+    assert_eq!(runtime.current_frame(), 2);
     runtime.tick_with_input(&input(json!([ready(sha)]))).unwrap();
-    assert_eq!(runtime.semantic_observations()["state"],"ready");
-    assert_eq!(runtime.data_asset_request_plan(9,0).unwrap()["requests"],json!([]));
+    assert_eq!(runtime.semantic_observations()["state"], "ready");
+    assert_eq!(runtime.data_asset_request_plan(9, 0).unwrap()["requests"], json!([]));
 }
 
 #[test]
 fn native_deferred_reads_only_after_request_and_records_the_exact_receipt() {
     use serde_json::json;
-    let dir=tempfile::tempdir().unwrap();
-    let root=dir.path();
-    std::fs::write(root.join("project.unone.json"),br#"{"name":"deferred","entry_script":"main.luau","asset_manifest":"assets.json"}"#).unwrap();
-    std::fs::write(root.join("assets.json"),json!({"version":1,"assets":[{
-        "id":"data://movie","kind":"data","source":"movie.bin","bundle":"content",
-        "encoding":{"format":"raw","mime":"application/octet-stream","decoder":"bytes","on_demand":true}
-    }]}).to_string()).unwrap();
-    std::fs::write(root.join("main.luau"),r#"
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("project.unone.json"), br#"{"name":"deferred","entry_script":"main.luau","asset_manifest":"assets.json"}"#)
+        .unwrap();
+    std::fs::write(
+        root.join("assets.json"),
+        json!({"version":1,"assets":[{
+            "id":"data://movie","kind":"data","source":"movie.bin","bundle":"content",
+            "encoding":{"format":"raw","mime":"application/octet-stream","decoder":"bytes","on_demand":true}
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.luau"),
+        r#"
         local id="data://movie"
         return {start=function() end,update=function(api)
             local s=api.assets.status(id).state
@@ -212,26 +245,28 @@ fn native_deferred_reads_only_after_request_and_records_the_exact_receipt() {
             if s=="idle" or s=="failed" then api.assets.request(id) end
             if s=="ready" then api.observation.set("content",buffer.tostring(api.assets.load(id))) end
         end}
-    "#).unwrap();
-    let mut r=EngineRuntime::load(root).unwrap();
+    "#,
+    )
+    .unwrap();
+    let mut r = EngineRuntime::load(root).unwrap();
     r.tick().unwrap(); // File is still absent.
-    assert_eq!(r.last_data_receipts().unwrap().len(),0);
+    assert_eq!(r.last_data_receipts().unwrap().len(), 0);
     r.tick().unwrap();
-    assert_eq!(r.semantic_observations()["state"],"failed");
-    std::fs::write(root.join("movie.bin"),b"abc").unwrap();
-    let hold=serde_json::from_value(json!({"data_assets":[]})).unwrap();
+    assert_eq!(r.semantic_observations()["state"], "failed");
+    std::fs::write(root.join("movie.bin"), b"abc").unwrap();
+    let hold = serde_json::from_value(json!({"data_assets":[]})).unwrap();
     r.tick_with_input(&hold).unwrap();
-    assert_eq!(r.semantic_observations()["state"],"loading");
+    assert_eq!(r.semantic_observations()["state"], "loading");
     r.tick().unwrap();
-    assert_eq!(r.semantic_observations()["content"],"abc");
-    let recording=unone_engine::record_run(root,4,42,&[]).value.unwrap();
-    let tape=serde_json::to_value(&recording).unwrap();
-    assert_eq!(tape["input_sequence"][0]["data_assets"],json!([]));
-    assert_eq!(tape["input_sequence"][1]["data_assets"][0]["request"],1);
-    assert_eq!(tape["input_sequence"][1]["data_assets"][0]["sha256"],"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    assert!(unone_engine::diff_run(root,&recording).value.unwrap().identical);
-    std::fs::write(root.join("movie.bin"),b"abd").unwrap();
-    let changed=unone_engine::diff_run(root,&recording);
+    assert_eq!(r.semantic_observations()["content"], "abc");
+    let recording = unone_engine::record_run(root, 4, 42, &[]).value.unwrap();
+    let tape = serde_json::to_value(&recording).unwrap();
+    assert_eq!(tape["input_sequence"][0]["data_assets"], json!([]));
+    assert_eq!(tape["input_sequence"][1]["data_assets"][0]["request"], 1);
+    assert_eq!(tape["input_sequence"][1]["data_assets"][0]["sha256"], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert!(unone_engine::diff_run(root, &recording).value.unwrap().identical);
+    std::fs::write(root.join("movie.bin"), b"abd").unwrap();
+    let changed = unone_engine::diff_run(root, &recording);
     assert!(!changed.ok && changed.diagnostics[0].explanation.contains("HASH_MISMATCH"));
 }
 
@@ -240,26 +275,43 @@ fn developer_recording_replays_the_receipt_on_a_failed_tick() {
     use serde_json::json;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    std::fs::write(root.join("project.unone.json"), json!({
-        "name": "debug-data", "entry_script": "main.luau", "asset_manifest": "assets.json"
-    }).to_string()).unwrap();
-    std::fs::write(root.join("assets.json"), json!({"version":1,"assets":[{
-        "id":"data://reel","kind":"data","source":"reel.bin","bundle":"content",
-        "encoding":{"format":"raw","mime":"application/octet-stream","decoder":"bytes","on_demand":true}
-    }]}).to_string()).unwrap();
-    std::fs::write(root.join("main.luau"), r#"
+    std::fs::write(
+        root.join("project.unone.json"),
+        json!({
+            "name": "debug-data", "entry_script": "main.luau", "asset_manifest": "assets.json"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("assets.json"),
+        json!({"version":1,"assets":[{
+            "id":"data://reel","kind":"data","source":"reel.bin","bundle":"content",
+            "encoding":{"format":"raw","mime":"application/octet-stream","decoder":"bytes","on_demand":true}
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.luau"),
+        r#"
         local id = "data://reel"
         return {start = function() end, update = function(api)
             local state = api.assets.status(id).state
             if state == "idle" then api.assets.request(id) end
             if state == "failed" then error("reel unavailable") end
         end}
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     let mut protocol = unone_engine::DeveloperProtocol::default();
     let open = protocol.execute_json(root, json!({"command":"open"})).value.unwrap();
     let session = &open["session"];
-    let step = protocol.execute_json(root, json!({"command":"step","session":session,
-        "expected_revision":open["revision"],"frames":4}));
+    let step = protocol.execute_json(
+        root,
+        json!({"command":"step","session":session,
+        "expected_revision":open["revision"],"frames":4}),
+    );
     assert!(!step.ok);
     let mut recording = protocol.execute_json(root, json!({"command":"recording","session":session})).value.unwrap();
     let command = &recording["commands"][0];

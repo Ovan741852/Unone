@@ -18,15 +18,21 @@ fn tick_profile() {
     let started = Instant::now();
     let mut runtime = EngineRuntime::load_with_seed(std::path::PathBuf::from(dir), 42).unwrap();
     println!("load {:.0} ms", started.elapsed().as_secs_f64() * 1000.);
-    let inputs: Vec<InputFrame> = std::env::var_os("UNONE_TICK_INPUT").map(|path| {
-        let test: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let sequence = if test.is_array() { test } else { test["input_sequence"].clone() };
-        serde_json::from_value(sequence).unwrap()
-    }).unwrap_or_default();
+    let inputs: Vec<InputFrame> = std::env::var_os("UNONE_TICK_INPUT")
+        .map(|path| {
+            let test: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let sequence = if test.is_array() { test } else { test["input_sequence"].clone() };
+            serde_json::from_value(sequence).unwrap()
+        })
+        .unwrap_or_default();
     let idle = inputs.last().cloned().unwrap_or_default();
-    for frame in &inputs { runtime.tick_with_input(frame).unwrap(); }
+    for frame in &inputs {
+        runtime.tick_with_input(frame).unwrap();
+    }
     let frames: usize = std::env::var("UNONE_TICK_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
-    for _ in 0..10 { runtime.tick_with_input(&idle).unwrap(); }
+    for _ in 0..10 {
+        runtime.tick_with_input(&idle).unwrap();
+    }
     let phases = cfg!(feature = "phase-profile");
     runtime.preview_request(PreviewRequest::ProfileStart { sampling: !phases }).unwrap();
     let mut times = Vec::with_capacity(frames);
@@ -37,15 +43,18 @@ fn tick_profile() {
     }
     let stopped = runtime.preview_request(PreviewRequest::ProfileStop {}).unwrap();
     times.sort_by(f64::total_cmp);
-    println!("{frames} ticks: median {:.1} ms, p95 {:.1} ms, max {:.1} ms",
-        times[frames / 2], times[frames * 95 / 100], times[frames - 1]);
+    println!("{frames} ticks: median {:.1} ms, p95 {:.1} ms, max {:.1} ms", times[frames / 2], times[frames * 95 / 100], times[frames - 1]);
     let window = &stopped["window"];
     if phases {
         let mut phases: Vec<(&String, &serde_json::Value)> = window["core_phases"]["phases"].as_object().unwrap().iter().collect();
         phases.sort_by(|a, b| b.1["total_ms"].as_f64().partial_cmp(&a.1["total_ms"].as_f64()).unwrap());
         for (name, phase) in phases {
-            println!("  {name:32} mean {:7.3} ms  p95 {:7.3} ms  calls {}",
-                phase["mean_ms"].as_f64().unwrap_or(0.), phase["p95_ms"].as_f64().unwrap_or(0.), phase["calls"]);
+            println!(
+                "  {name:32} mean {:7.3} ms  p95 {:7.3} ms  calls {}",
+                phase["mean_ms"].as_f64().unwrap_or(0.),
+                phase["p95_ms"].as_f64().unwrap_or(0.),
+                phase["calls"]
+            );
         }
         return;
     }
@@ -56,8 +65,13 @@ fn tick_profile() {
         functions.sort_by_key(|f| std::cmp::Reverse(f[key].as_u64().unwrap_or(0)));
         println!("top {label} ({total} samples):");
         for f in functions.iter().take(std::env::var("UNONE_TICK_TOP").ok().and_then(|v| v.parse().ok()).unwrap_or(25)) {
-            println!("  {:5.1}%  {} {}:{}", f[key].as_u64().unwrap_or(0) as f64 * 100. / total,
-                f["name"].as_str().unwrap_or("?"), f["source"].as_str().unwrap_or("?"), f["line"]);
+            println!(
+                "  {:5.1}%  {} {}:{}",
+                f[key].as_u64().unwrap_or(0) as f64 * 100. / total,
+                f["name"].as_str().unwrap_or("?"),
+                f["source"].as_str().unwrap_or("?"),
+                f["line"]
+            );
         }
     }
 }

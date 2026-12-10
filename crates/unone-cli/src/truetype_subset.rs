@@ -19,7 +19,7 @@
 //! CFF outlines, collections and color glyphs are refused with
 //! `UI_FONT_SUBSET_UNSUPPORTED` rather than written incompletely.
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use ttf_parser::GlyphId;
@@ -27,7 +27,7 @@ use ttf_parser::GlyphId;
 mod instance;
 mod write;
 
-use instance::{draw, instance_metrics, stored_points, write_maxima, Drawn};
+use instance::{Drawn, draw, instance_metrics, stored_points, write_maxima};
 use write::{assemble, cmap};
 
 pub(crate) struct Subset {
@@ -48,10 +48,15 @@ pub(crate) fn coverage(font: &[u8]) -> Result<BTreeSet<char>> {
     let face = ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!("UI_FONT_INVALID: the font cannot be parsed: {error}"))?;
     let mut chars = BTreeSet::new();
     for subtable in face.tables().cmap.into_iter().flat_map(|cmap| cmap.subtables) {
-        if !subtable.is_unicode() { continue; }
+        if !subtable.is_unicode() {
+            continue;
+        }
         subtable.codepoints(|codepoint| {
             if subtable.glyph_index(codepoint).is_some_and(|glyph| glyph.0 != 0)
-                && let Some(ch) = char::from_u32(codepoint) { chars.insert(ch); }
+                && let Some(ch) = char::from_u32(codepoint)
+            {
+                chars.insert(ch);
+            }
         });
     }
     Ok(chars)
@@ -88,7 +93,13 @@ pub(crate) fn subset(font: &[u8], wanted: &BTreeSet<char>, weight: u16) -> Resul
     let dropped_tables = source.tables.iter().filter(|(tag, _)| !written.contains(tag)).map(|(tag, _)| tag_name(tag)).collect();
     let bytes = assemble(out);
     verify(&bytes, &selection)?;
-    Ok(Subset { bytes, glyphs: selection.order.len(), original_glyphs: source.num_glyphs, characters: selection.mapping.len(), dropped_tables })
+    Ok(Subset {
+        bytes,
+        glyphs: selection.order.len(),
+        original_glyphs: source.num_glyphs,
+        characters: selection.mapping.len(),
+        dropped_tables,
+    })
 }
 
 /// The font being cut: its tables, checked to be ones subsetting supports.
@@ -110,15 +121,30 @@ impl<'a> Source<'a> {
         let tables = directory(font)?;
         let get = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, data)| *data);
         let need = |tag: &[u8; 4]| get(tag).with_context(|| format!("UI_FONT_INVALID: the font has no {} table", tag_name(tag)));
-        for (tag, what) in [(b"CFF ", "CFF outlines"), (b"CFF2", "CFF2 outlines"), (b"COLR", "color glyphs"), (b"sbix", "color bitmap glyphs"),
-            (b"CBDT", "color bitmap glyphs"), (b"SVG ", "SVG glyphs")] {
-            ensure!(get(tag).is_none(), "UI_FONT_SUBSET_UNSUPPORTED: the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face");
+        for (tag, what) in [
+            (b"CFF ", "CFF outlines"),
+            (b"CFF2", "CFF2 outlines"),
+            (b"COLR", "color glyphs"),
+            (b"sbix", "color bitmap glyphs"),
+            (b"CBDT", "color bitmap glyphs"),
+            (b"SVG ", "SVG glyphs"),
+        ] {
+            ensure!(
+                get(tag).is_none(),
+                "UI_FONT_SUBSET_UNSUPPORTED: the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
+            );
         }
         let variable = get(b"fvar").is_some();
         if let Some(os2) = get(b"OS/2") {
             let fs_type = be16(os2, 8)?;
-            ensure!(fs_type & 0x0100 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face");
-            ensure!(fs_type & 0x0200 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face");
+            ensure!(
+                fs_type & 0x0100 == 0,
+                "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face"
+            );
+            ensure!(
+                fs_type & 0x0200 == 0,
+                "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face"
+            );
         }
         let head = need(b"head")?;
         ensure!(head.len() >= 54, "UI_FONT_INVALID: head table is truncated");
@@ -157,9 +183,12 @@ fn drawing_face(font: &[u8], variable: bool, weight: u16) -> Result<ttf_parser::
         let wght = ttf_parser::Tag::from_bytes(b"wght");
         if let Some(axis) = face.variation_axes().into_iter().find(|axis| axis.tag == wght) {
             let value = f32::from(weight);
-            ensure!((axis.min_value..=axis.max_value).contains(&value),
+            ensure!(
+                (axis.min_value..=axis.max_value).contains(&value),
                 "UI_FONT_SUBSET_WEIGHT_OUT_OF_RANGE: weight {weight} lies outside the font's wght axis ({}..{}); declare a weight the font covers",
-                axis.min_value, axis.max_value);
+                axis.min_value,
+                axis.max_value
+            );
             face.set_variation(wght, value).context("UI_FONT_INVALID: the variation axes cannot be set")?;
         }
     }
@@ -185,12 +214,15 @@ impl Selection {
         let mut mapping = Vec::new();
         for &ch in wanted {
             // U+FFFF ends every format 4 table and is a noncharacter.
-            if ch as u32 == 0xFFFF { continue; }
+            if ch as u32 == 0xFFFF {
+                continue;
+            }
             if let Some(glyph) = face.glyph_index(ch).filter(|glyph| glyph.0 != 0) {
                 mapping.push((ch as u32, glyph.0));
             }
         }
-        let mapping: Vec<(u32, u16)> = mapping.into_iter().map(|(cp, old)| selection.add(old).map(|new| (cp, new))).collect::<Result<_>>()?;
+        let mapping: Vec<(u32, u16)> =
+            mapping.into_iter().map(|(cp, old)| selection.add(old).map(|new| (cp, new))).collect::<Result<_>>()?;
         selection.mapping = mapping;
         // Composite glyphs pull in their components, transitively. An instance
         // draws composites flattened, so it needs no components.
@@ -243,14 +275,19 @@ impl Outlines {
                 let renumbered = selection.new_id[be16(&data, position)? as usize];
                 glyf_out[start + position..start + position + 2].copy_from_slice(&renumbered.to_be_bytes());
             }
-            while glyf_out.len() % 4 != 0 { glyf_out.push(0); }
+            while glyf_out.len() % 4 != 0 {
+                glyf_out.push(0);
+            }
         }
         offsets.push(glyf_out.len());
         let short_loca = glyf_out.len() / 2 <= 0xFFFF;
         let mut loca_out = Vec::with_capacity(offsets.len() * if short_loca { 2 } else { 4 });
         for offset in offsets {
-            if short_loca { loca_out.extend_from_slice(&((offset / 2) as u16).to_be_bytes()); }
-            else { loca_out.extend_from_slice(&(offset as u32).to_be_bytes()); }
+            if short_loca {
+                loca_out.extend_from_slice(&((offset / 2) as u16).to_be_bytes());
+            } else {
+                loca_out.extend_from_slice(&(offset as u32).to_be_bytes());
+            }
         }
         Ok(Self { glyf: glyf_out, loca: loca_out, short_loca })
     }
@@ -258,20 +295,36 @@ impl Outlines {
 
 /// head, maxp and the metrics tables for the kept glyphs. An instance takes
 /// its bounds, maxima and metrics from the redrawn glyphs.
-fn metric_tables(source: &Source, face: &ttf_parser::Face, selection: &Selection, drawn: &[Option<Drawn>], short_loca: bool) -> Result<Vec<([u8; 4], Vec<u8>)>> {
+fn metric_tables(
+    source: &Source,
+    face: &ttf_parser::Face,
+    selection: &Selection,
+    drawn: &[Option<Drawn>],
+    short_loca: bool,
+) -> Result<Vec<([u8; 4], Vec<u8>)>> {
     let mut head_out = source.head.to_vec();
     head_out[8..12].copy_from_slice(&[0; 4]);
     head_out[50..52].copy_from_slice(&(u16::from(!short_loca)).to_be_bytes());
     let mut maxp_out = source.maxp.to_vec();
     maxp_out[4..6].copy_from_slice(&(selection.order.len() as u16).to_be_bytes());
-    let mut horizontal = read_metrics(source.hhea, source.hmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: horizontal metrics")?;
+    let mut horizontal =
+        read_metrics(source.hhea, source.hmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: horizontal metrics")?;
     let mut vertical = match (source.table(b"vhea"), source.table(b"vmtx")) {
-        (Some(vhea), Some(vmtx)) => Some((vhea, read_metrics(vhea, vmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: vertical metrics")?)),
+        (Some(vhea), Some(vmtx)) => {
+            Some((vhea, read_metrics(vhea, vmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: vertical metrics")?))
+        }
         _ => None,
     };
     if source.variable {
         write_maxima(&mut head_out, &mut maxp_out, drawn);
-        instance_metrics(source, face, &selection.order, drawn, &mut horizontal, vertical.as_mut().map(|(_, values)| values.as_mut_slice()))?;
+        instance_metrics(
+            source,
+            face,
+            &selection.order,
+            drawn,
+            &mut horizontal,
+            vertical.as_mut().map(|(_, values)| values.as_mut_slice()),
+        )?;
     }
     let mut out = vec![(*b"head", head_out), (*b"maxp", maxp_out)];
     let (hhea_out, hmtx_out) = write_metrics(source.hhea, &horizontal);
@@ -303,13 +356,19 @@ fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Resul
             os2_out[64..66].copy_from_slice(&(first.0.min(0xFFFF) as u16).to_be_bytes());
             os2_out[66..68].copy_from_slice(&(last.0.min(0xFFFF) as u16).to_be_bytes());
         }
-        if source.variable && os2_out.len() >= 6 { os2_out[4..6].copy_from_slice(&weight.to_be_bytes()); }
+        if source.variable && os2_out.len() >= 6 {
+            os2_out[4..6].copy_from_slice(&weight.to_be_bytes());
+        }
         out.push((*b"OS/2", os2_out));
     }
     for tag in COPIED_UNCHANGED {
         // STAT describes the axes an instance no longer has.
-        if source.variable && tag == b"STAT" { continue; }
-        if let Some(data) = source.table(tag) { out.push((*tag, data.to_vec())); }
+        if source.variable && tag == b"STAT" {
+            continue;
+        }
+        if let Some(data) = source.table(tag) {
+            out.push((*tag, data.to_vec()));
+        }
     }
     Ok(out)
 }
@@ -341,25 +400,32 @@ fn be32(data: &[u8], at: usize) -> Result<u32> {
 fn directory(font: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
     match font.get(0..4) {
         Some([0, 1, 0, 0]) | Some(b"true") => {}
-        Some(b"OTTO") => bail!("UI_FONT_SUBSET_UNSUPPORTED: the font has CFF outlines (OTF), which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"),
+        Some(b"OTTO") => bail!(
+            "UI_FONT_SUBSET_UNSUPPORTED: the font has CFF outlines (OTF), which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
+        ),
         Some(b"ttcf") => bail!("UI_FONT_SUBSET_UNSUPPORTED: font collections cannot be packaged; package one face"),
         _ => bail!("UI_FONT_INVALID: not a TrueType or OpenType font"),
     }
     let count = be16(font, 4)? as usize;
-    (0..count).map(|index| {
-        let record = 12 + index * 16;
-        let tag: [u8; 4] = font.get(record..record + 4).context("UI_FONT_INVALID: table directory is truncated")?.try_into()?;
-        let offset = be32(font, record + 8)? as usize;
-        let length = be32(font, record + 12)? as usize;
-        let data = font.get(offset..offset.checked_add(length).context("UI_FONT_INVALID")?)
-            .with_context(|| format!("UI_FONT_INVALID: table {} lies outside the file", tag_name(&tag)))?;
-        Ok((tag, data))
-    }).collect()
+    (0..count)
+        .map(|index| {
+            let record = 12 + index * 16;
+            let tag: [u8; 4] = font.get(record..record + 4).context("UI_FONT_INVALID: table directory is truncated")?.try_into()?;
+            let offset = be32(font, record + 8)? as usize;
+            let length = be32(font, record + 12)? as usize;
+            let data = font
+                .get(offset..offset.checked_add(length).context("UI_FONT_INVALID")?)
+                .with_context(|| format!("UI_FONT_INVALID: table {} lies outside the file", tag_name(&tag)))?;
+            Ok((tag, data))
+        })
+        .collect()
 }
 
 /// Byte offsets of the component glyph numbers in a composite glyph.
 fn component_positions(glyph: &[u8]) -> Result<Vec<usize>> {
-    if glyph.len() < 10 || (be16(glyph, 0)? as i16) >= 0 { return Ok(Vec::new()); }
+    if glyph.len() < 10 || (be16(glyph, 0)? as i16) >= 0 {
+        return Ok(Vec::new());
+    }
     let mut positions = Vec::new();
     let mut at = 10;
     loop {
@@ -367,8 +433,18 @@ fn component_positions(glyph: &[u8]) -> Result<Vec<usize>> {
         be16(glyph, at + 2)?;
         positions.push(at + 2);
         at += 4 + if flags & 0x0001 != 0 { 4 } else { 2 };
-        at += if flags & 0x0008 != 0 { 2 } else if flags & 0x0040 != 0 { 4 } else if flags & 0x0080 != 0 { 8 } else { 0 };
-        if flags & 0x0020 == 0 { break; }
+        at += if flags & 0x0008 != 0 {
+            2
+        } else if flags & 0x0040 != 0 {
+            4
+        } else if flags & 0x0080 != 0 {
+            8
+        } else {
+            0
+        };
+        if flags & 0x0020 == 0 {
+            break;
+        }
     }
     Ok(positions)
 }
@@ -380,8 +456,11 @@ fn read_metrics(header: &[u8], table: &[u8], num_glyphs: usize, order: &[u16]) -
     let long = (be16(header, 34)? as usize).min(num_glyphs);
     ensure!(long >= 1, "no long metrics");
     let metric = |gid: usize| -> Result<(u16, u16)> {
-        if gid < long { Ok((be16(table, gid * 4)?, be16(table, gid * 4 + 2)?)) }
-        else { Ok((be16(table, (long - 1) * 4)?, be16(table, long * 4 + (gid - long) * 2)?)) }
+        if gid < long {
+            Ok((be16(table, gid * 4)?, be16(table, gid * 4 + 2)?))
+        } else {
+            Ok((be16(table, (long - 1) * 4)?, be16(table, long * 4 + (gid - long) * 2)?))
+        }
     };
     order.iter().map(|&gid| metric(gid as usize)).collect()
 }
@@ -398,7 +477,9 @@ fn write_metrics(header: &[u8], values: &[(u16, u16)]) -> (Vec<u8>, Vec<u8>) {
     header_out[10..12].copy_from_slice(&widest.to_be_bytes());
     let mut table_out = Vec::with_capacity(long_out * 4 + (values.len() - long_out) * 2);
     for (index, (advance, side)) in values.iter().enumerate() {
-        if index < long_out { table_out.extend_from_slice(&advance.to_be_bytes()); }
+        if index < long_out {
+            table_out.extend_from_slice(&advance.to_be_bytes());
+        }
         table_out.extend_from_slice(&side.to_be_bytes());
     }
     (header_out, table_out)
@@ -439,14 +520,19 @@ pub(crate) mod fixture {
         glyph.extend(points.iter().map(|&(_, _, on)| u8::from(on)));
         for column in [&xs, &ys] {
             let mut previous = 0i16;
-            for &value in column.iter() { glyph.extend_from_slice(&(value - previous).to_be_bytes()); previous = value; }
+            for &value in column.iter() {
+                glyph.extend_from_slice(&(value - previous).to_be_bytes());
+                previous = value;
+            }
         }
         glyph
     }
 
     fn composite(parts: &[(u16, i16, i16)]) -> Vec<u8> {
         let mut glyph = Vec::new();
-        for value in [-1i16, 0, 0, 700, 700] { glyph.extend_from_slice(&value.to_be_bytes()); }
+        for value in [-1i16, 0, 0, 700, 700] {
+            glyph.extend_from_slice(&value.to_be_bytes());
+        }
         for (index, &(component, dx, dy)) in parts.iter().enumerate() {
             let more = if index + 1 < parts.len() { 0x0020 } else { 0 };
             glyph.extend_from_slice(&(0x0001u16 | 0x0002 | more).to_be_bytes());
@@ -492,14 +578,63 @@ pub(crate) mod fixture {
             hmtx.extend_from_slice(&(500 + gid * 10).to_be_bytes());
             hmtx.extend_from_slice(&gid.to_be_bytes());
         }
-        let head = fields(&[(0x0001_0000, 4), (0x0001_0000, 4), (0, 4), (0x5F0F_3CF5, 4), (0x000B, 2), (1000, 2), (0, 8), (0, 8),
-            (0, 2), (0, 2), (700, 2), (700, 2), (0, 2), (8, 2), (2, 2), (1, 2), (0, 2)]);
+        let head = fields(&[
+            (0x0001_0000, 4),
+            (0x0001_0000, 4),
+            (0, 4),
+            (0x5F0F_3CF5, 4),
+            (0x000B, 2),
+            (1000, 2),
+            (0, 8),
+            (0, 8),
+            (0, 2),
+            (0, 2),
+            (700, 2),
+            (700, 2),
+            (0, 2),
+            (8, 2),
+            (2, 2),
+            (1, 2),
+            (0, 2),
+        ]);
         assert_eq!(head.len(), 54);
-        let hhea = fields(&[(0x0001_0000, 4), (880, 2), (-120, 2), (0, 2), (600, 2), (0, 2), (0, 2), (600, 2), (1, 2), (0, 2), (0, 2),
-            (0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (count, 2)]);
+        let hhea = fields(&[
+            (0x0001_0000, 4),
+            (880, 2),
+            (-120, 2),
+            (0, 2),
+            (600, 2),
+            (0, 2),
+            (0, 2),
+            (600, 2),
+            (1, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (count, 2),
+        ]);
         assert_eq!(hhea.len(), 36);
-        let maxp = fields(&[(0x0001_0000, 4), (count, 2), (8, 2), (1, 2), (8, 2), (2, 2), (2, 2), (0, 2), (0, 2), (0, 2), (0, 2),
-            (0, 2), (0, 2), (2, 2), (1, 2)]);
+        let maxp = fields(&[
+            (0x0001_0000, 4),
+            (count, 2),
+            (8, 2),
+            (1, 2),
+            (8, 2),
+            (2, 2),
+            (2, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (0, 2),
+            (2, 2),
+            (1, 2),
+        ]);
         let mut os2 = vec![0u8; 96];
         os2[0..2].copy_from_slice(&4u16.to_be_bytes());
         os2[4..6].copy_from_slice(&400u16.to_be_bytes());
@@ -512,12 +647,36 @@ pub(crate) mod fixture {
         name.extend_from_slice(&family);
         let mut mapping: Vec<(u32, u16)> = characters.iter().map(|&(ch, gid)| (ch as u32, gid)).collect();
         mapping.sort_unstable();
-        let mut tables = vec![(*b"head", head), (*b"hhea", hhea), (*b"maxp", maxp), (*b"hmtx", hmtx), (*b"loca", loca),
-            (*b"glyf", glyf), (*b"cmap", super::cmap(&mapping).unwrap()), (*b"OS/2", os2), (*b"post", post), (*b"name", name)];
+        let mut tables = vec![
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"maxp", maxp),
+            (*b"hmtx", hmtx),
+            (*b"loca", loca),
+            (*b"glyf", glyf),
+            (*b"cmap", super::cmap(&mapping).unwrap()),
+            (*b"OS/2", os2),
+            (*b"post", post),
+            (*b"name", name),
+        ];
         if options.variable {
             // fvar: one wght axis, 100..900, default 400, named by name ID 256.
-            let fvar = fields(&[(1, 2), (0, 2), (16, 2), (2, 2), (1, 2), (20, 2), (0, 2), (8, 2),
-                (i64::from(u32::from_be_bytes(*b"wght")), 4), (100 << 16, 4), (400 << 16, 4), (900 << 16, 4), (0, 2), (256, 2)]);
+            let fvar = fields(&[
+                (1, 2),
+                (0, 2),
+                (16, 2),
+                (2, 2),
+                (1, 2),
+                (20, 2),
+                (0, 2),
+                (8, 2),
+                (i64::from(u32::from_be_bytes(*b"wght")), 4),
+                (100 << 16, 4),
+                (400 << 16, 4),
+                (900 << 16, 4),
+                (0, 2),
+                (256, 2),
+            ]);
             // gvar: glyph 1 ('A': three points, then four phantom points) has one
             // tuple peaking at wght=900 with private "all points" numbers.
             let words = |values: &[i64]| -> Vec<u8> {
@@ -533,7 +692,9 @@ pub(crate) mod fixture {
             variation.resize(variation.len().div_ceil(4) * 4, 0);
             let array = 20 + (count as usize + 1) * 4;
             let mut gvar = fields(&[(1, 2), (0, 2), (1, 2), (0, 2), (array as i64, 4), (count, 2), (1, 2), (array as i64, 4)]);
-            for gid in 0..=count { gvar.extend(fields(&[(if gid >= 2 { variation.len() as i64 } else { 0 }, 4)])); }
+            for gid in 0..=count {
+                gvar.extend(fields(&[(if gid >= 2 { variation.len() as i64 } else { 0 }, 4)]));
+            }
             gvar.extend(variation);
             tables.extend([(*b"fvar", fvar), (*b"gvar", gvar)]);
         }
@@ -549,11 +710,21 @@ mod tests {
 
     struct Path(Vec<String>);
     impl OutlineBuilder for Path {
-        fn move_to(&mut self, x: f32, y: f32) { self.0.push(format!("M{x},{y}")); }
-        fn line_to(&mut self, x: f32, y: f32) { self.0.push(format!("L{x},{y}")); }
-        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) { self.0.push(format!("Q{x1},{y1},{x},{y}")); }
-        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) { self.0.push(format!("C{x1},{y1},{x2},{y2},{x},{y}")); }
-        fn close(&mut self) { self.0.push("Z".into()); }
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push(format!("M{x},{y}"));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.push(format!("L{x},{y}"));
+        }
+        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+            self.0.push(format!("Q{x1},{y1},{x},{y}"));
+        }
+        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+            self.0.push(format!("C{x1},{y1},{x2},{y2},{x},{y}"));
+        }
+        fn close(&mut self) {
+            self.0.push("Z".into());
+        }
     }
 
     fn drawing(face: &Face, ch: char) -> (Vec<String>, Option<u16>) {
@@ -580,12 +751,17 @@ mod tests {
         let mut path = Path(Vec::new());
         after.outline_glyph(GlyphId(0), &mut path);
         assert!(!path.0.is_empty(), ".notdef keeps its outline");
-        assert_eq!(after.names().into_iter().find_map(|name| name.to_string()), Some("Fixture".into()), "name table (license, copyright) is kept");
+        assert_eq!(
+            after.names().into_iter().find_map(|name| name.to_string()),
+            Some("Fixture".into()),
+            "name table (license, copyright) is kept"
+        );
     }
 
     #[test]
     fn subset_is_deterministic_and_drops_layout_tables_it_cannot_renumber() {
-        let font = fixture::font(fixture::Options { extra_tables: vec![(*b"GSUB", vec![0; 10]), (*b"kern", vec![0; 4])], ..Default::default() });
+        let font =
+            fixture::font(fixture::Options { extra_tables: vec![(*b"GSUB", vec![0; 10]), (*b"kern", vec![0; 4])], ..Default::default() });
         let wanted: BTreeSet<char> = ['A', '字'].into();
         let first = subset(&font, &wanted, 400).unwrap();
         assert_eq!(first.bytes, subset(&font, &wanted, 400).unwrap().bytes);
@@ -600,8 +776,12 @@ mod tests {
         cff[0..4].copy_from_slice(b"OTTO");
         let color = fixture::font(fixture::Options { extra_tables: vec![(*b"COLR", vec![0; 14])], ..Default::default() });
         let forbidden = fixture::font(fixture::Options { fs_type: 0x0100, ..Default::default() });
-        for (font, code) in [(cff, "UI_FONT_SUBSET_UNSUPPORTED"), (color, "UI_FONT_SUBSET_UNSUPPORTED"),
-            (forbidden, "UI_FONT_SUBSET_FORBIDDEN"), (b"not a font".to_vec(), "UI_FONT_INVALID")] {
+        for (font, code) in [
+            (cff, "UI_FONT_SUBSET_UNSUPPORTED"),
+            (color, "UI_FONT_SUBSET_UNSUPPORTED"),
+            (forbidden, "UI_FONT_SUBSET_FORBIDDEN"),
+            (b"not a font".to_vec(), "UI_FONT_INVALID"),
+        ] {
             let message = subset(&font, &wanted, 400).err().unwrap().to_string();
             assert!(message.contains(code), "{message}");
         }
@@ -621,11 +801,14 @@ mod tests {
             assert!(result.dropped_tables.contains(&"fvar".to_string()) && result.dropped_tables.contains(&"gvar".to_string()));
             let instance = Face::parse(&result.bytes, 0).unwrap();
             let (path, width) = drawing(&instance, 'A');
-            let expected: Vec<String> = apex.iter().map(|step| if step == "L250,700" { format!("L250,{y}") } else { step.clone() }).collect();
+            let expected: Vec<String> =
+                apex.iter().map(|step| if step == "L250,700" { format!("L250,{y}") } else { step.clone() }).collect();
             assert_eq!((path, width), (expected, Some(advance)), "weight {weight}");
             assert_eq!(instance.weight().to_number(), weight, "OS/2 names the instance's weight");
             // Composites come out flattened; curves keep their implied points.
-            for ch in ['文', '字'] { assert_eq!(drawing(&instance, ch), drawing(&original, ch), "{ch} at weight {weight}"); }
+            for ch in ['文', '字'] {
+                assert_eq!(drawing(&instance, ch), drawing(&original, ch), "{ch} at weight {weight}");
+            }
         }
         let curve = draw(&original, original.glyph_index('字').unwrap(), None).unwrap().unwrap();
         assert_eq!(curve.points, 4, "the implied midpoint between two control points is not written");
@@ -653,20 +836,39 @@ mod tests {
             let (old, new) = (before.glyph_index(ch).unwrap(), after.glyph_index(ch).unwrap());
             assert_eq!(before.glyph_ver_advance(old), after.glyph_ver_advance(new), "U+{:04X} vertical advance", ch as u32);
         }
-        if let Ok(out) = std::env::var("UNONE_FONT_SUBSET_OUT") { std::fs::write(out, &result.bytes).unwrap(); }
-        println!("{} -> {} bytes, {} -> {} glyphs, {} characters, dropped {:?}, {elapsed:?}",
-            font.len(), result.bytes.len(), result.original_glyphs, result.glyphs, result.characters, result.dropped_tables);
+        if let Ok(out) = std::env::var("UNONE_FONT_SUBSET_OUT") {
+            std::fs::write(out, &result.bytes).unwrap();
+        }
+        println!(
+            "{} -> {} bytes, {} -> {} glyphs, {} characters, dropped {:?}, {elapsed:?}",
+            font.len(),
+            result.bytes.len(),
+            result.original_glyphs,
+            result.glyphs,
+            result.characters,
+            result.dropped_tables
+        );
     }
 
     /// Steps of a drawing with their coordinates, for comparisons with a tolerance.
     #[derive(Default)]
     struct Steps(Vec<(char, Vec<f32>)>);
     impl OutlineBuilder for Steps {
-        fn move_to(&mut self, x: f32, y: f32) { self.0.push(('M', vec![x, y])); }
-        fn line_to(&mut self, x: f32, y: f32) { self.0.push(('L', vec![x, y])); }
-        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) { self.0.push(('Q', vec![x1, y1, x, y])); }
-        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) { self.0.push(('C', vec![x1, y1, x2, y2, x, y])); }
-        fn close(&mut self) { self.0.push(('Z', Vec::new())); }
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push(('M', vec![x, y]));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.push(('L', vec![x, y]));
+        }
+        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+            self.0.push(('Q', vec![x1, y1, x, y]));
+        }
+        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+            self.0.push(('C', vec![x1, y1, x2, y2, x, y]));
+        }
+        fn close(&mut self) {
+            self.0.push(('Z', Vec::new()));
+        }
     }
 
     /// UNONE_FONT_SUBSET_FONT=<variable.ttf> UNONE_FONT_SUBSET_REFERENCE=<static instance by another tool>
@@ -690,21 +892,42 @@ mod tests {
             let (mut a, mut b) = (Steps::default(), Steps::default());
             expected.outline_glyph(want, &mut a);
             actual.outline_glyph(got, &mut b);
-            if std::env::var("UNONE_FONT_SUBSET_DEBUG").is_ok() && a.0.len() == b.0.len() && a.0.iter().zip(&b.0).any(|(x, y)| x.0 != y.0) { println!("REF {:?}
-OUR {:?}", a.0, b.0); }
-            assert_eq!(a.0.iter().map(|s| s.0).collect::<String>(), b.0.iter().map(|s| s.0).collect::<String>(), "U+{:04X} steps", ch as u32);
+            if std::env::var("UNONE_FONT_SUBSET_DEBUG").is_ok() && a.0.len() == b.0.len() && a.0.iter().zip(&b.0).any(|(x, y)| x.0 != y.0) {
+                println!(
+                    "REF {:?}
+OUR {:?}",
+                    a.0, b.0
+                );
+            }
+            assert_eq!(
+                a.0.iter().map(|s| s.0).collect::<String>(),
+                b.0.iter().map(|s| s.0).collect::<String>(),
+                "U+{:04X} steps",
+                ch as u32
+            );
             for (x, y) in a.0.iter().zip(&b.0) {
-                for (p, q) in x.1.iter().zip(&y.1) { largest = largest.max((p - q).abs()); }
+                for (p, q) in x.1.iter().zip(&y.1) {
+                    largest = largest.max((p - q).abs());
+                }
             }
             let advances = (expected.glyph_hor_advance(want).unwrap() as i32, actual.glyph_hor_advance(got).unwrap() as i32);
             assert!((advances.0 - advances.1).abs() <= 1, "U+{:04X} advance {advances:?}", ch as u32);
             compared += 1;
         }
         assert!(largest <= 1.0, "largest coordinate difference {largest}");
-        if let Ok(out) = std::env::var("UNONE_FONT_SUBSET_OUT") { std::fs::write(out, &result.bytes).unwrap(); }
+        if let Ok(out) = std::env::var("UNONE_FONT_SUBSET_OUT") {
+            std::fs::write(out, &result.bytes).unwrap();
+        }
         println!("{compared} characters within {largest} units of the reference");
-        println!("{} -> {} bytes, {} -> {} glyphs, {} characters, dropped {:?}, {elapsed:?}",
-            font.len(), result.bytes.len(), result.original_glyphs, result.glyphs, result.characters, result.dropped_tables);
+        println!(
+            "{} -> {} bytes, {} -> {} glyphs, {} characters, dropped {:?}, {elapsed:?}",
+            font.len(),
+            result.bytes.len(),
+            result.original_glyphs,
+            result.glyphs,
+            result.characters,
+            result.dropped_tables
+        );
     }
 
     #[test]

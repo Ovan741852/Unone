@@ -16,10 +16,8 @@ mod validate;
 pub use cpu::execute_cpu;
 pub(crate) use packed::{bodies_digest, unpack_bodies_detailed};
 pub use packed::{pack_bodies, unpack_bodies};
-pub(crate) use validate::{
-    validate_batch_detailed, validate_bodies_detailed, validate_result_detailed,
-};
 pub use validate::{validate_batch, validate_bodies, validate_result};
+pub(crate) use validate::{validate_batch_detailed, validate_bodies_detailed, validate_result_detailed};
 
 pub const MAX_BODIES: usize = 65_536;
 pub const MAX_QUERIES: usize = 1_024;
@@ -162,22 +160,70 @@ impl SpatialExecutionProfile {
     pub(crate) fn validate_detailed(&self) -> Result<(), crate::diagnostics::InputDiagnostic> {
         use crate::diagnostics::InputDiagnostic;
         const MESSAGE: &str = "SPATIAL_PROFILE_INVALID: expected bounded finite host measurements and explicit GPU timing availability";
-        let duration = |value:f64| value.is_finite() && (0.0..=3_600_000.0).contains(&value);
-        let fact = |value:f64| if value.is_finite(){serde_json::json!(value)}else{serde_json::json!(value.to_string())};
-        if self.clock != "host_monotonic" { return Err(InputDiagnostic::new(MESSAGE,"profile.clock",serde_json::json!(self.clock),serde_json::json!("host_monotonic"))); }
-        if !duration(self.total_ms) { return Err(InputDiagnostic::new(MESSAGE,"profile.total_ms",fact(self.total_ms),serde_json::json!({"finite":true,"min":0,"max":3_600_000}))); }
-        let p=&self.phases_ms;
-        for (name,value) in [("preparation",p.preparation),("queue_wait",p.queue_wait),("validation",p.validation),("packing",p.packing),("upload",p.upload),("encode_submit",p.encode_submit),("readback_wait",p.readback_wait),("decode",p.decode),("cpu_execute",p.cpu_execute),("gpu_kernel",p.gpu_kernel)] {
-            if let Some(value)=value && !duration(value) { return Err(InputDiagnostic::new(MESSAGE,format!("profile.phases_ms.{name}"),fact(value),serde_json::json!({"finite":true,"min":0,"max":3_600_000}))); }
+        let duration = |value: f64| value.is_finite() && (0.0..=3_600_000.0).contains(&value);
+        let fact = |value: f64| if value.is_finite() { serde_json::json!(value) } else { serde_json::json!(value.to_string()) };
+        if self.clock != "host_monotonic" {
+            return Err(InputDiagnostic::new(MESSAGE, "profile.clock", serde_json::json!(self.clock), serde_json::json!("host_monotonic")));
         }
-        for (name,value) in [("upload_bytes",self.upload_bytes),("readback_bytes",self.readback_bytes)] {
-            if value>1_073_741_824 { return Err(InputDiagnostic::new(MESSAGE,format!("profile.{name}"),serde_json::json!(value),serde_json::json!({"max":1_073_741_824u64}))); }
+        if !duration(self.total_ms) {
+            return Err(InputDiagnostic::new(
+                MESSAGE,
+                "profile.total_ms",
+                fact(self.total_ms),
+                serde_json::json!({"finite":true,"min":0,"max":3_600_000}),
+            ));
         }
-        if let Some(reason)=&self.gpu_kernel_unavailable_reason && (reason.is_empty()||reason.len()>256) {
-            return Err(InputDiagnostic::new(MESSAGE,"profile.gpu_kernel_unavailable_reason",serde_json::json!({"byte_length":reason.len()}),serde_json::json!({"min_bytes":1,"max_bytes":256})));
+        let p = &self.phases_ms;
+        for (name, value) in [
+            ("preparation", p.preparation),
+            ("queue_wait", p.queue_wait),
+            ("validation", p.validation),
+            ("packing", p.packing),
+            ("upload", p.upload),
+            ("encode_submit", p.encode_submit),
+            ("readback_wait", p.readback_wait),
+            ("decode", p.decode),
+            ("cpu_execute", p.cpu_execute),
+            ("gpu_kernel", p.gpu_kernel),
+        ] {
+            if let Some(value) = value
+                && !duration(value)
+            {
+                return Err(InputDiagnostic::new(
+                    MESSAGE,
+                    format!("profile.phases_ms.{name}"),
+                    fact(value),
+                    serde_json::json!({"finite":true,"min":0,"max":3_600_000}),
+                ));
+            }
         }
-        if p.gpu_kernel.is_some()==self.gpu_kernel_unavailable_reason.is_some() {
-            return Err(InputDiagnostic::new(MESSAGE,"profile.gpu_kernel_unavailable_reason",serde_json::json!({"has_gpu_kernel":p.gpu_kernel.is_some(),"has_reason":self.gpu_kernel_unavailable_reason.is_some()}),serde_json::json!("exactly one of gpu_kernel measurement or unavailable reason")));
+        for (name, value) in [("upload_bytes", self.upload_bytes), ("readback_bytes", self.readback_bytes)] {
+            if value > 1_073_741_824 {
+                return Err(InputDiagnostic::new(
+                    MESSAGE,
+                    format!("profile.{name}"),
+                    serde_json::json!(value),
+                    serde_json::json!({"max":1_073_741_824u64}),
+                ));
+            }
+        }
+        if let Some(reason) = &self.gpu_kernel_unavailable_reason
+            && (reason.is_empty() || reason.len() > 256)
+        {
+            return Err(InputDiagnostic::new(
+                MESSAGE,
+                "profile.gpu_kernel_unavailable_reason",
+                serde_json::json!({"byte_length":reason.len()}),
+                serde_json::json!({"min_bytes":1,"max_bytes":256}),
+            ));
+        }
+        if p.gpu_kernel.is_some() == self.gpu_kernel_unavailable_reason.is_some() {
+            return Err(InputDiagnostic::new(
+                MESSAGE,
+                "profile.gpu_kernel_unavailable_reason",
+                serde_json::json!({"has_gpu_kernel":p.gpu_kernel.is_some(),"has_reason":self.gpu_kernel_unavailable_reason.is_some()}),
+                serde_json::json!("exactly one of gpu_kernel measurement or unavailable reason"),
+            ));
         }
         Ok(())
     }
@@ -188,7 +234,9 @@ pub trait SpatialExecutor {
     fn execute(&mut self, batch: &SpatialBatch) -> Result<SpatialBatchResult, String>;
     /// Consume only optional diagnostics for the last invocation. Existing
     /// embedders need not implement profiling to retain the geometry contract.
-    fn take_profile(&mut self) -> Option<SpatialExecutionProfile> { None }
+    fn take_profile(&mut self) -> Option<SpatialExecutionProfile> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

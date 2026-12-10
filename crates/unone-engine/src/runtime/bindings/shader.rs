@@ -1,16 +1,14 @@
 //! `api.shader`: custom shader materials on entities, their uniforms and the
 //! textures they sample.
-use super::namespace::{Arg, Namespace, Ungated};
 use super::Value;
+use super::namespace::{Arg, Namespace, Ungated};
 use crate::{ShaderTextureSource, ShaderUniform};
 
 pub(super) fn shader(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setMaterial", |sim, (entity, material): (String, String)| {
         sim.world_mut().set_shader_material(&entity, &material).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("clearMaterial", |sim, entity: String| {
-        sim.world_mut().clear_shader_material(&entity).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.change("clearMaterial", |sim, entity: String| sim.world_mut().clear_shader_material(&entity).map_err(mlua::Error::RuntimeError))?;
     ns.change("setUniform", |sim, (material, name, Uniform(value)): (String, String, Uniform)| {
         sim.world_mut().set_shader_uniform(&material, &name, value).map_err(mlua::Error::RuntimeError)
     })?;
@@ -26,7 +24,9 @@ impl Arg for Uniform {
     type Raw = Value;
     fn decode(value: Value) -> mlua::Result<Self> {
         let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
-        let value = serde_json::from_value(json).map_err(|_| mlua::Error::RuntimeError("SHADER_UNIFORM_INVALID: expected a finite number or an array of 2, 3, or 4 finite numbers".into()))?;
+        let value = serde_json::from_value(json).map_err(|_| {
+            mlua::Error::RuntimeError("SHADER_UNIFORM_INVALID: expected a finite number or an array of 2, 3, or 4 finite numbers".into())
+        })?;
         Ok(Uniform(value))
     }
 }
@@ -38,14 +38,16 @@ struct Source(Option<ShaderTextureSource>);
 impl Arg for Source {
     type Raw = Value;
     fn decode(source: Value) -> mlua::Result<Self> {
-        let source = match source {
-            Value::Nil => None,
-            value => {
-                let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
-                Some(serde_json::from_value(json).map_err(|_| mlua::Error::RuntimeError(
-                    "SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}".into()))?)
-            }
-        };
+        let source =
+            match source {
+                Value::Nil => None,
+                value => {
+                    let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+                    Some(serde_json::from_value(json).map_err(|_| {
+                        mlua::Error::RuntimeError("SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}".into())
+                    })?)
+                }
+            };
         Ok(Source(source))
     }
 }

@@ -1,12 +1,12 @@
 //! What the OS reports about memory: the machine's total and available
 //! memory, what a process uses now, and a finished process's peak.
 
-#[cfg(windows)]
-pub use windows::{memory, using, wait_with_peak};
-#[cfg(unix)]
-pub use unix::{memory, using, wait_with_peak};
 #[cfg(not(any(windows, unix)))]
 pub use other::{memory, using, wait_with_peak};
+#[cfg(unix)]
+pub use unix::{memory, using, wait_with_peak};
+#[cfg(windows)]
+pub use windows::{memory, using, wait_with_peak};
 
 #[cfg(windows)]
 mod windows {
@@ -125,7 +125,9 @@ mod unix {
         // SAFETY: proc_taskinfo is plain data and the call writes at most its size.
         let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
         let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
-        let read = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
+        let read = unsafe {
+            libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size)
+        };
         (read == size).then_some(info.pti_resident_size)
     }
 

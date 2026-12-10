@@ -16,9 +16,19 @@ pub(crate) enum ReplayCommand {
     /// Content fingerprints for the current headless project and executable.
     Fingerprint,
     /// Isolated, version-checked scenario replay. Request never changes the source capture.
-    Scenario { #[arg(long)] request: PathBuf },
+    Scenario {
+        #[arg(long)]
+        request: PathBuf,
+    },
     #[command(hide = true)]
-    ScenarioWorker { #[arg(long)] request: PathBuf, #[arg(long)] output: PathBuf, #[arg(long)] timeout_ms: u64 },
+    ScenarioWorker {
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        timeout_ms: u64,
+    },
     /// Run the project and write every frame to a recording file.
     Record {
         #[arg(long)]
@@ -46,7 +56,7 @@ pub(crate) fn run(globals: &Globals, command: ReplayCommand) -> Result<ExitCode>
             let report = diagnostics_replay::worker(&globals.project, &request, timeout_ms);
             fs::write(output, serde_json::to_vec(&report)?)?;
             Ok(ExitCode::SUCCESS)
-        },
+        }
         ReplayCommand::Record { output, frames, seed, input_sequence } => record(globals, output, frames, seed, input_sequence),
         ReplayCommand::Diff { baseline } => diff(globals, baseline),
     }
@@ -70,29 +80,34 @@ fn record(globals: &Globals, output: PathBuf, frames: u64, seed: u64, input_sequ
     let text = match serde_json::to_string(recording) {
         Ok(text) => text,
         Err(error) => {
-            return print_failure(unone_engine::Diagnostic::error(
-                "RECORDING_WRITE_FAILED",
-                "Could not serialize the recording",
-                error.to_string(),
-            ), globals.json);
+            return print_failure(
+                unone_engine::Diagnostic::error("RECORDING_WRITE_FAILED", "Could not serialize the recording", error.to_string()),
+                globals.json,
+            );
         }
     };
     if let Some(parent) = output.parent()
         && !parent.as_os_str().is_empty()
         && let Err(error) = fs::create_dir_all(parent)
     {
-        return print_failure(unone_engine::Diagnostic::error(
-            "RECORDING_WRITE_FAILED",
-            "Could not create the recording directory",
-            format!("{}: {}", parent.display(), error),
-        ), globals.json);
+        return print_failure(
+            unone_engine::Diagnostic::error(
+                "RECORDING_WRITE_FAILED",
+                "Could not create the recording directory",
+                format!("{}: {}", parent.display(), error),
+            ),
+            globals.json,
+        );
     }
     if let Err(error) = fs::write(&output, text) {
-        return print_failure(unone_engine::Diagnostic::error(
-            "RECORDING_WRITE_FAILED",
-            "Could not write the recording",
-            format!("{}: {}", output.display(), error),
-        ), globals.json);
+        return print_failure(
+            unone_engine::Diagnostic::error(
+                "RECORDING_WRITE_FAILED",
+                "Could not write the recording",
+                format!("{}: {}", output.display(), error),
+            ),
+            globals.json,
+        );
     }
     let mut summary = EngineResult::success(serde_json::json!({
         "output": output.display().to_string(),
@@ -100,9 +115,7 @@ fn record(globals: &Globals, output: PathBuf, frames: u64, seed: u64, input_sequ
         "seed": recording.seed,
         "observation_digest": recording.observation_digest,
     }));
-    summary
-        .effects
-        .push(format!("recording written to {}", output.display()));
+    summary.effects.push(format!("recording written to {}", output.display()));
     print_result(summary, globals.json)
 }
 
@@ -124,9 +137,5 @@ fn diff(globals: &Globals, baseline: PathBuf) -> Result<ExitCode> {
     for diagnostic in &result.diagnostics {
         eprintln!("{}: {}", diagnostic.code, diagnostic.explanation);
     }
-    Ok(if result.ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    })
+    Ok(if result.ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }

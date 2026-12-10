@@ -50,9 +50,7 @@ fn validate_id(id: &str) -> Result<(), String> {
 fn validate_heights(heights: &[f32], expected: usize, origin_y: f64) -> Result<(), String> {
     if heights.len() != expected
         || heights.iter().any(|height| {
-            !height.is_finite()
-                || f64::from(*height).abs() > MAX_COORDINATE
-                || (origin_y + f64::from(*height)).abs() > MAX_COORDINATE
+            !height.is_finite() || f64::from(*height).abs() > MAX_COORDINATE || (origin_y + f64::from(*height)).abs() > MAX_COORDINATE
         })
     {
         return Err("HEIGHTFIELD_INVALID: exact sample count and finite local/world heights within +/-100000 required".into());
@@ -116,11 +114,7 @@ impl Heightfield {
         let mut indices = Vec::with_capacity((d.width - 1) as usize * (d.depth - 1) as usize * 6);
         for z in 0..d.depth {
             for x in 0..d.width {
-                positions.extend_from_slice(&[
-                    x as f32 * d.cell_size,
-                    d.heights[(z * d.width + x) as usize],
-                    z as f32 * d.cell_size,
-                ]);
+                positions.extend_from_slice(&[x as f32 * d.cell_size, d.heights[(z * d.width + x) as usize], z as f32 * d.cell_size]);
                 uvs.extend_from_slice(&[x as f32 / (d.width - 1) as f32, z as f32 / (d.depth - 1) as f32]);
                 if x + 1 < d.width && z + 1 < d.depth {
                     let a = z * d.width + x;
@@ -133,7 +127,8 @@ impl Heightfield {
 
     pub fn update(&mut self, patch: HeightfieldPatch) -> Result<(), String> {
         let d = &self.definition;
-        if patch.width == 0 || patch.depth == 0
+        if patch.width == 0
+            || patch.depth == 0
             || patch.x.checked_add(patch.width).is_none_or(|end| end > d.width)
             || patch.z.checked_add(patch.depth).is_none_or(|end| end > d.depth)
         {
@@ -145,7 +140,9 @@ impl Heightfield {
             let source = row * patch.width as usize;
             d.heights[target..target + patch.width as usize] != patch.heights[source..source + patch.width as usize]
         });
-        if !changed { return Ok(()); }
+        if !changed {
+            return Ok(());
+        }
         let revision = self.revision.checked_add(1).ok_or("HEIGHTFIELD_REVISION_LIMIT")?;
         for row in 0..patch.depth as usize {
             let target = (patch.z as usize + row) * self.definition.width as usize + patch.x as usize;
@@ -163,13 +160,14 @@ impl crate::world::World {
         validate_id(&id)?;
         let mut next = Heightfield::new(definition)?;
         if let Some(previous) = self.heightfields.get(&id) {
-            if previous.definition == next.definition { return Ok(()); }
+            if previous.definition == next.definition {
+                return Ok(());
+            }
         } else if self.heightfields.len() >= MAX_HEIGHTFIELDS {
             return Err("HEIGHTFIELD_LIMIT: at most 16 fields per world".into());
         }
-        let other_samples: usize = self.heightfields.iter()
-            .filter(|(key, _)| **key != id)
-            .map(|(_, field)| field.definition.sample_count()).sum();
+        let other_samples: usize =
+            self.heightfields.iter().filter(|(key, _)| **key != id).map(|(_, field)| field.definition.sample_count()).sum();
         if other_samples + next.definition.sample_count() > MAX_WORLD_HEIGHTFIELD_SAMPLES {
             return Err("HEIGHTFIELD_LIMIT: at most 1048576 samples per world".into());
         }
@@ -180,11 +178,12 @@ impl crate::world::World {
     }
 
     pub(crate) fn update_heightfield(&mut self, id: &str, patch: HeightfieldPatch) -> Result<(), String> {
-        let mut next = self.heightfields.get(id)
-            .ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))?.clone();
+        let mut next = self.heightfields.get(id).ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))?.clone();
         let previous_revision = next.revision;
         next.update(patch)?;
-        if next.revision == previous_revision { return Ok(()); }
+        if next.revision == previous_revision {
+            return Ok(());
+        }
         next.revision = self.heightfield_revision.checked_add(1).ok_or("HEIGHTFIELD_REVISION_LIMIT")?;
         self.heightfield_revision = next.revision;
         self.heightfields.insert(id.to_owned(), next);
@@ -192,7 +191,6 @@ impl crate::world::World {
     }
 
     pub(crate) fn remove_heightfield(&mut self, id: &str) -> Result<(), String> {
-        self.heightfields.remove(id).map(|_| ())
-            .ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))
+        self.heightfields.remove(id).map(|_| ()).ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))
     }
 }

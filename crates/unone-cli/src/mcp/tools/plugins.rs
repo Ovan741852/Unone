@@ -66,7 +66,5 @@ fn call(project: &Path, arguments: &Value) -> ToolReply {
     if !input.is_object() {
         return Err(wrong_type("arguments.input must be an object."));
     }
-    Ok(tool_result(crate::plugins::call(
-        project, &id, &tool, input,
-    )))
+    Ok(tool_result(crate::plugins::call(project, &id, &tool, input)))
 }

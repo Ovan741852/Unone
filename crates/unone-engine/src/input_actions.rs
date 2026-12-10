@@ -19,10 +19,9 @@ use std::sync::Arc;
 /// The Arrow names are browser codes, which Web hosts send as aliases, as they
 /// do KeyA and Digit1.
 const HOST_KEYS: [&str; 32] = [
-    "Left", "Right", "Up", "Down", "Space", "Enter", "Escape", "Insert", "Home", "PageUp", "Delete", "PageDown",
-    "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "Minus", "Equal",
-    "Numpad8", "Numpad2", "Numpad4", "Numpad6", "Numpad7", "Numpad9", "MouseRight", "MouseMiddle",
-    "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+    "Left", "Right", "Up", "Down", "Space", "Enter", "Escape", "Insert", "Home", "PageUp", "Delete", "PageDown", "ShiftLeft", "ShiftRight",
+    "ControlLeft", "ControlRight", "AltLeft", "AltRight", "Minus", "Equal", "Numpad8", "Numpad2", "Numpad4", "Numpad6", "Numpad7",
+    "Numpad9", "MouseRight", "MouseMiddle", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
 ];
 const READERS: [&str; 3] = ["isDown", "wasPressed", "wasReleased"];
 const LISTED_NAMES: usize = 8;
@@ -73,19 +72,22 @@ pub(crate) fn validate_declared(config: &ProjectConfig) -> Result<(), Box<Diagno
 
 /// Splits a trailing identifier off `text`.
 fn trailing_identifier(text: &str) -> (&str, &str) {
-    let start = text.char_indices().rev()
-        .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
-        .last().map_or(text.len(), |(index, _)| index);
+    let start =
+        text.char_indices().rev().take_while(|(_, c)| c.is_alphanumeric() || *c == '_').last().map_or(text.len(), |(index, _)| index);
     text.split_at(start)
 }
 
 /// Does the literal stand alone in `<something>input.isDown(...)`? A literal
 /// followed by anything else (`"Debug_" .. name`) is not the whole name.
 fn is_input_read(before: &str, after: &str) -> bool {
-    if !after.trim_start().starts_with(')') { return false; }
+    if !after.trim_start().starts_with(')') {
+        return false;
+    }
     let Some(call) = before.strip_suffix('(') else { return false };
     let (rest, method) = trailing_identifier(call.trim_end());
-    if !READERS.contains(&method) { return false; }
+    if !READERS.contains(&method) {
+        return false;
+    }
     let Some(rest) = rest.trim_end().strip_suffix('.') else { return false };
     trailing_identifier(rest.trim_end()).1.to_ascii_lowercase().contains("input")
 }
@@ -112,8 +114,7 @@ impl ScriptActions {
             let Some(name) = literal.text else { return };
             let before = source[..literal.start].trim_end();
             if is_input_read(before, &source[literal.end..]) {
-                self.reads.entry(name.to_string()).or_default()
-                    .push((file.display().to_string(), literal.line as u32));
+                self.reads.entry(name.to_string()).or_default().push((file.display().to_string(), literal.line as u32));
             } else if is_action_field(before) {
                 if !source[literal.end..].trim_start().starts_with("..") {
                     self.published.insert(name.to_string());
@@ -130,7 +131,9 @@ impl ScriptActions {
 
     /// Names these scripts read that nothing can produce.
     pub(crate) fn diagnostic(&self, config: &ProjectConfig) -> Option<Diagnostic> {
-        let unknown = self.reads.iter()
+        let unknown = self
+            .reads
+            .iter()
             .filter(|(name, _)| !is_host_key(name) && !is_declared(name, config) && !self.is_published(name))
             .map(|(name, sites)| Unknown { name: name.clone(), sites: sites.clone(), runtime_read: false, fed: false })
             .collect();
@@ -159,7 +162,9 @@ impl RunActions {
     pub(crate) fn note_ui(&mut self, tree: Option<&Arc<UiTree>>) {
         let Some(tree) = tree else { return };
         let identity = (Arc::as_ptr(tree) as usize, tree.publication);
-        if self.last_ui == Some(identity) { return; }
+        if self.last_ui == Some(identity) {
+            return;
+        }
         self.last_ui = Some(identity);
         collect_ui_actions(&tree.children, &mut self.published);
     }
@@ -173,12 +178,16 @@ impl RunActions {
         reads: &BTreeSet<String>,
         scripts: impl FnOnce() -> ScriptActions,
     ) -> Option<Diagnostic> {
-        let suspects: Vec<&String> = reads.union(&self.fed)
+        let suspects: Vec<&String> = reads
+            .union(&self.fed)
             .filter(|name| !is_host_key(name) && !is_declared(name, config) && !self.published.contains(*name))
             .collect();
-        if suspects.is_empty() { return None; }
+        if suspects.is_empty() {
+            return None;
+        }
         let scripts = scripts();
-        let unknown = suspects.into_iter()
+        let unknown = suspects
+            .into_iter()
             .filter(|name| !scripts.is_published(name))
             .map(|name| Unknown {
                 name: name.clone(),
@@ -195,8 +204,10 @@ impl RunActions {
 fn collect_ui_actions(nodes: &[UiNode], actions: &mut BTreeSet<String>) {
     for node in nodes {
         match node {
-            UiNode::InputRegion { action, .. } | UiNode::Button { action, .. }
-            | UiNode::Slider { action, .. } | UiNode::ComboBox { action, .. } => {
+            UiNode::InputRegion { action, .. }
+            | UiNode::Button { action, .. }
+            | UiNode::Slider { action, .. }
+            | UiNode::ComboBox { action, .. } => {
                 actions.insert(action.clone());
             }
             UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } => {
@@ -227,16 +238,22 @@ impl Unknown {
 
 fn unknown_diagnostic(config: &ProjectConfig, unknown: Vec<Unknown>, published: &BTreeSet<String>) -> Option<Diagnostic> {
     let first = unknown.first()?;
-    let known: Vec<&str> = HOST_KEYS.iter().copied()
+    let known: Vec<&str> = HOST_KEYS
+        .iter()
+        .copied()
         .chain(config.input_actions.iter().flatten().map(String::as_str).filter(|entry| !entry.ends_with('*')))
         .chain(published.iter().map(String::as_str))
         .collect();
     let closest = |name: &str| crate::suggest::misspellings(name, known.iter().copied(), 2);
-    let listed: Vec<String> = unknown.iter().take(LISTED_NAMES).map(|item| {
-        let spelling = closest(&item.name).iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(" or ");
-        let hint = if spelling.is_empty() { String::new() } else { format!("; did you mean {spelling}?") };
-        format!("'{}' ({}{hint})", item.name, item.origin())
-    }).collect();
+    let listed: Vec<String> = unknown
+        .iter()
+        .take(LISTED_NAMES)
+        .map(|item| {
+            let spelling = closest(&item.name).iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(" or ");
+            let hint = if spelling.is_empty() { String::new() } else { format!("; did you mean {spelling}?") };
+            format!("'{}' ({}{hint})", item.name, item.origin())
+        })
+        .collect();
     let more = unknown.len().saturating_sub(LISTED_NAMES);
     let names = if more > 0 { format!("{} and {more} more", listed.join(", ")) } else { listed.join(", ") };
     let summary = if unknown.len() == 1 {
@@ -252,9 +269,13 @@ fn unknown_diagnostic(config: &ProjectConfig, unknown: Vec<Unknown>, published: 
     let mut diagnostic = if config.input_actions.is_some() {
         Diagnostic::error("INPUT_ACTION_UNKNOWN", summary, format!("{names}: {contract}"))
     } else {
-        Diagnostic::warning("INPUT_ACTION_UNKNOWN", summary, format!(
-            "{names}: {contract} This is a warning only because the project declares no input_actions; declaring the list, even empty, makes it an error."
-        ))
+        Diagnostic::warning(
+            "INPUT_ACTION_UNKNOWN",
+            summary,
+            format!(
+                "{names}: {contract} This is a warning only because the project declares no input_actions; declaring the list, even empty, makes it an error."
+            ),
+        )
     };
     diagnostic.facts = serde_json::json!({
         "total": unknown.len(),
@@ -266,11 +287,7 @@ fn unknown_diagnostic(config: &ProjectConfig, unknown: Vec<Unknown>, published: 
             "did_you_mean": closest(&item.name),
         })).collect::<Vec<_>>(),
     });
-    diagnostic.source = first.sites.first().map(|(file, line)| SourceLocation {
-        file: file.clone(),
-        line: Some(*line),
-        column: None,
-    });
+    diagnostic.source = first.sites.first().map(|(file, line)| SourceLocation { file: file.clone(), line: Some(*line), column: None });
     diagnostic.suggested_actions = vec![ActionSuggestion {
         action: "fix_or_declare_action".to_string(),
         description: format!(
@@ -324,13 +341,18 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 26, "the table was not parsed: {seen}");
-        for name in ["A", "Z", "0", "9", "KeyW", "Digit1", "MouseRight"] { assert!(is_host_key(name), "{name}"); }
-        for name in ["a", "Rigth", "Tab", "F1", "Key", "KeyAB", "Digit", "Digit10", ""] { assert!(!is_host_key(name), "{name}"); }
+        for name in ["A", "Z", "0", "9", "KeyW", "Digit1", "MouseRight"] {
+            assert!(is_host_key(name), "{name}");
+        }
+        for name in ["a", "Rigth", "Tab", "F1", "Key", "KeyAB", "Digit", "Digit10", ""] {
+            assert!(!is_host_key(name), "{name}");
+        }
     }
 
     #[test]
     fn scripts_are_scanned_for_literal_reads_and_published_actions_only() {
-        let actions = scan(r#"
+        let actions = scan(
+            r#"
             -- api.input.isDown("InComment")
             local a = api.input.isDown("Rigth")
             local b = input.wasPressed( "Shop" )
@@ -342,7 +364,8 @@ mod tests {
             kit.button({id = "buy", action = "Shop", text = "isDown"})
             kit.button({id = "row", action = "Row_" .. id, text = "t"})
             kit.button({id = "any", action = "" .. id, text = "t"})
-        "#);
+        "#,
+        );
         assert_eq!(actions.reads.keys().map(String::as_str).collect::<Vec<_>>(), ["Pause", "Rigth", "Shop"]);
         assert_eq!(actions.reads["Rigth"], [("main.luau".to_string(), 3)]);
         assert_eq!(actions.published.iter().map(String::as_str).collect::<Vec<_>>(), ["Shop"]);

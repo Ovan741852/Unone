@@ -11,16 +11,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "jobs.register",
             "Register a game-owned isolated Luau function source during start/onReload.",
             vec![
-                parameter(
-                    "id",
-                    "string",
-                    "1..64 ASCII alphanumeric/underscore/hyphen bytes",
-                ),
-                parameter(
-                    "source",
-                    "string",
-                    "1..16384 bytes; return function(input: buffer): buffer; fresh sandbox VM per execution",
-                ),
+                parameter("id", "string", "1..64 ASCII alphanumeric/underscore/hyphen bytes"),
+                parameter("source", "string", "1..16384 bytes; return function(input: buffer): buffer; fresh sandbox VM per execution"),
             ],
             "nil",
             "api.jobs.register('copy', 'return function(input) return input end')",
@@ -30,11 +22,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "Copy one batch input and stage work for next-tick delivery.",
             vec![
                 parameter("operation", "string", "Previously registered operation ID"),
-                parameter(
-                    "input",
-                    "buffer",
-                    "At most 262144 bytes; caller retains its buffer",
-                ),
+                parameter("input", "buffer", "At most 262144 bytes; caller retains its buffer"),
             ],
             "string job handle",
             "job = api.jobs.submit('copy', input)",
@@ -43,26 +31,10 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "jobs.schedule",
             "Schedule isolated computation with fresh-input and result callbacks in the gameplay VM.",
             vec![
-                parameter(
-                    "operation",
-                    "string",
-                    "Operation from project.job_scripts (recommended) or jobs.register",
-                ),
-                parameter(
-                    "options",
-                    "table",
-                    "every_ticks: integer 1..1000000000; optional times: integer 1..1000000000",
-                ),
-                parameter(
-                    "prepare",
-                    "function",
-                    "prepare(api, occurrence) returns fresh buffer before update",
-                ),
-                parameter(
-                    "apply",
-                    "function",
-                    "apply(api, output, occurrence) runs no earlier than the next tick",
-                ),
+                parameter("operation", "string", "Operation from project.job_scripts (recommended) or jobs.register"),
+                parameter("options", "table", "every_ticks: integer 1..1000000000; optional times: integer 1..1000000000"),
+                parameter("prepare", "function", "prepare(api, occurrence) returns fresh buffer before update"),
+                parameter("apply", "function", "apply(api, output, occurrence) runs no earlier than the next tick"),
             ],
             "string schedule handle",
             "schedule = api.jobs.schedule('search', {every_ticks=6}, prepareInput, applyTargets)",
@@ -70,22 +42,14 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
         (
             "jobs.take",
             "Consume one result during a later update, after the job barrier.",
-            vec![parameter(
-                "handle",
-                "string",
-                "One-shot handle from jobs.submit",
-            )],
+            vec![parameter("handle", "string", "One-shot handle from jobs.submit")],
             "buffer",
             "local output = api.jobs.take(job) -- next update, never the submission update",
         ),
         (
             "jobs.cancel",
             "Invalidate a not-yet-consumed job and discard its eventual result.",
-            vec![parameter(
-                "handle",
-                "string",
-                "Live job handle; late background result is ignored",
-            )],
+            vec![parameter("handle", "string", "Live job handle; late background result is ignored")],
             "nil",
             "api.jobs.cancel(job)",
         ),

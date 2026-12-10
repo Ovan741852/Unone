@@ -86,7 +86,9 @@ fn failed_reload_keeps_old_view_readable_and_rolls_back_portable_state() {
     actual.tick().unwrap();
     control.tick().unwrap();
     let before = checkpoint(&actual);
-    let error = actual.reload_source(r#"
+    let error = actual
+        .reload_source(
+            r#"
 return {start=function()end,onReload=function(api)
  local parent=api.bytes.freeze(buffer.fromstring('candidate'))
  local child=api.bytes.span(parent,1,3)
@@ -95,7 +97,9 @@ return {start=function()end,onReload=function(api)
  api.save.set({candidate=true})
  error('immutable bytes reload rollback')
 end,update=function()error('rejected candidate must never run')end}
-"#).unwrap_err();
+"#,
+        )
+        .unwrap_err();
     assert!(error.explanation.contains("immutable bytes reload rollback"));
     assert_eq!(checkpoint(&actual), before);
     actual.tick().unwrap();
@@ -108,7 +112,9 @@ end,update=function()error('rejected candidate must never run')end}
 fn successful_reload_owns_new_nested_views_without_relying_on_old_parent_handles() {
     let mut actual = runtime();
     actual.tick().unwrap();
-    actual.reload_source(r#"
+    actual
+        .reload_source(
+            r#"
 local child
 return {start=function()end,onReload=function(api)
  local parent=api.bytes.freeze(buffer.fromstring('X\0reloadY'))
@@ -120,8 +126,12 @@ end,update=function(api)
  assert(buffer.readstring(child,0,6)=='reload')
  api.observation.set('bytes_reload_value',buffer.readu8(child,0))
 end}
-"#).unwrap();
-    for _ in 0..3 { actual.tick().unwrap(); }
+"#,
+        )
+        .unwrap();
+    for _ in 0..3 {
+        actual.tick().unwrap();
+    }
     assert_eq!(actual.semantic_observations()["bytes_reload"], true);
     assert_eq!(actual.semantic_observations()["bytes_reload_value"], 114);
     assert_eq!(actual.save_payload(), Some(json!({"immutable_bytes":"portable-only","revision":1})));

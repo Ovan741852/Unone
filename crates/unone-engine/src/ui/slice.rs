@@ -21,9 +21,7 @@ pub struct UiSlice {
 
 impl UiSlice {
     pub fn validate(&self) -> Result<(), String> {
-        if [self.left, self.top, self.right, self.bottom]
-            .iter()
-            .any(|n| !n.is_finite() || *n < 0.0)
+        if [self.left, self.top, self.right, self.bottom].iter().any(|n| !n.is_finite() || *n < 0.0)
             || !self.pixels_per_unit.is_finite()
             || self.pixels_per_unit <= 0.0
         {
@@ -35,8 +33,8 @@ impl UiSlice {
                 || s.y < 0.0
                 || s.width <= self.left + self.right
                 || s.height <= self.top + self.bottom)
-            {
-                return Err("UI_SLICE_SOURCE_INVALID: source must be a positive pixel rectangle with room between its borders".into());
+        {
+            return Err("UI_SLICE_SOURCE_INVALID: source must be a positive pixel rectangle with room between its borders".into());
         }
         Ok(())
     }
@@ -52,26 +50,13 @@ impl UiSlice {
         viewport_height: f64,
     ) -> Result<Vec<(UiRect, UiRect)>, String> {
         self.validate()?;
-        if [image_width, image_height, width, height, viewport_height]
-            .iter()
-            .any(|v| !v.is_finite() || *v <= 0.0)
-        {
+        if [image_width, image_height, width, height, viewport_height].iter().any(|v| !v.is_finite() || *v <= 0.0) {
             return Err("UI_SLICE_SIZE_INVALID: image, destination and viewport dimensions must be positive finite pixels".into());
         }
         let s = self.source_within(image_width, image_height)?;
         let scale = self.border_scale(width, height, viewport_height)?;
-        let sx = [
-            s.x,
-            s.x + self.left,
-            s.x + s.width - self.right,
-            s.x + s.width,
-        ];
-        let sy = [
-            s.y,
-            s.y + self.top,
-            s.y + s.height - self.bottom,
-            s.y + s.height,
-        ];
+        let sx = [s.x, s.x + self.left, s.x + s.width - self.right, s.x + s.width];
+        let sy = [s.y, s.y + self.top, s.y + s.height - self.bottom, s.y + s.height];
         let dx = [0.0, self.left * scale, width - self.right * scale, width];
         let dy = [0.0, self.top * scale, height - self.bottom * scale, height];
         Ok(grid_patches(sx, sy, dx, dy))
@@ -80,12 +65,7 @@ impl UiSlice {
     /// The source region (the whole image when none is declared), which must
     /// fit the image and leave room between opposite borders.
     fn source_within(&self, image_width: f64, image_height: f64) -> Result<UiRect, String> {
-        let s = self.source.unwrap_or(UiRect {
-            x: 0.0,
-            y: 0.0,
-            width: image_width,
-            height: image_height,
-        });
+        let s = self.source.unwrap_or(UiRect { x: 0.0, y: 0.0, width: image_width, height: image_height });
         if s.x + s.width > image_width
             || s.y + s.height > image_height
             || self.left + self.right >= s.width
@@ -103,21 +83,11 @@ impl UiSlice {
     fn border_scale(&self, width: f64, height: f64, viewport_height: f64) -> Result<f64, String> {
         let requested_scale = viewport_height / 100.0 / self.pixels_per_unit;
         if !requested_scale.is_finite() {
-            return Err(
-                "UI_SLICE_SIZE_INVALID: pixels_per_unit is too small for this viewport".into(),
-            );
+            return Err("UI_SLICE_SIZE_INVALID: pixels_per_unit is too small for this viewport".into());
         }
         Ok(requested_scale
-            .min(if self.left + self.right > 0.0 {
-                width / (self.left + self.right)
-            } else {
-                f64::INFINITY
-            })
-            .min(if self.top + self.bottom > 0.0 {
-                height / (self.top + self.bottom)
-            } else {
-                f64::INFINITY
-            }))
+            .min(if self.left + self.right > 0.0 { width / (self.left + self.right) } else { f64::INFINITY })
+            .min(if self.top + self.bottom > 0.0 { height / (self.top + self.bottom) } else { f64::INFINITY }))
     }
 }
 
@@ -127,23 +97,9 @@ fn grid_patches(sx: [f64; 4], sy: [f64; 4], dx: [f64; 4], dy: [f64; 4]) -> Vec<(
     let mut patches = Vec::with_capacity(9);
     for y in 0..3 {
         for x in 0..3 {
-            let source = UiRect {
-                x: sx[x],
-                y: sy[y],
-                width: sx[x + 1] - sx[x],
-                height: sy[y + 1] - sy[y],
-            };
-            let dest = UiRect {
-                x: dx[x],
-                y: dy[y],
-                width: (dx[x + 1] - dx[x]).max(0.0),
-                height: (dy[y + 1] - dy[y]).max(0.0),
-            };
-            if source.width > 0.0
-                && source.height > 0.0
-                && dest.width > 0.0
-                && dest.height > 0.0
-            {
+            let source = UiRect { x: sx[x], y: sy[y], width: sx[x + 1] - sx[x], height: sy[y + 1] - sy[y] };
+            let dest = UiRect { x: dx[x], y: dy[y], width: (dx[x + 1] - dx[x]).max(0.0), height: (dy[y + 1] - dy[y]).max(0.0) };
+            if source.width > 0.0 && source.height > 0.0 && dest.width > 0.0 && dest.height > 0.0 {
                 patches.push((source, dest));
             }
         }

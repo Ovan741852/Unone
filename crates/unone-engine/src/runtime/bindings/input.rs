@@ -11,12 +11,15 @@ use mlua::IntoLua;
 const GAMEPAD_DEADZONE: f64 = 0.15;
 
 pub(super) fn input(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.package("gestures", Package {
-        id: "@unone/gestures",
-        chunk: "@packages/unone-gestures",
-        source: crate::runtime_packages::gestures_source(),
-        manifest: crate::runtime_packages::gestures_info(),
-    })?;
+    ns.package(
+        "gestures",
+        Package {
+            id: "@unone/gestures",
+            chunk: "@packages/unone-gestures",
+            source: crate::runtime_packages::gestures_source(),
+            manifest: crate::runtime_packages::gestures_info(),
+        },
+    )?;
     interactions(ns)?;
     actions(ns)?;
     gamepads(ns)?;
@@ -45,9 +48,7 @@ fn interactions(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     })?;
     // Host data (docs/host-data.md): the JSON value a custom renderer sent on this channel, as a
     // table, in the tick that consumed it; nil on other ticks. Numbers keep binary64 like observations.
-    ns.read("getHostData", |sim, channel: String| {
-        Ok(sim.input().host_data.get(&channel).map(|value| ObservationJson((**value).clone())))
-    })?;
+    ns.read("getHostData", |sim, channel: String| Ok(sim.input().host_data.get(&channel).map(|value| ObservationJson((**value).clone()))))?;
     ns.read("getSliderInteraction", |sim, id: String| match sim.input().ui_sliders.get(&id) {
         Some(event) => Ok(Some(Json(serde_json::to_value(event).map_err(mlua::Error::external)?))),
         None => Ok(None),
@@ -85,7 +86,10 @@ fn gamepads(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
         let input = sim.input();
         let pad = match slot {
             Some(slot) if !(1..=crate::project::GAMEPAD_SLOTS).contains(&slot) => {
-                return Err(mlua::Error::RuntimeError(format!("INPUT_GAMEPAD_SLOT_INVALID: slot must be 1 to {}, got {slot}", crate::project::GAMEPAD_SLOTS)));
+                return Err(mlua::Error::RuntimeError(format!(
+                    "INPUT_GAMEPAD_SLOT_INVALID: slot must be 1 to {}, got {slot}",
+                    crate::project::GAMEPAD_SLOTS
+                )));
             }
             Some(slot) => input.gamepads.iter().find(|pad| pad.slot == slot),
             None => input.gamepads.iter().min_by_key(|pad| pad.slot),

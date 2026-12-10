@@ -12,31 +12,19 @@ pub(super) struct UiViewportState {
 
 impl UiViewportState {
     pub fn new(aspect: f64) -> Self {
-        Self {
-            aspect,
-            revision: 0,
-            insets: UiInsets::default(),
-        }
+        Self { aspect, revision: 0, insets: UiInsets::default() }
     }
 
     pub fn set_insets(&mut self, values: [f64; 4]) -> Result<(), Box<Diagnostic>> {
         let [left, top, right, bottom] = values;
-        if values.iter().any(|n| !n.is_finite() || *n < 0.0)
-            || left + right >= 100.0
-            || top + bottom >= 100.0
-        {
+        if values.iter().any(|n| !n.is_finite() || *n < 0.0) || left + right >= 100.0 || top + bottom >= 100.0 {
             return Err(Box::new(Diagnostic::error(
                 "VIEWPORT_SAFE_AREA_INVALID",
                 "Safe-area insets must be finite and nonnegative, and leave a positive usable width and height",
                 format!("The host supplied {values:?} in percent of the stage axes."),
             )));
         }
-        let insets = UiInsets {
-            left,
-            top,
-            right,
-            bottom,
-        };
+        let insets = UiInsets { left, top, right, bottom };
         if self.insets != insets {
             self.insets = insets;
             self.revision += 1;
@@ -45,18 +33,8 @@ impl UiViewportState {
     }
 
     pub fn safe_rect(self) -> UiRect {
-        let UiInsets {
-            left,
-            right,
-            top,
-            bottom,
-        } = self.insets;
-        UiRect {
-            x: left,
-            y: bottom,
-            width: 100.0 - (left + right),
-            height: 100.0 - (top + bottom),
-        }
+        let UiInsets { left, right, top, bottom } = self.insets;
+        UiRect { x: left, y: bottom, width: 100.0 - (left + right), height: 100.0 - (top + bottom) }
     }
 
     pub fn fit(self, local: UiRect) -> UiRect {
@@ -103,8 +81,12 @@ impl EngineRuntime {
     }
 
     /// Physical render-target pixels. Hosts report this before each resized frame.
-    pub fn set_viewport_size(&mut self,width:u32,height:u32)->Result<(),Box<Diagnostic>> {
-        self.cells.world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
-        self.set_viewport_aspect(width as f64/height as f64)
+    pub fn set_viewport_size(&mut self, width: u32, height: u32) -> Result<(), Box<Diagnostic>> {
+        self.cells
+            .world
+            .borrow_mut()
+            .set_projected_viewport(width, height)
+            .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
+        self.set_viewport_aspect(width as f64 / height as f64)
     }
 }

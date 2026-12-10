@@ -66,9 +66,7 @@ impl Probe {
             // SAFETY: active scopes own their boxes and drop in stack order.
             let c = unsafe { &*cursor };
             if c.callbacks == callbacks {
-                return Err(mlua::Error::RuntimeError(
-                    "nested VM measurement scope".into(),
-                ));
+                return Err(mlua::Error::RuntimeError("nested VM measurement scope".into()));
             }
             cursor = c.previous;
         }
@@ -93,10 +91,7 @@ impl Probe {
             (*callbacks).onallocate = Some(on_allocate);
             (*callbacks).interrupt = Some(on_interrupt);
         }
-        Ok(Self {
-            _lua: lua.clone(),
-            counters,
-        })
+        Ok(Self { _lua: lua.clone(), counters })
     }
     pub fn finish(self, frame: u64, completed: bool) -> Frame {
         let c = &self.counters;
@@ -143,8 +138,7 @@ unsafe extern "C-unwind" fn on_allocate(state: *mut ffi::lua_State, old: usize, 
     }
     let c = unsafe { &*p };
     if new > old {
-        c.bytes
-            .set(c.bytes.get().saturating_add((new - old) as u64));
+        c.bytes.set(c.bytes.get().saturating_add((new - old) as u64));
         c.events.set(c.events.get().saturating_add(1));
     }
     if let Some(previous) = c.allocate {
@@ -186,9 +180,7 @@ mod tests {
     fn counts_churn_and_incremental_gc_and_restores_hooks() {
         let lua = Lua::new();
         let probe = unsafe { Probe::begin(&lua) }.unwrap();
-        lua.load("for i=1,1000 do local t=table.create(100, i) end")
-            .exec()
-            .unwrap();
+        lua.load("for i=1,1000 do local t=table.create(100, i) end").exec().unwrap();
         lua.gc_step_kbytes(1024).unwrap();
         let f = probe.finish(1, true);
         assert!(f.allocation_growth_bytes > 100_000);
@@ -212,9 +204,7 @@ mod tests {
         assert!(unsafe { Probe::begin(&lua) }.is_err());
         let other = Lua::new();
         let nested = unsafe { Probe::begin(&other) }.unwrap();
-        lua.load("local t=table.create(1000); error('test')")
-            .exec()
-            .unwrap_err();
+        lua.load("local t=table.create(1000); error('test')").exec().unwrap_err();
         assert_eq!(nested.finish(0, false).allocation_growth_bytes, 0);
         assert!(probe.finish(0, false).allocation_growth_bytes > 0);
         let before = calls.get();

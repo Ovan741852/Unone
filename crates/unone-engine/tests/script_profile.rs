@@ -2,23 +2,24 @@
 use unone_engine::EngineRuntime;
 
 fn game(work: &str) -> String {
-    format!(r#"
+    format!(
+        r#"
 return {{
   start = function(api) end,
   update = function(api, dt)
     local sum = {work}
     api.observation.set("sum", sum)
   end,
-}}"#)
+}}"#
+    )
 }
 
 const LOOP: &str = "(function() local s = 0 for i = 1, 1000 do s += i end return s end)()";
 
 #[test]
 fn spans_and_counters_are_reported_and_leave_the_run_unchanged() {
-    let profiled = game(&format!(
-        "api.profile.span('work', function() api.profile.count('hits'); api.profile.count('nodes', 3); return {LOOP} end)"
-    ));
+    let profiled =
+        game(&format!("api.profile.span('work', function() api.profile.count('hits'); api.profile.count('nodes', 3); return {LOOP} end)"));
     let mut runtime = EngineRuntime::load_source("profile", "main.luau", profiled, None).unwrap();
     let report = runtime.run(10, 42);
     assert!(report.ok, "{:?}", report.diagnostics);
@@ -68,7 +69,8 @@ return {
     let frames = &run.performance.slowest_frames;
     assert_eq!(frames.len(), 6);
     let heavy = frames.iter().find(|f| f.frame == 3).expect("frame 3 kept");
-    let mut shape: Vec<(&str, Option<&str>, u32, u64)> = heavy.spans.iter().map(|s| (s.name.as_str(), s.parent.as_deref(), s.depth, s.calls)).collect();
+    let mut shape: Vec<(&str, Option<&str>, u32, u64)> =
+        heavy.spans.iter().map(|s| (s.name.as_str(), s.parent.as_deref(), s.depth, s.calls)).collect();
     assert_eq!(shape[0].0, "outer", "a span contains what runs inside it");
     shape.sort();
     assert_eq!(shape, [("heavy", Some("outer"), 1, 1), ("inner", Some("outer"), 1, 1), ("outer", None, 0, 1)]);
@@ -85,11 +87,18 @@ return {
 
 #[test]
 fn invalid_names_and_amounts_are_rejected() {
-    for (work, code) in [("api.profile.count('', 1)", "PROFILE_NAME_INVALID"), ("api.profile.count('n', math.huge)", "PROFILE_COUNT_INVALID")] {
-        let mut runtime = EngineRuntime::load_source("profile", "main.luau", game(&format!("(function() {work} return 0 end)()")), None).unwrap();
+    for (work, code) in
+        [("api.profile.count('', 1)", "PROFILE_NAME_INVALID"), ("api.profile.count('n', math.huge)", "PROFILE_COUNT_INVALID")]
+    {
+        let mut runtime =
+            EngineRuntime::load_source("profile", "main.luau", game(&format!("(function() {work} return 0 end)()")), None).unwrap();
         let report = runtime.run(1, 42);
         assert!(!report.ok);
-        assert!(report.diagnostics.iter().any(|d| d.explanation.contains(code) || d.summary.contains(code)), "{code}: {:?}", report.diagnostics);
+        assert!(
+            report.diagnostics.iter().any(|d| d.explanation.contains(code) || d.summary.contains(code)),
+            "{code}: {:?}",
+            report.diagnostics
+        );
     }
 }
 
@@ -117,7 +126,11 @@ return {
     let mut runtime = EngineRuntime::load_source("marks", "main.luau", marked.to_string(), None).unwrap();
     let run = runtime.run(5, 42).value.unwrap();
     let marks: Vec<(&str, u64, u64)> = run.performance.marks.iter().map(|m| (m.name.as_str(), m.frame, m.sequence)).collect();
-    assert_eq!(marks, [("boot", 0, 1), ("city.interactive", 3, 2)], "Game.start marks the loaded frame; an update marks the frame it produces");
+    assert_eq!(
+        marks,
+        [("boot", 0, 1), ("city.interactive", 3, 2)],
+        "Game.start marks the loaded frame; an update marks the frame it produces"
+    );
     let mut unmarked = EngineRuntime::load_source("marks", "main.luau", plain.to_string(), None).unwrap();
     let unmarked = unmarked.run(5, 42).value.unwrap();
     assert_eq!(run.observation_digest, unmarked.observation_digest, "marks never change the run");
@@ -139,7 +152,21 @@ return {
     assert!(run.performance.notes.iter().any(|note| note.contains("44 later marks were dropped")), "{:?}", run.performance.notes);
     let update = runtime.profile_marks_since(0);
     assert_eq!((update.dropped, update.revision), (44, unone_engine::MAX_PROFILE_MARKS as u64 + 1));
-    let mut invalid = EngineRuntime::load_source("marks", "main.luau", "return {start=function() end,update=function(api) api.profile.mark('') end}".to_string(), None).unwrap();
+    let mut invalid = EngineRuntime::load_source(
+        "marks",
+        "main.luau",
+        "return {start=function() end,update=function(api) api.profile.mark('') end}".to_string(),
+        None,
+    )
+    .unwrap();
     let report = invalid.run(1, 42);
-    assert!(!report.ok && report.diagnostics.iter().any(|d| d.explanation.contains("PROFILE_NAME_INVALID") || d.summary.contains("PROFILE_NAME_INVALID")), "{:?}", report.diagnostics);
+    assert!(
+        !report.ok
+            && report
+                .diagnostics
+                .iter()
+                .any(|d| d.explanation.contains("PROFILE_NAME_INVALID") || d.summary.contains("PROFILE_NAME_INVALID")),
+        "{:?}",
+        report.diagnostics
+    );
 }

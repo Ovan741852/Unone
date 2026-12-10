@@ -1,6 +1,8 @@
 //! The import stamp: every file the last prepare read or wrote, so an
 //! unchanged project is answered without reading a source.
-use super::encode::{FLAC_ENCODING_VERSION, MP3_ENCODING_VERSION, PNG_ENCODING_VERSION, WEBP_ENCODING_VERSION, wants_flac, wants_mp3, wants_webp};
+use super::encode::{
+    FLAC_ENCODING_VERSION, MP3_ENCODING_VERSION, PNG_ENCODING_VERSION, WEBP_ENCODING_VERSION, wants_flac, wants_mp3, wants_webp,
+};
 use super::{ImportReport, sha256};
 use crate::{AssetSpec, ProjectConfig};
 use serde::{Deserialize, Serialize};
@@ -10,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 /// A file's size and modification time; None when it does not exist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct FileStamp { len: u64, modified_ns: u64 }
+pub(super) struct FileStamp {
+    len: u64,
+    modified_ns: u64,
+}
 pub(super) fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = std::fs::metadata(path).ok()?;
     let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
@@ -38,25 +43,51 @@ pub(super) struct ImportStamp {
 }
 pub(super) fn stamped_report(path: &Path, roots: &BTreeMap<String, Option<PathBuf>>, config: &str) -> Option<ImportReport> {
     let stamp: ImportStamp = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    if stamp.png_encoding != PNG_ENCODING_VERSION || stamp.engine != env!("CARGO_PKG_VERSION") || stamp.roots != *roots || stamp.config != config { return None; }
+    if stamp.png_encoding != PNG_ENCODING_VERSION
+        || stamp.engine != env!("CARGO_PKG_VERSION")
+        || stamp.roots != *roots
+        || stamp.config != config
+    {
+        return None;
+    }
     for (file, recorded) in &stamp.files {
-        if file_stamp(file) != *recorded || recorded.as_ref().is_some_and(|r| r.modified_ns >= stamp.written_ns) { return None; }
+        if file_stamp(file) != *recorded || recorded.as_ref().is_some_and(|r| r.modified_ns >= stamp.written_ns) {
+            return None;
+        }
     }
     Some(ImportReport { imports: stamp.imports, up_to_date: true, unverified: stamp.unverified, ..ImportReport::default() })
 }
 
 impl ImportStamp {
     /// The stamp of a prepare that just finished, timed now.
-    pub(super) fn new(config: String, roots: BTreeMap<String, Option<PathBuf>>, files: BTreeMap<PathBuf, Option<FileStamp>>, report: &ImportReport) -> Self {
-        let written_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .ok().and_then(|now| u64::try_from(now.as_nanos()).ok()).unwrap_or(0);
-        ImportStamp { engine: env!("CARGO_PKG_VERSION").to_string(), png_encoding: PNG_ENCODING_VERSION, written_ns, config, roots, files,
-            imports: report.imports, unverified: report.unverified.clone() }
+    pub(super) fn new(
+        config: String,
+        roots: BTreeMap<String, Option<PathBuf>>,
+        files: BTreeMap<PathBuf, Option<FileStamp>>,
+        report: &ImportReport,
+    ) -> Self {
+        let written_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|now| u64::try_from(now.as_nanos()).ok())
+            .unwrap_or(0);
+        ImportStamp {
+            engine: env!("CARGO_PKG_VERSION").to_string(),
+            png_encoding: PNG_ENCODING_VERSION,
+            written_ns,
+            config,
+            roots,
+            files,
+            imports: report.imports,
+            unverified: report.unverified.clone(),
+        }
     }
 
     /// Best effort: a stamp that cannot be written only costs the next prepare its shortcut.
     pub(super) fn write(&self, path: &Path) {
-        if let Ok(text) = serde_json::to_vec(self) { let _ = std::fs::write(path, text); }
+        if let Ok(text) = serde_json::to_vec(self) {
+            let _ = std::fs::write(path, text);
+        }
     }
 }
 

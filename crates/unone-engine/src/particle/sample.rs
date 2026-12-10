@@ -89,9 +89,7 @@ fn live_births(e: &ParticleEmitter, age: u64, emission_frames: u64) -> impl Iter
     let earliest = (age + 1).saturating_sub(u64::from(e.lifetime_frames)).max(start);
     let first = start + earliest.saturating_sub(start).div_ceil(interval) * interval;
     let lifetime = u64::from(e.lifetime_frames);
-    (first..end)
-        .step_by(interval as usize)
-        .filter(move |&born| born <= age && age - born < lifetime)
+    (first..end).step_by(interval as usize).filter(move |&born| born <= age && age - born < lifetime)
 }
 
 /// Particle `index` of `e`, `elapsed` frames (`t` seconds) after its birth
@@ -114,7 +112,8 @@ fn particle(
     let size_t = eased(e.size_easing, normalized);
     let color_t = eased(e.color_easing, normalized);
     let (relative, travel) = path(e, keys, play, index, t);
-    let base_size = if keys.size.is_empty() { e.size_start + (e.size_end - e.size_start) * size_t } else { curve(&keys.size, normalized)[0] };
+    let base_size =
+        if keys.size.is_empty() { e.size_start + (e.size_end - e.size_start) * size_t } else { curve(&keys.size, normalized)[0] };
     let size_random = unit(seed, &e.id, index, 12) * 2.0 - 1.0;
     let size = (base_size * (1.0 + size_random * e.size_random)).max(0.0) * play.scale;
     let color = if keys.color.is_empty() {
@@ -123,7 +122,8 @@ fn particle(
         curve(&keys.color, normalized)
     };
     let cells = flipbook(e, seed, index, t, normalized);
-    let erosion = (!keys.erosion.is_empty()).then(|| [quantize_observation(curve(&keys.erosion, normalized)[0]), quantize_observation(e.erosion_softness)]);
+    let erosion = (!keys.erosion.is_empty())
+        .then(|| [quantize_observation(curve(&keys.erosion, normalized)[0]), quantize_observation(e.erosion_softness)]);
     let scale = play.scale;
     Some(ParticleSnapshot {
         id: format!("{}/{}/{index}", play.handle, e.id),
@@ -151,7 +151,9 @@ fn particle(
 /// the instance's maximum stays authored.
 fn particle_lifetime(e: &ParticleEmitter, seed: u64, index: u64) -> u32 {
     if e.lifetime_random_frames > 0 {
-        e.lifetime_frames - (unit(seed, &e.id, index, 15) * f64::from(e.lifetime_random_frames + 1)).floor().min(f64::from(e.lifetime_random_frames)) as u32
+        e.lifetime_frames
+            - (unit(seed, &e.id, index, 15) * f64::from(e.lifetime_random_frames + 1)).floor().min(f64::from(e.lifetime_random_frames))
+                as u32
     } else {
         e.lifetime_frames
     }
@@ -181,7 +183,8 @@ fn path(e: &ParticleEmitter, keys: &EmitterKeys, play: &Play, index: u64, t: f64
         let turned = rotate_around(relative, axis, angle);
         let spin = cross(axis, turned);
         let moved = rotate_around(travel, axis, angle);
-        travel = Vec3 { x: moved.x + spin.x * e.orbit_velocity, y: moved.y + spin.y * e.orbit_velocity, z: moved.z + spin.z * e.orbit_velocity };
+        travel =
+            Vec3 { x: moved.x + spin.x * e.orbit_velocity, y: moved.y + spin.y * e.orbit_velocity, z: moved.z + spin.z * e.orbit_velocity };
         relative = turned;
     }
     (relative, travel)
@@ -193,11 +196,7 @@ fn rotation(e: &ParticleEmitter, play: &Play, index: u64, size_t: f64, t: f64, t
     let signed = |channel| unit(play.seed, &e.id, index, channel) * 2.0 - 1.0;
     let spin_rate = e.angular_velocity + signed(14) * e.angular_velocity_random;
     let rotation = e.rotation_start + (e.rotation_end - e.rotation_start) * size_t + spin_rate * t + signed(13) * e.rotation_random;
-    if e.align_to_velocity && (travel.x != 0.0 || travel.y != 0.0) {
-        rotation + travel.y.atan2(travel.x)
-    } else {
-        rotation + play.turn
-    }
+    if e.align_to_velocity && (travel.x != 0.0 || travel.y != 0.0) { rotation + travel.y.atan2(travel.x) } else { rotation + play.turn }
 }
 
 /// The flipbook cells at `t` seconds (`normalized` of its life) into the
@@ -212,7 +211,14 @@ fn flipbook(e: &ParticleEmitter, seed: u64, index: u64, t: f64, normalized: f64)
     let step = progress.floor() as u32;
     let frame = (start + step) % count;
     let (w, h) = (1.0 / f64::from(frames.columns), 1.0 / f64::from(frames.rows));
-    let cell = |frame: u32| [quantize_observation(f64::from(frame % frames.columns) * w), quantize_observation(f64::from(frame / frames.columns) * h), quantize_observation(w), quantize_observation(h)];
+    let cell = |frame: u32| {
+        [
+            quantize_observation(f64::from(frame % frames.columns) * w),
+            quantize_observation(f64::from(frame / frames.columns) * h),
+            quantize_observation(w),
+            quantize_observation(h),
+        ]
+    };
     if !frames.blend {
         return Cells { uv: Some(cell(frame)), ..Cells::default() };
     }
@@ -265,8 +271,7 @@ fn rotate_around(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
     }
 }
 fn unit(seed: u64, emitter: &str, index: u64, channel: u64) -> f64 {
-    let mut n =
-        seed ^ index.wrapping_mul(0x9e3779b97f4a7c15) ^ channel.wrapping_mul(0xd6e8feb86659fd93);
+    let mut n = seed ^ index.wrapping_mul(0x9e3779b97f4a7c15) ^ channel.wrapping_mul(0xd6e8feb86659fd93);
     for b in emitter.bytes() {
         n = (n ^ u64::from(b)).wrapping_mul(1099511628211);
     }
@@ -280,22 +285,10 @@ pub(super) fn vector_length(v: Vec3) -> f64 {
 }
 fn normalize(v: Vec3) -> Vec3 {
     let length = vector_length(v);
-    if length <= f64::EPSILON {
-        Vec3::default()
-    } else {
-        Vec3 {
-            x: v.x / length,
-            y: v.y / length,
-            z: v.z / length,
-        }
-    }
+    if length <= f64::EPSILON { Vec3::default() } else { Vec3 { x: v.x / length, y: v.y / length, z: v.z / length } }
 }
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3 {
-        x: a.y * b.z - a.z * b.y,
-        y: a.z * b.x - a.x * b.z,
-        z: a.x * b.y - a.y * b.x,
-    }
+    Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
 }
 fn eased(easing: ParticleEasing, t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
@@ -310,37 +303,21 @@ fn sphere_direction(seed: u64, emitter: &str, index: u64, channel: u64) -> Vec3 
     let y = unit(seed, emitter, index, channel) * 2.0 - 1.0;
     let angle = unit(seed, emitter, index, channel + 1) * std::f64::consts::TAU;
     let radius = (1.0 - y * y).max(0.0).sqrt();
-    Vec3 {
-        x: radius * angle.cos(),
-        y,
-        z: radius * angle.sin(),
-    }
+    Vec3 { x: radius * angle.cos(), y, z: radius * angle.sin() }
 }
 fn offset(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
     let random = |channel| unit(seed, &e.id, index, channel) * 2.0 - 1.0;
     match e.emission_shape {
         ParticleEmissionShape::Point => Vec3::default(),
-        ParticleEmissionShape::Box => Vec3 {
-            x: random(0) * e.spread.x,
-            y: random(1) * e.spread.y,
-            z: random(2) * e.spread.z,
-        },
+        ParticleEmissionShape::Box => Vec3 { x: random(0) * e.spread.x, y: random(1) * e.spread.y, z: random(2) * e.spread.z },
         ParticleEmissionShape::Sphere => {
             let direction = sphere_direction(seed, &e.id, index, 0);
             let radius = unit(seed, &e.id, index, 2).cbrt() * e.emission_radius;
-            Vec3 {
-                x: direction.x * radius,
-                y: direction.y * radius,
-                z: direction.z * radius,
-            }
+            Vec3 { x: direction.x * radius, y: direction.y * radius, z: direction.z * radius }
         }
         ParticleEmissionShape::Ring => {
             let angle = unit(seed, &e.id, index, 0) * std::f64::consts::TAU;
-            Vec3 {
-                x: angle.cos() * e.emission_radius,
-                y: random(1) * e.spread.y,
-                z: angle.sin() * e.emission_radius,
-            }
+            Vec3 { x: angle.cos() * e.emission_radius, y: random(1) * e.spread.y, z: angle.sin() * e.emission_radius }
         }
         ParticleEmissionShape::Circle | ParticleEmissionShape::CircleEdge => {
             let angle = unit(seed, &e.id, index, 0) * std::f64::consts::TAU;
@@ -349,11 +326,7 @@ fn offset(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
             } else {
                 e.emission_radius
             };
-            Vec3 {
-                x: angle.cos() * radius,
-                y: angle.sin() * radius,
-                z: 0.0,
-            }
+            Vec3 { x: angle.cos() * radius, y: angle.sin() * radius, z: 0.0 }
         }
     }
 }
@@ -412,17 +385,9 @@ fn velocity(e: &ParticleEmitter, seed: u64, index: u64, offset: Vec3) -> Vec3 {
             }
         }
         ParticleVelocityMode::Radial => {
-            let direction = if vector_length(offset) > f64::EPSILON {
-                normalize(offset)
-            } else {
-                sphere_direction(seed, &e.id, index, 6)
-            };
+            let direction = if vector_length(offset) > f64::EPSILON { normalize(offset) } else { sphere_direction(seed, &e.id, index, 6) };
             let speed = e.speed_min + (e.speed_max - e.speed_min) * unit(seed, &e.id, index, 9);
-            Vec3 {
-                x: direction.x * speed,
-                y: direction.y * speed,
-                z: direction.z * speed,
-            }
+            Vec3 { x: direction.x * speed, y: direction.y * speed, z: direction.z * speed }
         }
         ParticleVelocityMode::Cone => cone_velocity(e, seed, index),
     }
@@ -431,19 +396,7 @@ fn velocity(e: &ParticleEmitter, seed: u64, index: u64, offset: Vec3) -> Vec3 {
 /// emitter's minimum and maximum.
 fn cone_velocity(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
     let axis = normalize(e.direction);
-    let reference = if axis.y.abs() < 0.999 {
-        Vec3 {
-            x: 0.0,
-            y: 1.0,
-            z: 0.0,
-        }
-    } else {
-        Vec3 {
-            x: 1.0,
-            y: 0.0,
-            z: 0.0,
-        }
-    };
+    let reference = if axis.y.abs() < 0.999 { Vec3 { x: 0.0, y: 1.0, z: 0.0 } } else { Vec3 { x: 1.0, y: 0.0, z: 0.0 } };
     let tangent = normalize(cross(axis, reference));
     let bitangent = cross(axis, tangent);
     let angle = unit(seed, &e.id, index, 10) * std::f64::consts::TAU;
@@ -451,17 +404,10 @@ fn cone_velocity(e: &ParticleEmitter, seed: u64, index: u64) -> Vec3 {
     let cos_theta = 1.0 - unit(seed, &e.id, index, 11) * (1.0 - cos_min);
     let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
     let direction = Vec3 {
-        x: axis.x * cos_theta
-            + (tangent.x * angle.cos() + bitangent.x * angle.sin()) * sin_theta,
-        y: axis.y * cos_theta
-            + (tangent.y * angle.cos() + bitangent.y * angle.sin()) * sin_theta,
-        z: axis.z * cos_theta
-            + (tangent.z * angle.cos() + bitangent.z * angle.sin()) * sin_theta,
+        x: axis.x * cos_theta + (tangent.x * angle.cos() + bitangent.x * angle.sin()) * sin_theta,
+        y: axis.y * cos_theta + (tangent.y * angle.cos() + bitangent.y * angle.sin()) * sin_theta,
+        z: axis.z * cos_theta + (tangent.z * angle.cos() + bitangent.z * angle.sin()) * sin_theta,
     };
     let speed = e.speed_min + (e.speed_max - e.speed_min) * unit(seed, &e.id, index, 9);
-    Vec3 {
-        x: direction.x * speed,
-        y: direction.y * speed,
-        z: direction.z * speed,
-    }
+    Vec3 { x: direction.x * speed, y: direction.y * speed, z: direction.z * speed }
 }

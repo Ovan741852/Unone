@@ -35,32 +35,16 @@ fn installed_cli_forwards_html_import_to_its_sdk_tool() {
             .unwrap()
     };
     let help = run(&["--help"]);
-    assert!(
-        help.status.success(),
-        "{}",
-        String::from_utf8_lossy(&help.stderr)
-    );
+    assert!(help.status.success(), "{}", String::from_utf8_lossy(&help.stderr));
     assert!(String::from_utf8_lossy(&help.stdout).contains("--selector"));
     let args = [
-        "--file",
-        "a page.html",
-        "--selector",
-        "main > .card",
-        "--viewport",
-        "926x428",
-        "--viewport",
-        "768x1024",
-        "--out",
-        "assets/來源",
+        "--file", "a page.html", "--selector", "main > .card", "--viewport", "926x428", "--viewport", "768x1024", "--out", "assets/來源",
         "--touch",
     ];
     let result = run(&args);
     assert_eq!(result.status.code(), Some(7));
     let child = serde_json::from_slice::<Value>(&result.stdout).unwrap();
     assert_eq!(child["args"], json!(args));
-    assert_eq!(
-        std::path::Path::new(child["cwd"].as_str().unwrap()),
-        work.path()
-    );
+    assert_eq!(std::path::Path::new(child["cwd"].as_str().unwrap()), work.path());
     assert!(String::from_utf8_lossy(&result.stderr).contains("import diagnostic"));
 }

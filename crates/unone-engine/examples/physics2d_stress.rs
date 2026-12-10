@@ -29,10 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "script": "return {start=function(api) end, update=function(api, dt) end}",
         "scene": {"camera": {}, "physics": {"gravity": {"x": 0, "y": -9.8}}, "entities": entities},
     });
-    let mut runtime = HostProject::parse(&serde_json::to_vec(&project)?)
-        .map_err(|e| e.explanation)?
-        .into_runtime(42)
-        .map_err(|e| e.explanation)?;
+    let mut runtime =
+        HostProject::parse(&serde_json::to_vec(&project)?).map_err(|e| e.explanation)?.into_runtime(42).map_err(|e| e.explanation)?;
     let mut tick_ms = Vec::with_capacity(ticks);
     for index in 0..warmup + ticks {
         let began = Instant::now();

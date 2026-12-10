@@ -80,12 +80,7 @@ impl SpriteData {
         };
         let (columns, rows) = (sheet.columns.max(1), sheet.rows.max(1));
         let (column, row) = (self.frame % columns, self.frame / columns);
-        [
-            column as f32 / columns as f32,
-            row as f32 / rows as f32,
-            1. / columns as f32,
-            1. / rows as f32,
-        ]
+        [column as f32 / columns as f32, row as f32 / rows as f32, 1. / columns as f32, 1. / rows as f32]
     }
 }
 
@@ -166,7 +161,9 @@ impl World {
         if let (true, Some(playing)) = (has_sheet, &entity.sprite_animation)
             && let Some(problem) = crate::scene::sprite_animation_problem(sprite.as_ref(), &playing.clip)
         {
-            return Err(format!("SPRITE_ANIMATION_INVALID: Entity '{id}' is playing a sprite animation the new sheet cannot show: {problem} Call setSpriteFrame or play another animation first."));
+            return Err(format!(
+                "SPRITE_ANIMATION_INVALID: Entity '{id}' is playing a sprite animation the new sheet cannot show: {problem} Call setSpriteFrame or play another animation first."
+            ));
         }
         if !has_sheet {
             entity.sprite_animation = None;
@@ -184,10 +181,17 @@ impl World {
             return Err(format!("SPRITE_FRAME_INVALID: Entity '{id}' has no Sprite; give it one with a sheet first."));
         };
         let Some(sheet) = sprite.sheet else {
-            return Err(format!("SPRITE_FRAME_INVALID: Entity '{id}' Sprite has no sheet; set sprite.sheet = {{columns=..., rows=...}} first."));
+            return Err(format!(
+                "SPRITE_FRAME_INVALID: Entity '{id}' Sprite has no sheet; set sprite.sheet = {{columns=..., rows=...}} first."
+            ));
         };
         if u64::from(frame) >= sheet.cells() {
-            return Err(format!("SPRITE_FRAME_INVALID: Entity '{id}' frame {frame} is outside its {}x{} sheet (cells 0..{}).", sheet.columns, sheet.rows, sheet.cells() - 1));
+            return Err(format!(
+                "SPRITE_FRAME_INVALID: Entity '{id}' frame {frame} is outside its {}x{} sheet (cells 0..{}).",
+                sheet.columns,
+                sheet.rows,
+                sheet.cells() - 1
+            ));
         }
         sprite.frame = frame;
         entity.sprite_animation = None;
@@ -227,14 +231,14 @@ impl World {
     /// Show or hide an entity's sprite without removing the entity.
     pub(crate) fn set_sprite_visible(&mut self, id: &str, visible: bool) -> Result<(), String> {
         let Some(entity) = self.entities.get_mut(id) else {
-            return Err(format!(
-                "Entity '{id}' does not exist; cannot set sprite visibility."
-            ));
+            return Err(format!("Entity '{id}' does not exist; cannot set sprite visibility."));
         };
         let Some(sprite) = &mut entity.sprite else {
             return Err(format!("Entity '{id}' has no Sprite to show or hide."));
         };
-        if sprite.visible != visible || !visible { entity.sprite_appearance = None; }
+        if sprite.visible != visible || !visible {
+            entity.sprite_appearance = None;
+        }
         sprite.visible = visible;
         Ok(())
     }

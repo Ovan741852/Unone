@@ -27,9 +27,14 @@ fn project(dir: &Path) {
     }
     // walk is listed twice: it runs once and is reported for each listing.
     let files = ["tests/walk.test.json", "tests/wrong.test.json", "tests/boom.test.json", "tests/walk.test.json", "tests/jump.test.json"];
-    std::fs::write(dir.join("project.unone.json"), json!({
-        "name": "jobs", "entry_script": "main.luau", "test_files": files, "input_actions": ["Boom"]
-    }).to_string()).unwrap();
+    std::fs::write(
+        dir.join("project.unone.json"),
+        json!({
+            "name": "jobs", "entry_script": "main.luau", "test_files": files, "input_actions": ["Boom"]
+        })
+        .to_string(),
+    )
+    .unwrap();
 }
 
 /// `game test` on `dir`, sharing memory only with runs given the same `ledger`.
@@ -40,8 +45,9 @@ fn command(dir: &Path, ledger: &Path, args: &[&str]) -> Command {
 }
 
 fn report(output: std::process::Output) -> (Option<i32>, Value) {
-    let report = serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("{error}: {}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)));
+    let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!("{error}: {}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+    });
     (output.status.code(), report)
 }
 
@@ -50,7 +56,12 @@ fn game(dir: &Path, args: &[&str]) -> (Option<i32>, Value) {
 }
 
 fn verdicts(report: &Value) -> Vec<(String, bool)> {
-    report["value"]["cases"].as_array().unwrap().iter().map(|case| (case["name"].as_str().unwrap().to_string(), case["passed"].as_bool().unwrap())).collect()
+    report["value"]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| (case["name"].as_str().unwrap().to_string(), case["passed"].as_bool().unwrap()))
+        .collect()
 }
 
 #[test]
@@ -60,8 +71,10 @@ fn workers_report_every_case_in_the_projects_order() {
     let (one_code, one) = game(dir.path(), &[]);
     let (code, jobs) = game(dir.path(), &["--jobs", "3"]);
     assert_eq!((one_code, code), (Some(1), Some(1)), "a failed case fails the command");
-    let expected: Vec<(String, bool)> =
-        [("walk", true), ("wrong", false), ("boom", false), ("walk", true), ("jump", true)].iter().map(|(n, p)| (n.to_string(), *p)).collect();
+    let expected: Vec<(String, bool)> = [("walk", true), ("wrong", false), ("boom", false), ("walk", true), ("jump", true)]
+        .iter()
+        .map(|(n, p)| (n.to_string(), *p))
+        .collect();
     assert_eq!(verdicts(&one), expected);
     assert_eq!(verdicts(&jobs), expected, "{jobs:#}");
     assert_eq!(jobs["ok"], json!(true));
@@ -100,10 +113,19 @@ fn memory_holds_workers_back_across_runs_and_each_worker_leaves_its_peak() {
     project(one.path());
     project(two.path());
     let ledger = tempfile::tempdir().unwrap();
-    let expected: Vec<(String, bool)> =
-        [("walk", true), ("wrong", false), ("boom", false), ("walk", true), ("jump", true)].iter().map(|(n, p)| (n.to_string(), *p)).collect();
+    let expected: Vec<(String, bool)> = [("walk", true), ("wrong", false), ("boom", false), ("walk", true), ("jump", true)]
+        .iter()
+        .map(|(n, p)| (n.to_string(), *p))
+        .collect();
     // A reserve larger than any machine: a test starts only when the machine runs none.
-    let start = |dir: &Path| command(dir, ledger.path(), &["--jobs", "3"]).env("UNONE_TEST_MEMORY_RESERVE", "1048576G").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let start = |dir: &Path| {
+        command(dir, ledger.path(), &["--jobs", "3"])
+            .env("UNONE_TEST_MEMORY_RESERVE", "1048576G")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
     let runs = [start(one.path()), start(two.path())];
     let mut notes = Vec::new();
     for run in runs {
@@ -113,7 +135,11 @@ fn memory_holds_workers_back_across_runs_and_each_worker_leaves_its_peak() {
         assert_eq!(code, Some(1));
         assert_eq!(verdicts(&report), expected, "the memory changes when tests run, not what they find: {report:#}");
         let note = memory_note(&report).unwrap_or_else(|| panic!("the run says the memory held it back: {report:#}")).clone();
-        assert_eq!((note["severity"].as_str(), note["facts"]["jobs"].as_u64(), note["facts"]["most_at_once"].as_u64()), (Some("INFO"), Some(3), Some(1)), "{note:#}");
+        assert_eq!(
+            (note["severity"].as_str(), note["facts"]["jobs"].as_u64(), note["facts"]["most_at_once"].as_u64()),
+            (Some("INFO"), Some(3), Some(1)),
+            "{note:#}"
+        );
         assert!(stderr.contains("game test: waiting for memory to start"), "a waiting run says so: {stderr}");
         notes.push(note);
     }
@@ -124,7 +150,8 @@ fn memory_holds_workers_back_across_runs_and_each_worker_leaves_its_peak() {
     // Both runs left the ledger as they found it.
     let book: Value = serde_json::from_slice(&std::fs::read(ledger.path().join("ledger.json")).unwrap()).unwrap();
     assert_eq!(book["entries"], json!([]), "{book:#}");
-    let alive = std::fs::read_dir(ledger.path()).unwrap().flatten().filter(|item| item.file_name().to_string_lossy().ends_with(".alive")).count();
+    let alive =
+        std::fs::read_dir(ledger.path()).unwrap().flatten().filter(|item| item.file_name().to_string_lossy().ends_with(".alive")).count();
     assert_eq!(alive, 0);
     // Each worker's peak working set is what that test is taken to need next time.
     let times: Value = serde_json::from_slice(&std::fs::read(one.path().join(".unone/test-times.json")).unwrap()).unwrap();

@@ -15,9 +15,15 @@ use serde_json::{Value, json};
 
 #[derive(Debug)]
 pub enum Search {
-    Found { results: Vec<Value>, endpoint: String },
+    Found {
+        results: Vec<Value>,
+        endpoint: String,
+    },
     /// `status` is not_connected, auth_required, unavailable or error.
-    Failed { status: &'static str, detail: String },
+    Failed {
+        status: &'static str,
+        detail: String,
+    },
 }
 
 fn failed(status: &'static str, detail: impl Into<String>) -> Search {
@@ -32,7 +38,10 @@ pub fn search(endpoint_file: Option<&Path>, query: &str, limit: usize) -> Search
     let Ok(text) = std::fs::read_to_string(file) else {
         return failed(
             "not_connected",
-            format!("No Koncrate Viewer development endpoint at {}. Start the Viewer with --development-tools and sign in.", file.display()),
+            format!(
+                "No Koncrate Viewer development endpoint at {}. Start the Viewer with --development-tools and sign in.",
+                file.display()
+            ),
         );
     };
     let port = match port_of(&text) {
@@ -56,15 +65,11 @@ fn port_of(text: &str) -> Result<u16, String> {
 
 fn run(port: u16, query: &str, limit: usize) -> Result<Vec<Value>, Search> {
     let outer = post(port, &json!({"action": "describe", "operation": "host.scout"}))?;
-    let outer_hash = outer["value"]["contractHash"]
-        .as_str()
-        .ok_or_else(|| failed("error", "host.scout describe returned no contractHash"))?
-        .to_string();
+    let outer_hash =
+        outer["value"]["contractHash"].as_str().ok_or_else(|| failed("error", "host.scout describe returned no contractHash"))?.to_string();
     let contract = scout(port, &outer_hash, json!({"action": "describe", "operation": "plugins.search"}))?;
-    let inner_hash = contract["contractHash"]
-        .as_str()
-        .ok_or_else(|| failed("error", "plugins.search describe returned no contractHash"))?
-        .to_string();
+    let inner_hash =
+        contract["contractHash"].as_str().ok_or_else(|| failed("error", "plugins.search describe returned no contractHash"))?.to_string();
     let query: String = query.chars().take(2000).collect();
     let value = scout(
         port,
@@ -83,7 +88,8 @@ fn run(port: u16, query: &str, limit: usize) -> Result<Vec<Value>, Search> {
 /// One call through the outer `host.scout` bridge; returns the inner value
 /// after checking both envelopes.
 fn scout(port: u16, outer_hash: &str, request: Value) -> Result<Value, Search> {
-    let outer = post(port, &json!({"action": "call", "operation": "host.scout", "contractHash": outer_hash, "arguments": {"request": request}}))?;
+    let outer =
+        post(port, &json!({"action": "call", "operation": "host.scout", "contractHash": outer_hash, "arguments": {"request": request}}))?;
     let inner = &outer["value"];
     if inner["ok"] != true {
         return Err(classify(inner));
@@ -106,7 +112,10 @@ fn classify(result: &Value) -> Search {
 /// POST to the Viewer's /scout route and check the outer envelope.
 fn post(port: u16, body: &Value) -> Result<Value, Search> {
     let (_, value) = http_post(port, body).map_err(|error| {
-        failed("not_connected", format!("The Koncrate Viewer at 127.0.0.1:{port} did not answer ({error}); start it with --development-tools."))
+        failed(
+            "not_connected",
+            format!("The Koncrate Viewer at 127.0.0.1:{port} did not answer ({error}); start it with --development-tools."),
+        )
     })?;
     if value["ok"] != true {
         return Err(classify(&value));
@@ -135,11 +144,7 @@ fn parse_response(bytes: &[u8]) -> Result<(u16, Value), String> {
     let split = bytes.windows(4).position(|window| window == b"\r\n\r\n").ok_or("incomplete HTTP response")?;
     let head = std::str::from_utf8(&bytes[..split]).map_err(|_| "non-UTF-8 HTTP headers")?;
     let mut lines = head.split("\r\n");
-    let status = lines
-        .next()
-        .and_then(|line| line.split(' ').nth(1))
-        .and_then(|code| code.parse().ok())
-        .ok_or("bad HTTP status line")?;
+    let status = lines.next().and_then(|line| line.split(' ').nth(1)).and_then(|code| code.parse().ok()).ok_or("bad HTTP status line")?;
     let chunked = lines.any(|line| {
         let line = line.to_ascii_lowercase();
         line.starts_with("transfer-encoding:") && line.contains("chunked")
@@ -207,7 +212,8 @@ mod tests {
                     read += stream.read(&mut buffer[read..]).unwrap();
                     let text = String::from_utf8_lossy(&buffer[..read]).to_string();
                     if let Some(split) = text.find("\r\n\r\n") {
-                        let length: usize = text.lines().find_map(|line| line.strip_prefix("Content-Length: ")).unwrap().trim().parse().unwrap();
+                        let length: usize =
+                            text.lines().find_map(|line| line.strip_prefix("Content-Length: ")).unwrap().trim().parse().unwrap();
                         if read >= split + 4 + length {
                             assert!(text.contains("X-Koncrate-Development: 1") && text.contains(&format!("Host: 127.0.0.1:{port}")));
                             requests.push(serde_json::from_str(&text[split + 4..split + 4 + length]).unwrap());

@@ -17,9 +17,7 @@ pub struct UiContract {
 
 pub fn ui_contract() -> &'static UiContract {
     static CONTRACT: std::sync::OnceLock<UiContract> = std::sync::OnceLock::new();
-    CONTRACT.get_or_init(|| {
-        serde_json::from_str(include_str!("../ui-contract.json")).expect("bundled UI contract")
-    })
+    CONTRACT.get_or_init(|| serde_json::from_str(include_str!("../ui-contract.json")).expect("bundled UI contract"))
 }
 
 /// A publish refused because the tree is over a capacity limit (node budget,
@@ -58,20 +56,29 @@ pub enum UiPublishError {
 }
 
 impl From<UiRejection> for UiPublishError {
-    fn from(rejection: UiRejection) -> Self { Self::Rejected(Box::new(rejection)) }
+    fn from(rejection: UiRejection) -> Self {
+        Self::Rejected(Box::new(rejection))
+    }
 }
 
 impl From<Box<UiRejection>> for UiPublishError {
-    fn from(rejection: Box<UiRejection>) -> Self { Self::Rejected(rejection) }
+    fn from(rejection: Box<UiRejection>) -> Self {
+        Self::Rejected(rejection)
+    }
 }
 
 impl From<String> for UiPublishError {
-    fn from(message: String) -> Self { Self::Invalid(message) }
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
 }
 
 impl From<UiPublishError> for String {
     fn from(error: UiPublishError) -> Self {
-        match error { UiPublishError::Rejected(rejection) => rejection.message, UiPublishError::Invalid(message) => message }
+        match error {
+            UiPublishError::Rejected(rejection) => rejection.message,
+            UiPublishError::Invalid(message) => message,
+        }
     }
 }
 
@@ -89,9 +96,7 @@ pub(super) fn requested_node_limit(value: &Value) -> Result<usize, String> {
         .get("budget")
         .map(|b| serde_json::from_value::<UiBudget>(b.clone()))
         .transpose()
-        .map_err(|e| {
-            format!("UI_BUDGET_INVALID: {e}; expected budget={{max_nodes: positive integer}}")
-        })?;
+        .map_err(|e| format!("UI_BUDGET_INVALID: {e}; expected budget={{max_nodes: positive integer}}"))?;
     let limit = requested.map_or(ui_contract().default_max_nodes, |b| b.max_nodes);
     if limit == 0 || limit > ui_contract().host_max_nodes {
         return Err(format!(
@@ -144,7 +149,9 @@ impl CapacityWalk {
         // Retain only index coordinates on the successful hot path. Full
         // diagnostic paths are formatted lazily when validation fails.
         self.indices.truncate(depth.saturating_sub(1));
-        if depth > 0 { self.indices.push(index); }
+        if depth > 0 {
+            self.indices.push(index);
+        }
     }
 
     fn count_node(&mut self, n: &Value, depth: usize) -> Result<(), Box<UiRejection>> {
@@ -172,9 +179,9 @@ impl CapacityWalk {
         if depth > max + 1 || (n["kind"] == "component" && depth > max) {
             // A leaf may sit one level below the deepest component.
             let limit = max + usize::from(n["kind"] != "component");
-            return Err(self.reject("UI_DEPTH_LIMIT", n, depth, limit, |path| format!(
-                "UI_DEPTH_LIMIT: {path} exceeds the maximum component nesting depth of {max}",
-            )));
+            return Err(self.reject("UI_DEPTH_LIMIT", n, depth, limit, |path| {
+                format!("UI_DEPTH_LIMIT: {path} exceeds the maximum component nesting depth of {max}",)
+            }));
         }
         Ok(())
     }
@@ -199,9 +206,9 @@ impl CapacityWalk {
         }
         let (bytes, limit) = (self.bytes, ui_contract().max_string_bytes);
         if bytes > limit {
-            return Err(self.reject("UI_STRING_LIMIT", n, bytes, limit, |path| format!(
-                "UI_STRING_LIMIT: {path}, used={bytes}, limit={limit}; reduce UI text/identifiers",
-            )));
+            return Err(self.reject("UI_STRING_LIMIT", n, bytes, limit, |path| {
+                format!("UI_STRING_LIMIT: {path}, used={bytes}, limit={limit}; reduce UI text/identifiers",)
+            }));
         }
         Ok(())
     }
@@ -215,8 +222,12 @@ impl CapacityWalk {
         let path = validation_path(&self.indices);
         Box::new(UiRejection {
             message: message(&path),
-            code, frame: None, path: Some(path), node: n["id"].as_str().map(str::to_owned),
-            used: Some(used), limit: Some(limit),
+            code,
+            frame: None,
+            path: Some(path),
+            node: n["id"].as_str().map(str::to_owned),
+            used: Some(used),
+            limit: Some(limit),
         })
     }
 }

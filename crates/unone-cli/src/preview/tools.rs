@@ -17,7 +17,6 @@ mod http;
 mod requests;
 pub use requests::State;
 
-
 pub struct Pending {
     request: Value,
     reply: mpsc::SyncSender<Value>,
@@ -49,26 +48,17 @@ impl NativeTools {
                     Ok((mut socket, _)) => {
                         let _ = http::serve(&mut socket, &origin, &tx, &proxy);
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(5))
-                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
                     Err(_) => break,
                 }
             }
         });
-        Ok(Self {
-            pending,
-            running,
-            state: State::default(),
-        })
+        Ok(Self { pending, running, state: State::default() })
     }
     pub fn drain(
         &mut self,
         runtime: &mut EngineRuntime,
-        mut capture: impl FnMut(
-            &WorldSnapshot,
-            super::renderer::CaptureRequest,
-        ) -> Result<Value, String>,
+        mut capture: impl FnMut(&WorldSnapshot, super::renderer::CaptureRequest) -> Result<Value, String>,
     ) {
         for _ in 0..16 {
             let Ok(pending) = self.pending.try_recv() else {
@@ -77,11 +67,9 @@ impl NativeTools {
             let result = if Instant::now() > pending.deadline {
                 failure("REQUEST_EXPIRED", "Native request expired before execution")
             } else if pending.request["method"] == "screenshot" {
-                match serde_json::from_value::<super::renderer::CaptureRequest>(
-                    pending.request,
-                )
-                .map_err(|e| e.to_string())
-                .and_then(|request| capture(&runtime.observe(), request))
+                match serde_json::from_value::<super::renderer::CaptureRequest>(pending.request)
+                    .map_err(|e| e.to_string())
+                    .and_then(|request| capture(&runtime.observe(), request))
                 {
                     Ok(value) => json!({"ok":true,"value":value,"diagnostics":[],"effects":[]}),
                     Err(message) => failure("CAPTURE_FAILED", &message),

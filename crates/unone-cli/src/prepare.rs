@@ -5,9 +5,9 @@
 //! runtime, and returns a launch descriptor for a host to execute without a
 //! shell.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -18,7 +18,7 @@ use unone_engine::{Diagnostic, EngineResult};
 use crate::{sdk, sync};
 
 mod diagnostics;
-use diagnostics::{retarget_to_preflight, preflight_diagnostic, prepare_diagnostic};
+use diagnostics::{preflight_diagnostic, prepare_diagnostic, retarget_to_preflight};
 
 pub(crate) const SCHEMA: &str = "unone.project-prepare.v1";
 pub(crate) const PREFLIGHT_SCHEMA: &str = "unone.project-prepare-preflight.v1";
@@ -34,8 +34,12 @@ struct RuntimeRequest<'a> {
 impl<'a> RuntimeRequest<'a> {
     fn args(self) -> Vec<&'a str> {
         let mut args = vec!["--target", self.target];
-        if let Some(id) = self.id { args.extend(["--runtime-id", id]); }
-        if self.development { args.push("--development"); }
+        if let Some(id) = self.id {
+            args.extend(["--runtime-id", id]);
+        }
+        if self.development {
+            args.push("--development");
+        }
         args
     }
 }
@@ -92,12 +96,7 @@ pub(crate) fn project_preflight(
     if let Some(unsupported) = unsupported_target(target, "Choose one of those targets.") {
         value["status"] = json!("unsupported");
         let diagnostic = retarget_to_preflight(unsupported, project, request);
-        return EngineResult {
-            ok: false,
-            value: Some(value),
-            diagnostics: vec![diagnostic],
-            effects: Vec::new(),
-        };
+        return EngineResult { ok: false, value: Some(value), diagnostics: vec![diagnostic], effects: Vec::new() };
     }
     match sdk::preflight(project, sdk_root, target, runtime_id, development) {
         Ok(selection) => {
@@ -114,12 +113,7 @@ pub(crate) fn project_preflight(
                 request,
                 "Fix the reported target, SDK/runtime, project system, or presentation issue; no output was created.",
             );
-            EngineResult {
-                ok: false,
-                value: Some(value),
-                diagnostics: vec![diagnostic],
-                effects: Vec::new(),
-            }
+            EngineResult { ok: false, value: Some(value), diagnostics: vec![diagnostic], effects: Vec::new() }
         }
     }
 }
@@ -278,11 +272,7 @@ fn prepare_generation(
 
 /// The prepared output is ready: the report takes the launch and its root.
 fn mark_ready(result: &mut EngineResult<ProjectPrepareReport>, launch: Value, output: &Path, target: &str) {
-    let launch_root = launch
-        .get("root")
-        .or_else(|| launch.get("cwd"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let launch_root = launch.get("root").or_else(|| launch.get("cwd")).and_then(Value::as_str).map(str::to_string);
     if let Some(report) = result.value.as_mut() {
         report.status = "ready".to_string();
         if let Some(root) = launch_root {
@@ -293,19 +283,11 @@ fn mark_ready(result: &mut EngineResult<ProjectPrepareReport>, launch: Value, ou
         }
         report.launch = Some(launch);
     }
-    result.effects.push(format!(
-        "project prepared for {} in {}",
-        target,
-        output.display()
-    ));
+    result.effects.push(format!("project prepared for {} in {}", target, output.display()));
 }
 
 /// Stop at a failed stage, the report taking that status.
-fn stopped(
-    mut result: EngineResult<ProjectPrepareReport>,
-    status: &str,
-    diagnostic: Diagnostic,
-) -> EngineResult<ProjectPrepareReport> {
+fn stopped(mut result: EngineResult<ProjectPrepareReport>, status: &str, diagnostic: Diagnostic) -> EngineResult<ProjectPrepareReport> {
     if let Some(report) = result.value.as_mut() {
         report.status = status.to_string();
     }
@@ -314,29 +296,19 @@ fn stopped(
     result
 }
 
-fn launch_descriptor(
-    selection: &sdk::SdkSelection,
-    output: &Path,
-    exported: &Value,
-    development: bool,
-) -> Result<Value> {
+fn launch_descriptor(selection: &sdk::SdkSelection, output: &Path, exported: &Value, development: bool) -> Result<Value> {
     ensure!(
         exported.get("sdk_selection") == Some(&selection.report()),
         "PREPARE_SELECTION_CHANGED: export did not retain the verified runtime selection"
     );
-    let output = output
-        .canonicalize()
-        .context("PREPARE_OUTPUT_MISSING: exporter did not create its output directory")?;
+    let output = output.canonicalize().context("PREPARE_OUTPUT_MISSING: exporter did not create its output directory")?;
     match selection.host.id {
         "web" => {
             ensure!(
                 exported["variant"] == if development { "development" } else { "production" },
                 "PREPARE_EXPORT_MANIFEST_INVALID: web export variant does not match the selected runtime"
             );
-            ensure!(
-                output.join("index.html").is_file(),
-                "PREPARE_EXPORT_MANIFEST_INVALID: web export is missing index.html"
-            );
+            ensure!(output.join("index.html").is_file(), "PREPARE_EXPORT_MANIFEST_INVALID: web export is missing index.html");
             Ok(json!({
                 "kind": "static",
                 "root": output,
@@ -382,51 +354,32 @@ fn check_exported_executable(output: &Path, export_manifest: &Value, relative: &
     let relative_text = relative.to_string_lossy().replace('\\', "/");
     let entry = export_manifest["files"]
         .as_array()
-        .and_then(|files| {
-            files.iter().find(|file| {
-                file["path"].as_str() == Some(relative_text.as_str())
-            })
-        })
+        .and_then(|files| files.iter().find(|file| file["path"].as_str() == Some(relative_text.as_str())))
         .context("PREPARE_EXPORT_MANIFEST_INVALID: verified executable is absent from export.json")?;
     ensure!(
         entry["sha256"].as_str().is_some_and(|hash| hash.eq_ignore_ascii_case(expected_hash)),
         "PREPARE_EXPORT_MANIFEST_INVALID: export.json executable hash does not match runtime.json"
     );
     let exported_executable = output.join(relative);
-    let bytes = fs::read(&exported_executable).with_context(|| {
-        format!(
-            "PREPARE_EXECUTABLE_MISSING: {}",
-            exported_executable.display()
-        )
-    })?;
+    let bytes = fs::read(&exported_executable).with_context(|| format!("PREPARE_EXECUTABLE_MISSING: {}", exported_executable.display()))?;
     ensure!(
         digest(&bytes).eq_ignore_ascii_case(expected_hash),
         "PREPARE_EXECUTABLE_HASH_MISMATCH: exported executable is not the verified runtime"
     );
-    let exported_executable = exported_executable
-        .canonicalize()
-        .context("PREPARE_EXECUTABLE_MISSING: executable cannot be resolved")?;
-    ensure!(
-        exported_executable.starts_with(output),
-        "PREPARE_EXECUTABLE_PATH_INVALID: executable escapes the output directory"
-    );
+    let exported_executable = exported_executable.canonicalize().context("PREPARE_EXECUTABLE_MISSING: executable cannot be resolved")?;
+    ensure!(exported_executable.starts_with(output), "PREPARE_EXECUTABLE_PATH_INVALID: executable escapes the output directory");
     Ok(())
 }
 
 fn read_export_manifest(output: &Path) -> Result<Value> {
     serde_json::from_slice(
-        &fs::read(output.join("export.json"))
-            .context("PREPARE_EXPORT_MANIFEST_MISSING: exporter did not write export.json")?,
+        &fs::read(output.join("export.json")).context("PREPARE_EXPORT_MANIFEST_MISSING: exporter did not write export.json")?,
     )
     .context("PREPARE_EXPORT_MANIFEST_INVALID: export.json is not valid JSON")
 }
 
 fn absolute_path(path: &Path) -> Result<PathBuf> {
-    if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(std::env::current_dir()?.join(path))
-    }
+    if path.is_absolute() { Ok(path.to_path_buf()) } else { Ok(std::env::current_dir()?.join(path)) }
 }
 
 fn path_exists_including_link(path: &Path) -> bool {
@@ -437,21 +390,11 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn failed(
-    report: ProjectPrepareReport,
-    diagnostic: Diagnostic,
-) -> EngineResult<ProjectPrepareReport> {
-    EngineResult {
-        ok: false,
-        value: Some(report),
-        diagnostics: vec![diagnostic],
-        effects: Vec::new(),
-    }
+fn failed(report: ProjectPrepareReport, diagnostic: Diagnostic) -> EngineResult<ProjectPrepareReport> {
+    EngineResult { ok: false, value: Some(report), diagnostics: vec![diagnostic], effects: Vec::new() }
 }
 
-fn sync_failed(
-    mut result: EngineResult<ProjectPrepareReport>,
-) -> EngineResult<ProjectPrepareReport> {
+fn sync_failed(mut result: EngineResult<ProjectPrepareReport>) -> EngineResult<ProjectPrepareReport> {
     result.ok = false;
     if let Some(report) = result.value.as_mut() {
         report.status = "sync_failed".to_string();
@@ -461,8 +404,8 @@ fn sync_failed(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::diagnostics::diagnostic_command;
+    use super::*;
     use std::io::Write;
     use tempfile::tempdir;
 
@@ -485,20 +428,10 @@ mod tests {
     #[test]
     fn unsupported_target_is_rejected_before_any_sdk_or_sync_work() {
         let project = tempdir().unwrap();
-        let result = project_prepare(
-            project.path(),
-            None,
-            "android-x86_64",
-            &project.path().join("output"),
-            None,
-            false,
-        );
+        let result = project_prepare(project.path(), None, "android-x86_64", &project.path().join("output"), None, false);
         assert!(!result.ok);
         assert_eq!(result.value.unwrap().status, "preflight_failed");
-        assert_eq!(
-            result.diagnostics[0].code,
-            "PROJECT_PREPARE_TARGET_UNSUPPORTED"
-        );
+        assert_eq!(result.diagnostics[0].code, "PROJECT_PREPARE_TARGET_UNSUPPORTED");
     }
 
     #[test]
@@ -508,7 +441,10 @@ mod tests {
         let checked = project_preflight(project.path(), None, "ios", None, false);
         assert_eq!(checked.value.unwrap()["status"], "unsupported");
         for (result, explanation) in [
-            (&prepared.diagnostics[0], "project prepare supports only web and windows, not ios. Choose --target web or --target windows; Android packaging and iOS remain separate workflows."),
+            (
+                &prepared.diagnostics[0],
+                "project prepare supports only web and windows, not ios. Choose --target web or --target windows; Android packaging and iOS remain separate workflows.",
+            ),
             (&checked.diagnostics[0], "project prepare supports only web and windows, not ios. Choose one of those targets."),
         ] {
             assert_eq!(result.code, "PROJECT_PREPARE_TARGET_UNSUPPORTED");
@@ -562,7 +498,8 @@ mod tests {
         let request = RuntimeRequest { sdk_root: Some(&explicit_sdk), target: "web", id: Some("web-dev"), development: true };
         for cause in ["SDK_HASH_MISMATCH: untrusted file", "FONT_SOURCE_MISSING: fonts/title.ttf"] {
             let error = anyhow::anyhow!(cause);
-            let prepare = prepare_diagnostic("preflight", &error, project.path(), &output, request, "Repair the selected SDK or project input.");
+            let prepare =
+                prepare_diagnostic("preflight", &error, project.path(), &output, request, "Repair the selected SDK or project input.");
             let preflight = preflight_diagnostic("preflight", &error, project.path(), request, "Repair the selected SDK or project input.");
             for diagnostic in [&prepare, &preflight] {
                 assert_eq!(diagnostic.facts["requested_sdk_root"], json!(explicit_sdk));
@@ -583,16 +520,26 @@ mod tests {
         let project = tempdir().unwrap();
         let output = project.path().join("never-created");
         let mismatch = sdk::RuntimeUnavailable {
-            sdk_root: project.path().join("trusted-sdk"), target: "web".into(),
-            variant: "development".into(), requested_runtime_id: Some("web-dev".into()),
+            sdk_root: project.path().join("trusted-sdk"),
+            target: "web".into(),
+            variant: "development".into(),
+            requested_runtime_id: Some("web-dev".into()),
             required_systems: vec!["ui".into(), "save".into()],
             required_packages: std::collections::BTreeMap::from([("@unone/ui".into(), "0.1.0".into())]),
             available_runtimes: vec![sdk::RuntimeGap {
-                id: "web-prod".into(), target: "web".into(), variant: "production".into(),
-                compiled_systems: vec!["ui".into()], matches_target: true,
+                id: "web-prod".into(),
+                target: "web".into(),
+                variant: "production".into(),
+                compiled_systems: vec!["ui".into()],
+                matches_target: true,
                 runtime_packages: std::collections::BTreeMap::new(),
-                matches_variant: false, matches_requested_id: false, missing_systems: vec!["save".into()],
-                missing_packages: std::collections::BTreeMap::from([("@unone/ui".into(), sdk::PackageVersionGap { expected: "0.1.0".into(), found: None })]),
+                matches_variant: false,
+                matches_requested_id: false,
+                missing_systems: vec!["save".into()],
+                missing_packages: std::collections::BTreeMap::from([(
+                    "@unone/ui".into(),
+                    sdk::PackageVersionGap { expected: "0.1.0".into(), found: None },
+                )]),
             }],
         };
         let error = anyhow::Error::new(mismatch).context("Compatibility selection failed");
@@ -618,7 +565,10 @@ mod tests {
         let preflight = preflight_diagnostic("preflight", &error, project.path(), request, "Review compatibility before retrying.");
         assert_eq!(preflight.facts["runtime_selection"], *gaps);
         let actions = &preflight.suggested_actions;
-        assert_eq!(actions.iter().map(|action| action.action.as_str()).collect::<Vec<_>>(), ["inspect_sdk_runtimes", "inspect_project_systems", "retry_project_preflight"]);
+        assert_eq!(
+            actions.iter().map(|action| action.action.as_str()).collect::<Vec<_>>(),
+            ["inspect_sdk_runtimes", "inspect_project_systems", "retry_project_preflight"]
+        );
         let inspect = actions[0].command.as_deref().unwrap();
         assert!(inspect.contains("--sdk") && inspect.ends_with("sdk inspect --json"));
         assert!(actions[1].description.contains("only systems the game does not use"));
@@ -723,13 +673,7 @@ mod tests {
         assert_eq!(launch["executable_source"], "sdk-runtime");
         assert_eq!(
             launch["executable"],
-            selection
-                .runtime_root
-                .join("unone-native-player.exe")
-                .canonicalize()
-                .unwrap()
-                .display()
-                .to_string()
+            selection.runtime_root.join("unone-native-player.exe").canonicalize().unwrap().display().to_string()
         );
         assert_eq!(launch["args"][0], "--root");
         assert_eq!(launch["args"][1], output.display().to_string());
@@ -748,9 +692,7 @@ mod tests {
     #[test]
     fn sdk_runtime_path_limit_counts_utf16_code_units() {
         let path = PathBuf::from(format!("C:/{}", "😀".repeat(130)));
-        let error = sdk::ensure_windows_runtime_executable_path(&path)
-            .unwrap_err()
-            .to_string();
+        let error = sdk::ensure_windows_runtime_executable_path(&path).unwrap_err().to_string();
         assert!(error.contains("SDK_RUNTIME_EXECUTABLE_PATH_TOO_LONG"));
     }
 }

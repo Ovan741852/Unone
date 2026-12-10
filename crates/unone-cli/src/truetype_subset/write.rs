@@ -1,6 +1,6 @@
 //! Writing the subset: its cmap and the font file.
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// A cmap with a format 4 subtable for the BMP and, when a character lies
 /// beyond it, a format 12 subtable for all characters.
@@ -8,11 +8,16 @@ pub(super) fn cmap(mapping: &[(u32, u16)]) -> Result<Vec<u8>> {
     let bmp: Vec<(u32, u16)> = mapping.iter().copied().filter(|(codepoint, _)| *codepoint < 0xFFFF).collect();
     let mut subtables = vec![format4(&bmp)?];
     let full = mapping.iter().any(|(codepoint, _)| *codepoint > 0xFFFF);
-    if full { subtables.push(format12(mapping)); }
+    if full {
+        subtables.push(format12(mapping));
+    }
     let records: &[(u16, u16, usize)] = if full { &[(0, 3, 0), (0, 4, 1), (3, 1, 0), (3, 10, 1)] } else { &[(0, 3, 0), (3, 1, 0)] };
     let mut offsets = Vec::new();
     let mut offset = 4 + 8 * records.len();
-    for subtable in &subtables { offsets.push(offset); offset += subtable.len(); }
+    for subtable in &subtables {
+        offsets.push(offset);
+        offset += subtable.len();
+    }
     let mut table = Vec::with_capacity(offset);
     table.extend_from_slice(&0u16.to_be_bytes());
     table.extend_from_slice(&(records.len() as u16).to_be_bytes());
@@ -21,7 +26,9 @@ pub(super) fn cmap(mapping: &[(u32, u16)]) -> Result<Vec<u8>> {
         table.extend_from_slice(&encoding.to_be_bytes());
         table.extend_from_slice(&(offsets[index] as u32).to_be_bytes());
     }
-    for subtable in subtables { table.extend_from_slice(&subtable); }
+    for subtable in subtables {
+        table.extend_from_slice(&subtable);
+    }
     Ok(table)
 }
 
@@ -31,9 +38,12 @@ pub(super) fn cmap(mapping: &[(u32, u16)]) -> Result<Vec<u8>> {
 fn format4(map: &[(u32, u16)]) -> Result<Vec<u8>> {
     let mut runs: Vec<(usize, usize)> = Vec::new();
     for index in 0..map.len() {
-        let continues = index > 0 && map[index].0 == map[index - 1].0 + 1
-            && map[index].1.wrapping_sub(map[index - 1].1) == 1;
-        if continues { runs.last_mut().expect("run").1 = index; } else { runs.push((index, index)); }
+        let continues = index > 0 && map[index].0 == map[index - 1].0 + 1 && map[index].1.wrapping_sub(map[index - 1].1) == 1;
+        if continues {
+            runs.last_mut().expect("run").1 = index;
+        } else {
+            runs.push((index, index));
+        }
     }
     for gap in std::iter::once(None).chain((0..17).map(|bits| Some((1u32 << bits) - 1))) {
         let mut segments: Vec<Vec<(usize, usize)>> = Vec::new();
@@ -43,11 +53,13 @@ fn format4(map: &[(u32, u16)]) -> Result<Vec<u8>> {
                 _ => segments.push(vec![run]),
             }
         }
-        let array: usize = segments.iter().filter(|s| s.len() > 1)
-            .map(|s| (map[s.last().expect("run").1].0 - map[s[0].0].0 + 1) as usize).sum();
+        let array: usize =
+            segments.iter().filter(|s| s.len() > 1).map(|s| (map[s.last().expect("run").1].0 - map[s[0].0].0 + 1) as usize).sum();
         let count = segments.len() + 1;
         let length = 16 + count * 8 + array * 2;
-        if length > 0xFFFF { continue; }
+        if length > 0xFFFF {
+            continue;
+        }
         return Ok(format4_table(map, &segments, length, array));
     }
     bail!("UI_FONT_SUBSET_CMAP_OVERFLOW: too many characters for a format 4 cmap; set \"subset\": false for this face")
@@ -74,8 +86,14 @@ fn format4_table(map: &[(u32, u16)], segments: &[Vec<(usize, usize)>], length: u
             range_offsets.push((2 * (count - index + glyphs.len())) as u16);
             let mut codepoint = first.0;
             for &(from, to) in segment {
-                while codepoint < map[from].0 { glyphs.push(0); codepoint += 1; }
-                for &(_, glyph) in &map[from..=to] { glyphs.push(glyph); codepoint += 1; }
+                while codepoint < map[from].0 {
+                    glyphs.push(0);
+                    codepoint += 1;
+                }
+                for &(_, glyph) in &map[from..=to] {
+                    glyphs.push(glyph);
+                    codepoint += 1;
+                }
             }
         }
     }
@@ -89,10 +107,14 @@ fn format4_table(map: &[(u32, u16)], segments: &[Vec<(usize, usize)>], length: u
     for value in [4u16, length as u16, 0, (count * 2) as u16, search, selector, (count * 2) as u16 - search] {
         table.extend_from_slice(&value.to_be_bytes());
     }
-    for value in ends { table.extend_from_slice(&value.to_be_bytes()); }
+    for value in ends {
+        table.extend_from_slice(&value.to_be_bytes());
+    }
     table.extend_from_slice(&0u16.to_be_bytes());
     for column in [starts, deltas, range_offsets, glyphs] {
-        for value in column { table.extend_from_slice(&value.to_be_bytes()); }
+        for value in column {
+            table.extend_from_slice(&value.to_be_bytes());
+        }
     }
     debug_assert_eq!(table.len(), length);
     table
@@ -114,7 +136,9 @@ fn format12(map: &[(u32, u16)]) -> Vec<u8> {
     table.extend_from_slice(&0u32.to_be_bytes());
     table.extend_from_slice(&(groups.len() as u32).to_be_bytes());
     for (start, end, glyph) in groups {
-        for value in [start, end, glyph] { table.extend_from_slice(&value.to_be_bytes()); }
+        for value in [start, end, glyph] {
+            table.extend_from_slice(&value.to_be_bytes());
+        }
     }
     table
 }
@@ -146,7 +170,9 @@ pub(super) fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
         font.extend_from_slice(&checksum(data).to_be_bytes());
         font.extend_from_slice(&(offset as u32).to_be_bytes());
         font.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        if tag == b"head" { head_offset = Some(offset); }
+        if tag == b"head" {
+            head_offset = Some(offset);
+        }
         offset += data.len().div_ceil(4) * 4;
     }
     for (_, data) in &tables {

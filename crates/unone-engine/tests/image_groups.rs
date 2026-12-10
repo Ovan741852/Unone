@@ -27,18 +27,26 @@ const PLAIN: &str = r#"return {start=function(api) end, update=function(api) api
 
 fn load(script: &str, groups: &[&str], host: bool) -> Result<EngineRuntime, Box<unone_engine::Diagnostic>> {
     let mut payload = json!({"config":{"name":"image-groups","entry_script":"main.luau"},"script":script});
-    if !groups.is_empty() { payload["image_groups"] = json!(groups); }
-    if host { payload["image_group_host"] = json!(true); }
+    if !groups.is_empty() {
+        payload["image_groups"] = json!(groups);
+    }
+    if host {
+        payload["image_group_host"] = json!(true);
+    }
     HostProject::parse(&serde_json::to_vec(&payload).unwrap())?.into_runtime(42)
 }
 
 fn report(state: &str, ready: u32, error: Option<&str>) -> InputFrame {
     let mut receipt = json!({"name":"town","state":state,"total":3,"ready":ready,"bytes":ready as u64 * 4096});
-    if let Some(error) = error { receipt["error"] = json!(error); }
+    if let Some(error) = error {
+        receipt["error"] = json!(error);
+    }
     serde_json::from_value(json!({"presentation_resources":{"image_groups":[receipt]}})).unwrap()
 }
 
-fn observed(runtime: &EngineRuntime, key: &str) -> Value { runtime.semantic_observations()[key].clone() }
+fn observed(runtime: &EngineRuntime, key: &str) -> Value {
+    runtime.semantic_observations()[key].clone()
+}
 
 #[test]
 fn the_host_sees_the_held_groups_and_status_follows_its_reports() {
@@ -81,7 +89,10 @@ fn requests_and_reports_never_change_world_or_its_digest() {
         let a = with_groups.tick_with_input(&input).unwrap();
         let b = without.tick().unwrap();
         // Only the observations a game chose to publish differ; strip them.
-        let strip = |mut s: unone_engine::WorldSnapshot| { s.observations.clear(); s };
+        let strip = |mut s: unone_engine::WorldSnapshot| {
+            s.observations.clear();
+            s
+        };
         assert_eq!(observation_digest(&strip(a)).unwrap(), observation_digest(&strip(b)).unwrap(), "frame {frame}");
     }
 }
@@ -99,7 +110,11 @@ fn outside_a_managing_host_requests_are_validated_and_status_reads_unsupported()
 #[test]
 fn an_unknown_group_fails_where_the_game_asks_for_it() {
     let typo = load(&TOWN.replace("preload('town')", "preload('towm')"), &["town", "map"], true).err().unwrap();
-    assert!(typo.explanation.contains("IMAGE_GROUP_UNKNOWN: 'towm' is not a group in player.image-assets.json. Declared: [map, town]"), "{}", typo.explanation);
+    assert!(
+        typo.explanation.contains("IMAGE_GROUP_UNKNOWN: 'towm' is not a group in player.image-assets.json. Declared: [map, town]"),
+        "{}",
+        typo.explanation
+    );
     let none = load(TOWN, &[], true).err().unwrap();
     assert!(none.explanation.contains("the project declares no image groups"), "{}", none.explanation);
     let invalid = load(PLAIN, &["town", "town"], true).err().unwrap();
@@ -131,9 +146,12 @@ fn individual_texture_selectors_share_both_api_names_and_validate_the_manifest()
     let mut runtime = run(&payload).unwrap();
     let plan = runtime.image_group_plan_since(None);
     assert_eq!(plan.groups.unwrap(), [("town".into(), ImageGroupRequest::Preload), (id.clone(), ImageGroupRequest::Load)].into());
-    let frame = |state: &str, ready| serde_json::from_value(json!({"presentation_resources":{"image_groups":[
-        {"name":id,"state":state,"total":1,"ready":ready,"bytes":4}
-    ]}})).unwrap();
+    let frame = |state: &str, ready| {
+        serde_json::from_value(json!({"presentation_resources":{"image_groups":[
+            {"name":id,"state":state,"total":1,"ready":ready,"bytes":4}
+        ]}}))
+        .unwrap()
+    };
     runtime.tick_with_input(&frame("error", 0)).unwrap();
     assert_eq!(runtime.image_group_plan_since(Some(plan.revision)).retries, vec![id.clone()]);
     runtime.tick_with_input(&frame("ready", 1)).unwrap();
@@ -171,7 +189,7 @@ fn named_owners_replace_atomically_share_promote_and_release_independently() {
         if api.input.isDown("End") then g.setOwner("story",{}) end
         if api.input.isDown("Fault") then g.setOwner("broken",{map="load"});error("rollback") end
     end}"#;
-    let mut game = load(script, &["town","map"], true).unwrap();
+    let mut game = load(script, &["town", "map"], true).unwrap();
     let plan = game.image_group_plan_since(None);
     assert_eq!(plan.revision, 2);
     assert_eq!(plan.groups.unwrap()["town"], ImageGroupRequest::Load);
@@ -186,7 +204,7 @@ fn named_owners_replace_atomically_share_promote_and_release_independently() {
     game.tick().unwrap();
     let closed = game.image_group_plan_since(Some(retried.revision));
     assert!(closed.retries.is_empty());
-    assert_eq!(closed.groups.unwrap(), [("town".into(),ImageGroupRequest::Preload)].into());
+    assert_eq!(closed.groups.unwrap(), [("town".into(), ImageGroupRequest::Preload)].into());
     game.set_input("Close", false);
     game.set_input("Fault", true);
     assert!(game.tick().is_err());
@@ -206,7 +224,10 @@ fn malformed_reports_are_refused_before_the_tick() {
     assert!(error.explanation.contains("INPUT_PRESENTATION_INVALID"), "{}", error.explanation);
     assert_eq!(game.observe().frame, 0);
     // A report for a group the script does not declare is ignored.
-    let stray: InputFrame = serde_json::from_value(json!({"presentation_resources":{"image_groups":[{"name":"elsewhere","state":"ready","total":1,"ready":1,"bytes":4}]}})).unwrap();
+    let stray: InputFrame = serde_json::from_value(
+        json!({"presentation_resources":{"image_groups":[{"name":"elsewhere","state":"ready","total":1,"ready":1,"bytes":4}]}}),
+    )
+    .unwrap();
     game.tick_with_input(&stray).unwrap();
     assert_eq!(observed(&game, "state"), "idle");
 }
@@ -226,7 +247,8 @@ fn owners_can_select_more_than_128_individual_textures_but_only_128_owners_can_h
         g.releaseOwner("owner-127")
         g.setOwner("replacement", {["art-2"]="load"})
     end, update=function(api) end}"#;
-    let payload = json!({"config":{"name":"owners","entry_script":"main.luau"},"script":script,"image_streams":ids,"asset_catalog":catalog});
+    let payload =
+        json!({"config":{"name":"owners","entry_script":"main.luau"},"script":script,"image_streams":ids,"asset_catalog":catalog});
     let game = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
     let held = game.image_group_plan_since(None).groups.unwrap();
     assert_eq!(held.len(), 129);
@@ -242,7 +264,8 @@ fn tools_read_the_group_names_from_the_projects_image_plan() {
     fs::write(root.join("scripts/main.luau"), TOWN).unwrap();
     let error = EngineRuntime::load_with_seed(root, 1).err().unwrap();
     assert!(error.explanation.contains("declares no image groups"), "{}", error.explanation);
-    fs::write(root.join("player.image-assets.json"), json!({"version":1,"groups":{"town":["image://town"]},"startup":[]}).to_string()).unwrap();
+    fs::write(root.join("player.image-assets.json"), json!({"version":1,"groups":{"town":["image://town"]},"startup":[]}).to_string())
+        .unwrap();
     let mut game = EngineRuntime::load_with_seed(root, 1).unwrap();
     game.tick().unwrap();
     assert_eq!(observed(&game, "state"), "unsupported", "check, run and test hold no images");

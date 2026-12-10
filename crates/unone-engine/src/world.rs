@@ -29,27 +29,24 @@ mod sprite;
 pub use camera::{Camera2DData, Camera3DData, CameraHandedness, CameraRect};
 pub(crate) use camera::{CameraState, validate_camera_curvature};
 pub use effects::EffectInstance;
-pub use entity::{AnimationData, Mesh3DData};
 pub(crate) use entity::EntityState;
+pub use entity::{AnimationData, Mesh3DData};
 pub use math::{Transform2DData, Transform3DData, Vec2, Vec3};
-pub(crate) use math::{
-    quantize_observation, quantize_vec2, validate_scale3d, validate_transform2d, validate_vec2,
-    validate_vec3,
-};
+pub(crate) use math::{quantize_observation, quantize_vec2, validate_scale3d, validate_transform2d, validate_vec2, validate_vec3};
 pub use physics2d::{Contact, PhysicsSettings, RigidBody2DData, RigidBodyType};
 pub(crate) use physics2d::{Physics2D, RigidBodyState};
 pub use scene::{SceneEntity, SceneFile};
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
-pub use sprite::{SpriteAnimationData, SpriteData, SpriteSheet};
 pub(crate) use sprite::SpriteAnimationState;
+pub use sprite::{SpriteAnimationData, SpriteData, SpriteSheet};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct World {
     pub ui_cursor: Option<crate::UiCursor>,
-    pub ui_image_batches: BTreeMap<String,crate::UiImageBatchResource>,
+    pub ui_image_batches: BTreeMap<String, crate::UiImageBatchResource>,
     pub ui_image_batch_revision: u64,
     pub application: crate::ApplicationState,
-    pub projected_geometry: BTreeMap<String,crate::ProjectedBatch>,
+    pub projected_geometry: BTreeMap<String, crate::ProjectedBatch>,
     pub projected_frame: Option<crate::ProjectedFrame>,
     pub projected_revision: u64,
     pub projected_viewport: crate::ProjectedViewport,
@@ -97,8 +94,7 @@ pub(crate) struct World {
 impl World {
     #[cfg(feature = "dev-tools")]
     pub fn load_scene(&mut self, path: &Path) -> Result<(), Box<Diagnostic>> {
-        let text =
-            fs::read_to_string(path).map_err(|err| crate::scene::scene_read_failed(path, err))?;
+        let text = fs::read_to_string(path).map_err(|err| crate::scene::scene_read_failed(path, err))?;
         let scene = parse_scene_file(&text, path)?;
         self.apply_scene(scene);
         Ok(())
@@ -117,11 +113,11 @@ impl World {
     /// playing particles, the render pipeline and 2D contacts are left as they
     /// are. Everything assigned or cleared below is the scene's.
     fn apply_scene(&mut self, scene: SceneFile) {
-        self.ui_cursor=None;
+        self.ui_cursor = None;
         self.ui_image_batches.clear();
         self.projected_geometry.clear();
-        self.projected_frame=None;
-        self.projected_world_hidden=false;
+        self.projected_frame = None;
+        self.projected_world_hidden = false;
         self.heightfields.clear();
         self.geometry3d.clear();
         self.data_textures.clear();
@@ -144,23 +140,11 @@ impl World {
         {
             self.physics3d = physics3d.map(|scene| {
                 let mut physics = crate::rigid3d::PhysicsWorld3D::default();
-                physics
-                    .set_gravity(scene.gravity)
-                    .expect("validated gravity");
+                physics.set_gravity(scene.gravity).expect("validated gravity");
                 for (id, body) in scene.bodies {
-                    let transform = self.entities[&id]
-                        .transform3d
-                        .as_ref()
-                        .expect("validated Transform3D");
+                    let transform = self.entities[&id].transform3d.as_ref().expect("validated Transform3D");
                     physics
-                        .add(
-                            id,
-                            body,
-                            crate::rigid3d::Pose3D {
-                                position: transform.position,
-                                rotation: transform.rotation,
-                            },
-                        )
+                        .add(id, body, crate::rigid3d::Pose3D { position: transform.position, rotation: transform.rotation })
                         .expect("validated body");
                 }
                 physics
@@ -179,47 +163,30 @@ impl World {
     /// to write it would re-read every position every frame and still get the
     /// despawn case wrong.
     pub(crate) fn follow_audio_entities(&mut self) {
-        if self
-            .audio
-            .loops
-            .iter()
-            .all(|source| source.entity.is_none())
-        {
+        if self.audio.loops.iter().all(|source| source.entity.is_none()) {
             return;
         }
         let frame = self.frame;
         let entities = &self.entities;
-        self.audio
-            .follow_entities(frame, |id| entities.get(id).map(|entity| entity.transform));
+        self.audio.follow_entities(frame, |id| entities.get(id).map(|entity| entity.transform));
     }
-
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AudioBus, EntityState, PhysicsSettings, RigidBodyState, RigidBodyType, SceneFile,
-        Camera3DData, Transform2DData, Vec2, Vec3, World,
-    };
     #[cfg(feature = "physics2d")]
     use super::physics2d::resolve_circle_pair;
+    use super::{
+        AudioBus, Camera3DData, EntityState, PhysicsSettings, RigidBodyState, RigidBodyType, SceneFile, Transform2DData, Vec2, Vec3, World,
+    };
     use std::collections::BTreeMap;
 
     fn body(body_type: RigidBodyType, radius: f64) -> RigidBodyState {
-        RigidBodyState {
-            body_type,
-            mass: 1.0,
-            radius,
-            velocity: Vec2::default(),
-            restitution: 0.0,
-        }
+        RigidBodyState { body_type, mass: 1.0, radius, velocity: Vec2::default(), restitution: 0.0 }
     }
 
     fn dynamic_body(velocity: Vec2) -> RigidBodyState {
-        RigidBodyState {
-            velocity,
-            ..body(RigidBodyType::Dynamic, 0.5)
-        }
+        RigidBodyState { velocity, ..body(RigidBodyType::Dynamic, 0.5) }
     }
 
     fn entity(id: &str, x: f64, y: f64, rigidbody: RigidBodyState) -> EntityState {
@@ -231,7 +198,7 @@ mod tests {
             scale: Vec2 { x: 1.0, y: 1.0 },
             transform3d: None,
             sprite: None,
-                shader_material: None,
+            shader_material: None,
             sprite_uniforms: BTreeMap::new(),
             sprite_appearance: None,
             mesh3d: None,
@@ -243,9 +210,15 @@ mod tests {
 
     fn world_with(entities: BTreeMap<String, EntityState>) -> World {
         World {
-            ui_image_batches:BTreeMap::new(),ui_image_batch_revision:0,
-            ui_cursor:None,projected_geometry:BTreeMap::new(),projected_frame:None,projected_revision:0,
-            projected_viewport:Default::default(),projected_design:None,projected_world_hidden:false,
+            ui_image_batches: BTreeMap::new(),
+            ui_image_batch_revision: 0,
+            ui_cursor: None,
+            projected_geometry: BTreeMap::new(),
+            projected_frame: None,
+            projected_revision: 0,
+            projected_viewport: Default::default(),
+            projected_design: None,
+            projected_world_hidden: false,
             application: Default::default(),
             network: Default::default(),
             heightfields: BTreeMap::new(),
@@ -302,26 +275,14 @@ mod tests {
             let mut entities = BTreeMap::new();
             for i in 0..80 {
                 let id = format!("body{i:04}");
-                let mut body = dynamic_body(Vec2 {
-                    x: (i % 5) as f64 - 2.0,
-                    y: (i % 3) as f64 - 1.0,
-                });
-                body.radius = if i == 3 {
-                    8.0
-                } else {
-                    0.1 + ((i * 13 + seed) % 11) as f64 * 0.12
-                };
+                let mut body = dynamic_body(Vec2 { x: (i % 5) as f64 - 2.0, y: (i % 3) as f64 - 1.0 });
+                body.radius = if i == 3 { 8.0 } else { 0.1 + ((i * 13 + seed) % 11) as f64 * 0.12 };
                 if i % 7 == 0 {
                     body.body_type = RigidBodyType::Static;
                 }
                 entities.insert(
                     id.clone(),
-                    entity(
-                        &id,
-                        ((i * 31 + seed * 17) % 101) as f64 * 0.1 - 5.0,
-                        ((i * 43 + seed * 19) % 97) as f64 * 0.1 - 5.0,
-                        body,
-                    ),
+                    entity(&id, ((i * 31 + seed * 17) % 101) as f64 * 0.1 - 5.0, ((i * 43 + seed * 19) % 97) as f64 * 0.1 - 5.0, body),
                 );
             }
             let mut grid = world_with(entities);
@@ -331,10 +292,7 @@ mod tests {
                 grid.step_physics(0.0);
                 brute_pairs(&mut brute);
                 for id in grid.entities.keys() {
-                    assert_eq!(
-                        grid.entities[id].transform, brute.entities[id].transform,
-                        "seed={seed} frame={frame} id={id}"
-                    );
+                    assert_eq!(grid.entities[id].transform, brute.entities[id].transform, "seed={seed} frame={frame} id={id}");
                     assert_eq!(
                         grid.entities[id].rigidbody.as_ref().unwrap().velocity,
                         brute.entities[id].rigidbody.as_ref().unwrap().velocity
@@ -355,15 +313,7 @@ mod tests {
             let mut entities = BTreeMap::new();
             for i in 0..count {
                 let id = format!("body{i:05}");
-                entities.insert(
-                    id.clone(),
-                    entity(
-                        &id,
-                        (i % 100) as f64 * 3.0,
-                        (i / 100) as f64 * 3.0,
-                        dynamic_body(Vec2::default()),
-                    ),
-                );
+                entities.insert(id.clone(), entity(&id, (i % 100) as f64 * 3.0, (i / 100) as f64 * 3.0, dynamic_body(Vec2::default())));
             }
             let mut grid = world_with(entities);
             grid.physics2d.settings.ground_y = None;
@@ -392,14 +342,8 @@ mod tests {
     #[test]
     fn a_resolved_collision_is_published_as_a_contact() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "bird".to_string(),
-            entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })),
-        );
-        entities.insert(
-            "pig".to_string(),
-            entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())),
-        );
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
         let mut world = world_with(entities);
         world.physics2d.settings.ground_y = None;
         world.step_physics(1.0 / 60.0);
@@ -424,10 +368,7 @@ mod tests {
     #[test]
     fn ground_friction_stops_a_landed_body_sliding_forever() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "block".to_string(),
-            entity("block", 0.0, 0.5, dynamic_body(Vec2 { x: 6.0, y: 0.0 })),
-        );
+        entities.insert("block".to_string(), entity("block", 0.0, 0.5, dynamic_body(Vec2 { x: 6.0, y: 0.0 })));
         let mut frictionless = world_with(entities.clone());
         let mut with_friction = world_with(entities);
         with_friction.physics2d.settings.ground_friction = 8.0;
@@ -438,28 +379,16 @@ mod tests {
         let sliding = frictionless.entities["block"].transform.x;
         let stopped = with_friction.entities["block"].transform.x;
         assert!(sliding > 10.0, "without friction a body keeps its velocity");
-        assert!(
-            stopped < sliding * 0.5,
-            "friction took the horizontal speed"
-        );
-        assert!(
-            with_friction.physics2d.ground_contacts.contains(&"block".to_string()),
-            "a body resting on the ground is reported"
-        );
+        assert!(stopped < sliding * 0.5, "friction took the horizontal speed");
+        assert!(with_friction.physics2d.ground_contacts.contains(&"block".to_string()), "a body resting on the ground is reported");
     }
 
     #[cfg(feature = "physics2d")]
     #[test]
     fn despawn_removes_the_entity_and_its_contacts() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "bird".to_string(),
-            entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })),
-        );
-        entities.insert(
-            "pig".to_string(),
-            entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())),
-        );
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
         let mut world = world_with(entities);
         world.physics2d.settings.ground_y = None;
         world.step_physics(1.0 / 60.0);
@@ -468,20 +397,14 @@ mod tests {
         world.despawn("pig").unwrap();
         assert!(!world.entities.contains_key("pig"));
         assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
-        assert_eq!(
-            world.despawn("pig").unwrap_err(),
-            "Entity 'pig' does not exist; cannot remove it."
-        );
+        assert_eq!(world.despawn("pig").unwrap_err(), "Entity 'pig' does not exist; cannot remove it.");
     }
 
     #[cfg(feature = "physics2d")]
     #[test]
     fn dynamic_body_falls_and_stops_on_ground() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "ball".to_string(),
-            entity("ball", 0.0, 3.0, body(RigidBodyType::Dynamic, 0.5)),
-        );
+        entities.insert("ball".to_string(), entity("ball", 0.0, 3.0, body(RigidBodyType::Dynamic, 0.5)));
         let mut world = world_with(entities);
 
         for _ in 0..120 {
@@ -497,14 +420,8 @@ mod tests {
     #[test]
     fn dynamic_body_resolves_against_static_circle() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "a".to_string(),
-            entity("a", 0.0, 0.0, body(RigidBodyType::Dynamic, 0.5)),
-        );
-        entities.insert(
-            "b".to_string(),
-            entity("b", 0.75, 0.0, body(RigidBodyType::Static, 0.5)),
-        );
+        entities.insert("a".to_string(), entity("a", 0.0, 0.0, body(RigidBodyType::Dynamic, 0.5)));
+        entities.insert("b".to_string(), entity("b", 0.75, 0.0, body(RigidBodyType::Static, 0.5)));
         let mut world = world_with(entities);
 
         world.step_physics(0.0);
@@ -515,10 +432,7 @@ mod tests {
 
     #[test]
     fn sprite_size_defaults_to_unit_dimensions() {
-        let scene: SceneFile = serde_json::from_str(
-            r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player"}}]}"#,
-        )
-        .unwrap();
+        let scene: SceneFile = serde_json::from_str(r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player"}}]}"#).unwrap();
 
         let sprite = scene.entities[0].sprite.as_ref().unwrap();
         assert_eq!(sprite.size, Vec2 { x: 1.0, y: 1.0 });
@@ -526,10 +440,9 @@ mod tests {
 
     #[test]
     fn omitted_2d_visual_fields_keep_position_behavior_and_publish_defaults() {
-        let scene: SceneFile = serde_json::from_str(
-            r#"{"entities":[{"id":"player","transform":{"x":2.0,"y":3.0},"sprite":{"asset":"asset://player"}}]}"#,
-        )
-        .unwrap();
+        let scene: SceneFile =
+            serde_json::from_str(r#"{"entities":[{"id":"player","transform":{"x":2.0,"y":3.0},"sprite":{"asset":"asset://player"}}]}"#)
+                .unwrap();
 
         assert_eq!(scene.entities[0].transform, Vec2 { x: 2.0, y: 3.0 });
         assert_eq!(scene.entities[0].rotation, 0.0);
@@ -571,10 +484,7 @@ mod tests {
         let encoded = serde_json::to_value(snapshot).unwrap();
         assert_eq!(encoded["entities"]["player"]["rotation"], 1.234568);
         assert_eq!(encoded["entities"]["player"]["scale"]["x"], 1.5);
-        assert_eq!(
-            encoded["entities"]["player"]["sprite"]["layer"],
-            -2147483648i64
-        );
+        assert_eq!(encoded["entities"]["player"]["sprite"]["layer"], -2147483648i64);
 
         let max_layer_scene: SceneFile = serde_json::from_value(serde_json::json!({
             "entities": [{
@@ -583,20 +493,14 @@ mod tests {
             }]
         }))
         .unwrap();
-        assert_eq!(
-            max_layer_scene.entities[0].sprite.as_ref().unwrap().layer,
-            i32::MAX
-        );
+        assert_eq!(max_layer_scene.entities[0].sprite.as_ref().unwrap().layer, i32::MAX);
         let out_of_range = serde_json::from_value::<SceneFile>(serde_json::json!({
             "entities": [{
                 "id": "invalid",
                 "sprite": {"asset": "asset://invalid", "layer": 2147483648i64}
             }]
         }));
-        assert!(
-            out_of_range.is_err(),
-            "layer must remain a portable signed32"
-        );
+        assert!(out_of_range.is_err(), "layer must remain a portable signed32");
     }
 
     /// Every number an observation shows is rounded to six decimals except
@@ -611,10 +515,14 @@ mod tests {
             match value {
                 serde_json::Value::Number(number) => {
                     let number = number.as_f64().unwrap();
-                    if super::quantize_observation(number) != number { found.push(path) }
+                    if super::quantize_observation(number) != number {
+                        found.push(path)
+                    }
                 }
                 serde_json::Value::Array(items) => {
-                    for item in items { unrounded(item, format!("{path}/*"), found) }
+                    for item in items {
+                        unrounded(item, format!("{path}/*"), found)
+                    }
                 }
                 serde_json::Value::Object(fields) => {
                     for (key, field) in fields {
@@ -626,11 +534,12 @@ mod tests {
             }
         }
         let noisy = |id: &str, x: f64, y: f64| {
-            let mut entity = entity(id, x + NOISE, y + 1.0 + NOISE, RigidBodyState {
-                mass: 1.0 + NOISE,
-                radius: 0.5 + NOISE,
-                ..dynamic_body(Vec2 { x: NOISE, y: -NOISE })
-            });
+            let mut entity = entity(
+                id,
+                x + NOISE,
+                y + 1.0 + NOISE,
+                RigidBodyState { mass: 1.0 + NOISE, radius: 0.5 + NOISE, ..dynamic_body(Vec2 { x: NOISE, y: -NOISE }) },
+            );
             entity.rotation = NOISE;
             entity.scale = Vec2 { x: 1.0 + NOISE, y: 1.0 + NOISE };
             entity.transform3d = Some(super::Transform3DData {
@@ -643,13 +552,16 @@ mod tests {
         let mut world = world_with(BTreeMap::from([noisy("a", 0.0, 0.0), noisy("b", 0.3, 0.2)]));
         world.step_physics(1.0 / 60.0);
         world.camera.set_projection("perspective").unwrap();
-        world.camera.set_perspective(Camera3DData {
-            position: Vec3 { x: NOISE, y: 1.0 + NOISE, z: 5.0 + NOISE },
-            target: Vec3 { x: NOISE, y: NOISE, z: NOISE },
-            fov_degrees: 60.0 + NOISE,
-            curvature: NOISE,
-            ..Camera3DData::default()
-        }).unwrap();
+        world
+            .camera
+            .set_perspective(Camera3DData {
+                position: Vec3 { x: NOISE, y: 1.0 + NOISE, z: 5.0 + NOISE },
+                target: Vec3 { x: NOISE, y: NOISE, z: NOISE },
+                fov_degrees: 60.0 + NOISE,
+                curvature: NOISE,
+                ..Camera3DData::default()
+            })
+            .unwrap();
         world.spawn_effect("asset://spark", Vec2 { x: NOISE, y: NOISE }, Some(1.0 + NOISE), Some(NOISE)).unwrap();
         let sound = crate::audio::AudioOptions {
             volume: Some(0.5 + NOISE),
@@ -662,7 +574,15 @@ mod tests {
         world.audio.start_loop("asset://wind", &sound, 0).unwrap();
 
         let observed = serde_json::to_value(world.snapshot()).unwrap();
-        for part in ["/camera3d", "/entities/a/rigidbody", "/entities/a/transform3d", "/effects/0", "/contacts/0", "/audio_events/0", "/audio_loops/0"] {
+        for part in [
+            "/camera3d",
+            "/entities/a/rigidbody",
+            "/entities/a/transform3d",
+            "/effects/0",
+            "/contacts/0",
+            "/audio_events/0",
+            "/audio_loops/0",
+        ] {
             assert!(observed.pointer(part).is_some(), "this world should show {part}");
         }
         let mut found = Vec::new();
@@ -674,30 +594,17 @@ mod tests {
     #[test]
     fn invalid_2d_transform_update_does_not_mutate_entity() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "player".to_string(),
-            entity("player", 2.0, 3.0, dynamic_body(Vec2::default())),
-        );
+        entities.insert("player".to_string(), entity("player", 2.0, 3.0, dynamic_body(Vec2::default())));
         let mut world = world_with(entities);
-        let original = Transform2DData {
-            position: Vec2 { x: 2.0, y: 3.0 },
-            rotation: 0.25,
-            scale: Vec2 { x: 1.5, y: 0.75 },
-        };
+        let original = Transform2DData { position: Vec2 { x: 2.0, y: 3.0 }, rotation: 0.25, scale: Vec2 { x: 1.5, y: 0.75 } };
         world.set_transform2d("player", original.clone()).unwrap();
 
-        let invalid = Transform2DData {
-            scale: Vec2 { x: 0.0, y: 1.0 },
-            ..original.clone()
-        };
+        let invalid = Transform2DData { scale: Vec2 { x: 0.0, y: 1.0 }, ..original.clone() };
         let error = world.set_transform2d("player", invalid).unwrap_err();
         assert!(error.contains("scale"), "{error}");
         assert_eq!(world.get_transform2d("player").unwrap(), original);
 
-        let invalid = Transform2DData {
-            rotation: f64::NAN,
-            ..original.clone()
-        };
+        let invalid = Transform2DData { rotation: f64::NAN, ..original.clone() };
         let error = world.set_transform2d("player", invalid).unwrap_err();
         assert!(error.contains("rotation"), "{error}");
         assert_eq!(world.get_transform2d("player").unwrap(), original);
@@ -706,60 +613,25 @@ mod tests {
     #[test]
     fn non_finite_runtime_vectors_are_rejected_before_world_mutation() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "player".to_string(),
-            entity("player", 2.0, 3.0, dynamic_body(Vec2 { x: 4.0, y: 5.0 })),
-        );
+        entities.insert("player".to_string(), entity("player", 2.0, 3.0, dynamic_body(Vec2 { x: 4.0, y: 5.0 })));
         let mut world = world_with(entities);
         let original_position = world.get_transform2d("player").unwrap().position;
         let original_velocity = world.get_velocity("player").unwrap();
         let original_camera = world.camera.position2d();
 
-        let error = world
-            .set_position(
-                "player",
-                Vec2 {
-                    x: f64::NAN,
-                    y: 0.0,
-                },
-            )
-            .unwrap_err();
+        let error = world.set_position("player", Vec2 { x: f64::NAN, y: 0.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
-        assert_eq!(
-            world.get_transform2d("player").unwrap().position,
-            original_position
-        );
+        assert_eq!(world.get_transform2d("player").unwrap().position, original_position);
 
-        let error = world
-            .set_velocity(
-                "player",
-                Vec2 {
-                    x: f64::INFINITY,
-                    y: 0.0,
-                },
-            )
-            .unwrap_err();
+        let error = world.set_velocity("player", Vec2 { x: f64::INFINITY, y: 0.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
         assert_eq!(world.get_velocity("player").unwrap(), original_velocity);
 
-        let error = world
-            .apply_impulse(
-                "player",
-                Vec2 {
-                    x: 0.0,
-                    y: f64::NEG_INFINITY,
-                },
-            )
-            .unwrap_err();
+        let error = world.apply_impulse("player", Vec2 { x: 0.0, y: f64::NEG_INFINITY }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
         assert_eq!(world.get_velocity("player").unwrap(), original_velocity);
 
-        let error = world
-            .camera.set_position2d(Vec2 {
-                x: f64::NAN,
-                y: 1.0,
-            })
-            .unwrap_err();
+        let error = world.camera.set_position2d(Vec2 { x: f64::NAN, y: 1.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
         assert_eq!(world.camera.position2d(), original_camera);
     }
@@ -810,23 +682,14 @@ mod tests {
     #[test]
     fn camera_projection_switch_keeps_one_state_and_preserves_mode_settings() {
         let mut world = World::default();
-        world
-            .camera.set_position2d(Vec2 { x: 4.0, y: 5.0 })
-            .unwrap();
+        world.camera.set_position2d(Vec2 { x: 4.0, y: 5.0 }).unwrap();
         world.camera.set_orthographic_size(6.0).unwrap();
         world.camera.set_projection("perspective").unwrap();
         world
-            .camera.set_perspective(Camera3DData {
-                position: Vec3 {
-                    x: 4.0,
-                    y: 5.0,
-                    z: 12.0,
-                },
-                target: Vec3 {
-                    x: 4.0,
-                    y: 5.0,
-                    z: 0.0,
-                },
+            .camera
+            .set_perspective(Camera3DData {
+                position: Vec3 { x: 4.0, y: 5.0, z: 12.0 },
+                target: Vec3 { x: 4.0, y: 5.0, z: 0.0 },
                 fov_degrees: 48.0,
                 ..Camera3DData::default()
             })
@@ -847,14 +710,8 @@ mod tests {
     #[test]
     fn visual_transform_does_not_change_physics_position_velocity_or_contacts() {
         let mut entities = BTreeMap::new();
-        entities.insert(
-            "bird".to_string(),
-            entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })),
-        );
-        entities.insert(
-            "pig".to_string(),
-            entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())),
-        );
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
 
         let mut baseline = world_with(entities.clone());
         baseline.physics2d.settings.ground_y = Some(0.0);
@@ -873,21 +730,12 @@ mod tests {
 
             saw_contact |= !baseline.physics2d.contacts.is_empty();
             saw_ground_contact |= !baseline.physics2d.ground_contacts.is_empty();
-            assert_eq!(
-                visual_only.physics2d.contacts, baseline.physics2d.contacts,
-                "contacts at frame {frame}"
-            );
-            assert_eq!(
-                visual_only.physics2d.ground_contacts, baseline.physics2d.ground_contacts,
-                "ground contacts at frame {frame}"
-            );
+            assert_eq!(visual_only.physics2d.contacts, baseline.physics2d.contacts, "contacts at frame {frame}");
+            assert_eq!(visual_only.physics2d.ground_contacts, baseline.physics2d.ground_contacts, "ground contacts at frame {frame}");
             for id in ["bird", "pig"] {
                 let expected = &baseline.entities[id];
                 let actual = &visual_only.entities[id];
-                assert_eq!(
-                    actual.transform, expected.transform,
-                    "position for {id} at frame {frame}"
-                );
+                assert_eq!(actual.transform, expected.transform, "position for {id} at frame {frame}");
                 assert_eq!(
                     actual.rigidbody.as_ref().unwrap().velocity,
                     expected.rigidbody.as_ref().unwrap().velocity,
@@ -895,30 +743,16 @@ mod tests {
                 );
             }
         }
-        assert!(
-            saw_contact,
-            "the regression must exercise an entity contact"
-        );
-        assert!(
-            saw_ground_contact,
-            "the regression must exercise a ground contact"
-        );
-        assert_ne!(
-            visual_only.snapshot().entities["bird"].rotation,
-            baseline.snapshot().entities["bird"].rotation
-        );
-        assert_ne!(
-            visual_only.snapshot().entities["bird"].scale,
-            baseline.snapshot().entities["bird"].scale
-        );
+        assert!(saw_contact, "the regression must exercise an entity contact");
+        assert!(saw_ground_contact, "the regression must exercise a ground contact");
+        assert_ne!(visual_only.snapshot().entities["bird"].rotation, baseline.snapshot().entities["bird"].rotation);
+        assert_ne!(visual_only.snapshot().entities["bird"].scale, baseline.snapshot().entities["bird"].scale);
     }
 
     #[test]
     fn invalid_sprite_size_is_rejected_with_semantic_diagnostic() {
-        let scene: SceneFile = serde_json::from_str(
-            r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player","size":{"x":0.0,"y":1.0}}}]}"#,
-        )
-        .unwrap();
+        let scene: SceneFile =
+            serde_json::from_str(r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player","size":{"x":0.0,"y":1.0}}}]}"#).unwrap();
         let mut world = World::default();
 
         let diagnostic = world.load_scene_data(scene).unwrap_err();

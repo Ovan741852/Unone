@@ -22,8 +22,7 @@ use std::{
 
 use serde::Deserialize;
 use unone_engine::{
-    Diagnostic, DiagnosticSeverity, EngineResult, EngineRuntime, ProjectPaths, SelectedTest, TestCaseReport, TestSelection,
-    TestSuiteReport,
+    Diagnostic, DiagnosticSeverity, EngineResult, EngineRuntime, ProjectPaths, SelectedTest, TestCaseReport, TestSelection, TestSuiteReport,
 };
 
 use crate::test_memory::{self, Ledger, Probe, Wait, gb};
@@ -194,7 +193,16 @@ impl<'a> Pool<'a> {
                     let (send, exe) = (self.send.clone(), self.exe.clone());
                     thread::spawn(move || {
                         let outcome = panic::catch_unwind(AssertUnwindSafe(|| finish_worker(spawned, started, &exe, &test, listed)))
-                            .unwrap_or_else(|_| (vec![failed(&test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string()); listed], Vec::new(), None));
+                            .unwrap_or_else(|_| {
+                                (
+                                    vec![
+                                        failed(&test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string());
+                                        listed
+                                    ],
+                                    Vec::new(),
+                                    None,
+                                )
+                            });
                         let _ = send.send((id, test.path.clone(), outcome));
                     });
                 }
@@ -231,7 +239,9 @@ impl<'a> Pool<'a> {
             .cases
             .into_iter()
             .zip(self.tests.iter())
-            .map(|(case, test)| case.unwrap_or_else(|| failed(test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string())))
+            .map(|(case, test)| {
+                case.unwrap_or_else(|| failed(test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string()))
+            })
             .collect();
         // Rolled-back runs take longer, and hold more, than the numbers --jobs goes by.
         if self.selection.rollback.is_none() {
@@ -430,9 +440,13 @@ fn finish_worker(spawned: io::Result<Child>, started: Instant, exe: &Path, test:
     let elapsed = elapsed();
     let (cases, diagnostics) = match serde_json::from_slice::<WorkerResult>(&stdout) {
         Ok(WorkerResult { value: Some(suite), diagnostics }) if suite.cases.len() == listed => (suite.cases, diagnostics),
-        Ok(WorkerResult { value: Some(suite), .. }) => {
-            (every(elapsed, format!("TEST_WORKER_FAILED: the worker reported {} cases of {}, listed {listed} times", suite.cases.len(), test.path)), Vec::new())
-        }
+        Ok(WorkerResult { value: Some(suite), .. }) => (
+            every(
+                elapsed,
+                format!("TEST_WORKER_FAILED: the worker reported {} cases of {}, listed {listed} times", suite.cases.len(), test.path),
+            ),
+            Vec::new(),
+        ),
         Ok(WorkerResult { value: None, diagnostics }) if !diagnostics.is_empty() => {
             let why = diagnostics.iter().map(|d| format!("{}: {}", d.code, d.explanation)).collect::<Vec<_>>().join("; ");
             (every(elapsed, why), diagnostics)

@@ -5,11 +5,11 @@
 //! reports each group's state back as recorded presentation input. Neither the
 //! requests nor the reports enter World, so they never change a snapshot or its
 //! digest; a replay reproduces `status` from the recorded reports.
+use crate::sprite_resources::MAX_TEXTURE_ID_BYTES;
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::cell::RefCell;
-use serde::{Deserialize, Serialize};
-use crate::sprite_resources::MAX_TEXTURE_ID_BYTES;
 
 /// The plan's file name in the project root.
 pub const IMAGE_PLAN_FILE: &str = "player.image-assets.json";
@@ -27,13 +27,22 @@ const MAX_ERROR_BYTES: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum ImageGroupState { Idle, Loading, Ready, Error, Unloaded }
+pub enum ImageGroupState {
+    Idle,
+    Loading,
+    Ready,
+    Error,
+    Unloaded,
+}
 
 impl ImageGroupState {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Idle => "idle", Self::Loading => "loading", Self::Ready => "ready",
-            Self::Error => "error", Self::Unloaded => "unloaded",
+            Self::Idle => "idle",
+            Self::Loading => "loading",
+            Self::Ready => "ready",
+            Self::Error => "error",
+            Self::Unloaded => "unloaded",
         }
     }
 }
@@ -60,11 +69,19 @@ pub struct ImageGroupReceipt {
 /// What the game asked for a group, most recent call first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ImageGroupRequest { Preload, Load, Unload }
+pub enum ImageGroupRequest {
+    Preload,
+    Load,
+    Unload,
+}
 
 impl ImageGroupRequest {
     pub(crate) fn as_str(self) -> &'static str {
-        match self { Self::Preload => "preload", Self::Load => "load", Self::Unload => "unload" }
+        match self {
+            Self::Preload => "preload",
+            Self::Load => "load",
+            Self::Unload => "unload",
+        }
     }
 }
 
@@ -86,7 +103,9 @@ pub(crate) fn validate_names(names: &[String]) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for name in names {
         valid_name(name)?;
-        if !seen.insert(name) { return Err(format!("IMAGE_PLAN_INVALID: duplicate image group '{name}'")); }
+        if !seen.insert(name) {
+            return Err(format!("IMAGE_PLAN_INVALID: duplicate image group '{name}'"));
+        }
     }
     Ok(())
 }
@@ -130,13 +149,22 @@ pub(crate) fn validate_receipts(receipts: &[ImageGroupReceipt]) -> Result<(), St
     }
     let mut names = BTreeSet::new();
     for r in receipts {
-        if r.name.is_empty() || r.name.len() > MAX_TEXTURE_ID_BYTES { return invalid("selectors have 1..2048 UTF-8 bytes"); }
-        if !names.insert(&r.name) { return invalid("names a group twice"); }
-        if r.ready > r.total || r.total > MAX_GROUP_IMAGES { return invalid("counts are out of range"); }
-        if r.bytes > crate::MAX_PRESENTATION_INTEGER { return invalid("bytes must be an exact safe integer"); }
+        if r.name.is_empty() || r.name.len() > MAX_TEXTURE_ID_BYTES {
+            return invalid("selectors have 1..2048 UTF-8 bytes");
+        }
+        if !names.insert(&r.name) {
+            return invalid("names a group twice");
+        }
+        if r.ready > r.total || r.total > MAX_GROUP_IMAGES {
+            return invalid("counts are out of range");
+        }
+        if r.bytes > crate::MAX_PRESENTATION_INTEGER {
+            return invalid("bytes must be an exact safe integer");
+        }
         match &r.error {
-            Some(e) if r.state != ImageGroupState::Error || e.is_empty() || e.len() > MAX_ERROR_BYTES =>
-                return invalid("error must be 1..4096 UTF-8 bytes on an error state"),
+            Some(e) if r.state != ImageGroupState::Error || e.is_empty() || e.len() > MAX_ERROR_BYTES => {
+                return invalid("error must be 1..4096 UTF-8 bytes on an error state");
+            }
             _ => {}
         }
     }
@@ -149,13 +177,13 @@ fn parse_plan(bytes: &[u8]) -> Result<ImagePreloadDeclarations, String> {
     #[derive(Deserialize)]
     struct Plan {
         groups: serde_json::Map<String, serde_json::Value>,
-        #[serde(default)] streamable: Vec<String>,
+        #[serde(default)]
+        streamable: Vec<String>,
     }
     if bytes.len() > MAX_PLAN_BYTES {
         return Err(format!("IMAGE_PLAN_INVALID: {IMAGE_PLAN_FILE} exceeds 1 MiB"));
     }
-    let plan: Plan = serde_json::from_slice(bytes)
-        .map_err(|e| format!("IMAGE_PLAN_INVALID: {IMAGE_PLAN_FILE}: {e}"))?;
+    let plan: Plan = serde_json::from_slice(bytes).map_err(|e| format!("IMAGE_PLAN_INVALID: {IMAGE_PLAN_FILE}: {e}"))?;
     let mut names: Vec<String> = plan.groups.into_iter().map(|(name, _)| name).collect();
     names.sort();
     let declarations = ImagePreloadDeclarations { groups: names, streams: plan.streamable };
@@ -217,19 +245,33 @@ impl Registry {
             return Err(format!("IMAGE_PLAN_INVALID: streamable '{id}' must name a texture2d in the asset catalog"));
         }
         let group_count = declarations.groups.len();
-        let selectors: BTreeMap<_, _> = declarations.groups.into_iter().chain(declarations.streams)
-            .enumerate().map(|(index, name)| (name, index)).collect();
+        let selectors: BTreeMap<_, _> =
+            declarations.groups.into_iter().chain(declarations.streams).enumerate().map(|(index, name)| (name, index)).collect();
         let requested_once = Rc::new(vec![0; selectors.len().div_ceil(64)]);
-        Ok(Self { selectors: Rc::new(selectors), group_count, host, direct: Rc::default(), owners: Rc::default(),
-            requests: Rc::default(), requested_once, retries: Rc::default(), reports: Rc::default(), revision: 0 })
+        Ok(Self {
+            selectors: Rc::new(selectors),
+            group_count,
+            host,
+            direct: Rc::default(),
+            owners: Rc::default(),
+            requests: Rc::default(),
+            requested_once,
+            retries: Rc::default(),
+            reports: Rc::default(),
+            revision: 0,
+        })
     }
 
     fn known(&self, name: &str) -> Result<(), String> {
         if name.is_empty() || name.len() > MAX_TEXTURE_ID_BYTES {
             return Err(format!("IMAGE_GROUP_NAME_INVALID: image selectors have 1..{MAX_TEXTURE_ID_BYTES} UTF-8 bytes"));
         }
-        if self.selectors.contains_key(name) { return Ok(()); }
-        if self.group_count == self.selectors.len() { valid_name(name)?; }
+        if self.selectors.contains_key(name) {
+            return Ok(());
+        }
+        if self.group_count == self.selectors.len() {
+            valid_name(name)?;
+        }
         if self.selectors.is_empty() {
             return Err(format!("IMAGE_GROUP_UNKNOWN: '{name}': the project declares no image groups; declare them in {IMAGE_PLAN_FILE}"));
         }
@@ -244,16 +286,22 @@ impl Registry {
     /// game may call it every update.
     pub fn request(&mut self, name: &str, request: ImageGroupRequest) -> Result<(), String> {
         self.known(name)?;
-        if self.direct.get(name) == Some(&request) { return Ok(()); }
+        if self.direct.get(name) == Some(&request) {
+            return Ok(());
+        }
         if request == ImageGroupRequest::Unload {
-            if self.direct.contains_key(name) { Rc::make_mut(&mut self.direct).remove(name); }
+            if self.direct.contains_key(name) {
+                Rc::make_mut(&mut self.direct).remove(name);
+            }
         } else {
             if !self.requests.contains_key(name) && self.requests.len() >= MAX_ACTIVE_SELECTORS {
                 return Err(format!("IMAGE_PRELOAD_ACTIVE_LIMIT: at most {MAX_ACTIVE_SELECTORS} distinct held selectors"));
             }
             Rc::make_mut(&mut self.direct).insert(name.to_owned(), request);
         }
-        if self.reconcile(name) { self.bump_revision(); }
+        if self.reconcile(name) {
+            self.bump_revision();
+        }
         Ok(())
     }
 
@@ -281,20 +329,31 @@ impl Registry {
         if effective != Load {
             for groups in self.owners.values() {
                 match groups.get(name) {
-                    Some(Load) => { effective = Load; break; }
+                    Some(Load) => {
+                        effective = Load;
+                        break;
+                    }
                     Some(Preload) => effective = Preload,
                     _ => {}
                 }
             }
         }
         let old = self.requests.get(name).copied();
-        if old == Some(effective) { return false; }
+        if old == Some(effective) {
+            return false;
+        }
         if effective == Unload {
-            if old.is_some() { Rc::make_mut(&mut self.requests).remove(name); }
-            if self.retries.contains_key(name) { Rc::make_mut(&mut self.retries).remove(name); }
+            if old.is_some() {
+                Rc::make_mut(&mut self.requests).remove(name);
+            }
+            if self.retries.contains_key(name) {
+                Rc::make_mut(&mut self.retries).remove(name);
+            }
             let index = self.selectors[name];
             let mask = 1 << (index % 64);
-            if self.requested_once[index / 64] & mask == 0 { Rc::make_mut(&mut self.requested_once)[index / 64] |= mask; }
+            if self.requested_once[index / 64] & mask == 0 {
+                Rc::make_mut(&mut self.requested_once)[index / 64] |= mask;
+            }
         } else {
             Rc::make_mut(&mut self.requests).insert(name.to_owned(), effective);
         }
@@ -307,11 +366,15 @@ impl Registry {
             return Err("IMAGE_GROUP_OWNER_INVALID: owner names must be 1..128 UTF-8 bytes".into());
         }
         let previous = self.owners.get(owner).cloned();
-        if desired.is_empty() && previous.is_none() { return Ok(()); }
+        if desired.is_empty() && previous.is_none() {
+            return Ok(());
+        }
         if desired.len() > MAX_ACTIVE_SELECTORS {
             return Err(format!("IMAGE_PRELOAD_ACTIVE_LIMIT: at most {MAX_ACTIVE_SELECTORS} selectors per owner"));
         }
-        if previous.as_deref() == Some(&desired) { return Ok(()); }
+        if previous.as_deref() == Some(&desired) {
+            return Ok(());
+        }
         for (name, request) in &desired {
             self.known(name)?;
             if *request == ImageGroupRequest::Unload {
@@ -326,7 +389,9 @@ impl Registry {
         if self.requests.len() + desired.len() > MAX_ACTIVE_SELECTORS {
             let mut held: BTreeSet<_> = self.direct.keys().chain(desired.keys()).collect();
             for (other, selectors) in self.owners.iter() {
-                if other != owner { held.extend(selectors.keys()); }
+                if other != owner {
+                    held.extend(selectors.keys());
+                }
             }
             if held.len() > MAX_ACTIVE_SELECTORS {
                 return Err(format!("IMAGE_PRELOAD_ACTIVE_LIMIT: at most {MAX_ACTIVE_SELECTORS} distinct held selectors"));
@@ -334,10 +399,18 @@ impl Registry {
         }
         let affected: BTreeSet<String> = previous.iter().flat_map(|groups| groups.keys()).chain(desired.keys()).cloned().collect();
         let owners = Rc::make_mut(&mut self.owners);
-        if desired.is_empty() { owners.remove(owner); } else { owners.insert(owner.to_owned(), Rc::new(desired)); }
+        if desired.is_empty() {
+            owners.remove(owner);
+        } else {
+            owners.insert(owner.to_owned(), Rc::new(desired));
+        }
         let mut changed = false;
-        for name in affected { changed |= self.reconcile(&name); }
-        if changed { self.bump_revision(); }
+        for name in affected {
+            changed |= self.reconcile(&name);
+        }
+        if changed {
+            self.bump_revision();
+        }
         Ok(())
     }
 
@@ -359,9 +432,11 @@ impl Registry {
                 None if self.host => "idle",
                 None => "unsupported",
             },
-            requested: self.requests.get(name).copied().or_else(|| {
-                (self.requested_once[index / 64] & (1 << (index % 64)) != 0).then_some(ImageGroupRequest::Unload)
-            }),
+            requested: self
+                .requests
+                .get(name)
+                .copied()
+                .or_else(|| (self.requested_once[index / 64] & (1 << (index % 64)) != 0).then_some(ImageGroupRequest::Unload)),
             total: report.map_or(0, |r| r.total),
             ready: report.map_or(0, |r| r.ready),
             bytes: report.map_or(0, |r| r.bytes),
@@ -373,7 +448,9 @@ impl Registry {
     /// is ignored: the host's published plan may be newer than this script.
     pub fn feedback(&mut self, receipts: &[ImageGroupReceipt]) {
         for receipt in receipts {
-            if !self.selectors.contains_key(&receipt.name) || self.reports.get(&receipt.name) == Some(receipt) { continue; }
+            if !self.selectors.contains_key(&receipt.name) || self.reports.get(&receipt.name) == Some(receipt) {
+                continue;
+            }
             Rc::make_mut(&mut self.reports).insert(receipt.name.clone(), receipt.clone());
         }
     }
@@ -381,9 +458,10 @@ impl Registry {
     pub fn plan_since(&self, after: Option<u64>) -> ImageGroupPlanUpdate {
         ImageGroupPlanUpdate {
             revision: self.revision,
-            retries: if after == Some(self.revision) { Vec::new() } else {
-                self.retries.iter().filter(|(_, rev)| after.is_some_and(|seen| seen < **rev))
-                    .map(|(name, _)| name.clone()).collect()
+            retries: if after == Some(self.revision) {
+                Vec::new()
+            } else {
+                self.retries.iter().filter(|(_, rev)| after.is_some_and(|seen| seen < **rev)).map(|(name, _)| name.clone()).collect()
             },
             groups: (after != Some(self.revision)).then(|| (*self.requests).clone()),
         }
@@ -391,7 +469,10 @@ impl Registry {
 }
 
 /// A tick's admitted reports and requests, undone if the tick fails.
-pub(crate) struct Tick { registry: Rc<RefCell<Registry>>, checkpoint: Option<Registry> }
+pub(crate) struct Tick {
+    registry: Rc<RefCell<Registry>>,
+    checkpoint: Option<Registry>,
+}
 
 impl Tick {
     pub fn begin(registry: &Rc<RefCell<Registry>>, receipts: &[ImageGroupReceipt]) -> Self {
@@ -399,12 +480,16 @@ impl Tick {
         registry.borrow_mut().feedback(receipts);
         Self { registry: Rc::clone(registry), checkpoint: Some(checkpoint) }
     }
-    pub fn commit(mut self) { self.checkpoint = None; }
+    pub fn commit(mut self) {
+        self.checkpoint = None;
+    }
 }
 
 impl Drop for Tick {
     fn drop(&mut self) {
-        let Some(mut checkpoint) = self.checkpoint.take() else { return; };
+        let Some(mut checkpoint) = self.checkpoint.take() else {
+            return;
+        };
         let mut registry = self.registry.borrow_mut();
         // A host never sees a failed tick's plan; keeping the revision
         // monotonic still means no two different plans share one revision.
@@ -418,9 +503,15 @@ mod tests {
     use super::*;
 
     fn named_registry(names: &[&str], host: bool) -> Result<Registry, String> {
-        Registry::new(ImagePreloadDeclarations { groups: names.iter().map(|name| name.to_string()).collect(), streams: vec![] }, host, &BTreeSet::new())
+        Registry::new(
+            ImagePreloadDeclarations { groups: names.iter().map(|name| name.to_string()).collect(), streams: vec![] },
+            host,
+            &BTreeSet::new(),
+        )
     }
-    fn registry(host: bool) -> Registry { named_registry(&["town", "map"], host).unwrap() }
+    fn registry(host: bool) -> Registry {
+        named_registry(&["town", "map"], host).unwrap()
+    }
     fn receipt(name: &str, state: ImageGroupState) -> ImageGroupReceipt {
         ImageGroupReceipt { name: name.into(), state, total: 3, ready: 1, bytes: 12, error: None }
     }
@@ -485,11 +576,14 @@ mod tests {
     fn receipts_and_plans_are_bounded() {
         assert!(validate_receipts(&[receipt("town", ImageGroupState::Ready)]).is_ok());
         assert!(validate_receipts(&[receipt("town", ImageGroupState::Ready), receipt("town", ImageGroupState::Ready)]).is_err());
-        let mut over = receipt("town", ImageGroupState::Ready); over.ready = 4;
+        let mut over = receipt("town", ImageGroupState::Ready);
+        over.ready = 4;
         assert!(validate_receipts(&[over]).is_err());
-        let mut stray = receipt("town", ImageGroupState::Ready); stray.error = Some("late".into());
+        let mut stray = receipt("town", ImageGroupState::Ready);
+        stray.error = Some("late".into());
         assert!(validate_receipts(&[stray]).is_err());
-        let mut failed = receipt("town", ImageGroupState::Error); failed.error = Some("IMAGE_ASSET_GROUP_BUDGET".into());
+        let mut failed = receipt("town", ImageGroupState::Error);
+        failed.error = Some("IMAGE_ASSET_GROUP_BUDGET".into());
         assert!(validate_receipts(&[failed]).is_ok());
         assert_eq!(parse_plan(br#"{"version":1,"groups":{"b":[],"a":[]},"startup":[]}"#).unwrap().groups, vec!["a", "b"]);
         assert!(parse_plan(br#"{"groups":[]}"#).is_err());
@@ -527,8 +621,9 @@ mod tests {
         use ImageGroupRequest::{Load, Preload, Unload};
         let texture_ids: Vec<_> = (0..=MAX_ACTIVE_SELECTORS).map(|i| format!("art-{i}")).collect();
         let textures = texture_ids.iter().cloned().collect();
-        let mut registry = Registry::new(ImagePreloadDeclarations { groups: vec!["named".into()], streams: texture_ids.clone() },
-            true, &textures).unwrap();
+        let mut registry =
+            Registry::new(ImagePreloadDeclarations { groups: vec!["named".into()], streams: texture_ids.clone() }, true, &textures)
+                .unwrap();
         let mut desired: BTreeMap<_, _> = texture_ids.iter().take(MAX_ACTIVE_SELECTORS).cloned().map(|id| (id, Load)).collect();
         registry.set_owner("map", desired.clone()).unwrap();
         registry.request(&texture_ids[0], Preload).unwrap();
@@ -537,7 +632,10 @@ mod tests {
         desired.insert(texture_ids[MAX_ACTIVE_SELECTORS].clone(), Preload);
         assert!(registry.set_owner("map", desired.clone()).unwrap_err().contains("IMAGE_PRELOAD_ACTIVE_LIMIT"));
         desired.remove(&texture_ids[0]);
-        assert!(registry.set_owner("map", desired.clone()).unwrap_err().contains("IMAGE_PRELOAD_ACTIVE_LIMIT"), "direct hold survives replacement");
+        assert!(
+            registry.set_owner("map", desired.clone()).unwrap_err().contains("IMAGE_PRELOAD_ACTIVE_LIMIT"),
+            "direct hold survives replacement"
+        );
         assert!(registry.set_owner("other", [("named".into(), Load)].into()).is_err());
         assert!(registry.owners("named").unwrap().next().is_none());
         assert_eq!(before, registry.plan_since(None));

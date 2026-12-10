@@ -1,16 +1,16 @@
 //! Where a pack writes: the output paths, and the check that no output
 //! overwrites an authoring input or another output.
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use crate::diagnostics::Diagnostic;
 use crate::project::resolve_project_path;
 
 use super::super::*;
 
-pub(super) fn resolve_pack_output_path(
-    root: &Path,
-    output_path: Option<&Path>,
-) -> Result<(PathBuf, String), Box<Diagnostic>> {
+pub(super) fn resolve_pack_output_path(root: &Path, output_path: Option<&Path>) -> Result<(PathBuf, String), Box<Diagnostic>> {
     let relative = match output_path {
         None => "bundles/manifest.json".to_string(),
         Some(path) if !path.is_absolute() => normalize_relative_path(path),
@@ -127,21 +127,14 @@ fn absolute_output_path(root: &Path, path: &Path) -> Result<String, Box<Diagnost
         return Err(Box::new(Diagnostic::error(
             "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
             "Bundle manifest output path is outside the project root",
-            format!(
-                "{} is outside project root {}.",
-                path.display(),
-                root.display()
-            ),
+            format!("{} is outside project root {}.", path.display(), root.display()),
         )));
     }
     let suffix = path.strip_prefix(existing).map_err(|_| {
         Box::new(Diagnostic::error(
             "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
             "Could not resolve the bundle manifest output path",
-            format!(
-                "The parent path of {} could not be reconstructed.",
-                path.display()
-            ),
+            format!("The parent path of {} could not be reconstructed.", path.display()),
         ))
     })?;
     let mut canonical_candidate = canonical_existing;
@@ -150,11 +143,7 @@ fn absolute_output_path(root: &Path, path: &Path) -> Result<String, Box<Diagnost
         Box::new(Diagnostic::error(
             "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
             "Bundle manifest output path is outside the project root",
-            format!(
-                "{} is outside project root {}.",
-                path.display(),
-                root.display()
-            ),
+            format!("{} is outside project root {}.", path.display(), root.display()),
         ))
     })?))
 }
@@ -171,10 +160,7 @@ fn existing_ancestor(path: &Path) -> Result<(PathBuf, &Path), Box<Diagnostic>> {
                     Box::new(Diagnostic::error(
                         "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
                         "Could not resolve the bundle manifest output path",
-                        format!(
-                            "{} has no existing parent directory to inspect.",
-                            path.display()
-                        ),
+                        format!("{} has no existing parent directory to inspect.", path.display()),
                     ))
                 })?;
             }

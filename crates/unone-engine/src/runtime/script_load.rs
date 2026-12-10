@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 #[cfg(feature = "dev-tools")]
 use super::{
-    ApiState, DeterministicRng, InputState, SaveState, Script, ScriptModuleSources, ScriptStamp, TraceEvent, build_api,
-    determinism, hex_digest, host_time, script_watchdog, ui_viewport::UiViewportState,
+    ApiState, DeterministicRng, InputState, SaveState, Script, ScriptModuleSources, ScriptStamp, TraceEvent, build_api, determinism,
+    hex_digest, host_time, script_watchdog, ui_viewport::UiViewportState,
 };
 use super::{EngineRuntime, ScriptModules, script_diagnostic, script_modules, timed_startup};
 #[cfg(feature = "dev-tools")]
@@ -57,7 +57,9 @@ impl EngineRuntime {
         install_require(&self.script.lua, &self.config, &self.paths, modules)?;
         let table = if let Some(bytecode) = self.script_bytecode.take() {
             self.script_source = None;
-            timed_startup(&mut self.startup, StartupPhase::Script, || evaluate_chunk(&self.script.lua, &self.paths, &bytecode, mlua::ChunkMode::Binary))?
+            timed_startup(&mut self.startup, StartupPhase::Script, || {
+                evaluate_chunk(&self.script.lua, &self.paths, &bytecode, mlua::ChunkMode::Binary)
+            })?
         } else {
             let source = self.script_source.take().ok_or_else(|| {
                 Box::new(Diagnostic::error(
@@ -84,7 +86,10 @@ impl EngineRuntime {
         // Optional developer metadata must not invoke gameplay metatables or
         // break existing games that already use a non-table `replay` field.
         if let Ok(Value::Table(adapter)) = table.raw_get::<Value>("replay") {
-            self.script.lua.set_named_registry_value("unone.replay.adapter", adapter).map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
+            self.script
+                .lua
+                .set_named_registry_value("unone.replay.adapter", adapter)
+                .map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
         }
         self.run_start(&table)?;
         self.loaded_script_digest = script_digest(&source, &modules);
@@ -116,7 +121,7 @@ impl EngineRuntime {
         let (source, modules, script_stamp) = self.script_input(source_override.as_deref())?;
         let limit = script_watchdog::limit(&self.config);
         self.cells.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        self.cells.input.borrow().physical.healthy().map_err(|e|Box::new(script_diagnostic(&self.paths,e)))?;
+        self.cells.input.borrow().physical.healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         let candidate = self.evaluate_candidate(&source, &modules, limit)?;
         let rollback = self.capture_reload_state();
         // onReload is allowed to update the world, so it gets a private world
@@ -126,11 +131,7 @@ impl EngineRuntime {
             Ok(api) => api,
             Err(err) => {
                 self.restore_failed_reload(rollback);
-                return Err(Box::new(Diagnostic::error(
-                    "ENGINE_API_BIND_FAILED",
-                    "Unable to create the Luau Engine API",
-                    err.to_string(),
-                )));
+                return Err(Box::new(Diagnostic::error("ENGINE_API_BIND_FAILED", "Unable to create the Luau Engine API", err.to_string())));
             }
         };
         let candidate_time = host_time::TimeScope::begin(&cells.host_time, "reload", self.cells.world.borrow().frame)
@@ -160,8 +161,11 @@ impl EngineRuntime {
     #[cfg(feature = "dev-tools")]
     fn script_input(&self, source_override: Option<&str>) -> Result<(String, Rc<ScriptModuleSources>, ScriptStamp), Box<Diagnostic>> {
         if self.script_bytecode.is_some() {
-            return Err(Box::new(Diagnostic::error("SCRIPT_BYTECODE_UNSUPPORTED", "Developer players load script source",
-                "Hot reload and script digests need the source; export a production player to load bytecode.")));
+            return Err(Box::new(Diagnostic::error(
+                "SCRIPT_BYTECODE_UNSUPPORTED",
+                "Developer players load script source",
+                "Hot reload and script digests need the source; export a production player to load bytecode.",
+            )));
         }
         let script_stamp = self.script_stamp()?;
         let source = match source_override {
@@ -184,7 +188,12 @@ impl EngineRuntime {
     /// Evaluates a candidate's top level in a new VM, so it cannot mutate the
     /// live script state before the candidate is accepted.
     #[cfg(feature = "dev-tools")]
-    fn evaluate_candidate(&self, source: &str, modules: &Rc<ScriptModuleSources>, limit: std::num::NonZeroU32) -> Result<ReloadCandidate, Box<Diagnostic>> {
+    fn evaluate_candidate(
+        &self,
+        source: &str,
+        modules: &Rc<ScriptModuleSources>,
+        limit: std::num::NonZeroU32,
+    ) -> Result<ReloadCandidate, Box<Diagnostic>> {
         let lua = determinism::new_vm()?;
         install_require(&lua, &self.config, &self.paths, ScriptModules::Source(Rc::clone(modules)))?;
         let watch = script_watchdog::watch(&lua, script_watchdog::TOP_LEVEL, limit);
@@ -193,7 +202,8 @@ impl EngineRuntime {
         // The adapter belongs to the candidate VM just like its update
         // function. Publish the new registry only with a successful reload.
         if let Ok(Value::Table(adapter)) = table.raw_get::<Value>("replay") {
-            lua.set_named_registry_value("unone.replay.adapter", adapter).map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
+            lua.set_named_registry_value("unone.replay.adapter", adapter)
+                .map_err(|e| Box::new(script_diagnostic(&self.paths, e.to_string())))?;
         }
         let update_fn = script_entrypoint(&table, "update", &self.paths)?;
         let _start_fn = script_entrypoint(&table, "start", &self.paths)?;
@@ -220,8 +230,11 @@ impl EngineRuntime {
     fn module_sources(&self) -> Result<Rc<ScriptModuleSources>, Box<Diagnostic>> {
         match &self.script_modules {
             Some(ScriptModules::Source(modules)) => Ok(Rc::clone(modules)),
-            Some(ScriptModules::Bytecode(_)) => Err(Box::new(Diagnostic::error("SCRIPT_BYTECODE_UNSUPPORTED", "Developer players load script source",
-                "Hot reload and script digests need module source; export a production player to load bytecode."))),
+            Some(ScriptModules::Bytecode(_)) => Err(Box::new(Diagnostic::error(
+                "SCRIPT_BYTECODE_UNSUPPORTED",
+                "Developer players load script source",
+                "Hot reload and script digests need module source; export a production player to load bytecode.",
+            ))),
             None => Ok(Rc::new(script_modules::read_from_disk(&self.paths.entry_script)?)),
         }
     }
@@ -231,20 +244,33 @@ impl EngineRuntime {
     #[cfg(feature = "dev-tools")]
     fn capture_reload_state(&self) -> ReloadRollbackState {
         let ApiState {
-            data_assets, input, random, trace, observations, ui, ui_viewport, save_payload,
+            data_assets,
+            input,
+            random,
+            trace,
+            observations,
+            ui,
+            ui_viewport,
+            save_payload,
             // The candidate gets private copies (reload_candidate) that a
             // failure discards. The world is private when `onReload` exists;
             // without it nothing runs against the live world before adoption.
-            sprite_resources: _, image_groups: _, host_time: _, spatial: _, world: _,
+            sprite_resources: _,
+            image_groups: _,
+            host_time: _,
+            spatial: _,
+            world: _,
             #[cfg(feature = "jobs")]
-            jobs: _,
+                jobs: _,
             #[cfg(feature = "preview-tools")]
-            debug_tools: _,
+                debug_tools: _,
             // Fixed after load, or only nonzero inside a UI view callback.
-            runtime_packages: _, pure_view: _,
+            runtime_packages: _,
+            pure_view: _,
             // Shared live and not put back: profile marks and recovered-error
             // counts that a failed `onReload` made stay.
-            script_profile: _, errors: _,
+            script_profile: _,
+            errors: _,
         } = &self.cells;
         ReloadRollbackState {
             deferred: data_assets.borrow().deferred.clone(),
@@ -260,7 +286,7 @@ impl EngineRuntime {
 
     #[cfg(feature = "dev-tools")]
     fn restore_failed_reload(&mut self, state: ReloadRollbackState) {
-        self.cells.data_assets.borrow_mut().deferred=state.deferred;
+        self.cells.data_assets.borrow_mut().deferred = state.deferred;
         *self.cells.input.borrow_mut() = state.input;
         *self.cells.random.borrow_mut() = state.random;
         *self.cells.trace.borrow_mut() = state.trace;
@@ -273,11 +299,7 @@ impl EngineRuntime {
     #[cfg(feature = "dev-tools")]
     pub(super) fn script_stamp(&self) -> Result<ScriptStamp, Box<Diagnostic>> {
         if self.script_source.is_some() {
-            return Ok(ScriptStamp {
-                modified: SystemTime::UNIX_EPOCH,
-                size: 0,
-                modules: Vec::new(),
-            });
+            return Ok(ScriptStamp { modified: SystemTime::UNIX_EPOCH, size: 0, modules: Vec::new() });
         }
         let metadata = fs::metadata(&self.paths.entry_script).map_err(|err| {
             Box::new(Diagnostic::error(
@@ -293,16 +315,17 @@ impl EngineRuntime {
                 format!("{}: {}", self.paths.entry_script.display(), err),
             ))
         })?;
-        Ok(ScriptStamp {
-            modified,
-            size: metadata.len(),
-            modules: script_modules::stamp(&self.paths.entry_script),
-        })
+        Ok(ScriptStamp { modified, size: metadata.len(), modules: script_modules::stamp(&self.paths.entry_script) })
     }
 }
 
 /// Installs `require` for the entry script's modules in `lua`.
-pub(super) fn install_require(lua: &Lua, config: &ProjectConfig, paths: &ProjectPaths, modules: ScriptModules) -> Result<(), Box<Diagnostic>> {
+pub(super) fn install_require(
+    lua: &Lua,
+    config: &ProjectConfig,
+    paths: &ProjectPaths,
+    modules: ScriptModules,
+) -> Result<(), Box<Diagnostic>> {
     let entry = std::path::Path::new(&config.entry_script);
     let entry_key = entry.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let prefix = match entry.parent().map(|dir| dir.to_string_lossy().replace('\\', "/")) {
@@ -330,22 +353,13 @@ fn script_digest(source: &str, modules: &ScriptModuleSources) -> String {
     format!("sha256:{:x}", hasher.finalize())
 }
 
-fn evaluate_script(
-    lua: &Lua,
-    paths: &ProjectPaths,
-    source: &str,
-) -> Result<Table, Box<Diagnostic>> {
+fn evaluate_script(lua: &Lua, paths: &ProjectPaths, source: &str) -> Result<Table, Box<Diagnostic>> {
     evaluate_chunk(lua, paths, source.as_bytes(), mlua::ChunkMode::Text)
 }
 
 // The mode is always explicit: auto-detection treats any source whose first
 // byte is below '\n' (a leading tab, for one) as unchecked bytecode.
-fn evaluate_chunk(
-    lua: &Lua,
-    paths: &ProjectPaths,
-    chunk: &[u8],
-    mode: mlua::ChunkMode,
-) -> Result<Table, Box<Diagnostic>> {
+fn evaluate_chunk(lua: &Lua, paths: &ProjectPaths, chunk: &[u8], mode: mlua::ChunkMode) -> Result<Table, Box<Diagnostic>> {
     let value = lua
         .load(chunk)
         .set_name(paths.entry_script.to_string_lossy())
@@ -411,14 +425,8 @@ fn reject_misspelled_hooks(table: &Table) -> Result<(), Box<Diagnostic>> {
     Ok(())
 }
 
-fn script_entrypoint(
-    table: &Table,
-    name: &str,
-    paths: &ProjectPaths,
-) -> Result<Function, Box<Diagnostic>> {
-    table
-        .get::<Function>(name)
-        .map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))
+fn script_entrypoint(table: &Table, name: &str, paths: &ProjectPaths) -> Result<Function, Box<Diagnostic>> {
+    table.get::<Function>(name).map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))
 }
 
 impl EngineRuntime {

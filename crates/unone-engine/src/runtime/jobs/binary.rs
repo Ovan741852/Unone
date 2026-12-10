@@ -28,10 +28,7 @@ pub(super) fn split(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
     }
     let metadata = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
     let payload = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-    if metadata > MAX_METADATA
-        || metadata > bytes.len() - 12
-        || payload != bytes.len() - 12 - metadata
-    {
+    if metadata > MAX_METADATA || metadata > bytes.len() - 12 || payload != bytes.len() - 12 - metadata {
         return Err(err("JOB_BINARY_LENGTH_INVALID"));
     }
     Ok((&bytes[12..12 + metadata], &bytes[12 + metadata..]))
@@ -57,8 +54,7 @@ enum Request {
 
 fn decode(bytes: &[u8]) -> Result<(Request, &[u8]), String> {
     let (metadata, payload) = split(bytes)?;
-    let request = serde_json::from_slice(metadata)
-        .map_err(|e| format!("JOB_BINARY_METADATA_INVALID: {e}"))?;
+    let request = serde_json::from_slice(metadata).map_err(|e| format!("JOB_BINARY_METADATA_INVALID: {e}"))?;
     Ok((request, payload))
 }
 
@@ -67,29 +63,15 @@ pub(in crate::runtime) fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String
     let Request::Execute { id, path, source } = request else {
         return Err(err("JOB_BINARY_EXECUTE_REQUIRED"));
     };
-    if id.len() > 64
-        || path.len() > 256
-        || source.is_empty()
-        || source.len() > MAX_SOURCE
-        || input.len() > MAX_BYTES
-    {
+    if id.len() > 64 || path.len() > 256 || source.is_empty() || source.len() > MAX_SOURCE || input.len() > MAX_BYTES {
         return Err(err("JOB_EXECUTE_LIMIT"));
     }
-    let reply = execute(Work {
-        id,
-        path,
-        source: source.into(),
-        input: input.to_vec(),
-        cancelled: Arc::new(AtomicBool::new(false)),
-    });
+    let reply = execute(Work { id, path, source: source.into(), input: input.to_vec(), cancelled: Arc::new(AtomicBool::new(false)) });
     let (output, error) = match reply.output {
         Ok(output) => (output, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    packet(
-        &serde_json::json!({"kind":"complete","id":reply.id,"error":error,"run_ms":reply.run_ms,"profile":reply.profile}),
-        &output,
-    )
+    packet(&serde_json::json!({"kind":"complete","id":reply.id,"error":error,"run_ms":reply.run_ms,"profile":reply.profile}), &output)
 }
 
 impl Jobs {
@@ -115,12 +97,7 @@ impl Jobs {
                 }
                 Ok(output)
             }
-            Request::Complete {
-                id,
-                error,
-                run_ms,
-                profile,
-            } => {
+            Request::Complete { id, error, run_ms, profile } => {
                 if error.is_some() && !payload.is_empty() {
                     return Err(err("JOB_REPLY_INVALID"));
                 }
@@ -131,12 +108,7 @@ impl Jobs {
                     Some(error) => Err(error),
                     None => Ok(payload.to_vec()),
                 };
-                self.complete_external(Reply {
-                    id,
-                    output,
-                    run_ms,
-                    profile,
-                })?;
+                self.complete_external(Reply { id, output, run_ms, profile })?;
                 packet(&serde_json::json!({"kind":"accepted"}), &[])
             }
             Request::Execute { .. } => Err(err("JOB_BINARY_MANAGER_REQUEST_REQUIRED")),
@@ -162,26 +134,32 @@ mod tests {
         let mut bad = bytes.clone();
         bad.push(1);
         assert!(split(&bad).is_err());
-        let unknown = packet(&serde_json::json!({"kind":"execute","id":"a","source":"return function(b)return b end","path":"test.luau","typo":1}), &[]).unwrap();
-        assert!(
-            execute_binary(&unknown)
-                .unwrap_err()
-                .contains("JOB_BINARY_METADATA_INVALID")
-        );
+        let unknown = packet(
+            &serde_json::json!({"kind":"execute","id":"a","source":"return function(b)return b end","path":"test.luau","typo":1}),
+            &[],
+        )
+        .unwrap();
+        assert!(execute_binary(&unknown).unwrap_err().contains("JOB_BINARY_METADATA_INVALID"));
     }
     #[test]
     fn binary_executor_preserves_every_byte_and_empty_buffer_and_error() {
         for length in [0, 1, 256, MAX_BYTES] {
             let input: Vec<_> = (0..length).map(|i| i as u8).collect();
-            let request = packet(&serde_json::json!({"kind":"execute","id":"a","path":"copy.luau","source":"return function(b)return b end"}), &input).unwrap();
+            let request = packet(
+                &serde_json::json!({"kind":"execute","id":"a","path":"copy.luau","source":"return function(b)return b end"}),
+                &input,
+            )
+            .unwrap();
             let response = execute_binary(&request).unwrap();
             let (header, output) = split(&response).unwrap();
             assert_eq!(output, input);
-            assert!(
-                serde_json::from_slice::<serde_json::Value>(header).unwrap()["error"].is_null()
-            );
+            assert!(serde_json::from_slice::<serde_json::Value>(header).unwrap()["error"].is_null());
         }
-        let request = packet(&serde_json::json!({"kind":"execute","id":"a","path":"broken.luau","source":"return function(b)error('failure')end"}), &[]).unwrap();
+        let request = packet(
+            &serde_json::json!({"kind":"execute","id":"a","path":"broken.luau","source":"return function(b)error('failure')end"}),
+            &[],
+        )
+        .unwrap();
         let response = execute_binary(&request).unwrap();
         let (header, output) = split(&response).unwrap();
         assert!(output.is_empty());

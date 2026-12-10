@@ -3,14 +3,12 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use unone_engine::{
-    AssetSpec, BundleManager, Diagnostic, EngineResult, asset_usages, describe_asset,
-    init_asset_manifest, inspect_assets, inspect_assets_strict, pack_project, read_asset,
+    AssetSpec, BundleManager, Diagnostic, EngineResult, asset_usages, describe_asset, init_asset_manifest, inspect_assets,
+    inspect_assets_strict, pack_project, read_asset,
 };
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
-use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, optional_string_array, required_string, tool_result,
-};
+use crate::mcp::arguments::{ToolReply, optional_bool, optional_string, optional_string_array, required_string, tool_result};
 
 pub(super) static INSPECT: ToolSpec = ToolSpec {
     name: "unone_asset_inspect",
@@ -148,11 +146,7 @@ pub(super) static BUNDLE_INSTALL: ToolSpec = ToolSpec {
 
 fn inspect(project: &Path, arguments: &Value) -> ToolReply {
     let strict = optional_bool(arguments, "strict", false)?;
-    Ok(tool_result(if strict {
-        inspect_assets_strict(project)
-    } else {
-        inspect_assets(project)
-    }))
+    Ok(tool_result(if strict { inspect_assets_strict(project) } else { inspect_assets(project) }))
 }
 
 fn describe(project: &Path, arguments: &Value) -> ToolReply {
@@ -169,12 +163,7 @@ fn read(project: &Path, arguments: &Value) -> ToolReply {
     let id = required_string(arguments, "id")?;
     let output = optional_string(arguments, "output")?;
     let file = optional_string(arguments, "file")?;
-    Ok(tool_result(read_asset(
-        project,
-        &id,
-        file.as_deref(),
-        output.as_deref().map(Path::new),
-    )))
+    Ok(tool_result(read_asset(project, &id, file.as_deref(), output.as_deref().map(Path::new))))
 }
 
 fn init(project: &Path, arguments: &Value) -> ToolReply {
@@ -186,15 +175,7 @@ fn init(project: &Path, arguments: &Value) -> ToolReply {
     let files = optional_string_array(arguments, "files")?;
     let new_asset = match (id, source) {
         (None, None) => None,
-        (Some(id), Some(source)) => Some(AssetSpec {
-            id,
-            source,
-            kind,
-            bundle,
-            files,
-            encoding: None,
-            import: None,
-        }),
+        (Some(id), Some(source)) => Some(AssetSpec { id, source, kind, bundle, files, encoding: None, import: None }),
         _ => {
             return Err(Box::new(Diagnostic::error(
                 "ASSET_INIT_ARGUMENT_INVALID",
@@ -203,19 +184,12 @@ fn init(project: &Path, arguments: &Value) -> ToolReply {
             )));
         }
     };
-    Ok(tool_result(init_asset_manifest(
-        project,
-        output.as_deref().map(Path::new),
-        new_asset,
-    )))
+    Ok(tool_result(init_asset_manifest(project, output.as_deref().map(Path::new), new_asset)))
 }
 
 fn bundle_pack(project: &Path, arguments: &Value) -> ToolReply {
     let output = optional_string(arguments, "output")?;
-    Ok(tool_result(pack_project(
-        project,
-        output.as_deref().map(Path::new),
-    )))
+    Ok(tool_result(pack_project(project, output.as_deref().map(Path::new))))
 }
 
 fn bundle_inspect(project: &Path, _arguments: &Value) -> ToolReply {
@@ -233,9 +207,7 @@ fn bundle_install(project: &Path, arguments: &Value) -> ToolReply {
     })
 }
 
-pub(in crate::mcp) fn bundle_install_arguments(
-    arguments: &Value,
-) -> Result<(Option<String>, bool), Box<Diagnostic>> {
+pub(in crate::mcp) fn bundle_install_arguments(arguments: &Value) -> Result<(Option<String>, bool), Box<Diagnostic>> {
     let id = optional_string(arguments, "id")?;
     let all = optional_bool(arguments, "all", false)?;
     Ok((id, all))

@@ -25,10 +25,7 @@ use serde::Serialize;
 
 use crate::audio::{AudioEvent, AudioLoop, AudioMix};
 
-use super::{
-    Camera2DData, Camera3DData, Contact, EffectInstance, Mesh3DData, RigidBodyType, SpriteData, Transform3DData, Vec2,
-    World,
-};
+use super::{Camera2DData, Camera3DData, Contact, EffectInstance, Mesh3DData, RigidBodyType, SpriteData, Transform3DData, Vec2, World};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EntitySnapshot {
@@ -79,13 +76,13 @@ pub struct WorldSnapshot {
     // Static immutable artwork precedes receipt/application/frame metadata so
     // exact-byte prefix hashing can reuse it during pointer/input changes.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub ui_image_batches: BTreeMap<String,crate::UiImageBatchResource>,
+    pub ui_image_batches: BTreeMap<String, crate::UiImageBatchResource>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub physical_input_receipt: Option<crate::PhysicalReceipt>,
     #[serde(skip_serializing_if = "crate::ApplicationState::is_default")]
     pub application: crate::ApplicationState,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub projected_geometry: BTreeMap<String,crate::ProjectedBatch>,
+    pub projected_geometry: BTreeMap<String, crate::ProjectedBatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub projected_frame: Option<crate::ProjectedFrame>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,7 +128,7 @@ pub struct WorldSnapshot {
     /// Validated immutable publication. Clones retain this generation; mutating
     /// candidate UI uses copy-on-write instead of changing existing snapshots.
     pub ui: Option<std::sync::Arc<crate::ui::UiTree>>,
-    #[serde(default,skip_serializing_if="Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_cursor: Option<crate::UiCursor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
@@ -178,13 +175,17 @@ impl World {
             render_pipeline: self.render_pipeline.clone(),
             lighting: self.lighting.clone(),
             materials: self.materials.clone(),
-            physical_input_receipt:None,
-            projected_geometry:self.projected_geometry.clone(),
-            projected_frame:self.projected_frame.clone(),
-            projected_viewport:if self.projected_geometry.is_empty()&&self.projected_frame.is_none() {None} else {Some(self.projected_viewport.clone())},
-            projected_world_visible:!self.projected_world_hidden,
+            physical_input_receipt: None,
+            projected_geometry: self.projected_geometry.clone(),
+            projected_frame: self.projected_frame.clone(),
+            projected_viewport: if self.projected_geometry.is_empty() && self.projected_frame.is_none() {
+                None
+            } else {
+                Some(self.projected_viewport.clone())
+            },
+            projected_world_visible: !self.projected_world_hidden,
             application: self.application.clone(),
-            ui_image_batches:self.ui_image_batches.clone(),
+            ui_image_batches: self.ui_image_batches.clone(),
             heightfields: self.heightfields.clone(),
             geometry3d: self.geometry3d.clone(),
             geometry3d_placements: self.geometry3d.iter().map(|(id, mesh)| (id.clone(), mesh.placement())).collect(),
@@ -202,14 +203,10 @@ impl World {
             time_seconds: self.time_seconds,
             camera,
             camera3d,
-            entities: self
-                .entities
-                .iter()
-                .map(|(id, entity)| (id.clone(), entity.observed(self.frame)))
-                .collect(),
+            entities: self.entities.iter().map(|(id, entity)| (id.clone(), entity.observed(self.frame))).collect(),
             observations: crate::ObservationFields::default(),
             ui: None,
-            ui_cursor:self.ui_cursor.clone(),
+            ui_cursor: self.ui_cursor.clone(),
             particle_effects: self.particles.definitions.clone(),
             #[cfg(feature = "particle")]
             particles: self.particles.snapshot(self.frame),

@@ -17,11 +17,11 @@ pub struct HostProject {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_bytecode: Option<crate::ScriptBytecodeDecl>,
     #[serde(default)]
-    pub job_sources: BTreeMap<String,String>,
+    pub job_sources: BTreeMap<String, String>,
     /// Modules the entry script may `require`, keyed by path relative to the
     /// entry script's directory ("world/terrain.luau"), as source text.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub script_modules: BTreeMap<String,String>,
+    pub script_modules: BTreeMap<String, String>,
     /// Precompiled modules in place of `script_modules`. Their bytes travel
     /// beside this JSON as staged data SCRIPT_MODULE_BYTECODE_DATA_ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,10 +41,10 @@ pub struct HostProject {
     pub viewport_aspect: Option<f64>,
     /// Physical render-target pixels, supplied before Game.start when known.
     #[serde(default)]
-    pub viewport_size: Option<[u32;2]>,
+    pub viewport_size: Option<[u32; 2]>,
     /// Stage safe area at startup, left/top/right/bottom in percentages of their respective axes.
     #[serde(default)]
-    pub viewport_safe_area: Option<[f64;4]>,
+    pub viewport_safe_area: Option<[f64; 4]>,
     /// Data assets the game reads with api.assets.load. The host delivers their
     /// bytes beside this JSON (into_runtime_with_data), never inside it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -75,21 +75,16 @@ fn invalid(message: String) -> Box<Diagnostic> {
 
 impl HostProject {
     pub fn parse(bytes: &[u8]) -> Result<Self, Box<Diagnostic>> {
-        serde_json::from_slice(bytes).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "HOST_PROJECT_INVALID",
-                "Invalid host project payload",
-                error.to_string(),
-            ))
-        })
+        serde_json::from_slice(bytes)
+            .map_err(|error| Box::new(Diagnostic::error("HOST_PROJECT_INVALID", "Invalid host project payload", error.to_string())))
     }
 
     /// Content files a host stages beside this payload, as (staged id,
     /// content-relative source): declared data assets, then the precompiled
     /// entry script and modules. The Web host's `payloadDataSources` lists the same.
     pub fn staged_files(&self) -> Vec<(&str, &str)> {
-        let mut files: Vec<(&str, &str)> = self.data_assets.iter().filter(|asset| !asset.on_demand)
-            .map(|asset| (asset.id.as_str(), asset.source.as_str())).collect();
+        let mut files: Vec<(&str, &str)> =
+            self.data_assets.iter().filter(|asset| !asset.on_demand).map(|asset| (asset.id.as_str(), asset.source.as_str())).collect();
         if let Some(decl) = &self.script_bytecode {
             files.push((crate::SCRIPT_BYTECODE_DATA_ID, &decl.source));
         }
@@ -104,20 +99,12 @@ impl HostProject {
     }
 
     /// Start the runtime with the bytes of every declared data asset, keyed by id.
-    pub fn into_runtime_with_data(
-        self,
-        seed: u64,
-        mut data: BTreeMap<String, Vec<u8>>,
-    ) -> Result<EngineRuntime, Box<Diagnostic>> {
+    pub fn into_runtime_with_data(self, seed: u64, mut data: BTreeMap<String, Vec<u8>>) -> Result<EngineRuntime, Box<Diagnostic>> {
         let script_bytecode = self.staged_script_bytecode(&mut data)?;
         let script_module_bytecode = self.staged_module_bytecode(&mut data)?;
         let error_policy = self.error_policy.unwrap_or_default();
         error_policy.validate().map_err(invalid)?;
-        let scene = self
-            .scene
-            .as_deref()
-            .map(|raw| crate::parse_scene_fragment(raw.get()))
-            .transpose()?;
+        let scene = self.scene.as_deref().map(|raw| crate::parse_scene_fragment(raw.get())).transpose()?;
         EngineRuntime::load_source_project(SourceProject {
             config: self.config,
             source: self.script,
@@ -149,13 +136,15 @@ impl HostProject {
                 if !self.script.is_empty() {
                     return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script or script_bytecode".into()));
                 }
-                let bytes = data.remove(crate::SCRIPT_BYTECODE_DATA_ID)
-                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_BYTECODE_DATA_ID)))?;
+                let bytes = data.remove(crate::SCRIPT_BYTECODE_DATA_ID).ok_or_else(|| {
+                    invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_BYTECODE_DATA_ID))
+                })?;
                 crate::script_bytecode::admit(decl, &bytes).map_err(invalid)?;
                 Ok(Some(bytes))
             }
-            None if data.contains_key(crate::SCRIPT_BYTECODE_DATA_ID) =>
-                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged bytecode needs a script_bytecode declaration".into())),
+            None if data.contains_key(crate::SCRIPT_BYTECODE_DATA_ID) => {
+                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged bytecode needs a script_bytecode declaration".into()))
+            }
             None => Ok(None),
         }
     }
@@ -168,25 +157,22 @@ impl HostProject {
                 if !self.script_modules.is_empty() {
                     return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script_modules or script_module_bytecode".into()));
                 }
-                let bytes = data.remove(crate::SCRIPT_MODULE_BYTECODE_DATA_ID)
-                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_MODULE_BYTECODE_DATA_ID)))?;
+                let bytes = data.remove(crate::SCRIPT_MODULE_BYTECODE_DATA_ID).ok_or_else(|| {
+                    invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_MODULE_BYTECODE_DATA_ID))
+                })?;
                 crate::script_bytecode::admit_modules(decl, &bytes).map_err(invalid)
             }
-            None if data.contains_key(crate::SCRIPT_MODULE_BYTECODE_DATA_ID) =>
-                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged module bytecode needs a script_module_bytecode declaration".into())),
+            None if data.contains_key(crate::SCRIPT_MODULE_BYTECODE_DATA_ID) => {
+                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged module bytecode needs a script_module_bytecode declaration".into()))
+            }
             None => Ok(BTreeMap::new()),
         }
     }
 }
 
 pub fn parse_input_frame(bytes: &[u8]) -> Result<InputFrame, Box<Diagnostic>> {
-    let frame: InputFrame = serde_json::from_slice(bytes).map_err(|error| {
-        Box::new(Diagnostic::error(
-            "INPUT_FRAME_INVALID",
-            "Invalid normalized input frame",
-            error.to_string(),
-        ))
-    })?;
+    let frame: InputFrame = serde_json::from_slice(bytes)
+        .map_err(|error| Box::new(Diagnostic::error("INPUT_FRAME_INVALID", "Invalid normalized input frame", error.to_string())))?;
     frame.validate()?;
     Ok(frame)
 }
@@ -208,40 +194,31 @@ pub struct HostInputState {
 }
 
 impl HostInputState {
-    pub fn try_queue_frame(&mut self,frame:InputFrame)->Result<(),String>{
-        frame.validate().map_err(|e|e.explanation.clone())?;
-        if self.queued.as_ref().is_some_and(|old|old.data_assets.is_some()) {
+    pub fn try_queue_frame(&mut self, frame: InputFrame) -> Result<(), String> {
+        frame.validate().map_err(|e| e.explanation.clone())?;
+        if self.queued.as_ref().is_some_and(|old| old.data_assets.is_some()) {
             return Err("DEFERRED_DATA_ALREADY_QUEUED: tick the queued data receipts first".into());
         }
-        if self.queued.as_ref().is_some_and(|old|old.physical.is_some()) {
+        if self.queued.as_ref().is_some_and(|old| old.physical.is_some()) {
             return Err("INPUT_PHYSICAL_ALREADY_QUEUED: tick the accepted batch before another input frame".into());
         }
-        self.queued=Some(frame);Ok(())
+        self.queued = Some(frame);
+        Ok(())
     }
-    pub fn queue_frame(&mut self, frame: InputFrame)->Result<(),String> {self.try_queue_frame(frame)}
+    pub fn queue_frame(&mut self, frame: InputFrame) -> Result<(), String> {
+        self.try_queue_frame(frame)
+    }
 
-    pub fn set_pointer(
-        &mut self,
-        position: crate::Vec2,
-        down: bool,
-    ) -> Result<(), Box<Diagnostic>> {
+    pub fn set_pointer(&mut self, position: crate::Vec2, down: bool) -> Result<(), Box<Diagnostic>> {
         crate::world::validate_vec2(position, "Pointer position")?;
-        self.pointer = Some(crate::PointerInput {
-            position,
-            down,
-            screen_position: None,
-        });
+        self.pointer = Some(crate::PointerInput { position, down, screen_position: None });
         Ok(())
     }
 
     pub fn set_screen_pointer(&mut self, position: crate::Vec2) -> Result<(), Box<Diagnostic>> {
         crate::world::validate_vec2(position, "Pointer screen position")?;
         self.pointer
-            .get_or_insert(crate::PointerInput {
-                position: crate::Vec2::default(),
-                down: false,
-                screen_position: None,
-            })
+            .get_or_insert(crate::PointerInput { position: crate::Vec2::default(), down: false, screen_position: None })
             .screen_position = Some(position);
         Ok(())
     }
@@ -262,7 +239,12 @@ impl HostInputState {
             if let Some(pointer) = &mut frame.pointer {
                 pointer.down = false;
             }
-            if frame.data_assets.is_none() && frame.physical.is_none() && frame.ui_sliders.is_empty() && frame.ui_text_inputs.is_empty() && frame.host_data.is_empty() {
+            if frame.data_assets.is_none()
+                && frame.physical.is_none()
+                && frame.ui_sliders.is_empty()
+                && frame.ui_text_inputs.is_empty()
+                && frame.host_data.is_empty()
+            {
                 self.queued = None;
             }
         }
@@ -282,11 +264,7 @@ impl HostInputState {
             }
             return frame;
         }
-        InputFrame {
-            actions: std::mem::take(&mut self.actions),
-            pointer: self.pointer.clone(),
-            ..InputFrame::default()
-        }
+        InputFrame { actions: std::mem::take(&mut self.actions), pointer: self.pointer.clone(), ..InputFrame::default() }
     }
 }
 
@@ -297,15 +275,8 @@ mod tests {
 
     #[test]
     fn typo_payloads_and_nested_input_fail_before_running() {
-        assert!(
-            HostProject::parse(br#"{"config":{"name":"p","system":{}},"script":"return {}"}"#)
-                .is_err()
-        );
-        for input in [
-            r#"{"action":{}}"#,
-            r#"{"pointer":{"position":{"x":1,"y":2,"z":3}}}"#,
-            r#"{"actions":{" ":true}}"#,
-        ] {
+        assert!(HostProject::parse(br#"{"config":{"name":"p","system":{}},"script":"return {}"}"#).is_err());
+        for input in [r#"{"action":{}}"#, r#"{"pointer":{"position":{"x":1,"y":2,"z":3}}}"#, r#"{"actions":{" ":true}}"#] {
             assert!(parse_input_frame(input.as_bytes()).is_err(), "{input}");
         }
     }
@@ -313,13 +284,9 @@ mod tests {
     #[test]
     fn queued_frames_never_resurrect_held_inputs() {
         let mut input = HostInputState::default();
-        input
-            .set_pointer(crate::Vec2 { x: 9.0, y: 8.0 }, true)
-            .unwrap();
+        input.set_pointer(crate::Vec2 { x: 9.0, y: 8.0 }, true).unwrap();
         input.set_action("old".into(), true);
-        input.queue_frame(
-            parse_input_frame(br#"{"pointer":{"position":{"x":1,"y":2},"down":true}}"#).unwrap(),
-        ).unwrap();
+        input.queue_frame(parse_input_frame(br#"{"pointer":{"position":{"x":1,"y":2},"down":true}}"#).unwrap()).unwrap();
         assert!(input.consume_frame().pointer.unwrap().down);
         let next = input.consume_frame();
         assert!(next.actions.is_empty());
@@ -334,9 +301,16 @@ mod tests {
     #[test]
     fn release_all_keeps_an_accepted_physical_batch_and_releases_held_state() {
         let mut input = HostInputState::default();
-        input.queue_frame(parse_input_frame(br#"{"actions":{"Fire":true},"pointer":{"position":{"x":1,"y":2},"down":true},
+        input
+            .queue_frame(
+                parse_input_frame(
+                    br#"{"actions":{"Fire":true},"pointer":{"position":{"x":1,"y":2},"down":true},
             "physical":{"profile":"ordered_physical_v1","epoch":1,"after_sequence":0,"through_sequence":1,
-            "events":[{"sequence":1,"received_us":5,"origin":"fixture","route":"control","kind":"reset","scope":"all","reason":"load"}]}}"#).unwrap()).unwrap();
+            "events":[{"sequence":1,"received_us":5,"origin":"fixture","route":"control","kind":"reset","scope":"all","reason":"load"}]}}"#,
+                )
+                .unwrap(),
+            )
+            .unwrap();
         input.release_all();
         let frame = input.consume_frame();
         assert_eq!(frame.physical.unwrap().through_sequence, 1);
@@ -351,15 +325,9 @@ mod tests {
             "script": "local Game = {} function Game.start(api) api.observation.set('saved',api.save.get()) api.audio.loop('music://test',{category='music'}) end function Game.update(api,dt) end return Game"
         })).unwrap();
         let mut runtime = HostProject::parse(&bytes).unwrap().into_runtime(7).unwrap();
-        assert_eq!(
-            runtime.observe().observations["saved"],
-            json!({"credits":9})
-        );
+        assert_eq!(runtime.observe().observations["saved"], json!({"credits":9}));
         let tick = runtime.tick().unwrap();
-        assert_eq!(
-            serde_json::to_value(&tick).unwrap(),
-            serde_json::to_value(runtime.observe()).unwrap()
-        );
+        assert_eq!(serde_json::to_value(&tick).unwrap(), serde_json::to_value(runtime.observe()).unwrap());
         assert_eq!(tick.audio_loops[0].phase, crate::audio::AudioPhase::Playing);
     }
 }

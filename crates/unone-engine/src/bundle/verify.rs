@@ -60,10 +60,7 @@ impl BundleVerifier {
             let mut diagnostic = Diagnostic::error(
                 "BUNDLE_VERIFY_FAILED",
                 "Bundle verification failed",
-                format!(
-                    "Bundle '{}' size or SHA-256 does not match the manifest.",
-                    self.bundle_id
-                ),
+                format!("Bundle '{}' size or SHA-256 does not match the manifest.", self.bundle_id),
             );
             diagnostic.facts = serde_json::json!({
                 "bundle_id": self.bundle_id,
@@ -74,11 +71,7 @@ impl BundleVerifier {
             });
             return Err(Box::new(diagnostic));
         }
-        Ok(BundleVerification {
-            bundle_id: self.bundle_id,
-            size_bytes: self.size_bytes,
-            sha256: actual_sha256,
-        })
+        Ok(BundleVerification { bundle_id: self.bundle_id, size_bytes: self.size_bytes, sha256: actual_sha256 })
     }
 }
 
@@ -89,14 +82,12 @@ pub(super) struct LocalBundleFetcher<'a> {
 impl BundleFetcher for LocalBundleFetcher<'_> {
     fn open(&mut self, spec: &BundleSpec) -> Result<Box<dyn Read + '_>, Box<Diagnostic>> {
         let path = resolve_bundle_source(self.root, "local bundle source", &spec.source)?;
-        File::open(&path)
-            .map(|file| Box::new(file) as Box<dyn Read>)
-            .map_err(|err| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_FETCH_FAILED",
-                    "Could not open the local bundle source",
-                    format!("{}: {}", path.display(), err),
-                ))
-            })
+        File::open(&path).map(|file| Box::new(file) as Box<dyn Read>).map_err(|err| {
+            Box::new(Diagnostic::error(
+                "BUNDLE_FETCH_FAILED",
+                "Could not open the local bundle source",
+                format!("{}: {}", path.display(), err),
+            ))
+        })
     }
 }

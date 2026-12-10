@@ -18,7 +18,9 @@ fn dimension(t: &Table, key: &str, minimum: u32) -> mlua::Result<u32> {
 // Rejects oversized buffers before copying them out of the VM.
 fn data(t: &Table) -> mlua::Result<Vec<u8>> {
     let data: mlua::Buffer = t.get("data").map_err(|_| error("data buffer required"))?;
-    if data.len() > MAX_DATA_TEXTURE_BYTES { return Err(mlua::Error::RuntimeError("DATA_TEXTURE_LIMIT: at most 16 MiB per texture".into())); }
+    if data.len() > MAX_DATA_TEXTURE_BYTES {
+        return Err(mlua::Error::RuntimeError("DATA_TEXTURE_LIMIT: at most 16 MiB per texture".into()));
+    }
     Ok(data.to_vec())
 }
 
@@ -29,9 +31,7 @@ pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("update", |sim, (id, Patch { region, data }): (String, Patch)| {
         sim.world_mut().update_data_texture(&id, region, &data).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("remove", |sim, id: String| {
-        sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError)
-    })
+    ns.change("remove", |sim, id: String| sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError))
 }
 
 /// The table of `set`: its keys, the format, width and height, then the
@@ -67,8 +67,12 @@ impl Arg for Patch {
     type Raw = Table;
     fn decode(t: Table) -> mlua::Result<Self> {
         super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
-        let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
-            width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };
+        let region = DataTextureRegion {
+            x: dimension(&t, "x", 0)?,
+            y: dimension(&t, "y", 0)?,
+            width: dimension(&t, "width", 1)?,
+            height: dimension(&t, "height", 1)?,
+        };
         Ok(Patch { region, data: data(&t)? })
     }
 }

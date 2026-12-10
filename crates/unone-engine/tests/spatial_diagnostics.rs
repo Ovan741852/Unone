@@ -2,19 +2,26 @@ use serde_json::json;
 use unone_engine::{EngineRuntime, HostProject, observation_digest};
 
 fn runtime(source: &str) -> EngineRuntime {
-    HostProject::parse(&serde_json::to_vec(&json!({
-        "config": {"name":"spatial-diagnostic-test", "entry_script":"main.luau", "systems":{
-            "physics2d":false,"physics3d":false,"camera2d":false,"camera3d":false,
-            "random":false,"ui":false,"save":false,"audio":false,"spine":false,
-            "particle":false,"effekseer":false,"jobs":false
-        }},
-        "script":source, "scene":{"entities":[]}
-    })).unwrap()).unwrap().into_runtime(42).unwrap()
+    HostProject::parse(
+        &serde_json::to_vec(&json!({
+            "config": {"name":"spatial-diagnostic-test", "entry_script":"main.luau", "systems":{
+                "physics2d":false,"physics3d":false,"camera2d":false,"camera3d":false,
+                "random":false,"ui":false,"save":false,"audio":false,"spine":false,
+                "particle":false,"effekseer":false,"jobs":false
+            }},
+            "script":source, "scene":{"entities":[]}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+    .into_runtime(42)
+    .unwrap()
 }
 
 #[test]
 fn lua_and_buffer_failures_report_field_facts_and_allow_explicit_correction() {
-    let mut runtime = runtime(r#"
+    let mut runtime = runtime(
+        r#"
 local index, ticket
 local phase=0
 return {
@@ -70,7 +77,8 @@ return {
     end
  end
 }
-"#);
+"#,
+    );
     runtime.tick().unwrap();
     runtime.tick().unwrap();
     let observations = runtime.semantic_observations();
@@ -109,7 +117,8 @@ return {
 #[cfg(feature = "dev-tools")]
 #[test]
 fn failed_reload_keeps_live_diagnostic_and_successful_reload_resets_it() {
-    let mut runtime = runtime(r#"
+    let mut runtime = runtime(
+        r#"
 local index
 return {
  start=function(api)
@@ -118,7 +127,8 @@ return {
  end,
  update=function(api) api.observation.set('diagnostic',api.spatial.lastDiagnostic()) end
 }
-"#);
+"#,
+    );
     let replacement = r#"return {start=function() end,onReload=function(api)
         assert(not pcall(api.spatial.create,{{id=1,position={0,0,0},radius=-2}}))
         error('candidate rejected')

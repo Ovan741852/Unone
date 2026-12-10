@@ -21,16 +21,18 @@ impl ConversionBudget {
     }
 
     fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
-        self.remaining = self.remaining.checked_sub(nodes).ok_or_else(|| format!(
-            "observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"
-        ))?;
+        self.remaining = self
+            .remaining
+            .checked_sub(nodes)
+            .ok_or_else(|| format!("observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"))?;
         Ok(())
     }
 
     fn consume(&mut self) -> Result<(), String> {
-        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| format!(
-            "observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"
-        ))?;
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| format!("observation value exceeds maximum serialized node count of {MAX_SERIALIZED_NODES}"))?;
         Ok(())
     }
 }
@@ -70,11 +72,12 @@ pub(super) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result
         let (key, _) = pair?;
         let key = match key {
             Value::Integer(key) if key > 0 => luau_integer_to_i64(key),
-            Value::Number(key) if key.is_finite() && key > 0.0 && key.fract() == 0.0
-                && key <= PORTABLE_INTEGER_MAX as f64 => key as i64,
-            _ => return Err(mlua::Error::RuntimeError(
-                "observation array keys must be contiguous positive integers starting at 1; string keys are not allowed".into(),
-            )),
+            Value::Number(key) if key.is_finite() && key > 0.0 && key.fract() == 0.0 && key <= PORTABLE_INTEGER_MAX as f64 => key as i64,
+            _ => {
+                return Err(mlua::Error::RuntimeError(
+                    "observation array keys must be contiguous positive integers starting at 1; string keys are not allowed".into(),
+                ));
+            }
         };
         ensure_portable_integer(key).map_err(mlua::Error::RuntimeError)?;
         key_count += 1;
@@ -88,12 +91,9 @@ pub(super) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result
     // Positive table keys are unique, so count == maximum proves contiguity
     // without allocating and sorting a second copy of every array index.
     if largest_key != key_count as i64 {
-        return Err(mlua::Error::RuntimeError(
-            "observation array keys must be contiguous starting at 1".into(),
-        ));
+        return Err(mlua::Error::RuntimeError("observation array keys must be contiguous starting at 1".into()));
     }
-    observation_value_to_json(lua, Value::Table(table.clone()))
-        .map_err(mlua::Error::RuntimeError)?;
+    observation_value_to_json(lua, Value::Table(table.clone())).map_err(mlua::Error::RuntimeError)?;
     mark_array(lua, &table)?;
     Ok(table)
 }
@@ -113,7 +113,11 @@ pub(in crate::runtime) struct UiConversionCache {
     pub(in crate::runtime) reused: u64,
     pub(in crate::runtime) converted: u64,
 }
-struct CachedSubtree { _table: Table, value: serde_json::Value, nodes: usize }
+struct CachedSubtree {
+    _table: Table,
+    value: serde_json::Value,
+    nodes: usize,
+}
 /// Small tables (a rectangle, a colour) convert about as fast as they clone.
 const MIN_CACHED_NODES: usize = 8;
 struct UiConversionFrame<'a> {
@@ -128,7 +132,8 @@ struct UiConversionFrame<'a> {
 /// `lua_value_to_json` for `api.ui.setRoot`, reusing unchanged frozen subtrees.
 /// The result is the same JSON the uncached conversion produces.
 pub(in crate::runtime) fn ui_value_to_json(value: Value, cache: &mut UiConversionCache) -> Result<serde_json::Value, String> {
-    let mut frame = UiConversionFrame { previous: &mut cache.entries, next: std::collections::HashMap::new(), thawed: false, reused: 0, converted: 0 };
+    let mut frame =
+        UiConversionFrame { previous: &mut cache.entries, next: std::collections::HashMap::new(), thawed: false, reused: 0, converted: 0 };
     let result = lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), Some(&mut frame));
     if result.is_ok() {
         let UiConversionFrame { next, reused, converted, .. } = frame;
@@ -162,11 +167,16 @@ pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> 
     lua_value_to_json_at(value, 0, true, arrays.as_ref(), &mut ConversionBudget::new(), None)
 }
 
-fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
+fn lua_value_to_json_at(
+    value: Value,
+    depth: usize,
+    observation: bool,
+    arrays: Option<&Table>,
+    budget: &mut ConversionBudget,
+    ui: Option<&mut UiConversionFrame>,
+) -> Result<serde_json::Value, String> {
     if depth > MAX_OBSERVATION_DEPTH {
-        return Err(format!(
-            "observation value exceeds maximum nesting depth of {MAX_OBSERVATION_DEPTH}"
-        ));
+        return Err(format!("observation value exceeds maximum nesting depth of {MAX_OBSERVATION_DEPTH}"));
     }
     budget.consume()?;
     match value {
@@ -181,7 +191,9 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
             Ok(serde_json::json!(value))
         }
         Value::Number(value) if value.is_finite() => {
-            if !observation { ensure_portable_number(value)?; }
+            if !observation {
+                ensure_portable_number(value)?;
+            }
             Ok(serde_json::json!(value))
         }
         Value::Number(_) => Err("observation numbers must be finite".to_string()),
@@ -190,10 +202,7 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
             .map(|value| serde_json::Value::String(value.to_string()))
             .map_err(|error| format!("observation string is not valid UTF-8: {error}")),
         Value::Table(table) => cached_table_to_json(table, depth, observation, arrays, budget, ui),
-        other => Err(format!(
-            "observation value kind '{}' is not serializable",
-            other.type_name()
-        )),
+        other => Err(format!("observation value kind '{}' is not serializable", other.type_name())),
     }
 }
 
@@ -201,15 +210,23 @@ fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: O
 /// back to an ancestor, and for `ui_value_to_json` reuse a frozen subtree
 /// converted before, or keep this one when it and all its descendants are
 /// frozen.
-fn cached_table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
+fn cached_table_to_json(
+    table: Table,
+    depth: usize,
+    observation: bool,
+    arrays: Option<&Table>,
+    budget: &mut ConversionBudget,
+    mut ui: Option<&mut UiConversionFrame>,
+) -> Result<serde_json::Value, String> {
     let identity = table.to_pointer() as usize;
     if budget.ancestors.contains(&identity) {
         return Err("observation value contains a table cycle".into());
     }
     let frozen = table.is_readonly();
     if let Some(frame) = ui.as_deref_mut() {
-        if !frozen { frame.thawed = true; }
-        else if let Some(entry) = frame.next.get(&identity) {
+        if !frozen {
+            frame.thawed = true;
+        } else if let Some(entry) = frame.next.get(&identity) {
             // The same frozen subtree reached twice in one publication.
             budget.consume_reused(entry.nodes - 1)?;
             frame.reused += 1;
@@ -242,9 +259,16 @@ fn cached_table_to_json(table: Table, depth: usize, observation: bool, arrays: O
     result
 }
 
-fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, mut ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
-    let explicit_array = arrays.map(|registry| registry.raw_get::<bool>(table.clone()))
-        .transpose().map_err(|error| error.to_string())?.unwrap_or(false);
+fn table_to_json(
+    table: Table,
+    depth: usize,
+    observation: bool,
+    arrays: Option<&Table>,
+    budget: &mut ConversionBudget,
+    mut ui: Option<&mut UiConversionFrame>,
+) -> Result<serde_json::Value, String> {
+    let explicit_array =
+        arrays.map(|registry| registry.raw_get::<bool>(table.clone())).transpose().map_err(|error| error.to_string())?.unwrap_or(false);
     // Build the final object directly instead of allocating a second sorted
     // map when returning it. Dense arrays similarly need no per-index tree
     // nodes: raw_len plus exact key/count checks establish the same contract.
@@ -258,15 +282,13 @@ fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&
         match key {
             Value::String(key) => {
                 if explicit_array {
-                    return Err("observation array keys must be contiguous positive integers starting at 1; string keys are not allowed".to_string());
+                    return Err("observation array keys must be contiguous positive integers starting at 1; string keys are not allowed"
+                        .to_string());
                 }
                 if array_count != 0 {
                     return Err("observation table cannot mix string and integer keys".to_string());
                 }
-                let key = key
-                    .to_str()
-                    .map_err(|error| format!("observation key is not valid UTF-8: {error}"))?
-                    .to_string();
+                let key = key.to_str().map_err(|error| format!("observation key is not valid UTF-8: {error}"))?.to_string();
                 object.insert(key, value);
             }
             Value::Integer(key) if key > 0 => {
@@ -281,16 +303,12 @@ fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&
                     return Err("observation table cannot mix string and integer keys".to_string());
                 }
                 if key > PORTABLE_INTEGER_MAX as f64 {
-                    return Err(
-                        "observation array key is outside the portable integer range".to_string(),
-                    );
+                    return Err("observation array key is outside the portable integer range".to_string());
                 }
                 insert_array_value(&mut array, &mut array_count, array_len, key as usize, value, budget.remaining)?;
             }
             _ => {
-                return Err(
-                    "observation table keys must be UTF-8 strings or positive integers".to_string(),
-                );
+                return Err("observation table keys must be UTF-8 strings or positive integers".to_string());
             }
         }
     }
@@ -304,8 +322,12 @@ fn table_to_json(table: Table, depth: usize, observation: bool, arrays: Option<&
 }
 
 fn insert_array_value(
-    array: &mut Vec<serde_json::Value>, count: &mut usize, len: usize, key: usize,
-    value: serde_json::Value, remaining: usize,
+    array: &mut Vec<serde_json::Value>,
+    count: &mut usize,
+    len: usize,
+    key: usize,
+    value: serde_json::Value,
+    remaining: usize,
 ) -> Result<(), String> {
     if key > len {
         return Err("observation array keys must be contiguous starting at 1".into());
@@ -339,9 +361,7 @@ fn ensure_portable_integer(value: i64) -> Result<i64, String> {
 }
 
 fn ensure_portable_number(value: f64) -> Result<(), String> {
-    if value.fract() == 0.0
-        && !(PORTABLE_INTEGER_MIN as f64..=PORTABLE_INTEGER_MAX as f64).contains(&value)
-    {
+    if value.fract() == 0.0 && !(PORTABLE_INTEGER_MIN as f64..=PORTABLE_INTEGER_MAX as f64).contains(&value) {
         return Err("observation integer is outside the portable Luau integer range".into());
     }
     Ok(())
@@ -381,26 +401,23 @@ fn json_to_lua_at(lua: &Lua, value: serde_json::Value, observation: bool) -> mlu
         serde_json::Value::Bool(value) => Ok(Value::Boolean(value)),
         serde_json::Value::Number(value) => {
             if observation {
-                return value.as_f64().filter(|value| value.is_finite()).map(Value::Number)
+                return value
+                    .as_f64()
+                    .filter(|value| value.is_finite())
+                    .map(Value::Number)
                     .ok_or_else(|| mlua::Error::RuntimeError("observation result number is not portable".into()));
             }
             if let Some(value) = value.as_i64() {
                 if ensure_portable_integer(value).is_err() {
-                    return Err(mlua::Error::RuntimeError(
-                        "save payload integer is outside the portable Luau integer range"
-                            .to_string(),
-                    ));
+                    return Err(mlua::Error::RuntimeError("save payload integer is outside the portable Luau integer range".to_string()));
                 }
                 Ok(Value::Integer(value as mlua::Integer))
             } else if let Some(value) = value.as_f64().filter(|value| value.is_finite()) {
-                ensure_portable_number(value).map_err(|_| mlua::Error::RuntimeError(
-                    "save payload integer is outside the portable Luau integer range".into()
-                ))?;
+                ensure_portable_number(value)
+                    .map_err(|_| mlua::Error::RuntimeError("save payload integer is outside the portable Luau integer range".into()))?;
                 Ok(Value::Number(value))
             } else {
-                Err(mlua::Error::RuntimeError(
-                    "save payload number is not representable in Luau".to_string(),
-                ))
+                Err(mlua::Error::RuntimeError("save payload number is not representable in Luau".to_string()))
             }
         }
         serde_json::Value::String(value) => Ok(Value::String(lua.create_string(value)?)),
@@ -448,20 +465,27 @@ mod tests {
         let lua = Lua::new();
         // A frozen node with frozen descendants, a frozen node holding a mutable
         // table, and a root that is rebuilt (unfrozen) every publication.
-        let tables = lua.load(r#"
+        let tables = lua
+            .load(
+                r#"
             local function node(id) return table.freeze({kind="image", id=id, asset="a",
                 rect=table.freeze({x=1,y=2,width=3,height=4}), style=table.freeze({opacity=1,border_width=0})}) end
             local still = node("still")
             local live = {x=1,y=2,width=3,height=4}
             local thawed = table.freeze({kind="image", id="thawed", asset="a", rect=live, style=table.freeze({opacity=1,border_width=0})})
             return still, thawed, live, node
-        "#).eval::<(Table, Table, Table, mlua::Function)>().unwrap();
+        "#,
+            )
+            .eval::<(Table, Table, Table, mlua::Function)>()
+            .unwrap();
         let (still, thawed, live, node) = tables;
         let root = |extra: Option<Table>| {
             let children = lua.create_table().unwrap();
             children.raw_push(still.clone()).unwrap();
             children.raw_push(thawed.clone()).unwrap();
-            if let Some(extra) = extra { children.raw_push(extra).unwrap(); }
+            if let Some(extra) = extra {
+                children.raw_push(extra).unwrap();
+            }
             let root = lua.create_table().unwrap();
             root.raw_set("kind", "screen").unwrap();
             root.raw_set("children", children).unwrap();
@@ -489,7 +513,10 @@ mod tests {
         assert!(cache.entries.contains_key(&(fresh.to_pointer() as usize)));
         assert!(!cache.entries.contains_key(&(still.to_pointer() as usize)));
         // A cached subtree still counts against the node budget, and errors keep the cache.
-        assert_eq!(ui_value_to_json(root(Some(fresh)), &mut cache).unwrap(), lua_value_to_json(root(Some(node.call("fresh").unwrap()))).unwrap());
+        assert_eq!(
+            ui_value_to_json(root(Some(fresh)), &mut cache).unwrap(),
+            lua_value_to_json(root(Some(node.call("fresh").unwrap()))).unwrap()
+        );
         let cycle = lua.load("local t={};t.self=t;return {kind='screen',children={t}}").eval::<Value>().unwrap();
         assert!(ui_value_to_json(cycle, &mut cache).unwrap_err().contains("table cycle"));
         assert!(!cache.entries.is_empty());
@@ -505,7 +532,7 @@ mod tests {
         assert!(budget.remaining <= 1);
         assert!(budget.ancestors.is_empty());
         let shared = lua.load("local t={1}; return {t,t}").eval::<Value>().unwrap();
-        assert_eq!(lua_value_to_json(shared).unwrap(), serde_json::json!([[1],[1]]));
+        assert_eq!(lua_value_to_json(shared).unwrap(), serde_json::json!([[1], [1]]));
         let cycle = lua.load("local t={};t.self=t;return t").eval::<Value>().unwrap();
         assert!(lua_value_to_json(cycle).unwrap_err().contains("table cycle"));
     }
@@ -570,19 +597,24 @@ mod tests {
     fn explicit_arrays_validate_all_contents_and_allow_protected_or_frozen_tables() {
         let lua = Lua::new();
         for source in [
-            "return {[2]=1}", "return {[1]=1, extra=2}", "return {extra=2}",
-            "return {[0]=1}", "return {[-1]=1}", "return {[1.5]=1}",
-            "return {[2147483648]=1}", "return {function() end}",
-            "return {buffer.create(1)}", "return {0/0}", "return {math.huge}",
-            "local t={}; t[1]=t; return t", "return {{[2]=1}}",
+            "return {[2]=1}",
+            "return {[1]=1, extra=2}",
+            "return {extra=2}",
+            "return {[0]=1}",
+            "return {[-1]=1}",
+            "return {[1.5]=1}",
+            "return {[2147483648]=1}",
+            "return {function() end}",
+            "return {buffer.create(1)}",
+            "return {0/0}",
+            "return {math.huge}",
+            "local t={}; t[1]=t; return t",
+            "return {{[2]=1}}",
         ] {
             let table = lua.load(source).eval::<Table>().unwrap();
             assert!(observation_array(&lua, Some(table)).is_err(), "accepted {source}");
         }
-        for source in [
-            "return setmetatable({}, {__metatable='protected'})",
-            "return table.freeze({})",
-        ] {
+        for source in ["return setmetatable({}, {__metatable='protected'})", "return table.freeze({})"] {
             let table = lua.load(source).eval::<Table>().unwrap();
             let table = observation_array(&lua, Some(table)).unwrap();
             assert_eq!(observation_value_to_json(&lua, Value::Table(table)).unwrap(), serde_json::json!([]));

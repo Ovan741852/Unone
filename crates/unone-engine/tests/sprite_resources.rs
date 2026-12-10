@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use unone_engine::{AssetCatalogEntry, EngineRuntime, InputFrame, SourceProject};
 
 fn load(source: &str) -> EngineRuntime {
@@ -8,7 +8,9 @@ fn load(source: &str) -> EngineRuntime {
         ..Default::default()
     }).unwrap()
 }
-fn frame(input: Value) -> InputFrame { serde_json::from_value(input).unwrap() }
+fn frame(input: Value) -> InputFrame {
+    serde_json::from_value(input).unwrap()
+}
 fn ready(id: &str, epoch: u64) -> Value {
     json!({"resources":[{"id":id,"state":"ready","epoch":epoch,"bytes":4096}]})
 }
@@ -51,14 +53,19 @@ fn readiness_and_submission_are_distinct_atomic_nonconsuming_transactions() {
     assert_eq!(loading.observations["commit"]["state"], "none");
     let visible = runtime.tick_with_input(&frame(json!({"actions":{"commit":true},"presentation_resources":ready(&id,1)}))).unwrap();
     let entity = &visible.entities["hero"];
-    assert_eq!(entity.transform.x, 7.); assert_eq!(entity.sprite.as_ref().unwrap().frame, 3);
-    assert_eq!(entity.sprite_uniforms["shade"], unone_engine::ShaderUniform::Vec4([0.2,0.3,0.4,0.5]));
-    assert_eq!(visible.shader_materials["tint"].uniforms["shade"], unone_engine::ShaderUniform::Vec4([1.,1.,1.,1.]));
+    assert_eq!(entity.transform.x, 7.);
+    assert_eq!(entity.sprite.as_ref().unwrap().frame, 3);
+    assert_eq!(entity.sprite_uniforms["shade"], unone_engine::ShaderUniform::Vec4([0.2, 0.3, 0.4, 0.5]));
+    assert_eq!(visible.shader_materials["tint"].uniforms["shade"], unone_engine::ShaderUniform::Vec4([1., 1., 1., 1.]));
     assert_eq!(visible.observations["commit"]["state"], "pending");
     let revision = entity.sprite_appearance.as_ref().unwrap().revision;
     let unchanged = runtime.tick_with_input(&frame(json!({"actions":{"commit":true,"bad":true}}))).unwrap();
     assert_eq!(unchanged.entities["hero"].sprite_appearance.as_ref().unwrap().revision, revision);
-    let submitted = runtime.tick_with_input(&frame(json!({"presentation_resources":{"appearances":[{"entity":"hero","revision":revision,"state":"submitted","epoch":1}]}}))).unwrap();
+    let submitted = runtime
+        .tick_with_input(&frame(
+            json!({"presentation_resources":{"appearances":[{"entity":"hero","revision":revision,"state":"submitted","epoch":1}]}}),
+        ))
+        .unwrap();
     assert_eq!(submitted.observations["commit"]["submittedRevision"], revision);
     let stale = runtime.tick_with_input(&frame(json!({"presentation_resources":{"resources":[{"id":id,"state":"loading","epoch":2,"bytes":0}],"appearances":[{"entity":"hero","revision":revision,"state":"submitted","epoch":1}]}}))).unwrap();
     assert_eq!(stale.observations["commit"]["state"], "pending");
@@ -97,7 +104,9 @@ fn feedback_is_closed_bounded_and_exact_before_admission() {
         json!({"presentation_resources":{"resources":[{"id":"1","state":"ready","epoch":1.5,"bytes":0}]}}),
         json!({"presentation_resources":{"resources":[{"id":"1","state":"ready","epoch":9007199254740992u64,"bytes":0}]}}),
         json!({"presentation_resources":{"resources":[{"id":"1","state":"ready","epoch":1,"bytes":1073741825u64}]}}),
-    ] { assert!(serde_json::from_value::<InputFrame>(input).map(|f| f.validate().is_err()).unwrap_or(true)); }
+    ] {
+        assert!(serde_json::from_value::<InputFrame>(input).map(|f| f.validate().is_err()).unwrap_or(true));
+    }
 }
 
 #[test]
@@ -108,12 +117,19 @@ fn failed_release_and_failed_reload_preserve_live_resource_and_world() {
     assert!(runtime.tick_with_input(&frame(json!({"actions":{"release":true,"fail":true}}))).is_err());
     let next = runtime.tick_with_input(&InputFrame::default()).unwrap();
     assert_eq!(next.observations["status"]["state"], "ready");
-    #[cfg(feature = "dev-tools")] {
+    #[cfg(feature = "dev-tools")]
+    {
         let before = unone_engine::observation_digest(&runtime.observe()).unwrap();
         let plan = runtime.sprite_resource_plan_since(None);
-        assert!(runtime.reload_source(r#"local Game={}; function Game.start(api) end; function Game.update(api) end
+        assert!(
+            runtime
+                .reload_source(
+                    r#"local Game={}; function Game.start(api) end; function Game.update(api) end
             function Game.onReload(api) local lease=api.sprite.prepare('texture://hero'); error('candidate rejected') end
-            return Game"#).is_err());
+            return Game"#
+                )
+                .is_err()
+        );
         assert_eq!(unone_engine::observation_digest(&runtime.observe()).unwrap(), before);
         assert_eq!(runtime.sprite_resource_plan()[0].id, id);
         assert!(runtime.sprite_resource_plan_since(Some(plan.revision)).resources.is_none());

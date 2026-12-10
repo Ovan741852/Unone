@@ -13,12 +13,11 @@ use std::{fs, path::Path};
 use serde::Serialize;
 
 use crate::{
-    asset,
+    DEFAULT_MEASURED_FRAMES, PerformanceReview, PerformanceTargets, asset,
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineResult},
     layout,
     project::{InputFrame, ProjectPaths},
     runtime::EngineRuntime,
-    DEFAULT_MEASURED_FRAMES, PerformanceReview, PerformanceTargets,
 };
 
 mod gates;
@@ -70,20 +69,8 @@ fn usize_is_zero(value: &usize) -> bool {
 /// nothing.
 pub const DEFAULT_VERIFY_STEPS: [&str; 5] = ["types", "assets", "layout", "tests", "performance"];
 
-fn step(
-    name: &str,
-    command: &str,
-    status: StepStatus,
-    summary: impl Into<String>,
-    diagnostics: Vec<Diagnostic>,
-) -> VerifyStep {
-    VerifyStep {
-        name: name.to_string(),
-        status,
-        summary: summary.into(),
-        command: command.to_string(),
-        diagnostics,
-    }
+fn step(name: &str, command: &str, status: StepStatus, summary: impl Into<String>, diagnostics: Vec<Diagnostic>) -> VerifyStep {
+    VerifyStep { name: name.to_string(), status, summary: summary.into(), command: command.to_string(), diagnostics }
 }
 
 /// Run every gate: types, assets, screen layout, and the deterministic tests.
@@ -101,11 +88,7 @@ pub fn verify(project_root: impl AsRef<Path>) -> EngineResult<VerifyReport> {
         Ok(plan) => plan,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
-    let step_source = if config.verify.is_some() {
-        "project"
-    } else {
-        "default"
-    };
+    let step_source = if config.verify.is_some() { "project" } else { "default" };
     let mut steps = Vec::new();
 
     for (name, required) in &plan {
@@ -148,30 +131,14 @@ pub fn verify(project_root: impl AsRef<Path>) -> EngineResult<VerifyReport> {
 
 /// Count how the steps ended and build the verdict: ok unless a gate failed,
 /// with one effect line saying what ran.
-fn finish(
-    project: String,
-    steps: Vec<VerifyStep>,
-    step_source: &str,
-) -> EngineResult<VerifyReport> {
+fn finish(project: String, steps: Vec<VerifyStep>, step_source: &str) -> EngineResult<VerifyReport> {
     let count = |status: StepStatus| steps.iter().filter(|step| step.status == status).count();
     let failed = count(StepStatus::Failed);
     let passed = count(StepStatus::Passed);
     let advisory = count(StepStatus::Advisory);
     let not_applicable = count(StepStatus::NotApplicable);
-    let report = VerifyReport {
-        project,
-        steps,
-        passed,
-        failed,
-        advisory,
-        not_applicable,
-        step_source: step_source.to_string(),
-    };
-    let mut result = if failed == 0 {
-        EngineResult::success(report)
-    } else {
-        failed_result(report)
-    };
+    let report = VerifyReport { project, steps, passed, failed, advisory, not_applicable, step_source: step_source.to_string() };
+    let mut result = if failed == 0 { EngineResult::success(report) } else { failed_result(report) };
     if let Some(report) = result.value.as_ref() {
         let effect = effect_line(report);
         result.effects.push(effect);
@@ -181,11 +148,7 @@ fn finish(
 
 /// The names of the steps that ended with `status`, in run order.
 fn names_with(steps: &[VerifyStep], status: StepStatus) -> Vec<String> {
-    steps
-        .iter()
-        .filter(|step| step.status == status)
-        .map(|step| step.name.clone())
-        .collect()
+    steps.iter().filter(|step| step.status == status).map(|step| step.name.clone()).collect()
 }
 
 /// A report with failed gates: not ok, with one diagnostic naming them.
@@ -193,10 +156,7 @@ fn failed_result(report: VerifyReport) -> EngineResult<VerifyReport> {
     let mut diagnostic = Diagnostic::error(
         "VERIFY_FAILED",
         "A verify gate failed",
-        format!(
-            "{} steps failed; each step's command field can be rerun independently.",
-            report.failed
-        ),
+        format!("{} steps failed; each step's command field can be rerun independently.", report.failed),
     );
     diagnostic.facts = serde_json::json!({
         "failed_steps": names_with(&report.steps, StepStatus::Failed),
@@ -213,11 +173,7 @@ fn effect_line(report: &VerifyReport) -> String {
     // in the step list: a run that is green only because something was
     // declared advisory should say so where a reader cannot miss it.
     let advisory = if report.advisory > 0 {
-        format!(
-            ", {} advisory ({})",
-            report.advisory,
-            names_with(&report.steps, StepStatus::Advisory).join(", ")
-        )
+        format!(", {} advisory ({})", report.advisory, names_with(&report.steps, StepStatus::Advisory).join(", "))
     } else {
         String::new()
     };
@@ -264,9 +220,7 @@ mod tests {
         fs::create_dir_all(dir.join("tests")).unwrap();
         fs::write(
             dir.join("project.unone.json"),
-            format!(
-                r#"{{"name": "VerifyFixture", "entry_script": "scripts/main.luau", "test_files": {test_files}}}"#
-            ),
+            format!(r#"{{"name": "VerifyFixture", "entry_script": "scripts/main.luau", "test_files": {test_files}}}"#),
         )
         .unwrap();
         fs::write(dir.join("scripts/main.luau"), script).unwrap();
@@ -295,25 +249,9 @@ return Game
         assert_eq!(report.steps[4].status, StepStatus::NotApplicable);
         assert_eq!(report.step_source, "default");
         assert!(!result.ok, "a project without tests must not pass");
-        assert_eq!(
-            report
-                .steps
-                .iter()
-                .find(|step| step.name == "tests")
-                .unwrap()
-                .status,
-            StepStatus::Failed
-        );
+        assert_eq!(report.steps.iter().find(|step| step.name == "tests").unwrap().status, StepStatus::Failed);
         // A game with no screen is not a failure, it is not applicable.
-        assert_eq!(
-            report
-                .steps
-                .iter()
-                .find(|step| step.name == "layout")
-                .unwrap()
-                .status,
-            StepStatus::NotApplicable
-        );
+        assert_eq!(report.steps.iter().find(|step| step.name == "layout").unwrap().status, StepStatus::NotApplicable);
         // Every step names the command that reproduces it alone.
         assert!(report.steps.iter().all(|step| !step.command.is_empty()));
     }
@@ -328,9 +266,7 @@ return Game
         let write_config = |verify: &str| {
             fs::write(
                 dir.path().join("project.unone.json"),
-                format!(
-                    r#"{{"name": "VerifyPlan", "entry_script": "scripts/main.luau", "verify": {verify}}}"#
-                ),
+                format!(r#"{{"name": "VerifyPlan", "entry_script": "scripts/main.luau", "verify": {verify}}}"#),
             )
             .unwrap();
         };
@@ -343,16 +279,9 @@ return Game
         assert_eq!(names, vec!["assets", "tests"]);
         assert_eq!(report.step_source, "project");
         assert_eq!(report.advisory, 1);
+        assert!(result.ok, "an advisory gate must not fail the run: {:?}", result.diagnostics);
         assert!(
-            result.ok,
-            "an advisory gate must not fail the run: {:?}",
-            result.diagnostics
-        );
-        assert!(
-            result
-                .effects
-                .iter()
-                .any(|effect| effect.contains("advisory (tests)")),
+            result.effects.iter().any(|effect| effect.contains("advisory (tests)")),
             "the run must say which gate was let through: {:?}",
             result.effects
         );
@@ -367,10 +296,7 @@ return Game
             (r#"{"steps": []}"#, "VERIFY_STEPS_EMPTY"),
             (r#"{"steps": ["typechecks"]}"#, "VERIFY_STEP_UNKNOWN"),
             (r#"{"steps": ["tests", "tests"]}"#, "VERIFY_STEP_DUPLICATED"),
-            (
-                r#"{"steps": [{"step": "tests", "command": "npm test"}]}"#,
-                "VERIFY_STEP_NOT_IMPLEMENTED",
-            ),
+            (r#"{"steps": [{"step": "tests", "command": "npm test"}]}"#, "VERIFY_STEP_NOT_IMPLEMENTED"),
         ] {
             write_config(declared);
             let result = verify(dir.path());
@@ -393,29 +319,16 @@ return Game
         )
         .unwrap();
         let report = verify(dir.path()).value.expect("verify reports its steps");
-        let status = |name: &str| {
-            report
-                .steps
-                .iter()
-                .find(|step| step.name == name)
-                .unwrap_or_else(|| panic!("missing step {name}"))
-                .status
-        };
+        let status =
+            |name: &str| report.steps.iter().find(|step| step.name == name).unwrap_or_else(|| panic!("missing step {name}")).status;
         assert_eq!(status("assets"), StepStatus::Passed);
         assert_eq!(status("tests"), StepStatus::Passed);
         assert_eq!(status("layout"), StepStatus::NotApplicable);
 
-        let types = report
-            .steps
-            .iter()
-            .find(|step| step.name == "types")
-            .unwrap();
+        let types = report.steps.iter().find(|step| step.name == "types").unwrap();
         if types.status == StepStatus::Failed {
             assert!(
-                types
-                    .diagnostics
-                    .iter()
-                    .any(|diagnostic| diagnostic.code == "LUAU_ANALYZER_NOT_FOUND"),
+                types.diagnostics.iter().any(|diagnostic| diagnostic.code == "LUAU_ANALYZER_NOT_FOUND"),
                 "types failed for a reason other than a missing analyzer: {:?}",
                 types.diagnostics
             );
@@ -463,19 +376,10 @@ return Game
 
         let result = verify(dir.path());
         let report = result.value.expect("verify reports its steps");
-        let tests = report
-            .steps
-            .iter()
-            .find(|step| step.name == "tests")
-            .expect("tests step");
+        let tests = report.steps.iter().find(|step| step.name == "tests").expect("tests step");
         assert!(!result.ok, "a failed assertion must block activation");
         assert_eq!(tests.status, StepStatus::Failed);
         assert!(tests.summary.contains("0/1 deterministic cases passed"));
-        assert!(
-            tests
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == "TEST_ASSERTIONS_FAILED")
-        );
+        assert!(tests.diagnostics.iter().any(|diagnostic| diagnostic.code == "TEST_ASSERTIONS_FAILED"));
     }
 }

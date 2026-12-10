@@ -31,25 +31,14 @@ fn first_frame_layout_uses_host_safe_bounds_and_default_is_full() {
     let world = boot(None).unwrap().semantic_observations();
     assert_eq!(world["viewport"]["safe"], stage);
     assert_eq!(world["viewport"]["v"]["safeRect"], stage);
-    let world = boot(Some(json!([10, 3, 20, 7])))
-        .unwrap()
-        .semantic_observations();
+    let world = boot(Some(json!([10, 3, 20, 7]))).unwrap().semantic_observations();
     let seen = &world["viewport"];
     assert_eq!(seen["full"], stage);
-    assert_eq!(
-        seen["v"]["safeInsets"],
-        json!({"left":10,"top":3,"right":20,"bottom":7})
-    );
-    assert_eq!(
-        seen["v"]["safeBounds"],
-        json!({"left":10,"top":3,"width":70,"height":90})
-    );
+    assert_eq!(seen["v"]["safeInsets"], json!({"left":10,"top":3,"right":20,"bottom":7}));
+    assert_eq!(seen["v"]["safeBounds"], json!({"left":10,"top":3,"width":70,"height":90}));
     assert_eq!(seen["safe"], json!({"x":10,"y":7,"width":70,"height":90}));
     assert_eq!(seen["v"]["safeRect"], seen["safe"]);
-    assert_eq!(
-        seen["relative"],
-        json!({"x":27.5,"y":16,"width":35,"height":18})
-    );
+    assert_eq!(seen["relative"], json!({"x":27.5,"y":16,"width":35,"height":18}));
 }
 #[test]
 fn changed_insets_bump_only_ui_viewport_revision_and_invalid_insets_are_atomic() {
@@ -61,23 +50,12 @@ fn changed_insets_bump_only_ui_viewport_revision_and_invalid_insets_are_atomic()
     let before = read(&mut runtime);
     runtime.set_viewport_safe_area(9.0, 0.0, 1.0, 4.0).unwrap();
     let changed = read(&mut runtime);
-    assert_eq!(
-        changed["revision"].as_u64(),
-        Some(before["revision"].as_u64().unwrap() + 1)
-    );
+    assert_eq!(changed["revision"].as_u64(), Some(before["revision"].as_u64().unwrap() + 1));
     runtime.set_viewport_safe_area(9.0, 0.0, 1.0, 4.0).unwrap();
     runtime.set_viewport_size(1200, 600).unwrap();
     assert_eq!(read(&mut runtime), changed);
-    for [l, t, r, b] in [
-        [f64::NAN, 0.0, 0.0, 0.0],
-        [-0.5, 0.0, 0.0, 0.0],
-        [0.0, 90.0, 0.0, 10.0],
-        [90.0, 0.0, 11.0, 0.0],
-    ] {
-        assert_eq!(
-            runtime.set_viewport_safe_area(l, t, r, b).unwrap_err().code,
-            "VIEWPORT_SAFE_AREA_INVALID"
-        );
+    for [l, t, r, b] in [[f64::NAN, 0.0, 0.0, 0.0], [-0.5, 0.0, 0.0, 0.0], [0.0, 90.0, 0.0, 10.0], [90.0, 0.0, 11.0, 0.0]] {
+        assert_eq!(runtime.set_viewport_safe_area(l, t, r, b).unwrap_err().code, "VIEWPORT_SAFE_AREA_INVALID");
         assert_eq!(read(&mut runtime), changed);
     }
     runtime.set_viewport_safe_area(0.0, 0.0, 0.0, 0.0).unwrap();

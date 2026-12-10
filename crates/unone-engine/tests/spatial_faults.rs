@@ -2,24 +2,28 @@
 //! lifecycle contracts; they do not claim to reproduce a hardware device loss.
 use serde_json::json;
 use std::{cell::Cell, rc::Rc};
+use unone_engine::spatial::{SpatialBatch, SpatialBatchResult, SpatialExecutionProfile, SpatialExecutor, execute_cpu};
 use unone_engine::{EngineRuntime, HostProject, observation_digest};
-use unone_engine::spatial::{
-    SpatialBatch, SpatialBatchResult, SpatialExecutionProfile, SpatialExecutor, execute_cpu,
-};
 
 fn runtime(source: &str) -> EngineRuntime {
-    HostProject::parse(&serde_json::to_vec(&json!({
-        "config": {
-            "name": "spatial-fault-injection", "entry_script": "main.luau",
-            "systems": {
-                "physics2d": false, "physics3d": false, "camera2d": false,
-                "camera3d": false, "random": false, "ui": false, "save": false,
-                "audio": false, "spine": false, "particle": false,
-                "effekseer": false, "jobs": false
-            }
-        },
-        "script": source, "scene": {"entities": []}
-    })).unwrap()).unwrap().into_runtime(42).unwrap()
+    HostProject::parse(
+        &serde_json::to_vec(&json!({
+            "config": {
+                "name": "spatial-fault-injection", "entry_script": "main.luau",
+                "systems": {
+                    "physics2d": false, "physics3d": false, "camera2d": false,
+                    "camera3d": false, "random": false, "ui": false, "save": false,
+                    "audio": false, "spine": false, "particle": false,
+                    "effekseer": false, "jobs": false
+                }
+            },
+            "script": source, "scene": {"entities": []}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+    .into_runtime(42)
+    .unwrap()
 }
 
 const ONE_BATCH: &str = r#"
@@ -45,25 +49,20 @@ return {
 struct FailSecondBatch(Rc<Cell<usize>>);
 
 impl SpatialExecutor for FailSecondBatch {
-    fn name(&self) -> &str { "injected-device" }
+    fn name(&self) -> &str {
+        "injected-device"
+    }
 
     fn execute(&mut self, batch: &SpatialBatch) -> Result<SpatialBatchResult, String> {
         let call = self.0.get() + 1;
         self.0.set(call);
-        if call == 2 {
-            Err("synthetic device lost on second batch".into())
-        } else {
-            execute_cpu(batch)
-        }
+        if call == 2 { Err("synthetic device lost on second batch".into()) } else { execute_cpu(batch) }
     }
 }
 
 #[test]
 fn terminal_executor_failure_does_not_partially_commit_a_multi_batch_tick() {
-    let source = ONE_BATCH.replace(
-        "elseif phase == 2 then",
-        "api.spatial.submit(index, {})\n        elseif phase == 2 then",
-    );
+    let source = ONE_BATCH.replace("elseif phase == 2 then", "api.spatial.submit(index, {})\n        elseif phase == 2 then");
     let calls = Rc::new(Cell::new(0));
     let mut runtime = runtime(&source);
     runtime.set_spatial_executor(Box::new(FailSecondBatch(Rc::clone(&calls)))).unwrap();
@@ -97,9 +96,12 @@ fn rejected_completion_attempts_preserve_state_and_allow_the_valid_retry() {
     let result = execute_cpu(&task.batch).unwrap();
     let digest = observation_digest(&runtime.observe()).unwrap();
     let profile = runtime.spatial_profile();
-    let mut wrong_version = result.clone(); wrong_version.version += 1;
-    let mut missing_query = result.clone(); missing_query.results.clear();
-    let mut foreign_hit = result.clone(); foreign_hit.results[0].hits[0].id = 999;
+    let mut wrong_version = result.clone();
+    wrong_version.version += 1;
+    let mut missing_query = result.clone();
+    missing_query.results.clear();
+    let mut foreign_hit = result.clone();
+    foreign_hit.results[0].hits[0].id = 999;
     for invalid in [wrong_version, missing_query, foreign_hit] {
         assert!(runtime.complete_spatial_task(task.id, invalid).is_err());
         assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
@@ -108,8 +110,11 @@ fn rejected_completion_attempts_preserve_state_and_allow_the_valid_retry() {
     }
     assert!(runtime.complete_spatial_task(task.id + 1_000, result.clone()).is_err());
     let invalid_profile = SpatialExecutionProfile {
-        clock: "host_monotonic".into(), total_ms: f64::NAN,
-        phases_ms: Default::default(), upload_bytes: 0, readback_bytes: 0,
+        clock: "host_monotonic".into(),
+        total_ms: f64::NAN,
+        phases_ms: Default::default(),
+        upload_bytes: 0,
+        readback_bytes: 0,
         gpu_kernel_unavailable_reason: Some("Synthetic external executor has no GPU timestamps".into()),
     };
     assert!(runtime.complete_spatial_task_with_profile(task.id, result.clone(), Some(invalid_profile)).is_err());
@@ -145,7 +150,8 @@ fn host_fault_retires_late_work_and_successful_reload_restores_the_existing_back
     assert!(runtime.tick().unwrap_err().explanation.contains("SPATIAL_FAILED"));
     assert_eq!(runtime.current_frame(), 1);
     assert_eq!(runtime.spatial_profile(), fault_profile);
-    let replacement = format!(r#"
+    let replacement = format!(
+        r#"
 local index, ticket, phase = {index}, nil, 0
 return {{
     start = function() error('reload must not rerun start') end,
@@ -163,7 +169,8 @@ return {{
         end
     end,
 }}
-"#);
+"#
+    );
     runtime.reload_source(replacement).unwrap();
     assert_eq!(runtime.spatial_report()["backend"], "injected-external");
     assert_eq!(runtime.spatial_report()["indices"], 1);
@@ -198,7 +205,8 @@ fn failed_reload_preserves_pending_work_profiles_and_future_handles() {
     let before_digest = observation_digest(&tested.observe()).unwrap();
     let before_profile = tested.spatial_profile();
     let before_report = tested.spatial_report();
-    let rejected = format!(r#"return {{
+    let rejected = format!(
+        r#"return {{
         start = function() end,
         onReload = function(api)
             api.spatial.update({index}, {{{{id=99,position={{99,0,0}},radius=1}}}})
@@ -206,7 +214,8 @@ fn failed_reload_preserves_pending_work_profiles_and_future_handles() {
             error('synthetic candidate rejection')
         end,
         update = function() end,
-    }}"#);
+    }}"#
+    );
     assert!(tested.reload_source(rejected).unwrap_err().explanation.contains("synthetic candidate rejection"));
     assert_eq!(observation_digest(&tested.observe()).unwrap(), before_digest);
     assert_eq!(tested.spatial_profile(), before_profile);

@@ -12,11 +12,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "Publish the game's current serializable save payload for the host to persist.",
             "When the game schema must be saved at an explicit checkpoint.",
             "Do not write every frame, and do not use an observation or platform file path as a save API.",
-            vec![parameter(
-                "value",
-                "SaveValue",
-                "A game-defined serializable save payload; the engine does not interpret its schema.",
-            )],
+            vec![parameter("value", "SaveValue", "A game-defined serializable save payload; the engine does not interpret its schema.")],
             "(): no additional data on success.",
             vec!["Replace the save payload currently pending host persistence"],
             "After the call, the host can read the latest payload through the runtime/platform adapter; the payload survives a script reload.",

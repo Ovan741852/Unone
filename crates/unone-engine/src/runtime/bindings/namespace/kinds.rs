@@ -136,10 +136,30 @@ impl Gate for PerFunction {
     }
 }
 
-#[cfg_attr(not(any(feature = "audio", feature = "camera3d", feature = "random", feature = "physics2d", feature = "physics3d", feature = "spine", feature = "particle", feature = "effekseer", feature = "jobs", feature = "save")), allow(dead_code))]
+#[cfg_attr(
+    not(any(
+        feature = "audio",
+        feature = "camera3d",
+        feature = "random",
+        feature = "physics2d",
+        feature = "physics3d",
+        feature = "spine",
+        feature = "particle",
+        feature = "effekseer",
+        feature = "jobs",
+        feature = "save"
+    )),
+    allow(dead_code)
+)]
 impl<'a> Namespace<'a, Whole> {
     /// A namespace switched by `system` as a whole.
-    pub(in crate::runtime::bindings) fn whole(lua: &'a Lua, state: &'a ApiState, systems: &SystemSettings, path: &'static str, system: &'static str) -> mlua::Result<Self> {
+    pub(in crate::runtime::bindings) fn whole(
+        lua: &'a Lua,
+        state: &'a ApiState,
+        systems: &SystemSettings,
+        path: &'static str,
+        system: &'static str,
+    ) -> mlua::Result<Self> {
         assert_system_id(system);
         Ok(Namespace::with_gate(lua, state, systems, path, lua.create_table()?, Whole(system)))
     }
@@ -147,7 +167,12 @@ impl<'a> Namespace<'a, Whole> {
 
 impl<'a> Namespace<'a, Ungated> {
     /// A namespace no system switch turns off.
-    pub(in crate::runtime::bindings) fn ungated(lua: &'a Lua, state: &'a ApiState, systems: &SystemSettings, path: &'static str) -> mlua::Result<Self> {
+    pub(in crate::runtime::bindings) fn ungated(
+        lua: &'a Lua,
+        state: &'a ApiState,
+        systems: &SystemSettings,
+        path: &'static str,
+    ) -> mlua::Result<Self> {
         Ok(Namespace::with_gate(lua, state, systems, path, lua.create_table()?, Ungated))
     }
 
@@ -161,7 +186,12 @@ impl<'a> Namespace<'a, Ungated> {
 #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))]
 impl<'a> Namespace<'a, PerFunction> {
     /// A namespace whose functions each say which system they need.
-    pub(in crate::runtime::bindings) fn per_function(lua: &'a Lua, state: &'a ApiState, systems: &SystemSettings, path: &'static str) -> mlua::Result<Self> {
+    pub(in crate::runtime::bindings) fn per_function(
+        lua: &'a Lua,
+        state: &'a ApiState,
+        systems: &SystemSettings,
+        path: &'static str,
+    ) -> mlua::Result<Self> {
         Ok(Namespace::with_gate(lua, state, systems, path, lua.create_table()?, PerFunction))
     }
 }
@@ -169,14 +199,22 @@ impl<'a> Namespace<'a, PerFunction> {
 /// Registration in a namespace whose functions say nothing about systems.
 impl<G: NoNeeds> Namespace<'_, G> {
     /// A function that only looks at the simulation; it may run anywhere.
-    pub(in crate::runtime::bindings) fn read<A: Args, R: Out>(&self, name: &'static str, f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn read<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_read(name, (), f)
     }
 
     /// A function that changes the simulation, or what the host is asked to
     /// do. It refuses inside a UI view callback, where a change would happen
     /// on one host and not in replay.
-    pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(&self, name: &'static str, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_change(name, (), f)
     }
 
@@ -184,7 +222,11 @@ impl<G: NoNeeds> Namespace<'_, G> {
     /// trace, the script profile), which rollback ignores. It changes no
     /// replay state and returns nothing to the game, so it may run anywhere,
     /// as a read may.
-    pub(in crate::runtime::bindings) fn note<A: Args>(&self, name: &'static str, f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn note<A: Args>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_note(name, (), f)
     }
 
@@ -193,17 +235,29 @@ impl<G: NoNeeds> Namespace<'_, G> {
     // may return Luau values. Each is on the `RAW` list with its reason.
 
     /// A raw `read`: looks at Sim cells only.
-    pub(in crate::runtime::bindings) fn raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_raw_read(name, (), f)
     }
 
     /// A raw `change`: refuses inside a UI view first.
-    pub(in crate::runtime::bindings) fn raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_raw_change(name, (), f)
     }
 
     /// A raw `note`: it gets [`Host`].
-    pub(in crate::runtime::bindings) fn raw_note<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &Host<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn raw_note<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        f: impl Fn(&Lua, &Host<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_raw_note(name, (), f)
     }
 }
@@ -212,12 +266,22 @@ impl<G: NoNeeds> Namespace<'_, G> {
 #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))]
 impl Namespace<'_, PerFunction> {
     /// As the [`NoNeeds`] `read`, after checking `needs`.
-    pub(in crate::runtime::bindings) fn read<A: Args, R: Out>(&self, name: &'static str, needs: Needs, f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn read<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        needs: Needs,
+        f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_read(name, needs, f)
     }
 
     /// As the [`NoNeeds`] `change`, after checking `needs`.
-    pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(&self, name: &'static str, needs: Needs, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        needs: Needs,
+        f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         self.add_change(name, needs, f)
     }
 }

@@ -1,6 +1,10 @@
 use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Value, value::RawValue};
-use std::{collections::{BTreeMap, BTreeSet}, ops::Index, sync::{Arc, OnceLock}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Index,
+    sync::{Arc, OnceLock},
+};
 
 #[derive(Debug)]
 struct Field {
@@ -19,9 +23,7 @@ impl Field {
             Value::String(text) => text.len() >= 1024,
             _ => false,
         };
-        keeps.then(|| &**self.compact.get_or_init(|| {
-            serde_json::value::to_raw_value(&self.value).expect("JSON value is serializable")
-        }))
+        keeps.then(|| &**self.compact.get_or_init(|| serde_json::value::to_raw_value(&self.value).expect("JSON value is serializable")))
     }
 }
 
@@ -49,11 +51,7 @@ impl ObservationFields {
     fn replace(&mut self, key: String, value: Value) -> Option<Arc<Field>> {
         let fields = Arc::make_mut(&mut self.0);
         let next = Arc::new(Field { value, compact: OnceLock::new() });
-        if let Some(old) = fields.get_mut(key.as_str()) {
-            Some(std::mem::replace(old, next))
-        } else {
-            fields.insert(key.into(), next)
-        }
+        if let Some(old) = fields.get_mut(key.as_str()) { Some(std::mem::replace(old, next)) } else { fields.insert(key.into(), next) }
     }
 
     pub(crate) fn set(&mut self, key: String, value: Value) {
@@ -66,11 +64,21 @@ impl ObservationFields {
             Err(shared) => shared.value.clone(),
         })
     }
-    pub fn clear(&mut self) { *self = Self::default(); }
-    pub fn get(&self, key: &str) -> Option<&Value> { self.0.get(key).map(|field| &field.value) }
-    pub fn contains_key(&self, key: &str) -> bool { self.0.contains_key(key) }
-    pub fn len(&self) -> usize { self.0.len() }
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.0.get(key).map(|field| &field.value)
+    }
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Value)> {
         self.0.iter().map(|(key, field)| (key.as_ref(), &field.value))
     }
@@ -91,10 +99,15 @@ impl ObservationFields {
         impl Serialize for Compact<'_> {
             fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 let read = |key: &Arc<str>| self.1.is_none_or(|keys| keys.contains(key));
-                let count = match self.1 { None => self.0.len(), Some(_) => self.0.0.keys().filter(|key| read(key)).count() };
+                let count = match self.1 {
+                    None => self.0.len(),
+                    Some(_) => self.0.0.keys().filter(|key| read(key)).count(),
+                };
                 let mut map = serializer.serialize_map(Some(count))?;
                 for (key, field) in self.0.0.iter() {
-                    if !read(key) { continue; }
+                    if !read(key) {
+                        continue;
+                    }
                     match field.kept_json() {
                         Some(json) => map.serialize_entry(key, json)?,
                         None => map.serialize_entry(key, &field.value)?,
@@ -109,10 +122,14 @@ impl ObservationFields {
 
 impl Index<&str> for ObservationFields {
     type Output = Value;
-    fn index(&self, key: &str) -> &Value { &self.0[key].value }
+    fn index(&self, key: &str) -> &Value {
+        &self.0[key].value
+    }
 }
 impl PartialEq for ObservationFields {
-    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) || self.iter().eq(other.iter()) }
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.iter().eq(other.iter())
+    }
 }
 impl Serialize for ObservationFields {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

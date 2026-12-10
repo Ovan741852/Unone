@@ -18,8 +18,7 @@ struct Vertex {
 }
 
 impl Vertex {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-        wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x3];
+    const ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x3];
 
     fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
@@ -46,8 +45,7 @@ impl Renderer {
     fn clamp_surface_size(width: u32, height: u32, max: u32) -> (u32, u32) {
         let (width, height, max) = (width.max(1), height.max(1), max.max(1));
         let scale = (f64::from(max) / f64::from(width.max(height))).min(1.0);
-        ((f64::from(width) * scale).round().max(1.0) as u32,
-         (f64::from(height) * scale).round().max(1.0) as u32)
+        ((f64::from(width) * scale).round().max(1.0) as u32, (f64::from(height) * scale).round().max(1.0) as u32)
     }
 
     fn surface_size(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
@@ -80,9 +78,7 @@ impl Renderer {
         instance: &wgpu::Instance,
         window: &Arc<Window>,
     ) -> Result<(wgpu::Surface<'static>, wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|err| err.to_string())?;
+        let surface = instance.create_surface(window.clone()).map_err(|err| err.to_string())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -123,16 +119,10 @@ impl Renderer {
             .find(wgpu::TextureFormat::is_srgb)
             .or_else(|| capabilities.formats.first().copied())
             .ok_or_else(|| "GPU surface reported no supported texture formats".to_string())?;
-        let present_mode = capabilities
-            .present_modes
-            .first()
-            .copied()
-            .ok_or_else(|| "GPU surface reported no supported present modes".to_string())?;
-        let alpha_mode = capabilities
-            .alpha_modes
-            .first()
-            .copied()
-            .ok_or_else(|| "GPU surface reported no supported alpha modes".to_string())?;
+        let present_mode =
+            capabilities.present_modes.first().copied().ok_or_else(|| "GPU surface reported no supported present modes".to_string())?;
+        let alpha_mode =
+            capabilities.alpha_modes.first().copied().ok_or_else(|| "GPU surface reported no supported alpha modes".to_string())?;
         let (width, height) = Self::surface_size(device, width, height);
         Ok(wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -154,13 +144,11 @@ impl Renderer {
         });
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("unone-preview-pipeline"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("unone-preview-layout"),
-                    bind_group_layouts: &[],
-                    immediate_size: 0,
-                }),
-            ),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("unone-preview-layout"),
+                bind_group_layouts: &[],
+                immediate_size: 0,
+            })),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
@@ -205,11 +193,7 @@ impl Renderer {
 
     /// World units the camera shows, given what the scene declared.
     fn visible_extent(&self, snapshot: &WorldSnapshot) -> (f64, f64) {
-        let zoom = if snapshot.camera.zoom > 0.0 {
-            snapshot.camera.zoom
-        } else {
-            1.0
-        };
+        let zoom = if snapshot.camera.zoom > 0.0 { snapshot.camera.zoom } else { 1.0 };
         let height = snapshot.camera.view_height / zoom;
         (height * self.aspect(), height)
     }
@@ -219,10 +203,7 @@ impl Renderer {
         let normalized = normalize_window_pointer(self.window_size, x, y);
         let view_x = normalized.x - 0.5;
         let view_y = normalized.y - 0.5;
-        Vec2 {
-            x: snapshot.camera.position.x + view_x * visible_width,
-            y: snapshot.camera.position.y + view_y * visible_height,
-        }
+        Vec2 { x: snapshot.camera.position.x + view_x * visible_width, y: snapshot.camera.position.y + view_y * visible_height }
     }
 
     fn aspect(&self) -> f64 {
@@ -252,19 +233,11 @@ impl Renderer {
             }
             // Centred on the entity and never clamped, so an entity outside
             // the camera's declared view is visibly outside it.
-            let size = entity
-                .sprite
-                .as_ref()
-                .map(|sprite| (sprite.size.x, sprite.size.y))
-                .unwrap_or((1.0, 1.0));
+            let size = entity.sprite.as_ref().map(|sprite| (sprite.size.x, sprite.size.y)).unwrap_or((1.0, 1.0));
             let width = (size.0 / visible_width * 2.0) as f32;
             let height = (size.1 / visible_height * 2.0) as f32;
-            let x = ((entity.transform.x - snapshot.camera.position.x) / visible_width * 2.0)
-                as f32
-                - width / 2.0;
-            let y = ((entity.transform.y - snapshot.camera.position.y) / visible_height * 2.0)
-                as f32
-                - height / 2.0;
+            let x = ((entity.transform.x - snapshot.camera.position.x) / visible_width * 2.0) as f32 - width / 2.0;
+            let y = ((entity.transform.y - snapshot.camera.position.y) / visible_height * 2.0) as f32 - height / 2.0;
             let color = match entity.rigidbody.as_ref().map(|body| body.body_type) {
                 Some(unone_engine::RigidBodyType::Dynamic) => [0.9, 0.2, 0.15],
                 Some(unone_engine::RigidBodyType::Static) => [0.3, 0.65, 0.9],
@@ -279,8 +252,7 @@ impl Renderer {
         let vertices = self.vertices(snapshot);
         self.ensure_vertex_buffer(vertices.len());
         if !vertices.is_empty() {
-            self.queue
-                .write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+            self.queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
         }
         vertices.len() as u32
     }
@@ -291,8 +263,7 @@ impl Renderer {
         }
         let vertex_count = self.upload_vertices(snapshot);
         let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
+            wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 return Ok(());
             }
@@ -304,14 +275,8 @@ impl Renderer {
                 return Err("surface validation failed".to_string());
             }
         };
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("unone-preview-encoder"),
-            });
+        let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("unone-preview-encoder") });
         self.draw_pass(&mut encoder, &view, vertex_count);
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(output);
@@ -327,12 +292,7 @@ impl Renderer {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.04,
-                            g: 0.05,
-                            b: 0.08,
-                            a: 1.0,
-                        }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.04, g: 0.05, b: 0.08, a: 1.0 }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -359,22 +319,12 @@ impl Renderer {
 /// Two triangles covering the rectangle with its lower left corner at `at`,
 /// in clip space.
 fn rect_vertices([x, y]: [f32; 2], [width, height]: [f32; 2], color: [f32; 3]) -> [Vertex; 6] {
-    [
-        [x, y],
-        [x + width, y],
-        [x + width, y + height],
-        [x, y],
-        [x + width, y + height],
-        [x, y + height],
-    ]
-    .map(|position| Vertex { position, color })
+    [[x, y], [x + width, y], [x + width, y + height], [x, y], [x + width, y + height], [x, y + height]]
+        .map(|position| Vertex { position, color })
 }
 
 pub(super) fn normalize_window_pointer(size: (u32, u32), x: f64, y: f64) -> Vec2 {
-    Vec2 {
-        x: x / f64::from(size.0.max(1)),
-        y: 1.0 - y / f64::from(size.1.max(1)),
-    }
+    Vec2 { x: x / f64::from(size.0.max(1)), y: 1.0 - y / f64::from(size.1.max(1)) }
 }
 
 const SHADER: &str = r#"

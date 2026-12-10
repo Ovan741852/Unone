@@ -27,8 +27,7 @@ mod sources;
 pub const MAX_LIVE_AUDIO_LOOPS: usize = 64;
 
 /// Rules this build acts on. Named here so an error can list them.
-pub const IMPLEMENTED_AUDIO_RULES: [&str; 4] =
-    ["exclusive", "fade_in_frames", "fade_out_frames", "volume"];
+pub const IMPLEMENTED_AUDIO_RULES: [&str; 4] = ["exclusive", "fade_in_frames", "fade_out_frames", "volume"];
 
 fn default_volume() -> f64 {
     1.0
@@ -195,11 +194,7 @@ impl AudioMix {
     /// A game that never touches the mix keeps the observation it had, so
     /// existing digests do not change.
     pub fn is_default(&self, config: &AudioConfig) -> bool {
-        self.master == 1.0
-            && self
-                .categories
-                .iter()
-                .all(|(name, level)| *level == config.category(name).volume)
+        self.master == 1.0 && self.categories.iter().all(|(name, level)| *level == config.category(name).volume)
     }
 }
 
@@ -271,9 +266,7 @@ pub struct AudioChange {
 
 fn check_speed(speed: f64) -> Result<f64, String> {
     if !speed.is_finite() || speed <= 0.0 {
-        return Err(format!(
-            "Audio speed must be a finite number greater than 0; received {speed}."
-        ));
+        return Err(format!("Audio speed must be a finite number greater than 0; received {speed}."));
     }
     Ok(speed)
 }
@@ -290,9 +283,7 @@ impl AudioOptions {
         let volume = self.volume.unwrap_or(1.0);
         let speed = self.speed.unwrap_or(1.0);
         if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
-            return Err(format!(
-                "Audio volume must be between 0 and 1; received {volume}."
-            ));
+            return Err(format!("Audio volume must be between 0 and 1; received {volume}."));
         }
         check_speed(speed)?;
         check_pan(self.pan.unwrap_or(0.0))?;
@@ -318,9 +309,7 @@ pub struct AudioBus {
 
 fn check_volume(volume: f64, what: &str) -> Result<f64, String> {
     if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
-        return Err(format!(
-            "The volume for audio '{what}' must be between 0 and 1; received {volume}."
-        ));
+        return Err(format!("The volume for audio '{what}' must be between 0 and 1; received {volume}."));
     }
     Ok(volume)
 }
@@ -393,25 +382,17 @@ mod tests {
     fn bus(json: serde_json::Value) -> AudioBus {
         let config: AudioConfig = serde_json::from_value(json).unwrap();
         config.validate().unwrap();
-        AudioBus {
-            config,
-            ..AudioBus::default()
-        }
+        AudioBus { config, ..AudioBus::default() }
     }
 
     fn in_category(name: &str) -> AudioOptions {
-        AudioOptions {
-            category: Some(name.to_string()),
-            ..AudioOptions::default()
-        }
+        AudioOptions { category: Some(name.to_string()), ..AudioOptions::default() }
     }
 
     #[test]
     fn a_one_shot_exists_only_for_the_frame_it_fired() {
         let mut audio = AudioBus::default();
-        audio
-            .play("sfx://click", &AudioOptions::default(), 1)
-            .unwrap();
+        audio.play("sfx://click", &AudioOptions::default(), 1).unwrap();
         assert_eq!(audio.events.len(), 1);
         assert!(audio.loops.is_empty(), "a one-shot is never a live source");
 
@@ -427,20 +408,12 @@ mod tests {
         let mut audio = bus(serde_json::json!({
             "categories": { "bgm": { "exclusive": true, "fade_out_frames": 30 } }
         }));
-        let first = audio
-            .start_loop("music://lobby", &in_category("bgm"), 0)
-            .unwrap();
+        let first = audio.start_loop("music://lobby", &in_category("bgm"), 0).unwrap();
         audio.end_frame(0);
 
-        let second = audio
-            .start_loop("music://game", &in_category("bgm"), 100)
-            .unwrap();
+        let second = audio.start_loop("music://game", &in_category("bgm"), 100).unwrap();
         assert_ne!(first, second);
-        let fading = audio
-            .loops
-            .iter()
-            .find(|source| source.handle == first)
-            .expect("the previous track is still fading, not gone");
+        let fading = audio.loops.iter().find(|source| source.handle == first).expect("the previous track is still fading, not gone");
         assert_eq!(fading.phase, AudioPhase::FadingOut);
         assert_eq!(fading.phase_started_frame, 100);
         assert_eq!(fading.phase_frames, 30);
@@ -453,10 +426,7 @@ mod tests {
             "a fade must last its full length: 30 frames from 100 means through 130"
         );
         audio.end_frame(130);
-        assert!(
-            !audio.loops.iter().any(|source| source.handle == first),
-            "the fade ends on the exact frame the engine decided"
-        );
+        assert!(!audio.loops.iter().any(|source| source.handle == first), "the fade ends on the exact frame the engine decided");
         assert!(audio.loops.iter().any(|source| source.handle == second));
     }
 
@@ -465,9 +435,7 @@ mod tests {
         let mut audio = bus(serde_json::json!({
             "categories": { "bgm": { "fade_in_frames": 10 } }
         }));
-        audio
-            .start_loop("music://lobby", &in_category("bgm"), 0)
-            .unwrap();
+        audio.start_loop("music://lobby", &in_category("bgm"), 0).unwrap();
         assert_eq!(audio.loops[0].phase, AudioPhase::FadingIn);
         for frame in 0..=9 {
             audio.end_frame(frame);
@@ -481,16 +449,8 @@ mod tests {
     #[test]
     fn handles_are_ordered_so_the_same_input_reads_the_same() {
         let mut audio = AudioBus::default();
-        assert_eq!(
-            audio.play("sfx://a", &AudioOptions::default(), 0).unwrap(),
-            "audio-1"
-        );
-        assert_eq!(
-            audio
-                .start_loop("music://b", &AudioOptions::default(), 0)
-                .unwrap(),
-            "audio-2"
-        );
+        assert_eq!(audio.play("sfx://a", &AudioOptions::default(), 0).unwrap(), "audio-1");
+        assert_eq!(audio.start_loop("music://b", &AudioOptions::default(), 0).unwrap(), "audio-2");
         assert!(audio.stop("audio-2", 0));
         assert!(!audio.stop("audio-2", 0), "stopping twice reports false");
         assert_eq!(audio.stop_all(0), 0);
@@ -499,41 +459,23 @@ mod tests {
     #[test]
     fn bad_values_are_refused_and_change_nothing() {
         let mut audio = AudioBus::default();
-        for options in [
-            AudioOptions {
-                volume: Some(1.5),
-                ..AudioOptions::default()
-            },
-            AudioOptions {
-                speed: Some(0.0),
-                ..AudioOptions::default()
-            },
-        ] {
+        for options in
+            [AudioOptions { volume: Some(1.5), ..AudioOptions::default() }, AudioOptions { speed: Some(0.0), ..AudioOptions::default() }]
+        {
             assert!(audio.play("sfx://x", &options, 0).is_err());
         }
         assert!(audio.play("  ", &AudioOptions::default(), 0).is_err());
-        assert!(
-            audio.events.is_empty() && audio.loops.is_empty(),
-            "a refused call must leave no trace"
-        );
-        assert!(
-            audio
-                .start_loop("music://x", &AudioOptions::default(), 0)
-                .is_ok()
-        );
+        assert!(audio.events.is_empty() && audio.loops.is_empty(), "a refused call must leave no trace");
+        assert!(audio.start_loop("music://x", &AudioOptions::default(), 0).is_ok());
     }
 
     #[test]
     fn the_loop_limit_is_refused_rather_than_grown_past() {
         let mut audio = AudioBus::default();
         for _ in 0..super::MAX_LIVE_AUDIO_LOOPS {
-            audio
-                .start_loop("music://x", &AudioOptions::default(), 0)
-                .unwrap();
+            audio.start_loop("music://x", &AudioOptions::default(), 0).unwrap();
         }
-        let error = audio
-            .start_loop("music://x", &AudioOptions::default(), 0)
-            .unwrap_err();
+        let error = audio.start_loop("music://x", &AudioOptions::default(), 0).unwrap_err();
         assert!(error.contains("api.audio.stop"), "{error}");
     }
 
@@ -544,10 +486,7 @@ mod tests {
         let mut audio = bus(serde_json::json!({
             "categories": { "bgm": { "volume": 0.5 } }
         }));
-        assert!(
-            audio.mix().is_default(&audio.config),
-            "a game that changed nothing must not change its observation"
-        );
+        assert!(audio.mix().is_default(&audio.config), "a game that changed nothing must not change its observation");
         assert_eq!(audio.category_volume("bgm"), 0.5, "the declared level");
         assert_eq!(audio.category_volume("sfx"), 1.0, "an undeclared category");
 
@@ -560,11 +499,7 @@ mod tests {
 
         assert!(audio.set_master_volume(1.5).is_err());
         assert!(audio.set_category_volume("", 0.5).is_err());
-        assert_eq!(
-            audio.mix().master,
-            0.8,
-            "a refused change leaves the mix alone"
-        );
+        assert_eq!(audio.mix().master, 0.8, "a refused change leaves the mix alone");
     }
 
     /// Pausing must not consume the fade, or leaving a pause menu jumps the
@@ -574,9 +509,7 @@ mod tests {
         let mut audio = bus(serde_json::json!({
             "categories": { "bgm": { "fade_in_frames": 10 } }
         }));
-        let handle = audio
-            .start_loop("music://lobby", &in_category("bgm"), 0)
-            .unwrap();
+        let handle = audio.start_loop("music://lobby", &in_category("bgm"), 0).unwrap();
         for frame in 0..=4 {
             audio.end_frame(frame);
         }
@@ -585,26 +518,14 @@ mod tests {
         for frame in 5..=100 {
             audio.end_frame(frame);
         }
-        assert_eq!(
-            audio.loops[0].phase,
-            AudioPhase::FadingIn,
-            "a paused fade must not run out on its own"
-        );
+        assert_eq!(audio.loops[0].phase, AudioPhase::FadingIn, "a paused fade must not run out on its own");
         assert!(audio.set_paused(&handle, false));
         for frame in 101..=105 {
             audio.end_frame(frame);
         }
-        assert_eq!(
-            audio.loops[0].phase,
-            AudioPhase::FadingIn,
-            "5 of the 6 remaining frames is still not the whole fade"
-        );
+        assert_eq!(audio.loops[0].phase, AudioPhase::FadingIn, "5 of the 6 remaining frames is still not the whole fade");
         audio.end_frame(106);
-        assert_eq!(
-            audio.loops[0].phase,
-            AudioPhase::Playing,
-            "the fade finishes after exactly the frames it had left"
-        );
+        assert_eq!(audio.loops[0].phase, AudioPhase::Playing, "the fade finishes after exactly the frames it had left");
         assert_eq!(audio.set_all_paused(true), 1);
         assert_eq!(audio.set_all_paused(true), 0);
     }
@@ -614,16 +535,7 @@ mod tests {
     #[test]
     fn an_attached_loop_follows_its_entity_and_stops_when_it_is_gone() {
         let mut audio = AudioBus::default();
-        audio
-            .start_loop(
-                "sfx://engine",
-                &AudioOptions {
-                    entity: Some("car".to_string()),
-                    ..AudioOptions::default()
-                },
-                0,
-            )
-            .unwrap();
+        audio.start_loop("sfx://engine", &AudioOptions { entity: Some("car".to_string()), ..AudioOptions::default() }, 0).unwrap();
         audio.end_frame(0);
         audio.begin_frame(1);
 

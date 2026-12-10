@@ -3,8 +3,10 @@
 //! length. Production parity runs on a production feature set:
 //! cargo test -p unone-engine --no-default-features --features all-systems --test script_bytecode
 use std::collections::BTreeMap;
-use unone_engine::{HostProject, ScriptBytecodeDecl, ScriptModuleBytecodeDecl, SCRIPT_BYTECODE_DATA_ID, SCRIPT_MODULE_BYTECODE_DATA_ID,
-    compile_production_modules, compile_production_script};
+use unone_engine::{
+    HostProject, SCRIPT_BYTECODE_DATA_ID, SCRIPT_MODULE_BYTECODE_DATA_ID, ScriptBytecodeDecl, ScriptModuleBytecodeDecl,
+    compile_production_modules, compile_production_script,
+};
 #[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
 use unone_engine::{InputFrame, observation_digest};
 
@@ -12,14 +14,24 @@ const SCRIPT: &str = "local n=0\nreturn {start=function(api) api.observation.set
 
 fn payload(script: &str, bytecode: Option<&ScriptBytecodeDecl>) -> Vec<u8> {
     let mut value = serde_json::json!({"config":{"name":"bytecode","entry_script":"main.luau"},"script":script});
-    if let Some(decl) = bytecode { value["script_bytecode"] = serde_json::to_value(decl).unwrap(); }
+    if let Some(decl) = bytecode {
+        value["script_bytecode"] = serde_json::to_value(decl).unwrap();
+    }
     serde_json::to_vec(&value).unwrap()
 }
-fn load(script: &str, bytecode: Option<&ScriptBytecodeDecl>, data: BTreeMap<String, Vec<u8>>) -> Result<unone_engine::EngineRuntime, String> {
+fn load(
+    script: &str,
+    bytecode: Option<&ScriptBytecodeDecl>,
+    data: BTreeMap<String, Vec<u8>>,
+) -> Result<unone_engine::EngineRuntime, String> {
     HostProject::parse(&payload(script, bytecode)).and_then(|p| p.into_runtime_with_data(7, data)).map_err(|d| d.explanation)
 }
-fn error(result: Result<unone_engine::EngineRuntime, String>) -> String { result.err().expect("expected a rejected load") }
-fn staged(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> { BTreeMap::from([(SCRIPT_BYTECODE_DATA_ID.to_string(), bytes.to_vec())]) }
+fn error(result: Result<unone_engine::EngineRuntime, String>) -> String {
+    result.err().expect("expected a rejected load")
+}
+fn staged(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    BTreeMap::from([(SCRIPT_BYTECODE_DATA_ID.to_string(), bytes.to_vec())])
+}
 
 #[test]
 fn a_leading_tab_is_source_text_not_bytecode() {
@@ -58,7 +70,9 @@ fn precompiled_entry_matches_source_every_frame_including_errors() {
         let (a, b) = (source.tick_with_input(&idle), bytecode.tick_with_input(&idle));
         // Runtime errors carry the same chunk name and line from either form.
         assert_eq!(a.as_ref().err().map(|d| &d.explanation), b.as_ref().err().map(|d| &d.explanation));
-        if a.is_err() { return; }
+        if a.is_err() {
+            return;
+        }
         assert_eq!(observation_digest(&source.observe()).unwrap(), observation_digest(&bytecode.observe()).unwrap());
     }
     panic!("the fixture should reach its scripted error");
@@ -88,8 +102,12 @@ fn modules_payload(entry: Option<&ScriptBytecodeDecl>, sources: bool, modules: O
         Some(decl) => value["script_bytecode"] = serde_json::to_value(decl).unwrap(),
         None => value["script"] = MAIN.into(),
     }
-    if sources { value["script_modules"] = serde_json::to_value(module_sources()).unwrap(); }
-    if let Some(decl) = modules { value["script_module_bytecode"] = serde_json::to_value(decl).unwrap(); }
+    if sources {
+        value["script_modules"] = serde_json::to_value(module_sources()).unwrap();
+    }
+    if let Some(decl) = modules {
+        value["script_module_bytecode"] = serde_json::to_value(decl).unwrap();
+    }
     value
 }
 fn load_value(value: &serde_json::Value, data: BTreeMap<String, Vec<u8>>) -> Result<unone_engine::EngineRuntime, String> {
@@ -97,10 +115,17 @@ fn load_value(value: &serde_json::Value, data: BTreeMap<String, Vec<u8>>) -> Res
 }
 fn compiled_modules() -> (ScriptModuleBytecodeDecl, Vec<u8>) {
     let compiled = compile_production_modules(&module_sources(), cfg!(feature = "native-codegen")).unwrap();
-    let decl = ScriptModuleBytecodeDecl { source: "script-modules.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len(), modules: compiled.modules };
+    let decl = ScriptModuleBytecodeDecl {
+        source: "script-modules.luaubc".into(),
+        format: compiled.format,
+        byte_length: compiled.bytes.len(),
+        modules: compiled.modules,
+    };
     (decl, compiled.bytes)
 }
-fn staged_modules(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> { BTreeMap::from([(SCRIPT_MODULE_BYTECODE_DATA_ID.to_string(), bytes.to_vec())]) }
+fn staged_modules(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    BTreeMap::from([(SCRIPT_MODULE_BYTECODE_DATA_ID.to_string(), bytes.to_vec())])
+}
 
 #[test]
 fn modules_compile_back_to_back_in_key_order_and_name_a_broken_module() {
@@ -122,8 +147,10 @@ fn a_payload_names_every_file_its_host_stages() {
     let mut value = modules_payload(Some(&entry), false, Some(&decl));
     value["data_assets"] = serde_json::json!([{"id":"map","source":"data/map.bin","loader":"bytes"}]);
     let project = HostProject::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
-    assert_eq!(project.staged_files(), [("map", "data/map.bin"), (SCRIPT_BYTECODE_DATA_ID, "script.luaubc"),
-        (SCRIPT_MODULE_BYTECODE_DATA_ID, "script-modules.luaubc")]);
+    assert_eq!(
+        project.staged_files(),
+        [("map", "data/map.bin"), (SCRIPT_BYTECODE_DATA_ID, "script.luaubc"), (SCRIPT_MODULE_BYTECODE_DATA_ID, "script-modules.luaubc")]
+    );
     let source = HostProject::parse(&serde_json::to_vec(&modules_payload(None, true, None)).unwrap()).unwrap();
     assert!(source.staged_files().is_empty());
 }
@@ -132,7 +159,10 @@ fn a_payload_names_every_file_its_host_stages() {
 fn module_bytecode_needs_one_declaration_and_its_staged_file() {
     let (decl, bytes) = compiled_modules();
     assert!(error(load_value(&modules_payload(None, true, None), staged_modules(&bytes))).contains("SCRIPT_BYTECODE_UNDECLARED"));
-    assert!(error(load_value(&modules_payload(None, true, Some(&decl)), staged_modules(&bytes))).contains("declare either script_modules or script_module_bytecode"));
+    assert!(
+        error(load_value(&modules_payload(None, true, Some(&decl)), staged_modules(&bytes)))
+            .contains("declare either script_modules or script_module_bytecode")
+    );
     assert!(error(load_value(&modules_payload(None, false, Some(&decl)), BTreeMap::new())).contains("SCRIPT_BYTECODE_MISSING"));
 }
 
@@ -171,7 +201,8 @@ fn precompiled_modules_match_source_every_frame_including_errors() {
 #[test]
 fn players_reject_module_bytecode_from_another_compiler_or_a_bad_layout() {
     let (decl, bytes) = compiled_modules();
-    let rejected = |decl: &ScriptModuleBytecodeDecl, bytes: &[u8]| error(load_value(&modules_payload(None, false, Some(decl)), staged_modules(bytes)));
+    let rejected =
+        |decl: &ScriptModuleBytecodeDecl, bytes: &[u8]| error(load_value(&modules_payload(None, false, Some(decl)), staged_modules(bytes)));
     let other = ScriptModuleBytecodeDecl { format: decl.format.replace("/o2/", "/o1/"), ..decl.clone() };
     assert!(rejected(&other, &bytes).contains("SCRIPT_BYTECODE_INCOMPATIBLE"));
     assert!(rejected(&decl, &bytes[..bytes.len() - 1]).contains("SCRIPT_BYTECODE_INVALID"));

@@ -26,11 +26,9 @@ pub fn serve(project: &Path, schema: bool) -> Result<ExitCode> {
         }
         let result = match serde_json::from_str(line) {
             Ok(request) => protocol.execute_json(project, request),
-            Err(detail) => EngineResult::failure(Diagnostic::error(
-                "DEVELOPER_REQUEST_INVALID",
-                "Expected a JSON request",
-                detail.to_string(),
-            )),
+            Err(detail) => {
+                EngineResult::failure(Diagnostic::error("DEVELOPER_REQUEST_INVALID", "Expected a JSON request", detail.to_string()))
+            }
         };
         serde_json::to_writer(&mut output, &result)?;
         output.write_all(b"\n")?;

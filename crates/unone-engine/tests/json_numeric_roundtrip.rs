@@ -21,11 +21,7 @@ fn json_numeric_roundtrip_preserves_ieee_binary64_values() {
         let parsed: f64 = serde_json::from_str(&encoded).unwrap();
         let portable: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(parsed.to_bits(), bits, "typed JSON roundtrip: {encoded}");
-        assert_eq!(
-            portable.as_f64().unwrap().to_bits(),
-            bits,
-            "portable JSON value roundtrip: {encoded}"
-        );
+        assert_eq!(portable.as_f64().unwrap().to_bits(), bits, "portable JSON value roundtrip: {encoded}");
     }
 }
 
@@ -49,10 +45,7 @@ end,update=function()end}"#,
     let decoded: Value = serde_json::from_str(raw.get()).unwrap();
     for (name, original) in snapshot.observations["numbers"].as_object().unwrap() {
         assert_eq!(
-            decoded["observations"]["numbers"][name]
-                .as_f64()
-                .unwrap()
-                .to_bits(),
+            decoded["observations"]["numbers"][name].as_f64().unwrap().to_bits(),
             original.as_f64().unwrap().to_bits(),
             "canonical observation changed {name}"
         );

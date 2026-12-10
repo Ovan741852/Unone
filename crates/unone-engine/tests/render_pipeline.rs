@@ -26,13 +26,17 @@ fn declared() -> serde_json::Value {
 
 #[test]
 fn the_declared_pipeline_is_published_and_adjusted_through_the_snapshot() {
-    let runtime = host(declared(), r#"
+    let runtime = host(
+        declared(),
+        r#"
     api.render.setPass("glow", {params = {strength = 1.5}})
     api.render.setPass("tone", {enabled = true, params = {mode = "aces", exposure = 1.2}})
     api.render.setPass("vignette", {params = {radius = 0.5, tint = "warm", on = true}})
     local glow = api.render.getPass("glow")
     api.observation.set("glow", glow.kind .. ":" .. tostring(glow.enabled) .. ":" .. glow.params.threshold .. ":" .. glow.params.strength)
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     let snapshot = serde_json::to_value(runtime.observe()).unwrap();
     let passes = &snapshot["render_pipeline"]["passes"];
     assert_eq!(passes[1]["params"], serde_json::json!({"threshold": 0.8, "strength": 1.5}));
@@ -43,12 +47,19 @@ fn the_declared_pipeline_is_published_and_adjusted_through_the_snapshot() {
 
 #[test]
 fn an_undeclared_pipeline_is_absent_and_cannot_be_adjusted() {
-    let runtime = host(serde_json::Value::Null, r#"
+    let runtime = host(
+        serde_json::Value::Null,
+        r#"
     local ok, err = pcall(api.render.setPass, "glow", {enabled = false})
     assert(not ok)
     api.observation.set("error", tostring(err))
-    "#).unwrap();
-    assert!(serde_json::to_value(runtime.observe()).unwrap().get("render_pipeline").is_none(), "games without a pipeline keep their snapshot bytes");
+    "#,
+    )
+    .unwrap();
+    assert!(
+        serde_json::to_value(runtime.observe()).unwrap().get("render_pipeline").is_none(),
+        "games without a pipeline keep their snapshot bytes"
+    );
     assert!(runtime.semantic_observations()["error"].as_str().unwrap().contains("RENDER_PIPELINE_UNDECLARED"));
 }
 
@@ -56,7 +67,9 @@ fn an_undeclared_pipeline_is_absent_and_cannot_be_adjusted() {
 fn invalid_declarations_and_changes_fail_with_the_reason() {
     let error = host(serde_json::json!({"version": 1, "passes": [{"id": "glow", "kind": "bloom"}]}), "").err().unwrap();
     assert!(error.starts_with("RENDER_PIPELINE_INVALID") && error.contains("first pass"), "{error}");
-    let runtime = host(declared(), r#"
+    let runtime = host(
+        declared(),
+        r#"
     local errors = {}
     for _, call in {
         function() api.render.setPass("missing", {enabled = true}) end,
@@ -71,9 +84,17 @@ fn invalid_declarations_and_changes_fail_with_the_reason() {
         table.insert(errors, tostring(err))
     end
     api.observation.set("errors", table.concat(errors, "\n"))
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     let errors = runtime.semantic_observations()["errors"].as_str().unwrap().to_string();
-    for expected in ["RENDER_PASS_UNKNOWN", "strength must be a number", "has no param 'radius'", "OPTION_UNKNOWN_FIELD", "must be a number, boolean or string"] {
+    for expected in [
+        "RENDER_PASS_UNKNOWN",
+        "strength must be a number",
+        "has no param 'radius'",
+        "OPTION_UNKNOWN_FIELD",
+        "must be a number, boolean or string",
+    ] {
         assert!(errors.contains(expected), "expected {expected} in {errors}");
     }
     let pass = serde_json::to_value(runtime.observe()).unwrap()["render_pipeline"]["passes"][1].clone();

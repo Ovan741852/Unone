@@ -1,13 +1,17 @@
 //! Fixed-tick ownership and delivery for reusable batched geometry work.
+use super::spatial_metrics::{SpatialBindingProfile, SpatialBindingSample};
+use crate::diagnostics::{EngineDiagnostic, InputDiagnostic};
 use crate::spatial::{
-    CpuSpatialExecutor, SpatialBatch, SpatialBatchResult, SpatialBody, SpatialExecutor, SpatialQuery,
-    SpatialExecutionProfile, SpatialExecutionPhases,
-    validate_batch_detailed, validate_bodies_detailed, validate_result_detailed,
+    CpuSpatialExecutor, SpatialBatch, SpatialBatchResult, SpatialBody, SpatialExecutionPhases, SpatialExecutionProfile, SpatialExecutor,
+    SpatialQuery, validate_batch_detailed, validate_bodies_detailed, validate_result_detailed,
 };
 use serde::Serialize;
-use crate::diagnostics::{EngineDiagnostic, InputDiagnostic};
-use super::spatial_metrics::{SpatialBindingProfile, SpatialBindingSample};
-use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+    time::Instant,
+};
 
 mod backend;
 mod checks;
@@ -85,11 +89,19 @@ struct Profile {
     bindings: SpatialBindingProfile,
 }
 
-fn elapsed_ms(started: Instant) -> f64 { started.elapsed().as_secs_f64() * 1000.0 }
-fn add_count(total: &mut u64, value: u64) { *total = total.saturating_add(value).min(MAX_SAFE_INTEGER); }
-fn add_time(total: &mut f64, value: f64) { *total = (*total + value).min(MAX_SAFE_INTEGER as f64); }
+fn elapsed_ms(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1000.0
+}
+fn add_count(total: &mut u64, value: u64) {
+    *total = total.saturating_add(value).min(MAX_SAFE_INTEGER);
+}
+fn add_time(total: &mut f64, value: f64) {
+    *total = (*total + value).min(MAX_SAFE_INTEGER as f64);
+}
 fn add_phase(total: &mut Option<f64>, value: Option<f64>) {
-    if let Some(value) = value { *total = Some((total.unwrap_or(0.0) + value).min(MAX_SAFE_INTEGER as f64)); }
+    if let Some(value) = value {
+        *total = Some((total.unwrap_or(0.0) + value).min(MAX_SAFE_INTEGER as f64));
+    }
 }
 
 #[derive(Clone)]
@@ -197,7 +209,14 @@ impl SpatialBatches {
         self.write_phase("spatial.create", None)?;
         validate_bodies_detailed(&bodies).map_err(|issue| self.record_input("spatial.create", issue, None, None))?;
         if self.indices.len() >= MAX_INDICES || self.body_count() + bodies.len() > MAX_BODIES {
-            return Err(self.reject("spatial.create", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", ("after_release", "Destroy an unused index or reduce the total body count, then retry."), None, None));
+            return Err(self.reject(
+                "spatial.create",
+                "SPATIAL_INDEX_LIMIT",
+                "SPATIAL_INDEX_LIMIT",
+                ("after_release", "Destroy an unused index or reduce the total body count, then retry."),
+                None,
+                None,
+            ));
         }
         let id = self.allocate("spatial.create")?;
         self.used = true;
@@ -207,20 +226,53 @@ impl SpatialBatches {
 
     pub fn update(&mut self, id: u64, bodies: Vec<SpatialBody>) -> Result<u64, String> {
         self.write_phase("spatial.update", Some(id))?;
-        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.update", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None))?;
+        let index = self.indices.get(&id).ok_or_else(|| {
+            self.reject(
+                "spatial.update",
+                "SPATIAL_INDEX_UNKNOWN",
+                "SPATIAL_INDEX_UNKNOWN",
+                ("after_correction", "Use a live index from spatial.create."),
+                Some(id),
+                None,
+            )
+        })?;
         validate_bodies_detailed(&bodies).map_err(|issue| self.record_input("spatial.update", issue, Some(id), None))?;
         if self.body_count() - index.bodies.len() + bodies.len() > MAX_BODIES {
-            return Err(self.reject("spatial.update", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", ("after_release", "Destroy an unused index or reduce the total body count, then retry."), Some(id), None));
+            return Err(self.reject(
+                "spatial.update",
+                "SPATIAL_INDEX_LIMIT",
+                "SPATIAL_INDEX_LIMIT",
+                ("after_release", "Destroy an unused index or reduce the total body count, then retry."),
+                Some(id),
+                None,
+            ));
         }
-        let version = index.version.checked_add(1)
-            .ok_or_else(|| self.reject("spatial.update", "SPATIAL_VERSION_EXHAUSTED", "SPATIAL_VERSION_EXHAUSTED", ("after_release", "Destroy and recreate the index; versions cannot wrap."), Some(id), None))?;
+        let version = index.version.checked_add(1).ok_or_else(|| {
+            self.reject(
+                "spatial.update",
+                "SPATIAL_VERSION_EXHAUSTED",
+                "SPATIAL_VERSION_EXHAUSTED",
+                ("after_release", "Destroy and recreate the index; versions cannot wrap."),
+                Some(id),
+                None,
+            )
+        })?;
         self.indices.insert(id, Index::new(version, bodies));
         Ok(u64::from(version))
     }
 
     pub fn destroy(&mut self, id: u64) -> Result<(), String> {
         self.write_phase("spatial.destroy", Some(id))?;
-        if !self.indices.contains_key(&id) { return Err(self.reject("spatial.destroy", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None)); }
+        if !self.indices.contains_key(&id) {
+            return Err(self.reject(
+                "spatial.destroy",
+                "SPATIAL_INDEX_UNKNOWN",
+                "SPATIAL_INDEX_UNKNOWN",
+                ("after_correction", "Use a live index from spatial.create."),
+                Some(id),
+                None,
+            ));
+        }
         self.indices.remove(&id);
         Ok(())
     }
@@ -228,12 +280,35 @@ impl SpatialBatches {
     pub fn submit(&mut self, id: u64, queries: Vec<SpatialQuery>) -> Result<u64, String> {
         self.update_phase("spatial.submit", None)?;
         if self.submitted >= MAX_TICK_SUBMISSIONS {
-            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", ("next_tick", "Submit in the next update; cancelling tickets does not restore this tick's submission budget."), Some(id), None));
+            return Err(self.reject(
+                "spatial.submit",
+                "SPATIAL_TICKET_LIMIT",
+                "SPATIAL_TICKET_LIMIT",
+                ("next_tick", "Submit in the next update; cancelling tickets does not restore this tick's submission budget."),
+                Some(id),
+                None,
+            ));
         }
         if self.tickets.len() >= MAX_TICKETS {
-            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", ("after_release", "Take or cancel retained tickets before submitting more work."), Some(id), None));
+            return Err(self.reject(
+                "spatial.submit",
+                "SPATIAL_TICKET_LIMIT",
+                "SPATIAL_TICKET_LIMIT",
+                ("after_release", "Take or cancel retained tickets before submitting more work."),
+                Some(id),
+                None,
+            ));
         }
-        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.submit", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None))?;
+        let index = self.indices.get(&id).ok_or_else(|| {
+            self.reject(
+                "spatial.submit",
+                "SPATIAL_INDEX_UNKNOWN",
+                "SPATIAL_INDEX_UNKNOWN",
+                ("after_correction", "Use a live index from spatial.create."),
+                Some(id),
+                None,
+            )
+        })?;
         let started = Instant::now();
         let batch = SpatialBatch { version: index.version, bodies: index.bodies.clone(), queries };
         let snapshot_ms = elapsed_ms(started);
@@ -258,33 +333,60 @@ impl SpatialBatches {
         add_count(&mut totals.input_body_bytes, (8 + crate::spatial::PACKED_BODY_BYTES * batch.bodies.len()) as u64);
         add_time(&mut totals.manager_ms.snapshot, snapshot_ms);
         add_time(&mut totals.manager_ms.validation, validation_ms);
-        self.tickets.insert(ticket, Ticket {
-            submitted: self.frame,
-            batch,
-            batch_digest,
-            dispatched: false,
-            drained: false,
-            delivered: false,
-            result: None,
-            manager_ms: ManagerTimings { snapshot: snapshot_ms, validation: validation_ms, ..Default::default() },
-        });
+        self.tickets.insert(
+            ticket,
+            Ticket {
+                submitted: self.frame,
+                batch,
+                batch_digest,
+                dispatched: false,
+                drained: false,
+                delivered: false,
+                result: None,
+                manager_ms: ManagerTimings { snapshot: snapshot_ms, validation: validation_ms, ..Default::default() },
+            },
+        );
         self.submitted += 1;
         Ok(ticket)
     }
 
     pub fn take(&mut self, id: u64) -> Result<SpatialBatchResult, String> {
         self.update_phase("spatial.take", Some(id))?;
-        let entry = self.tickets.get(&id).ok_or_else(|| self.reject("spatial.take", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", ("after_correction", "Use an unconsumed live ticket from spatial.submit."), None, Some(id)))?;
+        let entry = self.tickets.get(&id).ok_or_else(|| {
+            self.reject(
+                "spatial.take",
+                "SPATIAL_TICKET_UNKNOWN",
+                "SPATIAL_TICKET_UNKNOWN",
+                ("after_correction", "Use an unconsumed live ticket from spatial.submit."),
+                None,
+                Some(id),
+            )
+        })?;
         if !entry.delivered {
-            return Err(self.reject("spatial.take", "SPATIAL_RESULT_NEXT_TICK", "SPATIAL_RESULT_NEXT_TICK", ("next_tick", "Take this ticket in the next update; do not branch gameplay on host readiness."), None, Some(id)));
+            return Err(self.reject(
+                "spatial.take",
+                "SPATIAL_RESULT_NEXT_TICK",
+                "SPATIAL_RESULT_NEXT_TICK",
+                ("next_tick", "Take this ticket in the next update; do not branch gameplay on host readiness."),
+                None,
+                Some(id),
+            ));
         }
-        Ok(self.tickets.remove(&id).expect("ticket checked above").result
-            .expect("delivered ticket has a validated result"))
+        Ok(self.tickets.remove(&id).expect("ticket checked above").result.expect("delivered ticket has a validated result"))
     }
 
     pub fn cancel(&mut self, id: u64) -> Result<(), String> {
         self.update_phase("spatial.cancel", Some(id))?;
-        if !self.tickets.contains_key(&id) { return Err(self.reject("spatial.cancel", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", ("after_correction", "Use an unconsumed live ticket from spatial.submit."), None, Some(id))); }
+        if !self.tickets.contains_key(&id) {
+            return Err(self.reject(
+                "spatial.cancel",
+                "SPATIAL_TICKET_UNKNOWN",
+                "SPATIAL_TICKET_UNKNOWN",
+                ("after_correction", "Use an unconsumed live ticket from spatial.submit."),
+                None,
+                Some(id),
+            ));
+        }
         self.tickets.remove(&id);
         add_count(&mut self.profile.totals.cancelled_tickets, 1);
         self.outbound.retain(|queued| *queued != id);
@@ -403,10 +505,12 @@ mod tests {
         assert_eq!(diagnostic.actual, Some(serde_json::json!(task.batch.version + 1)));
         assert_eq!(diagnostic.expected, Some(serde_json::json!(task.batch.version)));
         let profile = SpatialExecutionProfile {
-            clock: "host_monotonic".into(), total_ms: f64::INFINITY,
+            clock: "host_monotonic".into(),
+            total_ms: f64::INFINITY,
             phases_ms: SpatialExecutionPhases::default(),
             gpu_kernel_unavailable_reason: Some("unavailable in fixture".into()),
-            upload_bytes: 0, readback_bytes: 0,
+            upload_bytes: 0,
+            readback_bytes: 0,
         };
         assert!(jobs.complete_with_profile(ticket, result.clone(), Some(profile)).unwrap_err().starts_with("SPATIAL_PROFILE_INVALID:"));
         let diagnostic = jobs.last_diagnostic().unwrap();
@@ -423,8 +527,12 @@ mod tests {
     fn terminal_failures_are_bounded_and_failed_reload_preserves_live_diagnostics() {
         struct Failing;
         impl SpatialExecutor for Failing {
-            fn name(&self) -> &str { "failure-fixture" }
-            fn execute(&mut self, _: &SpatialBatch) -> Result<SpatialBatchResult, String> { Err("測".repeat(10_000)) }
+            fn name(&self) -> &str {
+                "failure-fixture"
+            }
+            fn execute(&mut self, _: &SpatialBatch) -> Result<SpatialBatchResult, String> {
+                Err("測".repeat(10_000))
+            }
         }
         let mut jobs = SpatialBatches::new();
         jobs.set_executor(Box::new(Failing)).unwrap();
@@ -526,7 +634,9 @@ mod tests {
         let snapshot = jobs.snapshot();
         assert!(jobs.update(first, vec![body(2, 0.0), body(2, 1.0)]).is_err());
         assert_eq!(jobs.snapshot(), snapshot);
-        for _ in 1..MAX_INDICES { jobs.create(Vec::new()).unwrap(); }
+        for _ in 1..MAX_INDICES {
+            jobs.create(Vec::new()).unwrap();
+        }
         assert!(jobs.create(Vec::new()).is_err());
         jobs.begin(0).unwrap();
         for _ in 0..MAX_TICK_SUBMISSIONS {
@@ -597,8 +707,12 @@ mod tests {
     fn canonical_snapshot_captures_future_handle_sequence() {
         let mut first = SpatialBatches::new();
         let mut second = SpatialBatches::new();
-        let id = first.create(Vec::new()).unwrap();first.destroy(id).unwrap();
-        for _ in 0..2 { let id=second.create(Vec::new()).unwrap();second.destroy(id).unwrap(); }
+        let id = first.create(Vec::new()).unwrap();
+        first.destroy(id).unwrap();
+        for _ in 0..2 {
+            let id = second.create(Vec::new()).unwrap();
+            second.destroy(id).unwrap();
+        }
         assert_ne!(first.snapshot(), second.snapshot());
     }
 
@@ -657,10 +771,12 @@ mod tests {
         assert_eq!(profile["totals"]["input_body_bytes"], 88);
         assert_eq!(profile["last"]["executor"]["phases_ms"]["gpu_kernel"], serde_json::Value::Null);
         assert!(profile["last"]["executor"]["gpu_kernel_unavailable_reason"].is_string());
-        first.begin(1).unwrap(); second.begin(1).unwrap();
+        first.begin(1).unwrap();
+        second.begin(1).unwrap();
         assert_eq!(first.take(2).unwrap(), second.take(2).unwrap());
         assert_eq!(first.profile(), profile);
-        first.finish().unwrap(); second.finish().unwrap();
+        first.finish().unwrap();
+        second.finish().unwrap();
         first.set_executor(Box::new(CpuSpatialExecutor)).unwrap();
         assert_eq!(first.profile()["totals"]["completed_batches"], 0);
         assert!(first.profile()["last"].is_null());
@@ -678,19 +794,26 @@ mod tests {
         let task = jobs.drain_tasks().pop().unwrap();
         let result = CpuSpatialExecutor.execute(&task.batch).unwrap();
         let mut sample = SpatialExecutionProfile {
-            clock: "host_monotonic".into(), total_ms: 1.0, phases_ms: Default::default(),
+            clock: "host_monotonic".into(),
+            total_ms: 1.0,
+            phases_ms: Default::default(),
             gpu_kernel_unavailable_reason: Some("No GPU timestamp support".into()),
-            upload_bytes: 16, readback_bytes: 16,
+            upload_bytes: 16,
+            readback_bytes: 16,
         };
-        let before = jobs.profile(); let snapshot = jobs.snapshot();
+        let before = jobs.profile();
+        let snapshot = jobs.snapshot();
         for invalid in [f64::NAN, f64::INFINITY, -1.0, 3_600_001.0] {
             sample.total_ms = invalid;
             assert!(jobs.complete_with_profile(ticket, result.clone(), Some(sample.clone())).unwrap_err().contains("PROFILE_INVALID"));
-            assert_eq!(jobs.profile(), before); assert_eq!(jobs.snapshot(), snapshot);
+            assert_eq!(jobs.profile(), before);
+            assert_eq!(jobs.snapshot(), snapshot);
         }
-        sample.total_ms = 1.0; sample.phases_ms.upload = Some(-1.0);
+        sample.total_ms = 1.0;
+        sample.phases_ms.upload = Some(-1.0);
         assert!(jobs.complete_with_profile(ticket, result.clone(), Some(sample.clone())).is_err());
-        sample.phases_ms.upload = None; sample.upload_bytes = 1_073_741_825;
+        sample.phases_ms.upload = None;
+        sample.upload_bytes = 1_073_741_825;
         assert!(jobs.complete_with_profile(ticket, result.clone(), Some(sample)).is_err());
         jobs.complete(ticket, result.clone()).unwrap();
         let profile = jobs.profile();
@@ -698,15 +821,19 @@ mod tests {
         assert!(profile["last"]["executor_ms"].is_null());
         assert!(profile["last"]["executor_unavailable_reason"].is_string());
         assert_eq!(profile["totals"]["executor_wall_samples"], 0);
-        jobs.begin(1).unwrap(); assert_eq!(jobs.take(ticket).unwrap(), result);
-        let ticket = jobs.submit(index, vec![nearest()]).unwrap(); jobs.finish().unwrap();
+        jobs.begin(1).unwrap();
+        assert_eq!(jobs.take(ticket).unwrap(), result);
+        let ticket = jobs.submit(index, vec![nearest()]).unwrap();
+        jobs.finish().unwrap();
         let task = jobs.drain_tasks().pop().unwrap();
         let result = CpuSpatialExecutor.execute(&task.batch).unwrap();
         let sample = SpatialExecutionProfile {
-            clock: "host_monotonic".into(), total_ms: 3.0,
+            clock: "host_monotonic".into(),
+            total_ms: 3.0,
             phases_ms: SpatialExecutionPhases { readback_wait: Some(2.0), ..Default::default() },
             gpu_kernel_unavailable_reason: Some("GPU timestamp queries unavailable".into()),
-            upload_bytes: 128, readback_bytes: 4096,
+            upload_bytes: 128,
+            readback_bytes: 4096,
         };
         let snapshot = jobs.snapshot();
         jobs.complete_with_profile(ticket, result, Some(sample.clone())).unwrap();
@@ -730,7 +857,8 @@ mod tests {
         let original = jobs.profile();
         let mut candidate = jobs.reload_candidate();
         assert_eq!(candidate.profile()["totals"]["submitted_batches"], 0);
-        candidate.begin(1).unwrap(); candidate.submit(index, Vec::new()).unwrap();
+        candidate.begin(1).unwrap();
+        candidate.submit(index, Vec::new()).unwrap();
         candidate.fail("candidate failure".into());
         assert_eq!(candidate.profile()["totals"]["failed_batches"], 1);
         assert_eq!(jobs.profile(), original);
@@ -740,6 +868,7 @@ mod tests {
         assert_eq!(committed.profile()["totals"]["submitted_batches"], 0);
         assert!(committed.profile()["last"].is_null());
         let mut total = MAX_SAFE_INTEGER - 1;
-        add_count(&mut total, 10); assert_eq!(total, MAX_SAFE_INTEGER);
+        add_count(&mut total, 10);
+        assert_eq!(total, MAX_SAFE_INTEGER);
     }
 }

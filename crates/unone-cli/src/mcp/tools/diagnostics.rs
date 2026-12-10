@@ -6,10 +6,7 @@ use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineResult, EngineRuntime, LayoutReport};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
-use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, optional_u64, optional_u64_in, required_string,
-    tool_result,
-};
+use crate::mcp::arguments::{ToolReply, optional_bool, optional_string, optional_u64, optional_u64_in, required_string, tool_result};
 
 /// The bounds the schemas below advertise and the handlers enforce.
 const PERF_FRAMES: RangeInclusive<u64> = 1..=u64::MAX;
@@ -123,10 +120,7 @@ fn perf(project: &Path, arguments: &Value) -> ToolReply {
     let run = runtime.run(frames, seed);
     Ok(match run.value {
         Some(report) => {
-            let review = runtime.performance_review(
-                &report.performance,
-                unone_engine::PerformanceReview::Measure,
-            );
+            let review = runtime.performance_review(&report.performance, unone_engine::PerformanceReview::Measure);
             let mut result = EngineResult::success(report.performance);
             result.diagnostics = run.diagnostics;
             result.diagnostics.extend(review);
@@ -153,23 +147,16 @@ fn replay_diff(project: &Path, arguments: &Value) -> ToolReply {
 }
 
 fn replay_fingerprint(project: &Path, _arguments: &Value) -> ToolReply {
-    Ok(tool_result(crate::diagnostics_replay::fingerprint_result(
-        project,
-    )))
+    Ok(tool_result(crate::diagnostics_replay::fingerprint_result(project)))
 }
 
 fn replay_describe(_project: &Path, _arguments: &Value) -> ToolReply {
-    Ok(tool_result(EngineResult::success(
-        crate::diagnostics_replay::describe(),
-    )))
+    Ok(tool_result(EngineResult::success(crate::diagnostics_replay::describe())))
 }
 
 fn replay_scenario(project: &Path, arguments: &Value) -> ToolReply {
     let path = required_string(arguments, "request")?;
-    Ok(tool_result(crate::diagnostics_replay::run(
-        project,
-        Path::new(&path),
-    )))
+    Ok(tool_result(crate::diagnostics_replay::run(project, Path::new(&path))))
 }
 
 struct UiPreviewRequest<'a> {
@@ -198,11 +185,7 @@ fn ui_preview_tool(project: &Path, arguments: &Value) -> ToolReply {
 
 /// Run the project and report its UI layout, so a caller can read the screen.
 fn ui_preview(project: &Path, request: &UiPreviewRequest<'_>) -> EngineResult<LayoutReport> {
-    let mut runtime = match EngineRuntime::load_ui_preview(
-        project,
-        request.seed,
-        request.save_fixture.as_deref(),
-    ) {
+    let mut runtime = match EngineRuntime::load_ui_preview(project, request.seed, request.save_fixture.as_deref()) {
         Ok(runtime) => runtime,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
@@ -220,21 +203,14 @@ fn ui_preview(project: &Path, request: &UiPreviewRequest<'_>) -> EngineResult<La
         return EngineResult::failure(Diagnostic::error(
             "UI_TREE_NOT_PUBLISHED",
             "The game has not published a UI tree",
-            format!(
-                "After {} frames the observation still has no ui; the game must call api.ui.setRoot first.",
-                request.frames
-            ),
+            format!("After {} frames the observation still has no ui; the game must call api.ui.setRoot first.", request.frames),
         ));
     };
     let mut report = unone_engine::inspect_layout(&tree, request.cols, request.rows);
     if let Some(policy) = request.overlap_policy
         && let Err(error) = unone_engine::apply_overlap_policy(&mut report, policy)
     {
-        return EngineResult::failure(Diagnostic::error(
-            "UI_OVERLAP_POLICY_INVALID",
-            "Unsafe or stale overlap policy",
-            error,
-        ));
+        return EngineResult::failure(Diagnostic::error("UI_OVERLAP_POLICY_INVALID", "Unsafe or stale overlap policy", error));
     }
     layout_result(report, request.strict)
 }
@@ -246,26 +222,16 @@ fn layout_result(report: LayoutReport, strict: bool) -> EngineResult<LayoutRepor
     let mut result = EngineResult::success(report);
     for finding in &findings {
         let mut diagnostic = if strict {
-            Diagnostic::error(
-                finding.code.clone(),
-                "The UI layout has structural findings",
-                finding.detail.clone(),
-            )
+            Diagnostic::error(finding.code.clone(), "The UI layout has structural findings", finding.detail.clone())
         } else {
-            Diagnostic::warning(
-                finding.code.clone(),
-                "The UI layout has structural findings",
-                finding.detail.clone(),
-            )
+            Diagnostic::warning(finding.code.clone(), "The UI layout has structural findings", finding.detail.clone())
         };
         diagnostic.facts = json!({"nodes": finding.nodes});
-        diagnostic
-            .suggested_actions
-            .push(unone_engine::ActionSuggestion {
-                action: "resolve_layout_finding".to_string(),
-                description: finding.resolution.clone(),
-                command: Some("game ui preview --strict".to_string()),
-            });
+        diagnostic.suggested_actions.push(unone_engine::ActionSuggestion {
+            action: "resolve_layout_finding".to_string(),
+            description: finding.resolution.clone(),
+            command: Some("game ui preview --strict".to_string()),
+        });
         result.diagnostics.push(diagnostic);
     }
     if strict && !findings.is_empty() {

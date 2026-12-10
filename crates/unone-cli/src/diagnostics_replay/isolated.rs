@@ -115,11 +115,7 @@ fn wait(child: &mut Child, output: &Path, timeout_ms: u64) -> Result<Value> {
                 ));
             }
             let envelope = read_json(output)?;
-            return envelope
-                .get("value")
-                .cloned()
-                .filter(|v| !v.is_null())
-                .ok_or_else(|| anyhow!("Worker returned no report: {envelope}"));
+            return envelope.get("value").cloned().filter(|v| !v.is_null()).ok_or_else(|| anyhow!("Worker returned no report: {envelope}"));
         }
         if start.elapsed() >= Duration::from_millis(timeout_ms) {
             child.kill()?;

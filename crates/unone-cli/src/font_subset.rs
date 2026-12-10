@@ -10,8 +10,8 @@
 //! stale. A shown character that no packaged face has is reported with where
 //! it appears; by default that fails the export.
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
-use serde_json::{json, Value};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path};
 use unone_engine::Diagnostic;
@@ -44,7 +44,9 @@ impl GameText {
             let sources = self.chars.entry(ch).or_default();
             if sources.len() < SOURCES_PER_CHARACTER {
                 let place = source();
-                if !sources.contains(&place) { sources.push(place); }
+                if !sources.contains(&place) {
+                    sources.push(place);
+                }
             }
         }
     }
@@ -59,11 +61,17 @@ impl GameText {
     fn add_json(&mut self, value: &Value, path: &str) {
         match value {
             Value::String(text) => self.add(text, &|| path.to_string()),
-            Value::Array(items) => for item in items { self.add_json(item, path) },
-            Value::Object(fields) => for (key, item) in fields {
-                self.key_chars.extend(key.chars());
-                self.add_json(item, path);
-            },
+            Value::Array(items) => {
+                for item in items {
+                    self.add_json(item, path)
+                }
+            }
+            Value::Object(fields) => {
+                for (key, item) in fields {
+                    self.key_chars.extend(key.chars());
+                    self.add_json(item, path);
+                }
+            }
             _ => {}
         }
     }
@@ -84,7 +92,9 @@ pub(crate) fn collect_text(files: &[(String, Vec<u8>)]) -> Result<GameText> {
     let entry = config["entry_script"].as_str().unwrap_or("entry script");
     let script_dir = entry.rsplit_once('/').map_or("", |(dir, _)| dir);
     let mut text = GameText::default();
-    if let Some(source) = payload["script"].as_str() { text.add_luau(source, entry); }
+    if let Some(source) = payload["script"].as_str() {
+        text.add_luau(source, entry);
+    }
     for (module, source) in payload["script_modules"].as_object().into_iter().flatten() {
         let path = if script_dir.is_empty() { module.clone() } else { format!("{script_dir}/{module}") };
         text.add_luau(source.as_str().unwrap_or_default(), &path);
@@ -97,7 +107,11 @@ pub(crate) fn collect_text(files: &[(String, Vec<u8>)]) -> Result<GameText> {
         text.scene = true;
     }
     for asset in payload["data_assets"].as_array().into_iter().flatten() {
-        let (id, source, loader) = (asset["id"].as_str().unwrap_or_default(), asset["source"].as_str().unwrap_or_default(), asset["loader"].as_str().unwrap_or("bytes"));
+        let (id, source, loader) = (
+            asset["id"].as_str().unwrap_or_default(),
+            asset["source"].as_str().unwrap_or_default(),
+            asset["loader"].as_str().unwrap_or("bytes"),
+        );
         let bytes = file(&format!("content/{source}")).with_context(|| format!("data asset {id} was not packaged"))?;
         match loader {
             "json" => {
@@ -155,7 +169,9 @@ fn available_font_output(files: &[(String, Vec<u8>)], source: &str, suffix: &str
     let mut sequence = 0;
     loop {
         let packaged = format!("content/{output}");
-        if !files.iter().any(|(path, _)| path.eq_ignore_ascii_case(&packaged)) { return output; }
+        if !files.iter().any(|(path, _)| path.eq_ignore_ascii_case(&packaged)) {
+            return output;
+        }
         sequence += 1;
         output = suffixed_path(source, &format!("{suffix}.{sequence}"));
     }
@@ -170,8 +186,17 @@ fn available_font_output(files: &[(String, Vec<u8>)], source: &str, suffix: &str
 /// a new name (a variable font's weight instance, or a source also declared
 /// as data), a variable font's whole file is removed once its instances are
 /// added, and presentation.json is rewritten to name the new files.
-pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut text: GameText, files: &mut Vec<(String, Vec<u8>)>, development: bool) -> Result<Option<Value>> {
-    if !ui.subset_enabled() { return Ok(None); }
+pub(crate) fn apply(
+    project: &Path,
+    ui: &PresentationUi,
+    assets: &Value,
+    mut text: GameText,
+    files: &mut Vec<(String, Vec<u8>)>,
+    development: bool,
+) -> Result<Option<Value>> {
+    if !ui.subset_enabled() {
+        return Ok(None);
+    }
     let default_settings = Default::default();
     let settings = ui.font_subset.as_ref().unwrap_or(&default_settings);
     let runtime = add_runtime_text(project, settings, &mut text)?;
@@ -189,9 +214,13 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
     let mut faces = Vec::with_capacity(sources.len());
     // Use the authored manifest: two equal data files may share one runtime
     // source, but both of their published paths still name the original bytes.
-    let data_sources: BTreeSet<_> = assets["assets"].as_array().into_iter().flatten()
+    let data_sources: BTreeSet<_> = assets["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter(|asset| asset["kind"] == "data")
-        .filter_map(|asset| asset["source"].as_str().map(str::to_ascii_lowercase)).collect();
+        .filter_map(|asset| asset["source"].as_str().map(str::to_ascii_lowercase))
+        .collect();
     let plan = SubsetPlan { required: &required, keep: &keep, data_sources: &data_sources, development };
     let mut font_outputs: Vec<(String, Option<u16>, String)> = Vec::new();
     for (source, coverage) in sources.iter().zip(&coverage) {
@@ -202,11 +231,17 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
     }
     let missing: Vec<char> = required.difference(&covered).copied().collect();
     if settings.missing == MissingGlyphPolicy::Error && !missing.is_empty() {
-        let places = missing.iter().take(20)
+        let places = missing
+            .iter()
+            .take(20)
             .map(|ch| format!("{} [{}]", character(*ch)["code"].as_str().unwrap_or_default(), text.chars[ch].join(", ")))
-            .collect::<Vec<_>>().join("; ");
-        bail!("UI_FONT_GLYPHS_MISSING: {} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
-               list characters that are never shown in ui.font_subset.ignore_missing, or set ui.font_subset.missing to \"warn\"", missing.len());
+            .collect::<Vec<_>>()
+            .join("; ");
+        bail!(
+            "UI_FONT_GLYPHS_MISSING: {} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
+               list characters that are never shown in ui.font_subset.ignore_missing, or set ui.font_subset.missing to \"warn\"",
+            missing.len()
+        );
     }
     Ok(Some(report(settings, &text, &runtime, faces, &missing, development)))
 }
@@ -217,8 +252,10 @@ fn add_runtime_text(project: &Path, settings: &FontSubsetSettings, text: &mut Ga
     let mut runtime: BTreeSet<char> = settings.runtime_text.chars().collect();
     text.add(&settings.runtime_text, &|| "player.presentation.json ui.font_subset.runtime_text".to_string());
     for path in &settings.runtime_text_files {
-        let bytes = fs::read(project.join(path)).with_context(|| format!("UI_FONT_SUBSET_TEXT_MISSING: cannot read runtime_text_files entry {path}"))?;
-        let file = String::from_utf8(bytes).map_err(|_| anyhow!("UI_FONT_SUBSET_TEXT_INVALID: runtime_text_files entry {path} is not UTF-8 text"))?;
+        let bytes = fs::read(project.join(path))
+            .with_context(|| format!("UI_FONT_SUBSET_TEXT_MISSING: cannot read runtime_text_files entry {path}"))?;
+        let file = String::from_utf8(bytes)
+            .map_err(|_| anyhow!("UI_FONT_SUBSET_TEXT_INVALID: runtime_text_files entry {path} is not UTF-8 text"))?;
         runtime.extend(file.chars());
         text.add_lines(&file, path);
     }
@@ -229,7 +266,9 @@ fn add_runtime_text(project: &Path, settings: &FontSubsetSettings, text: &mut Ga
 fn font_sources(ui: &PresentationUi) -> Vec<FontSource> {
     let mut sources: Vec<FontSource> = Vec::new();
     let legacy = ui.font_source.iter().map(|path| (path, ui.font_family.clone().unwrap_or_default(), 400, false));
-    for (path, family, weight, subset) in legacy.chain(ui.fonts.iter().map(|face| (&face.source, face.family.clone(), face.weight, face.subset))) {
+    for (path, family, weight, subset) in
+        legacy.chain(ui.fonts.iter().map(|face| (&face.source, face.family.clone(), face.weight, face.subset)))
+    {
         let face = (format!("{family} {weight}"), weight);
         match sources.iter_mut().find(|source| &source.path == path) {
             Some(source) => source.faces.push(face),
@@ -240,8 +279,7 @@ fn font_sources(ui: &PresentationUi) -> Vec<FontSource> {
 }
 
 fn packaged_index(files: &[(String, Vec<u8>)], path: &str) -> Result<usize> {
-    files.iter().position(|(p, _)| p == &format!("content/{path}"))
-        .with_context(|| format!("font {path} was not packaged"))
+    files.iter().position(|(p, _)| p == &format!("content/{path}")).with_context(|| format!("font {path} was not packaged"))
 }
 
 /// What every face's subset keeps and checks against.
@@ -266,18 +304,20 @@ impl SubsetPlan<'_> {
         let index = packaged_index(files, &source.path)?;
         let original = files[index].1.len();
         let missing: Vec<char> = self.required.difference(coverage).copied().collect();
-        let row = |names: Vec<&String>| json!({
-            "source": source.path,
-            "output": source.path,
-            "faces": names,
-            "subset": source.subset && !self.development,
-            "original_bytes": original,
-            "bytes": original,
-            "characters": coverage.len(),
-            "covered": self.required.len() - missing.len(),
-            "missing_count": missing.len(),
-            "missing": missing.iter().take(LISTED_PER_FACE).map(|ch| character(*ch)).collect::<Vec<_>>(),
-        });
+        let row = |names: Vec<&String>| {
+            json!({
+                "source": source.path,
+                "output": source.path,
+                "faces": names,
+                "subset": source.subset && !self.development,
+                "original_bytes": original,
+                "bytes": original,
+                "characters": coverage.len(),
+                "covered": self.required.len() - missing.len(),
+                "missing_count": missing.len(),
+                "missing": missing.iter().take(LISTED_PER_FACE).map(|ch| character(*ch)).collect::<Vec<_>>(),
+            })
+        };
         if !source.subset || self.development {
             faces.push(row(source.faces.iter().map(|(name, _)| name).collect()));
             return Ok(());
@@ -288,9 +328,11 @@ impl SubsetPlan<'_> {
         let variable = truetype_subset::is_variable(&bytes);
         let weights = source.instance_weights(variable);
         for weight in weights {
-            let result = truetype_subset::subset(&bytes, self.keep, weight.unwrap_or(400))
-                .map_err(|error| anyhow!("{error:#} (font {}{})", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}"))))?;
-            let mut face = row(source.faces.iter().filter(|(_, w)| weight.is_none_or(|weight| *w == weight)).map(|(name, _)| name).collect());
+            let result = truetype_subset::subset(&bytes, self.keep, weight.unwrap_or(400)).map_err(|error| {
+                anyhow!("{error:#} (font {}{})", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}")))
+            })?;
+            let mut face =
+                row(source.faces.iter().filter(|(_, w)| weight.is_none_or(|weight| *w == weight)).map(|(name, _)| name).collect());
             record_subset(&mut face, &result);
             let output = self.subset_output(files, &source.path, weight, keep_whole)?;
             if let Some(weight) = weight {
@@ -322,7 +364,11 @@ impl SubsetPlan<'_> {
             if self.data_sources.contains(&path.to_ascii_lowercase()) {
                 path = available_font_output(files, source, &suffix);
             } else {
-                ensure!(packaged_index(files, &path).is_err(), "UI_FONT_SUBSET_PATH_CONFLICT: the instance of {} at weight {weight} would replace the packaged file {path}", source);
+                ensure!(
+                    packaged_index(files, &path).is_err(),
+                    "UI_FONT_SUBSET_PATH_CONFLICT: the instance of {} at weight {weight} would replace the packaged file {path}",
+                    source
+                );
             }
             Some(path)
         } else if keep_whole {
@@ -339,8 +385,11 @@ fn check_shaping(bytes: &[u8], keep: &BTreeSet<char>, coverage: &BTreeSet<char>,
     let layout = [b"GSUB", b"GPOS"].into_iter().filter(|tag| truetype_subset::has_table(bytes, tag)).count() > 0;
     let shaped: Vec<char> = keep.intersection(coverage).copied().filter(|ch| needs_layout(*ch)).collect();
     if layout && !shaped.is_empty() {
-        bail!("UI_FONT_SUBSET_SHAPING_UNSUPPORTED: {} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
-            path, list(&shaped, 10));
+        bail!(
+            "UI_FONT_SUBSET_SHAPING_UNSUPPORTED: {} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
+            path,
+            list(&shaped, 10)
+        );
     }
     Ok(())
 }
@@ -350,8 +399,12 @@ fn name_subset_files(files: &mut [(String, Vec<u8>)], font_outputs: &[(String, O
     let at = packaged_index(files, "presentation.json")?;
     let mut presentation: Value = serde_json::from_slice(&files[at].1)?;
     for face in presentation["ui"]["fonts"].as_array_mut().into_iter().flatten() {
-        let named = |(source, weight, _): &&(String, Option<u16>, String)| face["source"] == json!(source) && weight.is_none_or(|w| face["weight"] == w);
-        if let Some((_, _, output)) = font_outputs.iter().find(named) { face["source"] = json!(output); }
+        let named = |(source, weight, _): &&(String, Option<u16>, String)| {
+            face["source"] == json!(source) && weight.is_none_or(|w| face["weight"] == w)
+        };
+        if let Some((_, _, output)) = font_outputs.iter().find(named) {
+            face["source"] = json!(output);
+        }
     }
     files[at].1 = serde_json::to_vec(&presentation)?;
     Ok(())
@@ -391,13 +444,19 @@ fn report(
 /// `warn` policy; `error` stops the export instead).
 pub(crate) fn diagnostics(export: &Value) -> Vec<Diagnostic> {
     let report = &export["font_subset"];
-    let Some(missing) = report["missing"].as_array().filter(|missing| !missing.is_empty()) else { return Vec::new(); };
+    let Some(missing) = report["missing"].as_array().filter(|missing| !missing.is_empty()) else {
+        return Vec::new();
+    };
     let shown: Vec<String> = missing.iter().take(20).filter_map(|entry| entry["code"].as_str().map(str::to_string)).collect();
     let mut diagnostic = Diagnostic::warning(
         "UI_FONT_GLYPHS_MISSING",
         "Characters the game shows are in no packaged font",
-        format!("{} character(s) have no glyph in any packaged face ({}); players see a fallback font or empty boxes. \
-                 export.json font_subset.missing lists where each appears.", missing.len(), shown.join(", ")),
+        format!(
+            "{} character(s) have no glyph in any packaged face ({}); players see a fallback font or empty boxes. \
+                 export.json font_subset.missing lists where each appears.",
+            missing.len(),
+            shown.join(", ")
+        ),
     );
     diagnostic.facts = json!({"missing": missing.iter().take(100).collect::<Vec<_>>(), "count": missing.len()});
     vec![diagnostic]
@@ -409,7 +468,9 @@ fn character(ch: char) -> Value {
 
 fn list(chars: &[char], limit: usize) -> String {
     let mut text = chars.iter().take(limit).map(|ch| format!("U+{:04X} {ch}", *ch as u32)).collect::<Vec<_>>().join(", ");
-    if chars.len() > limit { text.push_str(&format!(" and {} more", chars.len() - limit)); }
+    if chars.len() > limit {
+        text.push_str(&format!(" and {} more", chars.len() - limit));
+    }
     text
 }
 
@@ -417,7 +478,8 @@ fn list(chars: &[char], limit: usize) -> String {
 /// format/invisible character or a variation selector.
 fn shown(ch: char) -> bool {
     let code = ch as u32;
-    !(ch.is_whitespace() || ch.is_control()
+    !(ch.is_whitespace()
+        || ch.is_control()
         || matches!(code, 0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
             | 0x202A..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFF8
             | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF))
@@ -454,28 +516,49 @@ mod tests {
 
     /// A project whose script shows 文, whose scene shows 字 and whose JSON
     /// data asset shows U+20000, packaging the fixture font as fonts/a.ttf.
-    struct Project { dir: tempfile::TempDir, runtime: PathBuf, repo: PathBuf }
+    struct Project {
+        dir: tempfile::TempDir,
+        runtime: PathBuf,
+        repo: PathBuf,
+    }
 
     impl Project {
         fn new(ui: Value) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path();
             let runtime = root.join("runtime");
-            for directory in ["runtime", "scripts", "scenes", "data", "fonts"] { fs::create_dir(root.join(directory)).unwrap(); }
+            for directory in ["runtime", "scripts", "scenes", "data", "fonts"] {
+                fs::create_dir(root.join(directory)).unwrap();
+            }
             let (javascript, wasm) = (b"// packaging fixture".as_slice(), b"\0asm\x01\0\0\0".as_slice());
             fs::write(runtime.join("fixture.js"), javascript).unwrap();
             fs::write(runtime.join("fixture.wasm"), wasm).unwrap();
             let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
-            fs::write(runtime.join("runtime.json"), serde_json::to_vec(&json!({"profile":"release","dev_tools":false,"preview_tools":false,
+            fs::write(
+                runtime.join("runtime.json"),
+                serde_json::to_vec(&json!({"profile":"release","dev_tools":false,"preview_tools":false,
                 "javascript":"fixture.js","javascript_sha256":hash(javascript),"wasm":"fixture.wasm","wasm_sha256":hash(wasm),
-                "compiled_systems":unone_engine::SystemSettings::default().enabled_ids()})).unwrap()).unwrap();
-            fs::write(root.join("project.unone.json"), serde_json::to_vec(&json!({"name":"subset fixture","entry_script":"scripts/main.luau",
-                "main_scene":"scenes/main.scene.json","asset_manifest":"assets.json"})).unwrap()).unwrap();
+                "compiled_systems":unone_engine::SystemSettings::default().enabled_ids()}))
+                .unwrap(),
+            )
+            .unwrap();
+            fs::write(
+                root.join("project.unone.json"),
+                serde_json::to_vec(&json!({"name":"subset fixture","entry_script":"scripts/main.luau",
+                "main_scene":"scenes/main.scene.json","asset_manifest":"assets.json"}))
+                .unwrap(),
+            )
+            .unwrap();
             fs::write(root.join("scripts/main.luau"), SCRIPT).unwrap();
             fs::write(root.join("scenes/main.scene.json"), serde_json::to_vec(&json!({"entities":[{"id":"字"}]})).unwrap()).unwrap();
             fs::write(root.join("data/names.json"), serde_json::to_vec(&json!({"names":["\u{20000}"]})).unwrap()).unwrap();
-            fs::write(root.join("assets.json"), serde_json::to_vec(&json!({"version":1,"assets":[{"id":"data://names","kind":"data",
-                "source":"data/names.json","encoding":{"format":"json","mime":"application/json","decoder":"json"}}]})).unwrap()).unwrap();
+            fs::write(
+                root.join("assets.json"),
+                serde_json::to_vec(&json!({"version":1,"assets":[{"id":"data://names","kind":"data",
+                "source":"data/names.json","encoding":{"format":"json","mime":"application/json","decoder":"json"}}]}))
+                .unwrap(),
+            )
+            .unwrap();
             fs::write(root.join("fonts/a.ttf"), fixture::font(fixture::Options::default())).unwrap();
             let project = Self { dir, runtime, repo: Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") };
             project.presentation(ui);
@@ -512,7 +595,9 @@ mod tests {
                 let font = "fonts/a.ttf";
                 let alias = "data/duplicate.bin";
                 let reserved = if variable { "fonts/a.w400.ttf" } else { "fonts/a.subset.ttf" };
-                for path in [font, alias] { fs::write(root.join(path), &whole).unwrap(); }
+                for path in [font, alias] {
+                    fs::write(root.join(path), &whole).unwrap();
+                }
                 fs::write(root.join(reserved), b"reserved data").unwrap();
                 let sources = if font_first { [font, alias] } else { [alias, font] };
                 let manifest = json!({"version": 1, "assets": [
@@ -528,7 +613,12 @@ mod tests {
                 let (output, report) = project.export("shared", false).unwrap();
                 for base in [output.clone(), output.join(report["release_root"].as_str().unwrap())] {
                     let content = base.join("content");
-                    for path in [font, alias] { assert!(fs::read(content.join(path)).is_ok_and(|b| b == whole), "{path}, variable={variable}, font_first={font_first}"); }
+                    for path in [font, alias] {
+                        assert!(
+                            fs::read(content.join(path)).is_ok_and(|b| b == whole),
+                            "{path}, variable={variable}, font_first={font_first}"
+                        );
+                    }
                     assert_eq!(fs::read(content.join(reserved)).unwrap(), b"reserved data");
                     let read_json = |path| serde_json::from_slice::<Value>(&fs::read(content.join(path)).unwrap()).unwrap();
                     let payload = read_json("project.json");
@@ -563,7 +653,10 @@ mod tests {
         let release = report["release_root"].as_str().unwrap();
         assert_eq!(fs::read(output.join(release).join("content/fonts/a.ttf")).unwrap(), packaged, "the sealed generation ships the subset");
         let subset = &report["font_subset"];
-        assert_eq!((subset["schema"].as_str(), subset["applied"].as_bool(), subset["missing_policy"].as_str()), (Some(SCHEMA), Some(true), Some("error")));
+        assert_eq!(
+            (subset["schema"].as_str(), subset["applied"].as_bool(), subset["missing_policy"].as_str()),
+            (Some(SCHEMA), Some(true), Some("error"))
+        );
         assert_eq!(subset["text"]["scripts"], 1);
         assert_eq!((subset["text"]["scene"].as_bool(), subset["text"]["data_assets"].as_u64()), (Some(true), Some(1)));
         let entry = &subset["faces"][0];
@@ -576,7 +669,10 @@ mod tests {
 
         project.presentation(json!({"fonts": face(true), "font_subset": {"runtime_text": "中"}}));
         let (output, report) = project.export("with-runtime-text", false).unwrap();
-        assert!(coverage(&fs::read(output.join("content/fonts/a.ttf")).unwrap()).unwrap().contains(&'中'), "declared run-time characters are kept");
+        assert!(
+            coverage(&fs::read(output.join("content/fonts/a.ttf")).unwrap()).unwrap().contains(&'中'),
+            "declared run-time characters are kept"
+        );
         assert_eq!(report["font_subset"]["text"]["runtime_characters"], 1);
 
         let (output, report) = project.export("development", true).unwrap();
@@ -615,13 +711,17 @@ mod tests {
         // A character another packaged face has is not missing, though the
         // subset face lacks it.
         fs::write(project.dir.path().join("scripts/main.luau"), SCRIPT.replace("\"文\"", "\"文\u{0627}\"")).unwrap();
-        fs::write(project.dir.path().join("fonts/arabic.ttf"), fixture::font(fixture::Options { arabic: true, ..Default::default() })).unwrap();
+        fs::write(project.dir.path().join("fonts/arabic.ttf"), fixture::font(fixture::Options { arabic: true, ..Default::default() }))
+            .unwrap();
         project.presentation(json!({"fonts": [{"family": "Fixture", "source": "fonts/a.ttf", "subset": true},
             {"family": "Fallback", "source": "fonts/arabic.ttf"}]}));
         let (_, report) = project.export("fallback", false).unwrap();
         assert_eq!(report["font_subset"]["missing"], json!([]));
         assert_eq!(report["font_subset"]["faces"][0]["missing_count"], 1);
-        assert_eq!((report["font_subset"]["faces"][1]["subset"].as_bool(), report["font_subset"]["faces"][1]["missing_count"].as_u64()), (Some(false), Some(0)));
+        assert_eq!(
+            (report["font_subset"]["faces"][1]["subset"].as_bool(), report["font_subset"]["faces"][1]["missing_count"].as_u64()),
+            (Some(false), Some(0))
+        );
     }
 
     #[test]
@@ -631,11 +731,13 @@ mod tests {
             {"family": "Fixture", "source": "fonts/a.ttf", "weight": 900, "subset": true},
             {"family": "Alias", "source": "fonts/a.ttf", "weight": 900, "subset": true}]);
         let project = Project::new(json!({"fonts": fonts}));
-        fs::write(project.dir.path().join("fonts/a.ttf"), fixture::font(fixture::Options { variable: true, ..Default::default() })).unwrap();
+        fs::write(project.dir.path().join("fonts/a.ttf"), fixture::font(fixture::Options { variable: true, ..Default::default() }))
+            .unwrap();
         let (output, report) = project.export("instances", false).unwrap();
         assert!(!output.join("content/fonts/a.ttf").exists(), "the whole variable font is not shipped");
         let presentation: Value = serde_json::from_slice(&fs::read(output.join("content/presentation.json")).unwrap()).unwrap();
-        let sources: Vec<&str> = presentation["ui"]["fonts"].as_array().unwrap().iter().map(|face| face["source"].as_str().unwrap()).collect();
+        let sources: Vec<&str> =
+            presentation["ui"]["fonts"].as_array().unwrap().iter().map(|face| face["source"].as_str().unwrap()).collect();
         assert_eq!(sources, ["fonts/a.w400.ttf", "fonts/a.w900.ttf", "fonts/a.w900.ttf"]);
         for (row, weight) in report["font_subset"]["faces"].as_array().unwrap().iter().zip([400u16, 900]) {
             let path = format!("fonts/a.w{weight}.ttf");
@@ -681,8 +783,14 @@ mod tests {
     #[test]
     fn subset_declarations_are_validated() {
         for (ui, code) in [
-            (json!({"fonts": [{"family": "A", "source": "fonts/a.ttf", "subset": true}, {"family": "B", "source": "fonts/a.ttf"}]}), "UI_FONT_SUBSET_CONFLICT"),
-            (json!({"font_source": "fonts/a.ttf", "font_family": "A", "fonts": [{"family": "B", "source": "fonts/a.ttf", "subset": true}]}), "UI_FONT_SUBSET_CONFLICT"),
+            (
+                json!({"fonts": [{"family": "A", "source": "fonts/a.ttf", "subset": true}, {"family": "B", "source": "fonts/a.ttf"}]}),
+                "UI_FONT_SUBSET_CONFLICT",
+            ),
+            (
+                json!({"font_source": "fonts/a.ttf", "font_family": "A", "fonts": [{"family": "B", "source": "fonts/a.ttf", "subset": true}]}),
+                "UI_FONT_SUBSET_CONFLICT",
+            ),
             (json!({"fonts": face(false), "font_subset": {"runtime_text": "中"}}), "UI_FONT_SUBSET_UNUSED"),
             (json!({"fonts": face(true), "font_subset": {"runtime_text_files": ["../names.txt"]}}), "UI_FONT_SUBSET_PATH_INVALID"),
         ] {

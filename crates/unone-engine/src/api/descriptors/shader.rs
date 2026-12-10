@@ -19,12 +19,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "nil",
             vec!["Update the entity material selection"],
             "Selection is deterministic snapshot state; the engine renderer owns GPU compilation and resource lifetime.",
-            vec![
-                "SHADER_MATERIAL_UNKNOWN",
-                "SHADER_TARGET_UNSUPPORTED",
-                "SHADER_COMPILE_FAILED (host)",
-                "UI_PURE_VIEW inside renderItem",
-            ],
+            vec!["SHADER_MATERIAL_UNKNOWN", "SHADER_TARGET_UNSUPPORTED", "SHADER_COMPILE_FAILED (host)", "UI_PURE_VIEW inside renderItem"],
             "api.shader.setMaterial(\"ship\", \"shield\")",
             vec!["shader.setUniform", "shader.clearMaterial", "particle.play"],
         ),
@@ -36,11 +31,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "Does not create resources, change shader source, expose a GPU context or alter gameplay collision. A shared material uniform affects all assigned sprites.",
             vec![
                 parameter("materialId", "string", "Declared shader material ID."),
-                parameter(
-                    "name",
-                    "string",
-                    "Declared uniform name; unone_ and gl_ prefixes are reserved.",
-                ),
+                parameter("name", "string", "Declared uniform name; unone_ and gl_ prefixes are reserved."),
                 parameter(
                     "value",
                     "number | {number}",
@@ -78,19 +69,32 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
 }
 
 pub(super) fn set_texture() -> Vec<ApiDescriptor> {
-    vec![
-        descriptor(
-            "shader.setTexture", "shader",
-            "Bind what a declared mesh material sampler reads.",
-            "Point a sampler at a runtime data texture ({data=id}) or a texture2d asset ({asset=id}); nil unbinds it.",
-            "Samplers are declared in scene.shader_materials with type float or int; only geometry3d meshes use them.",
-            vec![parameter("materialId", "string", "Declared shader material ID."), parameter("sampler", "string", "Declared sampler name."),
-                parameter("source", "ShaderTextureSource?", "{asset=id} for a float sampler, {data=id} for a data texture of the sampler's type (int: r32i/rgba32i), or nil")],
-            "nil", vec!["Update shader material texture state"],
-            "Bindings are snapshot state of the shared material; every mesh using it reads the texture from the next frame.",
-            vec!["SHADER_MATERIAL_UNKNOWN", "SHADER_SAMPLER_UNKNOWN", "SHADER_TEXTURE_TYPE", "DATA_TEXTURE_MISSING", "UI_PURE_VIEW inside renderItem"],
-            "api.shader.setTexture('land','heights',{data='heights'})",
-            vec!["texture.set", "shader.setUniform", "geometry3d.set"],
-        ),
-    ]
+    vec![descriptor(
+        "shader.setTexture",
+        "shader",
+        "Bind what a declared mesh material sampler reads.",
+        "Point a sampler at a runtime data texture ({data=id}) or a texture2d asset ({asset=id}); nil unbinds it.",
+        "Samplers are declared in scene.shader_materials with type float or int; only geometry3d meshes use them.",
+        vec![
+            parameter("materialId", "string", "Declared shader material ID."),
+            parameter("sampler", "string", "Declared sampler name."),
+            parameter(
+                "source",
+                "ShaderTextureSource?",
+                "{asset=id} for a float sampler, {data=id} for a data texture of the sampler's type (int: r32i/rgba32i), or nil",
+            ),
+        ],
+        "nil",
+        vec!["Update shader material texture state"],
+        "Bindings are snapshot state of the shared material; every mesh using it reads the texture from the next frame.",
+        vec![
+            "SHADER_MATERIAL_UNKNOWN",
+            "SHADER_SAMPLER_UNKNOWN",
+            "SHADER_TEXTURE_TYPE",
+            "DATA_TEXTURE_MISSING",
+            "UI_PURE_VIEW inside renderItem",
+        ],
+        "api.shader.setTexture('land','heights',{data='heights'})",
+        vec!["texture.set", "shader.setUniform", "geometry3d.set"],
+    )]
 }

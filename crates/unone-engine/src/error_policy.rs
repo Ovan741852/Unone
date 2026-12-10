@@ -44,7 +44,9 @@ pub struct ErrorPolicy {
 }
 
 impl Default for ErrorPolicy {
-    fn default() -> Self { Self::strict() }
+    fn default() -> Self {
+        Self::strict()
+    }
 }
 
 impl ErrorPolicy {
@@ -53,14 +55,20 @@ impl ErrorPolicy {
 
     /// What every tool and development player uses.
     pub const fn strict() -> Self {
-        Self { ui_capacity: UiCapacityPolicy::Fail, script_errors: ScriptErrorPolicy::Fail,
-            max_consecutive_script_errors: Self::DEFAULT_CONSECUTIVE_SCRIPT_ERRORS }
+        Self {
+            ui_capacity: UiCapacityPolicy::Fail,
+            script_errors: ScriptErrorPolicy::Fail,
+            max_consecutive_script_errors: Self::DEFAULT_CONSECUTIVE_SCRIPT_ERRORS,
+        }
     }
 
     /// What a production player uses when the project declares nothing.
     pub const fn release() -> Self {
-        Self { ui_capacity: UiCapacityPolicy::KeepPrevious, script_errors: ScriptErrorPolicy::Continue,
-            max_consecutive_script_errors: Self::DEFAULT_CONSECUTIVE_SCRIPT_ERRORS }
+        Self {
+            ui_capacity: UiCapacityPolicy::KeepPrevious,
+            script_errors: ScriptErrorPolicy::Continue,
+            max_consecutive_script_errors: Self::DEFAULT_CONSECUTIVE_SCRIPT_ERRORS,
+        }
     }
 
     pub fn is_strict(&self) -> bool {
@@ -69,8 +77,11 @@ impl ErrorPolicy {
 
     pub fn validate(&self) -> Result<(), String> {
         if !(1..=Self::MAX_CONSECUTIVE_SCRIPT_ERRORS).contains(&self.max_consecutive_script_errors) {
-            return Err(format!("ERROR_POLICY_INVALID: max_consecutive_script_errors must be 1..={}, got {}",
-                Self::MAX_CONSECUTIVE_SCRIPT_ERRORS, self.max_consecutive_script_errors));
+            return Err(format!(
+                "ERROR_POLICY_INVALID: max_consecutive_script_errors must be 1..={}, got {}",
+                Self::MAX_CONSECUTIVE_SCRIPT_ERRORS,
+                self.max_consecutive_script_errors
+            ));
         }
         Ok(())
     }
@@ -106,13 +117,19 @@ impl RecoveredErrors {
     /// Bound each recorded message; the full text went to the host log.
     pub(crate) const MAX_MESSAGE_BYTES: usize = 2048;
 
-    pub fn is_empty(&self) -> bool { self.ui_rejections == 0 && self.script_errors == 0 }
+    pub fn is_empty(&self) -> bool {
+        self.ui_rejections == 0 && self.script_errors == 0
+    }
 }
 
 pub(crate) fn bounded(message: &str) -> String {
-    if message.len() <= RecoveredErrors::MAX_MESSAGE_BYTES { return message.to_owned(); }
+    if message.len() <= RecoveredErrors::MAX_MESSAGE_BYTES {
+        return message.to_owned();
+    }
     let mut end = RecoveredErrors::MAX_MESSAGE_BYTES;
-    while !message.is_char_boundary(end) { end -= 1; }
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
     format!("{}…", &message[..end])
 }
 
@@ -128,7 +145,9 @@ pub(crate) struct ErrorState {
 }
 
 impl ErrorState {
-    pub fn new(policy: ErrorPolicy) -> Self { Self { policy, ..Self::default() } }
+    pub fn new(policy: ErrorPolicy) -> Self {
+        Self { policy, ..Self::default() }
+    }
 
     /// Record a refused publish. Returns whether the caller keeps the previous
     /// screen (true) or raises the rejection (false).
@@ -153,14 +172,20 @@ impl ErrorState {
     /// that update. The strict policy and unrecoverable errors return the
     /// diagnostic unchanged; reaching the consecutive limit returns
     /// `SCRIPT_ERROR_LIMIT` carrying the last error.
-    pub fn recover_script_error(&mut self, frame: u64, diagnostic: Box<crate::Diagnostic>, recoverable: bool) -> Result<(), Box<crate::Diagnostic>> {
+    pub fn recover_script_error(
+        &mut self,
+        frame: u64,
+        diagnostic: Box<crate::Diagnostic>,
+        recoverable: bool,
+    ) -> Result<(), Box<crate::Diagnostic>> {
         if !recoverable || self.policy.script_errors != ScriptErrorPolicy::Continue {
             return Err(diagnostic);
         }
         let recovered = &mut self.recovered;
         recovered.script_errors += 1;
         recovered.consecutive_script_errors = recovered.consecutive_script_errors.saturating_add(1);
-        recovered.last_script_error = Some(ScriptErrorRecord { frame, code: diagnostic.code.clone(), message: bounded(&diagnostic.explanation) });
+        recovered.last_script_error =
+            Some(ScriptErrorRecord { frame, code: diagnostic.code.clone(), message: bounded(&diagnostic.explanation) });
         let max = self.policy.max_consecutive_script_errors;
         if recovered.consecutive_script_errors < max {
             return Ok(());
@@ -168,7 +193,10 @@ impl ErrorState {
         let mut limit = crate::Diagnostic::error(
             "SCRIPT_ERROR_LIMIT",
             "Game.update failed too many frames in a row",
-            format!("Game.update raised an error in {max} consecutive ticks (error_policy.max_consecutive_script_errors={max}), so the player stopped. The last error, at frame {frame}: {}", diagnostic.explanation),
+            format!(
+                "Game.update raised an error in {max} consecutive ticks (error_policy.max_consecutive_script_errors={max}), so the player stopped. The last error, at frame {frame}: {}",
+                diagnostic.explanation
+            ),
         );
         limit.facts = serde_json::json!({
             "consecutive_script_errors": recovered.consecutive_script_errors,

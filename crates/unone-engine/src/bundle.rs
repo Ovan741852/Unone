@@ -1,4 +1,7 @@
-use std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -57,11 +60,7 @@ fn validate_bundle_manifest(manifest: &BundleManifest) -> Result<(), Box<Diagnos
     for spec in &manifest.bundles {
         validate_spec(spec, &mut ids)?;
     }
-    let specs = manifest
-        .bundles
-        .iter()
-        .map(|spec| (spec.id.clone(), spec))
-        .collect::<BTreeMap<_, _>>();
+    let specs = manifest.bundles.iter().map(|spec| (spec.id.clone(), spec)).collect::<BTreeMap<_, _>>();
     let mut visiting = BTreeSet::new();
     let mut visited = BTreeSet::new();
     for spec in &manifest.bundles {
@@ -112,11 +111,7 @@ fn validate_spec(spec: &BundleSpec, ids: &mut BTreeSet<String>) -> Result<(), Bo
         });
         return Err(Box::new(diagnostic));
     }
-    if spec
-        .dependencies
-        .iter()
-        .any(|dependency| dependency.trim().is_empty())
-    {
+    if spec.dependencies.iter().any(|dependency| dependency.trim().is_empty()) {
         return Err(Box::new(Diagnostic::error(
             "BUNDLE_MANIFEST_INVALID",
             "Bundle dependency id cannot be empty",
@@ -163,10 +158,7 @@ fn validate_dependency_graph(
 }
 
 fn is_valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 enum InstallSelection {
@@ -174,10 +166,7 @@ enum InstallSelection {
     All,
 }
 
-fn validate_selection(
-    bundle_id: Option<&str>,
-    all: bool,
-) -> Result<InstallSelection, Box<Diagnostic>> {
+fn validate_selection(bundle_id: Option<&str>, all: bool) -> Result<InstallSelection, Box<Diagnostic>> {
     match (bundle_id, all) {
         (Some(id), false) if !id.trim().is_empty() => Ok(InstallSelection::Id(id.to_string())),
         (None, true) => Ok(InstallSelection::All),
@@ -194,18 +183,11 @@ fn validate_selection(
     }
 }
 
-fn select_roots(
-    manifest: &BundleManifest,
-    selection: InstallSelection,
-) -> Result<Vec<&BundleSpec>, Box<Diagnostic>> {
+fn select_roots(manifest: &BundleManifest, selection: InstallSelection) -> Result<Vec<&BundleSpec>, Box<Diagnostic>> {
     match selection {
         InstallSelection::All => Ok(manifest.bundles.iter().collect()),
         InstallSelection::Id(bundle_id) => {
-            let Some(spec) = manifest
-                .bundles
-                .iter()
-                .find(|candidate| candidate.id == bundle_id)
-            else {
+            let Some(spec) = manifest.bundles.iter().find(|candidate| candidate.id == bundle_id) else {
                 let mut diagnostic = Diagnostic::error(
                     "BUNDLE_NOT_FOUND",
                     "Requested bundle was not found",
@@ -226,19 +208,12 @@ fn select_roots(
     }
 }
 
-fn resolve_bundle_source(
-    root: &Path,
-    label: &str,
-    source: &str,
-) -> Result<PathBuf, Box<Diagnostic>> {
+fn resolve_bundle_source(root: &Path, label: &str, source: &str) -> Result<PathBuf, Box<Diagnostic>> {
     resolve_project_path(root, source).map_err(|diagnostic| {
         let mut diagnostic = *diagnostic;
         diagnostic.code = "BUNDLE_SOURCE_OUTSIDE_PROJECT".to_string();
         diagnostic.summary = "Bundle source is outside the project root".to_string();
-        diagnostic.explanation = format!(
-            "{label} path '{source}' must be a safe project-relative path: {}",
-            diagnostic.explanation
-        );
+        diagnostic.explanation = format!("{label} path '{source}' must be a safe project-relative path: {}", diagnostic.explanation);
         Box::new(diagnostic)
     })
 }
@@ -273,27 +248,18 @@ mod tests {
     use crate::{asset::AssetSpec, diagnostics::Diagnostic};
 
     use super::{
-        BUNDLE_ARCHIVE_MAGIC, BundleFetcher, BundleManager, BundleManifest, BundleSpec,
-        BundleVerifier, build_bundle_archive, pack_project, read_asset_from_archive,
-        validate_bundle_manifest,
+        BUNDLE_ARCHIVE_MAGIC, BundleFetcher, BundleManager, BundleManifest, BundleSpec, BundleVerifier, build_bundle_archive, pack_project,
+        read_asset_from_archive, validate_bundle_manifest,
     };
 
     #[test]
     fn accepts_only_portable_project_relative_bundle_sources() {
         let directory = tempdir().unwrap();
         assert!(crate::project::resolve_project_path(directory.path(), "assets/bird.svg").is_ok());
-        for source in [
-            "",
-            "/etc/passwd",
-            r"\Windows\system32.dll",
-            "C:/outside/file.bundle",
-            "assets/../outside.bundle",
-            "assets/./bird.svg",
-        ] {
-            assert!(
-                crate::project::resolve_project_path(directory.path(), source).is_err(),
-                "source should be rejected: {source}"
-            );
+        for source in
+            ["", "/etc/passwd", r"\Windows\system32.dll", "C:/outside/file.bundle", "assets/../outside.bundle", "assets/./bird.svg"]
+        {
+            assert!(crate::project::resolve_project_path(directory.path(), source).is_err(), "source should be rejected: {source}");
         }
     }
 
@@ -328,11 +294,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.path().join("scripts/main.luau"), b"return {}\n").unwrap();
-        fs::write(
-            dir.path().join("scenes/main.scene.json"),
-            br#"{"entities":[]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("scenes/main.scene.json"), br#"{"entities":[]}"#).unwrap();
 
         let first = pack_project(dir.path(), None);
         assert!(first.ok);
@@ -350,11 +312,7 @@ mod tests {
         assert!(!second.manifest_changed);
         assert!(!second.project_config_changed);
 
-        fs::write(
-            dir.path().join("scripts/main.luau"),
-            b"return {changed=true}\n",
-        )
-        .unwrap();
+        fs::write(dir.path().join("scripts/main.luau"), b"return {changed=true}\n").unwrap();
         let third = pack_project(dir.path(), None);
         assert!(third.ok);
         assert_eq!(third.value.unwrap().manifest_version, 2);
@@ -371,11 +329,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.path().join("scripts/main.luau"), b"return {}\n").unwrap();
-        fs::write(
-            dir.path().join("scenes/main.scene.json"),
-            br#"{"entities":[],"typo":true}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("scenes/main.scene.json"), br#"{"entities":[],"typo":true}"#).unwrap();
         let config_before = fs::read(dir.path().join("project.unone.json")).unwrap();
         let scene_before = fs::read(dir.path().join("scenes/main.scene.json")).unwrap();
 
@@ -385,14 +339,8 @@ mod tests {
         assert_eq!(result.diagnostics[0].code, "SCENE_INVALID");
         assert_eq!(result.diagnostics[0].facts["source_kind"], "disk_scene");
         assert_eq!(result.diagnostics[0].facts["location_scope"], "scene_file");
-        assert_eq!(
-            fs::read(dir.path().join("project.unone.json")).unwrap(),
-            config_before
-        );
-        assert_eq!(
-            fs::read(dir.path().join("scenes/main.scene.json")).unwrap(),
-            scene_before
-        );
+        assert_eq!(fs::read(dir.path().join("project.unone.json")).unwrap(), config_before);
+        assert_eq!(fs::read(dir.path().join("scenes/main.scene.json")).unwrap(), scene_before);
         assert!(!dir.path().join("bundles").exists());
     }
 
@@ -408,11 +356,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.path().join("scripts/main.luau"), b"return {}\n").unwrap();
-        fs::write(
-            dir.path().join("scenes/main.scene.json"),
-            br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("scenes/main.scene.json"), br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#).unwrap();
         fs::write(dir.path().join("assets/bird.svg"), b"<svg>bird</svg>").unwrap();
         fs::write(
             dir.path().join("assets/manifest.json"),
@@ -428,14 +372,9 @@ mod tests {
         let first_bytes = fs::read(&content).unwrap();
         assert!(first_bytes.starts_with(BUNDLE_ARCHIVE_MAGIC));
         let header_len_offset = BUNDLE_ARCHIVE_MAGIC.len();
-        let header_len = u32::from_le_bytes(
-            first_bytes[header_len_offset..header_len_offset + 4]
-                .try_into()
-                .unwrap(),
-        ) as usize;
+        let header_len = u32::from_le_bytes(first_bytes[header_len_offset..header_len_offset + 4].try_into().unwrap()) as usize;
         let header_start = header_len_offset + 4;
-        let header: serde_json::Value =
-            serde_json::from_slice(&first_bytes[header_start..header_start + header_len]).unwrap();
+        let header: serde_json::Value = serde_json::from_slice(&first_bytes[header_start..header_start + header_len]).unwrap();
         assert_eq!(header["version"], 1);
         assert_eq!(header["files"].as_array().unwrap().len(), 1);
         assert_eq!(header["files"][0]["path"], "assets/bird.svg");
@@ -456,14 +395,9 @@ mod tests {
         ])
         .unwrap();
         let header_len_offset = BUNDLE_ARCHIVE_MAGIC.len();
-        let header_len = u32::from_le_bytes(
-            archive[header_len_offset..header_len_offset + 4]
-                .try_into()
-                .unwrap(),
-        ) as usize;
+        let header_len = u32::from_le_bytes(archive[header_len_offset..header_len_offset + 4].try_into().unwrap()) as usize;
         let header_start = header_len_offset + 4;
-        let header: serde_json::Value =
-            serde_json::from_slice(&archive[header_start..header_start + header_len]).unwrap();
+        let header: serde_json::Value = serde_json::from_slice(&archive[header_start..header_start + header_len]).unwrap();
         assert_eq!(header["files"].as_array().unwrap().len(), 1);
 
         let error = build_bundle_archive(vec![
@@ -487,11 +421,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.path().join("scripts/main.luau"), b"return {}\n").unwrap();
-        fs::write(
-            dir.path().join("scenes/main.scene.json"),
-            br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("scenes/main.scene.json"), br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#).unwrap();
         fs::write(dir.path().join("assets/bird.svg"), b"<svg>bird</svg>").unwrap();
         fs::write(
             dir.path().join("assets/manifest.json"),
@@ -505,23 +435,15 @@ mod tests {
 
         assert!(!result.ok);
         assert_eq!(result.diagnostics[0].code, "BUNDLE_MANIFEST_INVALID");
-        assert_eq!(
-            fs::read(dir.path().join("project.unone.json")).unwrap(),
-            original_config
-        );
+        assert_eq!(fs::read(dir.path().join("project.unone.json")).unwrap(), original_config);
         assert!(!dir.path().join("bundles/content.bundle").exists());
     }
 
     #[test]
     fn pack_output_collision_rejects_manifest_over_every_authoring_input_without_writes() {
         for output in [
-            "project.unone.json",
-            "scripts/main.luau",
-            "scenes/main.scene.json",
-            "tests/smoke.json",
-            "assets/manifest.json",
-            "assets/bird.svg",
-            "assets/bird.atlas",
+            "project.unone.json", "scripts/main.luau", "scenes/main.scene.json", "tests/smoke.json", "assets/manifest.json",
+            "assets/bird.svg", "assets/bird.atlas",
         ] {
             let dir = tempdir().unwrap();
             write_pack_collision_project(dir.path(), None);
@@ -532,14 +454,7 @@ mod tests {
     #[test]
     fn pack_output_collision_rejects_archives_and_staging_over_authoring_inputs() {
         for output in ["bundles/content.bundle", "bundles/content.bundle.part"] {
-            for role in [
-                "entry_script",
-                "main_scene",
-                "test_file",
-                "asset_manifest",
-                "primary",
-                "companion",
-            ] {
+            for role in ["entry_script", "main_scene", "test_file", "asset_manifest", "primary", "companion"] {
                 let dir = tempdir().unwrap();
                 write_pack_collision_project(dir.path(), Some((role, output)));
                 assert_pack_collision_without_writes(dir.path(), None);
@@ -572,14 +487,10 @@ mod tests {
         let dir = tempdir().unwrap();
         write_pack_collision_project(dir.path(), None);
         let config_path = dir.path().join("project.unone.json");
-        let mut config: serde_json::Value =
-            serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+        let mut config: serde_json::Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
         config["test_files"] = serde_json::json!(["future/missing-test.json"]);
         fs::write(config_path, serde_json::to_vec(&config).unwrap()).unwrap();
-        assert_pack_collision_without_writes(
-            dir.path(),
-            Some(Path::new("future/missing-test.json")),
-        );
+        assert_pack_collision_without_writes(dir.path(), Some(Path::new("future/missing-test.json")));
     }
 
     #[cfg(windows)]
@@ -598,22 +509,11 @@ mod tests {
 
         let dir = tempdir().unwrap();
         write_pack_collision_project(dir.path(), None);
-        symlink(
-            "assets/manifest.json",
-            dir.path().join("manifest-alias.json"),
-        )
-        .unwrap();
+        symlink("assets/manifest.json", dir.path().join("manifest-alias.json")).unwrap();
         assert_pack_collision_without_writes(dir.path(), Some(Path::new("manifest-alias.json")));
         symlink("bundles", dir.path().join("bundle-alias")).unwrap();
-        assert_pack_collision_without_writes(
-            dir.path(),
-            Some(Path::new("bundle-alias/content.bundle")),
-        );
-        symlink(
-            "../assets/bird.atlas",
-            dir.path().join("bundles/content.bundle.part"),
-        )
-        .unwrap();
+        assert_pack_collision_without_writes(dir.path(), Some(Path::new("bundle-alias/content.bundle")));
+        symlink("../assets/bird.atlas", dir.path().join("bundles/content.bundle.part")).unwrap();
         assert_pack_collision_without_writes(dir.path(), None);
     }
 
@@ -641,50 +541,28 @@ mod tests {
         let before = snapshot_pack_tree(root);
         let result = pack_project(root, output);
         assert!(!result.ok, "output {output:?} unexpectedly succeeded");
-        assert_eq!(
-            result.diagnostics[0].code, "BUNDLE_OUTPUT_COLLISION",
-            "output {output:?}: {:?}",
-            result.diagnostics
-        );
+        assert_eq!(result.diagnostics[0].code, "BUNDLE_OUTPUT_COLLISION", "output {output:?}: {:?}", result.diagnostics);
         assert!(result.effects.is_empty());
-        assert_eq!(
-            snapshot_pack_tree(root),
-            before,
-            "output {output:?} mutated project files"
-        );
+        assert_eq!(snapshot_pack_tree(root), before, "output {output:?} mutated project files");
     }
 
     // Include directories and symlink entries so a failed preflight cannot hide
     // newly created output directories, temporary files or replaced aliases.
     fn snapshot_pack_tree(root: &Path) -> BTreeMap<PathBuf, (String, Vec<u8>)> {
-        fn visit(
-            root: &Path,
-            directory: &Path,
-            entries: &mut BTreeMap<PathBuf, (String, Vec<u8>)>,
-        ) {
+        fn visit(root: &Path, directory: &Path, entries: &mut BTreeMap<PathBuf, (String, Vec<u8>)>) {
             for entry in fs::read_dir(directory).unwrap() {
                 let entry = entry.unwrap();
                 let path = entry.path();
                 let file_type = entry.file_type().unwrap();
                 let value = if file_type.is_symlink() {
-                    (
-                        "link",
-                        fs::read_link(&path)
-                            .unwrap()
-                            .to_string_lossy()
-                            .as_bytes()
-                            .to_vec(),
-                    )
+                    ("link", fs::read_link(&path).unwrap().to_string_lossy().as_bytes().to_vec())
                 } else if file_type.is_dir() {
                     visit(root, &path, entries);
                     ("directory", Vec::new())
                 } else {
                     ("file", fs::read(&path).unwrap())
                 };
-                entries.insert(
-                    path.strip_prefix(root).unwrap().to_path_buf(),
-                    (value.0.to_string(), value.1),
-                );
+                entries.insert(path.strip_prefix(root).unwrap().to_path_buf(), (value.0.to_string(), value.1));
             }
         }
         let mut entries = BTreeMap::new();
@@ -719,34 +597,13 @@ mod tests {
         }
         let files = [
             ("project.unone.json", serde_json::to_vec(&config).unwrap()),
-            (
-                config["entry_script"].as_str().unwrap(),
-                b"return {}\n".to_vec(),
-            ),
-            (
-                config["main_scene"].as_str().unwrap(),
-                br#"{"entities":[]}"#.to_vec(),
-            ),
-            (
-                config["test_files"][0].as_str().unwrap(),
-                br#"{"version":1}"#.to_vec(),
-            ),
-            (
-                config["asset_manifest"].as_str().unwrap(),
-                serde_json::to_vec(&assets).unwrap(),
-            ),
-            (
-                assets["assets"][0]["source"].as_str().unwrap(),
-                b"<svg>bird</svg>".to_vec(),
-            ),
-            (
-                assets["assets"][0]["files"][0].as_str().unwrap(),
-                b"bird atlas".to_vec(),
-            ),
-            (
-                "bundles/previous.json",
-                br#"{"version":7,"bundles":[]}"#.to_vec(),
-            ),
+            (config["entry_script"].as_str().unwrap(), b"return {}\n".to_vec()),
+            (config["main_scene"].as_str().unwrap(), br#"{"entities":[]}"#.to_vec()),
+            (config["test_files"][0].as_str().unwrap(), br#"{"version":1}"#.to_vec()),
+            (config["asset_manifest"].as_str().unwrap(), serde_json::to_vec(&assets).unwrap()),
+            (assets["assets"][0]["source"].as_str().unwrap(), b"<svg>bird</svg>".to_vec()),
+            (assets["assets"][0]["files"][0].as_str().unwrap(), b"bird atlas".to_vec()),
+            ("bundles/previous.json", br#"{"version":7,"bundles":[]}"#.to_vec()),
         ];
         for (relative, bytes) in files {
             let path = root.join(relative);
@@ -770,11 +627,7 @@ mod tests {
 ",
         )
         .unwrap();
-        fs::write(
-            dir.join("scenes/main.scene.json"),
-            br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#,
-        )
-        .unwrap();
+        fs::write(dir.join("scenes/main.scene.json"), br#"{"entities":[{"id":"bird","sprite":{"asset":"asset://bird"}}]}"#).unwrap();
         fs::write(dir.join("assets/bird.svg"), b"<svg>bird</svg>").unwrap();
         fs::write(
             dir.join("assets/manifest.json"),
@@ -790,7 +643,8 @@ mod tests {
             kind: "texture2d".to_string(),
             bundle: "content".to_string(),
             files: Vec::new(),
-            encoding: None, import: None,
+            encoding: None,
+            import: None,
         }
     }
 
@@ -805,10 +659,7 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"first");
         super::write_atomic(&root, &path, b"second").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"second");
-        assert!(
-            !path.with_extension("json.part").exists(),
-            "staging file was left behind"
-        );
+        assert!(!path.with_extension("json.part").exists(), "staging file was left behind");
     }
 
     #[test]
@@ -864,10 +715,7 @@ mod tests {
 
         assert!(manager.install("content").ok);
         assert_eq!(manager.active_generation().unwrap(), Some(1));
-        assert_eq!(
-            manager.read_active_asset(&bird_spec()).unwrap(),
-            b"<svg>bird</svg>"
-        );
+        assert_eq!(manager.read_active_asset(&bird_spec()).unwrap(), b"<svg>bird</svg>");
 
         let missing = BundleSpec {
             id: "absent".to_string(),
@@ -877,10 +725,7 @@ mod tests {
             size_bytes: 0,
             dependencies: Vec::new(),
         };
-        assert_eq!(
-            manager.read_active_bundle(&missing.id).unwrap_err().code,
-            "BUNDLE_NOT_FOUND"
-        );
+        assert_eq!(manager.read_active_bundle(&missing.id).unwrap_err().code, "BUNDLE_NOT_FOUND");
     }
 
     #[test]
@@ -912,11 +757,7 @@ mod tests {
                 },
             ],
         };
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
         let report = manager.install("feature");
         assert!(report.ok);
@@ -942,11 +783,7 @@ mod tests {
                 dependencies: vec![],
             }],
         };
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
         let report = manager.install("base");
         assert!(!report.ok);
@@ -968,18 +805,11 @@ mod tests {
                 dependencies: vec![],
             }],
         };
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
         let mut fetcher = MemoryFetcher::one("remote-feature", content);
 
-        let report = manager
-            .install_with_fetcher("remote-feature", &mut fetcher)
-            .value
-            .unwrap();
+        let report = manager.install_with_fetcher("remote-feature", &mut fetcher).value.unwrap();
 
         assert!(report.valid);
         assert_eq!(report.active_generation, Some(1));
@@ -1014,14 +844,9 @@ mod tests {
                 },
             ],
         };
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
-        let mut first_fetcher =
-            MemoryFetcher::new([("base", base.as_slice()), ("feature", feature.as_slice())]);
+        let mut first_fetcher = MemoryFetcher::new([("base", base.as_slice()), ("feature", feature.as_slice())]);
         assert!(manager.install_with_fetcher("base", &mut first_fetcher).ok);
 
         let mut bad_fetcher = MemoryFetcher::one("feature", b"tampered");
@@ -1064,21 +889,11 @@ mod tests {
                 },
             ],
         };
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
 
-        assert_eq!(
-            manager.install_selected(None, false).diagnostics[0].code,
-            "BUNDLE_SELECTION_INVALID"
-        );
-        assert_eq!(
-            manager.install_selected(Some("base"), true).diagnostics[0].code,
-            "BUNDLE_SELECTION_INVALID"
-        );
+        assert_eq!(manager.install_selected(None, false).diagnostics[0].code, "BUNDLE_SELECTION_INVALID");
+        assert_eq!(manager.install_selected(Some("base"), true).diagnostics[0].code, "BUNDLE_SELECTION_INVALID");
 
         let result = manager.install_selected(None, true);
         assert!(result.ok, "{:?}", result.diagnostics);
@@ -1090,10 +905,8 @@ mod tests {
 
     #[test]
     fn shared_manifest_fixture_has_matching_native_validation_failures() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/bundle-manifest-validation.json"
-        ))
-        .unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/bundle-manifest-validation.json")).unwrap();
         let valid: BundleManifest = serde_json::from_value(fixture["valid"].clone()).unwrap();
         validate_bundle_manifest(&valid).unwrap();
 
@@ -1101,9 +914,7 @@ mod tests {
             let manifest = serde_json::from_value::<BundleManifest>(value.clone());
             let expected_code = match name.as_str() {
                 "empty_bundles" => "BUNDLE_MANIFEST_EMPTY",
-                "unknown_root" | "unknown_spec" | "empty_id" | "invalid_hash" | "invalid_size" => {
-                    "BUNDLE_MANIFEST_INVALID"
-                }
+                "unknown_root" | "unknown_spec" | "empty_id" | "invalid_hash" | "invalid_size" => "BUNDLE_MANIFEST_INVALID",
                 "duplicate_id" => "BUNDLE_MANIFEST_DUPLICATE_ID",
                 "missing_dependency" => "BUNDLE_DEPENDENCY_NOT_FOUND",
                 "dependency_cycle" => "BUNDLE_DEPENDENCY_CYCLE",
@@ -1111,11 +922,7 @@ mod tests {
                 _ => panic!("missing expected diagnostic code for fixture '{name}'"),
             };
             let directory = tempdir().unwrap();
-            fs::write(
-                directory.path().join("manifest.json"),
-                serde_json::to_vec(value).unwrap(),
-            )
-            .unwrap();
+            fs::write(directory.path().join("manifest.json"), serde_json::to_vec(value).unwrap()).unwrap();
             let manager = BundleManager::new(directory.path(), "manifest.json").unwrap();
             let root_id = manifest
                 .as_ref()
@@ -1125,29 +932,16 @@ mod tests {
                 .filter(|id| !id.trim().is_empty())
                 .unwrap_or("probe");
             let mut id_fetcher = MemoryFetcher::new(std::iter::empty());
-            let id_result =
-                manager.install_selected_with_fetcher(Some(root_id), false, &mut id_fetcher);
-            assert!(
-                !id_result.ok,
-                "fixture case '{name}' unexpectedly activated by id"
-            );
+            let id_result = manager.install_selected_with_fetcher(Some(root_id), false, &mut id_fetcher);
+            assert!(!id_result.ok, "fixture case '{name}' unexpectedly activated by id");
             assert_eq!(id_result.diagnostics[0].code, expected_code);
-            assert_eq!(
-                id_fetcher.fetches, 0,
-                "fixture case '{name}' fetched before validation"
-            );
+            assert_eq!(id_fetcher.fetches, 0, "fixture case '{name}' fetched before validation");
 
             let mut all_fetcher = MemoryFetcher::new(std::iter::empty());
             let all_result = manager.install_selected_with_fetcher(None, true, &mut all_fetcher);
-            assert!(
-                !all_result.ok,
-                "fixture case '{name}' unexpectedly activated by all"
-            );
+            assert!(!all_result.ok, "fixture case '{name}' unexpectedly activated by all");
             assert_eq!(all_result.diagnostics[0].code, expected_code);
-            assert_eq!(
-                all_fetcher.fetches, 0,
-                "fixture case '{name}' fetched before validation"
-            );
+            assert_eq!(all_fetcher.fetches, 0, "fixture case '{name}' fetched before validation");
             assert!(manager.active_generation().unwrap().is_none());
         }
     }
@@ -1156,17 +950,10 @@ mod tests {
     fn missing_bundles_field_is_invalid_while_empty_array_is_empty() {
         for (manifest, expected_code) in [
             (serde_json::json!({"version": 1}), "BUNDLE_MANIFEST_INVALID"),
-            (
-                serde_json::json!({"version": 1, "bundles": []}),
-                "BUNDLE_MANIFEST_EMPTY",
-            ),
+            (serde_json::json!({"version": 1, "bundles": []}), "BUNDLE_MANIFEST_EMPTY"),
         ] {
             let dir = tempdir().unwrap();
-            fs::write(
-                dir.path().join("manifest.json"),
-                serde_json::to_vec(&manifest).unwrap(),
-            )
-            .unwrap();
+            fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
             let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
             let before = snapshot_pack_tree(dir.path());
             assert_eq!(manager.inspect().diagnostics[0].code, expected_code);
@@ -1185,32 +972,21 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn install_report_rejects_unselected_escaping_cache_before_activation() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/bundle-manifest-validation.json"
-        ))
-        .unwrap();
-        let mut manifest: BundleManifest =
-            serde_json::from_value(fixture["valid"].clone()).unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/bundle-manifest-validation.json")).unwrap();
+        let mut manifest: BundleManifest = serde_json::from_value(fixture["valid"].clone()).unwrap();
         for spec in &mut manifest.bundles {
             spec.dependencies.clear();
         }
         let dir = tempdir().unwrap();
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
         let mut fetcher = MemoryFetcher::one("base", b"base-content");
         let first = manager.install_with_fetcher("base", &mut fetcher);
         assert!(first.ok, "{:?}", first.diagnostics);
         assert_eq!(manager.active_generation().unwrap(), Some(1));
 
-        let unselected = manifest
-            .bundles
-            .iter()
-            .find(|spec| spec.id == "feature")
-            .unwrap();
+        let unselected = manifest.bundles.iter().find(|spec| spec.id == "feature").unwrap();
         let cache_path = manager.cache_path(unselected).unwrap();
         let outside = tempdir().unwrap();
         let target = outside.path().join("feature.bundle");
@@ -1222,9 +998,7 @@ mod tests {
         if let Err(error) = link_result {
             #[cfg(windows)]
             if error.raw_os_error() == Some(1314) {
-                eprintln!(
-                    "SKIP install_report_rejects_unselected_escaping_cache_before_activation: symlink_file failed: {error}"
-                );
+                eprintln!("SKIP install_report_rejects_unselected_escaping_cache_before_activation: symlink_file failed: {error}");
                 return;
             }
             panic!("create unselected cache symlink: {error}");
@@ -1244,21 +1018,12 @@ mod tests {
 
     #[test]
     fn subset_install_reports_committed_generation_without_unioning_previous_roots() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/bundle-manifest-validation.json"
-        ))
-        .unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/bundle-manifest-validation.json")).unwrap();
         let dir = tempdir().unwrap();
-        fs::write(
-            dir.path().join("manifest.json"),
-            serde_json::to_vec(&fixture["valid"]).unwrap(),
-        )
-        .unwrap();
+        fs::write(dir.path().join("manifest.json"), serde_json::to_vec(&fixture["valid"]).unwrap()).unwrap();
         let manager = BundleManager::new(dir.path(), "manifest.json").unwrap();
-        let mut fetcher = MemoryFetcher::new([
-            ("base", b"base-content".as_slice()),
-            ("feature", b"feature-content".as_slice()),
-        ]);
+        let mut fetcher = MemoryFetcher::new([("base", b"base-content".as_slice()), ("feature", b"feature-content".as_slice())]);
         let first = manager.install_selected_with_fetcher(None, true, &mut fetcher);
         assert!(first.ok, "{:?}", first.diagnostics);
         assert_eq!(first.value.unwrap().active_bundles.len(), 2);
@@ -1269,37 +1034,22 @@ mod tests {
         assert_eq!(subset.effects, vec!["active bundle generation 2 created"]);
         let report = subset.value.unwrap();
         assert_eq!(report.active_generation, Some(2));
-        assert_eq!(
-            report.active_bundles,
-            BTreeMap::from([("base".to_string(), digest(b"base-content"))])
-        );
+        assert_eq!(report.active_bundles, BTreeMap::from([("base".to_string(), digest(b"base-content"))]));
         assert_eq!(cached_fetcher.fetches, 0);
         assert_eq!(manager.active_generation().unwrap(), Some(2));
         assert_eq!(manager.read_active_bundle("base").unwrap(), b"base-content");
-        assert_eq!(
-            manager.read_active_bundle("feature").unwrap_err().code,
-            "BUNDLE_GENERATION_MISMATCH"
-        );
+        assert_eq!(manager.read_active_bundle("feature").unwrap_err().code, "BUNDLE_GENERATION_MISMATCH");
     }
 
     #[test]
     fn host_fetcher_installs_url_sources_for_all_roots() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/bundle-manifest-validation.json"
-        ))
-        .unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/bundle-manifest-validation.json")).unwrap();
         let manifest: BundleManifest = serde_json::from_value(fixture["valid"].clone()).unwrap();
         let directory = tempdir().unwrap();
-        fs::write(
-            directory.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(directory.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let manager = BundleManager::new(directory.path(), "manifest.json").unwrap();
-        let mut fetcher = MemoryFetcher::new([
-            ("base", b"base-content".as_slice()),
-            ("feature", b"feature-content".as_slice()),
-        ]);
+        let mut fetcher = MemoryFetcher::new([("base", b"base-content".as_slice()), ("feature", b"feature-content".as_slice())]);
 
         let result = manager.install_selected_with_fetcher(None, true, &mut fetcher);
         assert!(result.ok, "{:?}", result.diagnostics);
@@ -1320,11 +1070,7 @@ mod tests {
                 dependencies: vec![],
             }],
         };
-        fs::write(
-            directory.path().join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(directory.path().join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let active_dir = directory.path().join(".unone/active/bundles");
         fs::create_dir_all(&active_dir).unwrap();
         fs::write(
@@ -1337,25 +1083,12 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        fs::write(
-            active_dir.join("generation-00000000000000000002.json"),
-            b"not-json",
-        )
-        .unwrap();
+        fs::write(active_dir.join("generation-00000000000000000002.json"), b"not-json").unwrap();
         let manager = BundleManager::new(directory.path(), "manifest.json").unwrap();
 
-        assert_eq!(
-            manager.active_generation().unwrap_err().code,
-            "BUNDLE_ACTIVE_GENERATION_UNREADABLE"
-        );
-        assert_eq!(
-            manager.inspect().diagnostics[0].code,
-            "BUNDLE_ACTIVE_GENERATION_UNREADABLE"
-        );
-        assert_eq!(
-            manager.read_active_bundle("base").unwrap_err().code,
-            "BUNDLE_ACTIVE_GENERATION_UNREADABLE"
-        );
+        assert_eq!(manager.active_generation().unwrap_err().code, "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
+        assert_eq!(manager.inspect().diagnostics[0].code, "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
+        assert_eq!(manager.read_active_bundle("base").unwrap_err().code, "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
     }
 
     #[test]
@@ -1405,13 +1138,7 @@ mod tests {
 
     impl MemoryFetcher {
         fn new<'a>(bundles: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
-            Self {
-                bundles: bundles
-                    .into_iter()
-                    .map(|(id, bytes)| (id.to_string(), bytes.to_vec()))
-                    .collect(),
-                fetches: 0,
-            }
+            Self { bundles: bundles.into_iter().map(|(id, bytes)| (id.to_string(), bytes.to_vec())).collect(), fetches: 0 }
         }
 
         fn one(id: &str, bytes: &[u8]) -> Self {
@@ -1420,30 +1147,16 @@ mod tests {
     }
 
     impl BundleFetcher for MemoryFetcher {
-        fn open(
-            &mut self,
-            spec: &BundleSpec,
-        ) -> Result<Box<dyn std::io::Read + '_>, Box<Diagnostic>> {
+        fn open(&mut self, spec: &BundleSpec) -> Result<Box<dyn std::io::Read + '_>, Box<Diagnostic>> {
             self.fetches += 1;
-            self.bundles
-                .get(&spec.id)
-                .cloned()
-                .map(|bytes| Box::new(Cursor::new(bytes)) as Box<dyn std::io::Read>)
-                .ok_or_else(|| {
-                    Box::new(Diagnostic::error(
-                        "BUNDLE_FETCH_FAILED",
-                        "test bundle fetcher could not find content",
-                        spec.id.clone(),
-                    ))
-                })
+            self.bundles.get(&spec.id).cloned().map(|bytes| Box::new(Cursor::new(bytes)) as Box<dyn std::io::Read>).ok_or_else(|| {
+                Box::new(Diagnostic::error("BUNDLE_FETCH_FAILED", "test bundle fetcher could not find content", spec.id.clone()))
+            })
         }
     }
 
     fn digest(value: &[u8]) -> String {
         use sha2::{Digest, Sha256};
-        Sha256::digest(value)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        Sha256::digest(value).iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }

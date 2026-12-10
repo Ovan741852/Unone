@@ -1,22 +1,45 @@
 //! Coarse opt-in Core spans. No per-node clocks, VM hooks or gameplay timing API.
 use super::{Lua, Rc, RefCell, profiling};
-use std::{collections::VecDeque, time::{Duration, Instant}};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 const LIMIT: usize = 1024;
 const N: usize = 14;
 
 #[derive(Clone, Copy)]
 pub(super) enum Phase {
-    Script, Physics, Observe, UiConvert, UiValidate, UiCommitDrop,
-    ImageBatchConvert, ImageBatchValidateCommit, ImageBatchRemove,
-    WorldSnapshot, ObservationsClone, UiClone, ObserveHostState, TickTotal,
+    Script,
+    Physics,
+    Observe,
+    UiConvert,
+    UiValidate,
+    UiCommitDrop,
+    ImageBatchConvert,
+    ImageBatchValidateCommit,
+    ImageBatchRemove,
+    WorldSnapshot,
+    ObservationsClone,
+    UiClone,
+    ObserveHostState,
+    TickTotal,
 }
 const NAMES: [&str; N] = [
-    "script_total_ms", "physics_ms", "observe_total_ms", "ui_convert_ms",
-    "ui_parse_validate_ms", "ui_commit_drop_ms", "image_batch_convert_ms",
-    "image_batch_validate_commit_ms", "image_batch_remove_ms",
-    "world_snapshot_ms", "observations_clone_ms", "ui_clone_ms",
-    "observe_host_state_ms", "tick_total_ms",
+    "script_total_ms",
+    "physics_ms",
+    "observe_total_ms",
+    "ui_convert_ms",
+    "ui_parse_validate_ms",
+    "ui_commit_drop_ms",
+    "image_batch_convert_ms",
+    "image_batch_validate_commit_ms",
+    "image_batch_remove_ms",
+    "world_snapshot_ms",
+    "observations_clone_ms",
+    "ui_clone_ms",
+    "observe_host_state_ms",
+    "tick_total_ms",
 ];
 
 #[derive(Clone)]
@@ -31,13 +54,15 @@ impl Frame {
         Self { frame, completed: false, spans: [Duration::ZERO; N], calls: [0; N] }
     }
     fn record(&mut self, phase: Phase, duration: Duration) {
-        let i=phase as usize;
-        self.spans[i]=self.spans[i].saturating_add(duration);
-        self.calls[i]=self.calls[i].saturating_add(1);
+        let i = phase as usize;
+        self.spans[i] = self.spans[i].saturating_add(duration);
+        self.calls[i] = self.calls[i].saturating_add(1);
     }
     fn outside_ui(&self) -> Duration {
-        let ui=self.spans[Phase::UiConvert as usize..=Phase::ImageBatchRemove as usize]
-            .iter().copied().fold(Duration::ZERO, Duration::saturating_add);
+        let ui = self.spans[Phase::UiConvert as usize..=Phase::ImageBatchRemove as usize]
+            .iter()
+            .copied()
+            .fold(Duration::ZERO, Duration::saturating_add);
         self.spans[Phase::Script as usize].saturating_sub(ui)
     }
 }
@@ -52,23 +77,35 @@ pub(super) struct Profile {
 }
 impl Default for Profile {
     fn default() -> Self {
-        Self { current: None, frames: VecDeque::with_capacity(LIMIT),
-            totals: [Duration::ZERO; N], calls: [0; N], attempted: 0, completed: 0 }
+        Self {
+            current: None,
+            frames: VecDeque::with_capacity(LIMIT),
+            totals: [Duration::ZERO; N],
+            calls: [0; N],
+            attempted: 0,
+            completed: 0,
+        }
     }
 }
-fn ms(value: Duration) -> f64 { value.as_secs_f64()*1000.0 }
+fn ms(value: Duration) -> f64 {
+    value.as_secs_f64() * 1000.0
+}
 impl Profile {
     fn finish(&mut self, completed: bool, total: Duration) {
-        let Some(mut frame)=self.current.take() else { return; };
-        frame.completed=completed;
-        frame.record(Phase::TickTotal,total);
-        self.attempted=self.attempted.saturating_add(1);
-        self.completed=self.completed.saturating_add(u64::from(completed));
+        let Some(mut frame) = self.current.take() else {
+            return;
+        };
+        frame.completed = completed;
+        frame.record(Phase::TickTotal, total);
+        self.attempted = self.attempted.saturating_add(1);
+        self.completed = self.completed.saturating_add(u64::from(completed));
         for i in 0..N {
-            self.totals[i]=self.totals[i].saturating_add(frame.spans[i]);
-            self.calls[i]=self.calls[i].saturating_add(frame.calls[i]);
+            self.totals[i] = self.totals[i].saturating_add(frame.spans[i]);
+            self.calls[i] = self.calls[i].saturating_add(frame.calls[i]);
         }
-        if self.frames.len()==LIMIT { self.frames.pop_front(); }
+        if self.frames.len() == LIMIT {
+            self.frames.pop_front();
+        }
         self.frames.push_back(frame);
     }
     pub fn report(&self) -> serde_json::Value {
@@ -102,41 +139,66 @@ pub(super) struct TickScope {
 }
 impl TickScope {
     pub fn begin(lua: &Lua, frame: u64) -> Option<Self> {
-        let shared=profiling::state(lua);
-        let id={let mut p=shared.borrow_mut();
-            if !p.active { return None; }
+        let shared = profiling::state(lua);
+        let id = {
+            let mut p = shared.borrow_mut();
+            if !p.active {
+                return None;
+            }
             debug_assert!(p.phases.current.is_none());
-            p.phases.current=Some(Frame::new(frame));p.id};
-        Some(Self {shared,id,started:Instant::now(),completed:false})
+            p.phases.current = Some(Frame::new(frame));
+            p.id
+        };
+        Some(Self { shared, id, started: Instant::now(), completed: false })
     }
     pub fn record(&self, phase: Phase, duration: Duration) {
-        let mut p=self.shared.borrow_mut();
-        if p.id==self.id { if let Some(frame)=&mut p.phases.current { frame.record(phase,duration); } }
+        let mut p = self.shared.borrow_mut();
+        if p.id == self.id {
+            if let Some(frame) = &mut p.phases.current {
+                frame.record(phase, duration);
+            }
+        }
     }
-    pub fn complete(mut self) { self.completed=true; }
+    pub fn complete(mut self) {
+        self.completed = true;
+    }
 }
 impl Drop for TickScope {
     fn drop(&mut self) {
-        let mut p=self.shared.borrow_mut();
-        if p.id==self.id {
-            p.phases.finish(self.completed,self.started.elapsed());
-            if !self.completed { p.active=false; }
+        let mut p = self.shared.borrow_mut();
+        if p.id == self.id {
+            p.phases.finish(self.completed, self.started.elapsed());
+            if !self.completed {
+                p.active = false;
+            }
         }
     }
 }
 
-struct Span { shared: Rc<RefCell<profiling::Profile>>, id: u64, phase: Phase, started: Instant }
+struct Span {
+    shared: Rc<RefCell<profiling::Profile>>,
+    id: u64,
+    phase: Phase,
+    started: Instant,
+}
 impl Drop for Span {
     fn drop(&mut self) {
-        let duration=self.started.elapsed();
-        let mut p=self.shared.borrow_mut();
-        if p.id==self.id { if let Some(frame)=&mut p.phases.current { frame.record(self.phase,duration); } }
+        let duration = self.started.elapsed();
+        let mut p = self.shared.borrow_mut();
+        if p.id == self.id {
+            if let Some(frame) = &mut p.phases.current {
+                frame.record(self.phase, duration);
+            }
+        }
     }
 }
-pub(super) fn measure<T>(lua: &Lua, phase: Phase, work: impl FnOnce()->T) -> T {
-    let shared=profiling::state(lua);
-    let id={let p=shared.borrow();if p.active&&p.phases.current.is_some() {Some(p.id)} else {None}};
-    let _span=id.map(|id|Span {shared,id,phase,started:Instant::now()});
+pub(super) fn measure<T>(lua: &Lua, phase: Phase, work: impl FnOnce() -> T) -> T {
+    let shared = profiling::state(lua);
+    let id = {
+        let p = shared.borrow();
+        if p.active && p.phases.current.is_some() { Some(p.id) } else { None }
+    };
+    let _span = id.map(|id| Span { shared, id, phase, started: Instant::now() });
     work()
 }
 
@@ -145,43 +207,63 @@ mod tests {
     use super::*;
     #[test]
     fn attempted_frames_are_bounded_and_parent_children_are_not_added() {
-        let mut p=Profile::default();
+        let mut p = Profile::default();
         for frame in 1..=1030 {
-            let mut current=Frame::new(frame);
-            current.record(Phase::Script,Duration::from_millis(10));
-            current.record(Phase::UiConvert,Duration::from_millis(2));
-            current.record(Phase::UiValidate,Duration::from_millis(3));
-            p.current=Some(current);p.finish(frame!=1030,Duration::from_millis(12));
+            let mut current = Frame::new(frame);
+            current.record(Phase::Script, Duration::from_millis(10));
+            current.record(Phase::UiConvert, Duration::from_millis(2));
+            current.record(Phase::UiValidate, Duration::from_millis(3));
+            p.current = Some(current);
+            p.finish(frame != 1030, Duration::from_millis(12));
         }
-        let report=p.report();
-        assert_eq!(report["attempted_frames"],1030);
-        assert_eq!(report["completed_frames"],1029);
-        assert_eq!(report["failed_frames"],1);
-        assert_eq!(report["frames"].as_array().unwrap().len(),LIMIT);
-        assert_eq!(report["frames"][0]["frame"],7);
-        assert_eq!(report["frames"][1023]["completed"],false);
-        assert_eq!(report["frames"][0]["script_outside_measured_ui_ms"],5.);
-        assert_eq!(report["phases"]["script_total_ms"]["total_ms"],10300.);
-        assert_eq!(report["phases"]["script_total_ms"]["p99_ms"],10.);
+        let report = p.report();
+        assert_eq!(report["attempted_frames"], 1030);
+        assert_eq!(report["completed_frames"], 1029);
+        assert_eq!(report["failed_frames"], 1);
+        assert_eq!(report["frames"].as_array().unwrap().len(), LIMIT);
+        assert_eq!(report["frames"][0]["frame"], 7);
+        assert_eq!(report["frames"][1023]["completed"], false);
+        assert_eq!(report["frames"][0]["script_outside_measured_ui_ms"], 5.);
+        assert_eq!(report["phases"]["script_total_ms"]["total_ms"], 10300.);
+        assert_eq!(report["phases"]["script_total_ms"]["p99_ms"], 10.);
     }
     #[test]
     fn phase_only_update_never_installs_vm_allocation_or_interrupt_callbacks() {
-        fn callbacks(lua: &Lua) -> (usize,usize) {
-            let mut ids=(0,0);
-            unsafe { lua.exec_raw::<()>((),|state| {
-                let c=&*mlua::ffi::lua_callbacks(state);
-                ids=(c.onallocate.map_or(0,|f|f as usize),c.interrupt.map_or(0,|f|f as usize));
-            }).unwrap(); }
+        fn callbacks(lua: &Lua) -> (usize, usize) {
+            let mut ids = (0, 0);
+            unsafe {
+                lua.exec_raw::<()>((), |state| {
+                    let c = &*mlua::ffi::lua_callbacks(state);
+                    ids = (c.onallocate.map_or(0, |f| f as usize), c.interrupt.map_or(0, |f| f as usize));
+                })
+                .unwrap();
+            }
             ids
         }
-        let mut r=crate::EngineRuntime::load_source("callbacks","main.luau",
-            "return {start=function()end,update=function() check_callbacks();local t=table.create(500,1) end}",None).unwrap();
-        r.preview_request(crate::PreviewRequest::ProfileStart {sampling:false}).unwrap();
-        let expected=callbacks(&r.script.lua);
-        r.script.lua.globals().set("check_callbacks",r.script.lua.create_function(move |lua,()| {
-            assert_eq!(callbacks(lua),expected,"phase-profile must not replace VM callbacks during update");Ok(())
-        }).unwrap()).unwrap();
+        let mut r = crate::EngineRuntime::load_source(
+            "callbacks",
+            "main.luau",
+            "return {start=function()end,update=function() check_callbacks();local t=table.create(500,1) end}",
+            None,
+        )
+        .unwrap();
+        r.preview_request(crate::PreviewRequest::ProfileStart { sampling: false }).unwrap();
+        let expected = callbacks(&r.script.lua);
+        r.script
+            .lua
+            .globals()
+            .set(
+                "check_callbacks",
+                r.script
+                    .lua
+                    .create_function(move |lua, ()| {
+                        assert_eq!(callbacks(lua), expected, "phase-profile must not replace VM callbacks during update");
+                        Ok(())
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
         r.tick().unwrap();
-        assert_eq!(callbacks(&r.script.lua),expected);
+        assert_eq!(callbacks(&r.script.lua), expected);
     }
 }

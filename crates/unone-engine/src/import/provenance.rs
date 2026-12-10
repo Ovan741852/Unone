@@ -23,10 +23,12 @@ struct PreviousProvenance {
 
 /// The last prepare's record of each asset; empty when the file is missing, unreadable or of another version.
 pub(super) fn read_previous_provenance(path: &Path) -> BTreeMap<String, PreviousOutput> {
-    std::fs::read(path).ok()
+    std::fs::read(path)
+        .ok()
         .and_then(|bytes| serde_json::from_slice::<PreviousProvenance>(&bytes).ok())
         .filter(|report| report.version == 1)
-        .map(|report| report.assets).unwrap_or_default()
+        .map(|report| report.assets)
+        .unwrap_or_default()
 }
 
 pub(super) fn verified_image_digest(previous: Option<&PreviousOutput>, image_key: &str, artifact: &Path) -> Option<(String, FileStamp)> {
@@ -39,9 +41,12 @@ pub(super) fn verified_image_digest(previous: Option<&PreviousOutput>, image_key
 /// Writes the provenance file when its text changed.
 pub(super) fn write_provenance_file(path: &Path, provenance: &BTreeMap<String, Value>) -> Result<(), Box<Diagnostic>> {
     let text = serde_json::to_string_pretty(&json!({"version": 1, "engine": env!("CARGO_PKG_VERSION"), "assets": provenance}))
-        .map_err(|e| error("IMPORT_WRITE_FAILED", e.to_string()))? + "\n";
+        .map_err(|e| error("IMPORT_WRITE_FAILED", e.to_string()))?
+        + "\n";
     if std::fs::read_to_string(path).ok().as_deref() != Some(text.as_str()) {
-        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         std::fs::write(path, text).map_err(|e| error("IMPORT_WRITE_FAILED", e.to_string()))?;
     }
     Ok(())

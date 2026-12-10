@@ -5,19 +5,17 @@
 
 use std::time::{Duration, Instant};
 
-use super::{
-    EngineRuntime, FIXED_DT, InputTick, host_time, recoverable_update_error, script_diagnostic, sprite_resources,
-};
 #[cfg(feature = "jobs")]
 use super::jobs;
 #[cfg(feature = "phase-profile")]
 use super::phase_profile;
 #[cfg(feature = "preview-tools")]
 use super::profiling;
-#[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
-use super::vm_metrics;
 #[cfg(feature = "dev-tools")]
 use super::script_watchdog;
+#[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
+use super::vm_metrics;
+use super::{EngineRuntime, FIXED_DT, InputTick, host_time, recoverable_update_error, script_diagnostic, sprite_resources};
 use crate::{
     diagnostics::Diagnostic,
     performance::{FrameCounts, FrameTiming, timed},
@@ -92,8 +90,16 @@ impl FrameScopes {
 }
 
 impl EngineRuntime {
-    pub(super) fn tick_admitted(&mut self, data_tick: Option<crate::data_assets::deferred::Tick>) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        self.cells.input.borrow().physical.healthy().map_err(|e|Box::new(Diagnostic::error("INPUT_PHYSICAL_TERMINAL","Physical input session faulted",e)))?;
+    pub(super) fn tick_admitted(
+        &mut self,
+        data_tick: Option<crate::data_assets::deferred::Tick>,
+    ) -> Result<WorldSnapshot, Box<Diagnostic>> {
+        self.cells
+            .input
+            .borrow()
+            .physical
+            .healthy()
+            .map_err(|e| Box::new(Diagnostic::error("INPUT_PHYSICAL_TERMINAL", "Physical input session faulted", e)))?;
         self.cells.host_time.borrow().healthy().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         let started = Instant::now();
         let mut scopes = self.admit_frame(data_tick)?;
@@ -108,7 +114,7 @@ impl EngineRuntime {
         self.cache_performance_counts(&snapshot);
         self.record_frame(&snapshot, (script_time, physics_time, observe_time), started, allocated_before);
         scopes.commit().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
+        snapshot.physical_input_receipt = self.cells.input.borrow().physical.receipt.clone();
         scopes.complete();
         Ok(snapshot)
     }
@@ -128,22 +134,23 @@ impl EngineRuntime {
         // before activating the spatial update phase.
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            self.cells.jobs.borrow_mut().begin(self.cells.world.borrow().frame)
-                .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+            self.cells.jobs.borrow_mut().begin(self.cells.world.borrow().frame).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         }
-        self.cells.spatial.borrow_mut().begin(self.cells.world.borrow().frame)
-            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        scopes.host_time = Some(host_time::TimeScope::begin(&self.cells.host_time, "tick", self.cells.world.borrow().frame)
-            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?);
+        self.cells.spatial.borrow_mut().begin(self.cells.world.borrow().frame).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        scopes.host_time = Some(
+            host_time::TimeScope::begin(&self.cells.host_time, "tick", self.cells.world.borrow().frame)
+                .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?,
+        );
         // Input becomes accepted execution only after every retryable host
         // barrier has passed. A pending spatial/job result is not a failed
         // physical-input execution and must leave the staged batch intact.
         scopes.input = Some(InputTick::begin(&self.cells.input));
-        scopes.sprite = Some(sprite_resources::Tick::begin(&self.cells.sprite_resources, &self.cells.world,
-            &self.cells.input.borrow().pending_presentation)
-            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?);
-        scopes.image_group = Some(crate::image_groups::Tick::begin(&self.cells.image_groups,
-            &self.cells.input.borrow().pending_presentation.image_groups));
+        scopes.sprite = Some(
+            sprite_resources::Tick::begin(&self.cells.sprite_resources, &self.cells.world, &self.cells.input.borrow().pending_presentation)
+                .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?,
+        );
+        scopes.image_group =
+            Some(crate::image_groups::Tick::begin(&self.cells.image_groups, &self.cells.input.borrow().pending_presentation.image_groups));
         #[cfg(feature = "phase-profile")]
         {
             scopes.phase = phase_profile::TickScope::begin(&self.script.lua, self.cells.world.borrow().frame + 1);
@@ -169,8 +176,7 @@ impl EngineRuntime {
             Some(
                 // SAFETY: this scope ends immediately after update.call, before
                 // removing/changing sampler callbacks, including on Lua errors.
-                unsafe { vm_metrics::Probe::begin(&self.script.lua) }
-                    .map_err(|err| self.abort_spatial(err.to_string()))?,
+                unsafe { vm_metrics::Probe::begin(&self.script.lua) }.map_err(|err| self.abort_spatial(err.to_string()))?,
             )
         } else {
             None
@@ -241,15 +247,9 @@ impl EngineRuntime {
                 let mut world = self.cells.world.borrow_mut();
                 let world = &mut *world;
                 if let Some(physics) = &mut world.physics3d {
-                    physics
-                        .step(FIXED_DT, &mut world.entities)
-                        .map_err(|message| {
-                            Box::new(Diagnostic::error(
-                                "PHYSICS3D_STATE_INVALID",
-                                "3D simulation exceeded its numeric bounds",
-                                message,
-                            ))
-                        })?;
+                    physics.step(FIXED_DT, &mut world.entities).map_err(|message| {
+                        Box::new(Diagnostic::error("PHYSICS3D_STATE_INVALID", "3D simulation exceeded its numeric bounds", message))
+                    })?;
                 }
             }
             Ok(())
@@ -282,10 +282,7 @@ impl EngineRuntime {
     fn finish_frame_work(&self) -> Result<(), Box<Diagnostic>> {
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            self.cells.jobs
-                .borrow_mut()
-                .finish()
-                .map_err(|message| self.abort_spatial(message))?;
+            self.cells.jobs.borrow_mut().finish().map_err(|message| self.abort_spatial(message))?;
         }
         let spatial_result = self.cells.spatial.borrow_mut().finish();
         if let Err(error) = spatial_result {
@@ -327,7 +324,13 @@ impl EngineRuntime {
 
     /// Records the frame's heap, serialization and phase timings, unless an
     /// active profile capture excludes this frame.
-    fn record_frame(&mut self, snapshot: &WorldSnapshot, (script, physics, observe): (Duration, Duration, Duration), started: Instant, allocated_before: usize) {
+    fn record_frame(
+        &mut self,
+        snapshot: &WorldSnapshot,
+        (script, physics, observe): (Duration, Duration, Duration),
+        started: Instant,
+        allocated_before: usize,
+    ) {
         #[cfg(feature = "preview-tools")]
         let record = {
             let p = profiling::state(&self.script.lua);
@@ -343,14 +346,9 @@ impl EngineRuntime {
             return;
         }
         // Freeze heap and serialization counters with the same frame window.
-        self.performance
-            .record_heap_delta(self.script.lua.used_memory().saturating_sub(allocated_before));
+        self.performance.record_heap_delta(self.script.lua.used_memory().saturating_sub(allocated_before));
         if self.measure_serialization {
-            let (bytes, serialize_time) = timed(|| {
-                serde_json::to_vec(snapshot)
-                    .map(|bytes| bytes.len())
-                    .unwrap_or(0)
-            });
+            let (bytes, serialize_time) = timed(|| serde_json::to_vec(snapshot).map(|bytes| bytes.len()).unwrap_or(0));
             self.performance.record_serialization(serialize_time, bytes);
         }
         let (total, spans) = {
@@ -365,7 +363,7 @@ impl EngineRuntime {
 
 impl EngineRuntime {
     pub fn tick(&mut self) -> Result<WorldSnapshot, Box<Diagnostic>> {
-        let data_tick=self.begin_data_tick(self.cells.input.borrow().pending_data_assets.as_deref())?;
+        let data_tick = self.begin_data_tick(self.cells.input.borrow().pending_data_assets.as_deref())?;
         self.tick_admitted(data_tick)
     }
 
@@ -373,11 +371,7 @@ impl EngineRuntime {
         let instances: usize = snapshot.instances3d.values().map(|b| b.count).sum();
         self.performance_counts = FrameCounts {
             entities: snapshot.entities.len(),
-            rigidbodies: snapshot
-                .entities
-                .values()
-                .filter(|e| e.rigidbody.is_some())
-                .count()
+            rigidbodies: snapshot.entities.values().filter(|e| e.rigidbody.is_some()).count()
                 + snapshot.physics3d.as_ref().map_or(0, |p| p.bodies.len()),
             ui_nodes: snapshot.ui.as_ref().map_or(0, |t| t.children.len()),
             effects: snapshot.effects.len(),
@@ -390,11 +384,12 @@ impl EngineRuntime {
 
     pub fn observe(&self) -> WorldSnapshot {
         #[cfg(feature = "phase-profile")]
-        let mut snapshot = phase_profile::measure(&self.script.lua,phase_profile::Phase::WorldSnapshot,||self.cells.world.borrow().snapshot());
+        let mut snapshot =
+            phase_profile::measure(&self.script.lua, phase_profile::Phase::WorldSnapshot, || self.cells.world.borrow().snapshot());
         #[cfg(not(feature = "phase-profile"))]
         let mut snapshot = self.cells.world.borrow().snapshot();
-        let host_state=|| {
-            snapshot.physical_input_receipt=self.cells.input.borrow().physical.receipt.clone();
+        let host_state = || {
+            snapshot.physical_input_receipt = self.cells.input.borrow().physical.receipt.clone();
             snapshot.spatial = self.cells.spatial.borrow().snapshot();
             snapshot.recovered_errors = self.cells.errors.borrow().report();
             #[cfg(feature = "jobs")]
@@ -403,18 +398,25 @@ impl EngineRuntime {
             }
         };
         #[cfg(feature = "phase-profile")]
-        phase_profile::measure(&self.script.lua,phase_profile::Phase::ObserveHostState,host_state);
-        #[cfg(not(feature = "phase-profile"))]
-        { let mut host_state=host_state;host_state(); }
-        #[cfg(feature = "phase-profile")]
-        { snapshot.observations = phase_profile::measure(&self.script.lua,phase_profile::Phase::ObservationsClone,||self.cells.observations.borrow().clone());
-          snapshot.ui = phase_profile::measure(&self.script.lua,phase_profile::Phase::UiClone,||self.cells.ui.borrow().clone()); }
+        phase_profile::measure(&self.script.lua, phase_profile::Phase::ObserveHostState, host_state);
         #[cfg(not(feature = "phase-profile"))]
         {
-        snapshot.observations = self.cells.observations.borrow().clone();
-        // The validated Rust tree has no authored/live Lua aliases. A snapshot
-        // retains its immutable generation; writers detach with Arc::make_mut.
-        snapshot.ui = self.cells.ui.borrow().clone();
+            let mut host_state = host_state;
+            host_state();
+        }
+        #[cfg(feature = "phase-profile")]
+        {
+            snapshot.observations = phase_profile::measure(&self.script.lua, phase_profile::Phase::ObservationsClone, || {
+                self.cells.observations.borrow().clone()
+            });
+            snapshot.ui = phase_profile::measure(&self.script.lua, phase_profile::Phase::UiClone, || self.cells.ui.borrow().clone());
+        }
+        #[cfg(not(feature = "phase-profile"))]
+        {
+            snapshot.observations = self.cells.observations.borrow().clone();
+            // The validated Rust tree has no authored/live Lua aliases. A snapshot
+            // retains its immutable generation; writers detach with Arc::make_mut.
+            snapshot.ui = self.cells.ui.borrow().clone();
         }
         snapshot
     }

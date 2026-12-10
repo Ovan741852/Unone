@@ -56,11 +56,7 @@ fn paint(cells: &mut [Vec<char>], owners: &mut [Vec<usize>], node: &UiNode, cols
         if owners[top][col] > 1 {
             continue;
         }
-        cells[top][col] = if character.is_whitespace() {
-            fill
-        } else {
-            *character
-        };
+        cells[top][col] = if character.is_whitespace() { fill } else { *character };
     }
 }
 
@@ -90,10 +86,7 @@ pub fn to_markdown(report: &LayoutReport) -> String {
     } else {
         out.push_str(&format!("\n### {} findings\n\n", report.findings.len()));
         for finding in &report.findings {
-            out.push_str(&format!(
-                "- **{}** {} → {}\n",
-                finding.code, finding.detail, finding.resolution
-            ));
+            out.push_str(&format!("- **{}** {} → {}\n", finding.code, finding.detail, finding.resolution));
         }
     }
     push_evidence(&mut out, report);
@@ -113,9 +106,7 @@ fn push_nodes(out: &mut String, report: &LayoutReport) {
         report.rows,
         report.ascii
     ));
-    out.push_str(
-        "| id | kind | x | y | w | h | text | asset |\n|---|---|---|---|---|---|---|---|\n",
-    );
+    out.push_str("| id | kind | x | y | w | h | text | asset |\n|---|---|---|---|---|---|---|---|\n");
     for node in &report.nodes {
         out.push_str(&format!(
             "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {} | {} |\n",
@@ -148,7 +139,10 @@ fn push_evidence(out: &mut String, report: &LayoutReport) {
     if !report.declared_overlays.is_empty() {
         out.push_str(&format!("\n### {} declared decorative overlays\n\n", report.declared_overlays.len()));
         for group in &report.declared_overlays {
-            out.push_str(&format!("- **UI_DECLARED_OVERLAY** '{}' (node {}): {} explicit transient image overlaps; paint/input order unchanged.\n",group.overlay,group.overlay_node_index,group.pair_count));
+            out.push_str(&format!(
+                "- **UI_DECLARED_OVERLAY** '{}' (node {}): {} explicit transient image overlaps; paint/input order unchanged.\n",
+                group.overlay, group.overlay_node_index, group.pair_count
+            ));
         }
     }
     if !report.world_label_overlaps.is_empty() {

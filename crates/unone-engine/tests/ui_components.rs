@@ -14,23 +14,22 @@ fn load_script(source: &str, declared: bool) -> Result<EngineRuntime, Box<Diagno
         config["runtime_packages"] = json!({"@unone/ui":manifest["version"]});
     }
     let config: ProjectConfig = serde_json::from_value(config).unwrap();
-    EngineRuntime::load_source_project(SourceProject {
-        config,
-        source: source.to_string(),
-        ..SourceProject::default()
-    })
+    EngineRuntime::load_source_project(SourceProject { config, source: source.to_string(), ..SourceProject::default() })
 }
 
 #[test]
 fn image_batch_constructor_preserves_explicit_decorative_overlay() {
-    let runtime=load(r#"
+    let runtime = load(
+        r#"
 local k=api.ui.components.create()
 local fx=k.imageBatch({id='fx',rect={x=0,y=0,width=100,height=100},decorative_overlay=true,
  quads={{asset='texture://spark',rect={x=10,y=10,width=4,height=4}}}})
 assert(fx.decorative_overlay==true and table.isfrozen(fx))
 api.ui.setRoot(k.screen({id='screen',node='screen',children={fx}}))
-"#,true);
-    assert!(runtime.is_ok(),"{:?}",runtime.err());
+"#,
+        true,
+    );
+    assert!(runtime.is_ok(), "{:?}", runtime.err());
 }
 
 #[test]
@@ -43,8 +42,7 @@ fn screens_without_children_name_the_rule_instead_of_a_serde_error() {
     ] {
         let error = load(body, true).err().expect("an empty screen must be refused");
         assert!(error.explanation.contains("UI_SCREEN_EMPTY"), "{body}: {}", error.explanation);
-        assert!(!error.explanation.contains("invalid type") && !error.explanation.contains("anchor"),
-            "{body}: {}", error.explanation);
+        assert!(!error.explanation.contains("invalid type") && !error.explanation.contains("anchor"), "{body}: {}", error.explanation);
     }
 }
 
@@ -113,7 +111,8 @@ fn observed(body: &str) -> Value {
 
 #[test]
 fn virtual_rows_translate_slider_track_and_hit_geometry_with_the_leaf() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local items={{id='a'},{id='b'},{id='c'}}
 local controls={}
@@ -131,7 +130,8 @@ end
 assert(original.rect.y==0 and original.trackRect.y==1)
 api.ui.setRoot(c.screen({id='screen',node='test',children={list}}))
 api.observation.set('translated',true)
-"#);
+"#,
+    );
     assert_eq!(values["translated"], true);
 }
 
@@ -159,7 +159,8 @@ api.observation.set('declared',c.info().declared)
 
 #[test]
 fn constructors_publish_existing_nodes_with_authored_geometry_and_order() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local c=api.ui.components
 assert(c.info().declared)
 local ui=c.create()
@@ -174,7 +175,10 @@ assert(card.rect~=bounds and card.children[2]==children[1])
 bounds.x=99;assert(not pcall(function()children[1].text='Changed'end))
 api.ui.setRoot({kind='screen',id='screen',node='test',children={card,
     ui.image({id='art',asset='asset://art',fit='contain',alt='Art',rect={x=85,y=10,width=10,height=10}})}})
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     let tree = runtime.observe().ui.unwrap();
     let value = serde_json::to_value(&tree).unwrap();
     let card = &value["children"][0];
@@ -193,7 +197,8 @@ api.ui.setRoot({kind='screen',id='screen',node='test',children={card,
 
 #[test]
 fn direct_and_themed_entries_cover_every_canonical_control_and_screen() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local c=api.ui.components
 local ui=c.create()
 local function equivalent(a,b)
@@ -237,7 +242,10 @@ assert(screen.children~=children and screen.children[1]==slider)
 assert(not pcall(function()children[1].text='Mutated'end));assert(screen.children[1].text=='Volume')
 api.ui.setRoot(screen)
 api.observation.set('parity_checks',#cases)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     let tree = serde_json::to_value(runtime.observe().ui.unwrap()).unwrap();
     assert_eq!(runtime.semantic_observations()["parity_checks"], 9);
     assert_eq!(tree["children"][0]["kind"], "slider");
@@ -248,7 +256,8 @@ api.observation.set('parity_checks',#cases)
 
 #[test]
 fn helper_forwarders_keep_existing_contracts_and_compatibility_entries() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local ui=c.create()
 local function checkScroll(factory,id)
@@ -292,14 +301,16 @@ end
 assert(callbacks==12)
 api.observation.set('callbacks',callbacks)
 api.observation.set('scrolls',{a,b,legacy})
-"#);
+"#,
+    );
     assert_eq!(values["callbacks"], 12);
     assert_eq!(values["scrolls"][0]["scroll"], values["scrolls"][2]["scroll"]);
 }
 
 #[test]
 fn familiar_but_unsupported_callback_and_layout_props_have_actionable_errors() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local ui=c.create()
 local cases={
@@ -324,13 +335,15 @@ for _,case in ipairs(cases) do
     assert(not ok and string.find(tostring(message),case[2],1,true),tostring(message))
 end
 api.observation.set('diagnostics',#cases)
-"#);
+"#,
+    );
     assert_eq!(values["diagnostics"], 15);
 }
 
 #[test]
 fn theme_overrides_and_copied_inputs_are_isolated_between_instances() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local theme={text={font_size=2,color={0.1,0.2,0.3,1},padding={left=1,right=2}},panel={opacity=0.8}}
 local ui=c.create(theme)
@@ -352,7 +365,8 @@ local image=ui.image({id='image',asset='asset://image',rect={x=1,y=1,width=10,he
 slice.source.x=99;assert(image.slice.source.x==1)
 api.observation.set('empty_style',next(c.composeStyle())==nil)
 api.observation.set('styles',{a.style,b.style})
-"#);
+"#,
+    );
     assert_eq!(values["empty_style"], true);
     assert_eq!(values["styles"][0]["padding"]["left"], 3);
     assert_eq!(values["styles"][1]["padding"]["right"], 2);
@@ -360,7 +374,8 @@ api.observation.set('styles',{a.style,b.style})
 
 #[test]
 fn stable_ids_and_anchored_surfaces_do_not_reposition_children() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local c=api.ui.components
 local ui=c.create({image={opacity=0.7}})
 assert(c.id('card','label')=='card/label' and ui.id('card','label')==c.id('card','label'))
@@ -371,7 +386,10 @@ local card=ui.component({id='anchored',component='test.anchored',anchor='center'
     children={ui.text({id='child',text='Absolute',rect={x=45,y=48,width=10,height=5}})}})
 api.observation.set('raw',card)
 api.ui.setRoot({kind='screen',id='screen',node='test',children={card}})
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     let raw = &runtime.semantic_observations()["raw"];
     assert_eq!(raw["anchor"], raw["children"][0]["anchor"]);
     assert_eq!(raw["size"], raw["children"][0]["size"]);
@@ -385,7 +403,8 @@ api.ui.setRoot({kind='screen',id='screen',node='test',children={card}})
 
 #[test]
 fn unknown_fields_sparse_children_and_cyclic_data_fail_before_publication() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local ui=c.create()
 local calls={
@@ -405,13 +424,15 @@ for _,case in ipairs(calls) do
     assert(not ok and string.find(message,case[2],1,true),tostring(message))
 end
 api.observation.set('checks',#calls)
-"#);
+"#,
+    );
     assert_eq!(values["checks"], 10);
 }
 
 #[test]
 fn borrowed_portable_data_is_detached_frozen_and_strips_metatables() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local shared=table.freeze({0.1,0.2,0.3,1})
 local source=table.freeze({color=shared,background=shared})
@@ -434,13 +455,15 @@ for _,case in ipairs(cases) do
  assert(not ok and string.find(tostring(message),case[2],1,true),tostring(message))
 end
 api.observation.set('copy_contract',true)
-"#);
+"#,
+    );
     assert_eq!(values["copy_contract"], true);
 }
 
 #[test]
 fn portable_copy_preserves_exact_work_and_depth_bounds() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 -- The style root and color table consume two of the 131072 visits.
 local wide=table.create(131070,true)
@@ -456,7 +479,8 @@ current[1]=true
 ok,message=pcall(function()c.composeStyle({color=deep})end)
 assert(not ok and string.find(tostring(message),'data exceeds copy limits',1,true),tostring(message))
 api.observation.set('copy_bounds',true)
-"#);
+"#,
+    );
     assert_eq!(values["copy_bounds"], true);
 }
 
@@ -489,7 +513,8 @@ api.observation.set('rejected',true)
 
 #[test]
 fn component_backgrounds_do_not_hide_foreground_collisions() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components.create()
 local r={x=10,y=10,width=50,height=50}
 api.ui.setRoot({kind='screen',id='screen',node='test',children={
@@ -498,16 +523,21 @@ api.ui.setRoot({kind='screen',id='screen',node='test',children={
         ui.button({id='two',text='Two',action='Two',rect={x=20,y=20,width=30,height=10}}),
     }}),
 }})
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     let report = unone_engine::inspect_layout(&runtime.observe().ui.unwrap(), 80, 45);
-    assert!(report.declared_backgrounds.iter().any(|group| group.background=="card/surface" && group.pair_count==2));
+    assert!(report.declared_backgrounds.iter().any(|group| group.background == "card/surface" && group.pair_count == 2));
     assert!(report.findings.iter().any(|finding| finding.code == "UI_NODES_OVERLAP"
-        && finding.nodes.contains(&"one".to_string()) && finding.nodes.contains(&"two".to_string())));
+        && finding.nodes.contains(&"one".to_string())
+        && finding.nodes.contains(&"two".to_string())));
 }
 
 #[test]
 fn leaf_owned_styles_keep_theme_props_and_each_result_independent() {
-    let values=observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local shared={.1,.2,.3,1}
 local theme={text={padding={left=1,right=2},color=shared,background=shared,text_shadow={offset_x=1,offset_y=2,color={0,0,0,.5}}}}
@@ -539,13 +569,15 @@ local detached=c.text(noBase)
 assert(detached.style~=noBase.style and detached.style.color~=shared and detached.style.color~=detached.style.background)
 assert(not pcall(function()detached.style.color[1]=0 end));assert(detached.style.background[1]==.99 and shared[1]==.99)
 api.observation.set('owned_style',true)
-"#);
-    assert_eq!(values["owned_style"],true);
+"#,
+    );
+    assert_eq!(values["owned_style"], true);
 }
 
 #[test]
 fn leaf_metatable_fallback_preserves_inherited_style_and_strips_copied_metatables() {
-    let values=observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local inherited={padding={left=2},color={1,.5,.25,1}}
 local reads=0
@@ -566,13 +598,15 @@ local nested=ui.text({id='nested-meta',rect=node.rect,style={padding=padding,tex
 assert(nested.style.padding.left==1 and nested.style.padding.right==3 and nested.style.text_shadow.offset_y==nil)
 assert(not pcall(function()nested.style.padding.right=8 end));assert(padding.right==3 and fallback.style.padding.right==3)
 api.observation.set('metatable_style',true)
-"#);
-    assert_eq!(values["metatable_style"],true);
+"#,
+    );
+    assert_eq!(values["metatable_style"], true);
 }
 
 #[test]
 fn managed_identity_probe_never_runs_authored_nested_index_callbacks() {
-    let values=observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local calls=0
 local color=setmetatable({0,0,0,1},{__index=function(t,key)
@@ -588,13 +622,15 @@ assert(a.style.color[1]==0 and b.style.color[1]==0 and composed.color[1]==0)
 assert(getmetatable(a.style.color)==nil and a.style.color~=color and a.style.color~=b.style.color)
 assert(not pcall(function()a.style.color[1]=.8 end));assert(b.style.color[1]==0 and color[1]==0)
 api.observation.set('pure_identity_probe',true)
-"#);
-    assert_eq!(values["pure_identity_probe"],true);
+"#,
+    );
+    assert_eq!(values["pure_identity_probe"], true);
 }
 
 #[test]
 fn leaf_owned_style_retains_the_first_props_copy_work_depth_and_portability_bounds() {
-    let values=observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 -- props, id, rect and four coordinates, style and color consume nine visits.
 local wide=table.create(131063,true)
@@ -613,13 +649,15 @@ for _,bad in ipairs({function()end,coroutine.create(function()end),buffer.create
  assert(not ok and string.find(tostring(message),'only portable',1,true),tostring(message))
 end
 api.observation.set('leaf_copy_bounds',true)
-"#);
-    assert_eq!(values["leaf_copy_bounds"],true);
+"#,
+    );
+    assert_eq!(values["leaf_copy_bounds"], true);
 }
 
 #[test]
 fn copied_child_grants_preserve_expanded_bounds_and_mutable_metadata() {
-    let values=observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local info=c.info()
 local changed=false
@@ -654,18 +692,19 @@ local outer=c.component({id='outer',component='test.outer',rect={x=0,y=0,width=1
 assert(outer.children[1]~=card and outer.children[1].children[2]==handle)
 api.ui.setRoot(c.screen({id='screen',node='test',children={outer}}))
 api.observation.set('copied_child_grants',true)
-"#);
-    assert_eq!(values["copied_child_grants"],true);
+"#,
+    );
+    assert_eq!(values["copied_child_grants"], true);
 }
 
 #[test]
 fn immutable_package_matches_0_5_canonical_worlds_across_changed_views() {
-    let current=include_str!("../../../packages/unone-ui/src/components.luau");
+    let current = include_str!("../../../packages/unone-ui/src/components.luau");
     // Frozen historical 0.5 source, not a second implementation of the new
     // ownership algorithm. The same authored changing View runs in both VMs.
-    let previous=include_str!("fixtures/ui-components-0.5.0.luau");
-    let make=|package:&str| {
-        let mut script=String::from("local helpers=(function(...)\n");
+    let previous = include_str!("fixtures/ui-components-0.5.0.luau");
+    let make = |package: &str| {
+        let mut script = String::from("local helpers=(function(...)\n");
         script.push_str(include_str!("../src/runtime/bindings/scroll.luau"));
         script.push_str("\nend)(function()end,function(callback)return callback()end)\nlocal components=(function(...)\n");
         script.push_str(package);
@@ -692,44 +731,50 @@ return {start=function(api)
  api.ui.setRoot(view())
 end,update=function(api)frame+=1;api.ui.setRoot(view())end}
 "#);
-        load_script(&script,true).unwrap()
+        load_script(&script, true).unwrap()
     };
-    let mut before=make(previous);let mut after=make(current);
-    assert_eq!(serde_json::to_vec(&before.observe()).unwrap(),serde_json::to_vec(&after.observe()).unwrap());
+    let mut before = make(previous);
+    let mut after = make(current);
+    assert_eq!(serde_json::to_vec(&before.observe()).unwrap(), serde_json::to_vec(&after.observe()).unwrap());
     for _ in 0..120 {
-        let a=before.tick().unwrap();let b=after.tick().unwrap();
-        assert_eq!(serde_json::to_vec(&a).unwrap(),serde_json::to_vec(&b).unwrap());
-        assert_eq!(unone_engine::observation_digest(&a).unwrap(),unone_engine::observation_digest(&b).unwrap());
+        let a = before.tick().unwrap();
+        let b = after.tick().unwrap();
+        assert_eq!(serde_json::to_vec(&a).unwrap(), serde_json::to_vec(&b).unwrap());
+        assert_eq!(unone_engine::observation_digest(&a).unwrap(), unone_engine::observation_digest(&b).unwrap());
     }
-    #[cfg(all(feature="sampling-profile",not(feature="phase-profile")))]
+    #[cfg(all(feature = "sampling-profile", not(feature = "phase-profile")))]
     {
-        for runtime in [&mut before,&mut after] {
-            let started=runtime.preview_request(unone_engine::PreviewRequest::ProfileStart {sampling:false}).unwrap();
-            assert_eq!(started["execution"]["bytecode_optimization_level"],2);
-            assert_eq!(started["execution"]["sampling_profile"],true);
+        for runtime in [&mut before, &mut after] {
+            let started = runtime.preview_request(unone_engine::PreviewRequest::ProfileStart { sampling: false }).unwrap();
+            assert_eq!(started["execution"]["bytecode_optimization_level"], 2);
+            assert_eq!(started["execution"]["sampling_profile"], true);
         }
         for _ in 0..10 {
-            let a=before.tick().unwrap();let b=after.tick().unwrap();
-            assert_eq!(serde_json::to_vec(&a).unwrap(),serde_json::to_vec(&b).unwrap());
+            let a = before.tick().unwrap();
+            let b = after.tick().unwrap();
+            assert_eq!(serde_json::to_vec(&a).unwrap(), serde_json::to_vec(&b).unwrap());
         }
-        let a=before.preview_request(unone_engine::PreviewRequest::ProfileStop {}).unwrap();
-        let b=after.preview_request(unone_engine::PreviewRequest::ProfileStop {}).unwrap();
-        assert_eq!(a["window"]["vm"]["tick_count"],10);
-        assert_eq!(b["window"]["vm"]["tick_count"],10);
+        let a = before.preview_request(unone_engine::PreviewRequest::ProfileStop {}).unwrap();
+        let b = after.preview_request(unone_engine::PreviewRequest::ProfileStop {}).unwrap();
+        assert_eq!(a["window"]["vm"]["tick_count"], 10);
+        assert_eq!(b["window"]["vm"]["tick_count"], 10);
         // Optional local evidence, never an allocation/time pass threshold.
         // Both sides use opt2, VM allocation/GC probes and sampling=false.
-        if let Some(path)=std::env::var_os("UNONE_UI_IMMUTABLE_ALLOCATION_OUTPUT") {
-            let value=json!({"scope":"Synthetic historical0.5 versus immutable0.6 package pair; Luau update allocation-growth/GC diagnostics, not CPU milliseconds, production FPS or total allocator traffic", "warmup_ticks":120,"measured_ticks":10,"leaves_per_view":96,"canonical_worlds_equal":true,"sampling":false,"execution":b["execution"],"before":a["window"]["vm"],"after":b["window"]["vm"]});
-            let path=std::path::PathBuf::from(path);
-            if let Some(parent)=path.parent(){std::fs::create_dir_all(parent).unwrap();}
-            std::fs::write(path,serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        if let Some(path) = std::env::var_os("UNONE_UI_IMMUTABLE_ALLOCATION_OUTPUT") {
+            let value = json!({"scope":"Synthetic historical0.5 versus immutable0.6 package pair; Luau update allocation-growth/GC diagnostics, not CPU milliseconds, production FPS or total allocator traffic", "warmup_ticks":120,"measured_ticks":10,"leaves_per_view":96,"canonical_worlds_equal":true,"sampling":false,"execution":b["execution"],"before":a["window"]["vm"],"after":b["window"]["vm"]});
+            let path = std::path::PathBuf::from(path);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
         }
     }
 }
 
 #[test]
 fn identical_constructions_return_the_previous_node_until_their_id_lapses() {
-    let values = observed(r#"
+    let values = observed(
+        r#"
 local c=api.ui.components
 local ui=c.create({text={font_size=2}})
 local R={x=0,y=0,width=10,height=5}
@@ -766,7 +811,8 @@ local function published() return ui.screen({id='g',node='g',children={ui.text({
 api.ui.setRoot(published())
 assert(published()==published(),'a republished UI is the same tree')
 api.observation.set('memo',true)
-"#);
+"#,
+    );
     assert_eq!(values["memo"], true);
 }
 

@@ -65,4 +65,3 @@ fn immutable_read_cost() {
         println!("{name:32} {ns:7.2} ns/read");
     }
 }
-

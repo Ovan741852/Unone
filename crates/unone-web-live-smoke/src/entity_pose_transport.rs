@@ -121,7 +121,9 @@ struct StyleSprite<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     flip_x: bool,
 }
-fn is_opaque(value: &f64) -> bool { *value == 1.0 }
+fn is_opaque(value: &f64) -> bool {
+    *value == 1.0
+}
 #[derive(Serialize)]
 struct Style<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -149,17 +151,10 @@ pub(super) struct Prepared {
 }
 impl Prepared {
     pub(super) fn prepare(snapshot: &WorldSnapshot) -> Result<Option<Self>, String> {
-        if observation_digest_enabled()
-            || !ENABLED.with(Cell::get)
-            || !(MIN_SPRITES..=MAX_ENTITIES).contains(&snapshot.entities.len())
-        {
+        if observation_digest_enabled() || !ENABLED.with(Cell::get) || !(MIN_SPRITES..=MAX_ENTITIES).contains(&snapshot.entities.len()) {
             return Ok(None);
         }
-        let sprites = snapshot
-            .entities
-            .iter()
-            .filter(|(id, entity)| sprite(id, entity).is_some())
-            .count();
+        let sprites = snapshot.entities.iter().filter(|(id, entity)| sprite(id, entity).is_some()).count();
         if sprites < MIN_SPRITES {
             return Ok(None);
         }
@@ -170,13 +165,7 @@ impl Prepared {
             return Ok(None);
         }
         let (metadata_revision, revision) = revisions(&metadata, &poses);
-        Ok(Some(Self {
-            count,
-            metadata,
-            poses,
-            metadata_revision,
-            revision,
-        }))
+        Ok(Some(Self { count, metadata, poses, metadata_revision, revision }))
     }
     pub(super) fn commit(prepared: Option<Self>) {
         LIVE.with(|live| *live.borrow_mut() = prepared);
@@ -186,11 +175,7 @@ impl Prepared {
 /// style go to the metadata, with the hidden sprites that held still; every
 /// other sprite's pose goes to the poses. Remembers this pack's hidden poses.
 fn pack(snapshot: &WorldSnapshot, sprites: usize) -> (Metadata<'_>, Vec<f64>) {
-    let mut metadata = Metadata {
-        ids: Vec::with_capacity(snapshot.entities.len()),
-        styles: Vec::new(),
-        still: Vec::new(),
-    };
+    let mut metadata = Metadata { ids: Vec::with_capacity(snapshot.entities.len()), styles: Vec::new(), still: Vec::new() };
     let mut style_ids = HashMap::new();
     let mut poses = Vec::with_capacity(sprites * POSE_VALUES);
     let mut hidden = HIDDEN.with(|hidden| std::mem::take(&mut *hidden.borrow_mut()));
@@ -247,20 +232,17 @@ fn style_index<'a>(
     };
     *style_ids.entry(key).or_insert_with(|| {
         let index = styles.len();
-        styles.push(Style { name, sprite: StyleSprite { asset, size: *size, visible: *visible,
-            layer: *layer, sheet: *sheet, opacity: *opacity, flip_x: *flip_x } });
+        styles.push(Style {
+            name,
+            sprite: StyleSprite { asset, size: *size, visible: *visible, layer: *layer, sheet: *sheet, opacity: *opacity, flip_x: *flip_x },
+        });
         index
     })
 }
 
 /// Whether a hidden sprite holds the pose it had in the last pack; remembers
 /// this pack's pose. A newly hidden sprite is still once it holds for a pack.
-fn held_still(
-    hidden: &mut HashMap<String, (u64, [f64; POSE_VALUES])>,
-    id: &str,
-    pack: u64,
-    pose: [f64; POSE_VALUES],
-) -> bool {
+fn held_still(hidden: &mut HashMap<String, (u64, [f64; POSE_VALUES])>, id: &str, pack: u64, pose: [f64; POSE_VALUES]) -> bool {
     match hidden.get_mut(id) {
         Some(last) => {
             let unmoved = same_poses(&last.1, &pose);
@@ -285,12 +267,7 @@ fn revisions(metadata: &[u8], poses: &[f64]) -> (u64, u64) {
             _ => next_revision(),
         };
         let revision = match previous {
-            Some(previous)
-                if previous.metadata_revision == metadata_revision
-                    && same_poses(&previous.poses, poses) =>
-            {
-                previous.revision
-            }
+            Some(previous) if previous.metadata_revision == metadata_revision && same_poses(&previous.poses, poses) => previous.revision,
             _ => next_revision(),
         };
         (metadata_revision, revision)
@@ -318,14 +295,8 @@ impl Serialize for Prepared {
             count: self.count,
             revision: self.revision.to_string(),
             metadata_revision: self.metadata_revision.to_string(),
-            metadata: Memory {
-                offset: self.metadata.as_ptr() as usize,
-                byte_length: self.metadata.len(),
-            },
-            poses: Memory {
-                offset: self.poses.as_ptr() as usize,
-                byte_length: self.poses.len() * size_of::<f64>(),
-            },
+            metadata: Memory { offset: self.metadata.as_ptr() as usize, byte_length: self.metadata.len() },
+            poses: Memory { offset: self.poses.as_ptr() as usize, byte_length: self.poses.len() * size_of::<f64>() },
         }
         .serialize(serializer)
     }
@@ -335,13 +306,7 @@ impl Serialize for Prepared {
 mod tests {
     use super::*;
     fn crowd_snapshot() -> WorldSnapshot {
-        let runtime = EngineRuntime::load_source(
-            "crowd",
-            "main.luau",
-            "return {start=function()end,update=function()end}",
-            None,
-        )
-        .unwrap();
+        let runtime = EngineRuntime::load_source("crowd", "main.luau", "return {start=function()end,update=function()end}", None).unwrap();
         let mut snapshot = runtime.observe();
         for i in 0..70 {
             let id = format!("enemy_{i:02}");
@@ -351,10 +316,7 @@ mod tests {
                 EntitySnapshot {
                     id,
                     name,
-                    transform: Vec2 {
-                        x: i as f64 / 7.,
-                        y: -1.25,
-                    },
+                    transform: Vec2 { x: i as f64 / 7., y: -1.25 },
                     rotation: 0.5,
                     scale: Vec2 { x: 1., y: 2. },
                     transform3d: None,
@@ -363,10 +325,7 @@ mod tests {
                         size: Vec2 { x: 0.8, y: 1.6 },
                         visible: true,
                         layer: 3,
-                        sheet: Some(unone_engine::SpriteSheet {
-                            columns: 2,
-                            rows: 1,
-                        }),
+                        sheet: Some(unone_engine::SpriteSheet { columns: 2, rows: 1 }),
                         frame: 1,
                         opacity: 1.,
                         flip_x: false,
@@ -392,8 +351,10 @@ mod tests {
         assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
         let pack = Prepared::prepare(&snapshot).unwrap().unwrap();
         assert_eq!(pack.count, 69);
-        assert!(serde_json::from_slice::<serde_json::Value>(&pack.metadata).unwrap().get("still").is_none(),
-            "a crowd with nothing hidden sends no still entries");
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&pack.metadata).unwrap().get("still").is_none(),
+            "a crowd with nothing hidden sends no still entries"
+        );
         let remainder = serde_json::to_value(Remainder(&snapshot.entities)).unwrap();
         assert_eq!(remainder.as_object().unwrap().len(), 1);
         assert_eq!(remainder["enemy_20"]["shader_material"], "water");
@@ -408,8 +369,7 @@ mod tests {
         assert_eq!(&pack.poses[20 * 8..21 * 8], &[1., 3., -1.25, 0.5, 1., 2., 1., 0.]);
         let save = super::super::save_transport::prepare(None, true, 1).unwrap();
         super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
-        let wire: serde_json::Value =
-            OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
+        let wire: serde_json::Value = OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
         assert_eq!(wire["world"]["entities"], remainder);
         assert_eq!(wire["entity_poses"]["count"], 69);
         assert_eq!(wire["entity_poses"]["poses"]["byte_length"], 69 * 64);
@@ -421,8 +381,7 @@ mod tests {
         let (metadata_revision, revision) = (first.metadata_revision, first.revision);
         Prepared::commit(Some(first));
         let same = Prepared::prepare(&snapshot).unwrap().unwrap();
-        assert_eq!((same.metadata_revision, same.revision), (metadata_revision, revision),
-            "an unchanged crowd keeps both revisions");
+        assert_eq!((same.metadata_revision, same.revision), (metadata_revision, revision), "an unchanged crowd keeps both revisions");
         Prepared::commit(Some(same));
         snapshot.entities.get_mut("enemy_03").unwrap().transform.x = -0.;
         snapshot.entities.get_mut("enemy_00").unwrap().transform.x = -0.;
@@ -477,12 +436,17 @@ mod tests {
             assert_eq!(moving.count, 69);
             let moving_metadata = moving.metadata_revision;
             Prepared::commit(Some(moving));
-            let again = { snapshot.entities.get_mut("enemy_07").unwrap().transform.y += 0.5; Prepared::prepare(&snapshot).unwrap().unwrap() };
+            let again = {
+                snapshot.entities.get_mut("enemy_07").unwrap().transform.y += 0.5;
+                Prepared::prepare(&snapshot).unwrap().unwrap()
+            };
             assert_eq!(again.metadata_revision, moving_metadata, "a hidden sprite moving every pack keeps the metadata unchanged");
             Prepared::commit(Some(again));
         }
         for entity in snapshot.entities.values_mut() {
-            if let Some(sprite) = entity.sprite.as_mut() { sprite.visible = false; }
+            if let Some(sprite) = entity.sprite.as_mut() {
+                sprite.visible = false;
+            }
         }
         Prepared::commit(Some(Prepared::prepare(&snapshot).unwrap().unwrap()));
         let all_hidden = Prepared::prepare(&snapshot).unwrap().unwrap();
@@ -491,8 +455,7 @@ mod tests {
         Prepared::commit(Some(all_hidden));
         unload();
         super::super::ui_transport::write("crowd", &snapshot, &save).unwrap();
-        let wire: serde_json::Value =
-            OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
+        let wire: serde_json::Value = OUTPUT.with(|out| serde_json::from_slice(&out.borrow()).unwrap());
         assert_eq!(wire["world"]["entities"], serde_json::Value::Null);
         assert!(wire["world_transport"]["fields"].get("entities").is_some());
         assert!(wire.get("entity_poses").is_none());

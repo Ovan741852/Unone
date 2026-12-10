@@ -1,8 +1,8 @@
 //! `api.camera` (one camera, orthographic or perspective) and the older
 //! `api.camera3d` alias.
-use super::namespace::{Arg, Namespace, Needs, PerFunction, SimMut, Wording, Xy, Xyz, field, missing_field, only_keys, within};
 #[cfg(feature = "camera3d")]
 use super::namespace::Whole;
+use super::namespace::{Arg, Namespace, Needs, PerFunction, SimMut, Wording, Xy, Xyz, field, missing_field, only_keys, within};
 use super::{Lua, Table, Value};
 use crate::world::{CameraState, Vec2, Vec3, validate_vec2, validate_vec3};
 use mlua::IntoLua;
@@ -21,9 +21,7 @@ pub(super) fn camera(ns: &Namespace<'_, PerFunction>) -> mlua::Result<()> {
         sim.world_mut().camera.set_position2d(position).map_err(mlua::Error::RuntimeError)
     })?;
     ns.read("getZoom", CAMERA2D, |sim, (): ()| Ok(sim.world().camera.zoom()))?;
-    ns.change("setZoom", CAMERA2D, |sim, zoom: f64| {
-        sim.world_mut().camera.set_zoom(zoom).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.change("setZoom", CAMERA2D, |sim, zoom: f64| sim.world_mut().camera.set_zoom(zoom).map_err(mlua::Error::RuntimeError))?;
 
     // Canonical camera API.  It deliberately lives beside the old 2D
     // position/zoom calls so existing Luau keeps running while new projects
@@ -46,12 +44,8 @@ pub(super) fn camera3d(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
         let camera = sim.world().camera.perspective().map_err(mlua::Error::RuntimeError)?;
         Ok(Transform3d { position: camera.position, target: camera.target, fov_degrees: camera.fov_degrees })
     })?;
-    ns.change("setPosition", |sim, Xyz(position): Xyz| {
-        sim.world_mut().camera.set_position3d(position).map_err(mlua::Error::RuntimeError)
-    })?;
-    ns.change("setTarget", |sim, Xyz(target): Xyz| {
-        sim.world_mut().camera.set_target(target).map_err(mlua::Error::RuntimeError)
-    })
+    ns.change("setPosition", |sim, Xyz(position): Xyz| sim.world_mut().camera.set_position3d(position).map_err(mlua::Error::RuntimeError))?;
+    ns.change("setTarget", |sim, Xyz(target): Xyz| sim.world_mut().camera.set_target(target).map_err(mlua::Error::RuntimeError))
 }
 
 /// The system a projection needs; an unknown name is left for
@@ -97,7 +91,10 @@ impl IntoLua for Transform {
                 result.set("handedness", if camera.handedness == crate::CameraHandedness::Left { "left" } else { "right" })?;
                 if let Some(rect) = camera.rect {
                     let value = lua.create_table()?;
-                    value.set("x", rect.x)?;value.set("y", rect.y)?;value.set("width", rect.width)?;value.set("height", rect.height)?;
+                    value.set("x", rect.x)?;
+                    value.set("y", rect.y)?;
+                    value.set("width", rect.width)?;
+                    value.set("height", rect.height)?;
                     result.set("rect", value)?;
                 }
                 (position, target)
@@ -181,7 +178,11 @@ impl Arg for TransformRequest {
     fn decode(transform: Table) -> mlua::Result<Self> {
         // Scene JSON spells these orthographic_size/fov_degrees; a copied
         // snake_case key must fail instead of leaving the camera unchanged.
-        super::reject_unknown_keys(&transform, &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness"], "camera.setTransform")?;
+        super::reject_unknown_keys(
+            &transform,
+            &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness"],
+            "camera.setTransform",
+        )?;
         let projection = field(&transform, "projection")?;
         let position: Table = field(&transform, "position")?;
         let target: Option<Table> = field(&transform, "target")?;
@@ -212,12 +213,16 @@ impl TransformRequest {
         let position = Vec2 { x: self.position.x, y: self.position.y };
         validate_vec2(position, "Camera position").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
         if let Some(size) = self.orthographic_size
-            && (!size.is_finite() || size <= 0.0) {
-                return Err(mlua::Error::RuntimeError(
-                    "CAMERA_ORTHOGRAPHIC_SIZE_INVALID: size must be finite and greater than 0".into(),
-                ));
+            && (!size.is_finite() || size <= 0.0)
+        {
+            return Err(mlua::Error::RuntimeError("CAMERA_ORTHOGRAPHIC_SIZE_INVALID: size must be finite and greater than 0".into()));
         }
-        if self.target.is_some() || self.fov_degrees.is_some() || self.curvature.is_some() || self.rect.is_some() || self.handedness.is_some() {
+        if self.target.is_some()
+            || self.fov_degrees.is_some()
+            || self.curvature.is_some()
+            || self.rect.is_some()
+            || self.handedness.is_some()
+        {
             return Err(mlua::Error::RuntimeError(
                 "CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect or handedness".into(),
             ));
@@ -232,18 +237,16 @@ impl TransformRequest {
     /// Omitted fovDegrees, curvature, handedness and rect keep the camera's
     /// current ones.
     fn perspective(self, camera: &mut CameraState) -> mlua::Result<()> {
-        let target = self.target.ok_or_else(|| {
-            mlua::Error::RuntimeError("CAMERA_TRANSFORM_INVALID: perspective requires target".into())
-        })?;
+        let target =
+            self.target.ok_or_else(|| mlua::Error::RuntimeError("CAMERA_TRANSFORM_INVALID: perspective requires target".into()))?;
         let z = self.position.z.ok_or_else(|| missing_field("z", "a number"))?;
         let position = Vec3 { x: self.position.x, y: self.position.y, z };
         validate_vec3(position, "Camera position").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
         validate_vec3(target, "Camera target").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
         if let Some(fov) = self.fov_degrees
-            && (!(1.0..179.0).contains(&fov) || !fov.is_finite()) {
-                return Err(mlua::Error::RuntimeError(
-                    "CAMERA_FOV_INVALID: fovDegrees must be finite and between 1 and 179".into(),
-                ));
+            && (!(1.0..179.0).contains(&fov) || !fov.is_finite())
+        {
+            return Err(mlua::Error::RuntimeError("CAMERA_FOV_INVALID: fovDegrees must be finite and between 1 and 179".into()));
         }
         if self.orthographic_size.is_some() {
             return Err(mlua::Error::RuntimeError(
@@ -262,8 +265,8 @@ impl TransformRequest {
             Some(_) => return Err(mlua::Error::RuntimeError("CAMERA_HANDEDNESS_INVALID: handedness must be right or left".into())),
         }
         if let Some(json) = self.rect {
-            let rect: crate::CameraRect = serde_json::from_value(json).map_err(|_| mlua::Error::RuntimeError(
-                "CAMERA_RECT_INVALID: rect must be exactly {x,y,width,height}".into()))?;
+            let rect: crate::CameraRect = serde_json::from_value(json)
+                .map_err(|_| mlua::Error::RuntimeError("CAMERA_RECT_INVALID: rect must be exactly {x,y,width,height}".into()))?;
             // The whole surface is the default, stored as no rect.
             lens.rect = (rect != crate::CameraRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }).then_some(rect);
         }

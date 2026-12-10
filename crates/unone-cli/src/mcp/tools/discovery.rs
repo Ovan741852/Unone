@@ -3,9 +3,7 @@
 use std::{ops::RangeInclusive, path::Path};
 
 use serde_json::{Value, json};
-use unone_engine::{
-    Diagnostic, EngineResult, api_describe, api_search_result, platform_capabilities,
-};
+use unone_engine::{Diagnostic, EngineResult, api_describe, api_search_result, platform_capabilities};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
 use crate::mcp::arguments::{ToolReply, optional_bool, optional_u64_in, required_string, tool_result};
@@ -94,12 +92,7 @@ fn find(project: &Path, arguments: &Value) -> ToolReply {
     let need = required_string(arguments, "need")?;
     let offline = optional_bool(arguments, "offline", false)?;
     let limit = optional_u64_in(arguments, "limit", 5, FIND_LIMIT)?;
-    Ok(tool_result(crate::find::find(
-        project,
-        &need,
-        Some(limit as usize),
-        crate::find::Marketplace::from_env(offline),
-    )))
+    Ok(tool_result(crate::find::find(project, &need, Some(limit as usize), crate::find::Marketplace::from_env(offline))))
 }
 
 fn api_search(project: &Path, arguments: &Value) -> ToolReply {
@@ -113,10 +106,7 @@ fn api_describe_tool(_project: &Path, arguments: &Value) -> ToolReply {
         let mut diagnostic = Diagnostic::error(
             "API_NOT_FOUND",
             "No such Engine API",
-            format!(
-                "The public API has no '{}'; use unone_api_search to find available capabilities.",
-                name
-            ),
+            format!("The public API has no '{}'; use unone_api_search to find available capabilities.", name),
         );
         diagnostic.facts = json!({"name": name});
         return Err(Box::new(diagnostic));

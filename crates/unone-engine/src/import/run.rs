@@ -34,13 +34,35 @@ pub(super) struct ImportRun<'a> {
 /// One importer import's inputs as read: the values the node runs on, the
 /// provenance record of each, and the last source not on this machine.
 #[derive(Default)]
-struct Inputs { values: BTreeMap<String, ImportValue>, records: BTreeMap<String, Value>, missing: Option<String> }
+struct Inputs {
+    values: BTreeMap<String, ImportValue>,
+    records: BTreeMap<String, Value>,
+    missing: Option<String>,
+}
 
 impl<'a> ImportRun<'a> {
-    pub(super) fn new(root: &'a Path, roots: BTreeMap<String, Option<PathBuf>>, importers: &'a BTreeMap<String, Importer>, by_id: &'a BTreeMap<&'a str, &'a AssetSpec>,
-        files: BTreeMap<PathBuf, Option<FileStamp>>, report: ImportReport) -> Self {
-        ImportRun { root, roots, importers, by_id, provenance_path: root.join(PROVENANCE_FILE), previous: std::cell::OnceCell::new(),
-            reads: BTreeMap::new(), runs: BTreeMap::new(), products: BTreeMap::new(), provenance: BTreeMap::new(), files, report }
+    pub(super) fn new(
+        root: &'a Path,
+        roots: BTreeMap<String, Option<PathBuf>>,
+        importers: &'a BTreeMap<String, Importer>,
+        by_id: &'a BTreeMap<&'a str, &'a AssetSpec>,
+        files: BTreeMap<PathBuf, Option<FileStamp>>,
+        report: ImportReport,
+    ) -> Self {
+        ImportRun {
+            root,
+            roots,
+            importers,
+            by_id,
+            provenance_path: root.join(PROVENANCE_FILE),
+            previous: std::cell::OnceCell::new(),
+            reads: BTreeMap::new(),
+            runs: BTreeMap::new(),
+            products: BTreeMap::new(),
+            provenance: BTreeMap::new(),
+            files,
+            report,
+        }
     }
 
     /// Produces one imported asset's file; the assets it reads were produced before it.
@@ -69,23 +91,39 @@ impl<'a> ImportRun<'a> {
     /// to keep, the import fails.
     fn keep_unverified(&mut self, id: &'a str, artifact: PathBuf, missing: &str) -> Result<(), Box<Diagnostic>> {
         if !artifact.is_file() {
-            return Err(error("IMPORT_ROOT_UNAVAILABLE", format!("asset '{id}' needs {missing}; name the directory in {LOCAL_ROOTS_FILE} or UNONE_IMPORT_ROOT_<NAME>")));
+            return Err(error(
+                "IMPORT_ROOT_UNAVAILABLE",
+                format!("asset '{id}' needs {missing}; name the directory in {LOCAL_ROOTS_FILE} or UNONE_IMPORT_ROOT_<NAME>"),
+            ));
         }
-        self.report.unverified.push(id.to_string());self.products.insert(id, None);
+        self.report.unverified.push(id.to_string());
+        self.products.insert(id, None);
         self.files.insert(artifact.clone(), file_stamp(&artifact));
         Ok(())
     }
 
     /// An importer import: its node runs (or an earlier run answers) and the
     /// product is encoded into the asset's file unless that file already holds it.
-    fn run_importer(&mut self, id: &'a str, asset: &AssetSpec, import: &crate::AssetImport, artifact: PathBuf) -> Result<(), Box<Diagnostic>> {
+    fn run_importer(
+        &mut self,
+        id: &'a str,
+        asset: &AssetSpec,
+        import: &crate::AssetImport,
+        artifact: PathBuf,
+    ) -> Result<(), Box<Diagnostic>> {
         let importers = self.importers;
         let importer = &importers[import.importer.as_ref().expect("checked while wiring")];
         let product = import.product.as_ref().expect("checked while wiring");
         let inputs = self.read_inputs(importer, import)?;
-        if let Some(missing) = inputs.missing { return self.keep_unverified(id, artifact, &missing); }
-        let key = sha256(json!({"module_sha256": importer.module_sha256, "node": importer.node, "params": import.params,
-            "inputs": inputs.values.iter().map(|(p, v)| (p.clone(), value_hash(v))).collect::<BTreeMap<_, _>>()}).to_string().as_bytes());
+        if let Some(missing) = inputs.missing {
+            return self.keep_unverified(id, artifact, &missing);
+        }
+        let key = sha256(
+            json!({"module_sha256": importer.module_sha256, "node": importer.node, "params": import.params,
+            "inputs": inputs.values.iter().map(|(p, v)| (p.clone(), value_hash(v))).collect::<BTreeMap<_, _>>()})
+            .to_string()
+            .as_bytes(),
+        );
         let value = self.run_outputs(&key, importer, &inputs.values, &import.params)?[product].clone();
         let encoding = product_encoding(&value, asset);
         let image_key = encoding.map(|encoding| {
@@ -106,7 +144,9 @@ impl<'a> ImportRun<'a> {
         let mut record = json!({"source": asset.source, "sha256": digest, "importer": import.importer,
             "module": importer.module, "module_sha256": importer.module_sha256, "node": importer.node, "product": product,
             "params": import.params, "inputs": inputs.records, "run": key});
-        if let Some(image_key) = image_key { record["encoded_image_key"] = Value::String(image_key); }
+        if let Some(image_key) = image_key {
+            record["encoded_image_key"] = Value::String(image_key);
+        }
         self.provenance.insert(id.to_string(), record);
         self.products.insert(id, Some(value));
         Ok(())
@@ -118,14 +158,20 @@ impl<'a> ImportRun<'a> {
         for (port, text) in &import.inputs {
             match parse_input(text)? {
                 Input::Root { root: name, path } => {
-                    let Some((bytes, record)) = self.read_root(name, path)? else { inputs.missing = Some(name.to_string()); continue };
+                    let Some((bytes, record)) = self.read_root(name, path)? else {
+                        inputs.missing = Some(name.to_string());
+                        continue;
+                    };
                     inputs.records.insert(port.clone(), record);
                     inputs.values.insert(port.clone(), ImportValue::Bytes(bytes));
                 }
                 Input::Asset(other) => {
                     let value = match self.products.get(other) {
                         Some(Some(value)) => value.clone(),
-                        Some(None) => { inputs.missing = Some(format!("asset:{other}")); continue }
+                        Some(None) => {
+                            inputs.missing = Some(format!("asset:{other}"));
+                            continue;
+                        }
                         None => self.read_asset_file(other, importer.definition.inputs[port])?,
                     };
                     inputs.records.insert(port.clone(), json!({"asset": other, "sha256": value_hash(&value)}));
@@ -145,7 +191,8 @@ impl<'a> ImportRun<'a> {
             let file = contained(dir, path)?;
             let stamp = file_stamp(&file);
             let bytes = std::fs::read(&file).map_err(|e| error("IMPORT_SOURCE_READ", format!("{key}: {e}")))?;
-            let digest = sha256(&bytes);self.reads.insert(key.clone(), (bytes, digest, file, stamp));
+            let digest = sha256(&bytes);
+            self.reads.insert(key.clone(), (bytes, digest, file, stamp));
         }
         let (bytes, digest, _, _) = &self.reads[&key];
         Ok(Some((bytes.clone(), json!({"root": name, "path": path, "sha256": digest, "bytes": bytes.len()}))))
@@ -163,11 +210,20 @@ impl<'a> ImportRun<'a> {
     }
 
     /// The outputs of the run with this key: this prepare's, else the cache's, else the importer node's.
-    fn run_outputs(&mut self, key: &str, importer: &Importer, inputs: &BTreeMap<String, ImportValue>, params: &Value) -> Result<&BTreeMap<String, ImportValue>, Box<Diagnostic>> {
+    fn run_outputs(
+        &mut self,
+        key: &str,
+        importer: &Importer,
+        inputs: &BTreeMap<String, ImportValue>,
+        params: &Value,
+    ) -> Result<&BTreeMap<String, ImportValue>, Box<Diagnostic>> {
         if !self.runs.contains_key(key) {
             let cache = self.root.join(CACHE_DIR).join(key);
             let outputs = match cache_load(&cache) {
-                Some(outputs) => { self.report.cached += 1; outputs }
+                Some(outputs) => {
+                    self.report.cached += 1;
+                    outputs
+                }
                 None => {
                     let outputs = crate::run_import_node(&importer.module, &importer.source, &importer.node, inputs, params)
                         .map_err(|e| error("IMPORT_NODE_FAILED", e))?;
@@ -195,7 +251,9 @@ impl<'a> ImportRun<'a> {
 
     /// Stamps every file this prepare read or wrote, so an unchanged project skips the next one.
     pub(super) fn write_stamp(mut self, stamp_path: &Path, config: String) -> ImportReport {
-        for (_, _, file, stamp) in self.reads.into_values() { self.files.insert(file, stamp); }
+        for (_, _, file, stamp) in self.reads.into_values() {
+            self.files.insert(file, stamp);
+        }
         ImportStamp::new(config, self.roots, self.files, &self.report).write(stamp_path);
         self.report
     }
@@ -203,8 +261,13 @@ impl<'a> ImportRun<'a> {
 
 /// Writes a product's file unless it already holds these bytes.
 fn write_file(artifact: &Path, bytes: &[u8], report: &mut ImportReport) -> Result<(), Box<Diagnostic>> {
-    if std::fs::read(artifact).ok().as_deref() == Some(bytes) { report.unchanged += 1; return Ok(()) }
-    if let Some(parent) = artifact.parent() { std::fs::create_dir_all(parent).map_err(|e| error("IMPORT_WRITE_FAILED", e.to_string()))?; }
+    if std::fs::read(artifact).ok().as_deref() == Some(bytes) {
+        report.unchanged += 1;
+        return Ok(());
+    }
+    if let Some(parent) = artifact.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| error("IMPORT_WRITE_FAILED", e.to_string()))?;
+    }
     // Written beside it and renamed over it: a copy of the project hard-linked
     // to the old product keeps its bytes, and a failure leaves the old one whole.
     let mut temporary = artifact.as_os_str().to_owned();
@@ -257,11 +320,20 @@ fn read_png_input(asset_id: &str, path: &Path) -> Result<ImportValue, Box<Diagno
 fn value_hash(value: &ImportValue) -> String {
     let mut hasher = Sha256::new();
     match value {
-        ImportValue::Bytes(bytes) => { hasher.update(b"bytes\0"); hasher.update(bytes); }
-        ImportValue::Image { width, height, rgba } => {
-            hasher.update(b"image\0"); hasher.update(width.to_le_bytes()); hasher.update(height.to_le_bytes()); hasher.update(rgba);
+        ImportValue::Bytes(bytes) => {
+            hasher.update(b"bytes\0");
+            hasher.update(bytes);
         }
-        ImportValue::Json(value) => { hasher.update(b"json\0"); hasher.update(value.to_string().as_bytes()); }
+        ImportValue::Image { width, height, rgba } => {
+            hasher.update(b"image\0");
+            hasher.update(width.to_le_bytes());
+            hasher.update(height.to_le_bytes());
+            hasher.update(rgba);
+        }
+        ImportValue::Json(value) => {
+            hasher.update(b"json\0");
+            hasher.update(value.to_string().as_bytes());
+        }
     }
     format!("{:x}", hasher.finalize())
 }

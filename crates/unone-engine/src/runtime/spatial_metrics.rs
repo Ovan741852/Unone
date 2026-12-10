@@ -25,14 +25,24 @@ pub(crate) struct SpatialBindingProfile {
 
 impl Default for SpatialBindingProfile {
     fn default() -> Self {
-        Self { clock: "host_monotonic", scope: "Since backend selection or successful reload. pack/create/update/destroy/submit/take/cancel attempts only. Input conversion includes schema checks and failed-input diagnostic construction; output conversion includes packed buffer creation or result JSON-to-Lua conversion. Excludes manager/executor, observation publication and lastDiagnostic/info/profile serialization. Latest operation is independent of latest completed batch.", calls: 0, failed_calls: 0, input_decode_ms: 0.0, output_encode_ms: 0.0, last: None }
+        Self {
+            clock: "host_monotonic",
+            scope: "Since backend selection or successful reload. pack/create/update/destroy/submit/take/cancel attempts only. Input conversion includes schema checks and failed-input diagnostic construction; output conversion includes packed buffer creation or result JSON-to-Lua conversion. Excludes manager/executor, observation publication and lastDiagnostic/info/profile serialization. Latest operation is independent of latest completed batch.",
+            calls: 0,
+            failed_calls: 0,
+            input_decode_ms: 0.0,
+            output_encode_ms: 0.0,
+            last: None,
+        }
     }
 }
 
 impl SpatialBindingProfile {
     pub fn record(&mut self, sample: SpatialBindingSample) {
         self.calls = self.calls.saturating_add(1).min(MAX as u64);
-        if !sample.success { self.failed_calls = self.failed_calls.saturating_add(1).min(MAX as u64); }
+        if !sample.success {
+            self.failed_calls = self.failed_calls.saturating_add(1).min(MAX as u64);
+        }
         self.input_decode_ms = (self.input_decode_ms + sample.input_decode_ms).min(MAX);
         self.output_encode_ms = (self.output_encode_ms + sample.output_encode_ms).min(MAX);
         self.last = Some(sample);

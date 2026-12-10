@@ -4,7 +4,9 @@ use unone_engine::{EngineRuntime, HostProject};
 #[test]
 fn exponentially_shared_save_is_rejected_without_replacing_previous_payload() {
     let runtime = EngineRuntime::load_source(
-        "save-expansion-budget", "main.luau", r#"
+        "save-expansion-budget",
+        "main.luau",
+        r#"
 return {start=function(api)
     api.save.set({preserved=true})
     local graph={1}
@@ -13,7 +15,10 @@ return {start=function(api)
     assert(not ok and string.find(tostring(message),'maximum serialized node count',1,true))
     api.observation.set('previous',api.save.get())
 end,update=function()end}
-"#, None).unwrap();
+"#,
+        None,
+    )
+    .unwrap();
     assert_eq!(runtime.save_payload().unwrap(), json!({"preserved":true}));
     assert_eq!(runtime.semantic_observations()["previous"], json!({"preserved":true}));
 }
@@ -21,7 +26,9 @@ end,update=function()end}
 #[test]
 fn generic_array_helper_and_save_roundtrip_preserve_empty_array_identity() {
     let runtime = EngineRuntime::load_source(
-        "observation-array-contract", "main.luau", r#"
+        "observation-array-contract",
+        "main.luau",
+        r#"
 return {start=function(api)
     local values = {}
     assert(api.observation.array(values) == values)
@@ -54,11 +61,14 @@ return {start=function(api)
     api.save.set(payload)
     assert(not pcall(api.save.set, {wide=2147483648}))
 end, update=function()end}
-"#, None).unwrap();
+"#,
+        None,
+    )
+    .unwrap();
     let observations = runtime.semantic_observations();
     assert_eq!(observations["created"], json!([]));
     assert_eq!(observations["directEmpty"], json!([]));
-    assert_eq!(observations["directNumbers"], json!([1,2,3]));
+    assert_eq!(observations["directNumbers"], json!([1, 2, 3]));
     assert_eq!(observations["directCleared"], json!([]));
     assert_eq!(observations["directNested"], json!([{"id":7,"point":[1,2,3]},[]]));
     assert_eq!(observations["atomic"], json!("preserved"));
@@ -73,9 +83,10 @@ end, update=function()end}
 
 #[test]
 fn spatial_empty_batch_and_empty_hits_publish_as_arrays_without_author_adapters() {
-    let mut runtime = HostProject::parse(&serde_json::to_vec(&json!({
-        "config": {"name":"empty-spatial-arrays", "entry_script":"main.luau"},
-        "script": r#"
+    let mut runtime = HostProject::parse(
+        &serde_json::to_vec(&json!({
+            "config": {"name":"empty-spatial-arrays", "entry_script":"main.luau"},
+            "script": r#"
 local index, noQueries, noHits
 local phase = 0
 return {start=function(api)
@@ -92,8 +103,13 @@ end, update=function(api)
     end
 end}
 "#,
-        "scene":{"entities":[]}
-    })).unwrap()).unwrap().into_runtime(42).unwrap();
+            "scene":{"entities":[]}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+    .into_runtime(42)
+    .unwrap();
     runtime.tick().unwrap();
     runtime.tick().unwrap();
     let observations = runtime.semantic_observations();

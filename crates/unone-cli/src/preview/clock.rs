@@ -14,9 +14,7 @@ impl NativeClock {
         self.units += elapsed.as_nanos() * 60;
         let due = self.units / 1_000_000_000;
         self.units %= 1_000_000_000;
-        self.dropped_steps = self
-            .dropped_steps
-            .saturating_add(due.saturating_sub(5).min(u64::MAX as u128) as u64);
+        self.dropped_steps = self.dropped_steps.saturating_add(due.saturating_sub(5).min(u64::MAX as u128) as u64);
         due.min(5) as u32
     }
 }

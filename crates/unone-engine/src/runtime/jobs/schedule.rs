@@ -33,15 +33,11 @@ pub(in crate::runtime) fn pump_schedules(
             continue;
         };
         if let Some(pending) = schedule.pending {
-            let output = jobs
-                .borrow_mut()
-                .take(pending)
-                .map_err(mlua::Error::RuntimeError)?;
+            let output = jobs.borrow_mut().take(pending).map_err(mlua::Error::RuntimeError)?;
             if let Some(s) = jobs.borrow_mut().schedules.get_mut(&id) {
                 s.pending = None;
             }
-            lua.registry_value::<Function>(&schedule.apply)?
-                .call::<()>((api.clone(), lua.create_buffer(output)?, schedule.occurrence))?;
+            lua.registry_value::<Function>(&schedule.apply)?.call::<()>((api.clone(), lua.create_buffer(output)?, schedule.occurrence))?;
         }
         let Some(schedule) = jobs.borrow().schedules.get(&id).cloned() else {
             continue;
@@ -54,26 +50,19 @@ pub(in crate::runtime) fn pump_schedules(
         if tick < schedule.next_tick {
             continue;
         }
-        let input: Buffer = lua
-            .registry_value::<Function>(&schedule.prepare)?
-            .call((api.clone(), schedule.occurrence + 1))?;
+        let input: Buffer = lua.registry_value::<Function>(&schedule.prepare)?.call((api.clone(), schedule.occurrence + 1))?;
         if !jobs.borrow().schedules.contains_key(&id) {
             continue;
         }
         if input.len() > MAX_BYTES {
             return Err(mlua::Error::RuntimeError(err("JOB_INPUT_TOO_LARGE")));
         }
-        let handle = jobs
-            .borrow_mut()
-            .submit(schedule.operation, input.to_vec())
-            .map_err(mlua::Error::RuntimeError)?;
+        let handle = jobs.borrow_mut().submit(schedule.operation, input.to_vec()).map_err(mlua::Error::RuntimeError)?;
         let mut state = jobs.borrow_mut();
         let schedule = state.schedules.get_mut(&id).unwrap();
         schedule.pending = Some(handle);
         schedule.occurrence += 1;
-        schedule.next_tick = tick
-            .checked_add(schedule.every)
-            .ok_or_else(|| mlua::Error::RuntimeError(err("JOB_SCHEDULE_EXHAUSTED")))?;
+        schedule.next_tick = tick.checked_add(schedule.every).ok_or_else(|| mlua::Error::RuntimeError(err("JOB_SCHEDULE_EXHAUSTED")))?;
         if let Some(n) = &mut schedule.remaining {
             *n -= 1;
         }

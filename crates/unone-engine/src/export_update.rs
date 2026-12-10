@@ -22,14 +22,16 @@ impl Inventory {
         let mut paths = HashSet::new();
         for file in &self.files {
             anyhow::ensure!(
-                !file.path.contains(['\\', ':', '\0'])
-                    && file.path.split('/').all(|part| !matches!(part, "" | "." | "..")),
-                "invalid export path {:?}", file.path
+                !file.path.contains(['\\', ':', '\0']) && file.path.split('/').all(|part| !matches!(part, "" | "." | "..")),
+                "invalid export path {:?}",
+                file.path
             );
             anyhow::ensure!(
-                paths.insert(file.path.as_str()) && file.sha256.len() == 64
+                paths.insert(file.path.as_str())
+                    && file.sha256.len() == 64
                     && file.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "invalid or duplicate export entry {:?}", file.path
+                "invalid or duplicate export entry {:?}",
+                file.path
             );
         }
         Ok(())
@@ -73,8 +75,7 @@ pub fn plan(next_json: &str, installed_json: &[&str]) -> anyhow::Result<serde_js
     let mut reuse_bytes = 0u64;
     let mut files = Vec::with_capacity(next.files.len());
     for file in next.files {
-        let reuse = candidates.get(&(file.sha256.as_str(), file.bytes))
-            .map(|&(inventory, path)| Source { inventory, path });
+        let reuse = candidates.get(&(file.sha256.as_str(), file.bytes)).map(|&(inventory, path)| Source { inventory, path });
         let total = if reuse.is_some() { &mut reuse_bytes } else { &mut download_bytes };
         *total = total.checked_add(file.bytes).ok_or_else(|| anyhow::anyhow!("export size overflow"))?;
         files.push(Step { file, reuse });
@@ -95,12 +96,14 @@ mod tests {
             {"path":"content/old.png","bytes":900,"sha256":common},
             {"path":"content/game","bytes":15,"sha256":common},
             {"path":"content/removed","bytes":2,"sha256":common}
-        ]}).to_string();
+        ]})
+        .to_string();
         let new = json!({"version":1,"files":[
             {"path":"content/new.png","bytes":900,"sha256":common},
             {"path":"content/game","bytes":15,"sha256":changed},
             {"path":"content/added","bytes":12,"sha256":common}
-        ]}).to_string();
+        ]})
+        .to_string();
         let result = plan(&new, &[&old]).unwrap();
         assert_eq!(result["download_bytes"], 27);
         assert_eq!(result["reuse_bytes"], 900);

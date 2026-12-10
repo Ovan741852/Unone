@@ -64,23 +64,11 @@ pub fn typings() -> &'static str {
 /// An empty query is intentionally a complete index request. A non-empty
 /// query with no matches is still a successful search: gameplay verbs may be
 /// game-owned composition rather than a missing engine primitive.
-pub fn api_search_result(
-    project_root: impl AsRef<Path>,
-    query: &str,
-) -> EngineResult<ApiSearchReport> {
+pub fn api_search_result(project_root: impl AsRef<Path>, query: &str) -> EngineResult<ApiSearchReport> {
     let matches = search(query);
-    let mut result = EngineResult::success(ApiSearchReport {
-        query: query.to_string(),
-        matches,
-        suggested_next_actions: Vec::new(),
-    });
+    let mut result = EngineResult::success(ApiSearchReport { query: query.to_string(), matches, suggested_next_actions: Vec::new() });
 
-    if !query.trim().is_empty()
-        && result
-            .value
-            .as_ref()
-            .is_some_and(|report| report.matches.is_empty())
-    {
+    if !query.trim().is_empty() && result.value.as_ref().is_some_and(|report| report.matches.is_empty()) {
         let mut diagnostic = Diagnostic::warning(
             "API_SEARCH_EMPTY",
             "No matching Engine API found",
@@ -119,15 +107,8 @@ fn suggested_next_actions(project_root: &Path) -> Vec<ApiSearchAction> {
         action: "search_api_index".to_string(),
         ready: true,
         executable: Some("game".to_string()),
-        argv: Some(vec![
-            "api".to_string(),
-            "search".to_string(),
-            String::new(),
-            "--json".to_string(),
-        ]),
-        reason:
-            "Query the complete public Engine API index; this query does not need project context."
-                .to_string(),
+        argv: Some(vec!["api".to_string(), "search".to_string(), String::new(), "--json".to_string()]),
+        reason: "Query the complete public Engine API index; this query does not need project context.".to_string(),
         diagnostic: None,
     };
 
@@ -171,11 +152,8 @@ fn blocked_systems_action(diagnostic: Diagnostic) -> ApiSearchAction {
 }
 
 pub fn describe(name: &str) -> Option<ApiDescriptor> {
-    descriptors()
-        .into_iter()
-        .find(|descriptor| descriptor.name.eq_ignore_ascii_case(name.trim()))
+    descriptors().into_iter().find(|descriptor| descriptor.name.eq_ignore_ascii_case(name.trim()))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -237,15 +215,8 @@ mod tests {
             "overflow",
         ] {
             let found = search(query);
-            assert_eq!(
-                found.first().map(|api| api.name.as_str()),
-                Some("ui.setRoot"),
-                "{query}"
-            );
-            assert!(
-                found.iter().all(|api| api.name.starts_with("ui.")),
-                "{query}"
-            );
+            assert_eq!(found.first().map(|api| api.name.as_str()), Some("ui.setRoot"), "{query}");
+            assert!(found.iter().all(|api| api.name.starts_with("ui.")), "{query}");
             assert!(found[0].when_to_use.contains("docs/ui-styling.md"));
             assert!(found[0].related_apis.contains(&"ui.getViewport".to_owned()));
         }
@@ -254,15 +225,8 @@ mod tests {
         }
         assert_eq!(search("ui.setRoot").len(), 1);
         assert_eq!(search("ui.getViewport").len(), 1);
-        assert!(
-            search("ECS元件").is_empty(),
-            "UI alias matching must not capture unrelated component queries"
-        );
-        assert!(
-            search("entity size")
-                .iter()
-                .any(|api| api.name == "entity.getTransform2D")
-        );
+        assert!(search("ECS元件").is_empty(), "UI alias matching must not capture unrelated component queries");
+        assert!(search("entity size").iter().any(|api| api.name == "entity.getTransform2D"));
     }
 
     #[test]
@@ -279,84 +243,34 @@ mod tests {
             "组件重叠",
         ] {
             let matches = search(query);
-            assert_eq!(
-                matches.first().map(|api| api.name.as_str()),
-                Some("ui.setRoot"),
-                "{query}"
-            );
-            assert!(
-                matches.iter().all(|api| api.name.starts_with("ui.")),
-                "{query}"
-            );
+            assert_eq!(matches.first().map(|api| api.name.as_str()), Some("ui.setRoot"), "{query}");
+            assert!(matches.iter().all(|api| api.name.starts_with("ui.")), "{query}");
             let api = &matches[0];
             assert!(api.when_to_use.contains("background_for={component=id}"));
-            assert!(
-                api.parameters[0]
-                    .meaning
-                    .contains("later fully contained descendants")
-            );
+            assert!(api.parameters[0].meaning.contains("later fully contained descendants"));
             assert!(api.parameters[0].meaning.contains("Exact-pair v1"));
-            assert!(
-                api.common_errors
-                    .iter()
-                    .any(|error| error.contains("actual ancestor component ID"))
-            );
+            assert!(api.common_errors.iter().any(|error| error.contains("actual ancestor component ID")));
         }
         assert_eq!(search("ui.setRoot").len(), 1);
-        assert!(
-            search("physics3d overlap")
-                .iter()
-                .any(|api| api.name.starts_with("physics3d."))
-        );
+        assert!(search("physics3d overlap").iter().any(|api| api.name.starts_with("physics3d.")));
         assert!(search("ECS元件").is_empty());
     }
 
     #[test]
     fn shared_component_queries_discover_the_real_versioned_package_entrypoints() {
         for query in [
-            "UI package",
-            "official UI package",
-            "@unone/ui package",
-            "@unone/ui",
-            "shared components",
-            "reusable components",
-            "shared UI controls",
-            "component styling",
-            "card component",
-            "UI components",
-            "components",
-            "官方UI套件",
-            "共用元件",
-            "共用 UI 元件",
-            "共用UI元件",
-            "共用UI組件",
-            "UI元件",
-            "共享UI组件",
-            "主題樣式",
+            "UI package", "official UI package", "@unone/ui package", "@unone/ui", "shared components", "reusable components",
+            "shared UI controls", "component styling", "card component", "UI components", "components", "官方UI套件", "共用元件",
+            "共用 UI 元件", "共用UI元件", "共用UI組件", "UI元件", "共享UI组件", "主題樣式",
         ] {
             let found = search(query);
-            assert_eq!(
-                found.first().map(|api| api.name.as_str()),
-                Some("ui.components.create"),
-                "{query}"
-            );
-            assert!(
-                found.iter().any(|api| api.name == "ui.components.info"),
-                "{query}"
-            );
-            assert!(
-                found.iter().all(|api| api.name.starts_with("ui.")),
-                "{query}"
-            );
+            assert_eq!(found.first().map(|api| api.name.as_str()), Some("ui.components.create"), "{query}");
+            assert!(found.iter().any(|api| api.name == "ui.components.info"), "{query}");
+            assert!(found.iter().all(|api| api.name.starts_with("ui.")), "{query}");
             assert!(found[0].when_to_use.contains("docs/ui-components.md"));
         }
         assert_eq!(search("UI package version")[0].name, "ui.components.info");
-        for name in [
-            "ui.components.info",
-            "ui.components.create",
-            "ui.components.composeStyle",
-            "ui.components.id",
-        ] {
+        for name in ["ui.components.info", "ui.components.create", "ui.components.composeStyle", "ui.components.id"] {
             let found = search(name);
             assert_eq!(found.len(), 1, "{name}");
             assert_eq!(found[0].name, name);
@@ -365,65 +279,42 @@ mod tests {
         assert!(describe("ui.component").is_none());
         assert!(search("UI package unfindable").is_empty());
         assert!(search("ECS元件").is_empty());
-        assert!(
-            search("entity size")
-                .iter()
-                .any(|api| api.name == "entity.getTransform2D")
-        );
-        assert!(
-            search("physics3d overlap")
-                .iter()
-                .any(|api| api.name.starts_with("physics3d."))
-        );
+        assert!(search("entity size").iter().any(|api| api.name == "entity.getTransform2D"));
+        assert!(search("physics3d overlap").iter().any(|api| api.name.starts_with("physics3d.")));
 
         let create = describe("ui.components.create").unwrap();
         assert_eq!(create.parameters[0].type_name, "UiComponentsTheme?");
         assert!(create.returns.contains("UiComponentKit"));
         assert!(create.returns.contains("UiComponentNode"));
-        assert!(
-            create.parameters[0]
-                .meaning
-                .contains("flattened UiPlacement")
-        );
-        assert!(
-            create.parameters[0]
-                .meaning
-                .contains("background_for={component=id}")
-        );
-        assert!(
-            create
-                .frame_semantics
-                .contains("padding merges by edge and RGBA arrays replace")
-        );
-        assert!(
-            create
-                .when_not_to_use
-                .contains("Themes, content, state, actions and geometry belong to project Luau")
-        );
-        assert!(
-            create
-                .common_errors
-                .iter()
-                .any(|error| error.contains("UI_PACKAGE_NOT_DECLARED"))
-        );
+        assert!(create.parameters[0].meaning.contains("flattened UiPlacement"));
+        assert!(create.parameters[0].meaning.contains("background_for={component=id}"));
+        assert!(create.frame_semantics.contains("padding merges by edge and RGBA arrays replace"));
+        assert!(create.when_not_to_use.contains("Themes, content, state, actions and geometry belong to project Luau"));
+        assert!(create.common_errors.iter().any(|error| error.contains("UI_PACKAGE_NOT_DECLARED")));
         let info = describe("ui.components.info").unwrap();
-        assert!(
-            info.when_to_use
-                .contains("Available without a runtime_packages declaration")
-        );
+        assert!(info.when_to_use.contains("Available without a runtime_packages declaration"));
         assert!(info.returns.contains("declared:boolean"));
     }
 
     #[test]
     fn aggregate_press_intent_is_scoped_and_describes_the_existing_snapshot() {
-        for query in ["input.hasPressedActions","hasPressedActions","any pressed action","has pressed actions","any semantic press edge","是否有按下動作","任意按下事件"] {
-            assert_eq!(search(query).first().map(|api|api.name.as_str()),Some("input.hasPressedActions"),"{query}");
+        for query in [
+            "input.hasPressedActions",
+            "hasPressedActions",
+            "any pressed action",
+            "has pressed actions",
+            "any semantic press edge",
+            "是否有按下動作",
+            "任意按下事件",
+        ] {
+            assert_eq!(search(query).first().map(|api| api.name.as_str()), Some("input.hasPressedActions"), "{query}");
         }
-        for query in ["any pressed action unfindable","any held action","any text activity"] {
-            assert!(!search(query).iter().any(|api|api.name=="input.hasPressedActions"),"{query}");
+        for query in ["any pressed action unfindable", "any held action", "any text activity"] {
+            assert!(!search(query).iter().any(|api| api.name == "input.hasPressedActions"), "{query}");
         }
-        let api=describe("input.hasPressedActions").unwrap();
-        assert!(api.parameters.is_empty());assert!(api.purpose.contains("O(1)"));
+        let api = describe("input.hasPressedActions").unwrap();
+        assert!(api.parameters.is_empty());
+        assert!(api.purpose.contains("O(1)"));
         assert!(api.frame_semantics.contains("same pressed set as wasPressed"));
         assert!(api.when_not_to_use.contains("whole update"));
         assert!(typings().contains("hasPressedActions: () -> boolean"));
@@ -433,13 +324,42 @@ mod tests {
     #[test]
     fn ui_authoring_intents_rank_callable_controls_and_non_consuming_edges() {
         for (queries, expected) in [
-            (&["button click", "button pressed", "buttonclick", "按鈕點擊", "按钮点击", "按一下", "按下瞬間", "按下瞬间"][..], "input.wasPressed"),
+            (
+                &["button click", "button pressed", "buttonclick", "按鈕點擊", "按钮点击", "按一下", "按下瞬間", "按下瞬间"][..],
+                "input.wasPressed",
+            ),
             (&["release", "button released", "放開", "放开"][..], "input.wasReleased"),
             (&["hold", "button held", "長按", "长按"][..], "input.isDown"),
             (&["create button", "button component", "建立按鈕", "建立按钮"][..], "ui.components.button"),
-            (&["slider component", "slider drag", "slider value", "create interactive slider", "draggable numeric slider", "可拖曳滑桿", "滑桿", "滑杆", "滑桿拖曳", "如何使用滑桿數值"][..], "ui.components.createSlider"),
+            (
+                &[
+                    "slider component",
+                    "slider drag",
+                    "slider value",
+                    "create interactive slider",
+                    "draggable numeric slider",
+                    "可拖曳滑桿",
+                    "滑桿",
+                    "滑杆",
+                    "滑桿拖曳",
+                    "如何使用滑桿數值",
+                ][..],
+                "ui.components.createSlider",
+            ),
             (&["combobox", "dropdown", "下拉選單", "下拉选单"][..], "ui.components.combobox"),
-            (&["scrollview", "scroll view", "捲動容器", "滚动容器", "scroll inertia", "scrollview deceleration", "慣性捲動", "捲動減速設定"][..], "ui.components.scrollView"),
+            (
+                &[
+                    "scrollview",
+                    "scroll view",
+                    "捲動容器",
+                    "滚动容器",
+                    "scroll inertia",
+                    "scrollview deceleration",
+                    "慣性捲動",
+                    "捲動減速設定",
+                ][..],
+                "ui.components.scrollView",
+            ),
             (&["virtual list", "虛擬清單", "虚拟列表"][..], "ui.components.virtualList"),
             (&["virtual grid", "虛擬網格", "虚拟网格"][..], "ui.components.virtualGrid"),
             (&["UI types", "UI 型別", "UI 类型引导"][..], "ui.components.create"),
@@ -454,7 +374,10 @@ mod tests {
         for query in ["button click unfindable", "particle hold", "entity release", "UI package unfindable", "ECS元件"] {
             assert!(search(query).is_empty(), "{query}");
         }
-        for method in ["text", "button", "slider", "createSlider", "createResponsiveLayout", "combobox", "panel", "image", "component", "screen", "scrollView", "virtualList", "virtualGrid"] {
+        for method in [
+            "text", "button", "slider", "createSlider", "createResponsiveLayout", "combobox", "panel", "image", "component", "screen",
+            "scrollView", "virtualList", "virtualGrid",
+        ] {
             let name = format!("ui.components.{method}");
             let found = search(&name);
             assert_eq!(found.len(), 1, "{name}");
@@ -470,7 +393,28 @@ mod tests {
 
     #[test]
     fn responsive_intents_discover_the_shared_model_without_cross_family_matches() {
-        for query in ["responsive", "responsive layout", "adaptive UI layout", "breakpoints", "row", "column", "grid", "row column grid layout", "create shared responsive layout", "responsive layout types", "scroll responsive layout", "自適應", "自適應排版", "自适应布局", "響應式斷點", "响应式断点", "如何使用自適應排版", "橫排", "直排", "網格"] {
+        for query in [
+            "responsive",
+            "responsive layout",
+            "adaptive UI layout",
+            "breakpoints",
+            "row",
+            "column",
+            "grid",
+            "row column grid layout",
+            "create shared responsive layout",
+            "responsive layout types",
+            "scroll responsive layout",
+            "自適應",
+            "自適應排版",
+            "自适应布局",
+            "響應式斷點",
+            "响应式断点",
+            "如何使用自適應排版",
+            "橫排",
+            "直排",
+            "網格",
+        ] {
             let found = search(query);
             assert_eq!(found.first().map(|api| api.name.as_str()), Some("ui.components.createResponsiveLayout"), "{query}");
             assert!(found.iter().all(|api| api.name.starts_with("ui.")), "{query}");
@@ -479,7 +423,9 @@ mod tests {
             assert!(found[0].returns.contains("UiResponsiveLayout<T>"));
             assert!(search(&format!("{query} unfindable")).is_empty(), "{query}");
         }
-        for query in ["particle responsive", "entity row", "virtual responsive layout", "自適應未知排版", "responsive click", "responsive wrap"] {
+        for query in
+            ["particle responsive", "entity row", "virtual responsive layout", "自適應未知排版", "responsive click", "responsive wrap"]
+        {
             assert!(search(query).is_empty(), "{query}");
         }
         assert_eq!(search("virtual grid")[0].name, "ui.components.virtualGrid");
@@ -496,8 +442,20 @@ mod tests {
     fn composed_ui_queries_consume_known_words_within_one_capability_family() {
         for (queries, expected) in [
             (&["按住按鈕", "按住 按鈕", "如何使用按住按鈕", "hold down button", "held semantic button"][..], "input.isDown"),
-            (&["兩個讀者按下瞬間", "多個讀者重複讀取按下瞬間", "multiple readers press", "two readers read button press", "both readers same snapshot pressed"][..], "input.wasPressed"),
-            (&["可捲動清單", "建立可捲動清單", "可滚动列表", "scrollable list", "create shared scrollable list", "scroll list"][..], "ui.components.scrollView"),
+            (
+                &[
+                    "兩個讀者按下瞬間",
+                    "多個讀者重複讀取按下瞬間",
+                    "multiple readers press",
+                    "two readers read button press",
+                    "both readers same snapshot pressed",
+                ][..],
+                "input.wasPressed",
+            ),
+            (
+                &["可捲動清單", "建立可捲動清單", "可滚动列表", "scrollable list", "create shared scrollable list", "scroll list"][..],
+                "ui.components.scrollView",
+            ),
             (&["文字字重", "文字 字重", "系統字體字重", "system font", "default system font family", "text font weight"][..], "ui.setRoot"),
             (&["settings screen", "preferences screen", "設定畫面", "設置界面", "建立偏好設定畫面"][..], "ui.components.screen"),
         ] {
@@ -515,13 +473,25 @@ mod tests {
             }
         }
         for query in [
-            "按住按鈕未知", "未知按住按鈕", "兩個讀者未知按下瞬間",
-            "可捲動未知清單", "文字字重未知", "系統未知字體",
-            "字體未知", "未知元件重疊", "共用UI元件未知",
-            "settings screen unfindable", "設定畫面未知",
-            "particle hold", "entity release", "particle scrollable list",
-            "entity system font", "button click unfindable", "UI package unfindable",
-            "調整音量", "選擇品質",
+            "按住按鈕未知",
+            "未知按住按鈕",
+            "兩個讀者未知按下瞬間",
+            "可捲動未知清單",
+            "文字字重未知",
+            "系統未知字體",
+            "字體未知",
+            "未知元件重疊",
+            "共用UI元件未知",
+            "settings screen unfindable",
+            "設定畫面未知",
+            "particle hold",
+            "entity release",
+            "particle scrollable list",
+            "entity system font",
+            "button click unfindable",
+            "UI package unfindable",
+            "調整音量",
+            "選擇品質",
         ] {
             assert!(search(query).is_empty(), "{query}");
         }
@@ -536,66 +506,27 @@ mod tests {
 
     #[test]
     fn visual_intents_discover_native_particles_before_external_effects() {
-        for query in [
-            "vfx",
-            "explosion",
-            "thruster",
-            "fire",
-            "sparks",
-            "smoke",
-            "粒子特效",
-            "爆炸",
-            "尾焰",
-            "how do I make thruster fire?",
-        ] {
+        for query in ["vfx", "explosion", "thruster", "fire", "sparks", "smoke", "粒子特效", "爆炸", "尾焰", "how do I make thruster fire?"]
+        {
             let matches = search(query);
-            assert_eq!(
-                matches.first().map(|api| api.name.as_str()),
-                Some("particle.play"),
-                "{query}"
-            );
-            assert_eq!(
-                matches
-                    .iter()
-                    .filter(|api| api.name.starts_with("particle."))
-                    .count(),
-                6,
-                "{query}"
-            );
+            assert_eq!(matches.first().map(|api| api.name.as_str()), Some("particle.play"), "{query}");
+            assert_eq!(matches.iter().filter(|api| api.name.starts_with("particle.")).count(), 6, "{query}");
             assert!(
                 matches.iter().all(|api| api.name.starts_with("particle.")
                     || api.name.starts_with("effect.")
                     || (query == "vfx" && api.name.starts_with("shader."))),
                 "unrelated visual search results for {query}"
             );
-            let native_last = matches
-                .iter()
-                .rposition(|api| api.name.starts_with("particle."))
-                .unwrap();
-            let external_first = matches
-                .iter()
-                .position(|api| api.name.starts_with("effect."))
-                .unwrap();
+            let native_last = matches.iter().rposition(|api| api.name.starts_with("particle.")).unwrap();
+            let external_first = matches.iter().position(|api| api.name.starts_with("effect.")).unwrap();
             assert!(native_last < external_first, "{query}");
         }
     }
 
     #[test]
     fn exact_api_and_explicit_effekseer_queries_keep_their_intent() {
-        assert_eq!(
-            search(" PARTICLE.PLAY ")
-                .iter()
-                .map(|api| api.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["particle.play"]
-        );
-        assert_eq!(
-            search("effect.spawn")
-                .iter()
-                .map(|api| api.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["effect.spawn"]
-        );
+        assert_eq!(search(" PARTICLE.PLAY ").iter().map(|api| api.name.as_str()).collect::<Vec<_>>(), vec!["particle.play"]);
+        assert_eq!(search("effect.spawn").iter().map(|api| api.name.as_str()).collect::<Vec<_>>(), vec!["effect.spawn"]);
         let external = search("Effekseer explosion");
         assert!(!external.is_empty());
         assert!(external.iter().all(|api| api.name.starts_with("effect.")));
@@ -610,18 +541,11 @@ mod tests {
             let matches = search(query);
             assert!(!matches.is_empty(), "{query}");
             assert_eq!(matches[0].name, "shader.setMaterial", "{query}");
-            assert!(
-                matches.iter().all(|api| api.name.starts_with("shader.")),
-                "{query}"
-            );
+            assert!(matches.iter().all(|api| api.name.starts_with("shader.")), "{query}");
         }
         // Specific exhaust/impact queries still guide ordinary effect authoring
         // to native particles before the external Effekseer integration.
-        assert!(
-            search("thruster fire")
-                .iter()
-                .all(|api| !api.name.starts_with("shader."))
-        );
+        assert!(search("thruster fire").iter().all(|api| !api.name.starts_with("shader.")));
     }
 
     #[test]
@@ -636,36 +560,31 @@ mod tests {
         let external = describe("effect.spawn").unwrap();
         assert!(external.purpose.contains("external Effekseer"));
         assert!(external.related_apis.contains(&"particle.play".to_string()));
-        assert!(
-            external
-                .when_not_to_use
-                .contains("separate native particle APIs do simulate")
-        );
-        assert!(
-            !external
-                .when_not_to_use
-                .contains("engine neither simulates particles")
-        );
+        assert!(external.when_not_to_use.contains("separate native particle APIs do simulate"));
+        assert!(!external.when_not_to_use.contains("engine neither simulates particles"));
     }
 
     #[test]
     fn retained_artwork_discovery_exposes_the_resource_lifecycle_and_cheap_instance_contract() {
-        let define=describe("ui.imageBatch.define").unwrap();
+        let define = describe("ui.imageBatch.define").unwrap();
         assert!(define.purpose.contains("retained"));
         assert!(define.frame_semantics.contains("Identical content preserves"));
         assert!(define.when_to_use.contains("retained-image-artwork"));
-        assert_eq!(search("ui.imageBatch.define")[0].name,"ui.imageBatch.define");
-        assert!(describe("ui.imageBatch.remove").unwrap().common_errors.iter().any(|error|error.contains("UI_IMAGE_BATCH_IN_USE")));
-        for query in ["2D GPU artwork","image batching","image batch pixel snap","retained images","many images","camera pan","大量圖片","大量 图片","相機平移"] {
-            let matches=search(query);
-            assert_eq!(matches.first().map(|entry|entry.name.as_str()),Some("ui.imageBatch.define"),"{query}");
-            assert!(matches.iter().any(|entry|entry.name=="ui.components.imageBatch"),"{query}");
-            assert!(matches.iter().all(|entry|!entry.name.starts_with("projected.")),"{query}");
-            assert!(search(&format!("{query} unfindable")).is_empty(),"{query}");
+        assert_eq!(search("ui.imageBatch.define")[0].name, "ui.imageBatch.define");
+        assert!(describe("ui.imageBatch.remove").unwrap().common_errors.iter().any(|error| error.contains("UI_IMAGE_BATCH_IN_USE")));
+        for query in [
+            "2D GPU artwork", "image batching", "image batch pixel snap", "retained images", "many images", "camera pan", "大量圖片",
+            "大量 图片", "相機平移",
+        ] {
+            let matches = search(query);
+            assert_eq!(matches.first().map(|entry| entry.name.as_str()), Some("ui.imageBatch.define"), "{query}");
+            assert!(matches.iter().any(|entry| entry.name == "ui.components.imageBatch"), "{query}");
+            assert!(matches.iter().all(|entry| !entry.name.starts_with("projected.")), "{query}");
+            assert!(search(&format!("{query} unfindable")).is_empty(), "{query}");
         }
-        assert_eq!(search("projected.set")[0].name,"projected.set");
-        assert_eq!(search("ui.components.image")[0].name,"ui.components.image");
-        assert_eq!(search("ui image")[0].name,"ui.components.image");
+        assert_eq!(search("projected.set")[0].name, "projected.set");
+        assert_eq!(search("ui.components.image")[0].name, "ui.components.image");
+        assert_eq!(search("ui image")[0].name, "ui.components.image");
     }
 
     #[test]
@@ -684,23 +603,14 @@ mod tests {
     #[test]
     fn no_match_keeps_success_and_has_fixed_discovery_guidance() {
         let result = api_search_result(Path::new("missing-project"), "attack");
-        let report = result
-            .value
-            .as_ref()
-            .expect("search should return a report");
-        let diagnostic = result
-            .diagnostics
-            .first()
-            .expect("no-match search should explain the next step");
+        let report = result.value.as_ref().expect("search should return a report");
+        let diagnostic = result.diagnostics.first().expect("no-match search should explain the next step");
 
         assert!(result.ok);
         assert_eq!(report.query, "attack");
         assert!(report.matches.is_empty());
         assert_eq!(diagnostic.code, "API_SEARCH_EMPTY");
-        assert!(matches!(
-            diagnostic.severity,
-            crate::diagnostics::DiagnosticSeverity::Warning
-        ));
+        assert!(matches!(diagnostic.severity, crate::diagnostics::DiagnosticSeverity::Warning));
         assert_eq!(
             diagnostic.facts,
             serde_json::json!({
@@ -712,19 +622,10 @@ mod tests {
         assert!(diagnostic.explanation.contains("game-owned composition"));
         assert_eq!(diagnostic.suggested_actions.len(), 2);
         assert_eq!(
-            diagnostic
-                .suggested_actions
-                .iter()
-                .map(|action| action.action.as_str())
-                .collect::<Vec<_>>(),
+            diagnostic.suggested_actions.iter().map(|action| action.action.as_str()).collect::<Vec<_>>(),
             vec!["search_api_index", "list_systems"]
         );
-        assert!(
-            diagnostic
-                .suggested_actions
-                .iter()
-                .all(|action| action.command.is_none())
-        );
+        assert!(diagnostic.suggested_actions.iter().all(|action| action.command.is_none()));
 
         assert_eq!(report.suggested_next_actions.len(), 2);
         let full_index = &report.suggested_next_actions[0];
@@ -732,16 +633,8 @@ mod tests {
         assert!(full_index.ready);
         assert_eq!(full_index.executable.as_deref(), Some("game"));
         assert_eq!(
-            full_index
-                .argv
-                .as_ref()
-                .expect("full index should have argv"),
-            &vec![
-                "api".to_string(),
-                "search".to_string(),
-                String::new(),
-                "--json".to_string(),
-            ]
+            full_index.argv.as_ref().expect("full index should have argv"),
+            &vec!["api".to_string(), "search".to_string(), String::new(), "--json".to_string(),]
         );
 
         let systems = &report.suggested_next_actions[1];
@@ -758,23 +651,9 @@ mod tests {
         let result = api_search_result(Path::new("missing-project"), "position");
 
         assert!(result.ok);
-        assert!(
-            !result
-                .value
-                .as_ref()
-                .expect("search should return a report")
-                .matches
-                .is_empty()
-        );
+        assert!(!result.value.as_ref().expect("search should return a report").matches.is_empty());
         assert!(result.diagnostics.is_empty());
-        assert!(
-            result
-                .value
-                .as_ref()
-                .expect("search should return a report")
-                .suggested_next_actions
-                .is_empty()
-        );
+        assert!(result.value.as_ref().expect("search should return a report").suggested_next_actions.is_empty());
     }
 
     /// Top-level fields of every `export type Name = {` table in the typings.

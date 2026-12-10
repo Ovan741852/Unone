@@ -3,28 +3,8 @@
 use serde_json::Value;
 
 pub const SCHEMA_NAMES: &[&str] = &[
-    "ui",
-    "project",
-    "scene",
-    "test",
-    "asset",
-    "bundle",
-    "particle",
-    "shader",
-    "mesh",
-    "heightfield",
-    "heightfield-patch",
-    "input",
-    "host-project",
-    "developer",
-    "preview-request",
-    "debug-control",
-    "debug-tab",
-    "body3d",
-    "ray3d",
-    "cast3d",
-    "overlap3d",
-    "joint3d",
+    "ui", "project", "scene", "test", "asset", "bundle", "particle", "shader", "mesh", "heightfield", "heightfield-patch", "input",
+    "host-project", "developer", "preview-request", "debug-control", "debug-tab", "body3d", "ray3d", "cast3d", "overlap3d", "joint3d",
 ];
 
 pub fn contract_schema(name: &str) -> Option<Value> {
@@ -74,8 +54,7 @@ fn patch_ui_schema(value: &mut Value) {
     let contract = crate::ui::ui_contract();
     value["x-unone-ui-contract"] = serde_json::to_value(contract).unwrap();
     value["$defs"]["UiBudget"]["properties"]["max_nodes"]["minimum"] = serde_json::json!(1);
-    value["$defs"]["UiBudget"]["properties"]["max_nodes"]["maximum"] =
-        serde_json::json!(contract.host_max_nodes);
+    value["$defs"]["UiBudget"]["properties"]["max_nodes"]["maximum"] = serde_json::json!(contract.host_max_nodes);
     value["properties"]["children"]["maxItems"] = serde_json::json!(contract.host_max_nodes);
     value["$defs"]["RawUiNode"]["properties"]["quads"]["minItems"] = serde_json::json!(1);
     value["$defs"]["RawUiNode"]["properties"]["quads"]["maxItems"] = serde_json::json!(contract.host_max_nodes - 1);
@@ -93,7 +72,9 @@ fn patch_ui_schema(value: &mut Value) {
         let bound = if field == "font_size" { "exclusiveMinimum" } else { "minimum" };
         value["$defs"]["UiStyle"]["properties"][field][bound] = serde_json::json!(0);
     }
-    for (field, minimum, maximum) in [("font_weight", 100.0, 900.0), ("line_height", 0.5, 4.0), ("letter_spacing", -10.0, 10.0), ("opacity", 0.0, 1.0)] {
+    for (field, minimum, maximum) in
+        [("font_weight", 100.0, 900.0), ("line_height", 0.5, 4.0), ("letter_spacing", -10.0, 10.0), ("opacity", 0.0, 1.0)]
+    {
         value["$defs"]["UiStyle"]["properties"][field]["minimum"] = serde_json::json!(minimum);
         value["$defs"]["UiStyle"]["properties"][field]["maximum"] = serde_json::json!(maximum);
     }
@@ -154,14 +135,9 @@ mod tests {
         let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
         for name in super::SCHEMA_NAMES {
             let path = docs.join(format!("{name}.schema.json"));
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|_| panic!("Generate {} with game schema", path.display()));
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("Generate {} with game schema", path.display()));
             let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(
-                saved,
-                super::contract_schema(name).unwrap(),
-                "Stale {name} schema; regenerate with game schema"
-            );
+            assert_eq!(saved, super::contract_schema(name).unwrap(), "Stale {name} schema; regenerate with game schema");
         }
     }
 }

@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{UiBackgroundScope, UiFollow, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle};
 
-fn is_false(value:&bool)->bool { !*value }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "kind")]
@@ -13,8 +15,13 @@ pub enum UiNode {
     InputRegion { id: String, rect: UiRect, action: String },
     #[serde(rename = "text_input")]
     TextInput {
-        id: String, rect: UiRect, text: String,
-        placeholder: String, max_length: u32, focused: bool, enabled: bool,
+        id: String,
+        rect: UiRect,
+        text: String,
+        placeholder: String,
+        max_length: u32,
+        focused: bool,
+        enabled: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<UiStyle>,
     },
@@ -131,12 +138,7 @@ pub enum UiNode {
         follow: Option<UiFollow>,
     },
     #[serde(rename = "scroll_view")]
-    ScrollView {
-        id: String,
-        rect: UiRect,
-        scroll: UiScroll,
-        children: Vec<UiNode>,
-    },
+    ScrollView { id: String, rect: UiRect, scroll: UiScroll, children: Vec<UiNode> },
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -152,7 +154,9 @@ pub enum UiImageFit {
 impl UiNode {
     pub fn id(&self) -> &str {
         match self {
-            Self::InputRegion { id, .. } | Self::TextInput { id, .. } | Self::Text { id, .. }
+            Self::InputRegion { id, .. }
+            | Self::TextInput { id, .. }
+            | Self::Text { id, .. }
             | Self::Button { id, .. }
             | Self::Image { id, .. }
             | Self::ImageBatch { id, .. }
@@ -166,7 +170,9 @@ impl UiNode {
 
     pub fn rect(&self) -> &UiRect {
         match self {
-            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            Self::InputRegion { rect, .. }
+            | Self::TextInput { rect, .. }
+            | Self::Text { rect, .. }
             | Self::Button { rect, .. }
             | Self::Image { rect, .. }
             | Self::ImageBatch { rect, .. }
@@ -180,7 +186,9 @@ impl UiNode {
 
     pub fn rect_mut(&mut self) -> &mut UiRect {
         match self {
-            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
+            Self::InputRegion { rect, .. }
+            | Self::TextInput { rect, .. }
+            | Self::Text { rect, .. }
             | Self::Button { rect, .. }
             | Self::Image { rect, .. }
             | Self::ImageBatch { rect, .. }
@@ -194,18 +202,29 @@ impl UiNode {
 
     pub fn text_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::TextInput { text, .. } | Self::Text { text, .. }
+            Self::TextInput { text, .. }
+            | Self::Text { text, .. }
             | Self::Button { text, .. }
             | Self::Slider { text, .. }
             | Self::ComboBox { text, .. } => Some(text),
-            Self::InputRegion { .. } | Self::Image { .. } | Self::ImageBatch { .. } | Self::Panel { .. } | Self::Component { .. } | Self::ScrollView { .. } => None,
+            Self::InputRegion { .. }
+            | Self::Image { .. }
+            | Self::ImageBatch { .. }
+            | Self::Panel { .. }
+            | Self::Component { .. }
+            | Self::ScrollView { .. } => None,
         }
     }
 
     pub fn style(&self) -> Option<&UiStyle> {
         match self {
-            Self::TextInput { style, .. } | Self::Text { style, .. } | Self::Button { style, .. } | Self::Image { style, .. }
-            | Self::Slider { style, .. } | Self::ComboBox { style, .. } | Self::Panel { style, .. } => style.as_ref(),
+            Self::TextInput { style, .. }
+            | Self::Text { style, .. }
+            | Self::Button { style, .. }
+            | Self::Image { style, .. }
+            | Self::Slider { style, .. }
+            | Self::ComboBox { style, .. }
+            | Self::Panel { style, .. } => style.as_ref(),
             Self::InputRegion { .. } | Self::ImageBatch { .. } | Self::Component { .. } | Self::ScrollView { .. } => None,
         }
     }
@@ -264,22 +283,36 @@ impl UiNode {
     /// an image batch's quads and retained transform, and every descendant.
     pub fn translate(&mut self, dx: f64, dy: f64) {
         match self {
-            Self::InputRegion { rect, .. } | Self::TextInput { rect, .. } | Self::Text { rect, .. }
-            | Self::Button { rect, .. } | Self::Image { rect, .. } | Self::Slider { rect, .. }
-            | Self::ComboBox { rect, .. } | Self::Panel { rect, .. } | Self::ScrollView { rect, .. } => {
+            Self::InputRegion { rect, .. }
+            | Self::TextInput { rect, .. }
+            | Self::Text { rect, .. }
+            | Self::Button { rect, .. }
+            | Self::Image { rect, .. }
+            | Self::Slider { rect, .. }
+            | Self::ComboBox { rect, .. }
+            | Self::Panel { rect, .. }
+            | Self::ScrollView { rect, .. } => {
                 rect.x += dx;
                 rect.y += dy;
             }
             Self::ImageBatch { rect, quads, transform, .. } => {
                 rect.x += dx;
                 rect.y += dy;
-                for quad in quads { quad.rect.x += dx; quad.rect.y += dy; }
-                if let Some(transform) = transform { transform.tx += dx; transform.ty += dy; }
+                for quad in quads {
+                    quad.rect.x += dx;
+                    quad.rect.y += dy;
+                }
+                if let Some(transform) = transform {
+                    transform.tx += dx;
+                    transform.ty += dy;
+                }
             }
             Self::Component { rect, children, .. } => {
                 rect.x += dx;
                 rect.y += dy;
-                for child in children { child.translate(dx, dy); }
+                for child in children {
+                    child.translate(dx, dy);
+                }
             }
         }
     }

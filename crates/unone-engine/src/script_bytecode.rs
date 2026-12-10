@@ -43,10 +43,17 @@ pub struct ScriptModuleBytecodeDecl {
 }
 
 /// Bytecode for a production runtime and the format that runtime will require.
-pub struct ScriptBytecode { pub bytes: Vec<u8>, pub format: String }
+pub struct ScriptBytecode {
+    pub bytes: Vec<u8>,
+    pub format: String,
+}
 
 /// Every module's bytecode, concatenated in key order, with each chunk's length.
-pub struct ScriptModuleBytecode { pub bytes: Vec<u8>, pub format: String, pub modules: BTreeMap<String, usize> }
+pub struct ScriptModuleBytecode {
+    pub bytes: Vec<u8>,
+    pub format: String,
+    pub modules: BTreeMap<String, usize>,
+}
 
 fn compiler(optimization: u8, type_info: u8) -> mlua::Compiler {
     mlua::Compiler::new().set_optimization_level(optimization).set_type_info_level(type_info)
@@ -82,15 +89,18 @@ pub fn compile_production_modules(sources: &BTreeMap<String, String>, native_cod
 /// The format this runtime loads; None when it compiles source with
 /// developer settings and therefore never accepts precompiled bytecode.
 pub fn script_bytecode_format() -> Option<String> {
-    if cfg!(any(feature = "dev-tools", feature = "preview-tools")) { return None; }
+    if cfg!(any(feature = "dev-tools", feature = "preview-tools")) {
+        return None;
+    }
     format(crate::execution::bytecode_optimization_level(), crate::execution::bytecode_type_info_level()).ok()
 }
 
 fn admit_format(format: &str) -> Result<(), String> {
-    let expected = script_bytecode_format()
-        .ok_or("SCRIPT_BYTECODE_UNSUPPORTED: developer and preview players load script source")?;
+    let expected = script_bytecode_format().ok_or("SCRIPT_BYTECODE_UNSUPPORTED: developer and preview players load script source")?;
     if format != expected {
-        return Err(format!("SCRIPT_BYTECODE_INCOMPATIBLE: exported for {format}, this runtime loads {expected}; export again with this SDK"));
+        return Err(format!(
+            "SCRIPT_BYTECODE_INCOMPATIBLE: exported for {format}, this runtime loads {expected}; export again with this SDK"
+        ));
     }
     Ok(())
 }
@@ -106,7 +116,9 @@ pub(crate) fn admit(decl: &ScriptBytecodeDecl, bytes: &[u8]) -> Result<(), Strin
     admit_format(&decl.format)?;
     admit_length(decl.byte_length, bytes)?;
     // A compile error encodes version 0 followed by its message.
-    if bytes[0] == 0 { return Err("SCRIPT_BYTECODE_INVALID: chunk holds a compile error".into()); }
+    if bytes[0] == 0 {
+        return Err("SCRIPT_BYTECODE_INVALID: chunk holds a compile error".into());
+    }
     Ok(())
 }
 
@@ -123,15 +135,18 @@ pub(crate) fn admit_modules(decl: &ScriptModuleBytecodeDecl, bytes: &[u8]) -> Re
         return Err(format!("SCRIPT_BYTECODE_INVALID: module lengths do not add up to the {} bytes received", bytes.len()));
     }
     let mut offset = 0;
-    decl.modules.iter().map(|(key, &length)| {
-        let chunk = &bytes[offset..offset + length];
-        offset += length;
-        match chunk.first() {
-            None => Err(format!("SCRIPT_BYTECODE_INVALID: {key} is empty")),
-            Some(0) => Err(format!("SCRIPT_BYTECODE_INVALID: {key} holds a compile error")),
-            Some(_) => Ok((key.clone(), chunk.to_vec())),
-        }
-    }).collect()
+    decl.modules
+        .iter()
+        .map(|(key, &length)| {
+            let chunk = &bytes[offset..offset + length];
+            offset += length;
+            match chunk.first() {
+                None => Err(format!("SCRIPT_BYTECODE_INVALID: {key} is empty")),
+                Some(0) => Err(format!("SCRIPT_BYTECODE_INVALID: {key} holds a compile error")),
+                Some(_) => Ok((key.clone(), chunk.to_vec())),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -148,7 +163,8 @@ mod tests {
     #[test]
     fn admission_checks_runtime_format_and_length() {
         let compiled = compile_production_script("return 1", false).unwrap();
-        let decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format.clone(), byte_length: compiled.bytes.len() };
+        let decl =
+            ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format.clone(), byte_length: compiled.bytes.len() };
         match script_bytecode_format() {
             None => assert!(admit(&decl, &compiled.bytes).unwrap_err().starts_with("SCRIPT_BYTECODE_UNSUPPORTED")),
             Some(format) => {

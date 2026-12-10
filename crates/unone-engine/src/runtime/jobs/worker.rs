@@ -26,13 +26,9 @@ pub(super) struct Pool {
 #[cfg(not(target_arch = "wasm32"))]
 impl Pool {
     pub(super) fn new(workers: usize) -> Result<Self, String> {
-        let (send, receive) =
-            std::sync::mpsc::sync_channel::<(Work, std::sync::mpsc::Sender<Reply>)>(MAX_JOBS);
+        let (send, receive) = std::sync::mpsc::sync_channel::<(Work, std::sync::mpsc::Sender<Reply>)>(MAX_JOBS);
         let receive = Arc::new(std::sync::Mutex::new(receive));
-        let mut pool = Self {
-            send: Some(send),
-            threads: Vec::new(),
-        };
+        let mut pool = Self { send: Some(send), threads: Vec::new() };
         for _ in 0..workers {
             let receive = Arc::clone(&receive);
             pool.threads.push(
@@ -43,10 +39,7 @@ impl Pool {
                             let next = receive.lock().expect("job receiver mutex").recv();
                             let Ok((work, reply)) = next else { break };
                             let id = work.id.clone();
-                            let result =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    execute(work)
-                                }));
+                            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| execute(work)));
                             // A native panic is an executor failure, never a substituted result.
                             let result = result.unwrap_or(Reply {
                                 id,
@@ -65,11 +58,7 @@ impl Pool {
 
     /// Queues `work` for a worker thread; its reply goes to `reply`.
     pub(super) fn submit(&self, work: Work, reply: std::sync::mpsc::Sender<Reply>) -> Result<(), String> {
-        self.send
-            .as_ref()
-            .unwrap()
-            .send((work, reply))
-            .map_err(|_| err("JOB_EXECUTOR_DISCONNECTED"))
+        self.send.as_ref().unwrap().send((work, reply)).map_err(|_| err("JOB_EXECUTOR_DISCONNECTED"))
     }
 }
 
@@ -110,26 +99,19 @@ fn run(work: &Work, profile: &mut program_cache::Profile) -> Result<Vec<u8>, Str
     lua.set_interrupt(move |_| {
         counter.set(counter.get() + 1);
         if cancelled.load(Ordering::Relaxed) || counter.get() > SAFE_POINTS {
-            return Err(mlua::Error::RuntimeError(
-                "JOB_BUDGET_EXCEEDED_OR_CANCELLED".into(),
-            ));
+            return Err(mlua::Error::RuntimeError("JOB_BUDGET_EXCEEDED_OR_CANCELLED".into()));
         }
         Ok(mlua::VmState::Continue)
     });
     profile.vm_ms = phase.elapsed().as_secs_f64() * 1000.;
     let phase = Instant::now();
-    let (code, hit, bytes) =
-        program_cache::get(&work.source).map_err(|e| format!("{}: {e}", work.path))?;
+    let (code, hit, bytes) = program_cache::get(&work.source).map_err(|e| format!("{}: {e}", work.path))?;
     profile.compile_ms = phase.elapsed().as_secs_f64() * 1000.;
     profile.cache_hit = hit;
     profile.cache_bytes = bytes;
     let phase = Instant::now();
-    let function: Function = lua
-        .load(code.as_ref())
-        .set_mode(mlua::ChunkMode::Binary)
-        .set_name(&work.path)
-        .eval()
-        .map_err(|e| e.to_string())?;
+    let function: Function =
+        lua.load(code.as_ref()).set_mode(mlua::ChunkMode::Binary).set_name(&work.path).eval().map_err(|e| e.to_string())?;
     profile.load_ms = phase.elapsed().as_secs_f64() * 1000.;
     let phase = Instant::now();
     let input = lua.create_buffer(&work.input).map_err(|e| e.to_string())?;
@@ -145,11 +127,7 @@ fn run(work: &Work, profile: &mut program_cache::Profile) -> Result<Vec<u8>, Str
 /// A job failure as reported: its id and at most 2048 characters of the
 /// error, within 4096 bytes.
 fn failure_message(id: &str, error: &str) -> String {
-    let mut message = format!(
-        "JOB_EXECUTION_FAILED [{}]: {}",
-        id,
-        error.chars().take(2048).collect::<String>()
-    );
+    let mut message = format!("JOB_EXECUTION_FAILED [{}]: {}", id, error.chars().take(2048).collect::<String>());
     while message.len() > 4096 {
         message.pop();
     }

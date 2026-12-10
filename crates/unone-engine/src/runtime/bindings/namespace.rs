@@ -71,16 +71,19 @@ mod args;
 mod cells;
 mod kinds;
 
-pub(super) use args::{Arg, Args, Decode, Fields, Xy, Xyz, field, only_keys, within};
 use args::Out;
-pub(super) use cells::{Host, Sim, SimMut};
+pub(super) use args::{Arg, Args, Decode, Fields, Xy, Xyz, field, only_keys, within};
 use cells::Cells;
+pub(super) use cells::{Host, Sim, SimMut};
 #[cfg(test)]
 pub(super) use kinds::Registered;
 use kinds::{Gate, Kind};
 pub(super) use kinds::{RawKind, Ungated};
 #[allow(unused_imports)] // Lean builds compile out the namespaces that name these.
-pub(super) use {args::{Bytes, Integer, missing_field}, kinds::{Needs, PerFunction, Whole, Wording}};
+pub(super) use {
+    args::{Bytes, Integer, missing_field},
+    kinds::{Needs, PerFunction, Whole, Wording},
+};
 
 /// One Luau API table being built.
 pub(super) struct Namespace<'a, G: Gate> {
@@ -174,7 +177,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
     /// given (the same table under both names). Its functions register with
     /// `bind` like this namespace's own, under the same gate; the
     /// namespace's `with` applies the gate to it.
-    pub(super) fn nested(&self, name: &'static str, alias: Option<&'static str>, bind: impl FnOnce(&Self) -> mlua::Result<()>) -> mlua::Result<()> {
+    pub(super) fn nested(
+        &self,
+        name: &'static str,
+        alias: Option<&'static str>,
+        bind: impl FnOnce(&Self) -> mlua::Result<()>,
+    ) -> mlua::Result<()> {
         let child = Namespace {
             lua: self.lua,
             table: self.lua.create_table()?,
@@ -210,16 +218,23 @@ impl<'a, G: Gate> Namespace<'a, G> {
     /// `guard()` refuses inside a UI view, naming `{path}.{name}`, for the
     /// package to call before it creates state.
     pub(super) fn package(&self, name: &'static str, package: Package) -> mlua::Result<()> {
-        let declared = self.packages.get(package.id)
-            .is_some_and(|version| package.manifest["version"].as_str() == Some(version.as_str()));
+        let declared = self.packages.get(package.id).is_some_and(|version| package.manifest["version"].as_str() == Some(version.as_str()));
         let (view, label) = (Rc::clone(&self.view), self.label(name));
         let guard = self.lua.create_function(move |_, ()| super::ensure_not_view(&view, &label))?;
-        let table: Table = self.lua.load(package.source).set_name(package.chunk)
-            .call((super::value::json_to_lua(self.lua, package.manifest)?, declared, guard))?;
+        let table: Table = self.lua.load(package.source).set_name(package.chunk).call((
+            super::value::json_to_lua(self.lua, package.manifest)?,
+            declared,
+            guard,
+        ))?;
         self.publish(name, table)
     }
 
-    fn add_read<A: Args, R: Out>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_read<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&Sim<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, systems, entry) = (Rc::clone(&self.cells), Rc::clone(&self.systems), self.entry(name, false, needs));
         self.register(name, Kind::Read, move |lua, arguments| {
             let args = entry.decode::<A>(lua, arguments)?;
@@ -227,7 +242,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_change<A: Args, R: Out>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_change<A: Args, R: Out>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, systems, entry) = (Rc::clone(&self.cells), Rc::clone(&self.systems), self.entry(name, true, needs));
         self.register(name, Kind::Change, move |lua, arguments| {
             let args = entry.decode::<A>(lua, arguments)?;
@@ -235,7 +255,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_note<A: Args>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static) -> mlua::Result<()> {
+    fn add_note<A: Args>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&Host<'_>, A) -> mlua::Result<()> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, entry) = (Rc::clone(&self.cells), self.entry(name, false, needs));
         self.register(name, Kind::Note, move |lua, arguments| {
             let args = entry.decode::<A>(lua, arguments)?;
@@ -243,7 +268,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, systems, entry) = (Rc::clone(&self.cells), Rc::clone(&self.systems), self.entry(name, true, needs));
         self.register(name, Kind::Raw(RawKind::Change), move |lua, arguments| {
             let raw = entry.convert::<Raw>(lua, arguments)?;
@@ -251,7 +281,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_raw_read<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&Lua, &Sim<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, systems, entry) = (Rc::clone(&self.cells), Rc::clone(&self.systems), self.entry(name, false, needs));
         self.register(name, Kind::Raw(RawKind::Read), move |lua, arguments| {
             let raw = entry.convert::<Raw>(lua, arguments)?;
@@ -259,7 +294,12 @@ impl<'a, G: Gate> Namespace<'a, G> {
         })
     }
 
-    fn add_raw_note<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: G::Needs, f: impl Fn(&Lua, &Host<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
+    fn add_raw_note<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        needs: G::Needs,
+        f: impl Fn(&Lua, &Host<'_>, Raw) -> mlua::Result<R> + Copy + 'static,
+    ) -> mlua::Result<()> {
         let (cells, entry) = (Rc::clone(&self.cells), self.entry(name, false, needs));
         self.register(name, Kind::Raw(RawKind::Note), move |lua, arguments| {
             let raw = entry.convert::<Raw>(lua, arguments)?;
@@ -276,15 +316,16 @@ impl<'a, G: Gate> Namespace<'a, G> {
     /// is checked now, and a call fails while it is off.
     fn entry(&self, name: &'static str, refuses_in_view: bool, needs: G::Needs) -> Entry {
         let label: Rc<str> = self.label(name).into();
-        Entry {
-            view: refuses_in_view.then(|| Rc::clone(&self.view)),
-            disabled: self.gate.disabled(needs, &self.systems, &label),
-            label,
-        }
+        Entry { view: refuses_in_view.then(|| Rc::clone(&self.view)), disabled: self.gate.disabled(needs, &self.systems, &label), label }
     }
 
     /// Publish `call`, which takes the arguments as they came.
-    fn register<R: IntoLuaMulti + 'static>(&self, name: &'static str, kind: Kind, call: impl Fn(&Lua, MultiValue) -> mlua::Result<R> + 'static) -> mlua::Result<()> {
+    fn register<R: IntoLuaMulti + 'static>(
+        &self,
+        name: &'static str,
+        kind: Kind,
+        call: impl Fn(&Lua, MultiValue) -> mlua::Result<R> + 'static,
+    ) -> mlua::Result<()> {
         #[cfg(test)]
         if let Some(registered) = self.lua.app_data_ref::<Registered>() {
             let mut registered = registered.0.borrow_mut();

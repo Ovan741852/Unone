@@ -13,10 +13,7 @@ pub struct HostTexture {
     pub width: u32,
     pub height: u32,
     /// Premultiplied RGBA8, ready for a texture upload.
-    #[allow(
-        dead_code,
-        reason = "the preview renderer consumes this in the next slice"
-    )]
+    #[allow(dead_code, reason = "the preview renderer consumes this in the next slice")]
     pub rgba: Vec<u8>,
     pub size_bytes: u64,
     pub sha256: String,
@@ -60,8 +57,7 @@ pub fn load_textures(project_root: &Path) -> HostAssets {
 /// None when the resolved asset is not a texture2d; Err is the note to show.
 fn load_texture(project_root: &Path, id: &str) -> Result<Option<HostTexture>, String> {
     // The decoder must use metadata verified in the same observation as bytes.
-    let resolved = resolve_asset_bytes(project_root, id, None)
-        .map_err(|diagnostic| format!("{id}: {}", note(&diagnostic)))?;
+    let resolved = resolve_asset_bytes(project_root, id, None).map_err(|diagnostic| format!("{id}: {}", note(&diagnostic)))?;
     let asset = &resolved.asset;
     if asset.kind != "texture2d" {
         return Ok(None);
@@ -69,22 +65,17 @@ fn load_texture(project_root: &Path, id: &str) -> Result<Option<HostTexture>, St
     let bytes = resolved.bytes;
     let sha256 = sha256_hex(&bytes);
     let source = if let Some(encoding) = &asset.encoding {
-        if encoding.decoder != "image" || encoding.format != "svg"
-            || encoding.mime != "image/svg+xml" || encoding.format_version.is_some() {
+        if encoding.decoder != "image" || encoding.format != "svg" || encoding.mime != "image/svg+xml" || encoding.format_version.is_some()
+        {
             return Err(format!("{}: HOST_ASSET_ENCODING_UNSUPPORTED native preview accepts unversioned image/svg", asset.id));
         }
         "declared.svg"
-    } else { &asset.source };
-    let (width, height, rgba) = decode_texture(source, &bytes)
-        .map_err(|error| format!("{}: HOST_ASSET_DECODE_FAILED sha256={sha256} {error}", asset.id))?;
-    Ok(Some(HostTexture {
-        id: asset.id.clone(),
-        width,
-        height,
-        rgba,
-        size_bytes: bytes.len() as u64,
-        sha256,
-    }))
+    } else {
+        &asset.source
+    };
+    let (width, height, rgba) =
+        decode_texture(source, &bytes).map_err(|error| format!("{}: HOST_ASSET_DECODE_FAILED sha256={sha256} {error}", asset.id))?;
+    Ok(Some(HostTexture { id: asset.id.clone(), width, height, rgba, size_bytes: bytes.len() as u64, sha256 }))
 }
 
 /// Longest edge of a rasterized preview texture, in pixels.
@@ -98,23 +89,16 @@ fn decode_texture(source: &str, bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Str
     if source.to_ascii_lowercase().ends_with(".png") {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-        let mut reader = decoder
-            .read_info()
-            .map_err(|error| format!("PNG decoder error: {error}"))?;
+        let mut reader = decoder.read_info().map_err(|error| format!("PNG decoder error: {error}"))?;
         if u64::from(reader.info().width) * u64::from(reader.info().height) > 16_777_216 {
             return Err("PNG decoder exceeds the 64 MiB RGBA output limit".into());
         }
         let mut pixels = vec![0; reader.output_buffer_size().ok_or("PNG decoder buffer size unavailable")?];
-        let info = reader
-            .next_frame(&mut pixels)
-            .map_err(|error| format!("PNG decoder error: {error}"))?;
+        let info = reader.next_frame(&mut pixels).map_err(|error| format!("PNG decoder error: {error}"))?;
         pixels.truncate(info.buffer_size());
         let mut rgba = match info.color_type {
             png::ColorType::Rgba => pixels,
-            png::ColorType::Rgb => pixels
-                .chunks_exact(3)
-                .flat_map(|value| [value[0], value[1], value[2], 255])
-                .collect(),
+            png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|value| [value[0], value[1], value[2], 255]).collect(),
             png::ColorType::Grayscale => pixels.iter().flat_map(|&gray| [gray, gray, gray, 255]).collect(),
             png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|v| [v[0], v[0], v[0], v[1]]).collect(),
             _ => return Err("PNG decoder returned an unexpanded indexed image".into()),
@@ -128,12 +112,10 @@ fn decode_texture(source: &str, bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Str
         return Ok((info.width, info.height, rgba));
     }
     if !source.to_ascii_lowercase().ends_with(".svg") {
-        return Err(format!(
-            "The native preview host decodes only PNG or SVG sources; '{source}' needs another decoder"
-        ));
+        return Err(format!("The native preview host decodes only PNG or SVG sources; '{source}' needs another decoder"));
     }
-    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
-        .map_err(|error| format!("SVG parse failed: {error}"))?;
+    let tree =
+        resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default()).map_err(|error| format!("SVG parse failed: {error}"))?;
     let size = tree.size();
     let longest = size.width().max(size.height());
     if !longest.is_finite() || longest <= 0.0 {
@@ -142,13 +124,8 @@ fn decode_texture(source: &str, bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Str
     let scale = (MAX_TEXTURE_EDGE / longest).clamp(f32::EPSILON, 1.0);
     let width = (size.width() * scale).ceil().max(1.0) as u32;
     let height = (size.height() * scale).ceil().max(1.0) as u32;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
-        .ok_or_else(|| format!("Could not create a {width}x{height} pixmap"))?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| format!("Could not create a {width}x{height} pixmap"))?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     Ok((width, height, pixmap.take()))
 }
 
@@ -158,10 +135,7 @@ fn note(diagnostic: &Diagnostic) -> String {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -177,7 +151,8 @@ mod tests {
 
     use super::{decode_texture, load_textures, sha256_hex};
 
-    const RED_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="#ff0000"/></svg>"##;
+    const RED_SVG: &[u8] =
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="#ff0000"/></svg>"##;
 
     struct TestProject(PathBuf);
 
@@ -192,10 +167,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "unone-host-assets-{}-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed),
         ));
         fs::create_dir(&root).unwrap();
@@ -224,9 +196,7 @@ mod tests {
         .unwrap();
         let packed = pack_project(root, None);
         assert!(packed.ok, "{packed:?}");
-        let installed = BundleManager::from_project(root)
-            .unwrap()
-            .install("content");
+        let installed = BundleManager::from_project(root).unwrap().install("content");
         assert!(installed.ok, "{installed:?}");
         fixture
     }
@@ -255,21 +225,13 @@ mod tests {
         ] {
             let fixture = installed_project(active_kind);
             let path = fixture.0.join("assets/manifest.json");
-            let mut manifest: serde_json::Value =
-                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             manifest["assets"][0][field] = value;
             fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             let assets = load_textures(&fixture.0);
-            assert!(
-                assets.textures.is_empty(),
-                "{field} must not reach the decoder"
-            );
+            assert!(assets.textures.is_empty(), "{field} must not reach the decoder");
             assert_eq!(assets.notes.len(), 1, "{field}: {:?}", assets.notes);
-            assert!(
-                assets.notes[0].contains("BUNDLE_GENERATION_MISMATCH"),
-                "{field}: {:?}",
-                assets.notes
-            );
+            assert!(assets.notes[0].contains("BUNDLE_GENERATION_MISMATCH"), "{field}: {:?}", assets.notes);
             assert!(!assets.notes[0].contains("HOST_ASSET_DECODE_FAILED"));
         }
     }

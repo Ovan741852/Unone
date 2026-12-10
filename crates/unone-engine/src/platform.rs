@@ -21,11 +21,7 @@ pub fn capabilities() -> EngineResult<PlatformCapabilities> {
     let is_wasm = cfg!(target_arch = "wasm32");
     let mut project_loaders = vec!["memory_source".to_string()];
     let mut hot_reload_modes = vec!["reload_source".to_string()];
-    let verified_runtime = vec![
-        "luau_runtime".to_string(),
-        "deterministic_fixed_step".to_string(),
-        "semantic_observation".to_string(),
-    ];
+    let verified_runtime = vec!["luau_runtime".to_string(), "deterministic_fixed_step".to_string(), "semantic_observation".to_string()];
     let pending_host_work = if is_wasm {
         vec![
             "device_and_renderer_capability_probe".to_string(),
@@ -35,10 +31,7 @@ pub fn capabilities() -> EngineResult<PlatformCapabilities> {
     } else {
         project_loaders.push("native_filesystem_project".to_string());
         hot_reload_modes.push("filesystem_stamp".to_string());
-        vec![
-            "ios_platform_wrapper".to_string(),
-            "android_3d_renderer_and_audio".to_string(),
-        ]
+        vec!["ios_platform_wrapper".to_string(), "android_3d_renderer_and_audio".to_string()]
     };
 
     EngineResult::success(PlatformCapabilities {

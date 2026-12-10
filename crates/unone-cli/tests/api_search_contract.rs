@@ -15,11 +15,7 @@ fn cli_search(project_root: &Path, query: &str) -> Value {
         .args(["--json", "api", "search", query])
         .output()
         .expect("CLI api search should start");
-    assert!(
-        output.status.success(),
-        "CLI api search failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.status.success(), "CLI api search failed: {}", String::from_utf8_lossy(&output.stderr));
     serde_json::from_slice(&output.stdout).expect("CLI should emit EngineResult JSON")
 }
 
@@ -31,11 +27,7 @@ fn cli_search_from_cwd(current_dir: &Path, project_arg: &Path, query: &str) -> V
         .current_dir(current_dir)
         .output()
         .expect("CLI api search should start");
-    assert!(
-        output.status.success(),
-        "CLI api search failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.status.success(), "CLI api search failed: {}", String::from_utf8_lossy(&output.stderr));
     serde_json::from_slice(&output.stdout).expect("CLI should emit EngineResult JSON")
 }
 
@@ -74,11 +66,8 @@ fn mcp_search(project_root: &Path, query: &str) -> Value {
             }
         }),
     ];
-    let input = messages
-        .iter()
-        .map(|message| serde_json::to_string(message).expect("MCP message should serialize"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let input =
+        messages.iter().map(|message| serde_json::to_string(message).expect("MCP message should serialize")).collect::<Vec<_>>().join("\n");
     child
         .stdin
         .take()
@@ -86,39 +75,23 @@ fn mcp_search(project_root: &Path, query: &str) -> Value {
         .write_all(format!("{input}\n").as_bytes())
         .expect("MCP request should be written");
 
-    let output = child
-        .wait_with_output()
-        .expect("MCP server should finish after stdin closes");
-    assert!(
-        output.status.success(),
-        "MCP search failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = child.wait_with_output().expect("MCP server should finish after stdin closes");
+    assert!(output.status.success(), "MCP search failed: {}", String::from_utf8_lossy(&output.stderr));
     let responses = String::from_utf8(output.stdout)
         .expect("MCP stdout should be UTF-8")
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str::<Value>(line).expect("MCP response should be JSON"))
         .collect::<Vec<_>>();
-    let tool_response = responses
-        .iter()
-        .find(|response| response.get("id") == Some(&json!(2)))
-        .expect("MCP tool response should be present");
-    let text = tool_response["result"]["content"][0]["text"]
-        .as_str()
-        .expect("MCP tool response should contain serialized EngineResult");
+    let tool_response =
+        responses.iter().find(|response| response.get("id") == Some(&json!(2))).expect("MCP tool response should be present");
+    let text = tool_response["result"]["content"][0]["text"].as_str().expect("MCP tool response should contain serialized EngineResult");
     serde_json::from_str(text).expect("MCP tool text should contain EngineResult JSON")
 }
 
 fn unique_fixture_root(label: &str) -> PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "unone api search {label} 測試 {} {nonce}",
-        std::process::id()
-    ));
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock should be after the Unix epoch").as_nanos();
+    let root = std::env::temp_dir().join(format!("unone api search {label} 測試 {} {nonce}", std::process::id()));
     assert!(root.is_absolute());
     assert!(root.to_string_lossy().contains(' '));
     root
@@ -131,28 +104,18 @@ fn init_fixture(project_root: &Path, name: &str) {
         .args(["--json", "project", "init", "--name", name])
         .output()
         .expect("project init should start");
-    assert!(
-        output.status.success(),
-        "project init failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let result: Value =
-        serde_json::from_slice(&output.stdout).expect("project init should emit JSON");
+    assert!(output.status.success(), "project init failed: {}", String::from_utf8_lossy(&output.stderr));
+    let result: Value = serde_json::from_slice(&output.stdout).expect("project init should emit JSON");
     assert_eq!(result["ok"], true, "project init result: {result}");
 }
 
 fn set_physics2d(project_root: &Path, enabled: bool) {
     let config_path = project_root.join("project.unone.json");
-    let mut config: Value = serde_json::from_str(
-        &fs::read_to_string(&config_path).expect("fixture project config should be readable"),
-    )
-    .expect("fixture project config should be JSON");
+    let mut config: Value = serde_json::from_str(&fs::read_to_string(&config_path).expect("fixture project config should be readable"))
+        .expect("fixture project config should be JSON");
     config["systems"] = json!({"physics2d": enabled});
-    fs::write(
-        config_path,
-        serde_json::to_vec_pretty(&config).expect("fixture project config should serialize"),
-    )
-    .expect("fixture project config should be writable");
+    fs::write(config_path, serde_json::to_vec_pretty(&config).expect("fixture project config should serialize"))
+        .expect("fixture project config should be writable");
 }
 
 fn suggested_action<'a>(result: &'a Value, action: &str) -> &'a Value {
@@ -169,19 +132,12 @@ fn action_argv(action: &Value) -> Vec<String> {
         .as_array()
         .expect("ready action should contain argv")
         .iter()
-        .map(|argument| {
-            argument
-                .as_str()
-                .expect("structured argv entries should be strings")
-                .to_string()
-        })
+        .map(|argument| argument.as_str().expect("structured argv entries should be strings").to_string())
         .collect()
 }
 
 fn assert_action_readiness(action: &Value) {
-    let ready = action["ready"]
-        .as_bool()
-        .expect("suggested action should declare ready");
+    let ready = action["ready"].as_bool().expect("suggested action should declare ready");
     if ready {
         assert!(action["executable"].is_string());
         assert!(action["argv"].is_array());
@@ -194,10 +150,7 @@ fn assert_action_readiness(action: &Value) {
 }
 
 fn assert_all_action_readiness(result: &Value) {
-    for action in result["value"]["suggested_next_actions"]
-        .as_array()
-        .expect("API search report should contain suggested_next_actions")
-    {
+    for action in result["value"]["suggested_next_actions"].as_array().expect("API search report should contain suggested_next_actions") {
         assert_action_readiness(action);
     }
 }
@@ -205,15 +158,7 @@ fn assert_all_action_readiness(result: &Value) {
 #[test]
 fn cli_and_mcp_unpacked_results_have_parity_for_no_match_and_full_index() {
     let project_root = unique_fixture_root("parity");
-    for query in [
-        "攻擊",
-        "",
-        "position",
-        "explosion",
-        "粒子特效",
-        "particle.play",
-        "Effekseer explosion",
-    ] {
+    for query in ["攻擊", "", "position", "explosion", "粒子特效", "particle.play", "Effekseer explosion"] {
         assert_eq!(
             cli_search(&project_root, query),
             mcp_search(&project_root, query),
@@ -232,18 +177,8 @@ fn visual_search_guides_cli_and_mcp_to_native_particle_authoring() {
         assert_eq!(result["diagnostics"], json!([]));
         let matches = result["value"]["matches"].as_array().unwrap();
         assert_eq!(matches[0]["name"], "particle.play");
-        assert!(
-            matches[0]["when_to_use"]
-                .as_str()
-                .unwrap()
-                .contains("/web/particle-lab/")
-        );
-        assert!(
-            matches[0]["related_apis"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("effect.spawn"))
-        );
+        assert!(matches[0]["when_to_use"].as_str().unwrap().contains("/web/particle-lab/"));
+        assert!(matches[0]["related_apis"].as_array().unwrap().contains(&json!("effect.spawn")));
         assert!(matches.iter().any(|api| api["name"] == "effect.spawn"));
         assert!(matches.iter().all(|api| {
             let name = api["name"].as_str().unwrap();
@@ -280,60 +215,21 @@ fn typography_search_guides_cli_and_mcp_to_the_same_official_ui_contract() {
         assert_eq!(result["diagnostics"], json!([]));
         let entry = &result["value"]["matches"][0];
         assert_eq!(entry["name"], "ui.setRoot");
-        assert!(
-            entry["when_to_use"]
-                .as_str()
-                .unwrap()
-                .contains("docs/ui-styling.md")
-        );
-        assert!(
-            entry["parameters"][0]["meaning"]
-                .as_str()
-                .unwrap()
-                .contains("font_size=2")
-        );
-        assert!(
-            entry["when_to_use"]
-                .as_str()
-                .unwrap()
-                .contains("background_for={component=id}")
-        );
-        assert!(
-            entry["parameters"][0]["meaning"]
-                .as_str()
-                .unwrap()
-                .contains("Exact-pair v1")
-        );
-        assert!(
-            entry["related_apis"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("ui.getViewport"))
-        );
+        assert!(entry["when_to_use"].as_str().unwrap().contains("docs/ui-styling.md"));
+        assert!(entry["parameters"][0]["meaning"].as_str().unwrap().contains("font_size=2"));
+        assert!(entry["when_to_use"].as_str().unwrap().contains("background_for={component=id}"));
+        assert!(entry["parameters"][0]["meaning"].as_str().unwrap().contains("Exact-pair v1"));
+        assert!(entry["related_apis"].as_array().unwrap().contains(&json!("ui.getViewport")));
     }
-    assert_eq!(
-        cli_search(&project_root, "responsive")["value"]["matches"][0]["name"],
-        "ui.components.createResponsiveLayout"
-    );
+    assert_eq!(cli_search(&project_root, "responsive")["value"]["matches"][0]["name"], "ui.components.createResponsiveLayout");
 }
 
 #[test]
 fn shared_component_search_has_cli_mcp_parity_and_typed_package_guidance() {
     let project_root = unique_fixture_root("official ui package discovery");
     for query in [
-        "UI package",
-        "shared components",
-        "reusable components",
-        "component styling",
-        "card component",
-        "官方UI套件",
-        "共用元件",
-        "共用 UI 元件",
-        "共用UI元件",
-        "共用UI組件",
-        "UI元件",
-        "共享UI组件",
-        "主題樣式",
+        "UI package", "shared components", "reusable components", "component styling", "card component", "官方UI套件", "共用元件",
+        "共用 UI 元件", "共用UI元件", "共用UI組件", "UI元件", "共享UI组件", "主題樣式",
     ] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query), "{query}");
@@ -342,64 +238,21 @@ fn shared_component_search_has_cli_mcp_parity_and_typed_package_guidance() {
         let matches = result["value"]["matches"].as_array().unwrap();
         let entry = &matches[0];
         assert_eq!(entry["name"], "ui.components.create", "{query}");
-        assert!(
-            matches
-                .iter()
-                .any(|api| api["name"] == "ui.components.info")
-        );
-        assert!(
-            matches
-                .iter()
-                .all(|api| api["name"].as_str().unwrap().starts_with("ui."))
-        );
-        assert!(
-            entry["when_to_use"]
-                .as_str()
-                .unwrap()
-                .contains("docs/ui-components.md")
-        );
+        assert!(matches.iter().any(|api| api["name"] == "ui.components.info"));
+        assert!(matches.iter().all(|api| api["name"].as_str().unwrap().starts_with("ui.")));
+        assert!(entry["when_to_use"].as_str().unwrap().contains("docs/ui-components.md"));
         assert!(entry["when_to_use"].as_str().unwrap().contains("0.6.0"));
-        assert!(
-            entry["returns"]
-                .as_str()
-                .unwrap()
-                .contains("UiComponentKit")
-        );
+        assert!(entry["returns"].as_str().unwrap().contains("UiComponentKit"));
         assert_eq!(entry["parameters"][0]["type_name"], "UiComponentsTheme?");
-        assert!(
-            entry["parameters"][0]["meaning"]
-                .as_str()
-                .unwrap()
-                .contains("flattened UiPlacement")
-        );
-        assert!(
-            entry["parameters"][0]["meaning"]
-                .as_str()
-                .unwrap()
-                .contains("background_for={component=id}")
-        );
-        assert!(
-            entry["when_not_to_use"]
-                .as_str()
-                .unwrap()
-                .contains("Themes, content, state, actions and geometry belong to project Luau")
-        );
+        assert!(entry["parameters"][0]["meaning"].as_str().unwrap().contains("flattened UiPlacement"));
+        assert!(entry["parameters"][0]["meaning"].as_str().unwrap().contains("background_for={component=id}"));
+        assert!(entry["when_not_to_use"].as_str().unwrap().contains("Themes, content, state, actions and geometry belong to project Luau"));
     }
     let version = cli_search(&project_root, "UI package version");
     assert_eq!(version, mcp_search(&project_root, "UI package version"));
     assert_eq!(version["value"]["matches"][0]["name"], "ui.components.info");
-    assert!(
-        version["value"]["matches"][0]["when_to_use"]
-            .as_str()
-            .unwrap()
-            .contains("Available without a runtime_packages declaration")
-    );
-    for query in [
-        "ui.components.info",
-        "ui.components.create",
-        "ui.components.composeStyle",
-        "ui.components.id",
-    ] {
+    assert!(version["value"]["matches"][0]["when_to_use"].as_str().unwrap().contains("Available without a runtime_packages declaration"));
+    for query in ["ui.components.info", "ui.components.create", "ui.components.composeStyle", "ui.components.id"] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query));
         let matches = result["value"]["matches"].as_array().unwrap();
@@ -410,27 +263,14 @@ fn shared_component_search_has_cli_mcp_parity_and_typed_package_guidance() {
     let matches = index["value"]["matches"].as_array().unwrap();
     assert!(matches.iter().any(|api| api["name"] == "ui.components.button"));
     assert!(!matches.iter().any(|api| api["name"] == "ui.component"));
-    for query in [
-        "entity size",
-        "physics3d overlap",
-        "ECS元件",
-        "UI package unfindable",
-    ] {
+    for query in ["entity size", "physics3d overlap", "ECS元件", "UI package unfindable"] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query));
         let matches = result["value"]["matches"].as_array().unwrap();
         if query == "entity size" {
-            assert!(
-                matches
-                    .iter()
-                    .any(|api| api["name"] == "entity.getTransform2D")
-            );
+            assert!(matches.iter().any(|api| api["name"] == "entity.getTransform2D"));
         } else if query == "physics3d overlap" {
-            assert!(
-                matches
-                    .iter()
-                    .any(|api| api["name"].as_str().unwrap().starts_with("physics3d."))
-            );
+            assert!(matches.iter().any(|api| api["name"].as_str().unwrap().starts_with("physics3d.")));
         } else {
             assert!(matches.is_empty(), "{query}");
         }
@@ -447,7 +287,10 @@ fn ui_control_and_action_queries_have_precise_cli_mcp_parity() {
         (&["create button", "button component", "建立按鈕", "建立按钮"][..], "ui.components.button"),
         (&["slider component", "slider drag", "slider value", "滑桿", "滑桿拖曳"][..], "ui.components.createSlider"),
         (&["combobox", "下拉選單"][..], "ui.components.combobox"),
-        (&["scroll view", "scrollview", "scroll inertia", "scrollview deceleration", "慣性捲動", "捲動減速設定"][..], "ui.components.scrollView"),
+        (
+            &["scroll view", "scrollview", "scroll inertia", "scrollview deceleration", "慣性捲動", "捲動減速設定"][..],
+            "ui.components.scrollView",
+        ),
         (&["virtual list", "虛擬清單"][..], "ui.components.virtualList"),
         (&["virtual grid", "虛擬網格"][..], "ui.components.virtualGrid"),
         (&["UI types", "UI 型別"][..], "ui.components.create"),
@@ -460,7 +303,26 @@ fn ui_control_and_action_queries_have_precise_cli_mcp_parity() {
             assert_eq!(result["value"]["matches"][0]["name"], expected, "{query}");
         }
     }
-    for name in ["input.getSliderInteraction", "ui.components.createSlider", "ui.components.createResponsiveLayout", "input.isDown", "input.wasPressed", "input.wasReleased", "ui.setRoot", "ui.components.text", "ui.components.button", "ui.components.slider", "ui.components.combobox", "ui.components.panel", "ui.components.image", "ui.components.component", "ui.components.screen", "ui.components.scrollView", "ui.components.virtualList", "ui.components.virtualGrid"] {
+    for name in [
+        "input.getSliderInteraction",
+        "ui.components.createSlider",
+        "ui.components.createResponsiveLayout",
+        "input.isDown",
+        "input.wasPressed",
+        "input.wasReleased",
+        "ui.setRoot",
+        "ui.components.text",
+        "ui.components.button",
+        "ui.components.slider",
+        "ui.components.combobox",
+        "ui.components.panel",
+        "ui.components.image",
+        "ui.components.component",
+        "ui.components.screen",
+        "ui.components.scrollView",
+        "ui.components.virtualList",
+        "ui.components.virtualGrid",
+    ] {
         let result = cli_search(&project_root, name);
         assert_eq!(result, mcp_search(&project_root, name), "{name}");
         assert_eq!(result["value"]["matches"].as_array().unwrap().len(), 1);
@@ -477,7 +339,24 @@ fn ui_control_and_action_queries_have_precise_cli_mcp_parity() {
 #[test]
 fn responsive_layout_discovery_has_typed_cli_mcp_parity_and_intent_isolation() {
     let project_root = unique_fixture_root("responsive UI discovery");
-    for query in ["responsive", "responsive layout", "adaptive UI layout", "breakpoints", "row column grid layout", "responsive layout types", "scroll responsive layout", "自適應排版", "自适应布局", "響應式斷點", "响应式断点", "如何使用自適應排版", "橫排", "直排", "網格", "ui.components.createResponsiveLayout"] {
+    for query in [
+        "responsive",
+        "responsive layout",
+        "adaptive UI layout",
+        "breakpoints",
+        "row column grid layout",
+        "responsive layout types",
+        "scroll responsive layout",
+        "自適應排版",
+        "自适应布局",
+        "響應式斷點",
+        "响应式断点",
+        "如何使用自適應排版",
+        "橫排",
+        "直排",
+        "網格",
+        "ui.components.createResponsiveLayout",
+    ] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query), "{query}");
         assert_eq!(result["diagnostics"], json!([]));
@@ -487,7 +366,15 @@ fn responsive_layout_discovery_has_typed_cli_mcp_parity_and_intent_isolation() {
         assert!(entry["when_to_use"].as_str().unwrap().contains("docs/ui-responsive.md"));
         assert!(entry["returns"].as_str().unwrap().contains("UiResponsiveLayout<T>"));
     }
-    for query in ["responsive layout unfindable", "particle responsive", "entity row", "virtual responsive layout", "自適應未知排版", "responsive click", "responsive wrap"] {
+    for query in [
+        "responsive layout unfindable",
+        "particle responsive",
+        "entity row",
+        "virtual responsive layout",
+        "自適應未知排版",
+        "responsive click",
+        "responsive wrap",
+    ] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query), "{query}");
         assert!(result["value"]["matches"].as_array().unwrap().is_empty(), "{query}");
@@ -505,7 +392,10 @@ fn composed_ui_queries_preserve_cli_mcp_parity_and_complete_word_isolation() {
     let project_root = unique_fixture_root("composed UI discovery");
     for (queries, expected) in [
         (&["按住按鈕", "如何使用按住按鈕", "hold down button"][..], "input.isDown"),
-        (&["兩個讀者按下瞬間", "多個讀者重複讀取按下瞬間", "multiple readers press", "two readers read button press"][..], "input.wasPressed"),
+        (
+            &["兩個讀者按下瞬間", "多個讀者重複讀取按下瞬間", "multiple readers press", "two readers read button press"][..],
+            "input.wasPressed",
+        ),
         (&["可捲動清單", "建立可捲動清單", "scrollable list", "create shared scrollable list"][..], "ui.components.scrollView"),
         (&["文字字重", "系統字體字重", "system font", "default system font family", "text font weight"][..], "ui.setRoot"),
         (&["settings screen", "preferences screen", "設定畫面", "建立偏好設定畫面"][..], "ui.components.screen"),
@@ -517,10 +407,13 @@ fn composed_ui_queries_preserve_cli_mcp_parity_and_complete_word_isolation() {
             assert_eq!(result["diagnostics"], json!([]), "{query}");
             let matches = result["value"]["matches"].as_array().unwrap();
             assert_eq!(matches[0]["name"], expected, "{query}");
-            assert!(matches.iter().all(|api| {
-                let name = api["name"].as_str().unwrap();
-                name.starts_with("ui.") || name.starts_with("input.")
-            }), "{query}");
+            assert!(
+                matches.iter().all(|api| {
+                    let name = api["name"].as_str().unwrap();
+                    name.starts_with("ui.") || name.starts_with("input.")
+                }),
+                "{query}"
+            );
             if expected == "ui.components.scrollView" {
                 assert!(matches.iter().any(|api| api["name"] == "ui.components.virtualList"), "{query}");
                 assert!(matches[0]["when_to_use"].as_str().unwrap().contains("docs/ui-scroll.md"));
@@ -530,13 +423,27 @@ fn composed_ui_queries_preserve_cli_mcp_parity_and_complete_word_isolation() {
         }
     }
     for query in [
-        "按住按鈕未知", "兩個讀者未知按下瞬間", "可捲動未知清單",
-        "文字字重未知", "系統未知字體", "未知元件重疊", "共用UI元件未知",
-        "hold down button unfindable", "multiple readers press unfindable",
-        "scrollable list unfindable", "system font unfindable",
-        "settings screen unfindable", "設定畫面未知",
-        "particle hold", "entity release", "particle scrollable list", "entity system font",
-        "button click unfindable", "UI package unfindable", "調整音量", "選擇品質",
+        "按住按鈕未知",
+        "兩個讀者未知按下瞬間",
+        "可捲動未知清單",
+        "文字字重未知",
+        "系統未知字體",
+        "未知元件重疊",
+        "共用UI元件未知",
+        "hold down button unfindable",
+        "multiple readers press unfindable",
+        "scrollable list unfindable",
+        "system font unfindable",
+        "settings screen unfindable",
+        "設定畫面未知",
+        "particle hold",
+        "entity release",
+        "particle scrollable list",
+        "entity system font",
+        "button click unfindable",
+        "UI package unfindable",
+        "調整音量",
+        "選擇品質",
     ] {
         let result = cli_search(&project_root, query);
         assert_eq!(result, mcp_search(&project_root, query), "{query}");
@@ -575,40 +482,20 @@ fn no_match_contract_has_fixed_facts_and_discovery_actions() {
             "match_count": 0,
         })
     );
-    assert_eq!(
-        result["diagnostics"][0]["suggested_actions"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    assert!(
-        result["diagnostics"][0]["suggested_actions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|action| action["command"].is_null())
-    );
+    assert_eq!(result["diagnostics"][0]["suggested_actions"].as_array().unwrap().len(), 2);
+    assert!(result["diagnostics"][0]["suggested_actions"].as_array().unwrap().iter().all(|action| action["command"].is_null()));
 
     let full_index = suggested_action(&result, "search_api_index");
     assert_all_action_readiness(&result);
     assert_eq!(full_index["ready"], true);
     assert_eq!(full_index["executable"], "game");
-    assert!(
-        action_argv(full_index)
-            .iter()
-            .any(|argument| argument.is_empty())
-    );
+    assert!(action_argv(full_index).iter().any(|argument| argument.is_empty()));
 
     let systems = suggested_action(&result, "list_systems");
     assert_eq!(systems["ready"], false);
     assert!(systems["executable"].is_null());
     assert!(systems["argv"].is_null());
-    assert!(
-        systems["reason"]
-            .as_str()
-            .is_some_and(|reason| !reason.is_empty())
-    );
+    assert!(systems["reason"].as_str().is_some_and(|reason| !reason.is_empty()));
     assert!(systems["diagnostic"].is_object());
 }
 
@@ -657,13 +544,8 @@ fn systems_action_is_bound_to_the_caller_project_across_cwds() {
         .current_dir(&unrelated_root)
         .output()
         .expect("emitted systems argv should start from an unrelated cwd");
-    assert!(
-        output.status.success(),
-        "emitted systems argv failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let systems_result: Value =
-        serde_json::from_slice(&output.stdout).expect("systems command should emit JSON");
+    assert!(output.status.success(), "emitted systems argv failed: {}", String::from_utf8_lossy(&output.stderr));
+    let systems_result: Value = serde_json::from_slice(&output.stdout).expect("systems command should emit JSON");
     assert_eq!(systems_result["ok"], true);
     assert_eq!(systems_result["value"]["project"], "target-project");
     let physics2d = systems_result["value"]["systems"]
@@ -689,11 +571,7 @@ fn nonexistent_project_keeps_search_global_and_blocks_only_systems_action() {
 
     let full_index = suggested_action(&no_match, "search_api_index");
     assert_eq!(full_index["ready"], true);
-    assert!(
-        action_argv(full_index)
-            .iter()
-            .any(|argument| argument.is_empty())
-    );
+    assert!(action_argv(full_index).iter().any(|argument| argument.is_empty()));
     let systems = suggested_action(&no_match, "list_systems");
     assert_eq!(systems["ready"], false);
     assert!(systems["executable"].is_null());
@@ -705,35 +583,22 @@ fn nonexistent_project_keeps_search_global_and_blocks_only_systems_action() {
     assert_eq!(full_query["ok"], true);
     assert_eq!(full_query["diagnostics"], json!([]));
     assert_eq!(full_query["value"]["suggested_next_actions"], json!([]));
-    assert!(
-        !full_query["value"]["matches"]
-            .as_array()
-            .expect("full index should contain matches")
-            .is_empty()
-    );
+    assert!(!full_query["value"]["matches"].as_array().expect("full index should contain matches").is_empty());
 }
 
 #[test]
 fn invalid_project_keeps_matching_and_full_index_global_but_blocks_no_match_systems() {
     let invalid_root = unique_fixture_root("invalid project");
     fs::create_dir_all(&invalid_root).expect("invalid fixture root should be creatable");
-    fs::write(
-        invalid_root.join("project.unone.json"),
-        br#"{"name":"invalid-project","systems":{"not-a-real-system":true}}"#,
-    )
-    .expect("invalid fixture config should be writable");
+    fs::write(invalid_root.join("project.unone.json"), br#"{"name":"invalid-project","systems":{"not-a-real-system":true}}"#)
+        .expect("invalid fixture config should be writable");
 
     for query in ["", "position"] {
         let result = cli_search(&invalid_root, query);
         assert_eq!(result["ok"], true);
         assert_eq!(result["diagnostics"], json!([]));
         assert_eq!(result["value"]["suggested_next_actions"], json!([]));
-        assert!(
-            !result["value"]["matches"]
-                .as_array()
-                .expect("global search should return a match array")
-                .is_empty()
-        );
+        assert!(!result["value"]["matches"].as_array().expect("global search should return a match array").is_empty());
     }
 
     let result = cli_search(&invalid_root, "攻擊");
@@ -758,38 +623,20 @@ fn full_index_action_executes_with_a_true_empty_query_from_an_unrelated_cwd() {
     assert_eq!(full_index["ready"], true);
     assert_eq!(full_index["executable"], "game");
     let argv = action_argv(full_index);
-    assert_eq!(
-        argv,
-        vec![
-            "api".to_string(),
-            "search".to_string(),
-            String::new(),
-            "--json".to_string(),
-        ]
-    );
+    assert_eq!(argv, vec!["api".to_string(), "search".to_string(), String::new(), "--json".to_string(),]);
 
     let output = Command::new(env!("CARGO_BIN_EXE_game"))
         .args(&argv)
         .current_dir(&unrelated_cwd)
         .output()
         .expect("emitted full-index argv should start from an unrelated cwd");
-    assert!(
-        output.status.success(),
-        "emitted full-index argv failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let full_result: Value =
-        serde_json::from_slice(&output.stdout).expect("full-index command should emit JSON");
+    assert!(output.status.success(), "emitted full-index argv failed: {}", String::from_utf8_lossy(&output.stderr));
+    let full_result: Value = serde_json::from_slice(&output.stdout).expect("full-index command should emit JSON");
     assert_eq!(full_result["ok"], true);
     assert_eq!(full_result["value"]["query"], "");
     assert_eq!(full_result["diagnostics"], json!([]));
     assert_eq!(full_result["value"]["suggested_next_actions"], json!([]));
-    assert!(
-        !full_result["value"]["matches"]
-            .as_array()
-            .expect("full-index result should contain matches")
-            .is_empty()
-    );
+    assert!(!full_result["value"]["matches"].as_array().expect("full-index result should contain matches").is_empty());
 }
 
 #[test]
@@ -818,13 +665,8 @@ fn relative_caller_project_is_canonicalized_before_systems_argv_runs_elsewhere()
         .current_dir(&game_b)
         .output()
         .expect("emitted systems argv should start from game B cwd");
-    assert!(
-        output.status.success(),
-        "emitted systems argv failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let systems_result: Value =
-        serde_json::from_slice(&output.stdout).expect("systems command should emit JSON");
+    assert!(output.status.success(), "emitted systems argv failed: {}", String::from_utf8_lossy(&output.stderr));
+    let systems_result: Value = serde_json::from_slice(&output.stdout).expect("systems command should emit JSON");
     assert_eq!(systems_result["ok"], true);
     assert_eq!(systems_result["value"]["project"], "game-a");
     let physics2d = systems_result["value"]["systems"]

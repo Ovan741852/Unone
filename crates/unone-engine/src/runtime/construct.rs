@@ -6,16 +6,16 @@
 use std::path::Path;
 use std::{cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc};
 
-use super::{
-    ApiState, DeterministicRng, EngineRuntime, InputState, MAX_SCRIPT_MODULES, SaveState, Script, ScriptModules,
-    SourceProject, build_api, determinism, script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
-};
-#[cfg(feature = "dev-tools")]
-use super::timed_startup;
 #[cfg(feature = "jobs")]
 use super::jobs;
 #[cfg(feature = "preview-tools")]
 use super::preview;
+#[cfg(feature = "dev-tools")]
+use super::timed_startup;
+use super::{
+    ApiState, DeterministicRng, EngineRuntime, InputState, MAX_SCRIPT_MODULES, SaveState, Script, ScriptModules, SourceProject, build_api,
+    determinism, script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
+};
 #[cfg(feature = "dev-tools")]
 use crate::performance::StartupPhase;
 use crate::{
@@ -45,16 +45,19 @@ impl ApiState {
     ) -> Result<Self, Box<Diagnostic>> {
         let errors = Rc::new(RefCell::new(crate::error_policy::ErrorState::new(error_policy)));
         let data_assets = Rc::new(RefCell::new(data_assets));
-        #[cfg(feature="dev-tools")]
+        #[cfg(feature = "dev-tools")]
         if file_backed && !data_assets.borrow().deferred.is_empty() {
             read_deferred_data_from(&data_assets, paths.root.clone());
         }
-        let sprite_resources = Rc::new(RefCell::new(sprite_resources::Registry::new(asset_catalog)
-            .map_err(|e| Box::new(script_diagnostic(paths, e)))?));
-        let image_groups = Rc::new(RefCell::new(crate::image_groups::Registry::new(image_groups, image_group_host, sprite_resources.borrow().textures())
-            .map_err(|e| Box::new(Diagnostic::error("IMAGE_PLAN_INVALID", "Invalid image preload declarations", e)))?));
-        let host_time = Rc::new(RefCell::new(crate::host_time::HostTime::new(config.host_time.clone())
-            .map_err(|e| Box::new(script_diagnostic(paths, e)))?));
+        let sprite_resources =
+            Rc::new(RefCell::new(sprite_resources::Registry::new(asset_catalog).map_err(|e| Box::new(script_diagnostic(paths, e)))?));
+        let image_groups = Rc::new(RefCell::new(
+            crate::image_groups::Registry::new(image_groups, image_group_host, sprite_resources.borrow().textures())
+                .map_err(|e| Box::new(Diagnostic::error("IMAGE_PLAN_INVALID", "Invalid image preload declarations", e)))?,
+        ));
+        let host_time = Rc::new(RefCell::new(
+            crate::host_time::HostTime::new(config.host_time.clone()).map_err(|e| Box::new(script_diagnostic(paths, e)))?,
+        ));
         // A game in design pixels reads the projected viewport, its physical points and scissors scaled.
         world.borrow_mut().projected_design = config.display.and_then(|display| display.design_pixels());
         Ok(ApiState {
@@ -95,19 +98,11 @@ impl Script {
     fn new(cells: &ApiState, systems: &SystemSettings) -> Result<Self, Box<Diagnostic>> {
         let lua = determinism::new_vm()?;
         let api = build_api(&lua, cells, systems).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "ENGINE_API_BIND_FAILED",
-                "Unable to create the Luau Engine API",
-                err.to_string(),
-            ))
+            Box::new(Diagnostic::error("ENGINE_API_BIND_FAILED", "Unable to create the Luau Engine API", err.to_string()))
         })?;
-        let placeholder = lua.create_function(|_, _: ()| Ok(())).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "ENGINE_INIT_FAILED",
-                "Unable to initialize the Luau runtime",
-                err.to_string(),
-            ))
-        })?;
+        let placeholder = lua
+            .create_function(|_, _: ()| Ok(()))
+            .map_err(|err| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to initialize the Luau runtime", err.to_string())))?;
         Ok(Script { lua, api, update_fn: placeholder, state_hooks: None })
     }
 }
@@ -116,9 +111,7 @@ impl Script {
 /// the declarations it acts on (render pipeline, audio rules).
 fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world: &Rc<RefCell<World>>) -> Result<(), Box<Diagnostic>> {
     if let Some(pipeline) = &config.render_pipeline {
-        pipeline.validate().map_err(|error| {
-            Box::new(Diagnostic::error("RENDER_PIPELINE_INVALID", "Invalid render pipeline", error))
-        })?;
+        pipeline.validate().map_err(|error| Box::new(Diagnostic::error("RENDER_PIPELINE_INVALID", "Invalid render pipeline", error)))?;
         world.borrow_mut().render_pipeline = Some(pipeline.clone());
     }
     crate::runtime_packages::validate_runtime_packages(&config.runtime_packages, systems)?;
@@ -157,15 +150,25 @@ impl EngineRuntime {
         script_modules: Option<ScriptModules>,
         seed: u64,
         restored_save: Option<serde_json::Value>,
-        (initial_viewport_aspect, initial_safe_area): (Option<f64>, Option<[f64;4]>),
+        (initial_viewport_aspect, initial_safe_area): (Option<f64>, Option<[f64; 4]>),
         job_sources: Option<BTreeMap<String, String>>,
         data_assets: crate::data_assets::DataAssets,
         asset_catalog: Vec<crate::AssetCatalogEntry>,
         error_policy: crate::ErrorPolicy,
         image_groups: (crate::ImagePreloadDeclarations, bool),
     ) -> Result<Self, Box<Diagnostic>> {
-        let cells = ApiState::new(&config, &paths, &world, script_source.is_none(), seed, restored_save, data_assets,
-            asset_catalog, error_policy, image_groups)?;
+        let cells = ApiState::new(
+            &config,
+            &paths,
+            &world,
+            script_source.is_none(),
+            seed,
+            restored_save,
+            data_assets,
+            asset_catalog,
+            error_policy,
+            image_groups,
+        )?;
         let systems = SystemSettings::from_config(&config)?;
         systems.validate_compiled()?;
         apply_project_config(&config, &systems, &world)?;
@@ -196,7 +199,7 @@ impl EngineRuntime {
         Ok(runtime)
     }
 
-    fn apply_initial_viewport(&mut self, aspect: Option<f64>, insets: Option<[f64;4]>) -> Result<(), Box<Diagnostic>> {
+    fn apply_initial_viewport(&mut self, aspect: Option<f64>, insets: Option<[f64; 4]>) -> Result<(), Box<Diagnostic>> {
         if let Some(aspect) = aspect {
             self.set_viewport_aspect(aspect)?;
         }
@@ -210,17 +213,12 @@ impl EngineRuntime {
     /// exactly the declared modules. Without the jobs feature nothing registers.
     fn register_job_modules(&self, job_sources: Option<&BTreeMap<String, String>>) -> Result<(), Box<Diagnostic>> {
         if !self.config.job_scripts.is_empty() && !self.systems.is_enabled("jobs") {
-            return Err(Box::new(script_diagnostic(
-                &self.paths,
-                "JOB_MODULES_REQUIRE_JOBS_SYSTEM".into(),
-            )));
+            return Err(Box::new(script_diagnostic(&self.paths, "JOB_MODULES_REQUIRE_JOBS_SYSTEM".into())));
         }
         if let Some(sources) = job_sources
-            && sources.keys().ne(self.config.job_scripts.keys()) {
-                return Err(Box::new(script_diagnostic(
-                    &self.paths,
-                    "JOB_MODULE_SOURCE_MISMATCH".into(),
-                )));
+            && sources.keys().ne(self.config.job_scripts.keys())
+        {
+            return Err(Box::new(script_diagnostic(&self.paths, "JOB_MODULE_SOURCE_MISMATCH".into())));
         }
         #[cfg(feature = "jobs")]
         for (id, path) in &self.config.job_scripts {
@@ -238,19 +236,12 @@ impl EngineRuntime {
     /// must be a `.luau` path inside the project root.
     #[cfg(feature = "jobs")]
     fn job_module_source(&self, id: &str, path: &str, job_sources: Option<&BTreeMap<String, String>>) -> Result<String, Box<Diagnostic>> {
-        let invalid = || {
-            Box::new(script_diagnostic(
-                &self.paths,
-                format!("JOB_MODULE_PATH_INVALID: {path}"),
-            ))
-        };
+        let invalid = || Box::new(script_diagnostic(&self.paths, format!("JOB_MODULE_PATH_INVALID: {path}")));
         if path.is_empty()
             || !path.ends_with(".luau")
             || path.contains('\\')
             || path.contains(':')
-            || path
-                .split('/')
-                .any(|s| s.is_empty() || s == ".." || s == ".")
+            || path.split('/').any(|s| s.is_empty() || s == ".." || s == ".")
         {
             return Err(invalid());
         }
@@ -262,22 +253,15 @@ impl EngineRuntime {
         if !file.starts_with(&root) {
             return Err(invalid());
         }
-        std::fs::read_to_string(file).map_err(|e| {
-            Box::new(script_diagnostic(
-                &self.paths,
-                format!("JOB_MODULE_READ_FAILED: {path}: {e}"),
-            ))
-        })
+        std::fs::read_to_string(file).map_err(|e| Box::new(script_diagnostic(&self.paths, format!("JOB_MODULE_READ_FAILED: {path}: {e}"))))
     }
 
     /// Loads the script inside the "start" host-time phase, then opens
     /// spatial work and jobs and takes the first observation.
     fn start(&mut self) -> Result<(), Box<Diagnostic>> {
-        self.cells.host_time.borrow_mut().begin("start", 0)
-            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        self.cells.host_time.borrow_mut().begin("start", 0).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         self.start_script()?;
-        self.cells.host_time.borrow_mut().finish()
-            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        self.cells.host_time.borrow_mut().finish().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         self.cells.loaded();
         self.cache_performance_counts(&self.observe());
         Ok(())
@@ -291,10 +275,7 @@ impl EngineRuntime {
     }
 
     #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-    ) -> Result<Self, Box<Diagnostic>> {
+    pub fn load_with_seed(project_root: impl AsRef<Path>, seed: u64) -> Result<Self, Box<Diagnostic>> {
         Self::load_with_seed_and_save(project_root, seed, None)
     }
 
@@ -340,7 +321,22 @@ impl EngineRuntime {
             Ok::<_, Box<Diagnostic>>((config, paths, world, data_assets, catalog, image_groups))
         })?;
         // Tools validate requests against the plan, but no host holds the images.
-        let mut runtime = Self::with_world(config, paths, world, None, None, None, seed, restored_save, (None, None), None, data_assets, catalog, crate::ErrorPolicy::strict(), (image_groups, false))?;
+        let mut runtime = Self::with_world(
+            config,
+            paths,
+            world,
+            None,
+            None,
+            None,
+            seed,
+            restored_save,
+            (None, None),
+            None,
+            data_assets,
+            catalog,
+            crate::ErrorPolicy::strict(),
+            (image_groups, false),
+        )?;
         (runtime.startup.imports_ms, runtime.startup.project_ms) = (startup.imports_ms, startup.project_ms);
         Ok(runtime)
     }
@@ -374,14 +370,7 @@ impl EngineRuntime {
         scene: Option<SceneFile>,
         seed: u64,
     ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_systems(
-            project_name,
-            script_name,
-            source,
-            scene,
-            seed,
-            BTreeMap::new(),
-        )
+        Self::load_source_with_systems(project_name, script_name, source, scene, seed, BTreeMap::new())
     }
 
     /// Load an in-memory project that declares its own engine systems.
@@ -397,22 +386,11 @@ impl EngineRuntime {
         seed: u64,
         systems: BTreeMap<String, bool>,
     ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_options(
-            project_name,
-            script_name,
-            source,
-            scene,
-            seed,
-            systems,
-            None,
-        )
+        Self::load_source_with_options(project_name, script_name, source, scene, seed, systems, None)
     }
 
     /// Load a host-provided project with its systems and a restored save.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "kept for existing callers; new declarations go on SourceProject"
-    )]
+    #[allow(clippy::too_many_arguments, reason = "kept for existing callers; new declarations go on SourceProject")]
     pub fn load_source_with_options(
         project_name: impl Into<String>,
         script_name: impl Into<String>,
@@ -423,12 +401,7 @@ impl EngineRuntime {
         restored_save: Option<serde_json::Value>,
     ) -> Result<Self, Box<Diagnostic>> {
         Self::load_source_project(SourceProject {
-            config: ProjectConfig {
-                name: project_name.into(),
-                entry_script: script_name.into(),
-                systems,
-                ..ProjectConfig::default()
-            },
+            config: ProjectConfig { name: project_name.into(), entry_script: script_name.into(), systems, ..ProjectConfig::default() },
             source: source.into(),
             scene,
             seed,
@@ -468,10 +441,15 @@ impl EngineRuntime {
         if let Some(scene) = scene {
             world.borrow_mut().load_scene_data(scene)?;
         }
-        let viewport_aspect=if let Some([width,height])=viewport_size {
-            world.borrow_mut().set_projected_viewport(width,height).map_err(|e|Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID","Invalid physical viewport",e)))?;
-            Some(width as f64/height as f64)
-        } else {viewport_aspect};
+        let viewport_aspect = if let Some([width, height]) = viewport_size {
+            world
+                .borrow_mut()
+                .set_projected_viewport(width, height)
+                .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
+            Some(width as f64 / height as f64)
+        } else {
+            viewport_aspect
+        };
         Self::with_world(
             config,
             paths,
@@ -499,25 +477,27 @@ fn source_modules(
 ) -> Result<ScriptModules, Box<Diagnostic>> {
     let module_count = script_modules.len().max(script_module_bytecode.len());
     if module_count > MAX_SCRIPT_MODULES {
-        return Err(Box::new(Diagnostic::error("SCRIPT_MODULE_LIMIT", "Too many script modules",
-            format!("{module_count} modules exceed the limit of {MAX_SCRIPT_MODULES}."))));
+        return Err(Box::new(Diagnostic::error(
+            "SCRIPT_MODULE_LIMIT",
+            "Too many script modules",
+            format!("{module_count} modules exceed the limit of {MAX_SCRIPT_MODULES}."),
+        )));
     }
     match (script_modules.is_empty(), script_module_bytecode.is_empty()) {
         (_, true) => Ok(ScriptModules::Source(Rc::new(script_modules))),
         (true, false) => Ok(ScriptModules::Bytecode(Rc::new(script_module_bytecode))),
-        (false, false) => Err(Box::new(Diagnostic::error("SCRIPT_MODULE_CONFLICT", "Modules declared twice",
-            "Declare either script_modules or script_module_bytecode."))),
+        (false, false) => Err(Box::new(Diagnostic::error(
+            "SCRIPT_MODULE_CONFLICT",
+            "Modules declared twice",
+            "Declare either script_modules or script_module_bytecode.",
+        ))),
     }
 }
 
 /// The paths of a project that lives in memory; the entry script defaults to
 /// `main.luau`.
 fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
-    let script_name = if config.entry_script.is_empty() {
-        "main.luau".to_string()
-    } else {
-        config.entry_script.clone()
-    };
+    let script_name = if config.entry_script.is_empty() { "main.luau".to_string() } else { config.entry_script.clone() };
     config.entry_script = script_name.clone();
     ProjectPaths {
         root: PathBuf::from("<memory>"),
@@ -533,8 +513,8 @@ fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
 /// A file-backed project reads its on-demand data from the project folder.
 #[cfg(feature = "dev-tools")]
 fn read_deferred_data_from(data_assets: &RefCell<crate::data_assets::DataAssets>, root: PathBuf) {
-    data_assets.borrow_mut().reader.0=Some(Box::new(move |source| {
-        let file=crate::project::resolve_project_path(&root,source).map_err(|e|e.explanation)?;
-        std::fs::read(file).map_err(|e|e.to_string())
+    data_assets.borrow_mut().reader.0 = Some(Box::new(move |source| {
+        let file = crate::project::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
+        std::fs::read(file).map_err(|e| e.to_string())
     }));
 }

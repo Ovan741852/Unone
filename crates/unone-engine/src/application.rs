@@ -45,9 +45,7 @@ mod tests {
         world.application.set_escape_behavior("action").unwrap();
         world.application.request_quit();
         world.load_scene_data(crate::parse_scene_fragment(r#"{"entities":[]}"#).unwrap()).unwrap();
-        assert_eq!(world.application, ApplicationState {
-            escape_behavior: EscapeBehavior::Action, quit_requested: true,
-        });
+        assert_eq!(world.application, ApplicationState { escape_behavior: EscapeBehavior::Action, quit_requested: true });
     }
 }
 

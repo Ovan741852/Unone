@@ -57,36 +57,49 @@ pub(super) fn wants_webp(asset: &AssetSpec) -> bool {
 // Only the build host encodes WebP. Keep the encoder out of both player runtimes.
 /// An audio asset declared as FLAC: its importer gives PCM WAV bytes and the file holds them compressed losslessly.
 pub(super) fn wants_flac(asset: &AssetSpec) -> bool {
-    asset.kind == "audio" && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
-        || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("flac")))
+    asset.kind == "audio"
+        && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
+            || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("flac")))
 }
 
 /// An audio asset declared as MP3: its importer gives PCM WAV bytes and the file holds them as LAME VBR MP3.
 pub(super) fn wants_mp3(asset: &AssetSpec) -> bool {
-    asset.kind == "audio" && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
-        || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("mp3")))
+    asset.kind == "audio"
+        && (Path::new(&asset.source).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+            || asset.encoding.as_ref().is_some_and(|e| e.format.eq_ignore_ascii_case("mp3")))
 }
 
 fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diagnostic>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let python = std::env::var_os("UNONE_PYTHON")
-        .unwrap_or_else(|| if cfg!(windows) { "python".into() } else { "python3".into() });
+    let python = std::env::var_os("UNONE_PYTHON").unwrap_or_else(|| if cfg!(windows) { "python".into() } else { "python3".into() });
     let mut child = Command::new(&python)
-        .arg("-I").arg("-c").arg(include_str!("../import_webp.py"))
-        .arg(width.to_string()).arg(height.to_string())
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|e| error("IMPORT_ENCODE_FAILED", format!(
-            "Lossless WebP import requires Python with Pillow/libwebp. Set UNONE_PYTHON to its executable ({python:?}: {e})."
-        )))?;
+        .arg("-I")
+        .arg("-c")
+        .arg(include_str!("../import_webp.py"))
+        .arg(width.to_string())
+        .arg(height.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            error(
+                "IMPORT_ENCODE_FAILED",
+                format!("Lossless WebP import requires Python with Pillow/libwebp. Set UNONE_PYTHON to its executable ({python:?}: {e})."),
+            )
+        })?;
     let write = child.stdin.take().expect("piped input").write_all(rgba);
     let output = child.wait_with_output().map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string()))?;
     if !output.status.success() {
-        return Err(error("IMPORT_ENCODE_FAILED", format!(
-            "Lossless WebP import failed with {python:?}. Set UNONE_PYTHON to a Python with Pillow/libwebp. {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        return Err(error(
+            "IMPORT_ENCODE_FAILED",
+            format!(
+                "Lossless WebP import failed with {python:?}. Set UNONE_PYTHON to a Python with Pillow/libwebp. {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
     }
     write.map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string()))?;
     if !output.stdout.starts_with(b"RIFF") || output.stdout.get(8..16) != Some(b"WEBPVP8L") {
@@ -97,10 +110,12 @@ fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Box<Diag
 
 pub(super) fn encode(value: &ImportValue, asset: &AssetSpec) -> Result<Vec<u8>, Box<Diagnostic>> {
     match value {
-        ImportValue::Bytes(bytes) if wants_flac(asset) => crate::flac::encode_wav(bytes)
-            .map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id))),
-        ImportValue::Bytes(bytes) if wants_mp3(asset) => crate::mp3::encode_wav(bytes)
-            .map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id))),
+        ImportValue::Bytes(bytes) if wants_flac(asset) => {
+            crate::flac::encode_wav(bytes).map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id)))
+        }
+        ImportValue::Bytes(bytes) if wants_mp3(asset) => {
+            crate::mp3::encode_wav(bytes).map_err(|e| error("IMPORT_ENCODE_FAILED", format!("asset '{}': {e}", asset.id)))
+        }
         ImportValue::Bytes(bytes) => Ok(bytes.clone()),
         // Products are read by hosts, not people: no indentation (it tripled large tables).
         ImportValue::Json(value) => serde_json::to_vec(value).map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string())),
@@ -113,10 +128,11 @@ pub(super) fn encode(value: &ImportValue, asset: &AssetSpec) -> Result<Vec<u8>, 
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             encoder.set_compression(png::Compression::High);
-            encoder.write_header().and_then(|mut writer| writer.write_image_data(rgba))
+            encoder
+                .write_header()
+                .and_then(|mut writer| writer.write_image_data(rgba))
                 .map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string()))?;
-            if let Some(indexed) = indexed_png(*width, *height, rgba)
-                .map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string()))?
+            if let Some(indexed) = indexed_png(*width, *height, rgba).map_err(|e| error("IMPORT_ENCODE_FAILED", e.to_string()))?
                 && indexed.len() < bytes.len()
             {
                 return Ok(indexed);
@@ -128,7 +144,12 @@ pub(super) fn encode(value: &ImportValue, asset: &AssetSpec) -> Result<Vec<u8>, 
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum ImageEncoding { Png(u8), Webp(u8), Flac(u8), Mp3(u8) }
+pub(super) enum ImageEncoding {
+    Png(u8),
+    Webp(u8),
+    Flac(u8),
+    Mp3(u8),
+}
 
 /// The engine encoding a product passes through on its way into the asset's file; None writes it as it is.
 pub(super) fn product_encoding(value: &ImportValue, asset: &AssetSpec) -> Option<ImageEncoding> {

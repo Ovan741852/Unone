@@ -34,7 +34,11 @@ end}
 
 fn project(root: &Path, display: Value) {
     fs::create_dir_all(root.join("scripts")).unwrap();
-    fs::write(root.join("project.unone.json"), json!({"name": "pixels", "entry_script": "scripts/main.luau", "display": display}).to_string()).unwrap();
+    fs::write(
+        root.join("project.unone.json"),
+        json!({"name": "pixels", "entry_script": "scripts/main.luau", "display": display}).to_string(),
+    )
+    .unwrap();
     fs::write(root.join("scripts/main.luau"), SCRIPT).unwrap();
 }
 
@@ -67,7 +71,9 @@ fn run(display: Value, width: u32, height: u32, x: f64, y: f64) -> (Value, Value
     (serde_json::to_value(runtime.semantic_observations()).unwrap(), snapshot)
 }
 
-fn close(a: &Value, b: f64) -> bool { (a.as_f64().unwrap() - b).abs() < 1e-9 }
+fn close(a: &Value, b: f64) -> bool {
+    (a.as_f64().unwrap() - b).abs() < 1e-9
+}
 
 #[test]
 fn design_pixels_fit_the_design_size_and_extend_the_longer_side() {
@@ -80,7 +86,10 @@ fn design_pixels_fit_the_design_size_and_extend_the_longer_side() {
     // recomputed; the page's rect stays.
     let point = &seen["point"];
     assert!(close(&point["x"], 941.0 * 1280.0 / 1882.0) && close(&point["y"], 621.0 * 845.0 / 1242.0), "{point}");
-    assert_eq!((point["viewport"]["width"].as_u64(), point["viewport"]["height"].as_u64(), point["inside"].as_bool()), (Some(1280), Some(845), Some(true)));
+    assert_eq!(
+        (point["viewport"]["width"].as_u64(), point["viewport"]["height"].as_u64(), point["inside"].as_bool()),
+        (Some(1280), Some(845), Some(true))
+    );
     assert_eq!(point["viewport"]["css_width"].as_f64(), Some(1882.0));
     assert_eq!((seen["viewport_event"]["width"].as_u64(), seen["viewport_event"]["height"].as_u64()), (Some(1280), Some(845)));
     // The scissor the game gave in design pixels reaches the host in physical pixels, outward.
@@ -93,7 +102,10 @@ fn design_pixels_fit_the_design_size_and_extend_the_longer_side() {
     assert_eq!(seen["point"]["inside"].as_bool(), Some(true));
     // At the design size nothing changes.
     let (seen, snapshot) = run(json!({"width": 1280, "height": 720, "pixels": "design"}), 1280, 720, 10.5, 20.25);
-    assert_eq!((seen["view"]["width"].as_u64(), seen["view"]["height"].as_u64(), seen["view"]["scale"].as_f64()), (Some(1280), Some(720), Some(1.0)));
+    assert_eq!(
+        (seen["view"]["width"].as_u64(), seen["view"]["height"].as_u64(), seen["view"]["scale"].as_f64()),
+        (Some(1280), Some(720), Some(1.0))
+    );
     assert!(close(&seen["point"]["x"], 10.5) && close(&seen["point"]["y"], 20.25));
     assert_eq!(snapshot["projected_geometry"]["hud"]["scissor"], json!({"x": 0, "y": 0, "width": 640, "height": 360}));
 }
@@ -108,7 +120,11 @@ fn the_whole_buffer_maps_onto_the_viewport_exactly() {
     // 896x504 is 1280x720 at 0.7: design row 90 starts on physical row 63 exactly (not 62 by a float rounding).
     let dir = tempdir().unwrap();
     project(dir.path(), json!({"width": 1280, "height": 720, "pixels": "design"}));
-    fs::write(dir.path().join("scripts/main.luau"), SCRIPT.replace("scissor = {x = 0, y = 0, width = 640, height = 360}", "scissor = {x = 10, y = 90, width = 100, height = 100}")).unwrap();
+    fs::write(
+        dir.path().join("scripts/main.luau"),
+        SCRIPT.replace("scissor = {x = 0, y = 0, width = 640, height = 360}", "scissor = {x = 10, y = 90, width = 100, height = 100}"),
+    )
+    .unwrap();
     let mut runtime = EngineRuntime::load_with_seed(dir.path(), 1).unwrap();
     runtime.set_viewport_size(896, 504).unwrap();
     let snapshot = serde_json::to_value(runtime.tick_with_input(&InputFrame::default()).unwrap()).unwrap();
@@ -119,7 +135,11 @@ fn the_whole_buffer_maps_onto_the_viewport_exactly() {
 fn an_undeclared_pixel_unit_is_not_written_back() {
     let display: unone_engine::DisplayConfig = serde_json::from_value(json!({"width": 1280, "height": 720})).unwrap();
     assert_eq!(display.pixels, unone_engine::PixelUnit::Device);
-    assert_eq!(serde_json::to_value(display).unwrap(), json!({"width": 1280, "height": 720, "aspect": "expand"}), "a runtime without the field still loads it");
+    assert_eq!(
+        serde_json::to_value(display).unwrap(),
+        json!({"width": 1280, "height": 720, "aspect": "expand"}),
+        "a runtime without the field still loads it"
+    );
     let design: unone_engine::DisplayConfig = serde_json::from_value(json!({"width": 1280, "height": 720, "pixels": "design"})).unwrap();
     assert_eq!(serde_json::to_value(design).unwrap()["pixels"], "design");
 }
@@ -128,7 +148,10 @@ fn an_undeclared_pixel_unit_is_not_written_back() {
 fn device_pixels_are_the_drawing_buffer() {
     for display in [json!({"width": 1280, "height": 720}), json!({"width": 1280, "height": 720, "pixels": "device"})] {
         let (seen, snapshot) = run(display, 1882, 1242, 941.0, 621.0);
-        assert_eq!((seen["view"]["width"].as_u64(), seen["view"]["height"].as_u64(), seen["view"]["scale"].as_f64()), (Some(1882), Some(1242), Some(1.0)));
+        assert_eq!(
+            (seen["view"]["width"].as_u64(), seen["view"]["height"].as_u64(), seen["view"]["scale"].as_f64()),
+            (Some(1882), Some(1242), Some(1.0))
+        );
         assert!(close(&seen["point"]["x"], 941.0));
         assert_eq!(snapshot["projected_geometry"]["hud"]["scissor"], json!({"x": 0, "y": 0, "width": 640, "height": 360}));
     }

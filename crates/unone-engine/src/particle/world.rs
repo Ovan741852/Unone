@@ -31,27 +31,15 @@ impl Instance {
         self.emission_frames.unwrap_or(duration).min(duration)
     }
     fn reserved_particles(&self) -> u64 {
-        let emitted = if self.definition.looping {
-            self.definition.window_capacity()
-        } else {
-            self.definition.capacity_for(self.emission_frames())
-        };
+        let emitted =
+            if self.definition.looping { self.definition.window_capacity() } else { self.definition.capacity_for(self.emission_frames()) };
         emitted * self.origins.as_ref().map_or(1, |v| v.len() as u64)
     }
     fn max_lifetime(&self) -> u64 {
-        self.definition
-            .emitters
-            .iter()
-            .map(|e| u64::from(e.lifetime_frames))
-            .max()
-            .unwrap_or(0)
+        self.definition.emitters.iter().map(|e| u64::from(e.lifetime_frames)).max().unwrap_or(0)
     }
     fn position_at(&self, frame: u64) -> Vec3 {
-        self.path
-            .iter()
-            .rev()
-            .find(|(at, _)| *at <= frame)
-            .map_or(self.position, |(_, position)| *position)
+        self.path.iter().rev().find(|(at, _)| *at <= frame).map_or(self.position, |(_, position)| *position)
     }
 }
 
@@ -79,35 +67,14 @@ impl ParticleWorld {
     ) -> String {
         self.next += 1;
         let handle = format!("particle-{}", self.next);
-        let path = if origins.is_none() {
-            vec![(frame, position)]
-        } else {
-            Vec::new()
-        };
+        let path = if origins.is_none() { vec![(frame, position)] } else { Vec::new() };
         self.live.insert(
             handle.clone(),
-            Instance {
-                definition,
-                position,
-                origins,
-                path,
-                emission_frames: None,
-                seed,
-                started: frame,
-                scale,
-                rotation,
-            },
+            Instance { definition, position, origins, path, emission_frames: None, seed, started: frame, scale, rotation },
         );
         handle
     }
-    pub fn play(
-        &mut self,
-        effect: &str,
-        position: Vec3,
-        seed: u64,
-        frame: u64,
-        scale: f64,
-    ) -> Result<String, String> {
+    pub fn play(&mut self, effect: &str, position: Vec3, seed: u64, frame: u64, scale: f64) -> Result<String, String> {
         self.play_turned(effect, position, seed, frame, scale, 0.0)
     }
     /// `play` turned by `rotation` radians about +Z: one cone or line definition aimed any way.
@@ -123,11 +90,7 @@ impl ParticleWorld {
         validate_particle_vector(position)?;
         validate_scale(scale)?;
         validate_rotation(rotation)?;
-        let definition = self
-            .definitions
-            .get(effect)
-            .ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?
-            .clone();
+        let definition = self.definitions.get(effect).ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?.clone();
         definition.validate()?;
         if self.live.len() >= 64 || self.reserved_particles() + definition.capacity() > 4096 {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
@@ -151,15 +114,9 @@ impl ParticleWorld {
         for &position in &origins {
             validate_particle_vector(position)?;
         }
-        let definition = self
-            .definitions
-            .get(effect)
-            .ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?
-            .clone();
+        let definition = self.definitions.get(effect).ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?.clone();
         definition.validate()?;
-        if self.live.len() >= 64
-            || self.reserved_particles() + definition.capacity() * origins.len() as u64 > 4096
-        {
+        if self.live.len() >= 64 || self.reserved_particles() + definition.capacity() * origins.len() as u64 > 4096 {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
         Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), (scale, rotation)))
@@ -197,11 +154,7 @@ impl ParticleWorld {
             return false;
         };
         let age = frame.saturating_sub(instance.started).saturating_add(1);
-        let until = if instance.definition.looping {
-            age
-        } else {
-            age.min(u64::from(instance.definition.duration_frames))
-        };
+        let until = if instance.definition.looping { age } else { age.min(u64::from(instance.definition.duration_frames)) };
         instance.emission_frames = Some(instance.emission_frames().min(until));
         true
     }

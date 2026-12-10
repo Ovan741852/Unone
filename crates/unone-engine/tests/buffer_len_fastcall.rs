@@ -18,7 +18,10 @@ fn buffer_len_compiles_to_a_fast_call_like_string_len() {
 
 #[test]
 fn buffer_len_reports_roots_frozen_buffers_and_views_and_rejects_other_values() {
-    let runtime = EngineRuntime::load_source_with_seed("buffer-len", "main.luau", r#"
+    let runtime = EngineRuntime::load_source_with_seed(
+        "buffer-len",
+        "main.luau",
+        r#"
 return {start=function(api)
  local root = buffer.create(7)
  assert(buffer.len(root) == 7)
@@ -39,6 +42,10 @@ return {start=function(api)
  assert(not ok and string.find(message, 'buffer expected', 1, true), message)
  api.observation.set('buffer_len_checked', true)
 end, update=function() end}
-"#, None, 42).unwrap();
+"#,
+        None,
+        42,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["buffer_len_checked"], true);
 }

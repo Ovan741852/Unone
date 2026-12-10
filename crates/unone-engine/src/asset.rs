@@ -12,13 +12,8 @@ mod inspection;
 mod references;
 
 pub use active_bytes::{AssetReadReport, ResolvedAssetBytes, read, resolve_asset_bytes};
-pub use declaration::{
-    AssetCompanion, AssetEncoding, AssetImport, AssetManifest, AssetSpec, SUPPORTED_ASSET_KINDS,
-    manifest,
-};
-pub(crate) use declaration::{
-    load_active_asset_manifest, load_declared_manifest, load_for_pack, validate_asset_spec,
-};
+pub use declaration::{AssetCompanion, AssetEncoding, AssetImport, AssetManifest, AssetSpec, SUPPORTED_ASSET_KINDS, manifest};
+pub(crate) use declaration::{load_active_asset_manifest, load_declared_manifest, load_for_pack, validate_asset_spec};
 pub use init::{AssetInitReport, init_asset_manifest};
 pub use inspection::{AssetInspectBlocker, AssetInspectReport, inspect, inspect_strict};
 pub(crate) use references::read_scene_references;
@@ -26,19 +21,12 @@ pub use references::{AssetReference, StaticReferenceScope};
 
 /// Check that a path from project.unone.json lies inside the project root and
 /// resolve it as a project-relative path. Shared by every part of this module.
-fn project_path_from_path(
-    root: &Path,
-    path: &Path,
-    label: &str,
-) -> Result<PathBuf, Box<Diagnostic>> {
+fn project_path_from_path(root: &Path, path: &Path, label: &str) -> Result<PathBuf, Box<Diagnostic>> {
     let relative = path.strip_prefix(root).map_err(|_| {
         Box::new(Diagnostic::error(
             "ASSET_PATH_OUTSIDE_PROJECT",
             "Asset workflow path is outside the project root",
-            format!(
-                "{label} '{}' must be inside the project root.",
-                path.display()
-            ),
+            format!("{label} '{}' must be inside the project root.", path.display()),
         ))
     })?;
     resolve_project_path(root, &relative.to_string_lossy().replace('\\', "/"))
@@ -74,9 +62,7 @@ pub(crate) mod workflow_test_support {
         fs::write(root.join("assets/a.png"), b"page").unwrap();
         let packed = pack_project(root, None);
         assert!(packed.ok, "{packed:?}");
-        let installed = BundleManager::from_project(root)
-            .unwrap()
-            .install("content");
+        let installed = BundleManager::from_project(root).unwrap().install("content");
         assert!(installed.ok, "{installed:?}");
         dir
     }
@@ -87,13 +73,8 @@ pub(crate) mod workflow_test_support {
 
     pub fn cache_path(root: &Path, bundle_id: &str) -> PathBuf {
         let manifest = bundle_manifest(root);
-        let spec = manifest
-            .bundles
-            .iter()
-            .find(|spec| spec.id == bundle_id)
-            .unwrap();
-        root.join(".unone/cache/bundles")
-            .join(format!("{}.bundle", spec.sha256))
+        let spec = manifest.bundles.iter().find(|spec| spec.id == bundle_id).unwrap();
+        root.join(".unone/cache/bundles").join(format!("{}.bundle", spec.sha256))
     }
 
     // Re-sign and install deliberately invalid inner payloads so tests reach
@@ -101,20 +82,12 @@ pub(crate) mod workflow_test_support {
     pub fn replace_installed_bundle(root: &Path, bundle_id: &str, bytes: &[u8]) {
         let manager = BundleManager::from_project(root).unwrap();
         let mut manifest = bundle_manifest(root);
-        let spec = manifest
-            .bundles
-            .iter_mut()
-            .find(|spec| spec.id == bundle_id)
-            .unwrap();
+        let spec = manifest.bundles.iter_mut().find(|spec| spec.id == bundle_id).unwrap();
         spec.source = format!("bundles/test-{bundle_id}.bin");
         spec.size_bytes = bytes.len() as u64;
         spec.sha256 = digest_bytes(bytes);
         fs::write(root.join(&spec.source), bytes).unwrap();
-        fs::write(
-            root.join("bundles/manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        fs::write(root.join("bundles/manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         let installed = manager.install("content");
         assert!(installed.ok, "{installed:?}");
     }
@@ -152,18 +125,9 @@ mod tests {
             r#"{"version":1,"assets":[{"id":"asset://same","source":"assets/a.svg","kind":"texture2d","bundle":"content"},{"id":"asset://same","source":"assets/a.svg","kind":"texture2d","bundle":"content"}]}"#,
         )
         .unwrap();
-        assert_eq!(
-            super::manifest(dir.path()).diagnostics[0].code,
-            "ASSET_MANIFEST_DUPLICATE_ID"
-        );
-        assert_eq!(
-            read(dir.path(), "asset://same", None, None).diagnostics[0].code,
-            "ASSET_MANIFEST_DUPLICATE_ID"
-        );
-        assert_eq!(
-            describe_asset(dir.path(), "asset://same").diagnostics[0].code,
-            "ASSET_MANIFEST_DUPLICATE_ID"
-        );
+        assert_eq!(super::manifest(dir.path()).diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
+        assert_eq!(read(dir.path(), "asset://same", None, None).diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
+        assert_eq!(describe_asset(dir.path(), "asset://same").diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
     }
 
     #[test]
@@ -181,10 +145,7 @@ mod tests {
             r#"{"version":1,"assets":[{"id":"asset://a","source":"assets/a.svg","kind":"texture2d","bundle":"content","files":["../outside.atlas"]}]}"#,
         )
         .unwrap();
-        assert_eq!(
-            inspect(dir.path()).diagnostics[0].code,
-            "ASSET_SOURCE_OUTSIDE_PROJECT"
-        );
+        assert_eq!(inspect(dir.path()).diagnostics[0].code, "ASSET_SOURCE_OUTSIDE_PROJECT");
         let packed = pack_project(dir.path(), None);
         assert!(!packed.ok, "out-of-scope companion must not be packed");
         assert!(!packed.diagnostics.is_empty());

@@ -12,12 +12,7 @@ pub(super) struct History {
     sampled_peak: usize,
 }
 impl EngineRuntime {
-    pub fn memory_sample(
-        &mut self,
-        label: &str,
-        collect: bool,
-        warmup: bool,
-    ) -> Result<Json, Box<Diagnostic>> {
+    pub fn memory_sample(&mut self, label: &str, collect: bool, warmup: bool) -> Result<Json, Box<Diagnostic>> {
         if label.is_empty() || label.len() > 160 {
             return Err(Box::new(Diagnostic::error(
                 "MEMORY_LABEL_INVALID",
@@ -29,13 +24,10 @@ impl EngineRuntime {
         let before = self.script.lua.used_memory();
         let gc_ms = if collect {
             let start = Instant::now();
-            self.script.lua.gc_collect().map_err(|e| {
-                Box::new(Diagnostic::error(
-                    "MEMORY_GC_FAILED",
-                    "Explicit Luau full collection failed",
-                    e.to_string(),
-                ))
-            })?;
+            self.script
+                .lua
+                .gc_collect()
+                .map_err(|e| Box::new(Diagnostic::error("MEMORY_GC_FAILED", "Explicit Luau full collection failed", e.to_string())))?;
             Some(start.elapsed().as_secs_f64() * 1000.0)
         } else {
             None
@@ -83,10 +75,7 @@ fn report(h: &History) -> Json {
     let mut groups: BTreeMap<String, Vec<&Json>> = BTreeMap::new();
     for s in &h.samples {
         if s["collected"] == true && s["warmup"] == false {
-            groups
-                .entry(s["label"].as_str().unwrap().into())
-                .or_default()
-                .push(s);
+            groups.entry(s["label"].as_str().unwrap().into()).or_default().push(s);
         }
     }
     let trends: Vec<Json> = groups.into_iter().map(|(label, samples)| {
@@ -116,23 +105,13 @@ mod tests {
     use crate::project::InputFrame;
     #[test]
     fn collecting_idle_vm_does_not_retain_history_in_lua() {
-        let mut r = EngineRuntime::load_source(
-            "idle",
-            "main.luau",
-            "return {start=function()end,update=function()end}",
-            None,
-        )
-        .unwrap();
+        let mut r = EngineRuntime::load_source("idle", "main.luau", "return {start=function()end,update=function()end}", None).unwrap();
         for _ in 0..16 {
             r.memory_sample("idle", true, false).unwrap();
         }
         let report = r.memory_report();
         let samples = report["samples"].as_array().unwrap();
-        assert!(
-            samples
-                .windows(2)
-                .all(|w| w[0]["lua_used_after_bytes"] == w[1]["lua_used_after_bytes"])
-        );
+        assert!(samples.windows(2).all(|w| w[0]["lua_used_after_bytes"] == w[1]["lua_used_after_bytes"]));
         assert_eq!(report["trends"][0]["retained_delta_bytes"], 0);
         assert_eq!(report["trends"][0]["retained_min_bytes"], report["trends"][0]["retained_max_bytes"]);
         // Every sample was taken at tick 0: no slope to report.
@@ -159,27 +138,13 @@ mod tests {
             r.tick().unwrap();
             r.memory_sample("idle", true, false).unwrap();
         }
-        assert_eq!(
-            r.memory_report()["trends"][0]["assessment"],
-            "growing_retained_heap_investigate"
-        );
+        assert_eq!(r.memory_report()["trends"][0]["assessment"], "growing_retained_heap_investigate");
         assert!(r.memory_report()["trends"][0]["retained_slope_bytes_per_1000_ticks"].as_i64().unwrap() > 0);
-        let before = r.memory_report()["samples"][3]["lua_used_after_bytes"]
-            .as_u64()
+        let before = r.memory_report()["samples"][3]["lua_used_after_bytes"].as_u64().unwrap();
+        r.tick_with_input(&InputFrame { actions: BTreeMap::from([("release".into(), true)]), pointer: None, ..InputFrame::default() })
             .unwrap();
-        r.tick_with_input(&InputFrame {
-            actions: BTreeMap::from([("release".into(), true)]),
-            pointer: None,
-            ..InputFrame::default()
-        })
-        .unwrap();
         let result = r.memory_sample("released", true, false).unwrap();
-        assert!(
-            result["samples"][4]["lua_used_after_bytes"]
-                .as_u64()
-                .unwrap()
-                < before
-        );
+        assert!(result["samples"][4]["lua_used_after_bytes"].as_u64().unwrap() < before);
         for _ in 0..130 {
             r.memory_sample("idle", false, false).unwrap();
         }

@@ -211,10 +211,12 @@ mod tests {
 
     fn vm() -> Lua {
         let lua = Lua::new();
-        let sleep = lua.create_function(|_, ms: u64| {
-            thread::sleep(Duration::from_millis(ms));
-            Ok(())
-        }).unwrap();
+        let sleep = lua
+            .create_function(|_, ms: u64| {
+                thread::sleep(Duration::from_millis(ms));
+                Ok(())
+            })
+            .unwrap();
         lua.globals().set("sleepMs", sleep).unwrap();
         lua
     }
@@ -282,7 +284,8 @@ mod tests {
             },
             source: "return {start=function(api) end, update=function(api) while true do end end}".into(),
             ..Default::default()
-        }).unwrap();
+        })
+        .unwrap();
         runtime.preview_request(super::super::PreviewRequest::ProfileStart { sampling: true }).unwrap();
         assert_eq!(runtime.tick().unwrap_err().code, CODE);
     }

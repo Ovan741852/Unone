@@ -5,14 +5,11 @@ mod program_cache;
 mod schedule;
 mod worker;
 
-pub(super) use schedule::{ScheduleOptions, pump_schedules};
 pub(super) use binary::execute_binary;
 pub(super) use host::execute_host;
-use schedule::Schedule;
-use worker::{Reply, Work, execute};
-#[cfg(not(target_arch = "wasm32"))]
-use worker::Pool;
 use mlua::{Buffer, Function};
+use schedule::Schedule;
+pub(super) use schedule::{ScheduleOptions, pump_schedules};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -22,6 +19,9 @@ use std::{
     },
     time::Instant,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use worker::Pool;
+use worker::{Reply, Work, execute};
 
 pub const MAX_JOBS: usize = 16;
 pub const PER_TICK: usize = 4;
@@ -41,9 +41,7 @@ fn hash(b: &[u8]) -> String {
 fn native_workers() -> usize {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::thread::available_parallelism()
-            .map(|n| n.get().saturating_sub(1).min(2))
-            .unwrap_or(0)
+        std::thread::available_parallelism().map(|n| n.get().saturating_sub(1).min(2)).unwrap_or(0)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -164,10 +162,7 @@ impl Jobs {
         if self.schedules.len() >= MAX_JOBS {
             return Err(err("JOB_SCHEDULE_LIMIT"));
         }
-        self.schedule_sequence = self
-            .schedule_sequence
-            .checked_add(1)
-            .ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
+        self.schedule_sequence = self.schedule_sequence.checked_add(1).ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
         let id = format!("schedule:{}:{:020}", self.epoch, self.schedule_sequence);
         self.schedules.insert(
             id.clone(),
@@ -232,12 +227,7 @@ impl Jobs {
         if !self.loading {
             return Err(err("JOB_REGISTER_DURING_PLAY"));
         }
-        if id.is_empty()
-            || id.len() > 64
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
             return Err(err("JOB_OPERATION_INVALID"));
         }
         if source.is_empty() || source.len() > MAX_SOURCE {
@@ -246,22 +236,11 @@ impl Jobs {
         if !self.operations.contains_key(&id) && self.operations.len() >= MAX_OPERATIONS {
             return Err(err("JOB_OPERATION_LIMIT"));
         }
-        self.operations.insert(
-            id.clone(),
-            Operation {
-                path: format!("jobs/{id}.luau"),
-                hash: hash(source.as_bytes()),
-                source: source.into(),
-            },
-        );
+        self.operations
+            .insert(id.clone(), Operation { path: format!("jobs/{id}.luau"), hash: hash(source.as_bytes()), source: source.into() });
         Ok(())
     }
-    pub fn register_file(
-        &mut self,
-        id: String,
-        source: String,
-        path: String,
-    ) -> Result<(), String> {
+    pub fn register_file(&mut self, id: String, source: String, path: String) -> Result<(), String> {
         if path.len() > 256 {
             return Err(err("JOB_MODULE_PATH_INVALID"));
         }
@@ -274,10 +253,7 @@ impl Jobs {
         if !self.updating {
             return Err(err("JOB_SUBMIT_OUTSIDE_UPDATE"));
         }
-        let op = self
-            .operations
-            .get(&operation)
-            .ok_or_else(|| err("JOB_OPERATION_UNKNOWN"))?;
+        let op = self.operations.get(&operation).ok_or_else(|| err("JOB_OPERATION_UNKNOWN"))?;
         if input.len() > MAX_BYTES {
             return Err(err("JOB_INPUT_TOO_LARGE"));
         }
@@ -287,10 +263,7 @@ impl Jobs {
         if self.reserved() + input.len() + MAX_BYTES > MAX_RESERVED {
             return Err(err("JOB_TOTAL_BYTES_LIMIT"));
         }
-        self.sequence = self
-            .sequence
-            .checked_add(1)
-            .ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
+        self.sequence = self.sequence.checked_add(1).ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
         let id = format!("{}:{:020}", self.epoch, self.sequence);
         let cancelled = Arc::new(AtomicBool::new(false));
         let entry = Entry {
@@ -315,9 +288,7 @@ impl Jobs {
         Ok(id)
     }
     fn validate_id(&self, id: &str) -> Result<(), String> {
-        let (epoch, _) = id
-            .split_once(':')
-            .ok_or_else(|| err("JOB_HANDLE_INVALID"))?;
+        let (epoch, _) = id.split_once(':').ok_or_else(|| err("JOB_HANDLE_INVALID"))?;
         if epoch.parse::<u64>().ok() != Some(self.epoch) {
             return Err(err("JOB_HANDLE_STALE"));
         }
@@ -340,29 +311,19 @@ impl Jobs {
     pub fn cancel(&mut self, id: String) -> Result<(), String> {
         self.alive()?;
         if id.starts_with("schedule:") {
-            let s = self
-                .schedules
-                .remove(&id)
-                .ok_or_else(|| err("JOB_SCHEDULE_UNKNOWN"))?;
+            let s = self.schedules.remove(&id).ok_or_else(|| err("JOB_SCHEDULE_UNKNOWN"))?;
             if let Some(pending) = s.pending {
                 self.cancel(pending)?;
             }
             return Ok(());
         }
         self.validate_id(&id)?;
-        self.entries
-            .remove(&id)
-            .unwrap()
-            .cancelled
-            .store(true, Ordering::Relaxed);
+        self.entries.remove(&id).unwrap().cancelled.store(true, Ordering::Relaxed);
         Ok(())
     }
     pub fn reset(&mut self) -> Result<(), String> {
         self.alive()?;
-        self.epoch = self
-            .epoch
-            .checked_add(1)
-            .ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
+        self.epoch = self.epoch.checked_add(1).ok_or_else(|| err("JOB_HANDLE_EXHAUSTED"))?;
         self.invalidate();
         self.sequence = 0;
         Ok(())
@@ -386,13 +347,7 @@ impl Jobs {
         if recording {
             self.metrics.barrier_ms += started.elapsed().as_secs_f64() * 1000.;
         }
-        if let Some(error) = self
-            .entries
-            .values()
-            .filter_map(|e| e.reply.as_ref())
-            .find_map(|r| r.output.as_ref().err())
-            .cloned()
-        {
+        if let Some(error) = self.entries.values().filter_map(|e| e.reply.as_ref()).find_map(|r| r.output.as_ref().err()).cloned() {
             self.fail(error.clone());
             return Err(error);
         }
@@ -408,24 +363,12 @@ impl Jobs {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.drain();
-            while !self.external
-                && self
-                    .entries
-                    .values()
-                    .any(|e| !e.delivered && e.reply.is_none())
-            {
-                let reply = self
-                    .receive
-                    .recv()
-                    .map_err(|_| err("JOB_EXECUTOR_DISCONNECTED"))?;
+            while !self.external && self.entries.values().any(|e| !e.delivered && e.reply.is_none()) {
+                let reply = self.receive.recv().map_err(|_| err("JOB_EXECUTOR_DISCONNECTED"))?;
                 self.accept(reply);
             }
         }
-        if self
-            .entries
-            .values()
-            .any(|e| !e.delivered && e.reply.is_none())
-        {
+        if self.entries.values().any(|e| !e.delivered && e.reply.is_none()) {
             return Err(err("JOB_BARRIER_NOT_READY"));
         }
         Ok(())
@@ -435,10 +378,7 @@ impl Jobs {
     fn deliver(&mut self, frame: u64, recording: bool) {
         for (id, entry) in &mut self.entries {
             if !entry.delivered {
-                let reply = entry
-                    .reply
-                    .as_ref()
-                    .expect("committed job has a result at barrier");
+                let reply = entry.reply.as_ref().expect("committed job has a result at barrier");
                 let output = reply.output.as_ref().unwrap();
                 entry.delivered = true;
                 if !recording {
@@ -471,19 +411,11 @@ impl Jobs {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.drain();
-            if !self.inline
-                && self.entries.values().any(|e| e.work.is_some())
-                && self.pool.is_none()
-            {
+            if !self.inline && self.entries.values().any(|e| e.work.is_some()) && self.pool.is_none() {
                 self.pool = Some(Arc::new(Pool::new(self.workers)?));
             }
         }
-        let ids: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| e.work.is_some())
-            .map(|(id, _)| id.clone())
-            .collect();
+        let ids: Vec<_> = self.entries.iter().filter(|(_, e)| e.work.is_some()).map(|(id, _)| id.clone()).collect();
         for id in ids {
             let work = self.entries.get_mut(&id).unwrap().work.take().unwrap();
             if self.inline {
@@ -547,11 +479,17 @@ end, update=function(api)
 end}
 "#;
     fn runtime(source: &str) -> EngineRuntime {
-        HostProject::parse(&serde_json::to_vec(&serde_json::json!({"config":{"name":"jobs-test","systems":{"jobs":true}},"script":source})).unwrap()).unwrap().into_runtime(42).unwrap()
+        HostProject::parse(
+            &serde_json::to_vec(&serde_json::json!({"config":{"name":"jobs-test","systems":{"jobs":true}},"script":source})).unwrap(),
+        )
+        .unwrap()
+        .into_runtime(42)
+        .unwrap()
     }
     #[test]
     fn cached_program_keeps_fresh_globals_upvalues_and_current_path() {
-        let source: Arc<str> = "counter = (counter or 0) + 1; local n=0; return function(b) n+=1; buffer.writeu8(b,0,counter+n); return b end".into();
+        let source: Arc<str> =
+            "counter = (counter or 0) + 1; local n=0; return function(b) n+=1; buffer.writeu8(b,0,counter+n); return b end".into();
         for _ in 0..3 {
             let reply = execute(Work {
                 id: "isolation".into(),
@@ -588,27 +526,23 @@ end}
         let mut a = runtime(SOURCE);
         let mut b = runtime(SOURCE);
         b.cells.jobs.borrow_mut().inline = true;
-        a.jobs_host_request(serde_json::json!({"kind":"configure","workers":2}))
-            .unwrap();
+        a.jobs_host_request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
         for _ in 0..30 {
             let x = a.tick().unwrap();
             let y = b.tick().unwrap();
-            assert_eq!(
-                observation_digest(&x).unwrap(),
-                observation_digest(&y).unwrap()
-            );
-            let packet = a
-                .jobs_binary_request(
-                    &binary::packet(&serde_json::json!({"kind":"drain"}), &[]).unwrap(),
-                )
-                .unwrap();
+            assert_eq!(observation_digest(&x).unwrap(), observation_digest(&y).unwrap());
+            let packet = a.jobs_binary_request(&binary::packet(&serde_json::json!({"kind":"drain"}), &[]).unwrap()).unwrap();
             let (header, data) = binary::split(&packet).unwrap();
             let header: serde_json::Value = serde_json::from_slice(header).unwrap();
             for task in header["tasks"].as_array().unwrap().iter().rev() {
                 assert!(task.get("input").is_none());
                 let offset = task["offset"].as_u64().unwrap() as usize;
                 let length = task["byte_length"].as_u64().unwrap() as usize;
-                let request=binary::packet(&serde_json::json!({"kind":"execute","id":task["id"],"path":task["path"],"source":task["source"]}),&data[offset..offset+length]).unwrap();
+                let request = binary::packet(
+                    &serde_json::json!({"kind":"execute","id":task["id"],"path":task["path"],"source":task["source"]}),
+                    &data[offset..offset + length],
+                )
+                .unwrap();
                 let reply = EngineRuntime::execute_job_binary(&request).unwrap();
                 a.jobs_binary_request(&reply).unwrap();
                 assert!(a.jobs_binary_request(&reply).is_err());
@@ -617,23 +551,19 @@ end}
     }
     #[test]
     fn external_executor_matches_inline_with_reversed_completion_order() {
-        let source=SOURCE.replace("id=api.jobs.submit('twice',input)","id=api.jobs.submit('twice',input);local extra=api.jobs.submit('twice',input);api.jobs.cancel(extra)");
+        let source = SOURCE.replace(
+            "id=api.jobs.submit('twice',input)",
+            "id=api.jobs.submit('twice',input);local extra=api.jobs.submit('twice',input);api.jobs.cancel(extra)",
+        );
         let mut external = runtime(&source);
         let mut inline = runtime(&source);
         inline.cells.jobs.borrow_mut().inline = true;
-        external
-            .jobs_host_request(serde_json::json!({"kind":"configure","workers":2}))
-            .unwrap();
+        external.jobs_host_request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
         for _ in 0..30 {
             let a = external.tick().unwrap();
             let b = inline.tick().unwrap();
-            assert_eq!(
-                observation_digest(&a).unwrap(),
-                observation_digest(&b).unwrap()
-            );
-            let tasks = external
-                .jobs_host_request(serde_json::json!({"kind":"drain"}))
-                .unwrap();
+            assert_eq!(observation_digest(&a).unwrap(), observation_digest(&b).unwrap());
+            let tasks = external.jobs_host_request(serde_json::json!({"kind":"drain"})).unwrap();
             for task in tasks["tasks"].as_array().unwrap().iter().rev() {
                 let reply = execute_host(task.clone()).unwrap();
                 external.jobs_host_request(reply.clone()).unwrap();
@@ -648,10 +578,7 @@ end}
         );
         let weak = std::rc::Rc::downgrade(&r.cells.jobs);
         drop(r);
-        assert!(
-            weak.upgrade().is_none(),
-            "Closure registry must not strongly own its VM"
-        );
+        assert!(weak.upgrade().is_none(), "Closure registry must not strongly own its VM");
     }
     #[test]
     fn schedules_use_fresh_closures_next_tick_results_and_finite_counts() {
@@ -668,10 +595,7 @@ end,update=function(api)n+=1 end}"#;
         for tick in 1..=10 {
             let x = a.tick().unwrap();
             let y = b.tick().unwrap();
-            assert_eq!(
-                observation_digest(&x).unwrap(),
-                observation_digest(&y).unwrap()
-            );
+            assert_eq!(observation_digest(&x).unwrap(), observation_digest(&y).unwrap());
             if tick == 1 {
                 assert!(!x.observations.contains_key("value"));
             }
@@ -685,22 +609,13 @@ end,update=function(api)n+=1 end}"#;
     }
     #[test]
     fn schedule_options_and_callback_failures_are_explicit() {
-        for opts in [
-            "{every_ticks=0}",
-            "{every_ticks=1.5}",
-            "{every_ticks=1,times=0}",
-            "{every_ticks=1,typo=4}",
-        ] {
+        for opts in ["{every_ticks=0}", "{every_ticks=1.5}", "{every_ticks=1,times=0}", "{every_ticks=1,typo=4}"] {
             let source = format!(
                 "return {{start=function(api)api.jobs.register('a','return function(b)return b end');api.jobs.schedule('a',{opts},function()return buffer.create(0)end,function()end)end,update=function()end}}"
             );
-            let payload=serde_json::to_vec(&serde_json::json!({"config":{"name":"invalid","systems":{"jobs":true}},"script":source})).unwrap();
-            assert!(
-                HostProject::parse(&payload)
-                    .unwrap()
-                    .into_runtime(42)
-                    .is_err()
-            );
+            let payload =
+                serde_json::to_vec(&serde_json::json!({"config":{"name":"invalid","systems":{"jobs":true}},"script":source})).unwrap();
+            assert!(HostProject::parse(&payload).unwrap().into_runtime(42).is_err());
         }
         let mut r = runtime(
             "return {start=function(api)api.jobs.register('a','return function(b)return b end');api.jobs.schedule('a',{every_ticks=1},function()error('prepare failed')end,function()end)end,update=function()end}",
@@ -711,18 +626,9 @@ end,update=function(api)n+=1 end}"#;
     #[test]
     fn file_modules_require_complete_payload_and_preserve_error_location() {
         let mut payload = serde_json::json!({"config":{"name":"modules","systems":{"jobs":true},"job_scripts":{"a":"jobs/copy.luau"}},"script":"return {start=function()end,update=function(api)api.jobs.submit('a',buffer.create(0))end}"});
-        assert!(
-            HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-                .unwrap()
-                .into_runtime(42)
-                .is_err()
-        );
-        payload["job_sources"] =
-            serde_json::json!({"a":"return function(b)error('module failure')end"});
-        let mut r = HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-            .unwrap()
-            .into_runtime(42)
-            .unwrap();
+        assert!(HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).is_err());
+        payload["job_sources"] = serde_json::json!({"a":"return function(b)error('module failure')end"});
+        let mut r = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
         r.tick().unwrap();
         let e = r.tick().unwrap_err();
         assert!(e.explanation.contains("jobs/copy.luau"));
@@ -735,10 +641,7 @@ end,update=function(api)n+=1 end}"#;
         for frame in 1..=30 {
             let a = threaded.tick().unwrap();
             let b = inline.tick().unwrap();
-            assert_eq!(
-                observation_digest(&a).unwrap(),
-                observation_digest(&b).unwrap()
-            );
+            assert_eq!(observation_digest(&a).unwrap(), observation_digest(&b).unwrap());
             if frame > 1 {
                 assert_eq!(a.observations["value"], (frame - 1) * 2);
             }
@@ -751,22 +654,10 @@ end,update=function(api)n+=1 end}"#;
         let mut r = runtime(
             "return {start=function(api) api.jobs.register('a','return function(b) return b end') end, update=function(api) local id=api.jobs.submit('a',buffer.create(0));api.jobs.take(id) end}",
         );
-        assert!(
-            r.tick()
-                .unwrap_err()
-                .explanation
-                .contains("JOB_RESULT_NEXT_TICK")
-        );
+        assert!(r.tick().unwrap_err().explanation.contains("JOB_RESULT_NEXT_TICK"));
         assert_eq!(r.observe().frame, 0);
-        let mut r = runtime(
-            "return {start=function() end, update=function(api) api.jobs.submit('missing',buffer.create(0)) end}",
-        );
-        assert!(
-            r.tick()
-                .unwrap_err()
-                .explanation
-                .contains("JOB_OPERATION_UNKNOWN")
-        );
+        let mut r = runtime("return {start=function() end, update=function(api) api.jobs.submit('missing',buffer.create(0)) end}");
+        assert!(r.tick().unwrap_err().explanation.contains("JOB_OPERATION_UNKNOWN"));
     }
     #[test]
     fn cancellation_and_game_reset_reject_late_handles() {
@@ -793,33 +684,19 @@ end,update=function(api)n+=1 end}"#;
         for _ in 0..15 {
             r.tick().unwrap();
         }
-        assert!(
-            r.tick()
-                .unwrap_err()
-                .explanation
-                .contains("JOB_TOTAL_BYTES_LIMIT")
-        );
+        assert!(r.tick().unwrap_err().explanation.contains("JOB_TOTAL_BYTES_LIMIT"));
         let mut jobs = Jobs::default();
-        jobs.register("a".into(), "return function(b)return b end".into())
-            .unwrap();
+        jobs.register("a".into(), "return function(b)return b end".into()).unwrap();
         jobs.loaded();
         jobs.begin(0).unwrap();
         for _ in 0..PER_TICK {
             jobs.submit("a".into(), vec![]).unwrap();
         }
-        assert!(
-            jobs.submit("a".into(), vec![])
-                .unwrap_err()
-                .contains("JOB_LIMIT")
-        );
+        assert!(jobs.submit("a".into(), vec![]).unwrap_err().contains("JOB_LIMIT"));
     }
     #[test]
     fn errors_and_memory_budget_fail_at_the_next_barrier() {
-        for function in [
-            "return function(b)error('test')end",
-            "return function(b)return buffer.create(20000000)end",
-            "while true do end",
-        ] {
+        for function in ["return function(b)error('test')end", "return function(b)return buffer.create(20000000)end", "while true do end"] {
             let mut jobs = Jobs::default();
             jobs.register("a".into(), function.into()).unwrap();
             jobs.loaded();
@@ -856,32 +733,26 @@ end,update=function(api)n+=1 end}"#;
         let mut r = runtime(SOURCE);
         r.tick().unwrap();
         let before = observation_digest(&r.observe()).unwrap();
-        assert!(r.reload_source("return {start=function()end,update=function()end,onReload=function(api)api.jobs.reset();error('bad candidate')end}").is_err());
+        assert!(
+            r.reload_source(
+                "return {start=function()end,update=function()end,onReload=function(api)api.jobs.reset();error('bad candidate')end}"
+            )
+            .is_err()
+        );
         assert_eq!(observation_digest(&r.observe()).unwrap(), before);
         r.tick().unwrap();
         assert_eq!(r.observe().observations["value"], 2);
-        r.preview_request(crate::PreviewRequest::ProfileStart { sampling: false })
-            .unwrap();
+        r.preview_request(crate::PreviewRequest::ProfileStart { sampling: false }).unwrap();
         r.tick().unwrap();
-        let stopped = r
-            .preview_request(crate::PreviewRequest::ProfileStop {})
-            .unwrap();
+        let stopped = r.preview_request(crate::PreviewRequest::ProfileStop {}).unwrap();
         assert_eq!(stopped["jobs"]["totals"]["completed"], 1);
         r.tick().unwrap();
-        let later = r
-            .preview_request(crate::PreviewRequest::Profile {})
-            .unwrap();
+        let later = r.preview_request(crate::PreviewRequest::Profile {}).unwrap();
         assert_eq!(later["jobs"]["totals"], stopped["jobs"]["totals"]);
         assert_eq!(later["jobs"]["recent"], stopped["jobs"]["recent"]);
         let old = r.cells.jobs.borrow().entries.keys().next().unwrap().clone();
         r.reload_source("return {start=function()end,update=function()end,onReload=function(api)api.jobs.register('twice','return function(b)return b end')end}").unwrap();
-        assert!(
-            r.cells.jobs
-                .borrow()
-                .validate_id(&old)
-                .unwrap_err()
-                .contains("JOB_HANDLE_STALE")
-        );
+        assert!(r.cells.jobs.borrow().validate_id(&old).unwrap_err().contains("JOB_HANDLE_STALE"));
         assert!(r.cells.jobs.borrow().entries.is_empty());
         r.tick().unwrap();
     }
@@ -893,24 +764,17 @@ end,update=function(api)n+=1 end}"#;
             panic!("Run cargo test --release -p unone-engine native_pool_benchmark -- --ignored --nocapture");
         }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../_Games/jobs-lab");
-        let source = std::fs::read_to_string(root.join("main.luau"))
-            .unwrap()
-            .replace("local verify=true", "local verify=false");
-        let scene: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(root.join("scene.json")).unwrap()).unwrap();
-        let config: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(root.join("project.unone.json")).unwrap())
-                .unwrap();
-        let payload =
-            serde_json::to_vec(&serde_json::json!({"config":config,"script":source,"scene":scene}))
-                .unwrap();
-        let direct_payload=serde_json::to_vec(&serde_json::json!({"config":config,"script":source.replace("local useJobs=true","local useJobs=false"),"scene":scene})).unwrap();
+        let source = std::fs::read_to_string(root.join("main.luau")).unwrap().replace("local verify=true", "local verify=false");
+        let scene: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("scene.json")).unwrap()).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("project.unone.json")).unwrap()).unwrap();
+        let payload = serde_json::to_vec(&serde_json::json!({"config":config,"script":source,"scene":scene})).unwrap();
+        let direct_payload = serde_json::to_vec(
+            &serde_json::json!({"config":config,"script":source.replace("local useJobs=true","local useJobs=false"),"scene":scene}),
+        )
+        .unwrap();
         let mut direct_checks = Vec::new();
         let mut direct_raw = Vec::new();
-        let mut direct = HostProject::parse(&direct_payload)
-            .unwrap()
-            .into_runtime(42)
-            .unwrap();
+        let mut direct = HostProject::parse(&direct_payload).unwrap().into_runtime(42).unwrap();
         for _ in 0..20 {
             direct.tick().unwrap();
         }
@@ -926,16 +790,9 @@ end,update=function(api)n+=1 end}"#;
         for pair in 0..3 {
             let mut runs = BTreeMap::new();
             let mut checkpoints = BTreeMap::new();
-            for inline in if pair % 2 == 0 {
-                [true, false]
-            } else {
-                [false, true]
-            } {
+            for inline in if pair % 2 == 0 { [true, false] } else { [false, true] } {
                 let name = if inline { "inline" } else { "threads" };
-                let mut r = HostProject::parse(&payload)
-                    .unwrap()
-                    .into_runtime(42)
-                    .unwrap();
+                let mut r = HostProject::parse(&payload).unwrap().into_runtime(42).unwrap();
                 r.cells.jobs.borrow_mut().inline = inline;
                 for _ in 0..20 {
                     r.tick().unwrap();
@@ -947,16 +804,16 @@ end,update=function(api)n+=1 end}"#;
                     let at = Instant::now();
                     let snapshot = r.tick().unwrap();
                     raw.push(at.elapsed().as_secs_f64() * 1000.);
-                    assert_eq!(
-                        snapshot.observations["checksum"],
-                        direct_checks[digests.len()]
-                    );
+                    assert_eq!(snapshot.observations["checksum"], direct_checks[digests.len()]);
                     digests.push(observation_digest(&snapshot).unwrap());
                 }
                 let mut sorted = raw.clone();
                 sorted.sort_by(f64::total_cmp);
-                runs.insert(name,serde_json::json!({"mean_ms":raw.iter().sum::<f64>()/raw.len() as f64,
-                    "p95_ms":sorted[(sorted.len()*95).div_ceil(100)-1],"raw_ms":raw,"jobs":r.jobs_report()}));
+                runs.insert(
+                    name,
+                    serde_json::json!({"mean_ms":raw.iter().sum::<f64>()/raw.len() as f64,
+                    "p95_ms":sorted[(sorted.len()*95).div_ceil(100)-1],"raw_ms":raw,"jobs":r.jobs_report()}),
+                );
                 checkpoints.insert(name, digests);
             }
             assert_eq!(checkpoints["inline"], checkpoints["threads"]);

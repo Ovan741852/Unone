@@ -16,11 +16,7 @@ pub(crate) enum PlatformCommand {
 
 pub(crate) fn run(globals: &Globals, command: PlatformCommand) -> Result<ExitCode> {
     match command {
-        PlatformCommand::Capabilities => {
-            print_result(unone_engine::platform_capabilities(), globals.json)
-        }
-        PlatformCommand::Snapshot => {
-            print_result(capabilities::snapshot(&globals.project), globals.json)
-        }
+        PlatformCommand::Capabilities => print_result(unone_engine::platform_capabilities(), globals.json),
+        PlatformCommand::Snapshot => print_result(capabilities::snapshot(&globals.project), globals.json),
     }
 }

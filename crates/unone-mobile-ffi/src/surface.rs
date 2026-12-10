@@ -41,8 +41,7 @@ impl SurfaceState {
         let w = f64::from(self.width_px);
         let h = f64::from(self.height_px);
         let safe = &self.safe_area;
-        [safe.left_px * 100.0 / w, safe.top_px * 100.0 / h,
-         safe.right_px * 100.0 / w, safe.bottom_px * 100.0 / h]
+        [safe.left_px * 100.0 / w, safe.top_px * 100.0 / h, safe.right_px * 100.0 / w, safe.bottom_px * 100.0 / h]
     }
 }
 
@@ -56,21 +55,14 @@ fn validate_surface(
     safe_bottom_px: f64,
 ) -> Result<SurfaceState, Box<Diagnostic>> {
     let safe_values = [safe_left_px, safe_top_px, safe_right_px, safe_bottom_px];
-    let safe_values_valid = safe_values
-        .iter()
-        .all(|value| value.is_finite() && *value >= 0.0);
+    let safe_values_valid = safe_values.iter().all(|value| value.is_finite() && *value >= 0.0);
     let dimensions_valid = width_px > 0 && height_px > 0;
     let scale_valid = scale_factor.is_finite() && scale_factor > 0.0;
     let surface = SurfaceState {
         width_px,
         height_px,
         scale_factor,
-        safe_area: SafeArea {
-            left_px: safe_left_px,
-            top_px: safe_top_px,
-            right_px: safe_right_px,
-            bottom_px: safe_bottom_px,
-        },
+        safe_area: SafeArea { left_px: safe_left_px, top_px: safe_top_px, right_px: safe_right_px, bottom_px: safe_bottom_px },
     };
     // Validate in the same units the runtime uses, before accepting the host resize.
     let insets_fit = dimensions_valid && {
@@ -119,21 +111,14 @@ pub unsafe extern "C" fn unone_mobile_resize(
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
-    let surface = match validate_surface(
-        width_px,
-        height_px,
-        scale_factor,
-        safe_left_px,
-        safe_top_px,
-        safe_right_px,
-        safe_bottom_px,
-    ) {
+    let surface = match validate_surface(width_px, height_px, scale_factor, safe_left_px, safe_top_px, safe_right_px, safe_bottom_px) {
         Ok(surface) => surface,
         Err(diagnostic) => return session.write_diagnostic(*diagnostic),
     };
     if let Some(runtime) = session.runtime.as_mut() {
         let [left, top, right, bottom] = surface.normalized_insets();
-        let updated = runtime.set_viewport_aspect(f64::from(width_px) / f64::from(height_px))
+        let updated = runtime
+            .set_viewport_aspect(f64::from(width_px) / f64::from(height_px))
             .and_then(|()| runtime.set_viewport_safe_area(left, top, right, bottom));
         if let Err(diagnostic) = updated {
             return session.write_diagnostic(*diagnostic);
@@ -156,7 +141,8 @@ pub unsafe extern "C" fn unone_mobile_surface_lost(session: *mut UnoneMobileSess
         return -1;
     };
     if let Some(runtime) = session.runtime.as_mut()
-        && let Err(diagnostic) = runtime.set_viewport_safe_area(0.0, 0.0, 0.0, 0.0) {
+        && let Err(diagnostic) = runtime.set_viewport_safe_area(0.0, 0.0, 0.0, 0.0)
+    {
         return session.write_diagnostic(*diagnostic);
     }
     session.surface = None;
@@ -193,9 +179,6 @@ pub unsafe extern "C" fn unone_mobile_resume(session: *mut UnoneMobileSession) -
         return session.write_error("cannot resume before a project is loaded");
     }
     session.paused = false;
-    session.write_observation(
-        "resumed",
-        Some("host_lifecycle_resume_no_wall_clock_catch_up"),
-    );
+    session.write_observation("resumed", Some("host_lifecycle_resume_no_wall_clock_catch_up"));
     0
 }

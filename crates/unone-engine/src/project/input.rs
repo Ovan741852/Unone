@@ -8,10 +8,10 @@ use super::*;
 pub struct InputFrame {
     /// Omit for live host timing. An explicit list (including an empty list)
     /// fixes the on-demand data completions observed on this tick.
-    #[serde(default, skip_serializing_if="Option::is_none",deserialize_with="crate::physical_input::present")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::physical_input::present")]
     pub data_assets: Option<Vec<crate::DataAssetReceipt>>,
-    #[cfg_attr(feature="dev-tools",schemars(with="crate::PhysicalBatch"))]
-    #[serde(default, skip_serializing_if = "Option::is_none",deserialize_with="crate::physical_input::present")]
+    #[cfg_attr(feature = "dev-tools", schemars(with = "crate::PhysicalBatch"))]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::physical_input::present")]
     pub physical: Option<crate::PhysicalBatch>,
     #[serde(default)]
     pub actions: BTreeMap<String, bool>,
@@ -83,7 +83,9 @@ impl GamepadInput {
             }
             let sticks = [pad.left_x, pad.left_y, pad.right_x, pad.right_y];
             let triggers = [pad.left_trigger, pad.right_trigger];
-            if !sticks.iter().all(|v| v.is_finite() && (-1.0..=1.0).contains(v)) || !triggers.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)) {
+            if !sticks.iter().all(|v| v.is_finite() && (-1.0..=1.0).contains(v))
+                || !triggers.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            {
                 return Err(format!("gamepad slot {}: sticks must be in [-1, 1] and triggers in [0, 1]", pad.slot));
             }
         }
@@ -94,7 +96,12 @@ impl GamepadInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum SliderPhase { Start, Drag, End, Cancel }
+pub enum SliderPhase {
+    Start,
+    Drag,
+    End,
+    Cancel,
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -107,13 +114,21 @@ pub struct SliderInteraction {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum TextInputPhase { Change, Submit, Cancel, Focus, Blur }
+pub enum TextInputPhase {
+    Change,
+    Submit,
+    Cancel,
+    Focus,
+    Blur,
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TextInputInteraction {
-    pub phase: TextInputPhase, pub text: String, pub composing: bool,
+    pub phase: TextInputPhase,
+    pub text: String,
+    pub composing: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -132,38 +147,55 @@ pub struct PointerInput {
 impl InputFrame {
     /// Validate before mutating input or ticking, across every host path.
     pub fn validate(&self) -> Result<(), Box<crate::Diagnostic>> {
-        if let Some(rows)=&self.data_assets {
-            crate::DataAssetReceipt::validate(rows).map_err(|e| Box::new(crate::Diagnostic::error(
-                "INPUT_DATA_ASSETS_INVALID", "Invalid on-demand data receipt", e)))?;
+        if let Some(rows) = &self.data_assets {
+            crate::DataAssetReceipt::validate(rows)
+                .map_err(|e| Box::new(crate::Diagnostic::error("INPUT_DATA_ASSETS_INVALID", "Invalid on-demand data receipt", e)))?;
         }
-        self.presentation_resources.validate().map_err(|e| Box::new(crate::Diagnostic::error(
-            "INPUT_PRESENTATION_INVALID", "Invalid presentation resource feedback", e)))?;
-        if let Some(b)=&self.physical {b.validate().map_err(|e|Box::new(crate::Diagnostic::error("INPUT_PHYSICAL_INVALID","Invalid physical batch",e)))?;}
-        if self.ui_sliders.len() > 256 || self.ui_sliders.iter().any(|(id, event)| {
-            id.trim().is_empty() || id.len() > 1024 || !event.ratio.is_finite()
-                || !(0.0..=1.0).contains(&event.ratio)
-        }) {
+        self.presentation_resources
+            .validate()
+            .map_err(|e| Box::new(crate::Diagnostic::error("INPUT_PRESENTATION_INVALID", "Invalid presentation resource feedback", e)))?;
+        if let Some(b) = &self.physical {
+            b.validate().map_err(|e| Box::new(crate::Diagnostic::error("INPUT_PHYSICAL_INVALID", "Invalid physical batch", e)))?;
+        }
+        if self.ui_sliders.len() > 256
+            || self.ui_sliders.iter().any(|(id, event)| {
+                id.trim().is_empty() || id.len() > 1024 || !event.ratio.is_finite() || !(0.0..=1.0).contains(&event.ratio)
+            })
+        {
             return Err(Box::new(crate::Diagnostic::error(
-                "INPUT_FRAME_INVALID", "Invalid semantic slider input",
+                "INPUT_FRAME_INVALID",
+                "Invalid semantic slider input",
                 "ui_sliders accepts at most 256 stable nonblank IDs (up to 1024 bytes), each with a phase and finite ratio in 0..1",
             )));
         }
-        if self.ui_text_inputs.len()>64 || self.ui_text_inputs.iter().any(|(id,event)| {
-            id.trim().is_empty() || id.len()>1024 || event.text.len()>65536 || event.text.contains(['\n','\r'])
-                || event.composing && matches!(event.phase,TextInputPhase::Submit)
-        }) {return Err(Box::new(crate::Diagnostic::error("INPUT_FRAME_INVALID","Invalid semantic text input",
-            "ui_text_inputs accepts at most 64 stable IDs, single-line UTF-8 text <=65536 bytes, no submit during composition")));}
-        if self.host_data.len()>HOST_DATA_MAX_CHANNELS || self.host_data.iter().any(|(channel,text)| !valid_host_data_channel(channel)
-            || text.len()>HOST_DATA_MAX_BYTES) {return Err(Box::new(crate::Diagnostic::error("INPUT_FRAME_INVALID","Invalid host data",
-            "host_data accepts at most 16 channels (1-128 bytes, no control characters), each one JSON text of at most 262144 bytes")));}
-        GamepadInput::validate(&self.gamepads).map_err(|e| Box::new(crate::Diagnostic::error(
-            "INPUT_GAMEPAD_INVALID", "Invalid gamepad input", e)))?;
-        if self.actions.keys().any(|action| action.trim().is_empty()) {
+        if self.ui_text_inputs.len() > 64
+            || self.ui_text_inputs.iter().any(|(id, event)| {
+                id.trim().is_empty()
+                    || id.len() > 1024
+                    || event.text.len() > 65536
+                    || event.text.contains(['\n', '\r'])
+                    || event.composing && matches!(event.phase, TextInputPhase::Submit)
+            })
+        {
             return Err(Box::new(crate::Diagnostic::error(
                 "INPUT_FRAME_INVALID",
-                "Invalid action name",
-                "Action names must not be blank",
+                "Invalid semantic text input",
+                "ui_text_inputs accepts at most 64 stable IDs, single-line UTF-8 text <=65536 bytes, no submit during composition",
             )));
+        }
+        if self.host_data.len() > HOST_DATA_MAX_CHANNELS
+            || self.host_data.iter().any(|(channel, text)| !valid_host_data_channel(channel) || text.len() > HOST_DATA_MAX_BYTES)
+        {
+            return Err(Box::new(crate::Diagnostic::error(
+                "INPUT_FRAME_INVALID",
+                "Invalid host data",
+                "host_data accepts at most 16 channels (1-128 bytes, no control characters), each one JSON text of at most 262144 bytes",
+            )));
+        }
+        GamepadInput::validate(&self.gamepads)
+            .map_err(|e| Box::new(crate::Diagnostic::error("INPUT_GAMEPAD_INVALID", "Invalid gamepad input", e)))?;
+        if self.actions.keys().any(|action| action.trim().is_empty()) {
+            return Err(Box::new(crate::Diagnostic::error("INPUT_FRAME_INVALID", "Invalid action name", "Action names must not be blank")));
         }
         if let Some(pointer) = &self.pointer {
             crate::world::validate_vec2(pointer.position, "Pointer position")?;

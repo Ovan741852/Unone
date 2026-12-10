@@ -84,11 +84,7 @@ pub unsafe extern "C" fn unone_web_bundle_write(pointer: *const u8, length: usiz
         write_error("bundle chunk pointer is null for non-empty chunk");
         return -1;
     }
-    let bytes = if length == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(pointer, length) }
-    };
+    let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(pointer, length) } };
     BUNDLE_VERIFIER.with(|verifier| {
         let mut binding = verifier.borrow_mut();
         let Some(verifier) = binding.as_mut() else {
@@ -116,9 +112,7 @@ pub extern "C" fn unone_web_bundle_finish() -> i32 {
                 "status": "verified",
                 "value": result,
             });
-            OUTPUT.with(|output| {
-                *output.borrow_mut() = serde_json::to_vec(&value).unwrap_or_default()
-            });
+            OUTPUT.with(|output| *output.borrow_mut() = serde_json::to_vec(&value).unwrap_or_default());
             0
         }
         Err(diagnostic) => {

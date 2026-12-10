@@ -1,12 +1,14 @@
 //! `pack_project`: build the project's bundles and archives and rewrite its
 //! bundle manifest, checking everything before the first write.
-use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 
-use crate::asset::{
-    AssetManifest, AssetReference, AssetSpec, load_for_pack, read_scene_references,
-};
+use crate::asset::{AssetManifest, AssetReference, AssetSpec, load_for_pack, read_scene_references};
 use crate::diagnostics::{Diagnostic, EngineResult};
 use crate::project::{ProjectConfig, ProjectPaths};
 
@@ -37,10 +39,7 @@ pub struct BundlePackReport {
 /// bundles. The archive is intentionally uncompressed and host-readable: the
 /// engine owns content boundaries and integrity metadata, while each host owns
 /// decoding and GPU/resource lifetime.
-pub fn pack_project(
-    project_root: impl AsRef<Path>,
-    output_path: Option<&Path>,
-) -> EngineResult<BundlePackReport> {
+pub fn pack_project(project_root: impl AsRef<Path>, output_path: Option<&Path>) -> EngineResult<BundlePackReport> {
     match pack_project_at(project_root.as_ref(), output_path) {
         Ok(report) => EngineResult::success(report),
         Err(diagnostic) => EngineResult::failure(*diagnostic),
@@ -48,10 +47,7 @@ pub fn pack_project(
 }
 
 /// Plan every bundle in memory, reserve all destinations, then write only what changed.
-fn pack_project_at(
-    project_root: &Path,
-    output_path: Option<&Path>,
-) -> Result<BundlePackReport, Box<Diagnostic>> {
+fn pack_project_at(project_root: &Path, output_path: Option<&Path>) -> Result<BundlePackReport, Box<Diagnostic>> {
     let root = fs::canonicalize(project_root).map_err(|error| {
         Box::new(Diagnostic::error(
             "PROJECT_ROOT_NOT_FOUND",
@@ -67,24 +63,13 @@ fn pack_project_at(
     let updated_config = config_pointing_at_manifest(&paths.config, &manifest_relative)?;
     let config_changed = updated_config.is_some();
     let plan = PackPlan::collect(&root, &config, &paths)?;
-    plan.preflight(
-        &root,
-        &manifest_path,
-        config_changed.then_some(paths.config.as_path()),
-    )?;
-    let config_bytes = updated_config
-        .as_ref()
-        .map(serialize_pack_config)
-        .transpose()?;
+    plan.preflight(&root, &manifest_path, config_changed.then_some(paths.config.as_path()))?;
+    let config_bytes = updated_config.as_ref().map(serialize_pack_config).transpose()?;
     let bundles = plan.bundle_specs(&root, config_bytes.as_deref())?;
     let manifest = ManifestUpdate::prepare(&manifest_path, bundles)?;
     if let Some(bytes) = &config_bytes {
         write_atomic(&root, &paths.config, bytes).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "PROJECT_CONFIG_WRITE_FAILED",
-                "Could not update the bundle_manifest setting",
-                error,
-            ))
+            Box::new(Diagnostic::error("PROJECT_CONFIG_WRITE_FAILED", "Could not update the bundle_manifest setting", error))
         })?;
     }
     plan.write_archives(&root)?;
@@ -102,19 +87,12 @@ fn pack_project_at(
 
 /// Read the project config and return it with `bundle_manifest` set to the
 /// pack's manifest, or None when it already names that manifest.
-fn config_pointing_at_manifest(
-    config_path: &Path,
-    manifest_relative: &str,
-) -> Result<Option<serde_json::Value>, Box<Diagnostic>> {
+fn config_pointing_at_manifest(config_path: &Path, manifest_relative: &str) -> Result<Option<serde_json::Value>, Box<Diagnostic>> {
     let mut config_json: serde_json::Value = fs::read_to_string(config_path)
         .map_err(|error| error.to_string())
         .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
         .map_err(|error| {
-            Box::new(Diagnostic::error(
-                "PROJECT_CONFIG_INVALID",
-                "Could not prepare the project configuration for the bundle",
-                error,
-            ))
+            Box::new(Diagnostic::error("PROJECT_CONFIG_INVALID", "Could not prepare the project configuration for the bundle", error))
         })?;
     let Some(config_object) = config_json.as_object_mut() else {
         return Err(Box::new(Diagnostic::error(
@@ -123,17 +101,10 @@ fn config_pointing_at_manifest(
             "bundle pack requires bundle_manifest to be set in project.unone.json.",
         )));
     };
-    if config_object
-        .get("bundle_manifest")
-        .and_then(|value| value.as_str())
-        == Some(manifest_relative)
-    {
+    if config_object.get("bundle_manifest").and_then(|value| value.as_str()) == Some(manifest_relative) {
         return Ok(None);
     }
-    config_object.insert(
-        "bundle_manifest".to_string(),
-        serde_json::Value::String(manifest_relative.to_string()),
-    );
+    config_object.insert("bundle_manifest".to_string(), serde_json::Value::String(manifest_relative.to_string()));
     Ok(Some(config_json))
 }
 
@@ -158,20 +129,12 @@ struct PackPlan {
 }
 
 impl PackPlan {
-    fn collect(
-        root: &Path,
-        config: &ProjectConfig,
-        paths: &ProjectPaths,
-    ) -> Result<Self, Box<Diagnostic>> {
+    fn collect(root: &Path, config: &ProjectConfig, paths: &ProjectPaths) -> Result<Self, Box<Diagnostic>> {
         let mut authoring_inputs = vec![paths.config.clone(), paths.entry_script.clone()];
         authoring_inputs.extend(paths.main_scene.iter().cloned());
         authoring_inputs.extend(paths.test_files.iter().cloned());
         authoring_inputs.extend(paths.asset_manifest.iter().cloned());
-        let mut plan = Self {
-            sources: project_sources(root, config)?,
-            generated_archives: BTreeMap::new(),
-            authoring_inputs,
-        };
+        let mut plan = Self { sources: project_sources(root, config)?, generated_archives: BTreeMap::new(), authoring_inputs };
         let scene_references = read_scene_references(paths)?;
         if let Some(asset_manifest_path) = &paths.asset_manifest {
             plan.add_asset_bundles(root, asset_manifest_path, &scene_references)?;
@@ -200,21 +163,13 @@ impl PackPlan {
         let asset_manifest = load_for_pack(root, asset_manifest_path)?;
         validate_pack_asset_references(scene_references, &asset_manifest)?;
         validate_generated_asset_bundle_ids(&asset_manifest, &self.sources)?;
-        self.sources.push((
-            "asset-manifest".to_string(),
-            asset_manifest_source,
-            vec!["project".to_string()],
-        ));
+        self.sources.push(("asset-manifest".to_string(), asset_manifest_source, vec!["project".to_string()]));
         let grouped = self.read_asset_files(root, asset_manifest.assets)?;
         self.add_asset_archives(grouped)
     }
 
     /// Read each asset's source and companion files, grouped by bundle id.
-    fn read_asset_files(
-        &mut self,
-        root: &Path,
-        assets: Vec<AssetSpec>,
-    ) -> Result<AssetArchiveEntries, Box<Diagnostic>> {
+    fn read_asset_files(&mut self, root: &Path, assets: Vec<AssetSpec>) -> Result<AssetArchiveEntries, Box<Diagnostic>> {
         let mut grouped = AssetArchiveEntries::new();
         for asset in assets {
             // A Spine skeleton without its atlas, or an effect without its
@@ -231,66 +186,34 @@ impl PackPlan {
                         format!("{}: {}", path.display(), error),
                     ))
                 })?;
-                grouped
-                    .entry(asset.bundle.clone())
-                    .or_default()
-                    .push((normalize_source_path(&source), bytes));
+                grouped.entry(asset.bundle.clone()).or_default().push((normalize_source_path(&source), bytes));
             }
         }
         Ok(grouped)
     }
 
-    fn add_asset_archives(
-        &mut self,
-        grouped: AssetArchiveEntries,
-    ) -> Result<(), Box<Diagnostic>> {
+    fn add_asset_archives(&mut self, grouped: AssetArchiveEntries) -> Result<(), Box<Diagnostic>> {
         for (bundle_id, entries) in grouped {
             let archive = build_bundle_archive(entries).map_err(|error| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_ASSET_ARCHIVE_FAILED",
-                    "Could not create the asset bundle archive",
-                    error,
-                ))
+                Box::new(Diagnostic::error("BUNDLE_ASSET_ARCHIVE_FAILED", "Could not create the asset bundle archive", error))
             })?;
             let source = format!("bundles/{bundle_id}.bundle");
             self.generated_archives.insert(source.clone(), archive);
-            self.sources.push((
-                bundle_id,
-                source,
-                vec!["project".to_string(), "asset-manifest".to_string()],
-            ));
+            self.sources.push((bundle_id, source, vec!["project".to_string(), "asset-manifest".to_string()]));
         }
         Ok(())
     }
 
     /// Reserve the manifest, every generated archive and the config staging file.
-    fn preflight(
-        &self,
-        root: &Path,
-        manifest_path: &Path,
-        config_update: Option<&Path>,
-    ) -> Result<(), Box<Diagnostic>> {
+    fn preflight(&self, root: &Path, manifest_path: &Path, config_update: Option<&Path>) -> Result<(), Box<Diagnostic>> {
         let mut generated_outputs = vec![manifest_path.to_path_buf()];
-        generated_outputs.extend(
-            self.generated_archives
-                .keys()
-                .map(|source| root.join(source)),
-        );
-        preflight_pack_outputs(
-            root,
-            &self.authoring_inputs,
-            &generated_outputs,
-            config_update,
-        )
+        generated_outputs.extend(self.generated_archives.keys().map(|source| root.join(source)));
+        preflight_pack_outputs(root, &self.authoring_inputs, &generated_outputs, config_update)
     }
 
     /// Hash each source as it will ship: the updated config, a generated
     /// archive, or the file on disk.
-    fn bundle_specs(
-        &self,
-        root: &Path,
-        config_bytes: Option<&[u8]>,
-    ) -> Result<Vec<BundleSpec>, Box<Diagnostic>> {
+    fn bundle_specs(&self, root: &Path, config_bytes: Option<&[u8]>) -> Result<Vec<BundleSpec>, Box<Diagnostic>> {
         let mut bundles = Vec::with_capacity(self.sources.len());
         for (id, source, dependencies) in &self.sources {
             let bytes = if id == "project"
@@ -318,16 +241,10 @@ impl PackPlan {
     fn write_archives(&self, root: &Path) -> Result<(), Box<Diagnostic>> {
         for (source, archive) in &self.generated_archives {
             let path = resolve_bundle_source(root, "generated bundle source", source)?;
-            let changed = fs::read(&path)
-                .map(|current| current != *archive)
-                .unwrap_or(true);
+            let changed = fs::read(&path).map(|current| current != *archive).unwrap_or(true);
             if changed {
                 write_atomic(root, &path, archive).map_err(|error| {
-                    Box::new(Diagnostic::error(
-                        "BUNDLE_ASSET_ARCHIVE_WRITE_FAILED",
-                        "Could not write the asset bundle archive",
-                        error,
-                    ))
+                    Box::new(Diagnostic::error("BUNDLE_ASSET_ARCHIVE_WRITE_FAILED", "Could not write the asset bundle archive", error))
                 })?;
             }
         }
@@ -336,29 +253,14 @@ impl PackPlan {
 }
 
 /// The project config, entry script and main scene, each checked to exist.
-fn project_sources(
-    root: &Path,
-    config: &ProjectConfig,
-) -> Result<Vec<PackSource>, Box<Diagnostic>> {
+fn project_sources(root: &Path, config: &ProjectConfig) -> Result<Vec<PackSource>, Box<Diagnostic>> {
     validate_pack_source(root, "project config", "project.unone.json")?;
-    let mut sources = vec![(
-        "project".to_string(),
-        "project.unone.json".to_string(),
-        Vec::new(),
-    )];
+    let mut sources = vec![("project".to_string(), "project.unone.json".to_string(), Vec::new())];
     validate_pack_source(root, "entry script", &config.entry_script)?;
-    sources.push((
-        "script".to_string(),
-        normalize_source_path(&config.entry_script),
-        vec!["project".to_string()],
-    ));
+    sources.push(("script".to_string(), normalize_source_path(&config.entry_script), vec!["project".to_string()]));
     if let Some(scene) = &config.main_scene {
         validate_pack_source(root, "main scene", scene)?;
-        sources.push((
-            "scene".to_string(),
-            normalize_source_path(scene),
-            vec!["project".to_string()],
-        ));
+        sources.push(("scene".to_string(), normalize_source_path(scene), vec!["project".to_string()]));
     }
     Ok(sources)
 }
@@ -391,43 +293,25 @@ impl ManifestUpdate {
         };
         let manifest = BundleManifest { version, bundles };
         let bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "BUNDLE_MANIFEST_WRITE_FAILED",
-                "Could not serialize the bundle manifest",
-                error.to_string(),
-            ))
+            Box::new(Diagnostic::error("BUNDLE_MANIFEST_WRITE_FAILED", "Could not serialize the bundle manifest", error.to_string()))
         })?;
-        let changed = fs::read(manifest_path)
-            .map(|current| current != bytes)
-            .unwrap_or(true);
-        Ok(Self {
-            manifest,
-            bytes,
-            changed,
-        })
+        let changed = fs::read(manifest_path).map(|current| current != bytes).unwrap_or(true);
+        Ok(Self { manifest, bytes, changed })
     }
 
     fn write(&self, root: &Path, manifest_path: &Path) -> Result<(), Box<Diagnostic>> {
         if self.changed {
             write_atomic(root, manifest_path, &self.bytes).map_err(|error| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_MANIFEST_WRITE_FAILED",
-                    "Could not write the bundle manifest",
-                    error,
-                ))
+                Box::new(Diagnostic::error("BUNDLE_MANIFEST_WRITE_FAILED", "Could not write the bundle manifest", error))
             })?;
         }
         Ok(())
     }
 }
 
-fn validate_generated_asset_bundle_ids(
-    manifest: &AssetManifest,
-    sources: &[PackSource],
-) -> Result<(), Box<Diagnostic>> {
+fn validate_generated_asset_bundle_ids(manifest: &AssetManifest, sources: &[PackSource]) -> Result<(), Box<Diagnostic>> {
     for asset in &manifest.assets {
-        if sources.iter().any(|(id, _, _)| id == &asset.bundle) || asset.bundle == "asset-manifest"
-        {
+        if sources.iter().any(|(id, _, _)| id == &asset.bundle) || asset.bundle == "asset-manifest" {
             return Err(Box::new(Diagnostic::error(
                 "BUNDLE_ASSET_ID_COLLISION",
                 "Asset bundle id conflicts with an existing bundle",
@@ -441,15 +325,8 @@ fn validate_generated_asset_bundle_ids(
     Ok(())
 }
 
-fn validate_pack_asset_references(
-    references: &[AssetReference],
-    manifest: &AssetManifest,
-) -> Result<(), Box<Diagnostic>> {
-    let ids = manifest
-        .assets
-        .iter()
-        .map(|asset| asset.id.as_str())
-        .collect::<BTreeSet<_>>();
+fn validate_pack_asset_references(references: &[AssetReference], manifest: &AssetManifest) -> Result<(), Box<Diagnostic>> {
+    let ids = manifest.assets.iter().map(|asset| asset.id.as_str()).collect::<BTreeSet<_>>();
     let missing = references
         .iter()
         .filter(|reference| !ids.contains(reference.id.as_str()))
@@ -467,14 +344,11 @@ fn validate_pack_asset_references(
         "missing_asset_ids": missing,
         "static_reference_scope": "main_scene only; assets created or selected by Luau are not statically discoverable",
     });
-    diagnostic
-        .suggested_actions
-        .push(crate::diagnostics::ActionSuggestion {
-            action: "declare_asset".to_string(),
-            description: "Add the same id, source, kind, and bundle for the scene reference in the asset manifest."
-                .to_string(),
-            command: Some("game asset inspect --strict --json".to_string()),
-        });
+    diagnostic.suggested_actions.push(crate::diagnostics::ActionSuggestion {
+        action: "declare_asset".to_string(),
+        description: "Add the same id, source, kind, and bundle for the scene reference in the asset manifest.".to_string(),
+        command: Some("game asset inspect --strict --json".to_string()),
+    });
     Err(Box::new(diagnostic))
 }
 
@@ -484,10 +358,7 @@ fn validate_pack_source(root: &Path, label: &str, source: &str) -> Result<(), Bo
         return Err(Box::new(Diagnostic::error(
             "BUNDLE_SOURCE_NOT_FOUND",
             "Bundle source was not found",
-            format!(
-                "{label} points to '{}'; create the file or fix project.unone.json first.",
-                path.display()
-            ),
+            format!("{label} points to '{}'; create the file or fix project.unone.json first.", path.display()),
         )));
     }
     Ok(())

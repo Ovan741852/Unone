@@ -23,8 +23,12 @@ fn edits(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.to_lowercase().chars().collect();
     let b: Vec<char> = b.to_lowercase().chars().collect();
     let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
-    for (i, row) in rows.iter_mut().enumerate() { row[0] = i; }
-    for (j, cell) in rows[0].iter_mut().enumerate() { *cell = j; }
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in rows[0].iter_mut().enumerate() {
+        *cell = j;
+    }
     for i in 1..=a.len() {
         for j in 1..=b.len() {
             let replace = rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
@@ -56,8 +60,7 @@ pub(crate) fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a s
         .filter_map(|candidate| {
             let distance = edits(name, candidate);
             let shared = shared_words(name, candidate);
-            (distance <= near || shared > 0)
-                .then_some((distance > 2, std::cmp::Reverse(shared), distance, candidate))
+            (distance <= near || shared > 0).then_some((distance > 2, std::cmp::Reverse(shared), distance, candidate))
         })
         .collect();
     scored.sort();
@@ -69,11 +72,8 @@ pub(crate) fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a s
 #[cfg(feature = "dev-tools")]
 pub(crate) fn misspellings<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>, limit: usize) -> Vec<&'a str> {
     let near = 2.max(name.chars().count() / 3);
-    let mut scored: Vec<(usize, &str)> = candidates
-        .into_iter()
-        .map(|candidate| (edits(name, candidate), candidate))
-        .filter(|(distance, _)| *distance <= near)
-        .collect();
+    let mut scored: Vec<(usize, &str)> =
+        candidates.into_iter().map(|candidate| (edits(name, candidate), candidate)).filter(|(distance, _)| *distance <= near).collect();
     scored.sort();
     scored.into_iter().take(limit).map(|(_, candidate)| candidate).collect()
 }

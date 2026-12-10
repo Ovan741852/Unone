@@ -43,22 +43,11 @@ struct Hints {
 }
 
 impl Hints {
-    const READ_ONLY: Self = Self {
-        read_only: true,
-        idempotent: true,
-        open_world: false,
-    };
-    const WRITES: Self = Self {
-        read_only: false,
-        idempotent: false,
-        open_world: false,
-    };
+    const READ_ONLY: Self = Self { read_only: true, idempotent: true, open_world: false };
+    const WRITES: Self = Self { read_only: false, idempotent: false, open_world: false };
 
     const fn open_world(self) -> Self {
-        Self {
-            open_world: true,
-            ..self
-        }
+        Self { open_world: true, ..self }
     }
 }
 
@@ -180,12 +169,7 @@ impl ToolSpec {
     }
 
     /// Runs the tool for one `tools/call` whose arguments are already known to be an object.
-    pub(super) fn invoke(
-        &self,
-        project: &Path,
-        developer: &mut DeveloperProtocol,
-        arguments: Value,
-    ) -> Value {
+    pub(super) fn invoke(&self, project: &Path, developer: &mut DeveloperProtocol, arguments: Value) -> Value {
         match self.handler {
             ToolHandler::Session => tool_result(developer.execute_json(project, arguments)),
             ToolHandler::Project(handler) => {
@@ -194,8 +178,7 @@ impl ToolSpec {
                 if let Some(rejected) = self.reject_unknown_argument(&arguments) {
                     return rejected;
                 }
-                handler(project, &arguments)
-                    .unwrap_or_else(|diagnostic| argument_error(*diagnostic))
+                handler(project, &arguments).unwrap_or_else(|diagnostic| argument_error(*diagnostic))
             }
         }
     }
@@ -204,18 +187,10 @@ impl ToolSpec {
         let arguments = arguments.as_object()?;
         let schema = (self.input_schema)();
         let empty = Map::new();
-        let properties = schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .unwrap_or(&empty);
-        let key = arguments
-            .keys()
-            .find(|key| !properties.contains_key(*key))?;
-        let mut diagnostic = Diagnostic::error(
-            "MCP_ARGUMENT_UNKNOWN",
-            "Unknown tool argument",
-            format!("Tool '{}' does not accept '{key}'", self.name),
-        );
+        let properties = schema.get("properties").and_then(Value::as_object).unwrap_or(&empty);
+        let key = arguments.keys().find(|key| !properties.contains_key(*key))?;
+        let mut diagnostic =
+            Diagnostic::error("MCP_ARGUMENT_UNKNOWN", "Unknown tool argument", format!("Tool '{}' does not accept '{key}'", self.name));
         diagnostic.facts = json!({"tool": self.name, "field": key, "accepted_fields": properties.keys().collect::<Vec<_>>()});
         Some(argument_error(diagnostic))
     }

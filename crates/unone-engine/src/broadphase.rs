@@ -23,28 +23,15 @@ impl CircleGrid {
         let mut radii = circles.iter().map(|(_, r)| *r).collect::<Vec<_>>();
         radii.sort_by(f64::total_cmp);
         let size = (radii.get(radii.len() / 2).copied().unwrap_or(0.5) * 2.0).clamp(1e-6, 1e100);
-        let mut grid = Self {
-            size,
-            cells: BTreeMap::new(),
-            occupied: vec![Occupancy::Empty; circles.len()],
-            oversized: BTreeSet::new(),
-        };
+        let mut grid = Self { size, cells: BTreeMap::new(), occupied: vec![Occupancy::Empty; circles.len()], oversized: BTreeSet::new() };
         for (i, (position, radius)) in circles.iter().enumerate() {
             grid.update(i, *position, *radius);
         }
         grid
     }
     fn rect(&self, p: Vec2, r: f64) -> Occupancy {
-        let bounds = [
-            (p.x - r) / self.size,
-            (p.y - r) / self.size,
-            (p.x + r) / self.size,
-            (p.y + r) / self.size,
-        ];
-        if !bounds
-            .iter()
-            .all(|v| v.is_finite() && v.abs() < (i64::MAX - 1) as f64)
-        {
+        let bounds = [(p.x - r) / self.size, (p.y - r) / self.size, (p.x + r) / self.size, (p.y + r) / self.size];
+        if !bounds.iter().all(|v| v.is_finite() && v.abs() < (i64::MAX - 1) as f64) {
             return Occupancy::Oversized;
         }
         let [x0, y0, x1, y1] = bounds.map(|v| v.floor() as i64);
@@ -102,13 +89,7 @@ impl CircleGrid {
 
         self.occupied[index] = next;
     }
-    pub fn extend_candidates(
-        &self,
-        index: usize,
-        seen: &mut BTreeSet<Cell>,
-        pending: &mut BTreeSet<usize>,
-        after: usize,
-    ) {
+    pub fn extend_candidates(&self, index: usize, seen: &mut BTreeSet<Cell>, pending: &mut BTreeSet<usize>, after: usize) {
         // Large/out-of-range bodies fall back conservatively, never disappear.
         match self.occupied[index] {
             // Every body is placed during construction.
@@ -139,17 +120,7 @@ mod tests {
     use super::*;
     #[test]
     fn sparse_thousands_have_no_quadratic_candidate_list() {
-        let circles = (0..4000)
-            .map(|i| {
-                (
-                    Vec2 {
-                        x: (i % 100) as f64 * 4.0,
-                        y: (i / 100) as f64 * 4.0,
-                    },
-                    0.5,
-                )
-            })
-            .collect::<Vec<_>>();
+        let circles = (0..4000).map(|i| (Vec2 { x: (i % 100) as f64 * 4.0, y: (i / 100) as f64 * 4.0 }, 0.5)).collect::<Vec<_>>();
         let grid = CircleGrid::new(&circles);
         let mut count = 0;
         for i in 0..circles.len() {
@@ -161,11 +132,7 @@ mod tests {
     }
     #[test]
     fn negative_cells_large_bodies_and_updates_remain_conservative() {
-        let mut grid = CircleGrid::new(&[
-            (Vec2 { x: -2.0, y: -2.0 }, 0.5),
-            (Vec2 { x: 20.0, y: 20.0 }, 0.5),
-            (Vec2::default(), 1e12),
-        ]);
+        let mut grid = CircleGrid::new(&[(Vec2 { x: -2.0, y: -2.0 }, 0.5), (Vec2 { x: 20.0, y: 20.0 }, 0.5), (Vec2::default(), 1e12)]);
         let mut seen = BTreeSet::new();
         let mut pending = BTreeSet::new();
         grid.extend_candidates(0, &mut seen, &mut pending, 0);

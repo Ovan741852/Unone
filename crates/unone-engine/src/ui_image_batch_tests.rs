@@ -16,65 +16,81 @@ fn screen(node: Value) -> Value {
 
 #[test]
 fn decorative_overlay_is_explicit_image_only_metadata_and_preserves_draw_order() {
-    let mut art=batch();art["decorative_overlay"]=json!(true);
-    let text=json!({"kind":"text","id":"title","rect":{"x":0,"y":0,"width":100,"height":100},"text":"Title"});
-    let mut tree=screen(art.clone());tree["children"]=json!([text,art]);
-    let parsed=UiTree::from_json(tree.clone()).unwrap();
-    let output=serde_json::to_value(&parsed).unwrap();
-    assert_eq!(output["children"][0]["id"],"title");
-    assert_eq!(output["children"][1]["decorative_overlay"],true);
-    for bad in [Value::Null,json!("true"),json!(1),json!({})] {
-        let mut invalid=tree.clone();invalid["children"][1]["decorative_overlay"]=bad;
+    let mut art = batch();
+    art["decorative_overlay"] = json!(true);
+    let text = json!({"kind":"text","id":"title","rect":{"x":0,"y":0,"width":100,"height":100},"text":"Title"});
+    let mut tree = screen(art.clone());
+    tree["children"] = json!([text, art]);
+    let parsed = UiTree::from_json(tree.clone()).unwrap();
+    let output = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(output["children"][0]["id"], "title");
+    assert_eq!(output["children"][1]["decorative_overlay"], true);
+    for bad in [Value::Null, json!("true"), json!(1), json!({})] {
+        let mut invalid = tree.clone();
+        invalid["children"][1]["decorative_overlay"] = bad;
         assert!(UiTree::from_json(invalid).is_err());
     }
-    let mut invalid=tree.clone();invalid["children"][0]["decorative_overlay"]=json!(true);
+    let mut invalid = tree.clone();
+    invalid["children"][0]["decorative_overlay"] = json!(true);
     assert!(UiTree::from_json(invalid).unwrap_err().contains("UI_OVERLAY_KIND"));
-    let mut invalid=tree;invalid["children"][1]["background_for"]=json!({"screen":true});
+    let mut invalid = tree;
+    invalid["children"][1]["background_for"] = json!({"screen":true});
     assert!(UiTree::from_json(invalid).unwrap_err().contains("UI_OVERLAY_CONFLICT"));
 }
 
-#[cfg(feature="dev-tools")]
+#[cfg(feature = "dev-tools")]
 #[test]
 fn decorative_overlay_reports_intent_without_exempting_foreground_collisions() {
-    let mut art=batch();art["decorative_overlay"]=json!(true);
-    let button=|id:&str|json!({"kind":"button","id":id,"action":id,"text":id,"rect":{"x":10,"y":10,"width":20,"height":20}});
-    let mut value=screen(art.clone());value["children"]=json!([button("one"),art.clone()]);
-    let report=crate::inspect_layout(&UiTree::from_json(value.clone()).unwrap(),96,48);
-    assert!(report.readable);assert_eq!(report.declared_overlays.len(),1);assert_eq!(report.declared_overlays[0].pair_count,1);
-    value["children"]=json!([button("one"),art,button("two")]);
-    let report=crate::inspect_layout(&UiTree::from_json(value).unwrap(),96,48);
-    assert_eq!(report.findings.len(),1);assert_eq!(report.findings[0].nodes,vec!["one","two"]);
-    assert_eq!(report.declared_overlays[0].pair_count,2);
-    let schema=crate::contract_schema("ui").unwrap();
-    assert_eq!(schema["$defs"]["RawUiNode"]["properties"]["decorative_overlay"]["type"],"boolean");
+    let mut art = batch();
+    art["decorative_overlay"] = json!(true);
+    let button = |id: &str| json!({"kind":"button","id":id,"action":id,"text":id,"rect":{"x":10,"y":10,"width":20,"height":20}});
+    let mut value = screen(art.clone());
+    value["children"] = json!([button("one"), art.clone()]);
+    let report = crate::inspect_layout(&UiTree::from_json(value.clone()).unwrap(), 96, 48);
+    assert!(report.readable);
+    assert_eq!(report.declared_overlays.len(), 1);
+    assert_eq!(report.declared_overlays[0].pair_count, 1);
+    value["children"] = json!([button("one"), art, button("two")]);
+    let report = crate::inspect_layout(&UiTree::from_json(value).unwrap(), 96, 48);
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].nodes, vec!["one", "two"]);
+    assert_eq!(report.declared_overlays[0].pair_count, 2);
+    let schema = crate::contract_schema("ui").unwrap();
+    assert_eq!(schema["$defs"]["RawUiNode"]["properties"]["decorative_overlay"]["type"], "boolean");
 }
 
 #[test]
 fn pixel_snap_is_an_optional_nonnullable_boolean_on_image_batch_instances_only() {
-    let original=screen(batch());
-    let mut value=original.clone();
-    value["children"][0]["pixel_snap"]=json!(false);
-    assert_eq!(serde_json::to_value(UiTree::from_json(value).unwrap()).unwrap(),serde_json::to_value(UiTree::from_json(original.clone()).unwrap()).unwrap());
-    let mut value=original.clone();value["children"][0]["pixel_snap"]=json!(true);
-    assert_eq!(serde_json::to_value(UiTree::from_json(value).unwrap()).unwrap()["children"][0]["pixel_snap"],true);
-    for bad in [json!(0),json!("true"),json!({}),Value::Null] {
-        let mut value=original.clone();value["children"][0]["pixel_snap"]=bad;
+    let original = screen(batch());
+    let mut value = original.clone();
+    value["children"][0]["pixel_snap"] = json!(false);
+    assert_eq!(
+        serde_json::to_value(UiTree::from_json(value).unwrap()).unwrap(),
+        serde_json::to_value(UiTree::from_json(original.clone()).unwrap()).unwrap()
+    );
+    let mut value = original.clone();
+    value["children"][0]["pixel_snap"] = json!(true);
+    assert_eq!(serde_json::to_value(UiTree::from_json(value).unwrap()).unwrap()["children"][0]["pixel_snap"], true);
+    for bad in [json!(0), json!("true"), json!({}), Value::Null] {
+        let mut value = original.clone();
+        value["children"][0]["pixel_snap"] = bad;
         assert!(UiTree::from_json(value).is_err());
     }
-    let mut value=original.clone();value["children"][0]["pixelSnap"]=json!(true);
+    let mut value = original.clone();
+    value["children"][0]["pixelSnap"] = json!(true);
     assert!(UiTree::from_json(value).unwrap_err().contains("unknown field"));
-    let value=screen(json!({"kind":"panel","id":"panel","rect":{"x":0,"y":0,"width":10,"height":10},"pixel_snap":false}));
+    let value = screen(json!({"kind":"panel","id":"panel","rect":{"x":0,"y":0,"width":10,"height":10},"pixel_snap":false}));
     assert!(UiTree::from_json(value).unwrap_err().contains("UI_IMAGE_BATCH_KIND"));
 }
 
-#[cfg(feature="dev-tools")]
+#[cfg(feature = "dev-tools")]
 #[test]
 fn pixel_snap_schema_declares_optional_boolean_without_null() {
-    let schema=crate::contract_schema("ui").unwrap();
-    let node=&schema["$defs"]["RawUiNode"];
-    assert_eq!(node["properties"]["pixel_snap"]["type"],"boolean");
-    assert_eq!(node["properties"]["pixel_snap"]["default"],false);
-    assert!(!node["required"].as_array().unwrap().iter().any(|field|field=="pixel_snap"));
+    let schema = crate::contract_schema("ui").unwrap();
+    let node = &schema["$defs"]["RawUiNode"];
+    assert_eq!(node["properties"]["pixel_snap"]["type"], "boolean");
+    assert_eq!(node["properties"]["pixel_snap"]["default"], false);
+    assert!(!node["required"].as_array().unwrap().iter().any(|field| field == "pixel_snap"));
 }
 
 #[test]
@@ -84,8 +100,7 @@ fn image_batch_rejects_anchor_before_it_can_drift_from_absolute_quads() {
     node["anchor"] = json!("center");
     node["size"] = json!({"width": 100, "height": 100});
     for aspect in [16.0 / 9.0, 9.0 / 16.0] {
-        assert!(UiTree::from_json_for_viewport(screen(node.clone()), aspect)
-            .unwrap_err().contains("UI_IMAGE_BATCH_PLACEMENT"));
+        assert!(UiTree::from_json_for_viewport(screen(node.clone()), aspect).unwrap_err().contains("UI_IMAGE_BATCH_PLACEMENT"));
     }
 }
 
@@ -119,15 +134,21 @@ fn image_batch_preserves_existing_node_and_string_budgets() {
     assert!(UiTree::from_json(value).unwrap_err().contains("used=1025"));
     let mut long = batch();
     let asset = "texture://".to_string() + &"a".repeat(super::ui_contract().max_string_bytes / 2);
-    long["quads"] = json!([quad(&asset),quad(&asset)]);
+    long["quads"] = json!([quad(&asset), quad(&asset)]);
     assert!(UiTree::from_json(screen(long)).unwrap_err().contains("UI_STRING_LIMIT"));
 }
 
 #[test]
 fn image_batch_rejects_non_art_fields_and_unknown_quad_payloads() {
-    for (key, value) in [("text", json!("hidden")), ("action", json!("Click")),
-        ("asset", json!("texture://other")), ("fit", json!("cover")),
-        ("style", json!({"opacity":0.5})), ("children", json!([])), ("alt", json!("caption"))] {
+    for (key, value) in [
+        ("text", json!("hidden")),
+        ("action", json!("Click")),
+        ("asset", json!("texture://other")),
+        ("fit", json!("cover")),
+        ("style", json!({"opacity":0.5})),
+        ("children", json!([])),
+        ("alt", json!("caption")),
+    ] {
         let mut node = batch();
         node[key] = value;
         assert!(UiTree::from_json(screen(node)).is_err(), "accepted field {key}");
@@ -137,27 +158,40 @@ fn image_batch_rejects_non_art_fields_and_unknown_quad_payloads() {
         node["quads"][0][key] = json!("invalid");
         assert!(UiTree::from_json(screen(node)).unwrap_err().contains("unknown field"), "{key}");
     }
-    let mut image = batch(); image["kind"] = json!("image");
+    let mut image = batch();
+    image["kind"] = json!("image");
     assert!(UiTree::from_json(screen(image)).unwrap_err().contains("UI_IMAGE_BATCH_KIND"));
-    let mut empty = batch(); empty["quads"] = json!([]);
+    let mut empty = batch();
+    empty["quads"] = json!([]);
     assert!(UiTree::from_json(screen(empty)).unwrap_err().contains("UI_IMAGE_BATCH_EMPTY"));
 }
 
 #[test]
 fn image_batch_validates_every_quad_geometry_source_and_opacity() {
-    for (field, value) in [("asset", json!("")), ("asset", json!("https://example.invalid/a.png")),
-        ("opacity", json!(-0.1)), ("opacity", json!(1.1)),
+    for (field, value) in [
+        ("asset", json!("")),
+        ("asset", json!("https://example.invalid/a.png")),
+        ("opacity", json!(-0.1)),
+        ("opacity", json!(1.1)),
         ("rect", json!({"x":99,"y":10,"width":2,"height":20})),
         ("source", json!({"x":-1,"y":0,"width":1,"height":1})),
-        ("source", json!({"x":0,"y":0,"width":0,"height":1}))] {
-        let mut node = batch(); node["quads"][1][field] = value;
+        ("source", json!({"x":0,"y":0,"width":0,"height":1})),
+    ] {
+        let mut node = batch();
+        node["quads"][1][field] = value;
         assert!(UiTree::from_json(screen(node)).is_err(), "accepted {field}");
     }
     let mut node = batch();
     node["rect"] = json!({"x":0,"y":0,"width":20,"height":20});
     assert!(UiTree::from_json(screen(node)).unwrap_err().contains("UI_IMAGE_BATCH_BOUNDS"));
-    let quad = UiImageQuad { asset:"texture://a".into(), rect:UiRect{x:0.,y:0.,width:1.,height:1.},source:None,opacity:Some(f64::NAN),tint:None };
-    assert!(quad.validate(UiRect{x:0.,y:0.,width:100.,height:100.}).unwrap_err().contains("OPACITY"));
+    let quad = UiImageQuad {
+        asset: "texture://a".into(),
+        rect: UiRect { x: 0., y: 0., width: 1., height: 1. },
+        source: None,
+        opacity: Some(f64::NAN),
+        tint: None,
+    };
+    assert!(quad.validate(UiRect { x: 0., y: 0., width: 100., height: 100. }).unwrap_err().contains("OPACITY"));
 }
 
 #[test]
@@ -171,49 +205,75 @@ fn image_batch_tint_is_an_optional_rgb_multiplier_in_unit_range() {
     assert_eq!(UiTree::from_json(serialized).unwrap(), tree);
     let mut null = screen(batch());
     null["children"][0]["quads"][1]["tint"] = Value::Null;
-    assert_eq!(UiTree::from_json(null).unwrap_err(),
-        "UI_FIELD_NULL: root.children[0].quads[1].tint is null; omit the field to leave it unset");
-    for bad in [json!([1, 1]), json!([1, 1, 1, 1]), json!([]), json!([1, "1", 1]), json!([1, null, 1]),
-        json!("white"), json!(1), json!({"r":1,"g":1,"b":1}), json!(true),
-        json!([-0.01, 0, 0]), json!([0, 1.01, 0]), json!([0, 0, 2])] {
-        let mut node = batch(); node["quads"][1]["tint"] = bad.clone();
+    assert_eq!(
+        UiTree::from_json(null).unwrap_err(),
+        "UI_FIELD_NULL: root.children[0].quads[1].tint is null; omit the field to leave it unset"
+    );
+    for bad in [
+        json!([1, 1]),
+        json!([1, 1, 1, 1]),
+        json!([]),
+        json!([1, "1", 1]),
+        json!([1, null, 1]),
+        json!("white"),
+        json!(1),
+        json!({"r":1,"g":1,"b":1}),
+        json!(true),
+        json!([-0.01, 0, 0]),
+        json!([0, 1.01, 0]),
+        json!([0, 0, 2]),
+    ] {
+        let mut node = batch();
+        node["quads"][1]["tint"] = bad.clone();
         let error = UiTree::from_json(screen(node)).unwrap_err();
         assert!(error.contains("UI_IMAGE_BATCH_TINT"), "{bad}: {error}");
     }
     for bad in [[f64::NAN, 0., 0.], [0., f64::INFINITY, 0.], [0., 0., f64::NEG_INFINITY]] {
-        let quad = UiImageQuad { asset:"texture://a".into(), rect:UiRect{x:0.,y:0.,width:1.,height:1.},source:None,opacity:None,tint:Some(bad) };
-        assert!(quad.validate(UiRect{x:0.,y:0.,width:100.,height:100.}).unwrap_err().contains("UI_IMAGE_BATCH_TINT"));
+        let quad = UiImageQuad {
+            asset: "texture://a".into(),
+            rect: UiRect { x: 0., y: 0., width: 1., height: 1. },
+            source: None,
+            opacity: None,
+            tint: Some(bad),
+        };
+        assert!(quad.validate(UiRect { x: 0., y: 0., width: 100., height: 100. }).unwrap_err().contains("UI_IMAGE_BATCH_TINT"));
     }
     let definition: super::UiImageBatchDefinition = serde_json::from_value(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},
-        "quads":[{"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10},"tint":[0.25,0.5,1]}]})).unwrap();
+        "quads":[{"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10},"tint":[0.25,0.5,1]}]}))
+    .unwrap();
     assert_eq!(definition.quads[0].tint, Some([0.25, 0.5, 1.0]));
     definition.validate().unwrap();
     let error = serde_json::from_value::<super::UiImageBatchDefinition>(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},
-        "quads":[{"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10},"tint":[0.25,0.5]}]})).unwrap_err();
+        "quads":[{"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10},"tint":[0.25,0.5]}]}))
+    .unwrap_err();
     assert!(error.to_string().contains("UI_IMAGE_BATCH_TINT"), "{error}");
     // Content definitions are not trees, but their quads refuse null the same way.
     for field in ["source", "opacity", "tint"] {
         let mut quad = json!({"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10}});
         quad[field] = Value::Null;
-        let error = serde_json::from_value::<super::UiImageBatchDefinition>(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},"quads":[quad]})).unwrap_err();
+        let error =
+            serde_json::from_value::<super::UiImageBatchDefinition>(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},"quads":[quad]}))
+                .unwrap_err();
         assert_eq!(error.to_string(), format!("UI_FIELD_NULL: quad {field} is null; omit the field to leave it unset"));
     }
 }
 
-#[cfg(feature="dev-tools")]
+#[cfg(feature = "dev-tools")]
 #[test]
 fn image_batch_tint_schema_declares_three_unit_components() {
-    let schema=crate::contract_schema("ui").unwrap();
-    let tint=&schema["$defs"]["UiImageQuad"]["properties"]["tint"];
-    assert_eq!((tint["minItems"].as_u64(),tint["maxItems"].as_u64()),(Some(3),Some(3)));
-    assert_eq!((tint["items"]["minimum"].as_f64(),tint["items"]["maximum"].as_f64()),(Some(0.),Some(1.)));
-    assert!(!schema["$defs"]["UiImageQuad"]["required"].as_array().unwrap().iter().any(|field|field=="tint"));
+    let schema = crate::contract_schema("ui").unwrap();
+    let tint = &schema["$defs"]["UiImageQuad"]["properties"]["tint"];
+    assert_eq!((tint["minItems"].as_u64(), tint["maxItems"].as_u64()), (Some(3), Some(3)));
+    assert_eq!((tint["items"]["minimum"].as_f64(), tint["items"]["maximum"].as_f64()), (Some(0.), Some(1.)));
+    assert!(!schema["$defs"]["UiImageQuad"]["required"].as_array().unwrap().iter().any(|field| field == "tint"));
 }
 
 #[test]
 fn image_batch_stage_only_including_nested_scroll_components() {
-    let component = |child| json!({"kind":"component","id":"owner","component":"art",
-        "rect":{"x":0,"y":0,"width":100,"height":100},"children":[child]});
+    let component = |child| {
+        json!({"kind":"component","id":"owner","component":"art",
+        "rect":{"x":0,"y":0,"width":100,"height":100},"children":[child]})
+    };
     assert!(UiTree::from_json(screen(component(batch()))).is_ok());
     let scroll = json!({"kind":"scroll_view","id":"scroll","rect":{"x":0,"y":0,"width":100,"height":100},
         "scroll":{"axis":"vertical"},
@@ -223,7 +283,8 @@ fn image_batch_stage_only_including_nested_scroll_components() {
 
 #[test]
 fn image_batch_layout_composite_keeps_external_control_checks() {
-    let mut node = batch(); node["quads"] = json!(vec![quad("texture://red"); 100]);
+    let mut node = batch();
+    node["quads"] = json!(vec![quad("texture://red"); 100]);
     let mut value = screen(node);
     let report = crate::layout::inspect(&UiTree::from_json(value.clone()).unwrap(), 32, 16);
     assert_eq!(report.nodes.len(), 1);
@@ -255,9 +316,9 @@ fn image_batch_external_policy_requires_earlier_art_and_real_overlap() {
 
 #[test]
 fn image_batch_decoded_source_bounds_are_explicit() {
-    let mut q:UiImageQuad = serde_json::from_value(quad("texture://a")).unwrap();
-    assert_eq!(q.source_for_size(5.,8.).unwrap(), UiRect{x:0.,y:0.,width:5.,height:8.});
-    q.source = Some(UiRect{x:4.,y:0.,width:2.,height:1.});
-    assert!(q.source_for_size(5.,8.).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
-    assert!(q.source_for_size(f64::INFINITY,8.).is_err());
+    let mut q: UiImageQuad = serde_json::from_value(quad("texture://a")).unwrap();
+    assert_eq!(q.source_for_size(5., 8.).unwrap(), UiRect { x: 0., y: 0., width: 5., height: 8. });
+    q.source = Some(UiRect { x: 4., y: 0., width: 2., height: 1. });
+    assert!(q.source_for_size(5., 8.).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
+    assert!(q.source_for_size(f64::INFINITY, 8.).is_err());
 }

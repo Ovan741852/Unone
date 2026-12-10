@@ -15,29 +15,14 @@ pub struct DebugTab {
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DebugControl {
-    Button {
-        id: String,
-        tab: String,
-        label: String,
-    },
-    Label {
-        id: String,
-        tab: String,
-        text: String,
-    },
-    Checkbox {
-        id: String,
-        tab: String,
-        label: String,
-        checked: bool,
-    },
+    Button { id: String, tab: String, label: String },
+    Label { id: String, tab: String, text: String },
+    Checkbox { id: String, tab: String, label: String, checked: bool },
 }
 impl DebugControl {
     fn fields(&self) -> (&str, &str, &str) {
         match self {
-            Self::Button { id, tab, label } | Self::Checkbox { id, tab, label, .. } => {
-                (id, tab, label)
-            }
+            Self::Button { id, tab, label } | Self::Checkbox { id, tab, label, .. } => (id, tab, label),
             Self::Label { id, tab, text } => (id, tab, text),
         }
     }
@@ -52,10 +37,7 @@ pub(super) struct DebugTools {
 impl DebugTools {
     #[cfg(feature = "dev-tools")]
     pub fn with_revision(revision: u64) -> Self {
-        Self {
-            revision,
-            ..Self::default()
-        }
+        Self { revision, ..Self::default() }
     }
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"revision":self.revision,"tabs":self.tabs.values().collect::<Vec<_>>(),"controls":self.controls.values().collect::<Vec<_>>()})
@@ -64,34 +46,21 @@ impl DebugTools {
         valid_id(&tab.id)?;
         valid_text(&tab.label)?;
         if self.tabs.contains_key(&tab.id) || self.tabs.len() >= 16 {
-            return Err(error(
-                "DEBUG_TAB_INVALID: duplicate tab or limit of 16 tabs reached",
-            ));
+            return Err(error("DEBUG_TAB_INVALID: duplicate tab or limit of 16 tabs reached"));
         }
         self.tabs.insert(tab.id.clone(), tab);
         self.revision += 1;
         Ok(())
     }
-    pub fn register(
-        &mut self,
-        control: DebugControl,
-        callback: Option<Function>,
-    ) -> mlua::Result<()> {
+    pub fn register(&mut self, control: DebugControl, callback: Option<Function>) -> mlua::Result<()> {
         let (id, tab, label) = control.fields();
         valid_id(id)?;
         valid_text(label)?;
-        if !self.tabs.contains_key(tab)
-            || self.controls.contains_key(id)
-            || self.controls.len() >= 128
-        {
-            return Err(error(
-                "DEBUG_CONTROL_INVALID: unknown tab, duplicate control or limit of 128 controls reached",
-            ));
+        if !self.tabs.contains_key(tab) || self.controls.contains_key(id) || self.controls.len() >= 128 {
+            return Err(error("DEBUG_CONTROL_INVALID: unknown tab, duplicate control or limit of 128 controls reached"));
         }
         if matches!(control, DebugControl::Label { .. }) != callback.is_none() {
-            return Err(error(
-                "DEBUG_CALLBACK_INVALID: button/checkbox require a callback; label must not have one",
-            ));
+            return Err(error("DEBUG_CALLBACK_INVALID: button/checkbox require a callback; label must not have one"));
         }
         let id = id.to_string();
         if let Some(callback) = callback {
@@ -108,13 +77,9 @@ impl DebugTools {
                 valid_text(&value)?;
                 *text = value;
             }
-            (Some(DebugControl::Checkbox { checked, .. }), Value::Boolean(value)) => {
-                *checked = value
-            }
+            (Some(DebugControl::Checkbox { checked, .. }), Value::Boolean(value)) => *checked = value,
             _ => {
-                return Err(error(
-                    "DEBUG_VALUE_INVALID: set requires a known label/string or checkbox/boolean",
-                ));
+                return Err(error("DEBUG_VALUE_INVALID: set requires a known label/string or checkbox/boolean"));
             }
         };
         Ok(())
@@ -124,15 +89,8 @@ fn error(message: &str) -> mlua::Error {
     mlua::Error::RuntimeError(message.into())
 }
 fn valid_id(value: &str) -> mlua::Result<()> {
-    if value.is_empty()
-        || value.len() > 80
-        || !value
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-    {
-        return Err(error(
-            "DEBUG_ID_INVALID: use 1..80 ASCII letters, digits, dot, dash or underscore",
-        ));
+    if value.is_empty() || value.len() > 80 || !value.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)) {
+        return Err(error("DEBUG_ID_INVALID: use 1..80 ASCII letters, digits, dot, dash or underscore"));
     }
     Ok(())
 }
@@ -173,22 +131,15 @@ pub enum PreviewRequest {
     },
 }
 impl EngineRuntime {
-    pub fn preview_request(
-        &mut self,
-        request: PreviewRequest,
-    ) -> Result<serde_json::Value, Box<Diagnostic>> {
+    pub fn preview_request(&mut self, request: PreviewRequest) -> Result<serde_json::Value, Box<Diagnostic>> {
         match request {
-            PreviewRequest::MemorySample { label, collect, warmup } => {
-                self.memory_sample(&label, collect, warmup)
-            }
+            PreviewRequest::MemorySample { label, collect, warmup } => self.memory_sample(&label, collect, warmup),
             PreviewRequest::MemoryReport {} => Ok(self.memory_report()),
             PreviewRequest::MemoryReset {} => {
                 self.script.lua.set_app_data(memory::History::default());
                 Ok(self.memory_report())
             }
-            PreviewRequest::Tools {} => {
-                Ok(serde_json::json!({"tools":self.cells.debug_tools.borrow().describe()}))
-            }
+            PreviewRequest::Tools {} => Ok(serde_json::json!({"tools":self.cells.debug_tools.borrow().describe()})),
             PreviewRequest::ProfileStart { sampling } => {
                 self.start_profile(sampling)?;
                 Ok(self.profile_window())
@@ -252,24 +203,15 @@ impl EngineRuntime {
                 if revision != tools.revision {
                     return Err(error("DEBUG_STALE_REVISION: refresh tools before invoking"));
                 }
-                let control = tools.controls.get(id).ok_or_else(|| {
-                    error("DEBUG_CONTROL_NOT_FOUND: refresh tools and use a registered ID")
-                })?;
+                let control =
+                    tools.controls.get(id).ok_or_else(|| error("DEBUG_CONTROL_NOT_FOUND: refresh tools and use a registered ID"))?;
                 let checkbox = matches!(control, DebugControl::Checkbox { .. });
-                if matches!(control, DebugControl::Label { .. }) || checkbox != value.is_some()
-                {
+                if matches!(control, DebugControl::Label { .. }) || checkbox != value.is_some() {
                     return Err(error(
                         "DEBUG_INVOKE_INVALID: checkbox needs boolean value; button takes no value; label cannot be invoked",
                     ));
                 }
-                (
-                    tools
-                        .callbacks
-                        .get(id)
-                        .cloned()
-                        .ok_or_else(|| error("DEBUG_CALLBACK_NOT_FOUND"))?,
-                    checkbox,
-                )
+                (tools.callbacks.get(id).cloned().ok_or_else(|| error("DEBUG_CALLBACK_NOT_FOUND"))?, checkbox)
             };
             // No registry borrow survives arbitrary Lua execution. Failure can
             // leave Lua/game changes; do not promise rollback of a Lua heap.
@@ -277,13 +219,17 @@ impl EngineRuntime {
             let _watch = script_watchdog::watch(&self.script.lua, "A developer tool callback", script_watchdog::limit(&self.config));
             callback.call::<()>(value)?;
             if checkbox {
-                self.cells.debug_tools
-                    .borrow_mut()
-                    .set(id, Value::Boolean(value.unwrap()))?;
+                self.cells.debug_tools.borrow_mut().set(id, Value::Boolean(value.unwrap()))?;
             }
             Ok(())
         })();
-        result.map_err(|error| Box::new(Diagnostic::error("DEBUG_INVOKE_FAILED","Developer tool invocation failed",format!("{error}. A started callback may have changed game state; inspect a fresh snapshot before retrying."))))
+        result.map_err(|error| {
+            Box::new(Diagnostic::error(
+                "DEBUG_INVOKE_FAILED",
+                "Developer tool invocation failed",
+                format!("{error}. A started callback may have changed game state; inspect a fresh snapshot before retrying."),
+            ))
+        })
     }
 
     /// The tools, the observation with its digest and save payload, the frame
@@ -291,11 +237,7 @@ impl EngineRuntime {
     fn development_snapshot(&self) -> Result<serde_json::Value, Box<Diagnostic>> {
         let snapshot = self.observe();
         let digest = observation_digest(&snapshot).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "OBSERVATION_SERIALIZATION_FAILED",
-                "Cannot read development snapshot",
-                error.to_string(),
-            ))
+            Box::new(Diagnostic::error("OBSERVATION_SERIALIZATION_FAILED", "Cannot read development snapshot", error.to_string()))
         })?;
         let trace = self.cells.trace.borrow();
         Ok(serde_json::json!({
@@ -332,93 +274,25 @@ return Game
         let mut r = runtime();
         let before = r.observe();
         let data = r.preview_request(PreviewRequest::Snapshot {}).unwrap();
-        assert_eq!(
-            observation_digest(&before).unwrap(),
-            data["observation"]["observation_digest"]
-        );
+        assert_eq!(observation_digest(&before).unwrap(), data["observation"]["observation_digest"]);
         let revision = data["tools"]["revision"].as_u64().unwrap();
-        assert!(
-            r.preview_request(PreviewRequest::Invoke {
-                id: "qa.button".into(),
-                revision: revision + 1,
-                value: None
-            })
-            .is_err()
-        );
-        assert!(
-            r.preview_request(PreviewRequest::Invoke {
-                id: "qa.flag".into(),
-                revision,
-                value: None
-            })
-            .is_err()
-        );
-        assert!(
-            r.preview_request(PreviewRequest::Invoke {
-                id: "qa.label".into(),
-                revision,
-                value: None
-            })
-            .is_err()
-        );
+        assert!(r.preview_request(PreviewRequest::Invoke { id: "qa.button".into(), revision: revision + 1, value: None }).is_err());
+        assert!(r.preview_request(PreviewRequest::Invoke { id: "qa.flag".into(), revision, value: None }).is_err());
+        assert!(r.preview_request(PreviewRequest::Invoke { id: "qa.label".into(), revision, value: None }).is_err());
         assert!(!r.observe().observations.contains_key("invoked"));
-        let result = r
-            .preview_request(PreviewRequest::Invoke {
-                id: "qa.button".into(),
-                revision,
-                value: None,
-            })
-            .unwrap();
-        assert_eq!(
-            result["observation"]["world"]["observations"]["invoked"],
-            true
-        );
+        let result = r.preview_request(PreviewRequest::Invoke { id: "qa.button".into(), revision, value: None }).unwrap();
+        assert_eq!(result["observation"]["world"]["observations"]["invoked"], true);
         assert_eq!(r.observe().frame, before.frame);
-        r.preview_request(PreviewRequest::Invoke {
-            id: "qa.flag".into(),
-            revision,
-            value: Some(true),
-        })
-        .unwrap();
+        r.preview_request(PreviewRequest::Invoke { id: "qa.flag".into(), revision, value: Some(true) }).unwrap();
         assert_eq!(r.observe().observations["flag"], true);
     }
     #[test]
     fn malformed_definitions_and_requests_fail_closed() {
-        assert!(
-            serde_json::from_str::<PreviewRequest>(r#"{"method":"snapshot","typo":1}"#).is_err()
-        );
-        assert!(
-            serde_json::from_str::<DebugControl>(
-                r#"{"kind":"button","id":"x","tab":"qa","label":"X","typo":1}"#
-            )
-            .is_err()
-        );
+        assert!(serde_json::from_str::<PreviewRequest>(r#"{"method":"snapshot","typo":1}"#).is_err());
+        assert!(serde_json::from_str::<DebugControl>(r#"{"kind":"button","id":"x","tab":"qa","label":"X","typo":1}"#).is_err());
         let mut tools = DebugTools::default();
-        tools
-            .tab(DebugTab {
-                id: "qa".into(),
-                label: "QA".into(),
-            })
-            .unwrap();
-        assert!(
-            tools
-                .tab(DebugTab {
-                    id: "qa".into(),
-                    label: "duplicate".into()
-                })
-                .is_err()
-        );
-        assert!(
-            tools
-                .register(
-                    DebugControl::Button {
-                        id: "x".into(),
-                        tab: "qa".into(),
-                        label: "X".into()
-                    },
-                    None
-                )
-                .is_err()
-        );
+        tools.tab(DebugTab { id: "qa".into(), label: "QA".into() }).unwrap();
+        assert!(tools.tab(DebugTab { id: "qa".into(), label: "duplicate".into() }).is_err());
+        assert!(tools.register(DebugControl::Button { id: "x".into(), tab: "qa".into(), label: "X".into() }, None).is_err());
     }
 }

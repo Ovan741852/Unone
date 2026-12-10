@@ -47,10 +47,8 @@ pub unsafe extern "C" fn unone_web_developer_request(pointer: *const u8, length:
                     });
                 }
                 OUTPUT.with(|output| {
-                    *output.borrow_mut() = serde_json::to_vec(
-                        &serde_json::json!({"ok":true,"value":value,"diagnostics":[],"effects":[]}),
-                    )
-                    .unwrap()
+                    *output.borrow_mut() =
+                        serde_json::to_vec(&serde_json::json!({"ok":true,"value":value,"diagnostics":[],"effects":[]})).unwrap()
                 });
                 0
             }
@@ -67,14 +65,25 @@ pub unsafe extern "C" fn unone_web_developer_request(pointer: *const u8, length:
 /// pointer must reference length readable bytes for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_web_jobs_binary(pointer: *const u8, length: usize, mode: i32) -> i32 {
-    if pointer.is_null() || length>2*1024*1024 || !(0..=1).contains(&mode) {write_error("JOB_BINARY_REQUEST_INVALID");return -1;}
-    let bytes=unsafe{std::slice::from_raw_parts(pointer,length)};
-    let result=if mode==1 {EngineRuntime::execute_job_binary(bytes)} else {
-        RUNTIME.with(|r|r.borrow_mut().as_mut().ok_or_else(||"RUNTIME_NOT_LOADED".to_string())?.jobs_binary_request(bytes))
+    if pointer.is_null() || length > 2 * 1024 * 1024 || !(0..=1).contains(&mode) {
+        write_error("JOB_BINARY_REQUEST_INVALID");
+        return -1;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+    let result = if mode == 1 {
+        EngineRuntime::execute_job_binary(bytes)
+    } else {
+        RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs_binary_request(bytes))
     };
     match result {
-        Ok(bytes)=>{OUTPUT.with(|o|*o.borrow_mut()=bytes);0},
-        Err(e)=>{write_error(e);-1}
+        Ok(bytes) => {
+            OUTPUT.with(|o| *o.borrow_mut() = bytes);
+            0
+        }
+        Err(e) => {
+            write_error(e);
+            -1
+        }
     }
 }
 
@@ -83,14 +92,18 @@ pub unsafe extern "C" fn unone_web_jobs_binary(pointer: *const u8, length: usize
 /// pointer must reference length readable bytes for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_web_jobs_request(pointer: *const u8, length: usize) -> i32 {
-    if pointer.is_null() || length > 2*1024*1024 { write_error("JOB_HOST_PAYLOAD_INVALID"); return -1; }
-    let result=(|| -> Result<serde_json::Value,String> {
-        let mut value: serde_json::Value=serde_json::from_slice(unsafe{std::slice::from_raw_parts(pointer,length)}).map_err(|e|e.to_string())?;
-        if value["kind"]=="execute" {
+    if pointer.is_null() || length > 2 * 1024 * 1024 {
+        write_error("JOB_HOST_PAYLOAD_INVALID");
+        return -1;
+    }
+    let result = (|| -> Result<serde_json::Value, String> {
+        let mut value: serde_json::Value =
+            serde_json::from_slice(unsafe { std::slice::from_raw_parts(pointer, length) }).map_err(|e| e.to_string())?;
+        if value["kind"] == "execute" {
             value.as_object_mut().ok_or("JOB_HOST_PAYLOAD_INVALID")?.remove("kind");
             EngineRuntime::execute_job_host(value)
         } else {
-            RUNTIME.with(|r|r.borrow_mut().as_mut().ok_or_else(||"RUNTIME_NOT_LOADED".to_string())?.jobs_host_request(value))
+            RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs_host_request(value))
         }
     })();
     reply(result)
@@ -104,17 +117,17 @@ pub unsafe extern "C" fn unone_web_jobs_request(pointer: *const u8, length: usiz
 pub unsafe extern "C" fn unone_web_sprite_resources_request(pointer: *const u8, length: usize) -> i32 {
     #[derive(serde::Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-    enum Request { Plan { after: Option<u64> } }
+    enum Request {
+        Plan { after: Option<u64> },
+    }
     let result = (|| -> Result<serde_json::Value, String> {
         let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("SPRITE_RESOURCE_REQUEST_INVALID", error))?;
-        with_runtime(|runtime| {
-            match request {
-                Request::Plan { after } => {
-                    if after.is_some_and(|revision| revision > 9_007_199_254_740_991) {
-                        return Err("SPRITE_RESOURCE_REQUEST_INVALID: after must be a safe integer".into());
-                    }
-                    serde_json::to_value(runtime.sprite_resource_plan_since(after)).map_err(|e| e.to_string())
+        with_runtime(|runtime| match request {
+            Request::Plan { after } => {
+                if after.is_some_and(|revision| revision > 9_007_199_254_740_991) {
+                    return Err("SPRITE_RESOURCE_REQUEST_INVALID: after must be a safe integer".into());
                 }
+                serde_json::to_value(runtime.sprite_resource_plan_since(after)).map_err(|e| e.to_string())
             }
         })
     })();
@@ -129,7 +142,9 @@ pub unsafe extern "C" fn unone_web_sprite_resources_request(pointer: *const u8, 
 pub unsafe extern "C" fn unone_web_image_groups_request(pointer: *const u8, length: usize) -> i32 {
     #[derive(serde::Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-    enum Request { Plan { after: Option<u64> } }
+    enum Request {
+        Plan { after: Option<u64> },
+    }
     let result = (|| -> Result<serde_json::Value, String> {
         let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("IMAGE_GROUP_REQUEST_INVALID", error))?;
         with_runtime(|runtime| {
@@ -148,8 +163,8 @@ pub unsafe extern "C" fn unone_web_image_groups_request(pointer: *const u8, leng
 /// marks themselves only when it changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_web_profile_marks_revision() -> u32 {
-    RUNTIME.with(|runtime| runtime.borrow().as_ref()
-        .map_or(0, |runtime| u32::try_from(runtime.profile_marks_revision()).unwrap_or(u32::MAX)))
+    RUNTIME
+        .with(|runtime| runtime.borrow().as_ref().map_or(0, |runtime| u32::try_from(runtime.profile_marks_revision()).unwrap_or(u32::MAX)))
 }
 
 /// Bytes the main Luau VM holds, uncollected garbage included; -1 without a
@@ -167,7 +182,9 @@ pub extern "C" fn unone_web_luau_heap_bytes() -> f64 {
 pub unsafe extern "C" fn unone_web_profile_marks_request(pointer: *const u8, length: usize) -> i32 {
     #[derive(serde::Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-    enum Request { Marks { after: u64 } }
+    enum Request {
+        Marks { after: u64 },
+    }
     let result = (|| -> Result<serde_json::Value, String> {
         let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("PROFILE_MARKS_REQUEST_INVALID", error))?;
         with_runtime(|runtime| {
@@ -188,14 +205,19 @@ pub unsafe extern "C" fn unone_web_profile_marks_request(pointer: *const u8, len
 pub unsafe extern "C" fn unone_web_host_time_request(pointer: *const u8, length: usize) -> i32 {
     #[derive(serde::Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-    enum Request { Report, Tape, Complete }
+    enum Request {
+        Report,
+        Tape,
+        Complete,
+    }
     let result = (|| -> Result<serde_json::Value, String> {
         let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("HOST_TIME_REQUEST_INVALID", error))?;
-        with_runtime(|runtime| {
-            match request {
-                Request::Report => Ok(runtime.host_time_report()),
-                Request::Tape => serde_json::to_value(runtime.host_time_tape()).map_err(|e| e.to_string()),
-                Request::Complete => { runtime.host_time_replay_complete()?; Ok(serde_json::json!({"complete":true})) },
+        with_runtime(|runtime| match request {
+            Request::Report => Ok(runtime.host_time_report()),
+            Request::Tape => serde_json::to_value(runtime.host_time_tape()).map_err(|e| e.to_string()),
+            Request::Complete => {
+                runtime.host_time_replay_complete()?;
+                Ok(serde_json::json!({"complete":true}))
             }
         })
     })();
@@ -210,40 +232,49 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
     #[derive(serde::Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     enum Request {
-        Configure { backend: String },
+        Configure {
+            backend: String,
+        },
         Drain,
-        Complete { id: u64, result: unone_engine::spatial::SpatialBatchResult,
-            #[serde(default)] profile: Option<Box<unone_engine::spatial::SpatialExecutionProfile>> },
+        Complete {
+            id: u64,
+            result: unone_engine::spatial::SpatialBatchResult,
+            #[serde(default)]
+            profile: Option<Box<unone_engine::spatial::SpatialExecutionProfile>>,
+        },
         Report,
         Profile,
         Diagnostic,
-        Fault { message: String },
+        Fault {
+            message: String,
+        },
     }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request: Request = owned_request(pointer, length, 16 * 1024 * 1024).map_err(|error| {
-            error.map_or_else(|| "SPATIAL_HOST_PAYLOAD_INVALID".to_string(), |error| error.to_string())
-        })?;
+        let request: Request = owned_request(pointer, length, 16 * 1024 * 1024)
+            .map_err(|error| error.map_or_else(|| "SPATIAL_HOST_PAYLOAD_INVALID".to_string(), |error| error.to_string()))?;
         RUNTIME.with(|runtime| {
             let mut runtime = runtime.borrow_mut();
             let runtime = runtime.as_mut().ok_or("RUNTIME_NOT_LOADED")?;
             match request {
                 Request::Configure { backend } => {
-                    if backend != "webgpu" { return Err("SPATIAL_BACKEND_INVALID".into()); }
+                    if backend != "webgpu" {
+                        return Err("SPATIAL_BACKEND_INVALID".into());
+                    }
                     runtime.set_spatial_external_backend(backend)?;
                     Ok(runtime.spatial_report())
-                },
+                }
                 Request::Drain => serde_json::to_value(runtime.drain_spatial_tasks()).map_err(|e| e.to_string()),
                 Request::Complete { id, result, profile } => {
                     runtime.complete_spatial_task_with_profile(id, result, profile.map(|profile| *profile))?;
                     Ok(serde_json::Value::Null)
-                },
+                }
                 Request::Report => Ok(runtime.spatial_report()),
                 Request::Profile => Ok(runtime.spatial_profile()),
                 Request::Diagnostic => serde_json::to_value(runtime.spatial_diagnostic()).map_err(|e| e.to_string()),
                 Request::Fault { message } => {
                     runtime.fail_spatial(message);
                     Ok(serde_json::Value::Null)
-                },
+                }
             }
         })
     })();
@@ -255,27 +286,36 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
 /// pointer must reference length readable JSON bytes during this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_web_ui_request(pointer: *const u8, length: usize) -> i32 {
-    if pointer.is_null() || length > 4096 { write_error("UI_REQUEST_INVALID"); return -1; }
+    if pointer.is_null() || length > 4096 {
+        write_error("UI_REQUEST_INVALID");
+        return -1;
+    }
     let request = match serde_json::from_slice(unsafe { std::slice::from_raw_parts(pointer, length) }) {
-        Ok(value) => value, Err(e) => { write_error(e.to_string()); return -1; }
+        Ok(value) => value,
+        Err(e) => {
+            write_error(e.to_string());
+            return -1;
+        }
     };
     RUNTIME.with(|r| match r.borrow_mut().as_mut() {
         Some(runtime) => match runtime.ui_request(request) {
             Ok(()) => write_runtime_snapshot(runtime),
-            Err(e) => { write_error(e); -1 }
+            Err(e) => {
+                write_error(e);
+                -1
+            }
         },
-        None => { write_error("RUNTIME_NOT_LOADED"); -1 }
+        None => {
+            write_error("RUNTIME_NOT_LOADED");
+            -1
+        }
     })
 }
 
 /// The JSON request in the current `unone_web_alloc` buffer: `pointer` and
 /// `length` must name exactly that buffer, 1..=`max` bytes. Err(None) when
 /// they do not; the parse error when the JSON is not a `T`.
-fn owned_request<T: serde::de::DeserializeOwned>(
-    pointer: *const u8,
-    length: usize,
-    max: usize,
-) -> Result<T, Option<serde_json::Error>> {
+fn owned_request<T: serde::de::DeserializeOwned>(pointer: *const u8, length: usize, max: usize) -> Result<T, Option<serde_json::Error>> {
     INPUT_BUFFER.with(|input| {
         let input = input.borrow();
         if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > max {

@@ -176,11 +176,7 @@ fn color(value: &str, field: &str) -> Result<(), String> {
 
 fn range(value: f64, field: &str, min: f64, max: f64, min_exclusive: bool) -> Result<(), String> {
     let ok = value.is_finite() && value <= max && (value > min || (!min_exclusive && value == min));
-    if ok {
-        Ok(())
-    } else {
-        Err(format!("{field} must be in {}{min}, {max}], got {value}", if min_exclusive { "(" } else { "[" }))
-    }
+    if ok { Ok(()) } else { Err(format!("{field} must be in {}{min}, {max}], got {value}", if min_exclusive { "(" } else { "[" })) }
 }
 
 fn position(value: &Vec3, field: &str) -> Result<(), String> {

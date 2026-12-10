@@ -1,10 +1,7 @@
 use std::path::Path;
 
 use serde::Serialize;
-use unone_engine::{
-    inspect_systems, platform_capabilities, EngineResult, PlatformCapabilities, SystemReport,
-    SystemState, SystemStatus,
-};
+use unone_engine::{EngineResult, PlatformCapabilities, SystemReport, SystemState, SystemStatus, inspect_systems, platform_capabilities};
 
 use crate::plugins;
 
@@ -92,12 +89,7 @@ pub struct CapabilitySnapshotReport {
 pub fn snapshot(project_root: &Path) -> EngineResult<CapabilitySnapshotReport> {
     let platform_result = platform_capabilities();
     let Some(platform) = platform_result.value.clone() else {
-        return EngineResult {
-            ok: false,
-            value: None,
-            diagnostics: platform_result.diagnostics,
-            effects: platform_result.effects,
-        };
+        return EngineResult { ok: false, value: None, diagnostics: platform_result.diagnostics, effects: platform_result.effects };
     };
 
     let plugin_result = plugins::list(project_root);
@@ -115,10 +107,7 @@ pub fn snapshot(project_root: &Path) -> EngineResult<CapabilitySnapshotReport> {
         project_systems: None,
         renderers: renderer_records(),
         plugins: Vec::new(),
-        plugin_search_roots: plugin_list
-            .as_ref()
-            .map(|report| report.searched_roots.clone())
-            .unwrap_or_default(),
+        plugin_search_roots: plugin_list.as_ref().map(|report| report.searched_roots.clone()).unwrap_or_default(),
     });
     result.diagnostics.extend(platform_result.diagnostics);
     result.effects.extend(platform_result.effects);
@@ -140,11 +129,7 @@ pub fn snapshot(project_root: &Path) -> EngineResult<CapabilitySnapshotReport> {
 
 /// Each discovered plugin as a record, sorted by id; a plugin that cannot
 /// be inspected fails the snapshot.
-fn add_plugin_records(
-    result: &mut EngineResult<CapabilitySnapshotReport>,
-    project_root: &Path,
-    plugin_list: plugins::PluginListReport,
-) {
+fn add_plugin_records(result: &mut EngineResult<CapabilitySnapshotReport>, project_root: &Path, plugin_list: plugins::PluginListReport) {
     for summary in plugin_list.plugins {
         let inspected = plugins::inspect(project_root, &summary.id);
         result.diagnostics.extend(inspected.diagnostics);
@@ -152,12 +137,7 @@ fn add_plugin_records(
             result.ok = false;
             continue;
         };
-        result
-            .value
-            .as_mut()
-            .expect("snapshot report is initialized")
-            .plugins
-            .push(plugin_record(&summary.id, detail));
+        result.value.as_mut().expect("snapshot report is initialized").plugins.push(plugin_record(&summary.id, detail));
     }
 
     if let Some(report) = result.value.as_mut() {
@@ -167,31 +147,19 @@ fn add_plugin_records(
 
 /// The project's systems as records, or, when they cannot be read, the
 /// systems compiled into this platform.
-fn add_system_records(
-    result: &mut EngineResult<CapabilitySnapshotReport>,
-    project_root: &Path,
-    platform: &PlatformCapabilities,
-) {
+fn add_system_records(result: &mut EngineResult<CapabilitySnapshotReport>, project_root: &Path, platform: &PlatformCapabilities) {
     let systems_result = inspect_systems(project_root);
     result.diagnostics.extend(systems_result.diagnostics);
     let systems_ok = systems_result.ok;
     if let Some(systems) = systems_result.value {
-        let report = result
-            .value
-            .as_mut()
-            .expect("snapshot report is initialized");
+        let report = result.value.as_mut().expect("snapshot report is initialized");
         report.capabilities.extend(system_records(&systems));
         report.project_systems = Some(systems);
     } else {
         if !systems_ok {
             result.ok = false;
         }
-        result
-            .value
-            .as_mut()
-            .expect("snapshot report is initialized")
-            .capabilities
-            .extend(compiled_system_records(platform));
+        result.value.as_mut().expect("snapshot report is initialized").capabilities.extend(compiled_system_records(platform));
     }
 }
 
@@ -207,11 +175,7 @@ fn plugin_record(id: &str, detail: plugins::PluginInspection) -> PluginCapabilit
         version: manifest.version,
         root: detail.root,
         manifest_path,
-        status: if has_self_test {
-            CapabilityStatus::Partial
-        } else {
-            CapabilityStatus::Pending
-        },
+        status: if has_self_test { CapabilityStatus::Partial } else { CapabilityStatus::Pending },
         source_state: if has_self_test {
             "manifest_discovered_self_test_not_run".to_string()
         } else {
@@ -232,15 +196,9 @@ fn plugin_record(id: &str, detail: plugins::PluginInspection) -> PluginCapabilit
         ],
         evidence: vec![format!("manifest:{}", detail.manifest_path)],
         examples: {
-            let mut examples = vec![format!(
-                "game --project <game-root> --json plugin inspect --id {}",
-                id
-            )];
+            let mut examples = vec![format!("game --project <game-root> --json plugin inspect --id {}", id)];
             if has_self_test {
-                examples.push(format!(
-                    "game --project <game-root> --json plugin test --id {}",
-                    id
-                ));
+                examples.push(format!("game --project <game-root> --json plugin test --id {}", id));
             }
             examples
         },
@@ -248,21 +206,14 @@ fn plugin_record(id: &str, detail: plugins::PluginInspection) -> PluginCapabilit
 }
 
 fn platform_record(platform: &PlatformCapabilities) -> PlatformRecord {
-    let (current_target_gaps, other_target_gaps): (Vec<_>, Vec<_>) = platform
-        .pending_host_work
-        .iter()
-        .cloned()
-        .partition(|gap| is_current_target_gap(gap, platform));
+    let (current_target_gaps, other_target_gaps): (Vec<_>, Vec<_>) =
+        platform.pending_host_work.iter().cloned().partition(|gap| is_current_target_gap(gap, platform));
     let partial = !current_target_gaps.is_empty();
     PlatformRecord {
         family: platform.target_family.clone(),
         os: platform.target_os.clone(),
         arch: platform.target_arch.clone(),
-        status: if partial {
-            CapabilityStatus::Partial
-        } else {
-            CapabilityStatus::Verified
-        },
+        status: if partial { CapabilityStatus::Partial } else { CapabilityStatus::Verified },
         source_state: if partial {
             "verified_core_with_current_target_host_work".to_string()
         } else if !other_target_gaps.is_empty() {
@@ -299,10 +250,7 @@ fn runtime_records(platform: &PlatformCapabilities) -> Vec<CapabilityRecord> {
             verification_scope: "current_target_core".to_string(),
             checked_by: "platform_capabilities".to_string(),
             summary: format!("Core reports {id} as verified for this target."),
-            limitations: vec![
-                "Runtime verification does not prove a separate renderer or device host."
-                    .to_string(),
-            ],
+            limitations: vec!["Runtime verification does not prove a separate renderer or device host.".to_string()],
             evidence: vec!["unone_platform_capabilities.verified_runtime".to_string()],
             examples: runtime_examples(id),
         });
@@ -320,10 +268,7 @@ fn runtime_records(platform: &PlatformCapabilities) -> Vec<CapabilityRecord> {
             },
             checked_by: "platform_capabilities".to_string(),
             summary: format!("Host work {id} is not verified by this Core build."),
-            limitations: vec![
-                "No Core-only example can prove this host capability; use a target host probe."
-                    .to_string(),
-            ],
+            limitations: vec!["No Core-only example can prove this host capability; use a target host probe.".to_string()],
             evidence: vec!["unone_platform_capabilities.pending_host_work".to_string()],
             examples: vec!["game --project <game-root> --json platform capabilities".to_string()],
         });
@@ -333,10 +278,9 @@ fn runtime_records(platform: &PlatformCapabilities) -> Vec<CapabilityRecord> {
 
 fn runtime_examples(id: &str) -> Vec<String> {
     match id {
-        "luau_runtime" => vec![
-            "game --project <game-root> --json run --frames 60".to_string(),
-            "game --project <game-root> --json verify".to_string(),
-        ],
+        "luau_runtime" => {
+            vec!["game --project <game-root> --json run --frames 60".to_string(), "game --project <game-root> --json verify".to_string()]
+        }
         "native_preview" => vec!["game --project <game-root> preview --watch".to_string()],
         "web_runner" => vec!["Open web/runner/ with a selected project payload.".to_string()],
         _ => vec!["game --project <game-root> --json platform capabilities".to_string()],
@@ -390,16 +334,9 @@ fn system_record(system: &SystemState) -> CapabilityRecord {
         category: "engine_system".to_string(),
         status,
         source_state,
-        verification_scope: if system.enabled {
-            "current_project".to_string()
-        } else {
-            "current_project_disabled".to_string()
-        },
+        verification_scope: if system.enabled { "current_project".to_string() } else { "current_project_disabled".to_string() },
         checked_by: "systems_list".to_string(),
-        summary: format!(
-            "{} (project enabled: {}, source: {}).",
-            system.descriptor.summary, system.enabled, system.source
-        ),
+        summary: format!("{} (project enabled: {}, source: {}).", system.descriptor.summary, system.enabled, system.source),
         limitations,
         evidence: vec!["unone_systems_list".to_string()],
         examples: vec![
@@ -412,11 +349,9 @@ fn system_record(system: &SystemState) -> CapabilityRecord {
 /// How ready a system is in this project, and what that leaves unproven.
 fn system_readiness(system: &SystemState) -> (CapabilityStatus, String, Vec<String>) {
     let (mut status, mut source_state, mut limitations) = match system.descriptor.status {
-        SystemStatus::Available if system.descriptor.compiled => (
-            CapabilityStatus::Verified,
-            "system_available_compiled".to_string(),
-            Vec::new(),
-        ),
+        SystemStatus::Available if system.descriptor.compiled => {
+            (CapabilityStatus::Verified, "system_available_compiled".to_string(), Vec::new())
+        }
         SystemStatus::Available => (
             CapabilityStatus::Pending,
             "system_available_not_compiled".to_string(),
@@ -438,13 +373,9 @@ fn system_readiness(system: &SystemState) -> (CapabilityStatus, String, Vec<Stri
             status = CapabilityStatus::Partial;
             source_state = "system_available_disabled_in_project".to_string();
         }
-        limitations.push(
-            "This project currently disables the system; enable it explicitly before using its API.".to_string(),
-        );
+        limitations.push("This project currently disables the system; enable it explicitly before using its API.".to_string());
     }
-    limitations.push(
-        "System readiness does not prove this project currently emits matching content or observations.".to_string(),
-    );
+    limitations.push("System readiness does not prove this project currently emits matching content or observations.".to_string());
     (status, source_state, limitations)
 }
 
@@ -494,19 +425,12 @@ fn renderer_records() -> Vec<CapabilityRecord> {
     ]
 }
 
-fn renderer(
-    id: &str,
-    summary: &str,
-    limitations: Vec<String>,
-    examples: Vec<String>,
-) -> CapabilityRecord {
+fn renderer(id: &str, summary: &str, limitations: Vec<String>, examples: Vec<String>) -> CapabilityRecord {
     let source = match id {
         "renderer.native.wgpu" => "crates/unone-native-player/src/lib.rs",
         "renderer.web.three" => "web/renderer/index.js;web/renderer/three.js",
         "renderer.webgpu_raw" => "web/renderer/index.js;web/shared/webgpu-snapshot.js",
-        "renderer.web.presentation" => {
-            "web/presentation/main.js;web/renderer/effekseer.js;web/vendor/spine"
-        }
+        "renderer.web.presentation" => "web/presentation/main.js;web/renderer/effekseer.js;web/vendor/spine",
         _ => "renderer host source",
     };
     CapabilityRecord {
@@ -518,36 +442,24 @@ fn renderer(
         checked_by: "renderer_declaration".to_string(),
         summary: summary.to_string(),
         limitations,
-        evidence: vec![
-            "unone_platform_capabilities.renderer_probe=not_probed".to_string(),
-            format!("source:{source}"),
-        ],
+        evidence: vec!["unone_platform_capabilities.renderer_probe=not_probed".to_string(), format!("source:{source}")],
         examples,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        platform_record, renderer_records, runtime_records, snapshot, system_records,
-        CapabilityStatus,
-    };
+    use super::{CapabilityStatus, platform_record, renderer_records, runtime_records, snapshot, system_records};
     use std::fs;
     use tempfile::tempdir;
-    use unone_engine::{
-        PlatformCapabilities, SystemDescriptor, SystemReport, SystemState, SystemStatus,
-    };
+    use unone_engine::{PlatformCapabilities, SystemDescriptor, SystemReport, SystemState, SystemStatus};
 
     #[test]
     fn compile_and_probe_evidence_never_becomes_verified_renderer_state() {
         let renderers = renderer_records();
         assert!(!renderers.is_empty());
-        assert!(renderers
-            .iter()
-            .all(|renderer| renderer.status == CapabilityStatus::Partial));
-        assert!(renderers
-            .iter()
-            .all(|renderer| renderer.source_state == "host_declared_not_probed"));
+        assert!(renderers.iter().all(|renderer| renderer.status == CapabilityStatus::Partial));
+        assert!(renderers.iter().all(|renderer| renderer.source_state == "host_declared_not_probed"));
     }
 
     #[test]
@@ -565,22 +477,8 @@ mod tests {
             renderer_probe: "not_probed",
         };
         let records = runtime_records(&platform);
-        assert_eq!(
-            records
-                .iter()
-                .find(|record| record.id == "luau_runtime")
-                .unwrap()
-                .status,
-            CapabilityStatus::Verified
-        );
-        assert_eq!(
-            records
-                .iter()
-                .find(|record| record.id == "ios_platform_wrapper")
-                .unwrap()
-                .status,
-            CapabilityStatus::Pending
-        );
+        assert_eq!(records.iter().find(|record| record.id == "luau_runtime").unwrap().status, CapabilityStatus::Verified);
+        assert_eq!(records.iter().find(|record| record.id == "ios_platform_wrapper").unwrap().status, CapabilityStatus::Pending);
     }
 
     #[test]
@@ -621,40 +519,25 @@ mod tests {
             project_loaders: Vec::new(),
             hot_reload_modes: Vec::new(),
             verified_runtime: Vec::new(),
-            pending_host_work: vec![
-                "ios_platform_wrapper".to_string(),
-                "android_3d_renderer_and_audio".to_string(),
-            ],
+            pending_host_work: vec!["ios_platform_wrapper".to_string(), "android_3d_renderer_and_audio".to_string()],
             renderer_probe: "not_probed",
         };
         let record = platform_record(&platform);
         assert_eq!(record.status, CapabilityStatus::Partial);
         assert_eq!(record.limitations, vec!["ios_platform_wrapper"]);
-        assert_eq!(
-            record.other_target_gaps,
-            vec!["android_3d_renderer_and_audio"]
-        );
+        assert_eq!(record.other_target_gaps, vec!["android_3d_renderer_and_audio"]);
     }
 
     #[test]
     fn snapshot_fails_closed_when_project_systems_cannot_be_inspected() {
         let dir = tempdir().unwrap();
-        fs::write(
-            dir.path().join("project.unone.json"),
-            r#"{"name":"Broken","entry_script":"main.luau","systems":{"not_a_system":true}}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("project.unone.json"), r#"{"name":"Broken","entry_script":"main.luau","systems":{"not_a_system":true}}"#)
+            .unwrap();
         fs::write(dir.path().join("main.luau"), "return {}\n").unwrap();
 
         let result = snapshot(dir.path());
-        assert!(
-            !result.ok,
-            "a failed systems inspection must be visible to AI"
-        );
+        assert!(!result.ok, "a failed systems inspection must be visible to AI");
         assert!(result.value.as_ref().unwrap().project_systems.is_none());
-        assert!(result
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "SYSTEM_UNKNOWN"));
+        assert!(result.diagnostics.iter().any(|diagnostic| diagnostic.code == "SYSTEM_UNKNOWN"));
     }
 }

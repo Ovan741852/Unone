@@ -61,10 +61,7 @@ impl EngineRuntime {
     pub fn list_tests(project_root: impl AsRef<Path>, selection: &TestSelection) -> EngineResult<Vec<SelectedTest>> {
         match selected_cases(project_root.as_ref(), selection) {
             Ok((_, _, cases)) => EngineResult::success(
-                cases
-                    .into_iter()
-                    .map(|case| SelectedTest { path: case.path, name: case.spec.name, frames: case.spec.frames })
-                    .collect(),
+                cases.into_iter().map(|case| SelectedTest { path: case.path, name: case.spec.name, frames: case.spec.frames }).collect(),
             ),
             Err(diagnostic) => EngineResult::failure(*diagnostic),
         }
@@ -94,8 +91,7 @@ impl EngineRuntime {
 /// a case could not load or run (each once, though many cases fail alike), then
 /// one warning, from the case that saw the most.
 pub fn test_suite_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let (errors, warnings): (Vec<Diagnostic>, Vec<Diagnostic>) =
-        diagnostics.into_iter().partition(crate::input_actions::is_error);
+    let (errors, warnings): (Vec<Diagnostic>, Vec<Diagnostic>) = diagnostics.into_iter().partition(crate::input_actions::is_error);
     let mut suite: Vec<Diagnostic> = Vec::new();
     for error in errors {
         if !suite.iter().any(|seen| seen.code == error.code && seen.explanation == error.explanation) {
@@ -232,12 +228,7 @@ fn run_case(root: &Path, case: Case, diagnostics: &mut Vec<Diagnostic>) -> TestC
 
 /// Runs a loaded case and checks its assertions. Each diagnostic is a
 /// failure of the case, the suite's, or both when it ended the run.
-fn run_loaded_case(
-    mut runtime: EngineRuntime,
-    spec: &TestSpec,
-    report: &mut TestCaseReport,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
+fn run_loaded_case(mut runtime: EngineRuntime, spec: &TestSpec, report: &mut TestCaseReport, diagnostics: &mut Vec<Diagnostic>) {
     for (action, is_down) in &spec.input {
         runtime.set_input(action.clone(), *is_down);
     }
@@ -523,10 +514,7 @@ fn evaluate_assertion(world: &WorldSnapshot, assertion: &TestAssertion) -> Resul
         return Ok(());
     }
     if let Some(animation) = &assertion.animation {
-        let entity = world
-            .entities
-            .get(&animation.entity)
-            .ok_or_else(|| format!("Entity '{}' does not exist.", animation.entity))?;
+        let entity = world.entities.get(&animation.entity).ok_or_else(|| format!("Entity '{}' does not exist.", animation.entity))?;
         let actual = serde_json::to_value(&entity.animation).map_err(|error| format!("Unable to serialize animation state: {error}"))?;
         if !json_equal(&actual, &animation.equals) {
             return Err(format!("Entity '{}' animation = {actual}, does not equal expected {}.", animation.entity, animation.equals));
@@ -562,19 +550,14 @@ fn evaluate_assertion(world: &WorldSnapshot, assertion: &TestAssertion) -> Resul
 }
 
 fn evaluate_entity(world: &WorldSnapshot, assertion: &TestAssertion) -> Result<(), String> {
-    let entity_id = assertion
-        .entity
-        .as_deref()
-        .ok_or_else(|| "Assertion must provide entity/field or observation.".to_string())?;
+    let entity_id = assertion.entity.as_deref().ok_or_else(|| "Assertion must provide entity/field or observation.".to_string())?;
     let field = assertion.field.as_deref().ok_or_else(|| "Entity assertion must provide field.".to_string())?;
     let entity = world.entities.get(entity_id).ok_or_else(|| format!("Entity '{}' does not exist.", entity_id))?;
     let actual = match field {
         "transform.x" => entity.transform.x,
         "transform.y" => entity.transform.y,
         field => {
-            return Err(format!(
-                "Unsupported assertion field '{field}'; currently supported fields are transform.x and transform.y."
-            ));
+            return Err(format!("Unsupported assertion field '{field}'; currently supported fields are transform.x and transform.y."));
         }
     };
     if let Some(expected) = assertion.equals
@@ -608,7 +591,8 @@ mod tests {
         let actual = json!({"name": "guard", "stops": {"51A2A0": 31, "4EA02B": 4}, "list": [1, {"x": 2}]});
         assert_eq!(difference(actual.clone(), actual.clone(), false), None);
         assert_eq!(
-            difference(actual.clone(), json!({"name": "guard", "stops": {"51A2A0": 30, "4EA02B": 4}, "list": [1, {"x": 2}]}), false).as_deref(),
+            difference(actual.clone(), json!({"name": "guard", "stops": {"51A2A0": 30, "4EA02B": 4}, "list": [1, {"x": 2}]}), false)
+                .as_deref(),
             Some("v.stops.51A2A0 = 31, expected 30")
         );
         assert_eq!(difference(actual.clone(), json!({"list": [1, {"x": 2.5}]}), true).as_deref(), Some("v.list[1].x = 2, expected 2.5"));

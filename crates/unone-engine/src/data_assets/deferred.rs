@@ -16,15 +16,8 @@ use std::{
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
 pub enum DataAssetReceipt {
-    Ready {
-        id: String,
-        request: u32,
-        sha256: String,
-    },
-    Failed {
-        id: String,
-        request: u32,
-    },
+    Ready { id: String, request: u32, sha256: String },
+    Failed { id: String, request: u32 },
 }
 
 impl DataAssetReceipt {
@@ -39,16 +32,10 @@ impl DataAssetReceipt {
         for row in rows {
             let (id, request) = row.key();
             if id.is_empty() || request == 0 || !ids.insert(id) || !requests.insert(request) {
-                return Err(
-                    "Each deferred receipt needs a distinct id and a distinct nonzero request"
-                        .into(),
-                );
+                return Err("Each deferred receipt needs a distinct id and a distinct nonzero request".into());
             }
             if let Self::Ready { sha256, .. } = row
-                && (sha256.len() != 64
-                    || !sha256
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+                && (sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
             {
                 return Err("A ready receipt needs 64 lowercase SHA-256 digits".into());
             }
@@ -61,10 +48,7 @@ impl DataAssetReceipt {
 enum State {
     Idle,
     Loading(u32),
-    Ready {
-        bytes: Option<Rc<Vec<u8>>>,
-        decoded: Option<(Rc<()>, mlua::Buffer)>,
-    },
+    Ready { bytes: Option<Rc<Vec<u8>>>, decoded: Option<(Rc<()>, mlua::Buffer)> },
     Failed,
 }
 
@@ -80,13 +64,7 @@ pub(crate) struct DeferredAssets {
 }
 impl Default for DeferredAssets {
     fn default() -> Self {
-        Self {
-            rows: Default::default(),
-            pending: Default::default(),
-            staged: Default::default(),
-            next: 0,
-            revision: 1,
-        }
+        Self { rows: Default::default(), pending: Default::default(), staged: Default::default(), next: 0, revision: 1 }
     }
 }
 
@@ -98,9 +76,7 @@ impl DeferredAssets {
         self.rows.is_empty()
     }
     fn row(&self, id: &str) -> Result<&State, String> {
-        self.rows.get(id).ok_or_else(|| {
-            format!("ASSET_NOT_DEFERRED: '{id}' is not a declared on-demand data asset")
-        })
+        self.rows.get(id).ok_or_else(|| format!("ASSET_NOT_DEFERRED: '{id}' is not a declared on-demand data asset"))
     }
     pub(crate) fn status(&self, id: &str) -> Result<&'static str, String> {
         Ok(match self.row(id)? {
@@ -111,18 +87,12 @@ impl DeferredAssets {
         })
     }
     fn change(&mut self) -> Result<(), String> {
-        self.revision = self
-            .revision
-            .checked_add(1)
-            .ok_or("DEFERRED_DATA_REVISION_EXHAUSTED")?;
+        self.revision = self.revision.checked_add(1).ok_or("DEFERRED_DATA_REVISION_EXHAUSTED")?;
         Ok(())
     }
     pub(crate) fn request(&mut self, id: &str) -> Result<(), String> {
         if matches!(self.row(id)?, State::Idle | State::Failed) {
-            let token = self
-                .next
-                .checked_add(1)
-                .ok_or("DEFERRED_DATA_REQUEST_EXHAUSTED")?;
+            let token = self.next.checked_add(1).ok_or("DEFERRED_DATA_REQUEST_EXHAUSTED")?;
             self.change()?;
             self.next = token;
             Rc::make_mut(&mut self.rows).insert(id.into(), State::Loading(token));
@@ -165,18 +135,14 @@ impl DeferredAssets {
         decode: impl FnOnce(&[u8]) -> mlua::Result<mlua::Buffer>,
     ) -> mlua::Result<mlua::Buffer> {
         let Some(State::Ready { decoded, bytes }) = Rc::make_mut(&mut self.rows).get_mut(id) else {
-            return Err(mlua::Error::RuntimeError(format!(
-                "ASSET_DATA_NOT_READY: '{id}' needs a ready receipt before load"
-            )));
+            return Err(mlua::Error::RuntimeError(format!("ASSET_DATA_NOT_READY: '{id}' needs a ready receipt before load")));
         };
         if let Some((owner, buffer)) = decoded
             && Rc::ptr_eq(owner, vm)
         {
             return Ok(buffer.clone());
         }
-        let raw = bytes
-            .as_ref()
-            .ok_or_else(|| mlua::Error::RuntimeError("ASSET_DATA_RELEASED".into()))?;
+        let raw = bytes.as_ref().ok_or_else(|| mlua::Error::RuntimeError("ASSET_DATA_RELEASED".into()))?;
         let buffer = decode(raw.as_slice())?;
         *decoded = Some((Rc::clone(vm), buffer.clone()));
         if !cfg!(feature = "preview-tools") {
@@ -192,19 +158,14 @@ type Reader = Box<dyn FnMut(&str) -> Result<Vec<u8>, String>>;
 pub(crate) struct DataReader(pub(crate) Option<Reader>);
 impl std::fmt::Debug for DataReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("DataReader")
-            .field(&self.0.is_some())
-            .finish()
+        f.debug_tuple("DataReader").field(&self.0.is_some()).finish()
     }
 }
 
 impl super::DataAssets {
     /// Admit the entire receipt set atomically. Explicit empty receipts suppress
     /// native completion, so a replay observes the same loading frames as Web.
-    fn admit(
-        &mut self,
-        explicit: Option<&[DataAssetReceipt]>,
-    ) -> Result<Vec<DataAssetReceipt>, String> {
+    fn admit(&mut self, explicit: Option<&[DataAssetReceipt]>) -> Result<Vec<DataAssetReceipt>, String> {
         let (receipts, changes) = match explicit {
             Some(rows) => {
                 let changes = self.explicit_changes(rows)?;
@@ -218,10 +179,7 @@ impl super::DataAssets {
         }
         for (id, request, bytes) in changes {
             let state = match bytes {
-                Some(bytes) => State::Ready {
-                    bytes: Some(bytes),
-                    decoded: None,
-                },
+                Some(bytes) => State::Ready { bytes: Some(bytes), decoded: None },
                 None => State::Failed,
             };
             Rc::make_mut(&mut self.deferred.rows).insert(id, state);
@@ -238,14 +196,10 @@ impl super::DataAssets {
         for row in rows {
             let (id, request) = row.key();
             if self.deferred.pending.get(&request).map(String::as_str) != Some(id) {
-                return Err(format!(
-                    "DEFERRED_DATA_REQUEST_MISMATCH: '{id}' request {request} is not active"
-                ));
+                return Err(format!("DEFERRED_DATA_REQUEST_MISMATCH: '{id}' request {request} is not active"));
             }
             let bytes = if let DataAssetReceipt::Ready { sha256, .. } = row {
-                let bytes = self
-                    .request_bytes(id, request)
-                    .ok_or_else(|| format!("DEFERRED_DATA_BYTES_MISSING: '{id}'"))?;
+                let bytes = self.request_bytes(id, request).ok_or_else(|| format!("DEFERRED_DATA_BYTES_MISSING: '{id}'"))?;
                 if format!("{:x}", Sha256::digest(bytes.as_slice())) != *sha256 {
                     return Err(format!("DEFERRED_DATA_HASH_MISMATCH: '{id}'"));
                 }
@@ -267,15 +221,8 @@ impl super::DataAssets {
         for (&request, id) in pending.iter() {
             let bytes = self.request_bytes(id, request);
             receipts.push(match &bytes {
-                Some(raw) => DataAssetReceipt::Ready {
-                    id: id.clone(),
-                    request,
-                    sha256: format!("{:x}", Sha256::digest(raw.as_slice())),
-                },
-                None => DataAssetReceipt::Failed {
-                    id: id.clone(),
-                    request,
-                },
+                Some(raw) => DataAssetReceipt::Ready { id: id.clone(), request, sha256: format!("{:x}", Sha256::digest(raw.as_slice())) },
+                None => DataAssetReceipt::Failed { id: id.clone(), request },
             });
             changes.push((id.clone(), request, bytes));
         }
@@ -300,12 +247,8 @@ pub(crate) struct Tick {
     before: Option<DeferredAssets>,
 }
 impl Tick {
-    pub(crate) fn begin(
-        store: &Rc<RefCell<super::DataAssets>>,
-        explicit: Option<&[DataAssetReceipt]>,
-    ) -> Result<Option<Self>, String> {
-        if store.borrow().deferred.is_empty() && explicit.is_none_or(<[DataAssetReceipt]>::is_empty)
-        {
+    pub(crate) fn begin(store: &Rc<RefCell<super::DataAssets>>, explicit: Option<&[DataAssetReceipt]>) -> Result<Option<Self>, String> {
+        if store.borrow().deferred.is_empty() && explicit.is_none_or(<[DataAssetReceipt]>::is_empty) {
             return Ok(None);
         }
         let before = store.borrow().deferred.clone();
@@ -313,10 +256,7 @@ impl Tick {
         // Record what script execution was offered, including the final input
         // of a failed developer step. Uncommitted asset state still rolls back.
         store.borrow_mut().last_receipts = receipts;
-        Ok(Some(Self {
-            store: store.clone(),
-            before: Some(before),
-        }))
+        Ok(Some(Self { store: store.clone(), before: Some(before) }))
     }
     pub(crate) fn commit(mut self) {
         self.before.take();

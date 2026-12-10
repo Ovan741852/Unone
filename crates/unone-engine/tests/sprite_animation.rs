@@ -10,9 +10,7 @@ fn frame_of(runtime: &EngineRuntime, id: &str) -> u32 {
 }
 
 fn frames(runtime: &mut EngineRuntime, id: &str, ticks: usize) -> Vec<u32> {
-    (0..ticks)
-        .map(|_| runtime.tick().unwrap().entities[id].sprite.as_ref().unwrap().frame)
-        .collect()
+    (0..ticks).map(|_| runtime.tick().unwrap().entities[id].sprite.as_ref().unwrap().frame).collect()
 }
 
 fn failure(call: &str) -> String {
@@ -97,10 +95,7 @@ end}
     );
     // Idle from the spawn in start: 30 fps holds each cell for 2 ticks.
     // Tick 3 stops it and starts the attack; tick 9 restarts the same attack.
-    assert_eq!(
-        frames(&mut runtime, "hero", 14),
-        [0, 1, 4, 4, 5, 5, 5, 5, 4, 4, 5, 0, 0, 1]
-    );
+    assert_eq!(frames(&mut runtime, "hero", 14), [0, 1, 4, 4, 5, 5, 5, 5, 4, 4, 5, 0, 0, 1]);
 }
 
 #[test]
@@ -187,8 +182,7 @@ fn invalid_sheets_frames_and_clips_fail_loudly() {
 
 #[test]
 fn cell_rects_match_the_fixture_shared_with_the_web_helper() {
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("../../../docs/fixtures/sprite-cells.json")).unwrap();
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../docs/fixtures/sprite-cells.json")).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let sprite: unone_engine::SpriteData = serde_json::from_value(case["sprite"].clone()).unwrap();
         let expected: Vec<f64> = serde_json::from_value(case["rect"].clone()).unwrap();

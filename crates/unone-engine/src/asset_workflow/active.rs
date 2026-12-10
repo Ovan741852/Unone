@@ -20,11 +20,7 @@ pub(super) struct ActiveComparison {
 
 /// Reads `selected` from the active generation between two observation
 /// tokens. A file that cannot be read is reported unverified with why.
-pub(super) fn observe_active(
-    root: &Path,
-    selected: &AssetSpec,
-    authoring_files: &[AssetAuthoringFileReport],
-) -> ActiveComparison {
+pub(super) fn observe_active(root: &Path, selected: &AssetSpec, authoring_files: &[AssetAuthoringFileReport]) -> ActiveComparison {
     let mut report = AssetActiveReport {
         scope: "native_local".to_string(),
         generation: None,
@@ -50,11 +46,7 @@ pub(super) fn observe_active(
         Err(diagnostic) => push_active_diagnostic(&mut report, *diagnostic),
     }
 
-    let active_spec = if report.generation.is_some() {
-        active_spec(root, &manager, selected, &mut report)
-    } else {
-        None
-    };
+    let active_spec = if report.generation.is_some() { active_spec(root, &manager, selected, &mut report) } else { None };
     if let Some(active) = active_spec.as_ref() {
         report.asset = Some(active.clone());
         read_active_files(&manager, active, &mut report);
@@ -71,18 +63,12 @@ pub(super) fn observe_active(
     }
 
     close_observation(&manager, &mut report);
-    ActiveComparison {
-        report,
-        spec: active_spec,
-    }
+    ActiveComparison { report, spec: active_spec }
 }
 
 /// The project's bundle manager, with the observation token taken before
 /// anything is read.
-fn open_observation(
-    root: &Path,
-    report: &mut AssetActiveReport,
-) -> Result<BundleManager, Box<Diagnostic>> {
+fn open_observation(root: &Path, report: &mut AssetActiveReport) -> Result<BundleManager, Box<Diagnostic>> {
     let manager = BundleManager::from_project(root)?;
     report.observation_token_before = Some(manager.observation_token()?);
     Ok(manager)
@@ -90,12 +76,7 @@ fn open_observation(
 
 /// The active generation's spec for `selected`, with its JSON pointer noted,
 /// or `None` with the reason added to the report.
-fn active_spec(
-    root: &Path,
-    manager: &BundleManager,
-    selected: &AssetSpec,
-    report: &mut AssetActiveReport,
-) -> Option<AssetSpec> {
+fn active_spec(root: &Path, manager: &BundleManager, selected: &AssetSpec, report: &mut AssetActiveReport) -> Option<AssetSpec> {
     let manifest = match load_active_asset_manifest(root, manager) {
         Ok(manifest) => manifest,
         Err(diagnostic) => {
@@ -103,12 +84,7 @@ fn active_spec(
             return None;
         }
     };
-    let Some((index, candidate)) = manifest
-        .assets
-        .iter()
-        .enumerate()
-        .find(|(_, candidate)| candidate.id == selected.id)
-    else {
+    let Some((index, candidate)) = manifest.assets.iter().enumerate().find(|(_, candidate)| candidate.id == selected.id) else {
         push_active_diagnostic(
             report,
             Diagnostic::error(
@@ -128,13 +104,7 @@ fn active_spec(
 fn read_active_files(manager: &BundleManager, active: &AssetSpec, report: &mut AssetActiveReport) {
     let mut entries = Vec::with_capacity(active.files.len() + 1);
     entries.push((active.source.clone(), "primary".to_string()));
-    entries.extend(
-        active
-            .files
-            .iter()
-            .cloned()
-            .map(|path| (path, "companion".to_string())),
-    );
+    entries.extend(active.files.iter().cloned().map(|path| (path, "companion".to_string())));
     let archive = manager.read_active_bundle(&active.bundle);
     for (path, role) in entries {
         let mut spec = active.clone();
@@ -174,10 +144,7 @@ fn close_observation(manager: &BundleManager, report: &mut AssetActiveReport) {
         Ok(token) => report.observation_token_after = Some(token),
         Err(diagnostic) => push_active_diagnostic(report, *diagnostic),
     }
-    report.observation_consistent = match (
-        report.observation_token_before.as_deref(),
-        report.observation_token_after.as_deref(),
-    ) {
+    report.observation_consistent = match (report.observation_token_before.as_deref(), report.observation_token_after.as_deref()) {
         (Some(before), Some(after)) if before == after => true,
         (Some(_), Some(_)) => {
             push_active_diagnostic(
@@ -194,11 +161,7 @@ fn close_observation(manager: &BundleManager, report: &mut AssetActiveReport) {
     };
 }
 
-fn fill_active_failures(
-    report: &mut AssetActiveReport,
-    authoring_files: &[AssetAuthoringFileReport],
-    diagnostic: Option<&Diagnostic>,
-) {
+fn fill_active_failures(report: &mut AssetActiveReport, authoring_files: &[AssetAuthoringFileReport], diagnostic: Option<&Diagnostic>) {
     if !report.files.is_empty() {
         return;
     }
@@ -216,9 +179,7 @@ fn fill_active_failures(
 
 fn push_active_diagnostic(report: &mut AssetActiveReport, diagnostic: Diagnostic) {
     let duplicate = report.diagnostics.iter().any(|existing| {
-        existing.code == diagnostic.code
-            && existing.summary == diagnostic.summary
-            && existing.explanation == diagnostic.explanation
+        existing.code == diagnostic.code && existing.summary == diagnostic.summary && existing.explanation == diagnostic.explanation
     });
     if !duplicate {
         report.diagnostics.push(diagnostic);
@@ -252,13 +213,9 @@ pub(super) fn publication_report(
     publication.bytes_match = Some(bytes_match);
     publication.matches_authoring = Some(bytes_match);
     if bytes_match {
-        publication
-            .reasons
-            .push("active AssetSpec and primary/companion verified bytes match authoring".to_string());
+        publication.reasons.push("active AssetSpec and primary/companion verified bytes match authoring".to_string());
     } else {
-        publication
-            .reasons
-            .push("one or more primary/companion verified bytes differ from authoring".to_string());
+        publication.reasons.push("one or more primary/companion verified bytes differ from authoring".to_string());
     }
     publication
 }
@@ -283,10 +240,7 @@ fn comparison_blocked(
         publication.matches_authoring = Some(false);
         return Some("active AssetSpec differs from the authoring manifest");
     }
-    if authoring_files
-        .iter()
-        .any(|file| file.sha256.is_none() || file.size_bytes.is_none())
-    {
+    if authoring_files.iter().any(|file| file.sha256.is_none() || file.size_bytes.is_none()) {
         return Some("one or more authoring primary/companion files cannot be verified");
     }
     if active.report.files.iter().any(|file| !file.verified) {
@@ -297,20 +251,14 @@ fn comparison_blocked(
 
 /// Whether the primary, and all the companions, match their active bytes.
 /// The primary is `None` when no authoring hash was compared.
-fn compare_bytes(
-    authoring_files: &[AssetAuthoringFileReport],
-    active_files: &[AssetActiveFileReport],
-) -> (Option<bool>, Option<bool>) {
+fn compare_bytes(authoring_files: &[AssetAuthoringFileReport], active_files: &[AssetActiveFileReport]) -> (Option<bool>, Option<bool>) {
     let mut primary_match = None;
     let mut companion_match = Some(true);
     for file in authoring_files {
         let Some(authoring_hash) = file.sha256.as_deref() else {
             continue;
         };
-        let Some(active_file) = active_files
-            .iter()
-            .find(|candidate| candidate.path == file.path && candidate.role == file.role)
-        else {
+        let Some(active_file) = active_files.iter().find(|candidate| candidate.path == file.path && candidate.role == file.role) else {
             if file.role == "primary" {
                 primary_match = Some(false);
             } else {
@@ -318,9 +266,8 @@ fn compare_bytes(
             }
             continue;
         };
-        let matches = active_file.verified
-            && active_file.sha256.as_deref() == Some(authoring_hash)
-            && active_file.size_bytes == file.size_bytes;
+        let matches =
+            active_file.verified && active_file.sha256.as_deref() == Some(authoring_hash) && active_file.size_bytes == file.size_bytes;
         if file.role == "primary" {
             primary_match = Some(matches);
         } else if !matches {

@@ -34,25 +34,15 @@ impl BundleManager {
             return Err(Box::new(Diagnostic::error(
                 "BUNDLE_DEPENDENCY_CYCLE",
                 "Bundle dependency cycle detected",
-                format!(
-                    "A dependency cycle was found while installing '{}'.",
-                    spec.id
-                ),
+                format!("A dependency cycle was found while installing '{}'.", spec.id),
             )));
         }
         for dependency in &spec.dependencies {
-            let Some(dependency_spec) = manifest
-                .bundles
-                .iter()
-                .find(|candidate| candidate.id == *dependency)
-            else {
+            let Some(dependency_spec) = manifest.bundles.iter().find(|candidate| candidate.id == *dependency) else {
                 return Err(Box::new(Diagnostic::error(
                     "BUNDLE_DEPENDENCY_NOT_FOUND",
                     "Bundle dependency not found",
-                    format!(
-                        "Bundle '{}' depends on '{}', but the manifest does not contain that entry.",
-                        spec.id, dependency
-                    ),
+                    format!("Bundle '{}' depends on '{}', but the manifest does not contain that entry.", spec.id, dependency),
                 )));
             };
             self.install_recursive(manifest, dependency_spec, visiting, installed, fetcher)?;
@@ -66,38 +56,16 @@ impl BundleManager {
     /// Puts `spec`'s verified bytes in the cache unless a good copy is there,
     /// replacing a corrupt one.
     fn cache_bundle(&self, spec: &BundleSpec, fetcher: &mut dyn BundleFetcher) -> Result<(), Box<Diagnostic>> {
-        let staging_dir = self.checked_project_path(
-            &self.staging_dir,
-            "bundle staging",
-            "BUNDLE_STORAGE_PATH_UNSAFE",
-        )?;
-        fs::create_dir_all(&staging_dir).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "BUNDLE_STORAGE_FAILED",
-                "Could not create bundle staging",
-                err.to_string(),
-            ))
-        })?;
-        let cache_dir = self.checked_project_path(
-            &self.cache_dir,
-            "bundle cache",
-            "BUNDLE_STORAGE_PATH_UNSAFE",
-        )?;
-        fs::create_dir_all(&cache_dir).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "BUNDLE_STORAGE_FAILED",
-                "Could not create the bundle cache",
-                err.to_string(),
-            ))
-        })?;
+        let staging_dir = self.checked_project_path(&self.staging_dir, "bundle staging", "BUNDLE_STORAGE_PATH_UNSAFE")?;
+        fs::create_dir_all(&staging_dir)
+            .map_err(|err| Box::new(Diagnostic::error("BUNDLE_STORAGE_FAILED", "Could not create bundle staging", err.to_string())))?;
+        let cache_dir = self.checked_project_path(&self.cache_dir, "bundle cache", "BUNDLE_STORAGE_PATH_UNSAFE")?;
+        fs::create_dir_all(&cache_dir)
+            .map_err(|err| Box::new(Diagnostic::error("BUNDLE_STORAGE_FAILED", "Could not create the bundle cache", err.to_string())))?;
         let cache_path = self.cache_path(spec)?;
         if cache_path.exists() && !self.verify_cache(spec) {
             fs::remove_file(&cache_path).map_err(|err| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_CACHE_CORRUPT",
-                    "Could not remove the corrupt bundle cache",
-                    err.to_string(),
-                ))
+                Box::new(Diagnostic::error("BUNDLE_CACHE_CORRUPT", "Could not remove the corrupt bundle cache", err.to_string()))
             })?;
         }
         if !cache_path.exists() {
@@ -112,11 +80,7 @@ impl BundleManager {
                 return Err(diagnostic);
             }
             replace_staged_file(&staged_path, &cache_path).map_err(|err| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_CACHE_COMMIT_FAILED",
-                    "Could not commit the bundle cache",
-                    err.to_string(),
-                ))
+                Box::new(Diagnostic::error("BUNDLE_CACHE_COMMIT_FAILED", "Could not commit the bundle cache", err.to_string()))
             })?;
         }
         Ok(())
@@ -158,28 +122,16 @@ impl BundleManager {
             verifier.update(&buffer[..read]);
         }
         file.flush().map_err(|err| {
-            Box::new(Diagnostic::error(
-                "BUNDLE_STAGING_FAILED",
-                "Failed to flush bundle staging",
-                format!("bundle '{}': {}", spec.id, err),
-            ))
+            Box::new(Diagnostic::error("BUNDLE_STAGING_FAILED", "Failed to flush bundle staging", format!("bundle '{}': {}", spec.id, err)))
         })?;
         file.sync_all().map_err(|err| {
-            Box::new(Diagnostic::error(
-                "BUNDLE_STAGING_FAILED",
-                "Failed to sync bundle staging",
-                format!("bundle '{}': {}", spec.id, err),
-            ))
+            Box::new(Diagnostic::error("BUNDLE_STAGING_FAILED", "Failed to sync bundle staging", format!("bundle '{}': {}", spec.id, err)))
         })?;
         verifier.finish().map(|_| ())
     }
 
     pub(in crate::bundle) fn cache_path(&self, spec: &BundleSpec) -> Result<PathBuf, Box<Diagnostic>> {
-        self.checked_project_path(
-            &self.cache_dir.join(format!("{}.bundle", spec.sha256)),
-            "bundle cache",
-            "BUNDLE_STORAGE_PATH_UNSAFE",
-        )
+        self.checked_project_path(&self.cache_dir.join(format!("{}.bundle", spec.sha256)), "bundle cache", "BUNDLE_STORAGE_PATH_UNSAFE")
     }
 
     pub(super) fn verify_source(&self, spec: &BundleSpec) -> Result<FileVerification, String> {
@@ -189,13 +141,8 @@ impl BundleManager {
     pub(super) fn verify_cache(&self, spec: &BundleSpec) -> bool {
         self.cache_path(spec)
             .and_then(|path| {
-                self.verify_path(&path).map_err(|error| {
-                    Box::new(Diagnostic::error(
-                        "BUNDLE_CACHE_CORRUPT",
-                        "Bundle cache verification failed",
-                        error,
-                    ))
-                })
+                self.verify_path(&path)
+                    .map_err(|error| Box::new(Diagnostic::error("BUNDLE_CACHE_CORRUPT", "Bundle cache verification failed", error)))
             })
             .map(|result| result.size == spec.size_bytes && result.sha256 == spec.sha256)
             .unwrap_or(false)
@@ -214,9 +161,6 @@ impl BundleManager {
             size += read as u64;
             hasher.update(&buffer[..read]);
         }
-        Ok(FileVerification {
-            size,
-            sha256: hex_digest(&hasher.finalize()),
-        })
+        Ok(FileVerification { size, sha256: hex_digest(&hasher.finalize()) })
     }
 }

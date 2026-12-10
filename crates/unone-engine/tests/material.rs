@@ -51,10 +51,18 @@ fn unknown_or_invalid_materials_fail_with_the_reason() {
     assert!(error.starts_with("SCENE_MATERIAL_INVALID") && error.contains("steel"), "{error}");
     let error = host(scene(json!({"materials": {"steel": {"roughness": 3}}})), "").err().unwrap();
     assert!(error.starts_with("SCENE_MATERIAL_INVALID") && error.contains("roughness"), "{error}");
-    let runtime = host(scene(json!({})), r#"
+    let runtime = host(
+        scene(json!({})),
+        r#"
         local ok, err = pcall(api.material.set, "steel", {metallic = 2})
         api.observation.set("err", tostring(err))
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     assert!(runtime.semantic_observations()["err"].as_str().unwrap().contains("MATERIAL_INVALID"));
-    assert_eq!(serde_json::to_value(runtime.observe()).unwrap()["materials"]["steel"]["metallic"], 1.0, "a rejected set keeps the old value");
+    assert_eq!(
+        serde_json::to_value(runtime.observe()).unwrap()["materials"]["steel"]["metallic"],
+        1.0,
+        "a rejected set keeps the old value"
+    );
 }

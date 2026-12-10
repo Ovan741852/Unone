@@ -1,16 +1,23 @@
 //! Shared-source byte-operation microbenchmark, separate from bytes_perf.rs.
 //! Run explicitly in an optimized build; timings are not allocation counts/FPS.
-use std::time::Instant;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::time::Instant;
 use unone_engine::{EngineRuntime, InputFrame};
 
 const SOURCE: &str = include_str!("fixtures/immutable-bytes-ops-perf.luau");
 const SIZES: [usize; 3] = [4096, 65536, 1048576];
 const NAMES: [&str; 11] = [
-    "span", "equals_mutable", "equals_frozen", "equals_mixed",
-    "equals_range_mutable", "equals_range_frozen", "equals_range_mixed",
-    "snapshot_mutable", "snapshot_partial_frozen", "snapshot_whole_frozen",
+    "span",
+    "equals_mutable",
+    "equals_frozen",
+    "equals_mixed",
+    "equals_range_mutable",
+    "equals_range_frozen",
+    "equals_range_mixed",
+    "snapshot_mutable",
+    "snapshot_partial_frozen",
+    "snapshot_whole_frozen",
     "readstring_same_content",
 ];
 const ROUNDS: usize = 3;
@@ -29,9 +36,13 @@ fn frame(size: usize, operation: usize, baseline: bool) -> InputFrame {
 fn sample(runtime: &mut EngineRuntime, size: usize, operation: usize, baseline: bool) -> f64 {
     let input = frame(size, operation, baseline);
     // Input construction, selector warm-up and observations are outside timing.
-    for _ in 0..WARMUP { runtime.tick_with_input(&input).unwrap(); }
+    for _ in 0..WARMUP {
+        runtime.tick_with_input(&input).unwrap();
+    }
     let start = Instant::now();
-    for _ in 0..TICKS { runtime.tick_with_input(&input).unwrap(); }
+    for _ in 0..TICKS {
+        runtime.tick_with_input(&input).unwrap();
+    }
     let elapsed = start.elapsed().as_secs_f64() * 1e9 / TICKS as f64;
     let observed = runtime.semantic_observations();
     let repetitions = if operation == 1 || operation == 10 { 512 } else { 1048576 / size };
@@ -52,9 +63,7 @@ fn median(values: &[f64]) -> f64 {
 #[test]
 #[ignore = "bounded byte-operation benchmark; execute separately from acceptance"]
 fn immutable_byte_operation_costs() {
-    let mut runtime = EngineRuntime::load_source_with_seed(
-        "immutable-bytes-ops-perf", "main.luau", SOURCE, None, 42,
-    ).unwrap();
+    let mut runtime = EngineRuntime::load_source_with_seed("immutable-bytes-ops-perf", "main.luau", SOURCE, None, 42).unwrap();
     assert_eq!(runtime.semantic_observations()["bytes_ops_ready"], true);
     let mut results = Vec::<Value>::new();
     for size in SIZES {

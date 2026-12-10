@@ -26,24 +26,15 @@ struct SceneSource<'a> {
 impl<'a> SceneSource<'a> {
     #[cfg(feature = "dev-tools")]
     fn disk(file: &'a Path) -> Self {
-        Self {
-            kind: SceneSourceKind::Disk,
-            file: Some(file),
-        }
+        Self { kind: SceneSourceKind::Disk, file: Some(file) }
     }
 
     fn host_payload() -> SceneSource<'static> {
-        SceneSource {
-            kind: SceneSourceKind::HostPayload,
-            file: None,
-        }
+        SceneSource { kind: SceneSourceKind::HostPayload, file: None }
     }
 
     fn typed() -> SceneSource<'static> {
-        SceneSource {
-            kind: SceneSourceKind::Typed,
-            file: None,
-        }
+        SceneSource { kind: SceneSourceKind::Typed, file: None }
     }
 }
 
@@ -68,11 +59,7 @@ pub(crate) fn validate_typed_scene(scene: &SceneFile) -> Result<(), Box<Diagnost
 #[cfg(feature = "dev-tools")]
 pub(crate) fn scene_read_failed(path: &Path, error: impl Display) -> Box<Diagnostic> {
     with_scene_context(
-        Box::new(Diagnostic::error(
-            "SCENE_READ_FAILED",
-            "Failed to read the main scene",
-            format!("{}: {}", path.display(), error),
-        )),
+        Box::new(Diagnostic::error("SCENE_READ_FAILED", "Failed to read the main scene", format!("{}: {}", path.display(), error))),
         SceneSource::disk(path),
         None,
         None,
@@ -91,11 +78,7 @@ fn parse_and_validate(text: &str, source: SceneSource<'_>) -> Result<SceneFile, 
             }
         };
         with_scene_context(
-            Box::new(Diagnostic::error(
-                "SCENE_INVALID",
-                "The main scene is not valid Unone scene JSON",
-                explanation,
-            )),
+            Box::new(Diagnostic::error("SCENE_INVALID", "The main scene is not valid Unone scene JSON", explanation)),
             source,
             line,
             column,
@@ -108,7 +91,7 @@ fn parse_and_validate(text: &str, source: SceneSource<'_>) -> Result<SceneFile, 
 
 fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if let Some(physics) = &scene.physics3d {
-        physics.validate(scene).map_err(|message|scene_error(source,"SCENE_PHYSICS3D_INVALID","Invalid 3D physics",message))?;
+        physics.validate(scene).map_err(|message| scene_error(source, "SCENE_PHYSICS3D_INVALID", "Invalid 3D physics", message))?;
     }
     validate_shader_materials(scene, source)?;
     validate_particle_effects(scene, source)?;
@@ -132,7 +115,12 @@ fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Resu
     }
     for (id, definition) in &scene.shader_materials {
         if !crate::shader::valid_identifier(id) {
-            return Err(scene_error(source, "SHADER_DEFINITION_INVALID", "Invalid shader material id", "Shader material IDs must be ASCII identifiers of at most 64 bytes"));
+            return Err(scene_error(
+                source,
+                "SHADER_DEFINITION_INVALID",
+                "Invalid shader material id",
+                "Shader material IDs must be ASCII identifiers of at most 64 bytes",
+            ));
         }
         definition.validate().map_err(|message| scene_error(source, "SHADER_DEFINITION_INVALID", "Invalid shader material", message))?;
     }
@@ -140,7 +128,15 @@ fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Resu
         if let Some(material) = &entity.shader_material
             && (entity.sprite.is_none() || crate::shader::sprite_material(&scene.shader_materials, material).is_err())
         {
-            return Err(scene_error(source, "SHADER_MATERIAL_REFERENCE_INVALID", "Invalid shader assignment", format!("Entity '{}' needs a sprite and a declared sprite shader material '{}' (one without a vertex stage)", entity.id, material)));
+            return Err(scene_error(
+                source,
+                "SHADER_MATERIAL_REFERENCE_INVALID",
+                "Invalid shader assignment",
+                format!(
+                    "Entity '{}' needs a sprite and a declared sprite shader material '{}' (one without a vertex stage)",
+                    entity.id, material
+                ),
+            ));
         }
     }
     Ok(())
@@ -149,21 +145,11 @@ fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Resu
 fn validate_particle_effects(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     for (id, definition) in &scene.particle_effects {
         if id.trim().is_empty() {
-            return Err(scene_error(
-                source,
-                "PARTICLE_DEFINITION_INVALID",
-                "Empty particle id",
-                "Particle IDs must not be blank",
-            ));
+            return Err(scene_error(source, "PARTICLE_DEFINITION_INVALID", "Empty particle id", "Particle IDs must not be blank"));
         }
-        definition.validate().map_err(|message| {
-            scene_error(
-                source,
-                "PARTICLE_DEFINITION_INVALID",
-                "Invalid particle definition",
-                message,
-            )
-        })?;
+        definition
+            .validate()
+            .map_err(|message| scene_error(source, "PARTICLE_DEFINITION_INVALID", "Invalid particle definition", message))?;
     }
     Ok(())
 }
@@ -171,17 +157,28 @@ fn validate_particle_effects(scene: &SceneFile, source: SceneSource<'_>) -> Resu
 /// The declared 3D materials, every mesh's reference to one, and the lighting.
 fn validate_materials(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if scene.materials.len() > crate::material::MAX_MATERIALS {
-        return Err(scene_error(source, "SCENE_MATERIAL_INVALID", "Too many materials", format!("At most {} materials may be declared", crate::material::MAX_MATERIALS)));
+        return Err(scene_error(
+            source,
+            "SCENE_MATERIAL_INVALID",
+            "Too many materials",
+            format!("At most {} materials may be declared", crate::material::MAX_MATERIALS),
+        ));
     }
     for (name, material) in &scene.materials {
-        material.validate(name).map_err(|explanation| scene_error(source, "SCENE_MATERIAL_INVALID", "Scene material is invalid", &explanation))?;
+        material
+            .validate(name)
+            .map_err(|explanation| scene_error(source, "SCENE_MATERIAL_INVALID", "Scene material is invalid", &explanation))?;
     }
     for entity in &scene.entities {
         if let Some(material) = entity.mesh3d.as_ref().and_then(|mesh| mesh.material.as_ref())
             && !scene.materials.contains_key(material)
         {
-            return Err(scene_error(source, "SCENE_MATERIAL_INVALID", "Unknown material",
-                format!("Entity '{}' mesh3d names material '{material}', which the scene's materials do not declare.", entity.id)));
+            return Err(scene_error(
+                source,
+                "SCENE_MATERIAL_INVALID",
+                "Unknown material",
+                format!("Entity '{}' mesh3d names material '{material}', which the scene's materials do not declare.", entity.id),
+            ));
         }
     }
     if let Some(lighting) = &scene.lighting
@@ -257,18 +254,10 @@ fn entity_id_error(
     first_index: Option<usize>,
 ) -> Box<Diagnostic> {
     let mut diagnostic = scene_error(source, code, summary, explanation);
-    add_fact(
-        &mut diagnostic,
-        "entity_id",
-        Value::String(entity.id.clone()),
-    );
+    add_fact(&mut diagnostic, "entity_id", Value::String(entity.id.clone()));
     add_fact(&mut diagnostic, "index", Value::from(index as u64));
     if let Some(first_index) = first_index {
-        add_fact(
-            &mut diagnostic,
-            "first_index",
-            Value::from(first_index as u64),
-        );
+        add_fact(&mut diagnostic, "first_index", Value::from(first_index as u64));
     }
     set_json_pointer(&mut diagnostic, format!("/entities/{index}/id"));
     diagnostic
@@ -283,12 +272,9 @@ fn validate_entity(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), 
 }
 
 fn validate_entity_transforms(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
-    if let Err(diagnostic) = validate_transform2d(
-        entity.transform,
-        entity.rotation,
-        entity.scale,
-        &format!("Entity '{}' Transform2D", entity.id),
-    ) {
+    if let Err(diagnostic) =
+        validate_transform2d(entity.transform, entity.rotation, entity.scale, &format!("Entity '{}' Transform2D", entity.id))
+    {
         return Err(with_scene_context(diagnostic, source, None, None, None));
     }
     if let Some(transform3d) = &entity.transform3d {
@@ -324,25 +310,13 @@ fn validate_entity_visuals(entity: &SceneEntity, source: SceneSource<'_>) -> Res
             source,
             "SCENE_SPRITE_INVALID",
             "Sprite size is invalid",
-            format!(
-                "Entity '{}' Sprite size must have finite x and y values greater than 0.",
-                entity.id
-            ),
+            format!("Entity '{}' Sprite size must have finite x and y values greater than 0.", entity.id),
         ));
     }
     if let Some(problem) = entity.sprite.as_ref().and_then(sprite_frame_problem) {
-        return Err(scene_error(
-            source,
-            "SCENE_SPRITE_INVALID",
-            "Sprite sheet is invalid",
-            format!("Entity '{}' {problem}", entity.id),
-        ));
+        return Err(scene_error(source, "SCENE_SPRITE_INVALID", "Sprite sheet is invalid", format!("Entity '{}' {problem}", entity.id)));
     }
-    if let Some(problem) = entity
-        .sprite_animation
-        .as_ref()
-        .and_then(|clip| sprite_animation_problem(entity.sprite.as_ref(), clip))
-    {
+    if let Some(problem) = entity.sprite_animation.as_ref().and_then(|clip| sprite_animation_problem(entity.sprite.as_ref(), clip)) {
         return Err(scene_error(
             source,
             "SCENE_SPRITE_ANIMATION_INVALID",
@@ -358,9 +332,8 @@ fn validate_rigidbody(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(
     let Some(body) = &entity.rigidbody else {
         return Ok(());
     };
-    let invalid = |summary: &str, rule: &str| {
-        scene_error(source, "SCENE_PHYSICS_INVALID", summary, format!("Entity '{}' {rule}", entity.id))
-    };
+    let invalid =
+        |summary: &str, rule: &str| scene_error(source, "SCENE_PHYSICS_INVALID", summary, format!("Entity '{}' {rule}", entity.id));
     if body.mass <= 0.0 || !body.mass.is_finite() {
         return Err(invalid("RigidBody2D mass is invalid", "mass must be a finite number greater than 0."));
     }
@@ -397,9 +370,7 @@ pub(crate) fn sprite_frame_problem(sprite: &crate::world::SpriteData) -> Option<
         return Some("Sprite order must be a finite number.".into());
     }
     let Some(sheet) = sprite.sheet else {
-        return (sprite.frame != 0).then(|| {
-            format!("Sprite frame {} needs a sheet; add sheet = {{columns, rows}}.", sprite.frame)
-        });
+        return (sprite.frame != 0).then(|| format!("Sprite frame {} needs a sheet; add sheet = {{columns, rows}}.", sprite.frame));
     };
     if sheet.columns == 0 || sheet.rows == 0 || sheet.cells() > MAX_SHEET_CELLS {
         return Some(format!(
@@ -408,10 +379,7 @@ pub(crate) fn sprite_frame_problem(sprite: &crate::world::SpriteData) -> Option<
         ));
     }
     (u64::from(sprite.frame) >= sheet.cells()).then(|| {
-        format!(
-            "Sprite frame {} is outside its {}x{} sheet (cells 0..{}).",
-            sprite.frame, sheet.columns, sheet.rows, sheet.cells() - 1
-        )
+        format!("Sprite frame {} is outside its {}x{} sheet (cells 0..{}).", sprite.frame, sheet.columns, sheet.rows, sheet.cells() - 1)
     })
 }
 
@@ -424,34 +392,22 @@ pub(crate) fn sprite_animation_problem(
         return Some("needs a Sprite with a sheet = {columns, rows} to animate.".to_string());
     };
     if clip.frames.is_empty() || clip.frames.len() > MAX_ANIMATION_FRAMES {
-        return Some(format!(
-            "sprite animation frames must list 1 to {MAX_ANIMATION_FRAMES} sheet cells, got {}.",
-            clip.frames.len()
-        ));
+        return Some(format!("sprite animation frames must list 1 to {MAX_ANIMATION_FRAMES} sheet cells, got {}.", clip.frames.len()));
     }
     if let Some(frame) = clip.frames.iter().find(|frame| u64::from(**frame) >= sheet.cells()) {
         return Some(format!(
             "sprite animation frame {frame} is outside its {}x{} sheet (cells 0..{}).",
-            sheet.columns, sheet.rows, sheet.cells() - 1
+            sheet.columns,
+            sheet.rows,
+            sheet.cells() - 1
         ));
     }
     (!clip.fps.is_finite() || clip.fps <= 0.0)
         .then(|| format!("sprite animation fps must be a finite number greater than 0, got {}.", clip.fps))
 }
 
-fn scene_error(
-    source: SceneSource<'_>,
-    code: &str,
-    summary: &str,
-    explanation: impl Into<String>,
-) -> Box<Diagnostic> {
-    with_scene_context(
-        Box::new(Diagnostic::error(code, summary, explanation)),
-        source,
-        None,
-        None,
-        None,
-    )
+fn scene_error(source: SceneSource<'_>, code: &str, summary: &str, explanation: impl Into<String>) -> Box<Diagnostic> {
+    with_scene_context(Box::new(Diagnostic::error(code, summary, explanation)), source, None, None, None)
 }
 
 fn with_scene_context(
@@ -487,18 +443,9 @@ fn with_scene_context(
             .to_string(),
         ),
     );
-    facts.insert(
-        "line".to_string(),
-        line.map(Value::from).unwrap_or(Value::Null),
-    );
-    facts.insert(
-        "column".to_string(),
-        column.map(Value::from).unwrap_or(Value::Null),
-    );
-    facts.insert(
-        "json_pointer".to_string(),
-        json_pointer.map(Value::String).unwrap_or(Value::Null),
-    );
+    facts.insert("line".to_string(), line.map(Value::from).unwrap_or(Value::Null));
+    facts.insert("column".to_string(), column.map(Value::from).unwrap_or(Value::Null));
+    facts.insert("json_pointer".to_string(), json_pointer.map(Value::String).unwrap_or(Value::Null));
     facts.insert(
         "pointer_base".to_string(),
         match source.kind {
@@ -507,20 +454,12 @@ fn with_scene_context(
         },
     );
     diagnostic.facts = Value::Object(facts);
-    diagnostic.source = source.file.map(|file| SourceLocation {
-        file: file.display().to_string(),
-        line,
-        column,
-    });
+    diagnostic.source = source.file.map(|file| SourceLocation { file: file.display().to_string(), line, column });
     diagnostic
 }
 
 fn add_fact(diagnostic: &mut Box<Diagnostic>, key: &str, value: Value) {
-    diagnostic
-        .facts
-        .as_object_mut()
-        .expect("scene context always stores object facts")
-        .insert(key.to_string(), value);
+    diagnostic.facts.as_object_mut().expect("scene context always stores object facts").insert(key.to_string(), value);
 }
 
 fn set_json_pointer(diagnostic: &mut Box<Diagnostic>, pointer: String) {
@@ -559,12 +498,7 @@ mod tests {
     }
 
     const NEGATIVE_SCENE_FIXTURES: [NegativeSceneFixture; 5] = [
-        NegativeSceneFixture {
-            name: "root-typo",
-            text: r#"{"entities":[],"typo":true}"#,
-            code: "SCENE_INVALID",
-            json_pointer: None,
-        },
+        NegativeSceneFixture { name: "root-typo", text: r#"{"entities":[],"typo":true}"#, code: "SCENE_INVALID", json_pointer: None },
         NegativeSceneFixture {
             name: "deep-vector-typo",
             text: r#"{"entities":[{"id":"player","transform":{"x":0,"y":0,"z":0}}]}"#,
@@ -591,11 +525,7 @@ mod tests {
         },
     ];
 
-    fn write_consumer_project(
-        root: &Path,
-        scene: &str,
-        with_asset_manifest: bool,
-    ) -> crate::project::ProjectPaths {
+    fn write_consumer_project(root: &Path, scene: &str, with_asset_manifest: bool) -> crate::project::ProjectPaths {
         fs::create_dir_all(root.join("scripts")).unwrap();
         fs::create_dir_all(root.join("scenes")).unwrap();
         let config = if with_asset_manifest {
@@ -624,45 +554,19 @@ mod tests {
         crate::project::ProjectPaths::discover(root).unwrap().1
     }
 
-    fn assert_disk_context(
-        diagnostic: &crate::diagnostics::Diagnostic,
-        fixture: NegativeSceneFixture,
-        scene_path: &Path,
-    ) {
+    fn assert_disk_context(diagnostic: &crate::diagnostics::Diagnostic, fixture: NegativeSceneFixture, scene_path: &Path) {
         assert_eq!(diagnostic.code, fixture.code, "fixture {}", fixture.name);
         assert_eq!(diagnostic.facts["source_kind"], "disk_scene");
         assert_eq!(diagnostic.facts["location_scope"], "scene_file");
         assert!(diagnostic.facts["pointer_base"].is_null());
         let expected_file = scene_path.to_string_lossy();
-        assert_eq!(
-            diagnostic
-                .source
-                .as_ref()
-                .map(|source| source.file.as_str()),
-            Some(expected_file.as_ref())
-        );
+        assert_eq!(diagnostic.source.as_ref().map(|source| source.file.as_str()), Some(expected_file.as_ref()));
         if fixture.code == "SCENE_INVALID" {
-            assert!(
-                diagnostic.facts["line"].is_number(),
-                "fixture {}",
-                fixture.name
-            );
-            assert!(
-                diagnostic.facts["column"].is_number(),
-                "fixture {}",
-                fixture.name
-            );
+            assert!(diagnostic.facts["line"].is_number(), "fixture {}", fixture.name);
+            assert!(diagnostic.facts["column"].is_number(), "fixture {}", fixture.name);
         } else {
-            assert!(
-                diagnostic.facts["line"].is_null(),
-                "fixture {}",
-                fixture.name
-            );
-            assert!(
-                diagnostic.facts["column"].is_null(),
-                "fixture {}",
-                fixture.name
-            );
+            assert!(diagnostic.facts["line"].is_null(), "fixture {}", fixture.name);
+            assert!(diagnostic.facts["column"].is_null(), "fixture {}", fixture.name);
         }
         match fixture.json_pointer {
             Some(pointer) => assert_eq!(diagnostic.facts["json_pointer"], pointer),
@@ -711,20 +615,13 @@ mod tests {
 
     #[test]
     fn omitted_projection_infers_perspective_only_from_3d_fields() {
-        let scene = parse_scene_fragment(
-            r#"{"camera":{"position":{"x":0,"y":3,"z":8},"target":{"x":0,"y":0,"z":0}},"entities":[]}"#,
-        )
-        .unwrap();
+        let scene =
+            parse_scene_fragment(r#"{"camera":{"position":{"x":0,"y":3,"z":8},"target":{"x":0,"y":0,"z":0}},"entities":[]}"#).unwrap();
         assert!(scene.camera3d.is_some());
-        let invalid = parse_scene_fragment(
-            r#"{"camera":{"projection":"orthographic","target":{"x":0,"y":0,"z":0}},"entities":[]}"#,
-        )
-        .unwrap_err();
+        let invalid =
+            parse_scene_fragment(r#"{"camera":{"projection":"orthographic","target":{"x":0,"y":0,"z":0}},"entities":[]}"#).unwrap_err();
         assert!(invalid.explanation.contains("cannot declare target"));
-        let malformed = parse_scene_fragment(
-            r#"{"camera":{"projection":3,"position":{"x":0,"y":0}},"entities":[]}"#,
-        )
-        .unwrap_err();
+        let malformed = parse_scene_fragment(r#"{"camera":{"projection":3,"position":{"x":0,"y":0}},"entities":[]}"#).unwrap_err();
         assert!(malformed.explanation.contains("projection must be a string"));
     }
 
@@ -741,10 +638,7 @@ mod tests {
         assert!(root.source.is_none());
         assert!(root.explanation.contains("unknown field"));
 
-        let deep = parse_scene_fragment(
-            r#"{"entities":[{"id":"player","transform":{"x":0,"y":0,"z":0}}]}"#,
-        )
-        .unwrap_err();
+        let deep = parse_scene_fragment(r#"{"entities":[{"id":"player","transform":{"x":0,"y":0,"z":0}}]}"#).unwrap_err();
         assert_eq!(deep.code, "SCENE_INVALID");
         assert!(deep.explanation.contains("unknown field"));
         assert_eq!(deep.facts["json_pointer"], serde_json::Value::Null);
@@ -752,18 +646,12 @@ mod tests {
 
     #[test]
     fn disk_parse_keeps_real_filename_and_fragment_locations() {
-        let diagnostic = parse_scene_file(
-            "{\n  \"entities\": [],\n  \"unknown\": true\n}",
-            Path::new("scenes/main.scene.json"),
-        )
-        .unwrap_err();
+        let diagnostic =
+            parse_scene_file("{\n  \"entities\": [],\n  \"unknown\": true\n}", Path::new("scenes/main.scene.json")).unwrap_err();
         assert_eq!(diagnostic.facts["source_kind"], "disk_scene");
         assert_eq!(diagnostic.facts["location_scope"], "scene_file");
         assert_eq!(diagnostic.facts["line"], 3);
-        assert_eq!(
-            diagnostic.source.as_ref().unwrap().file,
-            "scenes/main.scene.json"
-        );
+        assert_eq!(diagnostic.source.as_ref().unwrap().file, "scenes/main.scene.json");
         assert_eq!(diagnostic.source.as_ref().unwrap().line, Some(3));
         assert_eq!(diagnostic.source.as_ref().unwrap().column, Some(11));
     }
@@ -776,8 +664,7 @@ mod tests {
         assert_eq!(blank.facts["index"], 0);
         assert_eq!(blank.facts["json_pointer"], "/entities/0/id");
 
-        let duplicate =
-            parse_scene_fragment(r#"{"entities":[{"id":"player"},{"id":"player"}]}"#).unwrap_err();
+        let duplicate = parse_scene_fragment(r#"{"entities":[{"id":"player"},{"id":"player"}]}"#).unwrap_err();
         assert_eq!(duplicate.code, "SCENE_ENTITY_ID_DUPLICATE");
         assert_eq!(duplicate.facts["entity_id"], "player");
         assert_eq!(duplicate.facts["index"], 1);
@@ -873,35 +760,20 @@ mod tests {
                 .unwrap_or_else(|| panic!("fixture {}: {described:?}", fixture.name));
             assert_disk_context(diagnostic, fixture, scene_path);
             assert!(
-                described
-                    .value
-                    .as_ref()
-                    .expect("describe keeps its report with a reference diagnostic")
-                    .references
-                    .is_empty(),
+                described.value.as_ref().expect("describe keeps its report with a reference diagnostic").references.is_empty(),
                 "fixture {}",
                 fixture.name
             );
 
             for with_asset_manifest in [false, true] {
                 let pack_directory = tempdir().unwrap();
-                let pack_paths = write_consumer_project(
-                    pack_directory.path(),
-                    fixture.text,
-                    with_asset_manifest,
-                );
-                let config_before =
-                    fs::read(pack_directory.path().join("project.unone.json")).unwrap();
-                let scene_before =
-                    fs::read(pack_directory.path().join("scenes/main.scene.json")).unwrap();
+                let pack_paths = write_consumer_project(pack_directory.path(), fixture.text, with_asset_manifest);
+                let config_before = fs::read(pack_directory.path().join("project.unone.json")).unwrap();
+                let scene_before = fs::read(pack_directory.path().join("scenes/main.scene.json")).unwrap();
 
                 let packed = pack_project(pack_directory.path(), None);
                 assert!(!packed.ok, "fixture {}", fixture.name);
-                assert_disk_context(
-                    &packed.diagnostics[0],
-                    fixture,
-                    pack_paths.main_scene.as_deref().unwrap(),
-                );
+                assert_disk_context(&packed.diagnostics[0], fixture, pack_paths.main_scene.as_deref().unwrap());
                 assert_eq!(
                     fs::read(pack_directory.path().join("project.unone.json")).unwrap(),
                     config_before,
@@ -925,18 +797,9 @@ mod tests {
 
     #[test]
     fn typed_runtime_rejects_semantic_negative_fixture_matrix() {
-        for fixture in NEGATIVE_SCENE_FIXTURES
-            .iter()
-            .copied()
-            .filter(|fixture| fixture.code != "SCENE_INVALID")
-        {
+        for fixture in NEGATIVE_SCENE_FIXTURES.iter().copied().filter(|fixture| fixture.code != "SCENE_INVALID") {
             let scene: SceneFile = serde_json::from_str(fixture.text).unwrap();
-            let diagnostic = match EngineRuntime::load_source(
-                format!("typed-{}", fixture.name),
-                "main.luau",
-                "return {}",
-                Some(scene),
-            ) {
+            let diagnostic = match EngineRuntime::load_source(format!("typed-{}", fixture.name), "main.luau", "return {}", Some(scene)) {
                 Ok(_) => panic!("fixture {} unexpectedly loaded", fixture.name),
                 Err(diagnostic) => diagnostic,
             };

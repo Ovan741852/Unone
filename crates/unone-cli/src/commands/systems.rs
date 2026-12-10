@@ -31,15 +31,8 @@ pub(crate) fn run(globals: &Globals, command: SystemsCommand) -> Result<ExitCode
         SystemsCommand::List => print_result(inspect_systems(&globals.project), globals.json),
         SystemsCommand::Search { meaning } => {
             let matches = search_systems(&meaning);
-            let mut result = EngineResult::success(unone_engine::SystemSearchReport {
-                query: meaning,
-                matches,
-            });
-            if result
-                .value
-                .as_ref()
-                .is_some_and(|report| report.matches.is_empty())
-            {
+            let mut result = EngineResult::success(unone_engine::SystemSearchReport { query: meaning, matches });
+            if result.value.as_ref().is_some_and(|report| report.matches.is_empty()) {
                 result.diagnostics.push(unone_engine::Diagnostic::warning(
                     "SYSTEM_SEARCH_EMPTY",
                     "No system matched",
@@ -48,8 +41,6 @@ pub(crate) fn run(globals: &Globals, command: SystemsCommand) -> Result<ExitCode
             }
             print_result(result, globals.json)
         }
-        SystemsCommand::Set { id, enabled } => {
-            print_result(set_system(&globals.project, &id, enabled), globals.json)
-        }
+        SystemsCommand::Set { id, enabled } => print_result(set_system(&globals.project, &id, enabled), globals.json),
     }
 }

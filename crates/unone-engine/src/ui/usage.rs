@@ -22,12 +22,15 @@ impl UiTree {
         fn count(node: &UiNode, out: &mut UiUsage) -> usize {
             out.logical_nodes += 1;
             match node {
-                UiNode::InputRegion { .. } => { out.leaf_nodes += 1; 1 }
+                UiNode::InputRegion { .. } => {
+                    out.leaf_nodes += 1;
+                    1
+                }
                 UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } => {
                     1 + children.iter().map(|n| count(n, out)).sum::<usize>()
                 }
                 UiNode::ImageBatch { quads, content, resource_quad_count, .. } => {
-                    let count=if content.is_some() { *resource_quad_count } else { quads.len() };
+                    let count = if content.is_some() { *resource_quad_count } else { quads.len() };
                     out.logical_nodes += count;
                     out.leaf_nodes += 1;
                     out.render_regions_upper_bound += count;
@@ -37,17 +40,12 @@ impl UiTree {
                 }
                 _ => {
                     out.leaf_nodes += 1;
-                    out.render_regions_upper_bound +=
-                        if matches!(node, UiNode::Image { slice: Some(_), .. }) {
-                            9
-                        } else {
-                            1
-                        };
+                    out.render_regions_upper_bound += if matches!(node, UiNode::Image { slice: Some(_), .. }) { 9 } else { 1 };
                     if let Some(style) = node.style() {
                         out.render_regions_upper_bound += usize::from(style.text_shadow.is_some());
                         out.render_regions_upper_bound += usize::from(style.background.is_some());
-                        out.render_regions_upper_bound += usize::from(style.border_color.is_some()
-                            && style.border_width.is_some_and(|width| width > 0.0));
+                        out.render_regions_upper_bound +=
+                            usize::from(style.border_color.is_some() && style.border_width.is_some_and(|width| width > 0.0));
                     }
                     1
                 }
@@ -59,15 +57,9 @@ impl UiTree {
             render_regions_upper_bound: 0,
             image_batches: 0,
             image_quads: 0,
-            max_nodes: self
-                .budget
-                .map_or(ui_contract().default_max_nodes, |b| b.max_nodes),
+            max_nodes: self.budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes),
             host_max_nodes: ui_contract().host_max_nodes,
-            limit_source: if self.budget.is_some() {
-                "screen.budget"
-            } else {
-                "contract.default"
-            },
+            limit_source: if self.budget.is_some() { "screen.budget" } else { "contract.default" },
             subtrees: Vec::new(),
         };
         for n in &self.children {

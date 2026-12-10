@@ -100,8 +100,17 @@ pub(super) struct StageOnly {
 impl Kind {
     /// Every kind, in the order the unsupported-kind error lists them.
     pub(super) const ALL: [Self; 11] = [
-        Self::Text, Self::Button, Self::Slider, Self::ComboBox, Self::Image, Self::ImageBatch,
-        Self::Panel, Self::Component, Self::ScrollView, Self::InputRegion, Self::TextInput,
+        Self::Text,
+        Self::Button,
+        Self::Slider,
+        Self::ComboBox,
+        Self::Image,
+        Self::ImageBatch,
+        Self::Panel,
+        Self::Component,
+        Self::ScrollView,
+        Self::InputRegion,
+        Self::TextInput,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -149,8 +158,12 @@ impl Kind {
         use {Fields as F, Lead::*, StyleRule::*};
         match self {
             Self::InputRegion => entry(F::ACTION, Validated, Code("UI_INPUT_REGION_FIELDS"), input_region),
-            Self::TextInput => entry(F::TEXT | F::STYLE | F::PLACEHOLDER | F::MAX_LENGTH | F::FOCUSED | F::ENABLED, NoShadow,
-                Code("UI_TEXT_INPUT_FIELDS"), text_input),
+            Self::TextInput => entry(
+                F::TEXT | F::STYLE | F::PLACEHOLDER | F::MAX_LENGTH | F::FOCUSED | F::ENABLED,
+                NoShadow,
+                Code("UI_TEXT_INPUT_FIELDS"),
+                text_input,
+            ),
             Self::Text => entry(F::TEXT | F::STYLE, Validated, Uncoded, text),
             Self::Button => entry(F::TEXT | F::ACTION | F::STYLE, Validated, Uncoded, button),
             Self::Slider => entry(F::TEXT | F::ACTION | F::STYLE | F::DRAG, Validated, Uncoded, slider),
@@ -158,11 +171,19 @@ impl Kind {
             Self::Image => entry(F::ASSET | F::FIT | F::ALT | F::STYLE | F::SLICE | F::BACKGROUND_FOR, NoTypography, Uncoded, image),
             Self::ImageBatch => KindSpec {
                 stage_only: Some(StageOnly {
-                    anchored: |id| format!("UI_IMAGE_BATCH_PLACEMENT: '{id}' requires an explicit stage rect matching its absolute quad coordinates; anchors are not supported"),
+                    anchored: |id| {
+                        format!(
+                            "UI_IMAGE_BATCH_PLACEMENT: '{id}' requires an explicit stage rect matching its absolute quad coordinates; anchors are not supported"
+                        )
+                    },
                     in_scroll: |id| format!("UI_IMAGE_BATCH_SPACE: '{id}' requires stage coordinates; scroll content is not supported"),
                 }),
-                ..entry(F::QUADS | F::CONTENT | F::TRANSFORM | F::PIXEL_SNAP | F::DECORATIVE_OVERLAY | F::BACKGROUND_FOR, Validated,
-                    Code("UI_IMAGE_BATCH_FIELDS"), image_batch)
+                ..entry(
+                    F::QUADS | F::CONTENT | F::TRANSFORM | F::PIXEL_SNAP | F::DECORATIVE_OVERLAY | F::BACKGROUND_FOR,
+                    Validated,
+                    Code("UI_IMAGE_BATCH_FIELDS"),
+                    image_batch,
+                )
             },
             Self::Panel => entry(F::STYLE | F::BACKGROUND_FOR, NoTypography, Uncoded, panel),
             Self::Component => entry(F::COMPONENT | F::CHILDREN | F::FOLLOW, Refused, Uncoded, component),
@@ -182,59 +203,60 @@ pub(super) fn listed(items: &[&str], conjunction: &str) -> String {
 
 fn input_region(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
     let id = raw.id;
-    let action=raw.action.ok_or_else(||format!("UI_INPUT_REGION_ACTION: '{id}' requires an action"))?;
+    let action = raw.action.ok_or_else(|| format!("UI_INPUT_REGION_ACTION: '{id}' requires an action"))?;
     ensure_non_empty("input_region action", &action)?;
-    Ok(UiNode::InputRegion{id,rect,action})
+    Ok(UiNode::InputRegion { id, rect, action })
 }
 
 fn text_input(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
     let id = raw.id;
-    let text=raw.text.unwrap_or_default();
-    let placeholder=raw.placeholder.unwrap_or_default();
-    let max_length=raw.max_length.unwrap_or(1024);
-    if id.len()>1024 || max_length==0 || max_length>16384 || text.len()>65536
-        || placeholder.len()>65536 || text.contains(['\n','\r']) || placeholder.contains(['\n','\r']) {
-        return Err(format!("UI_TEXT_INPUT_VALUE: '{id}' requires single-line text, max_length 1..16384 Unicode scalars and ID <=1024 UTF-8 bytes"));
+    let text = raw.text.unwrap_or_default();
+    let placeholder = raw.placeholder.unwrap_or_default();
+    let max_length = raw.max_length.unwrap_or(1024);
+    if id.len() > 1024
+        || max_length == 0
+        || max_length > 16384
+        || text.len() > 65536
+        || placeholder.len() > 65536
+        || text.contains(['\n', '\r'])
+        || placeholder.contains(['\n', '\r'])
+    {
+        return Err(format!(
+            "UI_TEXT_INPUT_VALUE: '{id}' requires single-line text, max_length 1..16384 Unicode scalars and ID <=1024 UTF-8 bytes"
+        ));
     }
     // Hosts clamp edits to max_length; an authored value beyond it would
     // be silently truncated by the first edit instead of failing here.
-    let length=text.chars().count();
-    if length>max_length as usize {
+    let length = text.chars().count();
+    if length > max_length as usize {
         return Err(format!("UI_TEXT_INPUT_VALUE: '{id}' text has {length} Unicode scalars, more than max_length {max_length}"));
     }
-    Ok(UiNode::TextInput {id,rect,text,placeholder,max_length,
-        focused:raw.focused.unwrap_or(false),enabled:raw.enabled.unwrap_or(true),style:raw.style})
+    Ok(UiNode::TextInput {
+        id,
+        rect,
+        text,
+        placeholder,
+        max_length,
+        focused: raw.focused.unwrap_or(false),
+        enabled: raw.enabled.unwrap_or(true),
+        style: raw.style,
+    })
 }
 
 fn text(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
-    Ok(UiNode::Text {
-        id: raw.id,
-        rect,
-        text: raw.text.unwrap_or_default(),
-        style: raw.style,
-    })
+    Ok(UiNode::Text { id: raw.id, rect, text: raw.text.unwrap_or_default(), style: raw.style })
 }
 
 fn button(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
     let id = raw.id;
-    let action = raw.action.ok_or_else(|| {
-        format!("ui.setRoot button node '{id}' requires a non-empty action")
-    })?;
+    let action = raw.action.ok_or_else(|| format!("ui.setRoot button node '{id}' requires a non-empty action"))?;
     ensure_non_empty("button action", &action)?;
-    Ok(UiNode::Button {
-        id,
-        rect,
-        text: raw.text.unwrap_or_default(),
-        action,
-        style: raw.style,
-    })
+    Ok(UiNode::Button { id, rect, text: raw.text.unwrap_or_default(), action, style: raw.style })
 }
 
 /// Slider and combobox share their action rule and its wording.
 fn widget_action(kind: &str, id: &str, action: Option<String>) -> Result<String, String> {
-    let action = action.ok_or_else(|| {
-        format!("ui.setRoot {kind} node '{id}' requires a non-empty action")
-    })?;
+    let action = action.ok_or_else(|| format!("ui.setRoot {kind} node '{id}' requires a non-empty action"))?;
     ensure_non_empty("widget action", &action)?;
     Ok(action)
 }
@@ -245,54 +267,30 @@ fn slider(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<
     if raw.drag.is_some() && id.len() > 1024 {
         return Err("UI_SLIDER_ID: interactive slider IDs must be at most 1024 UTF-8 bytes".into());
     }
-    Ok(UiNode::Slider {
-        id,
-        rect,
-        text: raw.text.unwrap_or_default(),
-        action,
-        drag: raw.drag,
-        style: raw.style,
-    })
+    Ok(UiNode::Slider { id, rect, text: raw.text.unwrap_or_default(), action, drag: raw.drag, style: raw.style })
 }
 
 fn combobox(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
     let id = raw.id;
     let action = widget_action("combobox", &id, raw.action)?;
-    Ok(UiNode::ComboBox {
-        id,
-        rect,
-        text: raw.text.unwrap_or_default(),
-        action,
-        expanded: raw.expanded.unwrap_or(false),
-        style: raw.style,
-    })
+    Ok(UiNode::ComboBox { id, rect, text: raw.text.unwrap_or_default(), action, expanded: raw.expanded.unwrap_or(false), style: raw.style })
 }
 
 fn image(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
     let id = raw.id;
-    let asset = raw
-        .asset
-        .ok_or_else(|| format!("ui.setRoot image node '{id}' requires an asset id"))?;
+    let asset = raw.asset.ok_or_else(|| format!("ui.setRoot image node '{id}' requires an asset id"))?;
     ensure_asset_id(&asset)?;
     if let Some(slice) = raw.slice {
-        slice
-            .validate()
-            .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
+        slice.validate().map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
         if raw.fit.is_some_and(|fit| fit != UiImageFit::Stretch) {
-            return Err(format!(
-                "UI_SLICE_FIT_CONFLICT: node={id}; slice replaces contain/cover; omit fit or use stretch"
-            ));
+            return Err(format!("UI_SLICE_FIT_CONFLICT: node={id}; slice replaces contain/cover; omit fit or use stretch"));
         }
     }
     Ok(UiNode::Image {
         id,
         rect,
         asset,
-        fit: raw.fit.unwrap_or(if raw.slice.is_some() {
-            UiImageFit::Stretch
-        } else {
-            UiImageFit::Contain
-        }),
+        fit: raw.fit.unwrap_or(if raw.slice.is_some() { UiImageFit::Stretch } else { UiImageFit::Contain }),
         slice: raw.slice,
         alt: raw.alt,
         style: raw.style,
@@ -303,17 +301,30 @@ fn image(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<U
 /// Either retained `content` placed by an optional transform, or inline quads
 /// in absolute stage coordinates.
 fn image_batch(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
-    if let Some(content)=raw.content {
-        if raw.quads.is_some() { return Err(format!("UI_IMAGE_BATCH_CONTENT: '{}' must choose quads or content, not both",raw.id)); }
-        let resource=parser.resources().get(&content).ok_or_else(||format!("UI_IMAGE_BATCH_CONTENT: unknown content '{content}'"))?;
+    if let Some(content) = raw.content {
+        if raw.quads.is_some() {
+            return Err(format!("UI_IMAGE_BATCH_CONTENT: '{}' must choose quads or content, not both", raw.id));
+        }
+        let resource = parser.resources().get(&content).ok_or_else(|| format!("UI_IMAGE_BATCH_CONTENT: unknown content '{content}'"))?;
         raw.transform.unwrap_or_default().validate(resource.bounds())?;
-        if raw.pixel_snap==Some(true) && raw.transform.is_some_and(|t|t.b!=0. || t.c!=0.) {
+        if raw.pixel_snap == Some(true) && raw.transform.is_some_and(|t| t.b != 0. || t.c != 0.) {
             return Err("UI_IMAGE_BATCH_SNAP_TRANSFORM: pixel_snap requires an axis-aligned transform (b=c=0)".into());
         }
-        return Ok(UiNode::ImageBatch {id:raw.id,rect,quads:Vec::new(),content:Some(content),transform:raw.transform,
-            pixel_snap:raw.pixel_snap.unwrap_or(false),decorative_overlay:raw.decorative_overlay.unwrap_or(false),resource_quad_count:resource.quads().len(),background_for:raw.background_for});
+        return Ok(UiNode::ImageBatch {
+            id: raw.id,
+            rect,
+            quads: Vec::new(),
+            content: Some(content),
+            transform: raw.transform,
+            pixel_snap: raw.pixel_snap.unwrap_or(false),
+            decorative_overlay: raw.decorative_overlay.unwrap_or(false),
+            resource_quad_count: resource.quads().len(),
+            background_for: raw.background_for,
+        });
     }
-    if raw.transform.is_some() { return Err("UI_IMAGE_BATCH_TRANSFORM: transform requires retained content; inline quads keep absolute stage coordinates".into()); }
+    if raw.transform.is_some() {
+        return Err("UI_IMAGE_BATCH_TRANSFORM: transform requires retained content; inline quads keep absolute stage coordinates".into());
+    }
     let quads = raw.quads.ok_or_else(|| format!("UI_IMAGE_BATCH_QUADS: '{}' requires quads or retained content", raw.id))?;
     if quads.is_empty() {
         return Err(format!("UI_IMAGE_BATCH_EMPTY: '{}' requires at least one image quad", raw.id));
@@ -321,7 +332,17 @@ fn image_batch(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, _: Scope) 
     for (index, quad) in quads.iter().enumerate() {
         quad.validate(rect).map_err(|e| format!("{e}; batch={}; quad={index}", raw.id))?;
     }
-    Ok(UiNode::ImageBatch { id: raw.id, rect, quads, content:None, transform:None, pixel_snap:raw.pixel_snap.unwrap_or(false),decorative_overlay:raw.decorative_overlay.unwrap_or(false),resource_quad_count:0, background_for: raw.background_for })
+    Ok(UiNode::ImageBatch {
+        id: raw.id,
+        rect,
+        quads,
+        content: None,
+        transform: None,
+        pixel_snap: raw.pixel_snap.unwrap_or(false),
+        decorative_overlay: raw.decorative_overlay.unwrap_or(false),
+        resource_quad_count: 0,
+        background_for: raw.background_for,
+    })
 }
 
 fn panel(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
@@ -330,23 +351,17 @@ fn panel(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<U
 
 fn component(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, scope: Scope) -> Result<UiNode, String> {
     let id = raw.id;
-    let component = raw.component.ok_or_else(|| {
-        format!("ui.setRoot component node '{id}' requires a component name")
-    })?;
+    let component = raw.component.ok_or_else(|| format!("ui.setRoot component node '{id}' requires a component name"))?;
     ensure_non_empty("component name", &component)?;
     let follow = raw.follow;
-    if let Some(follow) = &follow { follow.validate(&id)?; }
+    if let Some(follow) = &follow {
+        follow.validate(&id)?;
+    }
     let children = parser.nodes(raw.children.unwrap_or_default(), scope.child())?;
     if follow.is_some() {
         check_following_children(&children, &id)?;
     }
-    Ok(UiNode::Component {
-        id,
-        rect,
-        component,
-        children,
-        follow,
-    })
+    Ok(UiNode::Component { id, rect, component, children, follow })
 }
 
 fn scroll_view(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, scope: Scope) -> Result<UiNode, String> {

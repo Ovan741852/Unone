@@ -8,31 +8,15 @@ pub(super) struct InitFileSpec {
 
 pub(super) fn init_artifacts(name: &str) -> Vec<InitFileSpec> {
     let mut files = vec![
-        InitFileSpec {
-            project_relative_path: "AGENTS.md",
-            role: "authoring_instructions",
-            bytes: STARTER_AGENTS_MD.to_vec(),
-        },
+        InitFileSpec { project_relative_path: "AGENTS.md", role: "authoring_instructions", bytes: STARTER_AGENTS_MD.to_vec() },
         InitFileSpec {
             project_relative_path: "player.presentation.json",
             role: "player_presentation",
             bytes: json_bytes(serde_json::json!({"renderer_mode": "official", "bloom": true})),
         },
-        InitFileSpec {
-            project_relative_path: "project.unone.json",
-            role: "project_config",
-            bytes: starter_config(name),
-        },
-        InitFileSpec {
-            project_relative_path: "scripts/main.luau",
-            role: "entry_script",
-            bytes: scaffold_script().into_bytes(),
-        },
-        InitFileSpec {
-            project_relative_path: "scenes/main.scene.json",
-            role: "main_scene",
-            bytes: starter_scene(),
-        },
+        InitFileSpec { project_relative_path: "project.unone.json", role: "project_config", bytes: starter_config(name) },
+        InitFileSpec { project_relative_path: "scripts/main.luau", role: "entry_script", bytes: scaffold_script().into_bytes() },
+        InitFileSpec { project_relative_path: "scenes/main.scene.json", role: "main_scene", bytes: starter_scene() },
         InitFileSpec {
             project_relative_path: "tests/bootstrap-idle.test.json",
             role: "bootstrap_idle_test",
@@ -52,12 +36,14 @@ pub(super) fn init_artifacts(name: &str) -> Vec<InitFileSpec> {
 fn starter_config(name: &str) -> Vec<u8> {
     // The starter declares its own concrete needs, independent of the global
     // defaults retained for existing projects or any particular SDK runtime.
-    let systems: std::collections::BTreeMap<String,bool> = crate::systems::search("").into_iter()
-        .filter(|system|system.optional)
-        .map(|system|{
-            let enabled=matches!(system.id.as_str(),"camera2d"|"ui"|"particle");
-            (system.id,enabled)
-        }).collect();
+    let systems: std::collections::BTreeMap<String, bool> = crate::systems::search("")
+        .into_iter()
+        .filter(|system| system.optional)
+        .map(|system| {
+            let enabled = matches!(system.id.as_str(), "camera2d" | "ui" | "particle");
+            (system.id, enabled)
+        })
+        .collect();
     let mut bytes = serde_json::to_vec_pretty(&serde_json::json!({
         "name": name,
         "entry_script": "scripts/main.luau",

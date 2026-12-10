@@ -3,14 +3,10 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use unone_engine::{
-    EngineResult, init_project, inspect_project, inspect_systems, search_systems, set_system,
-};
+use unone_engine::{EngineResult, init_project, inspect_project, inspect_systems, search_systems, set_system};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
-use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, required_bool, required_string, tool_result,
-};
+use crate::mcp::arguments::{ToolReply, optional_bool, optional_string, required_bool, required_string, tool_result};
 
 pub(super) static INSPECT: ToolSpec = ToolSpec {
     name: "unone_project_inspect",
@@ -118,13 +114,7 @@ fn prepare_inspect(project: &Path, arguments: &Value) -> ToolReply {
     let target = required_string(arguments, "target")?;
     let runtime_id = optional_string(arguments, "runtime_id")?;
     let development = optional_bool(arguments, "development", false)?;
-    Ok(tool_result(crate::prepare::project_preflight(
-        project,
-        None,
-        &target,
-        runtime_id.as_deref(),
-        development,
-    )))
+    Ok(tool_result(crate::prepare::project_preflight(project, None, &target, runtime_id.as_deref(), development)))
 }
 
 fn init(project: &Path, arguments: &Value) -> ToolReply {
@@ -139,12 +129,7 @@ fn systems_list(project: &Path, _arguments: &Value) -> ToolReply {
 fn systems_search(_project: &Path, arguments: &Value) -> ToolReply {
     let meaning = required_string(arguments, "meaning")?;
     let matches = search_systems(&meaning);
-    Ok(tool_result(EngineResult::success(
-        unone_engine::SystemSearchReport {
-            query: meaning,
-            matches,
-        },
-    )))
+    Ok(tool_result(EngineResult::success(unone_engine::SystemSearchReport { query: meaning, matches })))
 }
 
 fn systems_set(project: &Path, arguments: &Value) -> ToolReply {

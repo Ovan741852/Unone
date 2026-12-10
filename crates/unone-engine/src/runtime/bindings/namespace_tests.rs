@@ -136,12 +136,8 @@ return Game
         skip.join(", ")
     );
     let runtime = crate::EngineRuntime::load_source("kinds", "main.luau", &source, None).unwrap();
-    let live: BTreeSet<String> = runtime.semantic_observations()["surface"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|path| path.as_str().unwrap().to_string())
-        .collect();
+    let live: BTreeSet<String> =
+        runtime.semantic_observations()["surface"].as_array().unwrap().iter().map(|path| path.as_str().unwrap().to_string()).collect();
     let registered: BTreeMap<String, Kind> = runtime
         .script
         .lua
@@ -178,11 +174,8 @@ fn every_live_function_is_registered_or_unmigrated() {
 fn every_registered_function_has_a_kind_and_the_lists_hold() {
     let (_, registered) = surface();
     let listed: BTreeSet<&str> = namespaces().collect();
-    let unlisted: BTreeSet<&str> = registered
-        .keys()
-        .filter_map(|path| path.split('.').next())
-        .filter(|namespace| !listed.contains(namespace))
-        .collect();
+    let unlisted: BTreeSet<&str> =
+        registered.keys().filter_map(|path| path.split('.').next()).filter(|namespace| !listed.contains(namespace)).collect();
     assert!(unlisted.is_empty(), "namespaces built through Namespace but missing from MIGRATED: {unlisted:?}");
     assert!(UNMIGRATED.len() <= UNMIGRATED_CEILING, "UNMIGRATED only shrinks");
     let raw: BTreeMap<String, RawKind> = registered
@@ -199,19 +192,8 @@ fn every_registered_function_has_a_kind_and_the_lists_hold() {
 
 /// Ways to reach state or keep it outside the simulation cells.
 const FORBIDDEN: &[&str] = &[
-    "create_function",
-    "ApiState",
-    "pure_view",
-    "Rc::clone",
-    "thread_local",
-    "leak(",
-    "Atomic",
-    "Mutex",
-    "RwLock",
-    "OnceLock",
-    "OnceCell",
-    "LazyLock",
-    "lazy_static",
+    "create_function", "ApiState", "pure_view", "Rc::clone", "thread_local", "leak(", "Atomic", "Mutex", "RwLock", "OnceLock", "OnceCell",
+    "LazyLock", "lazy_static",
 ];
 
 #[test]

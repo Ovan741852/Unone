@@ -10,10 +10,7 @@ impl ParticleDefinition {
             || self.emitters.is_empty()
             || self.emitters.len() > 16
         {
-            return Err(
-                "PARTICLE_DEFINITION_INVALID: version=1, duration 1..3600, emitters 1..16 required"
-                    .into(),
-            );
+            return Err("PARTICLE_DEFINITION_INVALID: version=1, duration 1..3600, emitters 1..16 required".into());
         }
         let mut ids = BTreeSet::new();
         for e in &self.emitters {
@@ -42,22 +39,14 @@ fn validate_emitter<'a>(e: &'a ParticleEmitter, ids: &mut BTreeSet<&'a String>) 
     {
         return Err("PARTICLE_DEFINITION_INVALID: unique emitter IDs and positive count/interval/lifetime required".into());
     }
-    for v in [
-        e.spread,
-        e.velocity_min,
-        e.velocity_max,
-        e.gravity,
-        e.direction,
-    ] {
+    for v in [e.spread, e.velocity_min, e.velocity_max, e.gravity, e.direction] {
         validate_particle_vector(v)?;
     }
     if shape_out_of_range(e) {
         return Err("PARTICLE_DEFINITION_INVALID: invalid shape, direction, velocity, curve endpoints or RGBA".into());
     }
     if let Some(texture) = &e.texture
-        && (texture.trim().is_empty()
-            || texture.len() > 512
-            || texture.chars().any(char::is_control))
+        && (texture.trim().is_empty() || texture.len() > 512 || texture.chars().any(char::is_control))
     {
         return Err("PARTICLE_TEXTURE_INVALID: texture must be a non-empty asset id of at most 512 characters".into());
     }
@@ -68,19 +57,10 @@ fn validate_emitter<'a>(e: &'a ParticleEmitter, ids: &mut BTreeSet<&'a String>) 
 /// RGBA are out of range.
 fn shape_out_of_range(e: &ParticleEmitter) -> bool {
     let scalar_values = [
-        e.emission_radius,
-        e.cone_angle_degrees,
-        e.speed_min,
-        e.speed_max,
-        e.size_start,
-        e.size_end,
-        e.rotation_start,
-        e.rotation_end,
+        e.emission_radius, e.cone_angle_degrees, e.speed_min, e.speed_max, e.size_start, e.size_end, e.rotation_start, e.rotation_end,
         e.angular_velocity,
     ];
-    scalar_values
-        .iter()
-        .any(|v| !v.is_finite() || v.abs() > 1.0e9)
+    scalar_values.iter().any(|v| !v.is_finite() || v.abs() > 1.0e9)
         || e.emission_radius < 0.0
         || e.cone_angle_degrees < 0.0
         || e.cone_angle_degrees > 180.0
@@ -96,20 +76,12 @@ fn shape_out_of_range(e: &ParticleEmitter) -> bool {
         || e.velocity_min.x > e.velocity_max.x
         || e.velocity_min.y > e.velocity_max.y
         || e.velocity_min.z > e.velocity_max.z
-        || (e.velocity_mode == ParticleVelocityMode::Cone
-            && vector_length(e.direction) <= f64::EPSILON)
-        || !e
-            .color_start
-            .iter()
-            .chain(&e.color_end)
-            .all(|n| n.is_finite() && (0.0..=1.0).contains(n))
+        || (e.velocity_mode == ParticleVelocityMode::Cone && vector_length(e.direction) <= f64::EPSILON)
+        || !e.color_start.iter().chain(&e.color_end).all(|n| n.is_finite() && (0.0..=1.0).contains(n))
 }
 
 pub(super) fn validate_particle_vector(value: Vec3) -> Result<(), String> {
-    if [value.x, value.y, value.z]
-        .iter()
-        .all(|n| n.is_finite() && n.abs() <= 1.0e9)
-    {
+    if [value.x, value.y, value.z].iter().all(|n| n.is_finite() && n.abs() <= 1.0e9) {
         Ok(())
     } else {
         Err("PARTICLE_VECTOR_INVALID: finite coordinates within +/- 1e9 required".into())
@@ -177,7 +149,10 @@ fn validate_emitter_extensions(e: &ParticleEmitter) -> Result<(), String> {
             || !finite(frames.fps, 240.0)
             || frames.fps < 0.0
         {
-            return Err("PARTICLE_FRAMES_INVALID: texture_frames needs a texture, 1-64 columns and rows, a count within the cells and fps 0..240".into());
+            return Err(
+                "PARTICLE_FRAMES_INVALID: texture_frames needs a texture, 1-64 columns and rows, a count within the cells and fps 0..240"
+                    .into(),
+            );
         }
     }
     Ok(())
@@ -189,9 +164,7 @@ fn validate_curves(e: &ParticleEmitter) -> Result<(), String> {
     let keys = |ts: &mut dyn Iterator<Item = f64>, n: usize| {
         let ts: Vec<f64> = ts.collect();
         n == 0
-            || ((2..=8).contains(&n)
-                && ts.iter().all(|t| t.is_finite() && (0.0..=1.0).contains(t))
-                && ts.windows(2).all(|w| w[0] < w[1]))
+            || ((2..=8).contains(&n) && ts.iter().all(|t| t.is_finite() && (0.0..=1.0).contains(t)) && ts.windows(2).all(|w| w[0] < w[1]))
     };
     if !keys(&mut e.size_keys.iter().map(|k| k.t), e.size_keys.len())
         || e.size_keys.iter().any(|k| !k.size.is_finite() || !(0.0..=1000.0).contains(&k.size))

@@ -24,14 +24,8 @@ struct Delivery {
 fn files(dir: &Path, relative: &str, output: &mut BTreeMap<String, PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        let name = entry
-            .file_name()
-            .into_string()
-            .map_err(|_| anyhow::anyhow!("Non-UTF-8 export path"))?;
-        ensure!(
-            !name.contains('\\') && !name.chars().any(char::is_control),
-            "Invalid export filename: {name:?}"
-        );
+        let name = entry.file_name().into_string().map_err(|_| anyhow::anyhow!("Non-UTF-8 export path"))?;
+        ensure!(!name.contains('\\') && !name.chars().any(char::is_control), "Invalid export filename: {name:?}");
         let name = format!("{relative}/{name}");
         let kind = entry.file_type()?;
         if kind.is_dir() {
@@ -46,34 +40,16 @@ fn files(dir: &Path, relative: &str, output: &mut BTreeMap<String, PathBuf>) -> 
 }
 
 fn category(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "ttf" | "otf" | "woff" | "woff2" => "fonts",
         "wav" | "mp3" | "ogg" | "m4a" | "aac" | "flac" | "opus" => "audio",
-        "png" | "jpg" | "jpeg" | "webp" | "svg" | "bmp" | "ktx2" | "basis" | "glb" | "gltf" => {
-            "art"
-        }
+        "png" | "jpg" | "jpeg" | "webp" | "svg" | "bmp" | "ktx2" | "basis" | "glb" | "gltf" => "art",
         _ => "bootstrap",
     }
 }
 
-fn archive(
-    root: &Path,
-    group: &str,
-    part: usize,
-    entries: Vec<(String, Vec<u8>)>,
-    out: &mut Delivery,
-) -> Result<()> {
-    let id = if part == 0 {
-        group.to_owned()
-    } else {
-        format!("{group}-{}", part + 1)
-    };
+fn archive(root: &Path, group: &str, part: usize, entries: Vec<(String, Vec<u8>)>, out: &mut Delivery) -> Result<()> {
+    let id = if part == 0 { group.to_owned() } else { format!("{group}-{}", part + 1) };
     for (path, _) in &entries {
         out.paths.insert(path.clone(), id.clone());
     }
@@ -123,13 +99,7 @@ fn archive_group(root: &Path, group: &str, members: Vec<(String, PathBuf)>, deli
         let bytes = fs::read(&path).with_context(|| format!("Reading {name}"))?;
         let len = bytes.len() as u64;
         if !entries.is_empty() && size + len > TARGET_BYTES {
-            archive(
-                root,
-                group,
-                part,
-                std::mem::take(&mut entries),
-                delivery,
-            )?;
+            archive(root, group, part, std::mem::take(&mut entries), delivery)?;
             part += 1;
             size = 0;
         }
@@ -147,29 +117,17 @@ pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json
     );
     let mut content_files = BTreeMap::new();
     files(&content, "content", &mut content_files)?;
-    ensure!(
-        content_files.contains_key("content/project.json"),
-        "Missing content/project.json"
-    );
+    ensure!(content_files.contains_key("content/project.json"), "Missing content/project.json");
     let mut startup: BTreeSet<_> = requested_startup.iter().cloned().collect();
     for name in &startup {
-        ensure!(
-            content_files.contains_key(name),
-            "Startup file is absent from this export: {name}"
-        );
+        ensure!(content_files.contains_key(name), "Startup file is absent from this export: {name}");
     }
     let groups = bundle_groups(content_files, &mut startup);
     let root = package.join("unone-bundles");
     fs::create_dir_all(&root)?;
-    ensure!(
-        fs::symlink_metadata(&root)?.is_dir(),
-        "Expected regular unone-bundles directory"
-    );
+    ensure!(fs::symlink_metadata(&root)?.is_dir(), "Expected regular unone-bundles directory");
     let mut delivery = Delivery {
-        manifest: BundleManifest {
-            version: 1,
-            bundles: Vec::new(),
-        },
+        manifest: BundleManifest { version: 1, bundles: Vec::new() },
         paths: BTreeMap::new(),
         startup: startup.into_iter().collect(),
     };
@@ -181,11 +139,9 @@ pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json
     serde_json::to_writer_pretty(&mut manifest, &delivery)?;
     manifest.write_all(b"\n")?;
     manifest.persist(root.join("manifest.json"))?;
-    Ok(
-        serde_json::json!({"manifest":root.join("manifest.json"),"files":delivery.paths.len(),
+    Ok(serde_json::json!({"manifest":root.join("manifest.json"),"files":delivery.paths.len(),
                           "bundles":delivery.manifest.bundles.len(),"startup":delivery.startup.len(),
-                          "startup_files":delivery.startup}),
-    )
+                          "startup_files":delivery.startup}))
 }
 
 #[cfg(test)]
@@ -198,48 +154,32 @@ mod tests {
         let root = package.path();
         fs::create_dir(root.join("content")).unwrap();
         fs::write(root.join("outside.js"), "web").unwrap();
-        for name in [
-            "project.json",
-            "menu.png",
-            "arena.png",
-            "score.ogg",
-            "ui.ttf",
-        ] {
+        for name in ["project.json", "menu.png", "arena.png", "score.ogg", "ui.ttf"] {
             fs::write(root.join("content").join(name), name).unwrap();
         }
         let startup = vec!["content/menu.png".to_owned()];
         let manifest = root.join("unone-bundles/manifest.json");
-        let read =
-            || serde_json::from_slice::<serde_json::Value>(&fs::read(&manifest).unwrap()).unwrap();
+        let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(&manifest).unwrap()).unwrap();
         let report = export(root, &startup).unwrap();
         let initial = read();
         assert_eq!(initial["paths"].as_object().unwrap().len(), 5);
         assert_eq!(initial["paths"]["content/menu.png"], "startup-art");
         assert_eq!(report["startup_files"], initial["startup"]);
         assert_eq!(initial["paths"]["content/arena.png"], "art");
-        assert_eq!(
-            initial["startup"],
-            serde_json::json!(["content/menu.png", "content/project.json", "content/ui.ttf"])
-        );
+        assert_eq!(initial["startup"], serde_json::json!(["content/menu.png", "content/project.json", "content/ui.ttf"]));
         for spec in initial["manifest"]["bundles"].as_array().unwrap() {
             let path = root.join(spec["source"].as_str().unwrap());
             let bytes = fs::read(path).unwrap();
             assert_eq!(spec["size_bytes"], bytes.len());
-            assert_eq!(
-                spec["sha256"].as_str().unwrap(),
-                format!("{:x}", Sha256::digest(bytes))
-            );
+            assert_eq!(spec["sha256"].as_str().unwrap(), format!("{:x}", Sha256::digest(bytes)));
         }
         export(root, &startup).unwrap();
         assert_eq!(initial, read());
         fs::write(root.join("content/arena.png"), "revised arena").unwrap();
         export(root, &startup).unwrap();
         let revised = read();
-        for (before, after) in initial["manifest"]["bundles"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(revised["manifest"]["bundles"].as_array().unwrap())
+        for (before, after) in
+            initial["manifest"]["bundles"].as_array().unwrap().iter().zip(revised["manifest"]["bundles"].as_array().unwrap())
         {
             assert_eq!(before == after, before["id"] != "art");
         }

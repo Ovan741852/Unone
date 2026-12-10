@@ -13,8 +13,7 @@ function Game.start(api)
 end
 function Game.update(api,dt) end
 return Game"#;
-    let mut definition: serde_json::Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap();
+    let mut definition: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap();
     definition["duration_frames"] = json!(12);
     definition["emitters"][0]["count"] = json!(1);
     definition["emitters"][0]["lifetime_frames"] = json!(3);
@@ -27,10 +26,7 @@ return Game"#;
         "script":script,
         "scene":{"entities":[],"particle_effects":{"trail":definition}}
     });
-    let mut runtime = HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-        .unwrap()
-        .into_runtime(42)
-        .unwrap();
+    let mut runtime = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
     let first = runtime.tick().unwrap();
     assert_eq!(first.particles.len(), 1);
     assert_eq!(first.particles[0].position.x, 5.0);

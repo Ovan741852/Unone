@@ -46,7 +46,8 @@ pub const MAX_SCRIPT_MODULES: usize = 4096;
 /// itself; hidden files and directories are skipped.
 #[cfg(feature = "dev-tools")]
 pub fn read_from_disk(entry: &std::path::Path) -> Result<ScriptModuleSources, Box<crate::Diagnostic>> {
-    let failed = |message: String| Box::new(crate::Diagnostic::error("SCRIPT_MODULE_READ_FAILED", "Unable to read script modules", message));
+    let failed =
+        |message: String| Box::new(crate::Diagnostic::error("SCRIPT_MODULE_READ_FAILED", "Unable to read script modules", message));
     let root = entry.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let root = if root.as_os_str().is_empty() { std::path::PathBuf::from(".") } else { root };
     let entry_name = entry.file_name();
@@ -134,7 +135,9 @@ fn join(from: &str, path: &str) -> Result<String, String> {
 pub fn resolve<T>(sources: &BTreeMap<String, T>, from: &str, path: &str) -> Result<String, String> {
     let base = join(from, path)?;
     let candidates = if base.ends_with(".luau") { vec![base.clone()] } else { vec![format!("{base}.luau"), format!("{base}/init.luau")] };
-    candidates.into_iter().find(|key| sources.contains_key(key))
+    candidates
+        .into_iter()
+        .find(|key| sources.contains_key(key))
         .ok_or_else(|| format!("SCRIPT_MODULE_NOT_FOUND: {path:?} from {from:?} (looked for {base}.luau and {base}/init.luau)"))
 }
 
@@ -165,7 +168,9 @@ pub(crate) fn install(lua: &Lua, modules: ScriptModules, entry_chunk: &str, entr
         let caller = lua.inspect_stack(1, |debug| debug.source().source.map(|s| s.into_owned())).flatten();
         let (key, chunk, modules) = {
             let state = loader.borrow();
-            let from = caller.as_deref().and_then(|source| chunk_key(&state.chunks, source))
+            let from = caller
+                .as_deref()
+                .and_then(|source| chunk_key(&state.chunks, source))
                 .ok_or_else(|| mlua::Error::RuntimeError("SCRIPT_REQUIRE_CALLER: require is called from game script code".into()))?;
             let key = state.modules.resolve(&from, &path).map_err(mlua::Error::RuntimeError)?;
             if let Some(value) = state.loaded.get(&key) {
@@ -207,15 +212,20 @@ mod tests {
 
     #[test]
     fn relative_paths_resolve_inside_the_script_directory() {
-        let sources: ScriptModuleSources = ["a.luau", "world/b.luau", "world/c/init.luau", "shared.luau"]
-            .into_iter().map(|k| (k.to_string(), String::new())).collect();
+        let sources: ScriptModuleSources =
+            ["a.luau", "world/b.luau", "world/c/init.luau", "shared.luau"].into_iter().map(|k| (k.to_string(), String::new())).collect();
         assert_eq!(resolve(&sources, "main.luau", "./a").unwrap(), "a.luau");
         assert_eq!(resolve(&sources, "main.luau", "./world/b.luau").unwrap(), "world/b.luau");
         assert_eq!(resolve(&sources, "world/b.luau", "./c").unwrap(), "world/c/init.luau");
         assert_eq!(resolve(&sources, "world/b.luau", "../shared").unwrap(), "shared.luau");
         assert_eq!(resolve(&sources, "world/c/init.luau", "../../a").unwrap(), "a.luau");
-        for (from, path, code) in [("main.luau", "a", "SCRIPT_REQUIRE_PATH"), ("main.luau", "../a", "SCRIPT_REQUIRE_PATH"),
-            ("main.luau", "./x", "SCRIPT_MODULE_NOT_FOUND"), ("main.luau", ".\\a", "SCRIPT_REQUIRE_PATH"), ("main.luau", ".//a", "SCRIPT_REQUIRE_PATH")] {
+        for (from, path, code) in [
+            ("main.luau", "a", "SCRIPT_REQUIRE_PATH"),
+            ("main.luau", "../a", "SCRIPT_REQUIRE_PATH"),
+            ("main.luau", "./x", "SCRIPT_MODULE_NOT_FOUND"),
+            ("main.luau", ".\\a", "SCRIPT_REQUIRE_PATH"),
+            ("main.luau", ".//a", "SCRIPT_REQUIRE_PATH"),
+        ] {
             assert!(resolve(&sources, from, path).unwrap_err().starts_with(code), "{from} {path}");
         }
     }

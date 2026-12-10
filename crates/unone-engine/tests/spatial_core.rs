@@ -1,70 +1,36 @@
 use unone_engine::spatial::{
-    CpuSpatialExecutor, MAX_BODIES, MAX_COORDINATE, MAX_HITS, MAX_QUERIES, SpatialBatch,
-    SpatialBody, SpatialExecutor, SpatialQuery, execute_cpu, pack_bodies, unpack_bodies,
-    validate_batch, validate_bodies, validate_result,
+    CpuSpatialExecutor, MAX_BODIES, MAX_COORDINATE, MAX_HITS, MAX_QUERIES, SpatialBatch, SpatialBody, SpatialExecutor, SpatialQuery,
+    execute_cpu, pack_bodies, unpack_bodies, validate_batch, validate_bodies, validate_result,
 };
 
 fn body(id: u32, position: [f32; 3], radius: f32) -> SpatialBody {
-    SpatialBody {
-        id,
-        position,
-        radius,
-        category: 1,
-        previous_position: None,
-    }
+    SpatialBody { id, position, radius, category: 1, previous_position: None }
 }
 
 fn batch(bodies: Vec<SpatialBody>, queries: Vec<SpatialQuery>) -> SpatialBatch {
-    SpatialBatch {
-        version: 19,
-        bodies,
-        queries,
-    }
+    SpatialBatch { version: 19, bodies, queries }
 }
 
 fn nearest(point: [f32; 3], max_distance: f32) -> SpatialQuery {
-    SpatialQuery::Nearest {
-        point,
-        max_distance,
-        mask: u32::MAX,
-        exclude_id: None,
-    }
+    SpatialQuery::Nearest { point, max_distance, mask: u32::MAX, exclude_id: None }
 }
 
 fn overlap(center: [f32; 3], radius: f32) -> SpatialQuery {
-    SpatialQuery::OverlapSphere {
-        center,
-        radius,
-        mask: u32::MAX,
-        exclude_id: None,
-    }
+    SpatialQuery::OverlapSphere { center, radius, mask: u32::MAX, exclude_id: None }
 }
 
 fn sweep(from: [f32; 3], to: [f32; 3], radius: f32) -> SpatialQuery {
-    SpatialQuery::SweepSphere {
-        from,
-        to,
-        radius,
-        mask: u32::MAX,
-        exclude_id: None,
-    }
+    SpatialQuery::SweepSphere { from, to, radius, mask: u32::MAX, exclude_id: None }
 }
 
 fn close(actual: f32, expected: f32) {
-    assert!(
-        (actual - expected).abs() < 0.0001,
-        "actual {actual}, expected {expected}"
-    );
+    assert!((actual - expected).abs() < 0.0001, "actual {actual}, expected {expected}");
 }
 
 #[test]
 fn nearest_uses_center_distance_inclusive_boundary_and_numeric_id_ties() {
     let result = execute_cpu(&batch(
-        vec![
-            body(12, [-3.0, 0.0, 0.0], 100.0),
-            body(2, [3.0, 0.0, 0.0], 1.0),
-            body(1, [4.0, 0.0, 0.0], 100.0),
-        ],
+        vec![body(12, [-3.0, 0.0, 0.0], 100.0), body(2, [3.0, 0.0, 0.0], 1.0), body(1, [4.0, 0.0, 0.0], 100.0)],
         vec![nearest([0.0; 3], 3.0), nearest([0.0; 3], 2.999)],
     ))
     .unwrap();
@@ -93,10 +59,7 @@ fn static_contact_normals_remain_unit_length_across_valid_coordinate_scales() {
         ([0.0; 3], [0.0; 3], [0.0, 0.0, 1.0]),
     ];
     for (position, point, expected_normal) in cases {
-        let input = batch(
-            vec![body(1, position, 0.0)],
-            vec![nearest(point, 2_000_000.0), overlap(point, 1_000_000.0)],
-        );
+        let input = batch(vec![body(1, position, 0.0)], vec![nearest(point, 2_000_000.0), overlap(point, 1_000_000.0)]);
         let output = execute_cpu(&input).unwrap();
         validate_result(&input, &output).unwrap();
         for query in &output.results {
@@ -116,25 +79,9 @@ fn filtering_is_bitwise_and_exclusion_applies_to_all_query_kinds() {
     let result = execute_cpu(&batch(
         bodies,
         vec![
-            SpatialQuery::Nearest {
-                point: [0.0; 3],
-                max_distance: 100.0,
-                mask: 0x8000_0000,
-                exclude_id: None,
-            },
-            SpatialQuery::OverlapSphere {
-                center: [0.0; 3],
-                radius: 100.0,
-                mask: u32::MAX,
-                exclude_id: Some(2),
-            },
-            SpatialQuery::SweepSphere {
-                from: [-10.0, 0.0, 0.0],
-                to: [10.0, 0.0, 0.0],
-                radius: 1.0,
-                mask: 0,
-                exclude_id: None,
-            },
+            SpatialQuery::Nearest { point: [0.0; 3], max_distance: 100.0, mask: 0x8000_0000, exclude_id: None },
+            SpatialQuery::OverlapSphere { center: [0.0; 3], radius: 100.0, mask: u32::MAX, exclude_id: Some(2) },
+            SpatialQuery::SweepSphere { from: [-10.0, 0.0, 0.0], to: [10.0, 0.0, 0.0], radius: 1.0, mask: 0, exclude_id: None },
         ],
     ))
     .unwrap();
@@ -146,11 +93,7 @@ fn filtering_is_bitwise_and_exclusion_applies_to_all_query_kinds() {
 #[test]
 fn overlaps_include_touching_spheres_and_are_sorted_by_id() {
     let result = execute_cpu(&batch(
-        vec![
-            body(9, [0.0; 3], 0.0),
-            body(2, [3.0, 0.0, 0.0], 1.0),
-            body(4, [3.01, 0.0, 0.0], 1.0),
-        ],
+        vec![body(9, [0.0; 3], 0.0), body(2, [3.0, 0.0, 0.0], 1.0), body(4, [3.01, 0.0, 0.0], 1.0)],
         vec![overlap([0.0; 3], 2.0)],
     ))
     .unwrap();
@@ -162,14 +105,8 @@ fn overlaps_include_touching_spheres_and_are_sorted_by_id() {
 
 #[test]
 fn overlap_capacity_is_exact_and_overflow_is_an_error() {
-    let bodies: Vec<_> = (0..=MAX_HITS as u32)
-        .map(|id| body(id, [0.0; 3], 0.0))
-        .collect();
-    let at_limit = execute_cpu(&batch(
-        bodies[..MAX_HITS].to_vec(),
-        vec![overlap([0.0; 3], 0.0)],
-    ))
-    .unwrap();
+    let bodies: Vec<_> = (0..=MAX_HITS as u32).map(|id| body(id, [0.0; 3], 0.0)).collect();
+    let at_limit = execute_cpu(&batch(bodies[..MAX_HITS].to_vec(), vec![overlap([0.0; 3], 0.0)])).unwrap();
     assert_eq!(at_limit.results[0].hits.len(), MAX_HITS);
     let error = execute_cpu(&batch(bodies, vec![overlap([0.0; 3], 0.0)])).unwrap_err();
     assert_eq!(error, "queries[1] overlap exceeds 64 hits");
@@ -178,11 +115,7 @@ fn overlap_capacity_is_exact_and_overflow_is_an_error() {
 #[test]
 fn sweep_detects_fast_motion_and_chooses_first_contact_before_numeric_id() {
     let result = execute_cpu(&batch(
-        vec![
-            body(1, [5.0, 0.0, 0.0], 1.0),
-            body(7, [0.0; 3], 1.0),
-            body(3, [0.0; 3], 1.0),
-        ],
+        vec![body(1, [5.0, 0.0, 0.0], 1.0), body(7, [0.0; 3], 1.0), body(3, [0.0; 3], 1.0)],
         vec![sweep([-100.0, 0.0, 0.0], [100.0, 0.0, 0.0], 1.0)],
     ))
     .unwrap();
@@ -199,14 +132,7 @@ fn sweep_detects_fast_motion_and_chooses_first_contact_before_numeric_id() {
 fn sweep_uses_body_relative_motion_and_interpolated_contact_position() {
     let mut moving = body(10, [10.0, 0.0, 0.0], 1.0);
     moving.previous_position = Some([-10.0, 0.0, 0.0]);
-    let result = execute_cpu(&batch(
-        vec![moving],
-        vec![
-            sweep([0.0; 3], [0.0; 3], 1.0),
-            overlap([0.0; 3], 1.0),
-        ],
-    ))
-    .unwrap();
+    let result = execute_cpu(&batch(vec![moving], vec![sweep([0.0; 3], [0.0; 3], 1.0), overlap([0.0; 3], 1.0)])).unwrap();
     let hit = &result.results[0].hits[0];
     close(hit.fraction, 0.4);
     assert_eq!(hit.distance, 0.0);
@@ -262,12 +188,7 @@ fn empty_batches_and_executor_preserve_query_order_and_version() {
     let result = executor.execute(&batch(Vec::new(), Vec::new())).unwrap();
     assert_eq!(result.version, 19);
     assert!(result.results.is_empty());
-    let result = executor
-        .execute(&batch(
-            Vec::new(),
-            vec![nearest([0.0; 3], 1.0), overlap([0.0; 3], 1.0)],
-        ))
-        .unwrap();
+    let result = executor.execute(&batch(Vec::new(), vec![nearest([0.0; 3], 1.0), overlap([0.0; 3], 1.0)])).unwrap();
     assert_eq!(result.results.len(), 2);
     assert!(result.results.iter().all(|result| result.hits.is_empty()));
 }
@@ -276,11 +197,7 @@ fn empty_batches_and_executor_preserve_query_order_and_version() {
 fn validates_capacity_uniqueness_and_all_numeric_fields() {
     assert!(validate_bodies(&vec![body(1, [0.0; 3], 1.0); MAX_BODIES + 1]).is_err());
     assert!(validate_bodies(&[body(1, [0.0; 3], 1.0), body(1, [1.0; 3], 1.0)]).is_err());
-    assert!(validate_batch(&batch(
-        Vec::new(),
-        vec![nearest([0.0; 3], 1.0); MAX_QUERIES + 1]
-    ))
-    .is_err());
+    assert!(validate_batch(&batch(Vec::new(), vec![nearest([0.0; 3], 1.0); MAX_QUERIES + 1])).is_err());
     for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, MAX_COORDINATE + 1.0] {
         assert!(validate_bodies(&[body(1, [invalid, 0.0, 0.0], 0.0)]).is_err());
         let mut previous = body(1, [0.0; 3], 0.0);
@@ -306,19 +223,10 @@ fn serde_defaults_are_usable_and_unknown_fields_fail() {
     let body: SpatialBody = serde_json::from_str(r#"{"id":8,"position":[0,0,0],"radius":1}"#).unwrap();
     assert_eq!(body.category, 1);
     assert_eq!(body.previous_position, None);
-    let query: SpatialQuery = serde_json::from_str(
-        r#"{"kind":"nearest","point":[0,0,0],"max_distance":5}"#,
-    )
-    .unwrap();
+    let query: SpatialQuery = serde_json::from_str(r#"{"kind":"nearest","point":[0,0,0],"max_distance":5}"#).unwrap();
     assert_eq!(query, nearest([0.0; 3], 5.0));
-    assert!(serde_json::from_str::<SpatialBody>(
-        r#"{"id":8,"position":[0,0,0],"radius":1,"extra":true}"#
-    )
-    .is_err());
-    assert!(serde_json::from_str::<SpatialQuery>(
-        r#"{"kind":"nearest","point":[0,0,0],"max_distance":5,"extra":true}"#
-    )
-    .is_err());
+    assert!(serde_json::from_str::<SpatialBody>(r#"{"id":8,"position":[0,0,0],"radius":1,"extra":true}"#).is_err());
+    assert!(serde_json::from_str::<SpatialQuery>(r#"{"kind":"nearest","point":[0,0,0],"max_distance":5,"extra":true}"#).is_err());
 }
 
 #[test]
@@ -360,10 +268,7 @@ fn packed_codec_rejects_malformed_headers_lengths_flags_and_hidden_nonfinite_dat
 
 #[test]
 fn result_envelopes_reject_stale_versions_unknown_ids_bad_filters_and_invalid_geometry() {
-    let input = batch(
-        vec![body(4, [0.0; 3], 1.0), body(2, [0.0; 3], 1.0)],
-        vec![overlap([0.0; 3], 1.0)],
-    );
+    let input = batch(vec![body(4, [0.0; 3], 1.0), body(2, [0.0; 3], 1.0)], vec![overlap([0.0; 3], 1.0)]);
     let output = execute_cpu(&input).unwrap();
     validate_result(&input, &output).unwrap();
     let mut invalid = output.clone();
@@ -391,8 +296,6 @@ fn result_envelopes_reject_stale_versions_unknown_ids_bad_filters_and_invalid_ge
     invalid.results[0].hits[0].point = [f32::INFINITY; 3];
     assert!(validate_result(&input, &invalid).is_err());
     let mut filtered = input.clone();
-    filtered.queries[0] = SpatialQuery::OverlapSphere {
-        center: [0.0; 3], radius: 1.0, mask: u32::MAX, exclude_id: Some(2),
-    };
+    filtered.queries[0] = SpatialQuery::OverlapSphere { center: [0.0; 3], radius: 1.0, mask: u32::MAX, exclude_id: Some(2) };
     assert!(validate_result(&filtered, &output).is_err());
 }

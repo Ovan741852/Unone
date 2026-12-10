@@ -39,8 +39,11 @@ fn project(dir: &Path, assets: Value) {
     write(&dir.join("project.unone.json"), json!({"name": "imports", "entry_script": "main.luau", "asset_manifest": "assets.json",
         "import": {"importers": {"pal": {"module": "import/pop.luau", "node": "palette"}, "count": {"module": "import/pop.luau", "node": "opaque"}},
             "roots": {"original": {"description": "an installation the game may not redistribute", "candidates": ["${UNONE_TEST_NO_SUCH_VARIABLE}/x"]}}}}).to_string());
-    write(&dir.join("main.luau"), "return {start = function(api) api.observation.set('stats', api.assets.load('data://opaque')); \
-        api.observation.set('palette_bytes', buffer.len(api.assets.load('data://palette'))) end, update = function() end}");
+    write(
+        &dir.join("main.luau"),
+        "return {start = function(api) api.observation.set('stats', api.assets.load('data://opaque')); \
+        api.observation.set('palette_bytes', buffer.len(api.assets.load('data://palette'))) end, update = function() end}",
+    );
     write(&dir.join("import/pop.luau"), IMPORTERS);
     write(&dir.join("assets.json"), json!({"version": 1, "assets": assets}).to_string());
 }
@@ -81,11 +84,11 @@ fn file_png_inputs_keep_encoded_bytes_and_decode_straight_rgba() {
     write(&dir.join("import/pop.luau"), module);
     use png::{BitDepth::*, ColorType::*};
     for (color, depth, samples, expected) in [
-        (Rgba, Eight, vec![200,64,16,0, 30,60,90,128], vec![200,64,16,0, 30,60,90,128]),
-        (Rgb, Eight, vec![9,8,7, 6,5,4], vec![9,8,7,255, 6,5,4,255]),
-        (GrayscaleAlpha, Sixteen, vec![29,99,200,55, 63,111,25,22], vec![29,29,29,200, 63,63,63,25]),
-        (Grayscale, One, vec![0b0100_0000], vec![0,0,0,255, 255,255,255,255]),
-        (Indexed, One, vec![0b0100_0000], vec![31,30,29,0, 98,97,96,123]),
+        (Rgba, Eight, vec![200, 64, 16, 0, 30, 60, 90, 128], vec![200, 64, 16, 0, 30, 60, 90, 128]),
+        (Rgb, Eight, vec![9, 8, 7, 6, 5, 4], vec![9, 8, 7, 255, 6, 5, 4, 255]),
+        (GrayscaleAlpha, Sixteen, vec![29, 99, 200, 55, 63, 111, 25, 22], vec![29, 29, 29, 200, 63, 63, 63, 25]),
+        (Grayscale, One, vec![0b0100_0000], vec![0, 0, 0, 255, 255, 255, 255, 255]),
+        (Indexed, One, vec![0b0100_0000], vec![31, 30, 29, 0, 98, 97, 96, 123]),
     ] {
         let mut bytes = Vec::new();
         {
@@ -93,8 +96,8 @@ fn file_png_inputs_keep_encoded_bytes_and_decode_straight_rgba() {
             encoder.set_color(color);
             encoder.set_depth(depth);
             if color == Indexed {
-                encoder.set_palette([31,30,29,98,97,96].as_slice());
-                encoder.set_trns([0,123].as_slice());
+                encoder.set_palette([31, 30, 29, 98, 97, 96].as_slice());
+                encoder.set_trns([0, 123].as_slice());
             }
             encoder.write_header().unwrap().write_image_data(&samples).unwrap();
         }
@@ -102,7 +105,7 @@ fn file_png_inputs_keep_encoded_bytes_and_decode_straight_rgba() {
         let report = unone_engine::prepare_imports(dir).unwrap();
         assert_eq!(report.ran, 1);
         let result: Value = serde_json::from_slice(&std::fs::read(dir.join("pixels.json")).unwrap()).unwrap();
-        assert_eq!(result, json!([2,1,expected,bytes.len(),137]), "{color:?}");
+        assert_eq!(result, json!([2, 1, expected, bytes.len(), 137]), "{color:?}");
         assert!(unone_engine::prepare_imports(dir).unwrap().up_to_date);
     }
     let previous = std::fs::read(dir.join("pixels.json")).unwrap();
@@ -183,14 +186,20 @@ fn imported_atlas_chooses_a_smaller_lossless_png() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let original = dir.join("original");
-    project(dir, json!([{"id":"texture://atlas","kind":"texture2d","source":"atlas.png",
-        "import":{"importer":"pal","inputs":{"rgba":"original:pixels.raw"},"product":"image"}}]));
+    project(
+        dir,
+        json!([{"id":"texture://atlas","kind":"texture2d","source":"atlas.png",
+        "import":{"importer":"pal","inputs":{"rgba":"original:pixels.raw"},"product":"image"}}]),
+    );
     write(&dir.join(".unone/import-roots.json"), json!({"original": original}).to_string());
-    write(&dir.join("import/pop.luau"), r#"return {
+    write(
+        &dir.join("import/pop.luau"),
+        r#"return {
         opaque={outputs={},run=function() return {} end},
         palette={inputs={rgba="bytes"},outputs={image="image"},run=function(inputs)
             return {image={width=64,height=buffer.len(inputs.rgba)//256,rgba=inputs.rgba}}
-        end}}"#);
+        end}}"#,
+    );
     let mut pixels = Vec::new();
     let mut random = 0u32;
     for i in 0..8192 {
@@ -201,7 +210,13 @@ fn imported_atlas_chooses_a_smaller_lossless_png() {
     }
     let cases = [
         (pixels.clone(), png::ColorType::Indexed),
-        ({ pixels[0..4].copy_from_slice(&[0, 0, 0, 255]); pixels }, png::ColorType::Rgba),
+        (
+            {
+                pixels[0..4].copy_from_slice(&[0, 0, 0, 255]);
+                pixels
+            },
+            png::ColorType::Rgba,
+        ),
         (vec![17; 64 * 4], png::ColorType::Rgba),
     ];
     for (rgba, color) in cases {
@@ -396,12 +411,19 @@ fn recorded_runs_import_before_they_read() {
     let _ = std::fs::remove_dir_all(&root);
     let (dir, original) = (root.join("game"), root.join("Populous 3"));
     write(&original.join("DATA/pal.dat"), [1u8, 2, 3, 4]);
-    write(&dir.join("project.unone.json"), json!({"name": "recorded-imports", "entry_script": "main.luau", "asset_manifest": "assets.json",
+    write(
+        &dir.join("project.unone.json"),
+        json!({"name": "recorded-imports", "entry_script": "main.luau", "asset_manifest": "assets.json",
         "host_time": {"mode": "live"},
-        "import": {"roots": {"original": {"description": "an installation", "candidates": ["${UNONE_TEST_NO_SUCH_VARIABLE}/x"]}}}}).to_string());
+        "import": {"roots": {"original": {"description": "an installation", "candidates": ["${UNONE_TEST_NO_SUCH_VARIABLE}/x"]}}}})
+        .to_string(),
+    );
     write(&dir.join(".unone/import-roots.json"), json!({"original": original}).to_string());
-    write(&dir.join("main.luau"), "return {start = function(api) api.observation.set('bytes', buffer.len(api.assets.load('data://palette'))) end, \
-        update = function() end}");
+    write(
+        &dir.join("main.luau"),
+        "return {start = function(api) api.observation.set('bytes', buffer.len(api.assets.load('data://palette'))) end, \
+        update = function() end}",
+    );
     write(&dir.join("assets.json"), json!({"version": 1, "assets": [{"id": "data://palette", "kind": "data", "source": "imported/pal.dat",
         "encoding": {"format": "binary", "mime": "application/octet-stream", "decoder": "bytes"}, "import": {"from": "original:DATA/pal.dat"}}]}).to_string());
     let recorded = unone_engine::record_run(&dir, 1, 7, &[]);
@@ -470,8 +492,10 @@ fn audio_declared_flac_is_stored_compressed_and_json_products_are_compact() {
     assert_eq!(std::fs::read(dir.join("imported/tone.flac")).unwrap(), flac);
 
     // The declaration must say FLAC throughout, and the product must be bytes.
-    for (source, encoding) in [("imported/tone.wav", json!({"format": "flac", "mime": "audio/flac", "decoder": "audio"})),
-        ("imported/tone.flac", json!({"format": "flac", "mime": "audio/wav", "decoder": "audio"}))] {
+    for (source, encoding) in [
+        ("imported/tone.wav", json!({"format": "flac", "mime": "audio/flac", "decoder": "audio"})),
+        ("imported/tone.flac", json!({"format": "flac", "mime": "audio/wav", "decoder": "audio"})),
+    ] {
         let mut wrong = manifest.clone();
         wrong[3]["source"] = json!(source);
         wrong[3]["encoding"] = encoding;

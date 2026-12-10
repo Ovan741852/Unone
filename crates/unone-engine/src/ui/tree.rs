@@ -30,10 +30,13 @@ pub struct UiTree {
 }
 
 impl PartialEq for UiTree {
-    fn eq(&self,other:&Self)->bool {
-        self.viewport_aspect==other.viewport_aspect && self.kind==other.kind
-            && self.id==other.id && self.node==other.node && self.children==other.children
-            && self.budget==other.budget
+    fn eq(&self, other: &Self) -> bool {
+        self.viewport_aspect == other.viewport_aspect
+            && self.kind == other.kind
+            && self.id == other.id
+            && self.node == other.node
+            && self.children == other.children
+            && self.budget == other.budget
     }
 }
 
@@ -53,17 +56,14 @@ impl UiTree {
     /// Absolute rects are unchanged. Anchored nodes are resolved here, in the
     /// engine, so every host receives the same plain rects and layout has one
     /// implementation that tests can pin.
-    pub fn from_json_for_viewport(
-        value: serde_json::Value,
-        viewport_aspect: f64,
-    ) -> Result<Self, String> {
+    pub fn from_json_for_viewport(value: serde_json::Value, viewport_aspect: f64) -> Result<Self, String> {
         Self::from_json_for_viewport_with_resources(value, viewport_aspect, &BTreeMap::new())
     }
 
     pub fn from_json_for_viewport_with_resources(
         value: serde_json::Value,
         viewport_aspect: f64,
-        resources: &BTreeMap<String,UiImageBatchResource>,
+        resources: &BTreeMap<String, UiImageBatchResource>,
     ) -> Result<Self, String> {
         Self::try_from_json_for_viewport_with_resources(value, viewport_aspect, resources).map_err(String::from)
     }
@@ -74,27 +74,24 @@ impl UiTree {
     pub fn try_from_json_for_viewport_with_resources(
         value: serde_json::Value,
         viewport_aspect: f64,
-        resources: &BTreeMap<String,UiImageBatchResource>,
+        resources: &BTreeMap<String, UiImageBatchResource>,
     ) -> Result<Self, UiPublishError> {
         let aspect = checked_aspect(viewport_aspect)?;
         refuse_empty_screen(&value)?;
         refuse_null_fields(&value)?;
         let limit = requested_node_limit(&value)?;
         let bytes = check_capacity(&value, limit)?;
-        let raw: RawUiTree = serde_json::from_value(value)
-            .map_err(|error| format!("ui.setRoot expects a valid UI tree object: {error}"))?;
+        let raw: RawUiTree =
+            serde_json::from_value(value).map_err(|error| format!("ui.setRoot expects a valid UI tree object: {error}"))?;
         if raw.kind != "screen" {
-            return Err(format!(
-                "ui.setRoot root kind must be 'screen', got '{}'",
-                raw.kind
-            ).into());
+            return Err(format!("ui.setRoot root kind must be 'screen', got '{}'", raw.kind).into());
         }
         ensure_non_empty("root id", &raw.id)?;
         ensure_non_empty("root node", &raw.node)?;
         let children = Parser::new(aspect, resources).nodes(raw.children, Scope::TOP)?;
         validate_background_scopes(&children, &mut Vec::new(), false)?;
 
-        let tree=Self {
+        let tree = Self {
             viewport_aspect: aspect,
             string_bytes: bytes,
             publication: 0,
@@ -113,9 +110,7 @@ fn checked_aspect(viewport_aspect: f64) -> Result<f64, String> {
     if viewport_aspect.is_finite() && viewport_aspect > 0.0 {
         Ok(viewport_aspect)
     } else {
-        Err(format!(
-            "viewport aspect must be a positive finite ratio, got {viewport_aspect}"
-        ))
+        Err(format!("viewport aspect must be a positive finite ratio, got {viewport_aspect}"))
     }
 }
 

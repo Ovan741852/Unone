@@ -6,7 +6,16 @@ use crate::api::ApiDescriptor;
 
 pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     let shared = "Presentation-owned decoded images, GPU texture/program preparation and reference-counted lifetime. Host readiness/submission receipts enter recorded InputFrame.presentation_resources; no promise mutates World. A matching official player/runtime is required. Native custom sprite GLSL is unsupported and reports an error.";
-    let errors = vec!["SPRITE_ARGUMENT_INVALID", "SPRITE_HANDLE_INVALID", "SPRITE_ASSET_INVALID", "SPRITE_RESOURCE_RELEASED", "SPRITE_RESOURCE_LIMIT", "SPRITE_APPEARANCE_INVALID", "SHADER_BACKEND_UNSUPPORTED", "UI_PURE_VIEW"];
+    let errors = vec![
+        "SPRITE_ARGUMENT_INVALID",
+        "SPRITE_HANDLE_INVALID",
+        "SPRITE_ASSET_INVALID",
+        "SPRITE_RESOURCE_RELEASED",
+        "SPRITE_RESOURCE_LIMIT",
+        "SPRITE_APPEARANCE_INVALID",
+        "SHADER_BACKEND_UNSUPPORTED",
+        "UI_PURE_VIEW",
+    ];
     [
         ("sprite.prepare", "Prepare a declared texture and optional material (prefetch, asset readiness, sprite lease, 預取、資源就緒).",
          "Before a character, weapon, effect or unit needs an atlas; retain a small authored working set rather than preloading the manifest.",

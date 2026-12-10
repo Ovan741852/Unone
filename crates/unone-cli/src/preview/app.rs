@@ -33,15 +33,7 @@ pub(super) struct PreviewApp {
 
 impl PreviewApp {
     pub(super) fn new(runtime: EngineRuntime, watch: bool, tools: NativeTools) -> Self {
-        Self {
-            tools,
-            clock: Default::default(),
-            last_redraw: None,
-            runtime: Some(runtime),
-            window: None,
-            renderer: None,
-            watch,
-        }
+        Self { tools, clock: Default::default(), last_redraw: None, runtime: Some(runtime), window: None, renderer: None, watch }
     }
 
     /// The pointer in world units, and in percent of the window (y up).
@@ -55,10 +47,8 @@ impl PreviewApp {
         let pointer = renderer.screen_to_world(x, y, &runtime.observe());
         runtime.set_pointer_position(pointer);
         let normalized = normalize_window_pointer(renderer.window_size, x, y);
-        runtime.set_screen_pointer_position(Vec2 {
-            x: (normalized.x * 100.0).clamp(0.0, 100.0),
-            y: (normalized.y * 100.0).clamp(0.0, 100.0),
-        });
+        runtime
+            .set_screen_pointer_position(Vec2 { x: (normalized.x * 100.0).clamp(0.0, 100.0), y: (normalized.y * 100.0).clamp(0.0, 100.0) });
     }
 
     /// A/D and the arrow keys hold Left and Right; Escape closes the window.
@@ -82,10 +72,7 @@ impl PreviewApp {
             return;
         };
         let now = Instant::now();
-        let elapsed = self
-            .last_redraw
-            .replace(now)
-            .map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+        let elapsed = self.last_redraw.replace(now).map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
         let steps = self.clock.advance(elapsed, self.tools.state.paused);
         self.tools.state.dropped_steps = self.clock.dropped_steps;
         let mut snapshot = None;
@@ -116,14 +103,9 @@ impl ApplicationHandler for PreviewApp {
         if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes()
-            .with_title("Unone native preview")
-            .with_inner_size(winit::dpi::LogicalSize::new(960.0, 540.0));
-        let window = Arc::new(
-            event_loop
-                .create_window(attributes)
-                .expect("create preview window"),
-        );
+        let attributes =
+            Window::default_attributes().with_title("Unone native preview").with_inner_size(winit::dpi::LogicalSize::new(960.0, 540.0));
+        let window = Arc::new(event_loop.create_window(attributes).expect("create preview window"));
         let renderer = match pollster::block_on(Renderer::new(Arc::clone(&window))) {
             Ok(renderer) => renderer,
             Err(err) => {
@@ -136,12 +118,7 @@ impl ApplicationHandler for PreviewApp {
         self.renderer = Some(renderer);
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
         let Some(window) = &self.window else { return };
         if window.id() != window_id {
             return;
@@ -154,11 +131,7 @@ impl ApplicationHandler for PreviewApp {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position.x, position.y),
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 if let Some(runtime) = &mut self.runtime {
                     runtime.set_pointer_down(state == ElementState::Pressed);
                 }
@@ -173,9 +146,7 @@ impl ApplicationHandler for PreviewApp {
         if let Some(runtime) = &mut self.runtime {
             let renderer = &mut self.renderer;
             self.tools.drain(runtime, |snapshot, request| {
-                renderer.as_mut()
-                    .ok_or_else(|| "CAPTURE_UNAVAILABLE: native renderer is not ready".to_string())?
-                    .capture(snapshot, request)
+                renderer.as_mut().ok_or_else(|| "CAPTURE_UNAVAILABLE: native renderer is not ready".to_string())?.capture(snapshot, request)
             });
         }
         if self.watch
@@ -184,10 +155,7 @@ impl ApplicationHandler for PreviewApp {
             match runtime.reload_if_changed() {
                 Ok(true) => eprintln!("unone preview: script reloaded"),
                 Ok(false) => {}
-                Err(err) => eprintln!(
-                    "unone preview: reload rejected [{}] {}\n{}",
-                    err.code, err.summary, err.explanation
-                ),
+                Err(err) => eprintln!("unone preview: reload rejected [{}] {}\n{}", err.code, err.summary, err.explanation),
             }
         }
         if let Some(window) = &self.window {

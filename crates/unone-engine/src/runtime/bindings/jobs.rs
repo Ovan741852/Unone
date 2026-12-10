@@ -1,15 +1,13 @@
 //! `api.jobs`: pure Luau work the host runs off the simulation thread, whose
 //! results arrive on later ticks.
-use super::namespace::{Arg, Bytes, Namespace, SimMut, Whole};
 use super::super::jobs::{MAX_BYTES, ScheduleOptions};
+use super::namespace::{Arg, Bytes, Namespace, SimMut, Whole};
 use super::{Lua, Table};
 use mlua::{Function, Value};
 use std::rc::Rc;
 
 pub(super) fn jobs(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
-    ns.change("register", |sim, (id, source): (String, String)| {
-        sim.jobs_mut().register(id, source).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.change("register", |sim, (id, source): (String, String)| sim.jobs_mut().register(id, source).map_err(mlua::Error::RuntimeError))?;
     ns.change("submit", |sim, (operation, Input(input)): (String, Input)| {
         sim.jobs_mut().submit(operation, input).map_err(mlua::Error::RuntimeError)
     })?;
@@ -35,7 +33,11 @@ impl Arg for Input {
     }
 }
 
-fn schedule(lua: &Lua, sim: &mut SimMut<'_>, (operation, options, prepare, apply): (String, Table, Function, Function)) -> mlua::Result<String> {
+fn schedule(
+    lua: &Lua,
+    sim: &mut SimMut<'_>,
+    (operation, options, prepare, apply): (String, Table, Function, Function),
+) -> mlua::Result<String> {
     let options = schedule_options(lua, &options)?;
     sim.jobs_mut()
         .schedule(operation, options, Rc::new(lua.create_registry_value(prepare)?), Rc::new(lua.create_registry_value(apply)?))

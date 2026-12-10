@@ -13,7 +13,9 @@ use mlua::{Function, MultiValue};
 use std::time::Instant;
 
 fn valid_name(name: &str) -> mlua::Result<()> {
-    if (1..=64).contains(&name.len()) && name.chars().all(|c| !c.is_control()) { return Ok(()); }
+    if (1..=64).contains(&name.len()) && name.chars().all(|c| !c.is_control()) {
+        return Ok(());
+    }
     Err(mlua::Error::RuntimeError(format!("PROFILE_NAME_INVALID: '{name}' must be 1-64 printable characters")))
 }
 

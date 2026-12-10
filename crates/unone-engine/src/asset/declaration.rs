@@ -126,10 +126,7 @@ pub(crate) fn load_for_pack(root: &Path, path: &Path) -> Result<AssetManifest, B
             return Err(Box::new(Diagnostic::error(
                 "ASSET_SOURCE_NOT_FOUND",
                 "Asset source not found",
-                format!(
-                    "Asset '{}' points to '{}', but the source file does not exist.",
-                    asset.id, asset.source
-                ),
+                format!("Asset '{}' points to '{}', but the source file does not exist.", asset.id, asset.source),
             )));
         }
         for file in &asset.files {
@@ -138,10 +135,7 @@ pub(crate) fn load_for_pack(root: &Path, path: &Path) -> Result<AssetManifest, B
                 return Err(Box::new(Diagnostic::error(
                     "ASSET_SOURCE_NOT_FOUND",
                     "Asset companion file not found",
-                    format!(
-                        "Asset '{}' requires '{file}', but the file does not exist.",
-                        asset.id
-                    ),
+                    format!("Asset '{}' requires '{file}', but the file does not exist.", asset.id),
                 )));
             }
         }
@@ -161,9 +155,7 @@ fn default_asset_bundle() -> String {
     "content".to_string()
 }
 
-pub(crate) fn load_declared_manifest(
-    paths: &ProjectPaths,
-) -> Result<AssetManifest, Box<Diagnostic>> {
+pub(crate) fn load_declared_manifest(paths: &ProjectPaths) -> Result<AssetManifest, Box<Diagnostic>> {
     let Some(manifest_path) = paths.asset_manifest.as_deref() else {
         return Err(Box::new(Diagnostic::error(
             "ASSET_MANIFEST_MISSING",
@@ -176,39 +168,21 @@ pub(crate) fn load_declared_manifest(
 }
 
 /// Read, parse and validate the asset manifest file at `path`.
-pub(super) fn load_asset_manifest_file(
-    root: &Path,
-    path: &Path,
-) -> Result<AssetManifest, Box<Diagnostic>> {
+pub(super) fn load_asset_manifest_file(root: &Path, path: &Path) -> Result<AssetManifest, Box<Diagnostic>> {
     let text = fs::read_to_string(path).map_err(|error| {
-        Box::new(Diagnostic::error(
-            "ASSET_MANIFEST_READ_FAILED",
-            "Unable to read asset manifest",
-            format!("{}: {}", path.display(), error),
-        ))
+        Box::new(Diagnostic::error("ASSET_MANIFEST_READ_FAILED", "Unable to read asset manifest", format!("{}: {}", path.display(), error)))
     })?;
     let manifest: AssetManifest = serde_json::from_str(&text).map_err(|error| {
-        Box::new(Diagnostic::error(
-            "ASSET_MANIFEST_INVALID",
-            "Asset manifest is not valid JSON",
-            format!("{}: {}", path.display(), error),
-        ))
+        Box::new(Diagnostic::error("ASSET_MANIFEST_INVALID", "Asset manifest is not valid JSON", format!("{}: {}", path.display(), error)))
     })?;
     validate_asset_manifest(root, &manifest)?;
     Ok(manifest)
 }
 
-pub(crate) fn load_active_asset_manifest(
-    root: &Path,
-    manager: &BundleManager,
-) -> Result<AssetManifest, Box<Diagnostic>> {
+pub(crate) fn load_active_asset_manifest(root: &Path, manager: &BundleManager) -> Result<AssetManifest, Box<Diagnostic>> {
     let bytes = manager.read_active_bundle(ACTIVE_ASSET_MANIFEST_BUNDLE_ID)?;
     let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|error| {
-        Box::new(Diagnostic::error(
-            "ASSET_ACTIVE_MANIFEST_INVALID",
-            "Active asset manifest is not valid JSON",
-            error.to_string(),
-        ))
+        Box::new(Diagnostic::error("ASSET_ACTIVE_MANIFEST_INVALID", "Active asset manifest is not valid JSON", error.to_string()))
     })?;
     validate_asset_manifest(root, &manifest)?;
     Ok(manifest)
@@ -230,10 +204,7 @@ pub fn manifest(project_root: impl AsRef<Path>) -> EngineResult<AssetManifest> {
     EngineResult::success(manifest)
 }
 
-pub(crate) fn validate_asset_manifest(
-    root: &Path,
-    manifest: &AssetManifest,
-) -> Result<(), Box<Diagnostic>> {
+pub(crate) fn validate_asset_manifest(root: &Path, manifest: &AssetManifest) -> Result<(), Box<Diagnostic>> {
     if manifest.version != SUPPORTED_ASSET_MANIFEST_VERSION {
         return Err(Box::new(Diagnostic::error(
             "ASSET_MANIFEST_VERSION_INVALID",
@@ -280,28 +251,22 @@ fn validate_encoding(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
     let Some(encoding) = &asset.encoding else {
         return Ok(());
     };
-    if encoding.on_demand && !(asset.kind=="audio" || (asset.kind=="data" && encoding.decoder=="bytes")) {
-        return Err(Box::new(Diagnostic::error("ASSET_DEFERRED_INVALID", "Unsupported on-demand encoding",
-            "Use on_demand with audio or a data asset using the bytes decoder.")));
+    if encoding.on_demand && !(asset.kind == "audio" || (asset.kind == "data" && encoding.decoder == "bytes")) {
+        return Err(Box::new(Diagnostic::error(
+            "ASSET_DEFERRED_INVALID",
+            "Unsupported on-demand encoding",
+            "Use on_demand with audio or a data asset using the bytes decoder.",
+        )));
     }
-    let mime_valid = |mime: &str| {
-        mime.split_once('/')
-            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
-            && !mime.chars().any(char::is_whitespace)
-    };
+    let mime_valid =
+        |mime: &str| mime.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty()) && !mime.chars().any(char::is_whitespace);
     let mut described = BTreeSet::new();
     if encoding.format.trim().is_empty()
         || encoding.decoder.trim().is_empty()
         || !mime_valid(&encoding.mime)
-        || encoding
-            .format_version
-            .as_ref()
-            .is_some_and(|version| version.trim().is_empty())
+        || encoding.format_version.as_ref().is_some_and(|version| version.trim().is_empty())
         || encoding.companions.iter().any(|file| {
-            file.role.trim().is_empty()
-                || !mime_valid(&file.mime)
-                || !asset.files.contains(&file.path)
-                || !described.insert(&file.path)
+            file.role.trim().is_empty() || !mime_valid(&file.mime) || !asset.files.contains(&file.path) || !described.insert(&file.path)
         })
         || described.len() != asset.files.len()
     {
@@ -342,10 +307,7 @@ fn validate_identity(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
         return Err(Box::new(Diagnostic::error(
             "ASSET_BUNDLE_ID_INVALID",
             "Invalid asset bundle id",
-            format!(
-                "Asset '{}' bundle '{}' may contain only a single safe name and no path separators.",
-                asset.id, asset.bundle
-            ),
+            format!("Asset '{}' bundle '{}' may contain only a single safe name and no path separators.", asset.id, asset.bundle),
         )));
     }
     Ok(())
@@ -358,10 +320,7 @@ fn validate_files(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
         return Err(Box::new(Diagnostic::error(
             "ASSET_SOURCE_OUTSIDE_PROJECT",
             "Asset source is outside the project root",
-            format!(
-                "Asset '{}' source '{}' must be a project-relative path.",
-                asset.id, asset.source
-            ),
+            format!("Asset '{}' source '{}' must be a project-relative path.", asset.id, asset.source),
         )));
     }
     let mut files = BTreeSet::new();
@@ -370,30 +329,21 @@ fn validate_files(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
             return Err(Box::new(Diagnostic::error(
                 "ASSET_SOURCE_OUTSIDE_PROJECT",
                 "Asset companion file is outside the project root",
-                format!(
-                    "Asset '{}' files entry '{file}' must be a project-relative path.",
-                    asset.id
-                ),
+                format!("Asset '{}' files entry '{file}' must be a project-relative path.", asset.id),
             )));
         }
         if *file == asset.source {
             return Err(Box::new(Diagnostic::error(
                 "ASSET_SPEC_INVALID",
                 "Asset companion file duplicates the source",
-                format!(
-                    "Asset '{}' files must not list the source itself again.",
-                    asset.id
-                ),
+                format!("Asset '{}' files must not list the source itself again.", asset.id),
             )));
         }
         if !files.insert(file) {
             return Err(Box::new(Diagnostic::error(
                 "ASSET_SPEC_INVALID",
                 "Duplicate asset companion file declaration",
-                format!(
-                    "Asset '{}' files must not list '{file}' more than once.",
-                    asset.id
-                ),
+                format!("Asset '{}' files must not list '{file}' more than once.", asset.id),
             )));
         }
     }
@@ -405,9 +355,7 @@ fn looks_like_asset_id(id: &str) -> bool {
         return false;
     };
     !scheme.is_empty()
-        && scheme.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '-' || character == '_'
-        })
+        && scheme.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
         && !path.trim().is_empty()
         && !id.chars().any(char::is_whitespace)
 }
@@ -417,10 +365,7 @@ fn is_project_relative(source: &str) -> bool {
         return false;
     }
     let path = Path::new(source);
-    !path.is_absolute()
-        && path
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)))
+    !path.is_absolute() && path.components().all(|component| matches!(component, Component::Normal(_)))
 }
 
 fn is_supported_asset_kind(kind: &str) -> bool {
@@ -431,9 +376,7 @@ fn is_safe_bundle_id(bundle: &str) -> bool {
     bundle != "."
         && bundle != ".."
         && !bundle.is_empty()
-        && !bundle.chars().any(|character| {
-            character == '/' || character == '\\' || character == ':' || character.is_whitespace()
-        })
+        && !bundle.chars().any(|character| character == '/' || character == '\\' || character == ':' || character.is_whitespace())
 }
 
 #[cfg(test)]
@@ -445,10 +388,7 @@ mod tests {
         validate_asset_spec(&asset).unwrap();
         let original = asset.clone();
         asset.encoding.as_mut().unwrap().companions.clear();
-        assert_eq!(
-            validate_asset_spec(&asset).unwrap_err().code,
-            "ASSET_ENCODING_INVALID"
-        );
+        assert_eq!(validate_asset_spec(&asset).unwrap_err().code, "ASSET_ENCODING_INVALID");
         assert_ne!(asset, original);
         let mut typo = serde_json::to_value(original).unwrap();
         typo["encoding"]["decodre"] = serde_json::json!("spine");

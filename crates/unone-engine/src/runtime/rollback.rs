@@ -82,9 +82,8 @@ impl EngineRuntime {
             Some((save, _)) => {
                 #[cfg(feature = "dev-tools")]
                 let _watch = super::script_watchdog::watch(&self.script.lua, "Game.saveState", super::script_watchdog::limit(&self.config));
-                let value: mlua::Value = save
-                    .call(self.script.api.clone())
-                    .map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
+                let value: mlua::Value =
+                    save.call(self.script.api.clone()).map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
                 Some(bindings::value::lua_value_to_json(value).map_err(|error| {
                     Box::new(Diagnostic::error(
                         "GAME_STATE_INVALID",
@@ -97,21 +96,33 @@ impl EngineRuntime {
         // Every cell is named, so a new one has to be placed: copied, or left
         // out with the reason.
         let ApiState {
-            world, input, random, observations, ui, save_payload, sprite_resources, host_time, spatial,
+            world,
+            input,
+            random,
+            observations,
+            ui,
+            save_payload,
+            sprite_resources,
+            host_time,
+            spatial,
             // What the host saw, not what the simulation continues from
             // (docs/rollback.md).
-            trace: _, script_profile: _, ui_viewport: _, errors: _,
+            trace: _,
+            script_profile: _,
+            ui_viewport: _,
+            errors: _,
             #[cfg(feature = "preview-tools")]
-            debug_tools: _,
+                debug_tools: _,
             // On-demand data crosses ticks, so rollback_blocker refuses any
             // project that declares it; the rest is fixed after load.
             data_assets: _,
             // Work that finishes on later ticks: rollback_blocker refuses
             // while any is pending.
             #[cfg(feature = "jobs")]
-            jobs: _,
+                jobs: _,
             // Fixed after load, or only nonzero inside a UI view callback.
-            runtime_packages: _, pure_view: _,
+            runtime_packages: _,
+            pure_view: _,
             // Not copied, unlike sprite resources: a restore keeps the
             // image-group requests of the ticks it discards.
             image_groups: _,

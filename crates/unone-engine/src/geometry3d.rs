@@ -44,11 +44,19 @@ pub enum Geometry3DBlend {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum Geometry3DFilter { Nearest, #[default] Linear }
+pub enum Geometry3DFilter {
+    Nearest,
+    #[default]
+    Linear,
+}
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum Geometry3DAddress { #[default] Clamp, Repeat }
+pub enum Geometry3DAddress {
+    #[default]
+    Clamp,
+    Repeat,
+}
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -91,12 +99,22 @@ pub struct Geometry3DMaterial {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
 }
-fn default_cutoff() -> f32 { 0.5 }
+fn default_cutoff() -> f32 {
+    0.5
+}
 impl Default for Geometry3DMaterial {
     fn default() -> Self {
-        Self { blend: Geometry3DBlend::Opaque, alpha_cutoff: default_cutoff(), double_sided: false,
-            filter: Geometry3DFilter::Linear, address: Geometry3DAddress::Clamp, order: 0,
-            billboard: Geometry3DBillboard::None, depth_bias: 0.0, shader: None }
+        Self {
+            blend: Geometry3DBlend::Opaque,
+            alpha_cutoff: default_cutoff(),
+            double_sided: false,
+            filter: Geometry3DFilter::Linear,
+            address: Geometry3DAddress::Clamp,
+            order: 0,
+            billboard: Geometry3DBillboard::None,
+            depth_bias: 0.0,
+            shader: None,
+        }
     }
 }
 impl Geometry3DMaterial {
@@ -147,16 +165,22 @@ pub struct Geometry3DContent {
     pub indices: Vec<u8>,
 }
 
-fn invalid(message: &str) -> String { format!("GEOMETRY3D_INVALID: {message}") }
+fn invalid(message: &str) -> String {
+    format!("GEOMETRY3D_INVALID: {message}")
+}
 
 pub(crate) fn validate_id(id: &str) -> Result<(), String> {
-    if id.is_empty() || id.len() > 128 { return Err(invalid("id must contain 1..128 UTF-8 bytes")); }
+    if id.is_empty() || id.len() > 128 {
+        return Err(invalid("id must contain 1..128 UTF-8 bytes"));
+    }
     Ok(())
 }
 
 pub(crate) fn validate_transform(transform: &Transform3DData) -> Result<(), String> {
     let finite = |v: Vec3| [v.x, v.y, v.z].iter().all(|n| n.is_finite() && n.abs() <= f64::from(MAX_COORDINATE));
-    if !finite(transform.position) || !finite(transform.rotation) || !finite(transform.scale)
+    if !finite(transform.position)
+        || !finite(transform.rotation)
+        || !finite(transform.scale)
         || [transform.scale.x, transform.scale.y, transform.scale.z].iter().any(|s| *s < 0.)
     {
         return Err(invalid("finite transform within +/-1000000 and nonnegative scale required"));
@@ -172,8 +196,11 @@ impl Geometry3DContent {
             return Err(invalid("texture asset ID must contain 1..256 UTF-8 bytes"));
         }
         let m = &self.material;
-        if !m.alpha_cutoff.is_finite() || !(0.0..=1.0).contains(&m.alpha_cutoff) || !(-32768..=32767).contains(&m.order)
-            || !m.depth_bias.is_finite() || m.depth_bias.abs() > MAX_COORDINATE
+        if !m.alpha_cutoff.is_finite()
+            || !(0.0..=1.0).contains(&m.alpha_cutoff)
+            || !(-32768..=32767).contains(&m.order)
+            || !m.depth_bias.is_finite()
+            || m.depth_bias.abs() > MAX_COORDINATE
         {
             return Err(invalid("alpha_cutoff in 0..1, order in -32768..32767 and finite depth_bias required"));
         }
@@ -186,7 +213,10 @@ impl Geometry3DContent {
             return Err(invalid("36-byte vertices (44 for billboards, plus 4 per declared attribute float) and u32 indices required"));
         }
         let (vertex_count, index_count) = (vertices.len() / stride, indices.len() / 4);
-        if !(3..=MAX_GEOMETRY3D_VERTICES).contains(&vertex_count) || !(3..=MAX_GEOMETRY3D_INDICES).contains(&index_count) || !index_count.is_multiple_of(3) {
+        if !(3..=MAX_GEOMETRY3D_VERTICES).contains(&vertex_count)
+            || !(3..=MAX_GEOMETRY3D_INDICES).contains(&index_count)
+            || !index_count.is_multiple_of(3)
+        {
             return Err(invalid("3..262144 vertices and 3..1572864 indices forming triangles required"));
         }
         // Billboards carry a pixel offset after the anchor and declared
@@ -195,14 +225,19 @@ impl Geometry3DContent {
         for record in vertices.chunks_exact(stride) {
             for field in 0..stride / 4 {
                 let n = f32::from_le_bytes(record[field * 4..field * 4 + 4].try_into().unwrap());
-                let ok = n.is_finite() && match field {
-                    0..=2 => n.abs() <= MAX_COORDINATE,
-                    f if f < 3 + offset_fields => n.abs() <= MAX_PIXEL_OFFSET,
-                    f if f < 5 + offset_fields => n.abs() <= MAX_UV,
-                    f if f < 9 + offset_fields => (0.0..=1.0).contains(&n),
-                    _ => true,
-                };
-                if !ok { return Err(invalid("finite positions within +/-1000000, offsets and uv within +/-65536, RGBA in 0..1 and finite attributes required")); }
+                let ok = n.is_finite()
+                    && match field {
+                        0..=2 => n.abs() <= MAX_COORDINATE,
+                        f if f < 3 + offset_fields => n.abs() <= MAX_PIXEL_OFFSET,
+                        f if f < 5 + offset_fields => n.abs() <= MAX_UV,
+                        f if f < 9 + offset_fields => (0.0..=1.0).contains(&n),
+                        _ => true,
+                    };
+                if !ok {
+                    return Err(invalid(
+                        "finite positions within +/-1000000, offsets and uv within +/-65536, RGBA in 0..1 and finite attributes required",
+                    ));
+                }
             }
         }
         if indices.chunks_exact(4).any(|i| u32::from_le_bytes(i.try_into().unwrap()) as usize >= vertex_count) {
@@ -211,15 +246,23 @@ impl Geometry3DContent {
         Ok(())
     }
     fn same_mesh(&self, other: &Geometry3D) -> bool {
-        self.texture == other.texture && self.material == other.material
-            && *self.vertices == *other.vertices && *self.indices == *other.indices
+        self.texture == other.texture
+            && self.material == other.material
+            && *self.vertices == *other.vertices
+            && *self.indices == *other.indices
     }
 }
 
 impl Geometry3D {
-    pub fn format(&self) -> &'static str { self.material.layout(self.attribute_floats).1 }
-    pub fn vertex_count(&self) -> usize { self.vertices.len() / self.material.layout(self.attribute_floats).0 }
-    pub fn index_count(&self) -> usize { self.indices.len() / 4 }
+    pub fn format(&self) -> &'static str {
+        self.material.layout(self.attribute_floats).1
+    }
+    pub fn vertex_count(&self) -> usize {
+        self.vertices.len() / self.material.layout(self.attribute_floats).0
+    }
+    pub fn index_count(&self) -> usize {
+        self.indices.len() / 4
+    }
     /// Base64 vertices and indices for hosts without memory views, encoded once
     /// per mesh generation.
     pub fn encoded(&self) -> &[String; 2] {
@@ -242,7 +285,9 @@ impl Serialize for Geometry3D {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut s = serializer.serialize_struct("Geometry3D", 5 + usize::from(self.texture.is_some()))?;
         s.serialize_field("format", self.format())?;
-        if let Some(texture) = &self.texture { s.serialize_field("texture", texture)?; }
+        if let Some(texture) = &self.texture {
+            s.serialize_field("texture", texture)?;
+        }
         s.serialize_field("material", &self.material)?;
         s.serialize_field("vertex_count", &self.vertex_count())?;
         s.serialize_field("index_count", &self.index_count())?;
@@ -258,11 +303,16 @@ impl crate::world::World {
         // so the layout resolved here stays valid for the mesh's lifetime.
         let attribute_floats = match &content.material.shader {
             None => 0,
-            Some(shader) => self.shader_materials.get(shader).ok_or_else(|| format!(
-                "SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?.attribute_floats(),
+            Some(shader) => self
+                .shader_materials
+                .get(shader)
+                .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?
+                .attribute_floats(),
         };
         content.validate(attribute_floats)?;
-        if let Some(current) = self.geometry3d.get_mut(&id) && content.same_mesh(current) {
+        if let Some(current) = self.geometry3d.get_mut(&id)
+            && content.same_mesh(current)
+        {
             // Placement-only change: keep the mesh generation and its encoding.
             current.transforms = vec![content.transform];
             current.visible = content.visible;
@@ -278,11 +328,20 @@ impl crate::world::World {
         }
         let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
         self.geometry3d_revision = revision;
-        self.geometry3d.insert(id, Geometry3D {
-            texture: content.texture, material: content.material, transforms: vec![content.transform], visible: content.visible,
-            vertices: content.vertices.into(), indices: content.indices.into(), revision, attribute_floats,
-            encoded: Arc::new(OnceLock::new()),
-        });
+        self.geometry3d.insert(
+            id,
+            Geometry3D {
+                texture: content.texture,
+                material: content.material,
+                transforms: vec![content.transform],
+                visible: content.visible,
+                vertices: content.vertices.into(),
+                indices: content.indices.into(),
+                revision,
+                attribute_floats,
+                encoded: Arc::new(OnceLock::new()),
+            },
+        );
         Ok(())
     }
 
@@ -295,7 +354,9 @@ impl crate::world::World {
         if transforms.len() > MAX_GEOMETRY3D_INSTANCES {
             return Err("GEOMETRY3D_LIMIT: at most 4096 transforms per mesh".into());
         }
-        for transform in &transforms { validate_transform(transform)?; }
+        for transform in &transforms {
+            validate_transform(transform)?;
+        }
         self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.transforms = transforms;
         Ok(())
     }
@@ -316,14 +377,22 @@ mod tests {
     pub(crate) fn quad() -> (Vec<u8>, Vec<u8>) {
         let mut vertices = Vec::new();
         for (x, z) in [(0f32, 0f32), (1., 0.), (0., 1.), (1., 1.)] {
-            for n in [x, 0., z, x, z, 1., 1., 1., 1.] { vertices.extend_from_slice(&n.to_le_bytes()); }
+            for n in [x, 0., z, x, z, 1., 1., 1., 1.] {
+                vertices.extend_from_slice(&n.to_le_bytes());
+            }
         }
         let indices = [0u32, 2, 1, 1, 2, 3].iter().flat_map(|i| i.to_le_bytes()).collect();
         (vertices, indices)
     }
     fn content(vertices: Vec<u8>, indices: Vec<u8>) -> Geometry3DContent {
-        Geometry3DContent { texture: Some("texture://ground".into()), material: Geometry3DMaterial::default(),
-            transform: Transform3DData::default(), visible: true, vertices, indices }
+        Geometry3DContent {
+            texture: Some("texture://ground".into()),
+            material: Geometry3DMaterial::default(),
+            transform: Transform3DData::default(),
+            visible: true,
+            vertices,
+            indices,
+        }
     }
     #[test]
     fn placement_changes_keep_the_mesh_generation_and_content_changes_advance_it() {
@@ -337,7 +406,13 @@ mod tests {
         assert_eq!(world.geometry3d["ground"].revision, first.revision);
         assert!(Arc::ptr_eq(&world.geometry3d["ground"].vertices, &first.vertices));
         assert_eq!(world.geometry3d["ground"].transforms[0].position.x, 5.);
-        let tiles: Vec<_> = (0..9).map(|i| { let mut t = Transform3DData::default(); t.position.x = f64::from(i) * 128.; t }).collect();
+        let tiles: Vec<_> = (0..9)
+            .map(|i| {
+                let mut t = Transform3DData::default();
+                t.position.x = f64::from(i) * 128.;
+                t
+            })
+            .collect();
         world.set_geometry3d_transforms("ground", tiles).unwrap();
         assert_eq!((world.geometry3d["ground"].transforms.len(), world.geometry3d["ground"].revision), (9, first.revision));
         assert!(world.set_geometry3d_transforms("ground", vec![Transform3DData::default(); MAX_GEOMETRY3D_INSTANCES + 1]).is_err());
@@ -357,7 +432,9 @@ mod tests {
         let mut world = crate::world::World::default();
         let mut vertices = Vec::new();
         for (ox, oy) in [(-8f32, -16f32), (8., -16.), (-8., 0.), (8., 0.)] {
-            for n in [1f32, 2., 3., ox, oy, 0., 0., 1., 1., 1., 1.] { vertices.extend_from_slice(&n.to_le_bytes()); }
+            for n in [1f32, 2., 3., ox, oy, 0., 0., 1., 1., 1., 1.] {
+                vertices.extend_from_slice(&n.to_le_bytes());
+            }
         }
         let indices: Vec<u8> = [0u32, 2, 1, 1, 2, 3].iter().flat_map(|i| i.to_le_bytes()).collect();
         let mut sprite = content(vertices.clone(), indices.clone());
@@ -380,7 +457,9 @@ mod tests {
         // Two declared attributes, cell (3 floats) and corner (1), follow the color.
         let mut vertices = Vec::new();
         for (x, z) in [(0f32, 0f32), (1., 0.), (0., 1.)] {
-            for n in [x, 0., z, x, z, 1., 1., 1., 1., -70000., 2.5, 3., 4.] { vertices.extend_from_slice(&n.to_le_bytes()); }
+            for n in [x, 0., z, x, z, 1., 1., 1., 1., -70000., 2.5, 3., 4.] {
+                vertices.extend_from_slice(&n.to_le_bytes());
+            }
         }
         let indices: Vec<u8> = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
         let mut mesh = content(vertices.clone(), indices.clone());
@@ -391,21 +470,27 @@ mod tests {
             vertex: Some("vec4 unoneVertex(vec3 position, mat4 model) { return vec4(cell.xy, corner, 1.0); }".into()),
             uniforms: Default::default(),
             attributes: vec![ShaderAttribute { name: "cell".into(), size: 3 }, ShaderAttribute { name: "corner".into(), size: 1 }],
-            varyings: vec![], samplers: Default::default() };
+            varyings: vec![],
+            samplers: Default::default(),
+        };
         exact.validate().unwrap();
         crate::Shared::make_mut(&mut world.shader_materials).insert("exact".into(), exact.clone());
         world.set_geometry3d("land".into(), mesh.clone()).unwrap();
         let json = serde_json::to_value(&world.geometry3d["land"]).unwrap();
         assert_eq!((json["format"].as_str().unwrap(), json["vertex_count"].as_u64().unwrap()), (GEOMETRY3D_ATTRIBUTE_FORMAT, 3));
         assert_eq!(json["material"]["shader"].as_str(), Some("exact"));
-        assert!(serde_json::to_value(Geometry3DMaterial::default()).unwrap().get("shader").is_none(), "plain materials keep their canonical form");
+        assert!(
+            serde_json::to_value(Geometry3DMaterial::default()).unwrap().get("shader").is_none(),
+            "plain materials keep their canonical form"
+        );
         let mut nan = vertices.clone();
         nan[48..52].copy_from_slice(&f32::NAN.to_le_bytes());
         let mut bad = mesh.clone();
         bad.vertices = nan;
         assert!(world.set_geometry3d("land".into(), bad).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         // A material without attributes reads plain 36-byte vertices, so these do not fit.
-        crate::Shared::make_mut(&mut world.shader_materials).insert("plain".into(), ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
+        crate::Shared::make_mut(&mut world.shader_materials)
+            .insert("plain".into(), ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
         let mut plain = mesh.clone();
         plain.material.shader = Some("plain".into());
         assert!(world.set_geometry3d("other".into(), plain).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
@@ -416,10 +501,14 @@ mod tests {
         // material, not the size, decides that field 3 is an attribute.
         let mut wide = Vec::new();
         for (x, z) in [(0f32, 0f32), (1., 0.), (0., 1.)] {
-            for n in [x, 0., z, x, z, 1., 1., 1., 1., -70000., 1.] { wide.extend_from_slice(&n.to_le_bytes()); }
+            for n in [x, 0., z, x, z, 1., 1., 1., 1., -70000., 1.] {
+                wide.extend_from_slice(&n.to_le_bytes());
+            }
         }
-        crate::Shared::make_mut(&mut world.shader_materials).insert("pair".into(), ShaderMaterialDefinition {
-            attributes: vec![ShaderAttribute { name: "cell".into(), size: 2 }], ..exact });
+        crate::Shared::make_mut(&mut world.shader_materials).insert(
+            "pair".into(),
+            ShaderMaterialDefinition { attributes: vec![ShaderAttribute { name: "cell".into(), size: 2 }], ..exact },
+        );
         let mut pair = content(wide, indices);
         pair.material.shader = Some("pair".into());
         world.set_geometry3d("pair".into(), pair).unwrap();
@@ -436,7 +525,13 @@ mod tests {
         color[20..24].copy_from_slice(&1.5f32.to_le_bytes());
         let mut index = indices.clone();
         index[0..4].copy_from_slice(&9u32.to_le_bytes());
-        for (v, i) in [(nan, indices.clone()), (color, indices.clone()), (vertices.clone(), index), (vertices[..35].to_vec(), indices.clone()), (vertices.clone(), indices[..8].to_vec())] {
+        for (v, i) in [
+            (nan, indices.clone()),
+            (color, indices.clone()),
+            (vertices.clone(), index),
+            (vertices[..35].to_vec(), indices.clone()),
+            (vertices.clone(), indices[..8].to_vec()),
+        ] {
             assert!(world.set_geometry3d("ground".into(), content(v, i)).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         }
         assert_eq!(world.geometry3d["ground"].revision, 1);

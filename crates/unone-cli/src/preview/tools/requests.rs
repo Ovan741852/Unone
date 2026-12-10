@@ -27,25 +27,19 @@ fn allowed_fields(method: &str) -> Option<&'static [&'static str]> {
         "bloom" => &["method", "enabled"],
         "memory.sample" => &["method", "label", "collect", "warmup"],
         "memory.report" | "memory.reset" => &["method"],
-        "profile.stop" | "describe" | "snapshot" | "observations" | "hierarchy" | "console"
-        | "network" | "jobs" | "profile" | "memory" | "tools.list" | "journal" => &["method"],
+        "profile.stop" | "describe" | "snapshot" | "observations" | "hierarchy" | "console" | "network" | "jobs" | "profile" | "memory"
+        | "tools.list" | "journal" => &["method"],
         _ => return None,
     })
 }
 
 /// Methods that change game or profiler state; each is journaled.
 fn is_mutating(method: &str) -> bool {
-    matches!(
-        method,
-        "profile.start" | "profile.stop" | "pause" | "step" | "input" | "tools.invoke" | "memory.sample" | "memory.reset"
-    )
+    matches!(method, "profile.start" | "profile.stop" | "pause" | "step" | "input" | "tools.invoke" | "memory.sample" | "memory.reset")
 }
 
 impl State {
-    pub fn tick(
-        &mut self,
-        runtime: &mut EngineRuntime,
-    ) -> Result<WorldSnapshot, Box<unone_engine::Diagnostic>> {
+    pub fn tick(&mut self, runtime: &mut EngineRuntime) -> Result<WorldSnapshot, Box<unone_engine::Diagnostic>> {
         if let Some(frame) = self.pending_input.take() {
             self.clear_input = true;
             runtime.tick_with_input(&frame)
@@ -63,10 +57,7 @@ impl State {
         let Some(allowed) = allowed_fields(method) else {
             return failure("DEVELOPER_REQUEST_INVALID", "Unknown method; use describe");
         };
-        if !request
-            .as_object()
-            .is_some_and(|v| v.keys().all(|k| allowed.contains(&k.as_str())))
-        {
+        if !request.as_object().is_some_and(|v| v.keys().all(|k| allowed.contains(&k.as_str()))) {
             return failure("DEVELOPER_REQUEST_INVALID", "Unknown field");
         }
         let mutating = is_mutating(method);
@@ -78,7 +69,8 @@ impl State {
                 let code = if method == "bloom" { "CAPABILITY_UNAVAILABLE" } else { "DEVELOPER_REQUEST_FAILED" };
                 let mut result = failure(code, &error.to_string());
                 if mutating {
-                    result["effects"] = json!([{"kind":"inspect_state_before_retry","reason":"A started operation may have partially changed game state"}]);
+                    result["effects"] =
+                        json!([{"kind":"inspect_state_before_retry","reason":"A started operation may have partially changed game state"}]);
                 }
                 result
             }
@@ -101,7 +93,9 @@ impl State {
     fn run(&mut self, runtime: &mut EngineRuntime, method: &str, request: &Value) -> anyhow::Result<Value> {
         Ok(match method {
             "describe" => describe(),
-            "jobs" => json!({"runtime":runtime.jobs_report(),"host":{"backend":"native"},"note":"Timing does not affect next-tick delivery; source paths and job IDs join runtime traces."}),
+            "jobs" => {
+                json!({"runtime":runtime.jobs_report(),"host":{"backend":"native"},"note":"Timing does not affect next-tick delivery; source paths and job IDs join runtime traces."})
+            }
             "snapshot" => snapshot(runtime)?,
             "observations" => json!({
                 "frame": runtime.current_frame(),
@@ -109,10 +103,7 @@ impl State {
                 "host": "native",
                 "paused": self.paused
             }),
-            "tools.list" => runtime
-                .preview_request(PreviewRequest::Tools {})
-                .map_err(|e| anyhow::anyhow!(e.explanation))?["tools"]
-                .clone(),
+            "tools.list" => runtime.preview_request(PreviewRequest::Tools {}).map_err(|e| anyhow::anyhow!(e.explanation))?["tools"].clone(),
             "hierarchy" => {
                 let s = runtime.observe();
                 json!({"entities":s.entities,"ui":s.ui,"note":"Flat runtime entity roots"})
@@ -126,7 +117,7 @@ impl State {
             "memory.sample" | "memory.report" | "memory.reset" => {
                 let mut value = request.clone();
                 value["method"] = json!(method.replace('.', "_"));
-                runtime.preview_request(serde_json::from_value(value)?).map_err(|e|anyhow::anyhow!(e.explanation))?
+                runtime.preview_request(serde_json::from_value(value)?).map_err(|e| anyhow::anyhow!(e.explanation))?
             }
             "journal" => json!({"events":self.journal}),
             "pause" => self.pause(request)?,
@@ -135,12 +126,12 @@ impl State {
             "tools.invoke" => {
                 let mut value = request.clone();
                 value["method"] = json!("invoke");
-                runtime
-                    .preview_request(serde_json::from_value(value)?)
-                    .map_err(|e| anyhow::anyhow!(e.explanation))?
+                runtime.preview_request(serde_json::from_value(value)?).map_err(|e| anyhow::anyhow!(e.explanation))?
             }
             "bloom" => {
-                anyhow::bail!("The CLI primitive preview renderer does not support Bloom. Relaunching cannot enable it. Use the separate native player with player.presentation.json for configured Bloom.")
+                anyhow::bail!(
+                    "The CLI primitive preview renderer does not support Bloom. Relaunching cannot enable it. Use the separate native player with player.presentation.json for configured Bloom."
+                )
             }
             _ => unreachable!(),
         })
@@ -151,24 +142,20 @@ impl State {
             "profile.start" => PreviewRequest::ProfileStart {
                 sampling: match request.get("sampling") {
                     None => false,
-                    Some(v) => v
-                        .as_bool()
-                        .ok_or_else(|| anyhow::anyhow!("sampling must be boolean"))?,
+                    Some(v) => v.as_bool().ok_or_else(|| anyhow::anyhow!("sampling must be boolean"))?,
                 },
             },
             "profile.stop" => PreviewRequest::ProfileStop {},
             _ => PreviewRequest::Profile {},
         };
-        let data = runtime
-            .preview_request(command)
-            .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
-        Ok(json!({"host":"native","frame":data["counts_frame"],"runtime":data["performance"],"window":data["window"],"build":data["build"],"jobs":data["jobs"],"host_window":null,"publication":null,"renderer":{"render_ms":self.render_ms,"dropped_steps":self.dropped_steps},"paused":self.paused}))
+        let data = runtime.preview_request(command).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+        Ok(
+            json!({"host":"native","frame":data["counts_frame"],"runtime":data["performance"],"window":data["window"],"build":data["build"],"jobs":data["jobs"],"host_window":null,"publication":null,"renderer":{"render_ms":self.render_ms,"dropped_steps":self.dropped_steps},"paused":self.paused}),
+        )
     }
 
     fn pause(&mut self, request: &Value) -> anyhow::Result<Value> {
-        self.paused = request["paused"]
-            .as_bool()
-            .ok_or_else(|| anyhow::anyhow!("paused must be boolean"))?;
+        self.paused = request["paused"].as_bool().ok_or_else(|| anyhow::anyhow!("paused must be boolean"))?;
         self.pending_input = None;
         self.clear_input = true;
         Ok(json!({"paused":self.paused}))
@@ -176,9 +163,7 @@ impl State {
 
     fn queue_input(&mut self, request: &Value) -> anyhow::Result<Value> {
         let input: InputFrame = serde_json::from_value(request["frame"].clone())?;
-        input
-            .validate()
-            .map_err(|e| anyhow::anyhow!(e.explanation))?;
+        input.validate().map_err(|e| anyhow::anyhow!(e.explanation))?;
         self.pending_input = Some(input);
         Ok(json!({"queued":true}))
     }
@@ -187,21 +172,15 @@ impl State {
     fn step(&mut self, runtime: &mut EngineRuntime, request: &Value) -> anyhow::Result<Value> {
         anyhow::ensure!(self.paused, "PAUSE_REQUIRED: pause before stepping");
         let count = if request.get("count").is_some() {
-            request["count"]
-                .as_u64()
-                .ok_or_else(|| anyhow::anyhow!("count must be an integer"))?
+            request["count"].as_u64().ok_or_else(|| anyhow::anyhow!("count must be an integer"))?
         } else {
             1
         };
         anyhow::ensure!((1..=120).contains(&count), "count must be 1..120");
         for _ in 0..count {
-            self.tick(runtime)
-                .map_err(|e| anyhow::anyhow!(e.explanation))?;
+            self.tick(runtime).map_err(|e| anyhow::anyhow!(e.explanation))?;
         }
-        Ok(runtime
-            .preview_request(PreviewRequest::Snapshot {})
-            .map_err(|e| anyhow::anyhow!(e.explanation))?["observation"]
-            .clone())
+        Ok(runtime.preview_request(PreviewRequest::Snapshot {}).map_err(|e| anyhow::anyhow!(e.explanation))?["observation"].clone())
     }
 }
 
@@ -210,9 +189,7 @@ fn describe() -> Value {
 }
 
 fn snapshot(runtime: &mut EngineRuntime) -> anyhow::Result<Value> {
-    runtime
-        .preview_request(PreviewRequest::Snapshot {})
-        .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))
+    runtime.preview_request(PreviewRequest::Snapshot {}).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))
 }
 
 fn memory(runtime: &mut EngineRuntime) -> anyhow::Result<Value> {
@@ -239,13 +216,9 @@ fn unavailable_memory_value() -> Value {
 mod tests {
     #[test]
     fn native_profile_windows_are_discoverable_and_do_not_tick() {
-        let mut runtime = unone_engine::EngineRuntime::load_source(
-            "profile",
-            "main.luau",
-            "return {start=function()end,update=function()end}",
-            None,
-        )
-        .unwrap();
+        let mut runtime =
+            unone_engine::EngineRuntime::load_source("profile", "main.luau", "return {start=function()end,update=function()end}", None)
+                .unwrap();
         let mut state = State::default();
         let description = state.request(&mut runtime, json!({"method":"describe"}));
         assert_eq!(description["value"]["renderer"], "cli-primitive-preview");
@@ -254,27 +227,9 @@ mod tests {
         let bloom = state.request(&mut runtime, json!({"method":"bloom","enabled":true}));
         assert_eq!(bloom["ok"], false);
         assert_eq!(bloom["diagnostics"][0]["code"], "CAPABILITY_UNAVAILABLE");
-        assert!(
-            description["value"]["methods"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|m| m == "profile.start")
-        );
-        assert_eq!(
-            state.request(
-                &mut runtime,
-                json!({"method":"profile.start","sampling":"yes"})
-            )["ok"],
-            false
-        );
-        assert_eq!(
-            state.request(
-                &mut runtime,
-                json!({"method":"profile.start","sampling":false})
-            )["ok"],
-            true
-        );
+        assert!(description["value"]["methods"].as_array().unwrap().iter().any(|m| m == "profile.start"));
+        assert_eq!(state.request(&mut runtime, json!({"method":"profile.start","sampling":"yes"}))["ok"], false);
+        assert_eq!(state.request(&mut runtime, json!({"method":"profile.start","sampling":false}))["ok"], true);
         assert_eq!(runtime.observe().frame, 0);
         runtime.tick().unwrap();
         let result = state.request(&mut runtime, json!({"method":"profile.stop"}));
@@ -287,62 +242,24 @@ mod tests {
     #[test]
     fn native_panel_api_invokes_the_same_lua_registry_and_steps_exactly() {
         let source = include_str!("../../../../../tests/host-parity-project/main.luau");
-        let project: Value = serde_json::from_str(include_str!(
-            "../../../../../tests/host-parity-project/project.unone.json"
-        ))
-        .unwrap();
-        let scene: Value = serde_json::from_str(include_str!(
-            "../../../../../tests/host-parity-project/scene.json"
-        ))
-        .unwrap();
+        let project: Value = serde_json::from_str(include_str!("../../../../../tests/host-parity-project/project.unone.json")).unwrap();
+        let scene: Value = serde_json::from_str(include_str!("../../../../../tests/host-parity-project/scene.json")).unwrap();
         let payload = json!({"config":project,"script":source,"scene":scene});
-        let mut runtime = unone_engine::HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-            .unwrap()
-            .into_runtime(42)
-            .unwrap();
+        let mut runtime = unone_engine::HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
         let mut state = State::default();
         let tools = state.request(&mut runtime, json!({"method":"tools.list"}));
         let revision = tools["value"]["revision"].as_u64().unwrap();
-        let result = state.request(
-            &mut runtime,
-            json!({"method":"tools.invoke","id":"fixture.bump","revision":revision}),
-        );
+        let result = state.request(&mut runtime, json!({"method":"tools.invoke","id":"fixture.bump","revision":revision}));
         assert_eq!(result["ok"], true);
         assert_eq!(runtime.observe().observations["debug_bump"], 1);
         assert_eq!(runtime.observe().frame, 0);
-        assert_eq!(
-            state.request(&mut runtime, json!({"method":"step"}))["ok"],
-            false
-        );
-        assert_eq!(
-            state.request(&mut runtime, json!({"method":"pause","paused":true}))["ok"],
-            true
-        );
-        assert_eq!(
-            state.request(
-                &mut runtime,
-                json!({"method":"input","frame":{"actions":{"Drive":true}}})
-            )["ok"],
-            true
-        );
-        assert_eq!(
-            state.request(&mut runtime, json!({"method":"step","count":3}))["ok"],
-            true
-        );
+        assert_eq!(state.request(&mut runtime, json!({"method":"step"}))["ok"], false);
+        assert_eq!(state.request(&mut runtime, json!({"method":"pause","paused":true}))["ok"], true);
+        assert_eq!(state.request(&mut runtime, json!({"method":"input","frame":{"actions":{"Drive":true}}}))["ok"], true);
+        assert_eq!(state.request(&mut runtime, json!({"method":"step","count":3}))["ok"], true);
         assert_eq!(runtime.observe().frame, 3);
-        assert_eq!(
-            runtime.observe().entities["car"]
-                .transform3d
-                .as_ref()
-                .unwrap()
-                .position
-                .z,
-            1.0
-        );
-        assert_eq!(
-            state.request(&mut runtime, json!({"method":"memory"}))["value"]["wasm_linear_bytes"],
-            "unavailable"
-        );
+        assert_eq!(runtime.observe().entities["car"].transform3d.as_ref().unwrap().position.z, 1.0);
+        assert_eq!(state.request(&mut runtime, json!({"method":"memory"}))["value"]["wasm_linear_bytes"], "unavailable");
         let memory = state.request(&mut runtime, json!({"method":"memory"}));
         assert_eq!(memory["value"]["js_heap"], "unavailable");
         assert_eq!(memory["value"]["gpu_memory_bytes"], "unavailable");
@@ -351,16 +268,10 @@ mod tests {
             assert!(memory["value"]["native_process_rss_bytes"].as_u64().is_some_and(|bytes| bytes > 0), "{memory}");
         }
         let sample = state.request(&mut runtime, json!({"method":"memory.sample","label":"idle"}));
-        assert_eq!(sample["ok"],true);
-        assert_eq!(sample["value"]["samples"][0]["collected"],false);
-        assert_eq!(state.request(&mut runtime,json!({"method":"memory.sample","label":"idle","collect":"yes"}))["ok"],false);
-        assert_eq!(state.request(&mut runtime,json!({"method":"memory.reset"}))["value"]["samples"],json!([]));
-        assert_eq!(
-            state.request(
-                &mut runtime,
-                json!({"method":"pause","paused":false,"typo":1})
-            )["ok"],
-            false
-        );
+        assert_eq!(sample["ok"], true);
+        assert_eq!(sample["value"]["samples"][0]["collected"], false);
+        assert_eq!(state.request(&mut runtime, json!({"method":"memory.sample","label":"idle","collect":"yes"}))["ok"], false);
+        assert_eq!(state.request(&mut runtime, json!({"method":"memory.reset"}))["value"]["samples"], json!([]));
+        assert_eq!(state.request(&mut runtime, json!({"method":"pause","paused":false,"typo":1}))["ok"], false);
     }
 }

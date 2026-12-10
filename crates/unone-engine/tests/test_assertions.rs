@@ -15,9 +15,14 @@ return {
 fn run(assertions: serde_json::Value) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("main.luau"), SOURCE).unwrap();
-    std::fs::write(dir.path().join("project.unone.json"), json!({
-        "name":"assertions", "entry_script":"main.luau", "test_files":["a.test.json"]
-    }).to_string()).unwrap();
+    std::fs::write(
+        dir.path().join("project.unone.json"),
+        json!({
+            "name":"assertions", "entry_script":"main.luau", "test_files":["a.test.json"]
+        })
+        .to_string(),
+    )
+    .unwrap();
     std::fs::write(dir.path().join("a.test.json"), json!({"name":"a", "frames":1, "assertions":assertions}).to_string()).unwrap();
     let report = EngineRuntime::run_tests(dir.path());
     assert!(report.ok, "{:?}", report.diagnostics);
@@ -66,9 +71,14 @@ fn an_observation_assertion_gives_equals_or_includes_but_not_both() {
     for assertion in [json!({"observation":{"key":"level"}}), json!({"observation":{"key":"level","equals":2001,"includes":2001}})] {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("main.luau"), SOURCE).unwrap();
-        std::fs::write(dir.path().join("project.unone.json"), json!({
-            "name":"assertions", "entry_script":"main.luau", "test_files":["a.test.json"]
-        }).to_string()).unwrap();
+        std::fs::write(
+            dir.path().join("project.unone.json"),
+            json!({
+                "name":"assertions", "entry_script":"main.luau", "test_files":["a.test.json"]
+            })
+            .to_string(),
+        )
+        .unwrap();
         std::fs::write(dir.path().join("a.test.json"), json!({"name":"a", "frames":1, "assertions":[assertion]}).to_string()).unwrap();
         let report = EngineRuntime::run_tests(dir.path());
         assert!(!report.ok);

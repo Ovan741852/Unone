@@ -52,7 +52,9 @@ fn all_text_widgets_accept_style_and_panel_has_no_text_or_input() {
     for kind in ["text", "button", "slider", "combobox"] {
         let mut node = text(json!({"font_size":2,"text_align":"end"}));
         node["kind"] = kind.into();
-        if kind != "text" { node["action"] = "Select".into(); }
+        if kind != "text" {
+            node["action"] = "Select".into();
+        }
         assert!(UiTree::from_json(screen(node)).is_ok(), "{kind}");
     }
     let panel = json!({"kind":"panel","id":"surface","rect":{"x":0,"y":0,"width":20,"height":10},"style":{"background":[0,0,0,0.8],"border_radius":0.4}});
@@ -61,7 +63,8 @@ fn all_text_widgets_accept_style_and_panel_has_no_text_or_input() {
     assert!(parsed.children[0].text_mut().is_none());
     assert!(parsed.children[0].children().is_empty());
     for field in ["text", "action", "asset", "component"] {
-        let mut invalid = panel.clone(); invalid[field] = "unexpected".into();
+        let mut invalid = panel.clone();
+        invalid[field] = "unexpected".into();
         assert!(UiTree::from_json(screen(invalid)).is_err(), "{field}");
     }
 }
@@ -69,17 +72,31 @@ fn all_text_widgets_accept_style_and_panel_has_no_text_or_input() {
 #[test]
 fn invalid_styles_are_rejected_instead_of_clamped_or_ignored() {
     for style in [
-        json!({"font_size":0}), json!({"font_size":101}), json!({"font_weight":99}),
-        json!({"font_weight":901}), json!({"font_weight":600.5}), json!({"font_family":" "}),
-        json!({"font_family":"https://example.test/font.woff"}), json!({"font_family":"Arial; color:red"}),
-        json!({"line_height":0.4}), json!({"line_height":4.1}), json!({"letter_spacing":-10.1}),
-        json!({"color":[1,1,1]}), json!({"color":[1,1,1,2]}),
-        json!({"background":[-0.1,0,0,1]}), json!({"border_color":[0,0,0,1.1]}),
-        json!({"padding":{"left":-1}}), json!({"padding":{"right":101}}),
-        json!({"border_width":-1}), json!({"border_radius":-1}), json!({"opacity":1.1}),
-        json!({"text_align":"left"}), json!({"vertical_align":"center"}),
+        json!({"font_size":0}),
+        json!({"font_size":101}),
+        json!({"font_weight":99}),
+        json!({"font_weight":901}),
+        json!({"font_weight":600.5}),
+        json!({"font_family":" "}),
+        json!({"font_family":"https://example.test/font.woff"}),
+        json!({"font_family":"Arial; color:red"}),
+        json!({"line_height":0.4}),
+        json!({"line_height":4.1}),
+        json!({"letter_spacing":-10.1}),
+        json!({"color":[1,1,1]}),
+        json!({"color":[1,1,1,2]}),
+        json!({"background":[-0.1,0,0,1]}),
+        json!({"border_color":[0,0,0,1.1]}),
+        json!({"padding":{"left":-1}}),
+        json!({"padding":{"right":101}}),
+        json!({"border_width":-1}),
+        json!({"border_radius":-1}),
+        json!({"opacity":1.1}),
+        json!({"text_align":"left"}),
+        json!({"vertical_align":"center"}),
         json!({"wrap":"word","overflow":"ellipsis"}),
-        json!({"fontSize":2}), json!({"padding":{"horizontal":2}}),
+        json!({"fontSize":2}),
+        json!({"padding":{"horizontal":2}}),
     ] {
         assert!(UiTree::from_json(screen(text(style.clone()))).is_err(), "accepted {style}");
     }
@@ -92,7 +109,9 @@ fn invalid_styles_are_rejected_instead_of_clamped_or_ignored() {
 fn inapplicable_style_fields_and_implicit_inheritance_are_rejected() {
     for kind in ["panel", "image"] {
         let mut node = json!({"kind":kind,"id":"box","rect":{"x":0,"y":0,"width":10,"height":10},"style":{"font_size":2}});
-        if kind == "image" { node["asset"] = "asset://image".into(); }
+        if kind == "image" {
+            node["asset"] = "asset://image".into();
+        }
         let error = UiTree::from_json(screen(node)).unwrap_err();
         assert!(error.contains("UI_STYLE_INVALID") && error.contains("has no text"), "{error}");
     }
@@ -100,9 +119,13 @@ fn inapplicable_style_fields_and_implicit_inheritance_are_rejected() {
     assert!(error.contains("styles do not inherit"), "{error}");
 
     for kind in ["text", "button", "slider", "combobox", "image"] {
-        let mut node = json!({"kind":kind,"id":"styled_leaf","rect":{"x":0,"y":0,"width":10,"height":10},"style":{"opacity":0.8},"children":[]});
-        if kind == "image" { node["asset"] = "asset://image".into(); }
-        else if kind != "text" { node["action"] = "Select".into(); }
+        let mut node =
+            json!({"kind":kind,"id":"styled_leaf","rect":{"x":0,"y":0,"width":10,"height":10},"style":{"opacity":0.8},"children":[]});
+        if kind == "image" {
+            node["asset"] = "asset://image".into();
+        } else if kind != "text" {
+            node["action"] = "Select".into();
+        }
         let error = UiTree::from_json(screen(node)).unwrap_err();
         let accepted = error.split_once(" only accepts ").map(|(_, list)| list).unwrap_or_default();
         assert!(accepted.contains("style"), "{kind} diagnostic must keep valid styling discoverable: {error}");
@@ -139,8 +162,7 @@ G.start=draw
 G.update=function(api,dt) draw(api) end
 return G"#
     });
-    let mut runtime = unone_engine::HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-        .unwrap().into_runtime(1).unwrap();
+    let mut runtime = unone_engine::HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(1).unwrap();
     assert_eq!(runtime.semantic_observations()["aspect"], json!(16.0 / 9.0));
     let wide = runtime.observe().ui.unwrap();
     runtime.set_viewport_aspect(9.0 / 16.0).unwrap();

@@ -11,11 +11,7 @@ use unone_engine::{BundleSpec, BundleVerifier};
 /// `session` must be live. `pointer` must reference `length` readable UTF-8
 /// JSON bytes describing an engine `BundleSpec`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_bundle_begin(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_bundle_begin(session: *mut UnoneMobileSession, pointer: *const u8, length: usize) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -48,11 +44,7 @@ pub unsafe extern "C" fn unone_mobile_bundle_begin(
 /// `session` must be live. `pointer` must reference `length` readable bytes;
 /// a null pointer is valid only when `length` is zero.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_bundle_write(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_bundle_write(session: *mut UnoneMobileSession, pointer: *const u8, length: usize) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };

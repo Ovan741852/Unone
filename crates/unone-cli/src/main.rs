@@ -10,35 +10,25 @@ mod export;
 mod export_bundles;
 mod find;
 mod font_subset;
-mod truetype_subset;
-mod web_dependencies;
 mod hosts;
 mod marketplace;
-mod sdk;
 mod mcp;
 mod plugins;
 mod prepare;
 mod preview;
+mod sdk;
 mod session;
 mod sync;
 mod test_memory;
 mod test_runs;
+mod truetype_subset;
 #[cfg(test)]
 mod ui_preview_tests;
+mod web_dependencies;
 
 use commands::{
-    Globals,
-    api::ApiCommand,
-    asset::AssetCommand,
-    bundle::BundleCommand,
-    export::ExportCommand,
-    platform::PlatformCommand,
-    plugin::PluginCommand,
-    print_result,
-    project::ProjectCommand,
-    replay::ReplayCommand,
-    sdk::SdkCommand,
-    systems::SystemsCommand,
+    Globals, api::ApiCommand, asset::AssetCommand, bundle::BundleCommand, export::ExportCommand, platform::PlatformCommand,
+    plugin::PluginCommand, print_result, project::ProjectCommand, replay::ReplayCommand, sdk::SdkCommand, systems::SystemsCommand,
     ui::UiCommand,
 };
 
@@ -46,7 +36,7 @@ use commands::{
 #[command(name = "game", version, about = "Unone AI-native game developer CLI")]
 struct Cli {
     /// Portable SDK root (otherwise environment or executable-relative discovery).
-    #[arg(long, global=true)]
+    #[arg(long, global = true)]
     sdk: Option<PathBuf>,
     #[arg(long, default_value = ".", global = true)]
     project: PathBuf,
@@ -58,7 +48,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    Sdk { #[command(subcommand)] command: SdkCommand },
+    Sdk {
+        #[command(subcommand)]
+        command: SdkCommand,
+    },
     /// Export one game with the separately compiled release player.
     Export {
         #[command(subcommand)]
@@ -160,11 +153,7 @@ enum Command {
     Preview {
         #[arg(long, help = "Reload the entry Luau script when its file changes")]
         watch: bool,
-        #[arg(
-            long,
-            default_value_t = 8190,
-            help = "Loopback companion panel/API port for this native runtime"
-        )]
+        #[arg(long, default_value_t = 8190, help = "Loopback companion panel/API port for this native runtime")]
         tools_port: u16,
     },
     Bundle {
@@ -191,10 +180,7 @@ enum Command {
     Mcp,
     /// Stateful developer protocol: one JSON request and EngineResult per line on stdio.
     Session {
-        #[arg(
-            long,
-            help = "Print the request JSON schema instead of starting a session transport"
-        )]
+        #[arg(long, help = "Print the request JSON schema instead of starting a session transport")]
         schema: bool,
     },
 }
@@ -227,9 +213,7 @@ fn run() -> Result<ExitCode> {
         Command::Api { command } => commands::api::run(globals, command),
         Command::Platform { command } => commands::platform::run(globals, command),
         Command::Check { types } => commands::play::check(globals, types),
-        Command::Run { frames, seed, action, input_sequence } => {
-            commands::play::run(globals, frames, seed, action, input_sequence)
-        }
+        Command::Run { frames, seed, action, input_sequence } => commands::play::run(globals, frames, seed, action, input_sequence),
         Command::Test { filter, shard, jobs, list, file, rollback } => {
             let selection = unone_engine::TestSelection { filters: filter, files: file, shard, rollback };
             commands::play::test(globals, selection, jobs, list)
@@ -237,10 +221,9 @@ fn run() -> Result<ExitCode> {
         Command::Observe => commands::play::observe(globals),
         Command::Preview { watch, tools_port } => preview::run(&globals.project, watch, tools_port),
         Command::Bundle { command } => commands::bundle::run(globals, command),
-        Command::Find { need, offline, limit } => print_result(
-            find::find(&globals.project, &need, limit, find::Marketplace::from_env(offline)),
-            globals.json,
-        ),
+        Command::Find { need, offline, limit } => {
+            print_result(find::find(&globals.project, &need, limit, find::Marketplace::from_env(offline)), globals.json)
+        }
         Command::Plugin { command } => commands::plugin::run(globals, command),
         Command::Mcp => mcp::serve(&globals.project),
         Command::Session { schema } => session::serve(&globals.project, schema),
@@ -258,7 +241,6 @@ fn parse_shard(text: &str) -> std::result::Result<(usize, usize), String> {
     Ok((k, n))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{BundleCommand, Cli, Command};
@@ -269,27 +251,16 @@ mod tests {
         argv.extend_from_slice(args);
         let cli = Cli::try_parse_from(argv).expect("bundle install arguments should parse");
         match cli.command {
-            Command::Bundle {
-                command: BundleCommand::Install { id, all },
-            } => (id, all),
+            Command::Bundle { command: BundleCommand::Install { id, all } } => (id, all),
             _ => panic!("expected bundle install command"),
         }
     }
 
     #[test]
     fn bundle_install_cli_preserves_all_selection_shapes_for_core() {
-        assert_eq!(
-            install_selection(&["bundle", "install", "content"]),
-            (Some("content".to_string()), false)
-        );
-        assert_eq!(
-            install_selection(&["bundle", "install", "content", "--all"]),
-            (Some("content".to_string()), true)
-        );
-        assert_eq!(
-            install_selection(&["bundle", "install", "--all"]),
-            (None, true)
-        );
+        assert_eq!(install_selection(&["bundle", "install", "content"]), (Some("content".to_string()), false));
+        assert_eq!(install_selection(&["bundle", "install", "content", "--all"]), (Some("content".to_string()), true));
+        assert_eq!(install_selection(&["bundle", "install", "--all"]), (None, true));
         assert_eq!(install_selection(&["bundle", "install"]), (None, false));
     }
 }

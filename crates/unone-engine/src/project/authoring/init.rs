@@ -7,9 +7,9 @@ use std::{
     path::Path,
 };
 
-use super::*;
 use super::root::{InitDirectory, InitPreflightFailure, InitRootPlan, preflight_init_root};
 use super::starter::{InitFileSpec, init_artifacts};
+use super::*;
 
 /// Bootstrap a minimal, valid game project without adding game-specific rules.
 ///
@@ -46,18 +46,8 @@ pub(super) fn init_with_writer<W: InitFileWriter>(
     let root_plan = match preflight_init_root(&requested_root) {
         Ok(root_plan) => root_plan,
         Err(failure) => {
-            let InitPreflightFailure {
-                diagnostic,
-                root,
-                failed_path,
-            } = *failure;
-            return init_failure(
-                diagnostic,
-                root.as_deref(),
-                "preflight",
-                &failed_path,
-                &tracker,
-            );
+            let InitPreflightFailure { diagnostic, root, failed_path } = *failure;
+            return init_failure(diagnostic, root.as_deref(), "preflight", &failed_path, &tracker);
         }
     };
     let plan = InitPlan::new(root_plan, artifacts);
@@ -99,11 +89,7 @@ impl InitPlan {
             .collect::<Vec<_>>();
         files.sort_by(|left, right| left.project_relative_path.cmp(&right.project_relative_path));
 
-        Self {
-            root,
-            directories,
-            files,
-        }
+        Self { root, directories, files }
     }
 }
 
@@ -179,21 +165,12 @@ impl InitTracker {
         let mut effects = self
             .created_directories
             .iter()
-            .map(|directory| {
-                (
-                    directory.absolute_path.clone(),
-                    format!(
-                        "created_directory:{}",
-                        path_string(&directory.absolute_path)
-                    ),
-                )
-            })
-            .chain(self.created_files.iter().map(|file| {
-                (
-                    file.absolute_path.clone(),
-                    format!("created_file:{}", path_string(&file.absolute_path)),
-                )
-            }))
+            .map(|directory| (directory.absolute_path.clone(), format!("created_directory:{}", path_string(&directory.absolute_path))))
+            .chain(
+                self.created_files
+                    .iter()
+                    .map(|file| (file.absolute_path.clone(), format!("created_file:{}", path_string(&file.absolute_path)))),
+            )
             .collect::<Vec<_>>();
         effects.sort_by(|left, right| left.0.cmp(&right.0));
         effects.into_iter().map(|(_, effect)| effect).collect()
@@ -208,26 +185,14 @@ struct StdInitFileWriter;
 
 impl InitFileWriter for StdInitFileWriter {
     fn create_new(&mut self, path: &Path) -> io::Result<Box<dyn Write>> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map(|file| Box::new(file) as Box<dyn Write>)
+        OpenOptions::new().write(true).create_new(true).open(path).map(|file| Box::new(file) as Box<dyn Write>)
     }
 }
 
-fn execute_init<W: InitFileWriter>(
-    plan: &InitPlan,
-    project_name: &str,
-    writer: &mut W,
-) -> EngineResult<ProjectInitReport> {
+fn execute_init<W: InitFileWriter>(plan: &InitPlan, project_name: &str, writer: &mut W) -> EngineResult<ProjectInitReport> {
     let failed = |summary: &str, phase: &str, path: &Path, error: io::Error, tracker: &InitTracker| {
         init_failure(
-            Diagnostic::error(
-                "PROJECT_INIT_WRITE_FAILED",
-                summary,
-                format!("{}: {}", path.display(), error),
-            ),
+            Diagnostic::error("PROJECT_INIT_WRITE_FAILED", summary, format!("{}: {}", path.display(), error)),
             Some(&plan.root),
             phase,
             &path_string(path),
@@ -237,36 +202,18 @@ fn execute_init<W: InitFileWriter>(
     let mut tracker = InitTracker::default();
     for directory in &plan.directories {
         if let Err(error) = fs::create_dir(&directory.absolute_path) {
-            return failed(
-                "Could not create the project init directory",
-                "create_directory",
-                &directory.absolute_path,
-                error,
-                &tracker,
-            );
+            return failed("Could not create the project init directory", "create_directory", &directory.absolute_path, error, &tracker);
         }
         tracker.record_directory(directory);
     }
     for file in &plan.files {
         let mut output = match writer.create_new(&file.absolute_path) {
             Ok(output) => output,
-            Err(error) => return failed(
-                "Could not create the project init file",
-                "create_file",
-                &file.absolute_path,
-                error,
-                &tracker,
-            ),
+            Err(error) => return failed("Could not create the project init file", "create_file", &file.absolute_path, error, &tracker),
         };
         let file_index = tracker.record_file(file);
         if let Err(error) = output.write_all(&file.bytes) {
-            return failed(
-                "Could not completely write the project init file",
-                "write_file",
-                &file.absolute_path,
-                error,
-                &tracker,
-            );
+            return failed("Could not completely write the project init file", "write_file", &file.absolute_path, error, &tracker);
         }
         tracker.complete_file(file_index);
     }
@@ -284,10 +231,7 @@ fn init_report(plan: &InitPlan, project_name: &str) -> ProjectInitReport {
         files: plan
             .files
             .iter()
-            .map(|file| ProjectInitFile {
-                path: file.project_relative_path.clone(),
-                role: file.role.clone(),
-            })
+            .map(|file| ProjectInitFile { path: file.project_relative_path.clone(), role: file.role.clone() })
             .collect(),
         workflow_scope: "new_unmodified_scaffold".to_string(),
         suggested_next_actions: suggested_next_actions(&plan.root),
@@ -310,21 +254,43 @@ fn init_failure<T: Serialize>(
 
 fn suggested_next_actions(root: &Path) -> Vec<ProjectInitAction> {
     let project = path_string(root);
-    let action = |arguments: &[&str], reason: &str, prerequisites: Vec<usize>| {
-        ProjectInitAction {
-            executable: "game".to_string(),
-            argv: [vec!["--project".to_string(), project.clone(), "--json".to_string()],
-                arguments.iter().map(|v| v.to_string()).collect()].concat(),
-            reason: reason.to_string(),
-            prerequisites,
-        }
+    let action = |arguments: &[&str], reason: &str, prerequisites: Vec<usize>| ProjectInitAction {
+        executable: "game".to_string(),
+        argv: [vec!["--project".to_string(), project.clone(), "--json".to_string()], arguments.iter().map(|v| v.to_string()).collect()]
+            .concat(),
+        reason: reason.to_string(),
+        prerequisites,
     };
     vec![
-        action(&["verify"], "Verify the unmodified official-player starter; these movement smoke tests are not game acceptance or renderer evidence.", vec![]),
-        action(&["api", "search", "particle"], "Discover declarative particle APIs before implementing explosions, thrusters, sparks, smoke or trails.", vec![]),
-        action(&["api", "search", "shader"], "Discover the engine-owned shader API; custom materials do not require replacing the renderer.", vec![]),
-        action(&["systems", "list"], "Inspect available engine systems; this starter explicitly enables camera2d, ui and particle. Enable additional systems for actual game needs.", vec![]),
-        action(&["project", "preflight", "--target", "web"], "Read-only discovery of a compatible official player runtime; inspect the SDK if no installed runtime is available.", vec![0]),
-        action(&["project", "prepare", "--target", "web", "--output", &path_string(&root.join("dist/player"))], "Verify, synchronize declared assets and export the official player with a trusted launch descriptor. Use a fresh output directory on later prepares; renderer replacement must be an explicitly selected extension for a stated project requirement.", vec![0, 4]),
+        action(
+            &["verify"],
+            "Verify the unmodified official-player starter; these movement smoke tests are not game acceptance or renderer evidence.",
+            vec![],
+        ),
+        action(
+            &["api", "search", "particle"],
+            "Discover declarative particle APIs before implementing explosions, thrusters, sparks, smoke or trails.",
+            vec![],
+        ),
+        action(
+            &["api", "search", "shader"],
+            "Discover the engine-owned shader API; custom materials do not require replacing the renderer.",
+            vec![],
+        ),
+        action(
+            &["systems", "list"],
+            "Inspect available engine systems; this starter explicitly enables camera2d, ui and particle. Enable additional systems for actual game needs.",
+            vec![],
+        ),
+        action(
+            &["project", "preflight", "--target", "web"],
+            "Read-only discovery of a compatible official player runtime; inspect the SDK if no installed runtime is available.",
+            vec![0],
+        ),
+        action(
+            &["project", "prepare", "--target", "web", "--output", &path_string(&root.join("dist/player"))],
+            "Verify, synchronize declared assets and export the official player with a trusted launch descriptor. Use a fresh output directory on later prepares; renderer replacement must be an explicitly selected extension for a stated project requirement.",
+            vec![0, 4],
+        ),
     ]
 }

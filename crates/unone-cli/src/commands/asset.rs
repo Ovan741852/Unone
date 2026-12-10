@@ -28,10 +28,7 @@ pub(crate) enum AssetCommand {
     Read {
         #[arg(long, help = "Declared asset id, for example asset://characters/hero")]
         id: String,
-        #[arg(
-            long,
-            help = "Read one declared companion file instead of the asset source"
-        )]
+        #[arg(long, help = "Read one declared companion file instead of the asset source")]
         file: Option<String>,
         #[arg(long, help = "Write the verified asset bytes to this path")]
         output: Option<PathBuf>,
@@ -48,69 +45,47 @@ pub(crate) enum AssetCommand {
         kind: String,
         #[arg(long, default_value = "content")]
         bundle: String,
-        #[arg(
-            long,
-            help = "Companion project-relative sources this asset needs, such as a Spine atlas"
-        )]
+        #[arg(long, help = "Companion project-relative sources this asset needs, such as a Spine atlas")]
         file: Vec<String>,
     },
 }
 
 pub(crate) fn run(globals: &Globals, command: AssetCommand) -> Result<ExitCode> {
     match command {
-        AssetCommand::Inspect { strict } => print_result(
-            if strict {
-                inspect_assets_strict(&globals.project)
-            } else {
-                inspect_assets(&globals.project)
-            },
-            globals.json,
-        ),
-        AssetCommand::Describe { id } => {
-            print_result(describe_asset(&globals.project, &id), globals.json)
+        AssetCommand::Inspect { strict } => {
+            print_result(if strict { inspect_assets_strict(&globals.project) } else { inspect_assets(&globals.project) }, globals.json)
         }
+        AssetCommand::Describe { id } => print_result(describe_asset(&globals.project, &id), globals.json),
         AssetCommand::Usages { id } => print_result(asset_usages(&globals.project, id.as_deref()), globals.json),
-        AssetCommand::Read { id, file, output } => print_result(
-            read_asset(&globals.project, &id, file.as_deref(), output.as_deref()),
-            globals.json,
-        ),
-        AssetCommand::Init {
-            output,
-            id,
-            source,
-            kind,
-            bundle,
-            file,
-        } => {
+        AssetCommand::Read { id, file, output } => {
+            print_result(read_asset(&globals.project, &id, file.as_deref(), output.as_deref()), globals.json)
+        }
+        AssetCommand::Init { output, id, source, kind, bundle, file } => {
             let new_asset = match (id, source) {
                 (None, None) => None,
-                (Some(id), Some(source)) => Some(AssetSpec {
-                    id,
-                    source,
-                    kind,
-                    bundle,
-                    files: file,
-                    encoding: None, import: None,
-                }),
+                (Some(id), Some(source)) => Some(AssetSpec { id, source, kind, bundle, files: file, encoding: None, import: None }),
                 (None, Some(_)) => {
-                    return print_failure(unone_engine::Diagnostic::error(
-                        "ASSET_INIT_ARGUMENT_INVALID",
-                        "asset init received --source without --id",
-                        "Use --source together with --id. Without an id, asset init only creates an empty manifest.",
-                    ), globals.json);
+                    return print_failure(
+                        unone_engine::Diagnostic::error(
+                            "ASSET_INIT_ARGUMENT_INVALID",
+                            "asset init received --source without --id",
+                            "Use --source together with --id. Without an id, asset init only creates an empty manifest.",
+                        ),
+                        globals.json,
+                    );
                 }
                 (Some(_), None) => {
-                    return print_failure(unone_engine::Diagnostic::error(
-                        "ASSET_INIT_ARGUMENT_INVALID",
-                        "asset init received --id without --source",
-                        "Adding an asset declaration requires both --id and --source.",
-                    ), globals.json);
+                    return print_failure(
+                        unone_engine::Diagnostic::error(
+                            "ASSET_INIT_ARGUMENT_INVALID",
+                            "asset init received --id without --source",
+                            "Adding an asset declaration requires both --id and --source.",
+                        ),
+                        globals.json,
+                    );
                 }
             };
-            print_result(
-                init_asset_manifest(&globals.project, output.as_deref(), new_asset),
-                globals.json,
-            )
+            print_result(init_asset_manifest(&globals.project, output.as_deref(), new_asset), globals.json)
         }
     }
 }

@@ -1,8 +1,8 @@
 //! `api.material`: add, replace or read the scene's surface materials
 //! (ADR 0055, docs/materials.md). Materials are engine state, so replays and
 //! every host shade the same surfaces.
-use super::namespace::{Arg, Namespace, Ungated};
 use super::Value;
+use super::namespace::{Arg, Namespace, Ungated};
 use super::value::ObservationJson;
 
 fn invalid(error: String) -> mlua::Error {

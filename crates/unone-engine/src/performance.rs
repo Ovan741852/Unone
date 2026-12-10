@@ -187,7 +187,12 @@ impl StartupCost {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum StartupPhase { Imports, Project, Script, Start }
+pub(crate) enum StartupPhase {
+    Imports,
+    Project,
+    Script,
+    Start,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SpanCost {
@@ -250,11 +255,7 @@ const MAX_FRAME_SAMPLES: usize = 1_024;
 
 /// The build these timings came from.
 pub const fn build_profile() -> &'static str {
-    if cfg!(debug_assertions) {
-        "debug"
-    } else {
-        "release"
-    }
+    if cfg!(debug_assertions) { "debug" } else { "release" }
 }
 
 /// Time one phase of a frame.
@@ -268,7 +269,10 @@ pub(crate) fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
 mod tests {
     use std::time::Duration;
 
-    use super::{FrameCounts, FrameParts, FrameSpan, FrameTiming, MAX_FRAME_SAMPLES, MAX_FRAME_SPANS, MAX_SLOWEST_FRAMES, PerformanceCollector, ScriptProfile, build_profile, to_markdown};
+    use super::{
+        FrameCounts, FrameParts, FrameSpan, FrameTiming, MAX_FRAME_SAMPLES, MAX_FRAME_SPANS, MAX_SLOWEST_FRAMES, PerformanceCollector,
+        ScriptProfile, build_profile, to_markdown,
+    };
 
     /// Run-wide span maxima may come from different frames, so they cannot say
     /// which spans made one slow frame; the slowest frames keep their own.
@@ -298,18 +302,30 @@ mod tests {
         let slowest = report.slowest_frame.clone().expect("a slowest frame");
         assert_eq!((slowest.frame, slowest.spans_omitted), (7, 0));
         let span = |name: &str, parent: Option<&str>, depth: u32, calls: u64, total_ms: f64, max_ms: f64| FrameSpan {
-            name: name.to_string(), parent: parent.map(str::to_string), depth, calls, total_ms, max_ms,
+            name: name.to_string(),
+            parent: parent.map(str::to_string),
+            depth,
+            calls,
+            total_ms,
+            max_ms,
         };
-        assert_eq!(slowest.spans, [span("world", None, 0, 1, 42.0, 42.0), span("ai", Some("world"), 1, 1, 40.0, 40.0), span("draw", None, 0, 2, 5.0, 3.0)]);
+        assert_eq!(
+            slowest.spans,
+            [span("world", None, 0, 1, 42.0, 42.0), span("ai", Some("world"), 1, 1, 40.0, 40.0), span("draw", None, 0, 2, 5.0, 3.0)]
+        );
         assert_eq!(report.slowest_frames.len(), MAX_SLOWEST_FRAMES);
         assert_eq!(report.slowest_frames[0].frame, 7);
         // Equal frames: the latest first, each with only its own frame's spans.
         let rest: Vec<u64> = report.slowest_frames[1..].iter().map(|f| f.frame).collect();
         assert_eq!(rest, [20, 19, 18, 17, 16, 15, 14]);
-        assert!(report.slowest_frames[1..].iter().all(|f| f.spans == [span("draw", None, 0, 1, 3.0, 3.0), span("world", None, 0, 1, 3.0, 3.0), span("ai", Some("world"), 1, 1, 1.0, 1.0)]));
+        assert!(report.slowest_frames[1..].iter().all(|f| f.spans
+            == [span("draw", None, 0, 1, 3.0, 3.0), span("world", None, 0, 1, 3.0, 3.0), span("ai", Some("world"), 1, 1, 1.0, 1.0)]));
         // A child prints under its own parent, not under whatever sorts above it.
         let text = to_markdown(&report);
-        assert!(text.contains("- frame 7: 46.000 ms (script 46.000)\n  - world 42.000\n    - ai 40.000\n  - draw 5.000, 2 calls, max 3.000\n"), "{text}");
+        assert!(
+            text.contains("- frame 7: 46.000 ms (script 46.000)\n  - world 42.000\n    - ai 40.000\n  - draw 5.000, 2 calls, max 3.000\n"),
+            "{text}"
+        );
 
         // A frame that failed or was not recorded leaves nothing to the next one.
         profile.begin_update(21);
@@ -355,7 +371,12 @@ mod tests {
         for n in 0..30u64 {
             let name = format!("s{n:02}");
             profile.enter(&name);
-            let nanos = match n { 0 => 1_600, 1 => 2_400, 2..=23 => 10_000 * (n + 1), _ => 1_000 };
+            let nanos = match n {
+                0 => 1_600,
+                1 => 2_400,
+                2..=23 => 10_000 * (n + 1),
+                _ => 1_000,
+            };
             profile.span(&name, Duration::from_nanos(nanos), 0);
         }
         profile.span("outer", Duration::from_millis(5), 0);
@@ -366,7 +387,11 @@ mod tests {
         assert!(parts.spans.iter().all(|s| s.name != "s00"));
 
         let mut collector = PerformanceCollector::default();
-        collector.record(1, FrameTiming { script: Duration::from_millis(6), total: Duration::from_millis(6), ..FrameTiming::default() }, parts);
+        collector.record(
+            1,
+            FrameTiming { script: Duration::from_millis(6), total: Duration::from_millis(6), ..FrameTiming::default() },
+            parts,
+        );
         let mut report = collector.report(FrameCounts::default(), 0, Duration::from_millis(16));
         let text = to_markdown(&report);
         assert!(text.contains("  - outer 5.000\n    - s23 0.240\n") && text.contains("  - ... 19 more span name(s)\n"), "{text}");
@@ -375,7 +400,14 @@ mod tests {
         let text = to_markdown(&report);
         assert!(text.contains("  - s23 0.240 (in outer)\n"), "{text}");
         // A branch whose parent is not listed stays one branch: C under B, B (in A).
-        let span = |name: &str, parent: &str, total_ms: f64| FrameSpan { name: name.to_string(), parent: Some(parent.to_string()), depth: 1, calls: 1, total_ms, max_ms: total_ms };
+        let span = |name: &str, parent: &str, total_ms: f64| FrameSpan {
+            name: name.to_string(),
+            parent: Some(parent.to_string()),
+            depth: 1,
+            calls: 1,
+            total_ms,
+            max_ms: total_ms,
+        };
         report.slowest_frames[0].spans = vec![span("C", "B", 10.0), span("B", "A", 9.0)];
         let text = to_markdown(&report);
         assert!(text.contains("  - B 9.000 (in A)\n    - C 10.000\n"), "{text}");
@@ -397,11 +429,7 @@ mod tests {
             collector.record_heap_delta(1_000);
         }
         // Nothing asked for it, so nothing paid for it, and it is not reported.
-        let quiet = collector.report(
-            FrameCounts::default(),
-            0,
-            std::time::Duration::from_millis(16),
-        );
+        let quiet = collector.report(FrameCounts::default(), 0, std::time::Duration::from_millis(16));
         assert!(quiet.observation_bytes.is_none());
         assert!(!quiet.phases.iter().any(|phase| phase.name == "serialize"));
         assert_eq!(quiet.luau_positive_heap_delta_bytes_per_frame, 1_000);
@@ -410,11 +438,7 @@ mod tests {
         for _ in 0..2 {
             collector.record_serialization(std::time::Duration::from_micros(500), 2_048);
         }
-        let measured = collector.report(
-            FrameCounts::default(),
-            0,
-            std::time::Duration::from_millis(16),
-        );
+        let measured = collector.report(FrameCounts::default(), 0, std::time::Duration::from_millis(16));
         assert_eq!(measured.observation_bytes, Some(2_048));
         let serialize = measured
             .phases
@@ -431,11 +455,7 @@ mod tests {
     fn a_debug_profile_says_so_in_its_own_notes() {
         let mut collector = PerformanceCollector::default();
         collector.record(0, frame(100, 200, 300), FrameParts::default());
-        let report = collector.report(
-            FrameCounts::default(),
-            0,
-            std::time::Duration::from_millis(16),
-        );
+        let report = collector.report(FrameCounts::default(), 0, std::time::Duration::from_millis(16));
         assert_eq!(report.profile, build_profile());
         let warned = report.notes.iter().any(|note| note.contains("DEBUG BUILD"));
         assert_eq!(
@@ -450,12 +470,7 @@ mod tests {
         let script = Duration::from_micros(script_us);
         let physics = Duration::from_micros(physics_us);
         let observe = Duration::from_micros(observe_us);
-        FrameTiming {
-            script,
-            physics,
-            observe,
-            total: script + physics + observe,
-        }
+        FrameTiming { script, physics, observe, total: script + physics + observe }
     }
 
     #[test]
@@ -465,14 +480,7 @@ mod tests {
         collector.record(41, frame(1_000, 100, 100), FrameParts::default());
         collector.record(42, frame(9_000, 100, 100), FrameParts::default());
 
-        let report = collector.report(
-            FrameCounts {
-                entities: 3,
-                ..FrameCounts::default()
-            },
-            2048,
-            Duration::from_micros(16_667),
-        );
+        let report = collector.report(FrameCounts { entities: 3, ..FrameCounts::default() }, 2048, Duration::from_micros(16_667));
 
         assert_eq!(report.frames, 3);
         let script = &report.phases[0];
@@ -498,11 +506,7 @@ mod tests {
 
     #[test]
     fn an_empty_run_reports_nothing_rather_than_dividing_by_zero() {
-        let report = PerformanceCollector::default().report(
-            FrameCounts::default(),
-            0,
-            Duration::from_micros(16_667),
-        );
+        let report = PerformanceCollector::default().report(FrameCounts::default(), 0, Duration::from_micros(16_667));
         assert_eq!(report.frames, 0);
         assert!(report.slowest_frame.is_none());
         assert_eq!(report.sustained_fps, 0.0);

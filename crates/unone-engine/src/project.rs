@@ -145,7 +145,9 @@ pub enum PixelUnit {
 }
 
 impl PixelUnit {
-    fn is_device(&self) -> bool { *self == PixelUnit::Device }
+    fn is_device(&self) -> bool {
+        *self == PixelUnit::Device
+    }
 }
 
 /// What a host does when the device's shape differs from the design.
@@ -228,13 +230,12 @@ mod checks;
 mod input;
 
 pub use checks::{
-    AnimationAssertion, AudioAssertion, EffectsAssertion, ObservationAssertion, TestAssertion,
-    TestSpec, UiAssertion, UiPreviewSpec, VerifyConfig,
+    AnimationAssertion, AudioAssertion, EffectsAssertion, ObservationAssertion, TestAssertion, TestSpec, UiAssertion, UiPreviewSpec,
+    VerifyConfig,
 };
 pub use input::{
-    GAMEPAD_BUTTONS, GAMEPAD_SLOTS, GamepadInput, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS,
-    InputFrame, PointerInput, SliderInteraction, SliderPhase, TextInputInteraction, TextInputPhase,
-    valid_host_data_channel,
+    GAMEPAD_BUTTONS, GAMEPAD_SLOTS, GamepadInput, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, InputFrame, PointerInput, SliderInteraction,
+    SliderPhase, TextInputInteraction, TextInputPhase, valid_host_data_channel,
 };
 
 /// The project's import pipeline declarations (docs/import-pipeline.md).

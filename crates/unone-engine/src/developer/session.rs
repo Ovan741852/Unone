@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 
 use super::pointers::{differences, select, validate_paths};
 use super::{
-    DeveloperRequest, JOURNAL_CAPACITY, MAX_RECORDING_BYTES, MAX_REQUEST_BYTES, RECORDING_CAPACITY,
-    Selector, engine_result, error,
+    DeveloperRequest, JOURNAL_CAPACITY, MAX_RECORDING_BYTES, MAX_REQUEST_BYTES, RECORDING_CAPACITY, Selector, engine_result, error,
 };
 use crate::{Diagnostic, EngineResult, EngineRuntime};
 
@@ -52,12 +51,8 @@ impl DeveloperSession {
 
     pub fn new(mut runtime: EngineRuntime, seed: u64) -> Self {
         let snapshot = serde_json::to_value(runtime.observe()).expect("snapshot serializes");
-        let initial_digest =
-            crate::observation_digest(&runtime.observe()).expect("snapshot serializes");
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
+        let initial_digest = crate::observation_digest(&runtime.observe()).expect("snapshot serializes");
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         let id = format!("{nonce:x}-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed));
         let traces = runtime.take_developer_trace();
         let mut session = Self {
@@ -95,35 +90,14 @@ impl DeveloperSession {
             ));
         };
         if session != self.id {
-            return Err(error(
-                "SESSION_MISMATCH",
-                "Use the session id returned by open; cursors and revisions belong to that session",
-            ));
+            return Err(error("SESSION_MISMATCH", "Use the session id returned by open; cursors and revisions belong to that session"));
         }
         match request {
-            DeveloperRequest::Snapshot {
-                selector, paths, ..
-            } => self.snapshot_report(selector.as_ref(), &paths),
+            DeveloperRequest::Snapshot { selector, paths, .. } => self.snapshot_report(selector.as_ref(), &paths),
             DeveloperRequest::Journal { after, limit, .. } => self.journal_report(after, limit),
-            DeveloperRequest::Watch {
-                after,
-                limit,
-                selector,
-                paths,
-                ..
-            } => self.watch(after, limit, selector.as_ref(), &paths),
-            DeveloperRequest::Step {
-                expected_revision,
-                frames,
-                input,
-                ..
-            } => self.step(expected_revision, frames, *input),
-            DeveloperRequest::Enact {
-                expected_revision,
-                dry_run,
-                operations,
-                ..
-            } => self.enact(expected_revision, dry_run, operations),
+            DeveloperRequest::Watch { after, limit, selector, paths, .. } => self.watch(after, limit, selector.as_ref(), &paths),
+            DeveloperRequest::Step { expected_revision, frames, input, .. } => self.step(expected_revision, frames, *input),
+            DeveloperRequest::Enact { expected_revision, dry_run, operations, .. } => self.enact(expected_revision, dry_run, operations),
             DeveloperRequest::Perf { .. } => Ok(self.perf()),
             DeveloperRequest::Diagnose { limit, .. } => self.diagnose(limit),
             DeveloperRequest::Recording { .. } => self.recording(),
@@ -167,24 +141,15 @@ impl DeveloperSession {
 
     pub(super) fn check_revision(&self, revision: u64) -> Result<(), Box<Diagnostic>> {
         if self.faulted {
-            return Err(error(
-                "SESSION_FAULTED",
-                "A script failed; inspect the snapshot/journal and open a new session before mutating",
-            ));
+            return Err(error("SESSION_FAULTED", "A script failed; inspect the snapshot/journal and open a new session before mutating"));
         }
         if revision != self.revision {
-            let mut diagnostic = error(
-                "REVISION_CONFLICT",
-                format!("Expected {revision}; current revision is {}", self.revision),
-            );
+            let mut diagnostic = error("REVISION_CONFLICT", format!("Expected {revision}; current revision is {}", self.revision));
             diagnostic.facts = json!({"session": self.id, "expected_revision": revision, "actual_revision": self.revision});
             return Err(diagnostic);
         }
         if self.recording.len() >= RECORDING_CAPACITY {
-            return Err(error(
-                "RECORDING_FULL",
-                "Export the recording and open a new session; no unrecorded mutation was applied",
-            ));
+            return Err(error("RECORDING_FULL", "Export the recording and open a new session; no unrecorded mutation was applied"));
         }
         Ok(())
     }
@@ -194,26 +159,17 @@ impl DeveloperSession {
         self.snapshot = serde_json::to_value(self.runtime.observe()).expect("snapshot serializes");
         let (mut changes, omitted) = differences(before, &self.snapshot);
         if kind == "tick" {
-            changes
-                .retain(|change| change["path"] != "/frame" && change["path"] != "/time_seconds");
+            changes.retain(|change| change["path"] != "/frame" && change["path"] != "/time_seconds");
         }
         if kind != "tick" || !changes.is_empty() || omitted > 0 {
-            self.push(
-                kind,
-                json!({"changes": changes, "omitted_changes": omitted, "detail": extra}),
-            );
+            self.push(kind, json!({"changes": changes, "omitted_changes": omitted, "detail": extra}));
         }
         for event in self.runtime.take_developer_trace() {
             self.push("trace", event);
         }
         // Contacts and one-shot audio events must remain visible even if successive snapshots match.
         for field in ["contacts", "ground_contacts", "audio_events"] {
-            if self
-                .snapshot
-                .get(field)
-                .and_then(Value::as_array)
-                .is_some_and(|items| !items.is_empty())
-            {
+            if self.snapshot.get(field).and_then(Value::as_array).is_some_and(|items| !items.is_empty()) {
                 self.push(field, self.snapshot[field].clone());
             }
         }
@@ -226,44 +182,27 @@ impl DeveloperSession {
         receipt_bytes_per_tick: usize,
     ) -> Result<(), Box<Diagnostic>> {
         if self.recorded_ticks + tick_count > 60_000 {
-            return Err(error(
-                "RECORDING_FULL",
-                "Export the recording and open a new session; recording is limited to 60,000 ticks",
-            ));
+            return Err(error("RECORDING_FULL", "Export the recording and open a new session; recording is limited to 60,000 ticks"));
         }
-        let size = serde_json::to_vec(request)
-            .map_err(|detail| error("DEVELOPER_REQUEST_INVALID", detail.to_string()))?
-            .len();
+        let size = serde_json::to_vec(request).map_err(|detail| error("DEVELOPER_REQUEST_INVALID", detail.to_string()))?.len();
         if size > MAX_REQUEST_BYTES {
-            return Err(error(
-                "DEVELOPER_REQUEST_TOO_LARGE",
-                "Input/operations must fit within 64 KiB",
-            ));
+            return Err(error("DEVELOPER_REQUEST_TOO_LARGE", "Input/operations must fit within 64 KiB"));
         }
         let per_tick = 96usize.saturating_add(receipt_bytes_per_tick);
         let reserved = (tick_count as usize).saturating_mul(per_tick);
         if (self.recording_bytes + size + 1024).saturating_add(reserved) > MAX_RECORDING_BYTES {
-            return Err(error(
-                "RECORDING_FULL",
-                "Export the recording and open a new session; recording is limited to 16 MiB",
-            ));
+            return Err(error("RECORDING_FULL", "Export the recording and open a new session; recording is limited to 16 MiB"));
         }
         Ok(())
     }
 
     pub(super) fn record(&mut self, command: Value) {
         self.recorded_ticks += command["frames"].as_u64().unwrap_or(0);
-        self.recording_bytes += serde_json::to_vec(&command)
-            .expect("recording serializes")
-            .len();
+        self.recording_bytes += serde_json::to_vec(&command).expect("recording serializes").len();
         self.recording.push(command);
     }
 
-    pub(super) fn snapshot_report(
-        &self,
-        selector: Option<&Selector>,
-        paths: &[String],
-    ) -> Result<Value, Box<Diagnostic>> {
+    pub(super) fn snapshot_report(&self, selector: Option<&Selector>, paths: &[String]) -> Result<Value, Box<Diagnostic>> {
         validate_paths(paths)?;
         let value = select(&self.snapshot, selector)?;
         let mut report = self.metadata();
@@ -272,42 +211,26 @@ impl DeveloperSession {
         } else {
             let mut fields = serde_json::Map::new();
             for path in paths {
-                let selected = value.pointer(path).ok_or_else(|| {
-                    error(
-                        "SELECTOR_NOT_FOUND",
-                        format!("JSON pointer '{path}' does not exist in the selection"),
-                    )
-                })?;
+                let selected = value
+                    .pointer(path)
+                    .ok_or_else(|| error("SELECTOR_NOT_FOUND", format!("JSON pointer '{path}' does not exist in the selection")))?;
                 fields.insert(path.clone(), selected.clone());
             }
             Value::Object(fields)
         };
-        report["observation_digest"] =
-            json!(crate::observation_digest(&self.runtime.observe()).expect("snapshot serializes"));
+        report["observation_digest"] = json!(crate::observation_digest(&self.runtime.observe()).expect("snapshot serializes"));
         Ok(report)
     }
 
-    pub(super) fn journal_report(
-        &self,
-        after: u64,
-        limit: usize,
-    ) -> Result<Value, Box<Diagnostic>> {
+    pub(super) fn journal_report(&self, after: u64, limit: usize) -> Result<Value, Box<Diagnostic>> {
         if after > self.sequence {
             return Err(error("CURSOR_INVALID", "Cursor is ahead of this session"));
         }
         if !(1..=256).contains(&limit) {
             return Err(error("LIMIT_INVALID", "limit must be 1..256"));
         }
-        let oldest = self
-            .journal
-            .front()
-            .map_or(self.sequence + 1, |entry| entry.sequence);
-        let entries: Vec<_> = self
-            .journal
-            .iter()
-            .filter(|entry| entry.sequence > after)
-            .take(limit)
-            .collect();
+        let oldest = self.journal.front().map_or(self.sequence + 1, |entry| entry.sequence);
+        let entries: Vec<_> = self.journal.iter().filter(|entry| entry.sequence > after).take(limit).collect();
         let next = entries.last().map_or(after, |entry| entry.sequence);
         let mut report = self.metadata();
         report["entries"] = json!(entries);

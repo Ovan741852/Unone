@@ -79,7 +79,8 @@ fn bad_requires_fail_with_the_module_named() {
     let empty = load_error(&format!("require('./a')\n{GAME}"), &[("a.luau", "local x = 1")]);
     assert!(empty.contains("SCRIPT_MODULE_RETURN: a.luau"), "{empty}");
     // A runtime error names the module's file and line.
-    let failing = load_error(&format!("require('./world/bad')\n{GAME}"), &[("world/bad.luau", "local x = 1\nerror('broken terrain')\nreturn x")]);
+    let failing =
+        load_error(&format!("require('./world/bad')\n{GAME}"), &[("world/bad.luau", "local x = 1\nerror('broken terrain')\nreturn x")]);
     assert!(failing.contains("scripts/world/bad.luau") && failing.contains(":2: broken terrain"), "{failing}");
 }
 

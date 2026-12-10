@@ -17,12 +17,12 @@ function G.start(api)
 end
 function G.update(api,dt) end
 return G"#;
-    let definition: serde_json::Value=serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap();
-    let payload=json!({"config":{"name":"particle-batch-test","entry_script":"main.luau"},"script":script,"scene":{"entities":[],"particle_effects":{"spark":definition}}});
-    let mut runtime=HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
-    let snapshot=runtime.tick().unwrap();
+    let definition: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap();
+    let payload = json!({"config":{"name":"particle-batch-test","entry_script":"main.luau"},"script":script,"scene":{"entities":[],"particle_effects":{"spark":definition}}});
+    let mut runtime = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    let snapshot = runtime.tick().unwrap();
     assert!(!snapshot.particles.is_empty());
-    assert!(snapshot.particles.iter().all(|p|p.position.x<100.));
-    let mut second=HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
-    assert_eq!(unone_engine::observation_digest(&snapshot).unwrap(),unone_engine::observation_digest(&second.tick().unwrap()).unwrap());
+    assert!(snapshot.particles.iter().all(|p| p.position.x < 100.));
+    let mut second = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    assert_eq!(unone_engine::observation_digest(&snapshot).unwrap(), unone_engine::observation_digest(&second.tick().unwrap()).unwrap());
 }

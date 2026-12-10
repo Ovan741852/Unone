@@ -1,16 +1,12 @@
 #![cfg(feature = "ui")]
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineRuntime, ProjectConfig, SourceProject};
 
 fn load(body: &str, declared: bool) -> Result<EngineRuntime, Box<Diagnostic>> {
-    let mut config =
-        json!({"name":"responsive-layout","entry_script":"main.luau","systems":{"ui":true}});
+    let mut config = json!({"name":"responsive-layout","entry_script":"main.luau","systems":{"ui":true}});
     if declared {
-        let manifest: Value = serde_json::from_str(include_str!(
-            "../../../packages/unone-ui/package.unone.json"
-        ))
-        .unwrap();
+        let manifest: Value = serde_json::from_str(include_str!("../../../packages/unone-ui/package.unone.json")).unwrap();
         config["runtime_packages"] = json!({"@unone/ui":manifest["version"]});
     }
     EngineRuntime::load_source_project(SourceProject {
@@ -50,7 +46,8 @@ api.observation.set('entrypoints',2)
 
 #[test]
 fn variant_values_are_required_but_false_zero_and_strings_are_valid() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local function plan(value)
     return ui.createResponsiveLayout({variants={{name='base',minAspect=0,layout={id='root',kind='slot'},values=value}}})
@@ -62,12 +59,16 @@ assert(plan(false).resolve({aspect=1}).values==false)
 assert(plan(0).resolve({aspect=1}).values==0)
 assert(plan('compact').resolve({aspect=1}).values=='compact')
 assert(type(plan({}).resolve({aspect=1}).values)=='table')
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn nested_fixed_and_weighted_stacks_resolve_in_top_left_geometry() {
-    load(r#"
+    load(
+        r#"
 local model=api.ui.components.createResponsiveLayout({variants={{name='base',minAspect=0,values=false,
     layout={id='root',kind='column',padding={left=2,right=3,top=4,bottom=5},gap=3,children={
         {id='header',kind='slot',size=10},
@@ -95,7 +96,10 @@ assert(r.values==false)
 local fixed=api.ui.components.createResponsiveLayout({variants={{name='base',minAspect=0,values={},
     layout={id='r',kind='row',gap=1,children={{id='a',kind='slot',size=10},{id='b',kind='slot',size=20}}}}}})
 assert(fixed.resolve({aspect=1}).viewport('b').left==11)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -156,7 +160,8 @@ assert(not ok and string.find(tostring(message),'UI_LAYOUT_ID',1,true))
 
 #[test]
 fn stage_and_scroll_spaces_are_explicit_and_share_existing_coordinate_units() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local variants={{name='base',minAspect=0,values={},layout={id='root',kind='column',gap=2,children={
     {id='a',kind='slot',size=10},{id='b',kind='slot'},
@@ -168,12 +173,16 @@ assert(stage.rect('b').y==20 and stage.rect('b').height==58)
 assert(scroll.rect('a').y==110 and scroll.rect('a').height==10)
 assert(scroll.viewport('b').top==122 and scroll.rect('b').y==122 and scroll.rect('b').height==158)
 assert(stage.rect('a').width==scroll.rect('a').width)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn variant_viewport_bounds_and_unknown_property_misuse_are_actionable() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components
 local base={name='base',minAspect=0,values={},layout={id='root',kind='slot'}}
 local function make(options)return function()ui.createResponsiveLayout(options)end end
@@ -211,13 +220,17 @@ for _,case in ipairs(cases) do
     assert(not ok and string.find(tostring(message),case[2],1,true),tostring(message))
 end
 api.observation.set('cases',#cases)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["cases"], 25);
 }
 
 #[test]
 fn layout_node_misuse_overflow_and_arithmetic_fail_with_layout_diagnostics() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components
 local function plan(node)return ui.createResponsiveLayout({variants={{name='base',minAspect=0,values={},layout=node}}})end
 local function reject(node)return function()plan(node)end end
@@ -266,7 +279,10 @@ local ok,message=pcall(function()
 end)
 assert(not ok and string.find(tostring(message),'UI_LAYOUT_OVERFLOW',1,true),tostring(message))
 api.observation.set('cases',#cases)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["cases"], 32);
 }
 
@@ -308,7 +324,8 @@ ui.createResponsiveLayout({variants={
 
 #[test]
 fn resolved_regions_publish_through_existing_components_scroll_and_slider() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components.create({text={font_size=1},slider={font_size=1}})
 local layout=ui.createResponsiveLayout({variants={{name='base',minAspect=0,values={label='Gain'},layout={
     id='root',kind='column',padding={left=5,top=5,right=5,bottom=5},gap=5,children={
@@ -331,7 +348,10 @@ api.ui.setRoot(ui.screen({id='settings',node='controls',children={
 }}))
 assert(slider.getValue()==0.5 and not slider.update(api.input).dragging)
 api.observation.set('resolved',{variant=resolved.variant,slider=resolved.rect('slider'),list=resolved.viewport('list')})
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     let observations = runtime.semantic_observations();
     assert_eq!(observations["resolved"]["variant"], "base");
     assert_eq!(observations["resolved"]["slider"]["y"], 70);
@@ -340,7 +360,8 @@ api.observation.set('resolved',{variant=resolved.variant,slider=resolved.rect('s
 
 #[test]
 fn fractional_layouts_conserve_strict_stage_edges_when_published() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local function publish(kind,count,columns)
     local children={}
@@ -374,12 +395,16 @@ local overflow=ui.createResponsiveLayout({variants={{name='base',minAspect=0,val
 }}}}})
 local ok,message=pcall(function()overflow.resolve({aspect=1},{left=0,top=0,width=0.3,height=1})end)
 assert(not ok and string.find(tostring(message),'UI_LAYOUT_OVERFLOW',1,true),tostring(message))
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn tiny_axis_overflow_is_not_hidden_by_origin_or_cross_axis_roundoff() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 for _,kind in ipairs({'row','column'}) do
     local model=ui.createResponsiveLayout({space='scroll',variants={{name='base',minAspect=0,values={},layout={
@@ -392,7 +417,10 @@ for _,kind in ipairs({'row','column'}) do
         assert(not ok and string.find(tostring(message),'UI_LAYOUT_OVERFLOW',1,true),tostring(message))
     end
 end
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]

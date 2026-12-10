@@ -45,15 +45,8 @@ fn comment_end(bytes: &[u8], mut at: usize) -> Result<usize, &'static str> {
 fn long_string(text: &str, offset: usize, equals: usize, start: usize) -> Result<(Token, usize), &'static str> {
     let end = long_end(text.as_bytes(), start, equals).ok_or("Unclosed long string")?;
     let body = &text[start..end];
-    let value = body
-        .strip_prefix("\r\n")
-        .or_else(|| body.strip_prefix(['\r', '\n']))
-        .unwrap_or(body);
-    let token = Token {
-        value: value.into(),
-        string: true,
-        offset,
-    };
+    let value = body.strip_prefix("\r\n").or_else(|| body.strip_prefix(['\r', '\n'])).unwrap_or(body);
+    let token = Token { value: value.into(), string: true, offset };
     Ok((token, end + equals + 2))
 }
 
@@ -62,22 +55,14 @@ fn quoted(text: &str, offset: usize) -> Result<(Token, usize), &'static str> {
     let bytes = text.as_bytes();
     let start = offset + 1;
     let end = closing(bytes, start, bytes[offset]).ok_or("Unclosed quoted string")?;
-    let token = Token {
-        value: decode_string(&text[start..end])?,
-        string: true,
-        offset,
-    };
+    let token = Token { value: decode_string(&text[start..end])?, string: true, offset };
     Ok((token, end + 1))
 }
 
 /// Interpolated Luau strings are intentionally not evaluated or attributed to an asset.
 fn interpolated(bytes: &[u8], offset: usize) -> Result<(Token, usize), &'static str> {
     let end = closing(bytes, offset + 1, b'`').ok_or("Unclosed interpolated string")?;
-    let token = Token {
-        value: "<interpolation>".into(),
-        string: false,
-        offset,
-    };
+    let token = Token { value: "<interpolation>".into(), string: false, offset };
     Ok((token, end + 1))
 }
 
@@ -107,11 +92,7 @@ fn word(text: &str, offset: usize) -> (Token, usize) {
             at += 1;
         }
     }
-    let token = Token {
-        value: text[offset..at].into(),
-        string: false,
-        offset,
-    };
+    let token = Token { value: text[offset..at].into(), string: false, offset };
     (token, at)
 }
 
@@ -182,8 +163,7 @@ fn unicode_escape(chars: &mut Chars<'_>) -> Result<char, &'static str> {
             None => return Err("Invalid Unicode escape"),
         }
     }
-    char::from_u32(u32::from_str_radix(&hex, 16).map_err(|_| "Invalid Unicode escape")?)
-        .ok_or("Invalid Unicode escape")
+    char::from_u32(u32::from_str_radix(&hex, 16).map_err(|_| "Invalid Unicode escape")?).ok_or("Invalid Unicode escape")
 }
 
 /// `\ddd`: up to three decimal digits, `first` among them.
@@ -218,9 +198,7 @@ fn long_open(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
 fn long_end(bytes: &[u8], start: usize, equals: usize) -> Option<usize> {
     (start..bytes.len()).find(|&at| {
         bytes[at] == b']'
-            && bytes
-                .get(at + 1..at + 1 + equals)
-                .is_some_and(|slice| slice.iter().all(|byte| *byte == b'='))
+            && bytes.get(at + 1..at + 1 + equals).is_some_and(|slice| slice.iter().all(|byte| *byte == b'='))
             && bytes.get(at + equals + 1) == Some(&b']')
     })
 }

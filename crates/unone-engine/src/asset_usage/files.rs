@@ -6,28 +6,16 @@ use super::*;
 pub(super) fn source_paths(root: &Path, config: &ProjectConfig, scope: &mut AssetUsageScope) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
     // Configured files must not disappear merely because they live in a normally excluded directory.
-    for file in std::iter::once(&config.entry_script)
-        .chain(config.job_scripts.values())
-        .chain(config.main_scene.iter())
-    {
+    for file in std::iter::once(&config.entry_script).chain(config.job_scripts.values()).chain(config.main_scene.iter()) {
         files.insert(file.replace('\\', "/"));
     }
     collect_files(root, root, config, &mut files, scope);
     files
 }
 
-fn collect_files(
-    root: &Path,
-    dir: &Path,
-    config: &ProjectConfig,
-    files: &mut BTreeSet<String>,
-    scope: &mut AssetUsageScope,
-) {
+fn collect_files(root: &Path, dir: &Path, config: &ProjectConfig, files: &mut BTreeSet<String>, scope: &mut AssetUsageScope) {
     if dir.strip_prefix(root).unwrap().components().count() > 32 {
-        issue(
-            scope,
-            format!("{}: directory depth limit exceeded", dir.display()),
-        );
+        issue(scope, format!("{}: directory depth limit exceeded", dir.display()));
         return;
     }
     let Some(entries) = sorted_entries(dir, scope) else {
@@ -39,11 +27,7 @@ fn collect_files(
             return;
         }
         let path = entry.path();
-        let relative = path
-            .strip_prefix(root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
+        let relative = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
         let kind = match entry.file_type() {
             Ok(kind) => kind,
             Err(error) => {
@@ -57,9 +41,7 @@ fn collect_files(
         }
         let name = entry.file_name();
         if kind.is_dir() {
-            if !name.to_string_lossy().starts_with('.')
-                && !EXCLUDED.contains(&name.to_string_lossy().as_ref())
-            {
+            if !name.to_string_lossy().starts_with('.') && !EXCLUDED.contains(&name.to_string_lossy().as_ref()) {
                 collect_files(root, &path, config, files, scope);
             }
         } else if kind.is_file() && is_source(&path, name.to_str(), &relative, config) {
@@ -94,10 +76,8 @@ fn sorted_entries(dir: &Path, scope: &mut AssetUsageScope) -> Option<Vec<fs::Dir
 /// Whether a file is a Luau, scene or UI source, and not a test, the project
 /// file or a manifest.
 fn is_source(path: &Path, name: Option<&str>, relative: &str, config: &ProjectConfig) -> bool {
-    (matches!(
-        path.extension().and_then(|value| value.to_str()),
-        Some("luau" | "lua")
-    ) || matches!(name, Some("scene.json" | "ui.json"))
+    (matches!(path.extension().and_then(|value| value.to_str()), Some("luau" | "lua"))
+        || matches!(name, Some("scene.json" | "ui.json"))
         || relative.ends_with(".scene.json")
         || relative.ends_with(".ui.json"))
         && !config.test_files.iter().any(|file| file == relative)
@@ -129,15 +109,9 @@ pub(super) fn read_source(root: &Path, path: &str, total: usize, scope: &mut Ass
         return None;
     }
     let mut text = String::new();
-    let read = fs::File::open(file)
-        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text));
+    let read = fs::File::open(file).and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text));
     match read {
-        Ok(_)
-            if text.len() <= MAX_FILE_BYTES as usize
-                && total.saturating_add(text.len()) <= MAX_TOTAL_BYTES =>
-        {
-            Some(text)
-        }
+        Ok(_) if text.len() <= MAX_FILE_BYTES as usize && total.saturating_add(text.len()) <= MAX_TOTAL_BYTES => Some(text),
         Ok(_) => {
             issue(scope, format!("{path}: source grew beyond byte limit"));
             None

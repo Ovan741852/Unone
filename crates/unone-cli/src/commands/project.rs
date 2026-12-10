@@ -45,38 +45,14 @@ pub(crate) fn run(globals: &Globals, command: ProjectCommand) -> Result<ExitCode
     match command {
         ProjectCommand::Inspect => print_result(inspect_project(&globals.project), globals.json),
         ProjectCommand::Sync => print_result(sync::sync_project(&globals.project), globals.json),
-        ProjectCommand::Preflight {
-            target,
-            runtime_id,
-            development,
-        } => print_result(
-            prepare::project_preflight(
-                &globals.project,
-                globals.sdk.as_deref(),
-                &target,
-                runtime_id.as_deref(),
-                development,
-            ),
+        ProjectCommand::Preflight { target, runtime_id, development } => print_result(
+            prepare::project_preflight(&globals.project, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development),
             globals.json,
         ),
-        ProjectCommand::Prepare {
-            target,
-            output,
-            runtime_id,
-            development,
-        } => print_result(
-            prepare::project_prepare(
-                &globals.project,
-                globals.sdk.as_deref(),
-                &target,
-                &output,
-                runtime_id.as_deref(),
-                development,
-            ),
+        ProjectCommand::Prepare { target, output, runtime_id, development } => print_result(
+            prepare::project_prepare(&globals.project, globals.sdk.as_deref(), &target, &output, runtime_id.as_deref(), development),
             globals.json,
         ),
-        ProjectCommand::Init { name } => {
-            print_result(init_project(&globals.project, &name), globals.json)
-        }
+        ProjectCommand::Init { name } => print_result(init_project(&globals.project, &name), globals.json),
     }
 }

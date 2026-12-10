@@ -3,12 +3,8 @@
 //! draws with them, so both hosts derive them from one place.
 
 /// The players' own dark background and its light text, bar and error colours.
-pub const STARTUP_DARK: StartupTheme = StartupTheme {
-    background: [0x11, 0x18, 0x27],
-    foreground: [0xf3, 0xf4, 0xf6],
-    accent: [0x38, 0xbd, 0xf8],
-    error: [0xf8, 0x71, 0x71],
-};
+pub const STARTUP_DARK: StartupTheme =
+    StartupTheme { background: [0x11, 0x18, 0x27], foreground: [0xf3, 0xf4, 0xf6], accent: [0x38, 0xbd, 0xf8], error: [0xf8, 0x71, 0x71] };
 /// Dark text, and a darker bar and error colour, for a light background.
 const LIGHT_FOREGROUND: [u8; 3] = [0x11, 0x18, 0x27];
 const LIGHT_ACCENT: [u8; 3] = [0x03, 0x69, 0xa1];

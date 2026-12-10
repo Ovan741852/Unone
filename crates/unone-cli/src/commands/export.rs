@@ -1,34 +1,46 @@
 //! `game export`: a game with its release player, its bundles, or an
 //! update plan between two exports.
-use std::{fs, path::{Path, PathBuf}, process::ExitCode};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use anyhow::Result;
 use clap::Subcommand;
 use serde_json::Value;
 use unone_engine::{Diagnostic, EngineResult};
 
-use super::{Globals, print_failure, print_result, with_font_warnings, print_report};
+use super::{Globals, print_failure, print_report, print_result, with_font_warnings};
 use crate::{export, export_bundles, sdk};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ExportCommand {
     /// Pack an existing export's content/ into indexed, content-addressed Unone archives.
     Bundles {
-        #[arg(long)] package: PathBuf,
+        #[arg(long)]
+        package: PathBuf,
         /// Additional exported content path needed at first play (repeatable).
-        #[arg(long)] startup: Vec<String>,
+        #[arg(long)]
+        startup: Vec<String>,
     },
     /// Plan a file-level update between two export.json inventories.
     Diff {
-        #[arg(long)] from: PathBuf,
-        #[arg(long)] to: PathBuf,
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(long)]
+        to: PathBuf,
     },
     /// Select a compatible precompiled runtime from a portable SDK.
     Platform {
-        #[arg(long)] target: String,
-        #[arg(long)] output: PathBuf,
-        #[arg(long)] runtime_id: Option<String>,
-        #[arg(long)] development: bool,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        runtime_id: Option<String>,
+        #[arg(long)]
+        development: bool,
     },
     Web {
         #[arg(long)]
@@ -43,9 +55,10 @@ pub(crate) enum ExportCommand {
 
 pub(crate) fn run(globals: &Globals, command: ExportCommand) -> Result<ExitCode> {
     match command {
-        ExportCommand::Platform { target, output, runtime_id, development } => {
-            print_report(sdk::export(&globals.project,&output,globals.sdk.as_deref(),&target,runtime_id.as_deref(),development),globals.json)
-        }
+        ExportCommand::Platform { target, output, runtime_id, development } => print_report(
+            sdk::export(&globals.project, &output, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development),
+            globals.json,
+        ),
         ExportCommand::Bundles { package, startup } => print_result(bundles(&package, &startup), globals.json),
         ExportCommand::Diff { from, to } => print_result(diff(&from, &to), globals.json),
         ExportCommand::Web { output, runtime, development } => web(globals, output, runtime, development),
@@ -86,18 +99,24 @@ fn diff(from: &Path, to: &Path) -> EngineResult<Value> {
 }
 
 fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool) -> Result<ExitCode> {
-    let result = if let Some(root)=globals.sdk.as_deref() {
-        sdk::template_root(Some(root)).and_then(|templates| export::web_with_templates(&globals.project,&output,runtime.as_deref(),development,&templates))
-    } else { export::web(&globals.project, &output, runtime.as_deref(), development) };
+    let result = if let Some(root) = globals.sdk.as_deref() {
+        sdk::template_root(Some(root))
+            .and_then(|templates| export::web_with_templates(&globals.project, &output, runtime.as_deref(), development, &templates))
+    } else {
+        export::web(&globals.project, &output, runtime.as_deref(), development)
+    };
     match result {
         Ok(value) => print_result(with_font_warnings(value), globals.json),
-        Err(error) => print_failure(unone_engine::Diagnostic::error(
-            "EXPORT_FAILED",
-            "Web export failed",
-            format!(
-                "{error:#}. Build the player with scripts/build-web-live.ps1 -Player, correct the reported input, and retry game export web with an empty output directory."
+        Err(error) => print_failure(
+            unone_engine::Diagnostic::error(
+                "EXPORT_FAILED",
+                "Web export failed",
+                format!(
+                    "{error:#}. Build the player with scripts/build-web-live.ps1 -Player, correct the reported input, and retry game export web with an empty output directory."
+                ),
             ),
-        ), globals.json),
+            globals.json,
+        ),
     }
 }
 
@@ -128,7 +147,11 @@ mod tests {
         fs::write(&to, r#"{"version": 2, "files": []}"#).unwrap();
         let unsupported = diff(&from, &to);
         assert_eq!(unsupported.diagnostics[0].code, "EXPORT_INVENTORY_INVALID");
-        assert!(unsupported.diagnostics[0].explanation.contains("unsupported export inventory version"), "{}", unsupported.diagnostics[0].explanation);
+        assert!(
+            unsupported.diagnostics[0].explanation.contains("unsupported export inventory version"),
+            "{}",
+            unsupported.diagnostics[0].explanation
+        );
         fs::write(&to, inventory.to_string()).unwrap();
         let planned = diff(&from, &to);
         assert!(planned.ok);

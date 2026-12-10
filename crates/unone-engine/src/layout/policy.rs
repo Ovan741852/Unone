@@ -21,10 +21,7 @@ struct Policy {
 /// Repeated ordered pairs share one evidence entry, retaining the first reason.
 /// Declared-background groups and external pairs share the same output limit;
 /// errors leave the entire report unchanged.
-pub fn apply_overlap_policy(
-    report: &mut LayoutReport,
-    policy: &serde_json::Value,
-) -> Result<(), String> {
+pub fn apply_overlap_policy(report: &mut LayoutReport, policy: &serde_json::Value) -> Result<(), String> {
     let policy: Policy = serde_json::from_value(policy.clone()).map_err(|e| e.to_string())?;
     if policy.version != 1 {
         return Err("UI_OVERLAP_POLICY_VERSION: expected 1".into());
@@ -58,11 +55,7 @@ pub fn apply_overlap_policy(
         }
         approved.push(finding);
     }
-    report.findings.retain(|f| {
-        !approved
-            .iter()
-            .any(|a| a.nodes == f.nodes && f.code == "UI_NODES_OVERLAP")
-    });
+    report.findings.retain(|f| !approved.iter().any(|a| a.nodes == f.nodes && f.code == "UI_NODES_OVERLAP"));
     report.allowed_overlaps.extend(approved);
     report.readable = report.findings.is_empty();
     Ok(())
@@ -72,25 +65,14 @@ pub fn apply_overlap_policy(
 /// Fails when a node is unknown, the pair is unsafe to waive, or the pair no
 /// longer overlaps as a finding.
 fn approved_finding(report: &LayoutReport, pair: &Pair) -> Result<LayoutFinding, String> {
-    let behind = report
-        .nodes
-        .iter()
-        .position(|n| n.id == pair.behind)
-        .ok_or_else(|| format!("UI_OVERLAP_UNKNOWN_NODE: {}", pair.behind))?;
-    let front = report
-        .nodes
-        .iter()
-        .position(|n| n.id == pair.front)
-        .ok_or_else(|| format!("UI_OVERLAP_UNKNOWN_NODE: {}", pair.front))?;
+    let behind =
+        report.nodes.iter().position(|n| n.id == pair.behind).ok_or_else(|| format!("UI_OVERLAP_UNKNOWN_NODE: {}", pair.behind))?;
+    let front = report.nodes.iter().position(|n| n.id == pair.front).ok_or_else(|| format!("UI_OVERLAP_UNKNOWN_NODE: {}", pair.front))?;
     if behind >= front || !matches!(report.nodes[behind].kind.as_str(), "image" | "image_batch" | "panel") {
         return Err("UI_OVERLAP_POLICY_UNSAFE: behind must be an earlier image, image_batch or panel; interactive/text pairs and later occluding backgrounds cannot be exempted".into());
     }
     let ids = vec![pair.behind.clone(), pair.front.clone()];
-    let Some(finding) = report
-        .findings
-        .iter()
-        .find(|f| f.code == "UI_NODES_OVERLAP" && f.nodes == ids)
-    else {
+    let Some(finding) = report.findings.iter().find(|f| f.code == "UI_NODES_OVERLAP" && f.nodes == ids) else {
         if let (Some(a), Some(b)) = (&report.nodes[behind].world_label, &report.nodes[front].world_label)
             && a != b
         {

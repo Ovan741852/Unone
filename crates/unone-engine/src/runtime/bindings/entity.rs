@@ -17,21 +17,15 @@ pub(super) fn entity(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setPosition", |sim, (id, Xy(position)): (String, Xy)| {
         sim.world_mut().set_position(&id, position).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getTransform2D", |sim, id: String| {
-        sim.world().get_transform2d(&id).map(Transform2d).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.read("getTransform2D", |sim, id: String| sim.world().get_transform2d(&id).map(Transform2d).map_err(mlua::Error::RuntimeError))?;
     ns.change("setTransform2D", |sim, (id, Transform2d(transform)): (String, Transform2d)| {
         sim.world_mut().set_transform2d(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getTransform3D", |sim, id: String| {
-        sim.world().get_transform3d(&id).map(Transform3d).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.read("getTransform3D", |sim, id: String| sim.world().get_transform3d(&id).map(Transform3d).map_err(mlua::Error::RuntimeError))?;
     ns.change("setTransform3D", |sim, (id, Transform3d(transform)): (String, Transform3d)| {
         sim.world_mut().set_transform3d(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getVelocity", |sim, id: String| {
-        sim.world().get_velocity(&id).map(Xy).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.read("getVelocity", |sim, id: String| sim.world().get_velocity(&id).map(Xy).map_err(mlua::Error::RuntimeError))?;
     ns.change("setVelocity", |sim, (id, Xy(velocity)): (String, Xy)| {
         sim.world_mut().set_velocity(&id, velocity).map_err(mlua::Error::RuntimeError)
     })?;
@@ -156,9 +150,7 @@ impl Arg for Clip {
 /// trip there cost about 1 µs per call.
 fn sprite_clip(clip: mlua::Value) -> mlua::Result<SpriteAnimationData> {
     let invalid = |detail: String| {
-        mlua::Error::RuntimeError(format!(
-            "SPRITE_ANIMATION_INVALID: expected {{frames={{0,1,...}}, fps=12, loop=true}}: {detail}"
-        ))
+        mlua::Error::RuntimeError(format!("SPRITE_ANIMATION_INVALID: expected {{frames={{0,1,...}}, fps=12, loop=true}}: {detail}"))
     };
     let mlua::Value::Table(clip) = clip else {
         return Err(invalid(format!("got a {}", clip.type_name())));

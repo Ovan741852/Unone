@@ -6,10 +6,7 @@ use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineResult, EngineRuntime, InputFrame};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
-use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, optional_string_array, optional_u64,
-    optional_u64_in, tool_result,
-};
+use crate::mcp::arguments::{ToolReply, optional_bool, optional_string, optional_string_array, optional_u64, optional_u64_in, tool_result};
 
 /// Rollback ticks, as the test schema advertises, its handler enforces and
 /// `game test --rollback` accepts.
@@ -97,11 +94,7 @@ pub(super) static OBSERVE: ToolSpec = ToolSpec {
 
 fn check(project: &Path, arguments: &Value) -> ToolReply {
     let types = optional_bool(arguments, "types", false)?;
-    Ok(tool_result(if types {
-        EngineRuntime::check_with_types(project)
-    } else {
-        EngineRuntime::check(project)
-    }))
+    Ok(tool_result(if types { EngineRuntime::check_with_types(project) } else { EngineRuntime::check(project) }))
 }
 
 fn run(project: &Path, arguments: &Value) -> ToolReply {
@@ -151,14 +144,7 @@ fn test(project: &Path, arguments: &Value) -> ToolReply {
         None => None,
         Some(_) => Some(optional_u64_in(arguments, "rollback", 1, TEST_ROLLBACK)? as u32),
     };
-    Ok(tool_result(EngineRuntime::run_tests_with(
-        project,
-        &unone_engine::TestSelection {
-            filters,
-            rollback,
-            ..Default::default()
-        },
-    )))
+    Ok(tool_result(EngineRuntime::run_tests_with(project, &unone_engine::TestSelection { filters, rollback, ..Default::default() })))
 }
 
 fn observe(project: &Path, _arguments: &Value) -> ToolReply {

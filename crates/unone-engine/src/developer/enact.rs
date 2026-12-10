@@ -26,59 +26,21 @@ pub enum Selector {
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
-    SpawnParticle {
-        effect: String,
-        position: crate::Vec3,
-        seed: u64,
-    },
-    StopParticle {
-        handle: String,
-    },
-    SetParticleDefinition {
-        effect: String,
-        definition: crate::ParticleDefinition,
-    },
-    SetTransform3d {
-        transform: crate::Transform3DData,
-    },
-    SetCamera3d {
-        camera: crate::Camera3DData,
-    },
-    SetPosition {
-        position: Vec2,
-    },
-    SetTransform2d {
-        transform: Transform2DData,
-    },
-    SetVelocity {
-        velocity: Vec2,
-    },
-    SetVisible {
-        visible: bool,
-    },
-    PlayAnimation {
-        animation: String,
-        asset: Option<String>,
-        looping: Option<bool>,
-        speed: Option<f64>,
-    },
+    SpawnParticle { effect: String, position: crate::Vec3, seed: u64 },
+    StopParticle { handle: String },
+    SetParticleDefinition { effect: String, definition: crate::ParticleDefinition },
+    SetTransform3d { transform: crate::Transform3DData },
+    SetCamera3d { camera: crate::Camera3DData },
+    SetPosition { position: Vec2 },
+    SetTransform2d { transform: Transform2DData },
+    SetVelocity { velocity: Vec2 },
+    SetVisible { visible: bool },
+    PlayAnimation { animation: String, asset: Option<String>, looping: Option<bool>, speed: Option<f64> },
     StopAnimation,
-    SetText {
-        text: String,
-    },
-    SetRect {
-        rect: crate::UiRect,
-    },
-    SetCamera {
-        position: Vec2,
-        zoom: f64,
-    },
-    SpawnEffect {
-        asset: String,
-        position: Vec2,
-        scale: Option<f64>,
-        rotation: Option<f64>,
-    },
+    SetText { text: String },
+    SetRect { rect: crate::UiRect },
+    SetCamera { position: Vec2, zoom: f64 },
+    SpawnEffect { asset: String, position: Vec2, scale: Option<f64>, rotation: Option<f64> },
     StopEffect,
 }
 
@@ -94,9 +56,7 @@ impl Change {
     /// The engine system this change edits, which the project must have enabled.
     fn required_system(&self) -> Option<&'static str> {
         match self {
-            Change::SpawnParticle { .. }
-            | Change::StopParticle { .. }
-            | Change::SetParticleDefinition { .. } => Some("particle"),
+            Change::SpawnParticle { .. } | Change::StopParticle { .. } | Change::SetParticleDefinition { .. } => Some("particle"),
             Change::SetCamera3d { .. } => Some("camera3d"),
             Change::PlayAnimation { .. } | Change::StopAnimation => Some("spine"),
             Change::SpawnEffect { .. } | Change::StopEffect => Some("effekseer"),
@@ -116,10 +76,7 @@ pub(crate) fn apply_operations(
     operations: &[EnactOperation],
 ) -> Result<Vec<Value>, Box<Diagnostic>> {
     if operations.is_empty() || operations.len() > 64 {
-        return Err(error(
-            "ENACT_INVALID",
-            "operations must contain 1..64 entries",
-        ));
+        return Err(error("ENACT_INVALID", "operations must contain 1..64 entries"));
     }
     let mut results = Vec::new();
     // Operations apply in order; the first rejected one ends the batch, and the caller
@@ -128,10 +85,7 @@ pub(crate) fn apply_operations(
         if let Some(system) = operation.change.required_system()
             && !systems.is_enabled(system)
         {
-            return Err(error(
-                "SYSTEM_DISABLED",
-                format!("Operation {index} requires {system}"),
-            ));
+            return Err(error("SYSTEM_DISABLED", format!("Operation {index} requires {system}")));
         }
         let result = apply_operation(world, ui, operation);
         results.push(result.map_err(|detail| {
@@ -147,11 +101,7 @@ const UNSUPPORTED: &str = "Selector kind does not support this operation";
 
 /// Applies one operation to the target its selector names. `Ok` is its result: a new
 /// handle for spawns, otherwise `{}`. A change the target does not support is rejected.
-fn apply_operation(
-    world: &mut World,
-    ui: &mut Option<Arc<UiTree>>,
-    operation: &EnactOperation,
-) -> Result<Value, String> {
+fn apply_operation(world: &mut World, ui: &mut Option<Arc<UiTree>>, operation: &EnactOperation) -> Result<Value, String> {
     let change = &operation.change;
     match &operation.selector {
         Selector::Scene => edit_scene(world, change),
@@ -166,34 +116,18 @@ fn apply_operation(
 
 fn edit_scene(world: &mut World, change: &Change) -> Result<Value, String> {
     match change {
-        Change::SpawnParticle {
-            effect,
-            position,
-            seed,
-        } => {
-            return world
-                .particles
-                .play(effect, *position, *seed, world.frame, 1.0)
-                .map(|handle| json!({"handle":handle}));
+        Change::SpawnParticle { effect, position, seed } => {
+            return world.particles.play(effect, *position, *seed, world.frame, 1.0).map(|handle| json!({"handle":handle}));
         }
         Change::StopParticle { handle } => stop_particle(world, handle)?,
-        Change::SetParticleDefinition { effect, definition } => {
-            set_particle_definition(world, effect, definition)?
-        }
+        Change::SetParticleDefinition { effect, definition } => set_particle_definition(world, effect, definition)?,
         Change::SetCamera3d { camera } => set_camera3d(&mut world.camera, camera.clone())?,
         Change::SetCamera { position, zoom } => {
             world.camera.set_position2d(*position)?;
             world.camera.set_zoom(*zoom)?;
         }
-        Change::SpawnEffect {
-            asset,
-            position,
-            scale,
-            rotation,
-        } => {
-            return world
-                .spawn_effect(asset, *position, *scale, *rotation)
-                .map(|handle| json!({"handle": handle}));
+        Change::SpawnEffect { asset, position, scale, rotation } => {
+            return world.spawn_effect(asset, *position, *scale, *rotation).map(|handle| json!({"handle": handle}));
         }
         _ => return Err(UNSUPPORTED.into()),
     }
@@ -207,12 +141,9 @@ fn edit_entity(world: &mut World, id: &str, change: &Change) -> Result<(), Strin
         Change::SetTransform2d { transform } => world.set_transform2d(id, transform.clone())?,
         Change::SetVelocity { velocity } => world.set_velocity(id, *velocity)?,
         Change::SetVisible { visible } => world.set_sprite_visible(id, *visible)?,
-        Change::PlayAnimation {
-            animation,
-            asset,
-            looping,
-            speed,
-        } => world.play_animation(id, animation, asset.clone(), *looping, *speed)?,
+        Change::PlayAnimation { animation, asset, looping, speed } => {
+            world.play_animation(id, animation, asset.clone(), *looping, *speed)?
+        }
         Change::StopAnimation => world.stop_animation(id)?,
         _ => return Err(UNSUPPORTED.into()),
     }
@@ -226,17 +157,12 @@ fn stop_particle(world: &mut World, handle: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn set_particle_definition(
-    world: &mut World,
-    effect: &str,
-    definition: &crate::ParticleDefinition,
-) -> Result<(), String> {
+fn set_particle_definition(world: &mut World, effect: &str, definition: &crate::ParticleDefinition) -> Result<(), String> {
     definition.validate()?;
     if effect.trim().is_empty() {
         return Err("Particle ID must not be blank".into());
     }
-    crate::Shared::make_mut(&mut world.particles.definitions)
-        .insert(effect.to_string(), definition.clone());
+    crate::Shared::make_mut(&mut world.particles.definitions).insert(effect.to_string(), definition.clone());
     Ok(())
 }
 
@@ -254,16 +180,10 @@ fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Resu
         return Err(UNSUPPORTED.into());
     }
     let tree = Arc::make_mut(ui.as_mut().ok_or("No UI tree is published")?);
-    let node = tree
-        .children
-        .iter_mut()
-        .find_map(|node| node.find_mut(id))
-        .ok_or_else(|| format!("UI node '{id}' does not exist"))?;
+    let node = tree.children.iter_mut().find_map(|node| node.find_mut(id)).ok_or_else(|| format!("UI node '{id}' does not exist"))?;
     match (node, change) {
         (node, Change::SetText { text: value }) => {
-            let text = node
-                .text_mut()
-                .ok_or_else(|| format!("UI node '{id}' does not expose editable text"))?;
+            let text = node.text_mut().ok_or_else(|| format!("UI node '{id}' does not expose editable text"))?;
             *text = value.clone();
         }
         (node, Change::SetRect { rect: value }) => *node.rect_mut() = *value,
@@ -277,14 +197,8 @@ fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Resu
 
 /// Sets the perspective camera after the validation a scene's camera3d gets,
 /// rather than a second set of FOV rules.
-fn set_camera3d(
-    camera: &mut crate::world::CameraState,
-    camera3d: crate::Camera3DData,
-) -> Result<(), String> {
-    crate::scene::validate_typed_scene(&crate::SceneFile {
-        camera3d: Some(camera3d.clone()),
-        ..crate::SceneFile::default()
-    })
-    .map_err(|diagnostic| diagnostic.explanation.clone())?;
+fn set_camera3d(camera: &mut crate::world::CameraState, camera3d: crate::Camera3DData) -> Result<(), String> {
+    crate::scene::validate_typed_scene(&crate::SceneFile { camera3d: Some(camera3d.clone()), ..crate::SceneFile::default() })
+        .map_err(|diagnostic| diagnostic.explanation.clone())?;
     camera.set_perspective(camera3d)
 }

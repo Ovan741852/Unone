@@ -33,29 +33,18 @@ impl std::fmt::Display for ReplayFault {
 }
 impl std::error::Error for ReplayFault {}
 fn fault(status: &'static str, detail: impl ToString) -> anyhow::Error {
-    ReplayFault {
-        status,
-        detail: detail.to_string(),
-    }
-    .into()
+    ReplayFault { status, detail: detail.to_string() }.into()
 }
 fn outcome(value: Value) -> EngineResult<Value> {
-    let complete = matches!(
-        value["status"].as_str(),
-        Some("reproduced" | "not_reproduced")
-    ) && matches!(
-        value["regressionStatus"].as_str(),
-        Some("passed" | "not_evaluated")
-    );
+    let complete = matches!(value["status"].as_str(), Some("reproduced" | "not_reproduced"))
+        && matches!(value["regressionStatus"].as_str(), Some("passed" | "not_evaluated"));
     let mut report = EngineResult::success(value);
     if !complete {
         report.ok = false;
         report.diagnostics.push(Diagnostic::error(
             "REPLAY_GATE_NOT_PASSED",
             "Replay or regression evaluation did not complete successfully",
-            report.value.as_ref().unwrap()["reason"]
-                .as_str()
-                .unwrap_or("Inspect status and regressionStatus"),
+            report.value.as_ref().unwrap()["reason"].as_str().unwrap_or("Inspect status and regressionStatus"),
         ));
     }
     report
@@ -86,11 +75,7 @@ struct MemoryOptions {
 }
 
 fn failure(error: impl std::fmt::Display) -> EngineResult<Value> {
-    EngineResult::failure(Diagnostic::error(
-        "REPLAY_REQUEST_FAILED",
-        "Cannot run diagnostic replay",
-        error.to_string(),
-    ))
+    EngineResult::failure(Diagnostic::error("REPLAY_REQUEST_FAILED", "Cannot run diagnostic replay", error.to_string()))
 }
 /// A replay report that ends with `status` for `reason`, its regression
 /// not evaluated.
@@ -101,14 +86,7 @@ fn status_report(status: &str, reason: &str) -> Value {
         "performance":null,"memory":null,"memoryOptions":null,"adapterInspectWallMs":null,"samplingScope":null,"limitations":[]})
 }
 fn version_mismatch(reason: &str, expected: &Value, actual: &Value) -> Value {
-    let fields = [
-        "/game/id",
-        "/game/revision",
-        "/game/scriptHash",
-        "/engine/version",
-        "/engine/coreRevision",
-        "/assets/manifestHash",
-    ];
+    let fields = ["/game/id", "/game/revision", "/game/scriptHash", "/engine/version", "/engine/coreRevision", "/assets/manifestHash"];
     let differences: Vec<_> = fields
         .into_iter()
         .filter(|p| expected.pointer(p) != actual.pointer(p))
@@ -124,9 +102,7 @@ fn read_json(path: &Path) -> Result<Value> {
 }
 fn read_bytes(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(MAX_JSON + 1)
-        .read_to_end(&mut bytes)?;
+    fs::File::open(path)?.take(MAX_JSON + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_JSON {
         bail!("JSON exceeds 8 MiB");
     }
@@ -169,10 +145,7 @@ pub fn run(project: &Path, path: &Path) -> EngineResult<Value> {
 pub fn worker(project: &Path, path: &Path, timeout_ms: u64) -> EngineResult<Value> {
     let (done, wait) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        if matches!(
-            wait.recv_timeout(Duration::from_millis(timeout_ms.clamp(1, 60000))),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        ) {
+        if matches!(wait.recv_timeout(Duration::from_millis(timeout_ms.clamp(1, 60000))), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
             std::process::exit(124);
         }
     });
@@ -186,13 +159,7 @@ pub fn worker(project: &Path, path: &Path, timeout_ms: u64) -> EngineResult<Valu
         let status = e
             .downcast_ref::<ReplayFault>()
             .map(|e| e.status)
-            .unwrap_or_else(|| {
-                if e.chain().any(|cause| cause.is::<std::io::Error>()) {
-                    "execution_failed"
-                } else {
-                    "incompatible"
-                }
-            });
+            .unwrap_or_else(|| if e.chain().any(|cause| cause.is::<std::io::Error>()) { "execution_failed" } else { "incompatible" });
         status_report(status, &e.to_string())
     }));
     let _ = done.send(());
@@ -204,10 +171,8 @@ mod tests {
     use super::*;
     #[test]
     fn canonical_vector() {
-        let m = json!({"schemaVersion":1,"files":[{"path":"scripts/main.luau","sha256":"a".repeat(64)}],"entrypoints":["scripts/main.luau"]});
-        assert_eq!(
-            hash(&serde_json::to_vec(&m).unwrap()),
-            "sha256:36e88d88ca2f8a23bee1a9e696bb48a03043ff111ce43a38f8a06d2586a1a560"
-        );
+        let m =
+            json!({"schemaVersion":1,"files":[{"path":"scripts/main.luau","sha256":"a".repeat(64)}],"entrypoints":["scripts/main.luau"]});
+        assert_eq!(hash(&serde_json::to_vec(&m).unwrap()), "sha256:36e88d88ca2f8a23bee1a9e696bb48a03043ff111ce43a38f8a06d2586a1a560");
     }
 }

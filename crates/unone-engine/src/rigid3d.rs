@@ -30,11 +30,7 @@ fn all() -> i32 {
     -1
 }
 fn gravity() -> Vec3 {
-    Vec3 {
-        x: 0.,
-        y: -9.81,
-        z: 0.,
-    }
+    Vec3 { x: 0., y: -9.81, z: 0. }
 }
 #[cfg(feature = "physics3d")]
 fn v(a: Vec3) -> Vector<f32> {
@@ -42,18 +38,11 @@ fn v(a: Vec3) -> Vector<f32> {
 }
 #[cfg(feature = "physics3d")]
 fn out(a: Vector<f32>) -> Vec3 {
-    Vec3 {
-        x: a.x as f64,
-        y: a.y as f64,
-        z: a.z as f64,
-    }
+    Vec3 { x: a.x as f64, y: a.y as f64, z: a.z as f64 }
 }
 #[cfg(feature = "physics3d")]
 fn check(a: Vec3) -> Result<(), String> {
-    if [a.x, a.y, a.z]
-        .iter()
-        .all(|x| x.is_finite() && x.abs() <= 100000.)
-    {
+    if [a.x, a.y, a.z].iter().all(|x| x.is_finite() && x.abs() <= 100000.) {
         Ok(())
     } else {
         Err("PHYSICS3D_INVALID: vector must be finite within +/-100000".into())
@@ -68,23 +57,11 @@ fn positive(x: f64) -> bool {
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Shape3D {
-    Sphere {
-        radius: f64,
-    },
-    Box {
-        half_extents: Vec3,
-    },
-    Capsule {
-        half_height: f64,
-        radius: f64,
-    },
-    Convex {
-        vertices: Vec<Vec3>,
-    },
-    Trimesh {
-        vertices: Vec<Vec3>,
-        indices: Vec<[u32; 3]>,
-    },
+    Sphere { radius: f64 },
+    Box { half_extents: Vec3 },
+    Capsule { half_height: f64, radius: f64 },
+    Convex { vertices: Vec<Vec3> },
+    Trimesh { vertices: Vec<Vec3>, indices: Vec<[u32; 3]> },
 }
 #[cfg(feature = "physics3d")]
 impl Shape3D {
@@ -97,25 +74,14 @@ impl Shape3D {
             Self::Box { half_extents: e } if positive(e.x) && positive(e.y) && positive(e.z) => {
                 SharedShape::cuboid(e.x as f32, e.y as f32, e.z as f32)
             }
-            Self::Capsule {
-                half_height: h,
-                radius: r,
-            } if positive(*h) && positive(*r) => SharedShape::capsule_y(*h as f32, *r as f32),
+            Self::Capsule { half_height: h, radius: r } if positive(*h) && positive(*r) => SharedShape::capsule_y(*h as f32, *r as f32),
             Self::Convex { vertices } if (4..=256).contains(&vertices.len()) => {
                 for p in vertices {
                     check(*p)?;
                 }
-                SharedShape::convex_hull(
-                    &vertices
-                        .iter()
-                        .map(|p| Point::from(v(*p)))
-                        .collect::<Vec<_>>(),
-                )
-                .ok_or_else(invalid)?
+                SharedShape::convex_hull(&vertices.iter().map(|p| Point::from(v(*p))).collect::<Vec<_>>()).ok_or_else(invalid)?
             }
-            Self::Trimesh { vertices, indices }
-                if (3..=8192).contains(&vertices.len()) && (1..=16384).contains(&indices.len()) =>
-            {
+            Self::Trimesh { vertices, indices } if (3..=8192).contains(&vertices.len()) && (1..=16384).contains(&indices.len()) => {
                 for p in vertices {
                     check(*p)?;
                 }
@@ -128,11 +94,7 @@ impl Shape3D {
                         return Err(invalid());
                     }
                 }
-                SharedShape::trimesh(
-                    vertices.iter().map(|p| Point::from(v(*p))).collect(),
-                    indices.clone(),
-                )
-                .map_err(|e| e.to_string())?
+                SharedShape::trimesh(vertices.iter().map(|p| Point::from(v(*p))).collect(), indices.clone()).map_err(|e| e.to_string())?
             }
             _ => return Err(invalid()),
         })
@@ -187,21 +149,18 @@ impl Body3D {
         check(self.velocity)?;
         check(self.angular_velocity)?;
         if !positive(self.mass)
-            || ![self.friction, self.linear_damping, self.angular_damping]
-                .iter()
-                .all(|x| x.is_finite() && *x >= 0. && *x <= 1000.)
+            || ![self.friction, self.linear_damping, self.angular_damping].iter().all(|x| x.is_finite() && *x >= 0. && *x <= 1000.)
             || !self.restitution.is_finite()
             || !(0. ..=1.).contains(&self.restitution)
             || !self.gravity_scale.is_finite()
             || self.gravity_scale.abs() > 1000.
         {
-            return Err("PHYSICS3D_BODY_INVALID: mass [0.0001,10000], friction/damping [0,1000], restitution [0,1], gravity_scale +/-1000".into());
+            return Err(
+                "PHYSICS3D_BODY_INVALID: mass [0.0001,10000], friction/damping [0,1000], restitution [0,1], gravity_scale +/-1000".into()
+            );
         }
         if matches!(self.shape, Shape3D::Trimesh { .. }) && self.body_type != BodyKind::Static {
-            return Err(
-                "PHYSICS3D_BODY_INVALID: trimesh requires static; use convex for moving bodies"
-                    .into(),
-            );
+            return Err("PHYSICS3D_BODY_INVALID: trimesh requires static; use convex for moving bodies".into());
         }
         self.shape.build()?;
         Ok(())
@@ -251,11 +210,7 @@ fn pose(p: &Pose3D) -> Result<Isometry3<f32>, String> {
     check(p.rotation)?;
     Ok(Isometry3::from_parts(
         Translation3::from(v(p.position)),
-        UnitQuaternion::from_euler_angles(
-            p.rotation.x as f32,
-            p.rotation.y as f32,
-            p.rotation.z as f32,
-        ),
+        UnitQuaternion::from_euler_angles(p.rotation.x as f32, p.rotation.y as f32, p.rotation.z as f32),
     ))
 }
 #[derive(Debug, Clone, Serialize)]
@@ -331,12 +286,7 @@ pub struct Query3DFilter {
 }
 impl Default for Query3DFilter {
     fn default() -> Self {
-        Self {
-            membership: all(),
-            filter: all(),
-            exclude: None,
-            include_sensors: false,
-        }
+        Self { membership: all(), filter: all(), exclude: None, include_sensors: false }
     }
 }
 #[derive(Debug, Deserialize)]

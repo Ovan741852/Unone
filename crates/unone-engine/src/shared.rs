@@ -1,5 +1,10 @@
 //! Values that every frame's observation shows but that rarely change.
-use std::{cell::Cell, fmt, ops::Deref, sync::{Arc, OnceLock}};
+use std::{
+    cell::Cell,
+    fmt,
+    ops::Deref,
+    sync::{Arc, OnceLock},
+};
 
 use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;

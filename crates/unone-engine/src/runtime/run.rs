@@ -7,28 +7,22 @@ use std::{fs, rc::Rc};
 #[cfg(feature = "dev-tools")]
 use super::analyzer::project_scripts;
 use super::{EngineRuntime, FIXED_DT, RunReport, observation_digest};
-use crate::{diagnostics::{Diagnostic, EngineResult}, performance::PerformanceReport, project::InputFrame};
+use crate::{
+    diagnostics::{Diagnostic, EngineResult},
+    performance::PerformanceReport,
+    project::InputFrame,
+};
 
 impl EngineRuntime {
     pub fn run(&mut self, frames: u64, seed: u64) -> EngineResult<RunReport> {
         self.run_internal(frames, seed, None)
     }
 
-    pub fn run_with_input_sequence(
-        &mut self,
-        frames: u64,
-        seed: u64,
-        input_sequence: &[InputFrame],
-    ) -> EngineResult<RunReport> {
+    pub fn run_with_input_sequence(&mut self, frames: u64, seed: u64, input_sequence: &[InputFrame]) -> EngineResult<RunReport> {
         self.run_internal(frames, seed, Some(input_sequence))
     }
 
-    fn run_internal(
-        &mut self,
-        frames: u64,
-        seed: u64,
-        input_sequence: Option<&[InputFrame]>,
-    ) -> EngineResult<RunReport> {
+    fn run_internal(&mut self, frames: u64, seed: u64, input_sequence: Option<&[InputFrame]>) -> EngineResult<RunReport> {
         #[cfg(feature = "dev-tools")]
         let mut actions = crate::input_actions::RunActions::new(self.cells.input.borrow().down.keys(), input_sequence);
         // A sequence shorter than the run feeds empty frames after its end.
@@ -51,9 +45,7 @@ impl EngineRuntime {
                 return EngineResult::failure(Diagnostic::error(
                     "OBSERVATION_SERIALIZATION_FAILED",
                     "Unable to serialize observation snapshot",
-                    format!(
-                        "WorldSnapshot could not be serialized, so the observation digest cannot be computed: {error}"
-                    ),
+                    format!("WorldSnapshot could not be serialized, so the observation digest cannot be computed: {error}"),
                 ));
             }
         };
@@ -122,11 +114,8 @@ impl EngineRuntime {
 
     /// Cached counters: profiling must not clone/serialize the full scene.
     pub(super) fn performance_report(&self) -> PerformanceReport {
-        let mut report = self.performance.report(
-            self.performance_counts,
-            self.script.lua.used_memory(),
-            std::time::Duration::from_secs_f64(FIXED_DT),
-        );
+        let mut report =
+            self.performance.report(self.performance_counts, self.script.lua.used_memory(), std::time::Duration::from_secs_f64(FIXED_DT));
         report.startup = Some(self.startup);
         self.cells.script_profile.borrow().apply(&mut report);
         report

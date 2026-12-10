@@ -24,40 +24,25 @@ fn config(declared: bool) -> ProjectConfig {
 }
 
 fn load(source: String, declared: bool) -> Result<EngineRuntime, Box<Diagnostic>> {
-    EngineRuntime::load_source_project(SourceProject {
-        config: config(declared),
-        source,
-        ..SourceProject::default()
-    })
+    EngineRuntime::load_source_project(SourceProject { config: config(declared), source, ..SourceProject::default() })
 }
 
 fn exercise(body: &str) {
-    load(
-        format!("return {{start=function(api)\n{HELPERS}\n{body}\nend,update=function()end}}"),
-        true,
-    )
-    .unwrap();
+    load(format!("return {{start=function(api)\n{HELPERS}\n{body}\nend,update=function()end}}"), true).unwrap();
 }
 
 #[test]
 fn metadata_discovery_exact_version_and_ui_independence() {
     let source = "return {start=function(api) local i=api.input.gestures.info();assert(i.name=='@unone/gestures' and i.version=='0.1.0' and not i.declared);assert(table.isfrozen(i));local ok,e=pcall(api.input.gestures.create);assert(not ok and string.find(e,'GESTURE_PACKAGE_NOT_DECLARED',1,true)) end,update=function()end}";
     load(source.into(), false).unwrap();
-    exercise(
-        "assert(api.input.gestures.info().declared);assert(api.input.gestures.create().status().contacts==0)",
-    );
+    exercise("assert(api.input.gestures.info().declared);assert(api.input.gestures.create().status().contacts==0)");
     let mut config = config(true);
-    config
-        .runtime_packages
-        .insert("@unone/gestures".into(), "9.9.9".into());
-    let error = match EngineRuntime::load_source_project(SourceProject {
-        config,
-        source: "syntax must never run".into(),
-        ..Default::default()
-    }) {
-        Ok(_) => panic!("mismatched package accepted"),
-        Err(error) => error,
-    };
+    config.runtime_packages.insert("@unone/gestures".into(), "9.9.9".into());
+    let error =
+        match EngineRuntime::load_source_project(SourceProject { config, source: "syntax must never run".into(), ..Default::default() }) {
+            Ok(_) => panic!("mismatched package accepted"),
+            Err(error) => error,
+        };
     assert_eq!(error.code, "RUNTIME_PACKAGE_UNAVAILABLE");
 }
 
@@ -187,13 +172,20 @@ update=function(api)
  api.observation.set('contacts',g.status().contacts)
 end}"#;
     let mut runtime = load(source.into(), true).unwrap();
-    let viewport = json!({"revision":1,"width":720,"height":1280,"rect_left":0,"rect_top":0,"css_width":360,"css_height":640,"device_pixel_ratio":2});
+    let viewport =
+        json!({"revision":1,"width":720,"height":1280,"rect_left":0,"rect_top":0,"css_width":360,"css_height":640,"device_pixel_ratio":2});
     let rows:Vec<Value>=[(1,"down",100.),(2,"down",200.),(2,"move",300.),(2,"up",300.),(1,"up",100.)].into_iter().enumerate().map(|(index,(id,phase,x))|json!({
         "kind":"pointer","pointer_id":id,"pointer_type":"touch","phase":phase,"button":0,"buttons":if phase=="up"{0}else{1},
         "point":{"x":x,"y":100,"inside":true,"viewport":viewport},"modifiers":{"shift":false,"control":false,"alt":false,"meta":false},
         "sequence":index+1,"received_us":index+1,"origin":"fixture","route":"game"
     })).collect();
-    let frame=parse_input_frame(&serde_json::to_vec(&json!({"physical":{"profile":"ordered_physical_v1","epoch":1,"after_sequence":0,"through_sequence":5,"events":rows}})).unwrap()).unwrap();
+    let frame = parse_input_frame(
+        &serde_json::to_vec(
+            &json!({"physical":{"profile":"ordered_physical_v1","epoch":1,"after_sequence":0,"through_sequence":5,"events":rows}}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     runtime.tick_with_input(&frame).unwrap();
     assert_eq!(runtime.semantic_observations()["scale"], 2.);
     assert_eq!(runtime.semantic_observations()["contacts"], 0);
@@ -202,12 +194,7 @@ end}"#;
 #[cfg(feature = "ui")]
 #[test]
 fn recognizer_mutations_are_rejected_inside_pure_ui_callbacks() {
-    for mutation in [
-        "api.input.gestures.create()",
-        "g.cancel()",
-        "g.setEnabled(false)",
-        "g.process({kind='key'})",
-    ] {
+    for mutation in ["api.input.gestures.create()", "g.cancel()", "g.setEnabled(false)", "g.process({kind='key'})"] {
         let mut config = config(true);
         config.systems.insert("ui".into(), true);
         let source = format!(
@@ -216,11 +203,7 @@ local g=api.input.gestures.create()
 api.ui.setRoot({{id='root',node='root',children={{api.ui.virtualList({{id='list',viewport={{left=0,top=0,width=80,height=80}},rowHeight=10,items={{{{id='one'}}}},key=function(v)return v.id end,renderItem=function() {mutation};return {{kind='panel',id='row',rect={{x=0,y=0,width=10,height=10}}}} end}})}}}})
 end,update=function()end}}"#
         );
-        let error = match EngineRuntime::load_source_project(SourceProject {
-            config,
-            source,
-            ..Default::default()
-        }) {
+        let error = match EngineRuntime::load_source_project(SourceProject { config, source, ..Default::default() }) {
             Ok(_) => panic!("mutation accepted: {mutation}"),
             Err(error) => error,
         };

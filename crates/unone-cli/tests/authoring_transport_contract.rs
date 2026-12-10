@@ -15,19 +15,10 @@ fn path_text(path: &Path) -> String {
 fn cli_project_init(root: &Path, name: &str) -> (bool, Value) {
     let root = path_text(root);
     let output = Command::new(env!("CARGO_BIN_EXE_game"))
-        .args([
-            "--project",
-            root.as_str(),
-            "--json",
-            "project",
-            "init",
-            "--name",
-            name,
-        ])
+        .args(["--project", root.as_str(), "--json", "project", "init", "--name", name])
         .output()
         .expect("project init CLI should start");
-    let payload = serde_json::from_slice(&output.stdout)
-        .expect("project init CLI should emit EngineResult JSON");
+    let payload = serde_json::from_slice(&output.stdout).expect("project init CLI should emit EngineResult JSON");
     (output.status.success(), payload)
 }
 
@@ -35,16 +26,7 @@ fn cli_run(root: &Path, input_sequence: &Path) -> (bool, Value) {
     let root = path_text(root);
     let input_sequence = path_text(input_sequence);
     let output = Command::new(env!("CARGO_BIN_EXE_game"))
-        .args([
-            "--project",
-            root.as_str(),
-            "--json",
-            "run",
-            "--frames",
-            "1",
-            "--input-sequence",
-            input_sequence.as_str(),
-        ])
+        .args(["--project", root.as_str(), "--json", "run", "--frames", "1", "--input-sequence", input_sequence.as_str()])
         .output()
         .expect("run CLI should start");
     let payload = serde_json::from_slice(&output.stdout).expect("run CLI should emit JSON");
@@ -85,26 +67,15 @@ fn mcp_call(root: &Path, name: &str, arguments: Value) -> (bool, Value) {
             }
         }),
     ];
-    let input = messages
-        .iter()
-        .map(|message| serde_json::to_string(message).expect("MCP message should serialize"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let input =
+        messages.iter().map(|message| serde_json::to_string(message).expect("MCP message should serialize")).collect::<Vec<_>>().join("\n");
     {
         let mut stdin = child.stdin.take().expect("MCP stdin should be available");
-        stdin
-            .write_all(format!("{input}\n").as_bytes())
-            .expect("MCP request should be written");
+        stdin.write_all(format!("{input}\n").as_bytes()).expect("MCP request should be written");
     }
 
-    let output = child
-        .wait_with_output()
-        .expect("MCP server should finish after stdin closes");
-    assert!(
-        output.status.success(),
-        "MCP process failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = child.wait_with_output().expect("MCP server should finish after stdin closes");
+    assert!(output.status.success(), "MCP process failed: {}", String::from_utf8_lossy(&output.stderr));
     let responses = String::from_utf8(output.stdout)
         .expect("MCP stdout should be UTF-8")
         .lines()
@@ -116,12 +87,8 @@ fn mcp_call(root: &Path, name: &str, arguments: Value) -> (bool, Value) {
         .find(|response| response.get("id").and_then(Value::as_i64) == Some(2))
         .expect("MCP tool response should be present");
     let tool_result = &tool_response["result"];
-    let is_error = tool_result["isError"]
-        .as_bool()
-        .expect("MCP tool result should report isError");
-    let text = tool_result["content"][0]["text"]
-        .as_str()
-        .expect("MCP tool result should contain serialized EngineResult");
+    let is_error = tool_result["isError"].as_bool().expect("MCP tool result should report isError");
+    let text = tool_result["content"][0]["text"].as_str().expect("MCP tool result should contain serialized EngineResult");
     let payload = serde_json::from_str(text).expect("MCP tool text should contain EngineResult");
     (is_error, payload)
 }
@@ -129,10 +96,7 @@ fn mcp_call(root: &Path, name: &str, arguments: Value) -> (bool, Value) {
 fn assert_init_success(result: &Value, root: &Path, name: &str) {
     assert_eq!(result["ok"], true);
     assert_eq!(result["value"]["project"], name);
-    assert_eq!(
-        result["value"]["root"],
-        path_text(&fs::canonicalize(root).unwrap())
-    );
+    assert_eq!(result["value"]["root"], path_text(&fs::canonicalize(root).unwrap()));
     assert_eq!(result["value"]["workflow_scope"], "new_unmodified_scaffold");
     assert_eq!(result["diagnostics"], json!([]));
 
@@ -140,28 +104,16 @@ fn assert_init_success(result: &Value, root: &Path, name: &str) {
         ("created_file", path_text(&root.join("AGENTS.md"))),
         ("created_file", path_text(&root.join("player.presentation.json"))),
         ("created_directory", path_text(&root.join("scenes"))),
-        (
-            "created_file",
-            path_text(&root.join("scenes/main.scene.json")),
-        ),
+        ("created_file", path_text(&root.join("scenes/main.scene.json"))),
         ("created_directory", path_text(&root.join("scripts"))),
         ("created_file", path_text(&root.join("scripts/main.luau"))),
         ("created_directory", path_text(&root.join("tests"))),
-        (
-            "created_file",
-            path_text(&root.join("tests/bootstrap-idle.test.json")),
-        ),
-        (
-            "created_file",
-            path_text(&root.join("tests/bootstrap-input.test.json")),
-        ),
+        ("created_file", path_text(&root.join("tests/bootstrap-idle.test.json"))),
+        ("created_file", path_text(&root.join("tests/bootstrap-input.test.json"))),
         ("created_file", path_text(&root.join("project.unone.json"))),
     ];
     expected_effects.sort_by(|left, right| left.1.cmp(&right.1));
-    let expected_effects = expected_effects
-        .into_iter()
-        .map(|(kind, path)| format!("{kind}:{path}"))
-        .collect::<Vec<_>>();
+    let expected_effects = expected_effects.into_iter().map(|(kind, path)| format!("{kind}:{path}")).collect::<Vec<_>>();
     assert_eq!(result["effects"], json!(expected_effects));
 
     let expected_files = [
@@ -173,9 +125,7 @@ fn assert_init_success(result: &Value, root: &Path, name: &str) {
         ("tests/bootstrap-idle.test.json", "bootstrap_idle_test"),
         ("tests/bootstrap-input.test.json", "bootstrap_input_test"),
     ];
-    let files = result["value"]["files"]
-        .as_array()
-        .expect("init result should list files");
+    let files = result["value"]["files"].as_array().expect("init result should list files");
     assert_eq!(files.len(), expected_files.len());
     for ((path, role), file) in expected_files.iter().zip(files) {
         let path = *path;
@@ -185,35 +135,26 @@ fn assert_init_success(result: &Value, root: &Path, name: &str) {
         assert!(root.join(path).is_file(), "missing init file {path}");
     }
 
-    let config: Value = serde_json::from_str(
-        &fs::read_to_string(root.join("project.unone.json")).expect("init config should exist"),
-    )
-    .expect("init config should be JSON");
+    let config: Value = serde_json::from_str(&fs::read_to_string(root.join("project.unone.json")).expect("init config should exist"))
+        .expect("init config should be JSON");
     assert_eq!(config["entry_script"], "scripts/main.luau");
     assert_eq!(config["main_scene"], "scenes/main.scene.json");
-    assert_eq!(
-        config["test_files"],
-        json!([
-            "tests/bootstrap-idle.test.json",
-            "tests/bootstrap-input.test.json"
-        ])
-    );
+    assert_eq!(config["test_files"], json!(["tests/bootstrap-idle.test.json", "tests/bootstrap-input.test.json"]));
 
-    let actions = result["value"]["suggested_next_actions"]
-        .as_array()
-        .expect("init result should list next actions");
+    let actions = result["value"]["suggested_next_actions"].as_array().expect("init result should list next actions");
     assert_eq!(actions.len(), 6);
     for (index, action) in actions.iter().enumerate() {
         assert_eq!(action["executable"], "game");
         assert_eq!(action["argv"][0], "--project");
-        assert_eq!(
-            action["argv"][1],
-            path_text(&fs::canonicalize(root).unwrap())
-        );
+        assert_eq!(action["argv"][1], path_text(&fs::canonicalize(root).unwrap()));
         assert_eq!(action["argv"][2], "--json");
         assert_eq!(
             action["prerequisites"],
-            match index { 4 => json!([0]), 5 => json!([0,4]), _ => json!([]) }
+            match index {
+                4 => json!([0]),
+                5 => json!([0, 4]),
+                _ => json!([]),
+            }
         );
         assert!(!action["reason"].as_str().unwrap_or_default().is_empty());
     }
@@ -223,29 +164,17 @@ fn normalize_init_root(result: &Value, root: &Path) -> (Value, Vec<String>) {
     let root_text = path_text(&fs::canonicalize(root).unwrap());
     let mut normalized = result.clone();
     let mut fields = vec!["/value/root".to_string()];
-    assert_eq!(
-        normalized.pointer("/value/root").and_then(Value::as_str),
-        Some(root_text.as_str())
-    );
+    assert_eq!(normalized.pointer("/value/root").and_then(Value::as_str), Some(root_text.as_str()));
     *normalized.pointer_mut("/value/root").unwrap() = json!("<ROOT>");
 
-    let actions = normalized["value"]["suggested_next_actions"]
-        .as_array_mut()
-        .expect("init result should list next actions");
+    let actions = normalized["value"]["suggested_next_actions"].as_array_mut().expect("init result should list next actions");
     for (index, action) in actions.iter_mut().enumerate() {
-        let argv = action["argv"]
-            .as_array_mut()
-            .expect("next action should list argv");
-        let project_index = argv
-            .iter()
-            .position(|argument| argument == "--project")
-            .map(|index| index + 1)
-            .expect("next action should declare --project");
+        let argv = action["argv"].as_array_mut().expect("next action should list argv");
+        let project_index =
+            argv.iter().position(|argument| argument == "--project").map(|index| index + 1).expect("next action should declare --project");
         assert_eq!(argv[project_index], root_text);
         argv[project_index] = json!("<ROOT>");
-        fields.push(format!(
-            "/value/suggested_next_actions/{index}/argv/{project_index}"
-        ));
+        fields.push(format!("/value/suggested_next_actions/{index}/argv/{project_index}"));
         if let Some(output_index) = argv.iter().position(|argument| argument == "--output").map(|i| i + 1) {
             assert_eq!(argv[output_index], path_text(&root.join("dist/player")));
             argv[output_index] = json!("<ROOT>/dist/player");
@@ -253,25 +182,12 @@ fn normalize_init_root(result: &Value, root: &Path) -> (Value, Vec<String>) {
         }
     }
 
-    let effects = normalized["effects"]
-        .as_array_mut()
-        .expect("init result should list effects");
+    let effects = normalized["effects"].as_array_mut().expect("init result should list effects");
     for (index, effect) in effects.iter_mut().enumerate() {
-        let effect_text = effect
-            .as_str()
-            .expect("init effect should be a string")
-            .to_string();
-        let (kind, path) = effect_text
-            .split_once(':')
-            .expect("init effect should contain its kind and path");
-        assert!(
-            matches!(kind, "created_directory" | "created_file"),
-            "unexpected init effect kind: {kind}"
-        );
-        assert!(
-            path.starts_with(&root_text),
-            "init effect path should be rooted at the project root: {effect_text}"
-        );
+        let effect_text = effect.as_str().expect("init effect should be a string").to_string();
+        let (kind, path) = effect_text.split_once(':').expect("init effect should contain its kind and path");
+        assert!(matches!(kind, "created_directory" | "created_file"), "unexpected init effect kind: {kind}");
+        assert!(path.starts_with(&root_text), "init effect path should be rooted at the project root: {effect_text}");
         let normalized_effect = format!("{kind}:<ROOT>{}", &path[root_text.len()..]);
         *effect = json!(normalized_effect);
         fields.push(format!("/effects/{index}"));
@@ -280,17 +196,10 @@ fn normalize_init_root(result: &Value, root: &Path) -> (Value, Vec<String>) {
 }
 
 fn fresh_child(parent: &Path, stem: &str) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock should be after the Unix epoch").as_nanos();
     let base = format!("unone-authoring-transport-{}-{stamp}", std::process::id());
     let path = parent.join(format!("{base}-{stem}"));
-    assert!(
-        !path.exists(),
-        "test path unexpectedly exists: {}",
-        path.display()
-    );
+    assert!(!path.exists(), "test path unexpectedly exists: {}", path.display());
     path
 }
 
@@ -300,18 +209,8 @@ fn project_init_and_pointer_input_transport_contract() {
     let root_cli = fresh_child(&parent, "空白 根甲");
     let root_mcp = fresh_child(&parent, "空白 根乙");
     let input_dir = fresh_child(&parent, "輸入資料");
-    assert!(
-        root_cli
-            .file_name()
-            .map(|name| name.to_string_lossy().contains(' '))
-            .unwrap_or(false)
-    );
-    assert!(
-        root_mcp
-            .file_name()
-            .map(|name| name.to_string_lossy().contains(' '))
-            .unwrap_or(false)
-    );
+    assert!(root_cli.file_name().map(|name| name.to_string_lossy().contains(' ')).unwrap_or(false));
+    assert!(root_mcp.file_name().map(|name| name.to_string_lossy().contains(' ')).unwrap_or(false));
     fs::create_dir(&root_cli).expect("CLI root should be an empty Unicode directory");
     fs::create_dir(&root_mcp).expect("MCP root should be an empty Unicode directory");
     fs::create_dir(&input_dir).expect("input directory should be created");
@@ -320,11 +219,7 @@ fn project_init_and_pointer_input_transport_contract() {
     assert!(cli_success_status);
     assert_init_success(&cli_success, &root_cli, "transport-starter");
 
-    let (mcp_success_is_error, mcp_success) = mcp_call(
-        &root_mcp,
-        "unone_project_init",
-        json!({"name": "transport-starter"}),
-    );
+    let (mcp_success_is_error, mcp_success) = mcp_call(&root_mcp, "unone_project_init", json!({"name": "transport-starter"}));
     assert!(!mcp_success_is_error);
     assert_init_success(&mcp_success, &root_mcp, "transport-starter");
 
@@ -354,10 +249,7 @@ fn project_init_and_pointer_input_transport_contract() {
         ]
     );
     assert_eq!(cli_normalized_fields, mcp_normalized_fields);
-    assert_eq!(
-        normalized_cli, normalized_mcp,
-        "only the recorded root fields may differ between successful transports"
-    );
+    assert_eq!(normalized_cli, normalized_mcp, "only the recorded root fields may differ between successful transports");
 
     let (cli_repeat_status, cli_repeat) = cli_project_init(&root_cli, "transport-starter");
     assert!(!cli_repeat_status);
@@ -365,11 +257,7 @@ fn project_init_and_pointer_input_transport_contract() {
     assert!(cli_repeat["value"].is_null());
     assert!(!cli_repeat["diagnostics"].as_array().unwrap().is_empty());
 
-    let (mcp_repeat_is_error, mcp_repeat) = mcp_call(
-        &root_cli,
-        "unone_project_init",
-        json!({"name": "transport-starter"}),
-    );
+    let (mcp_repeat_is_error, mcp_repeat) = mcp_call(&root_cli, "unone_project_init", json!({"name": "transport-starter"}));
     assert!(mcp_repeat_is_error);
     assert_eq!(mcp_repeat["ok"], false);
     assert!(mcp_repeat["value"].is_null());
@@ -377,16 +265,8 @@ fn project_init_and_pointer_input_transport_contract() {
 
     let valid_input = input_dir.join("pointer-valid.json");
     let extra_input = input_dir.join("pointer-extra.json");
-    fs::write(
-        &valid_input,
-        r#"[{"pointer":{"position":{"x":0.25,"y":0.75}}}]"#,
-    )
-    .expect("valid pointer input should be written");
-    fs::write(
-        &extra_input,
-        r#"[{"pointer":{"position":{"x":0.25,"y":0.75,"z":0.0}}}]"#,
-    )
-    .expect("invalid pointer input should be written");
+    fs::write(&valid_input, r#"[{"pointer":{"position":{"x":0.25,"y":0.75}}}]"#).expect("valid pointer input should be written");
+    fs::write(&extra_input, r#"[{"pointer":{"position":{"x":0.25,"y":0.75,"z":0.0}}}]"#).expect("invalid pointer input should be written");
 
     let (cli_valid_status, cli_valid) = cli_run(&root_cli, &valid_input);
     assert!(cli_valid_status);

@@ -151,7 +151,10 @@ impl Wait {
             text = format!("{} other game test run(s) waited first; {text}", self.ahead);
         }
         if self.running_here + self.running_elsewhere == 0 {
-            text.push_str(&format!("; with no test running on the machine one starts once more than {} is free", gb(floor(self.memory, self.reserve))));
+            text.push_str(&format!(
+                "; with no test running on the machine one starts once more than {} is free",
+                gb(floor(self.memory, self.reserve))
+            ));
         }
         if self.running_elsewhere > 0 || !self.others.is_empty() {
             text.push_str(&format!(" ({} of the running tests belong to other runs: {})", self.running_elsewhere, self.others.join(", ")));
@@ -328,12 +331,30 @@ impl Ledger {
                     entries.remove(at);
                 }
                 let (pid, value) = (start.take().expect("started once"))();
-                entries.push(Entry { owner: owner.clone(), state: State::Running, id, need, pid, since_ms: now, project: project.clone(), test: test.to_string() });
+                entries.push(Entry {
+                    owner: owner.clone(),
+                    state: State::Running,
+                    id,
+                    need,
+                    pid,
+                    since_ms: now,
+                    project: project.clone(),
+                    test: test.to_string(),
+                });
                 return Ok(value);
             }
             let others: BTreeSet<String> = entries.iter().filter(|entry| entry.owner != owner).map(|entry| entry.project.clone()).collect();
             let wait = standing.wait(probe, need, others);
-            let entry = Entry { owner: owner.clone(), state: State::Waiting, id: 0, need, pid: 0, since_ms: since, project: project.clone(), test: test.to_string() };
+            let entry = Entry {
+                owner: owner.clone(),
+                state: State::Waiting,
+                id: 0,
+                need,
+                pid: 0,
+                since_ms: since,
+                project: project.clone(),
+                test: test.to_string(),
+            };
             match mine {
                 Some(at) => entries[at] = entry,
                 None => entries.push(entry),
@@ -349,7 +370,16 @@ impl Ledger {
                     (Some(outcome), _) => outcome,
                     (None, Some(start)) => {
                         let (pid, value) = start();
-                        self.local.push(Entry { owner, state: State::Running, id, need, pid, since_ms: now, project, test: test.to_string() });
+                        self.local.push(Entry {
+                            owner,
+                            state: State::Running,
+                            id,
+                            need,
+                            pid,
+                            since_ms: now,
+                            project,
+                            test: test.to_string(),
+                        });
                         Ok(value)
                     }
                     (None, None) => unreachable!("a test starts only in a transaction that ran"),
@@ -426,7 +456,9 @@ impl Standing {
     fn read(entries: &[Entry], owner: &str, since: u64, probe: &Probe) -> Self {
         let ahead = entries
             .iter()
-            .filter(|entry| entry.state == State::Waiting && entry.owner != owner && (entry.since_ms, entry.owner.as_str()) < (since, owner))
+            .filter(|entry| {
+                entry.state == State::Waiting && entry.owner != owner && (entry.since_ms, entry.owner.as_str()) < (since, owner)
+            })
             .count();
         let running: Vec<&Entry> = entries.iter().filter(|entry| entry.state == State::Running).collect();
         let holdings: Vec<Holding> = running
@@ -480,7 +512,12 @@ struct Unshared<R> {
 /// Reads the ledger in `dir` (or `local`) under its lock, drops what dead runs
 /// held, applies `change` and writes it back if it changed. When the write
 /// fails, `local` takes this run's entries as `change` left them.
-fn transact<R>(dir: Option<&Path>, owner: &str, local: &mut Vec<Entry>, change: impl FnOnce(&mut Vec<Entry>) -> R) -> Result<R, Unshared<R>> {
+fn transact<R>(
+    dir: Option<&Path>,
+    owner: &str,
+    local: &mut Vec<Entry>,
+    change: impl FnOnce(&mut Vec<Entry>) -> R,
+) -> Result<R, Unshared<R>> {
     let Some(dir) = dir else { return Ok(change(local)) };
     let unread = |error| Unshared { error, ran: None };
     let lock = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK)).map_err(unread)?;
@@ -564,7 +601,11 @@ mod tests {
     const HELPER: &str = "UNONE_TEST_MEMORY_HELPER";
 
     fn fixed(available: u64, total: u64, reserve: u64) -> Probe {
-        Probe { memory: Box::new(move || Some(Memory { total, available })), using: Box::new(|_| Some(0)), reserve: Box::new(move |_| reserve) }
+        Probe {
+            memory: Box::new(move || Some(Memory { total, available })),
+            using: Box::new(|_| Some(0)),
+            reserve: Box::new(move |_| reserve),
+        }
     }
 
     fn micros() -> u128 {
@@ -663,7 +704,11 @@ mod tests {
         // Other programs left 6 GiB of 64: less than half the 16 GiB reserve.
         let mut short = Ledger::open_in(Some(dir.path().to_path_buf()), "p", fixed(6 * GIB, 64 * GIB, 16 * GIB));
         let wait = short.try_start(GIB, "t", || (0, ())).unwrap_err();
-        assert!(wait.sentence().contains("with no test running on the machine one starts once more than 8.0 GB is free"), "{}", wait.sentence());
+        assert!(
+            wait.sentence().contains("with no test running on the machine one starts once more than 8.0 GB is free"),
+            "{}",
+            wait.sentence()
+        );
         drop(short);
         // 9 GiB: a 12 GiB test cannot fit beside the reserve, but runs alone.
         let mut alone = Ledger::open_in(Some(dir.path().to_path_buf()), "p", fixed(9 * GIB, 64 * GIB, 16 * GIB));
@@ -692,7 +737,11 @@ mod tests {
         // A directory where the ledger file goes: it reads as empty and cannot be written.
         fs::create_dir(dir.path().join(LEDGER)).unwrap();
         let (first, ()) = ledger.try_start(8 * GIB, "a", || (0, ())).unwrap();
-        assert!(ledger.problem.as_deref().is_some_and(|problem| problem.contains(&dir.path().display().to_string())), "{:?}", ledger.problem);
+        assert!(
+            ledger.problem.as_deref().is_some_and(|problem| problem.contains(&dir.path().display().to_string())),
+            "{:?}",
+            ledger.problem
+        );
         assert!(ledger.dir().is_none());
         // The test that started when the write failed still counts.
         for _ in 0..2 {

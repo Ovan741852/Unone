@@ -27,7 +27,9 @@ pub struct DataAssetDecl {
     pub on_demand: bool,
 }
 
-fn is_false(value: &bool) -> bool { !*value }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 /// Declared data assets and the bytes the host delivered for them.
 #[derive(Debug, Default)]
@@ -42,10 +44,7 @@ pub(crate) struct DataAssets {
 impl DataAssets {
     /// Every declaration needs bytes and every delivery a declaration, so a
     /// host that forgets an asset fails at load instead of mid-game.
-    pub(crate) fn new(
-        decls: Vec<DataAssetDecl>,
-        mut delivered: BTreeMap<String, Vec<u8>>,
-    ) -> Result<Self, Box<Diagnostic>> {
+    pub(crate) fn new(decls: Vec<DataAssetDecl>, mut delivered: BTreeMap<String, Vec<u8>>) -> Result<Self, Box<Diagnostic>> {
         let mut assets = Self::default();
         for decl in decls {
             if assets.decls.contains_key(&decl.id) {
@@ -59,7 +58,10 @@ impl DataAssets {
             }
             if decl.on_demand {
                 if decl.loader != "bytes" || delivered.contains_key(&decl.id) {
-                    return Err(error("ASSET_DEFERRED_INVALID", format!("Deferred asset {} requires the bytes loader and post-load delivery", decl.id)));
+                    return Err(error(
+                        "ASSET_DEFERRED_INVALID",
+                        format!("Deferred asset {} requires the bytes loader and post-load delivery", decl.id),
+                    ));
                 }
                 assets.deferred.declare(&decl.id);
                 assets.decls.insert(decl.id.clone(), decl);
@@ -95,17 +97,12 @@ impl DataAssets {
     /// nothing, so a decoded asset is held once; development builds keep a
     /// copy so a hot-reloaded VM or a replaced loader can decode again.
     pub(crate) fn take(&mut self, id: &str) -> Option<Vec<u8>> {
-        if cfg!(feature = "preview-tools") {
-            self.bytes.get(id).cloned()
-        } else {
-            self.bytes.remove(id)
-        }
+        if cfg!(feature = "preview-tools") { self.bytes.get(id).cloned() } else { self.bytes.remove(id) }
     }
 }
 
 pub(crate) fn valid_loader_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 fn error(code: &str, explanation: String) -> Box<Diagnostic> {
@@ -118,9 +115,7 @@ type ProjectDataAssets = (Vec<DataAssetDecl>, BTreeMap<String, Vec<u8>>);
 
 /// Declarations and bytes for a project on disk, read from its asset manifest.
 #[cfg(feature = "dev-tools")]
-pub(crate) fn read_from_project(
-    paths: &crate::project::ProjectPaths,
-) -> Result<ProjectDataAssets, Box<Diagnostic>> {
+pub(crate) fn read_from_project(paths: &crate::project::ProjectPaths) -> Result<ProjectDataAssets, Box<Diagnostic>> {
     if paths.asset_manifest.is_none() {
         return Ok(Default::default());
     }
@@ -134,9 +129,8 @@ pub(crate) fn read_from_project(
             continue;
         }
         let path = crate::project::resolve_project_path(&paths.root, &asset.source)?;
-        let data = std::fs::read(&path).map_err(|e| {
-            error("ASSET_DATA_READ_FAILED", format!("Data asset '{}': {}: {e}", asset.id, path.display()))
-        })?;
+        let data = std::fs::read(&path)
+            .map_err(|e| error("ASSET_DATA_READ_FAILED", format!("Data asset '{}': {}: {e}", asset.id, path.display())))?;
         bytes.insert(asset.id.clone(), data);
         decls.push(decl);
     }

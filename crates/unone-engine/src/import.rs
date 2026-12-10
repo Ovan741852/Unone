@@ -68,7 +68,9 @@ pub struct ImportReport {
 fn error(code: &str, message: impl Into<String>) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(code, "Asset import failed", message.into()))
 }
-fn sha256(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
 
 /// A relative path that stays inside its root.
 fn contained(root: &Path, relative: &str) -> Result<PathBuf, Box<Diagnostic>> {
@@ -96,26 +98,48 @@ fn expand(text: &str) -> Option<String> {
 /// Where each declared root is on this machine: the local file, then the
 /// UNONE_IMPORT_ROOT_<NAME> variable, then the first existing candidate.
 fn resolve_roots(project: &Path, config: &crate::ImportConfig) -> BTreeMap<String, Option<PathBuf>> {
-    let local: BTreeMap<String, String> = std::fs::read(project.join(LOCAL_ROOTS_FILE)).ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    config.roots.iter().map(|(name, root)| {
-        let variable = format!("UNONE_IMPORT_ROOT_{}", name.to_ascii_uppercase().replace('-', "_"));
-        let found = local.get(name).cloned().or_else(|| std::env::var(variable).ok()).into_iter()
-            .chain(root.candidates.iter().filter_map(|c| expand(c)))
-            .map(PathBuf::from).find(|path| path.is_dir());
-        (name.clone(), found)
-    }).collect()
+    let local: BTreeMap<String, String> =
+        std::fs::read(project.join(LOCAL_ROOTS_FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    config
+        .roots
+        .iter()
+        .map(|(name, root)| {
+            let variable = format!("UNONE_IMPORT_ROOT_{}", name.to_ascii_uppercase().replace('-', "_"));
+            let found = local
+                .get(name)
+                .cloned()
+                .or_else(|| std::env::var(variable).ok())
+                .into_iter()
+                .chain(root.candidates.iter().filter_map(|c| expand(c)))
+                .map(PathBuf::from)
+                .find(|path| path.is_dir());
+            (name.clone(), found)
+        })
+        .collect()
 }
 
-enum Input<'a> { Root { root: &'a str, path: &'a str }, Asset(&'a str) }
+enum Input<'a> {
+    Root { root: &'a str, path: &'a str },
+    Asset(&'a str),
+}
 fn parse_input(text: &str) -> Result<Input<'_>, Box<Diagnostic>> {
-    if let Some(id) = text.strip_prefix("asset:") { return Ok(Input::Asset(id)); }
-    let (root, path) = text.split_once(':').filter(|(r, p)| !r.is_empty() && !p.is_empty())
+    if let Some(id) = text.strip_prefix("asset:") {
+        return Ok(Input::Asset(id));
+    }
+    let (root, path) = text
+        .split_once(':')
+        .filter(|(r, p)| !r.is_empty() && !p.is_empty())
         .ok_or_else(|| error("IMPORT_INPUT_INVALID", format!("'{text}' must be <root>:<path> or asset:<id>")))?;
     Ok(Input::Root { root, path })
 }
 
-struct Importer { module: String, module_sha256: String, source: String, node: String, definition: crate::ImportNodeDefinition }
+struct Importer {
+    module: String,
+    module_sha256: String,
+    source: String,
+    node: String,
+    definition: crate::ImportNodeDefinition,
+}
 
 /// Brings every imported asset's file up to date. Projects without imports
 /// return at once; a project or manifest that cannot be read is left to the
@@ -123,17 +147,23 @@ struct Importer { module: String, module_sha256: String, source: String, node: S
 pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnostic>> {
     let Ok((config, paths)) = crate::ProjectPaths::discover(project_root) else { return Ok(ImportReport::default()) };
     let config: ProjectConfig = config;
-    if paths.asset_manifest.is_none() { return Ok(ImportReport::default()); }
+    if paths.asset_manifest.is_none() {
+        return Ok(ImportReport::default());
+    }
     let Ok(manifest) = crate::asset::load_declared_manifest(&paths) else { return Ok(ImportReport::default()) };
     let imported: Vec<&AssetSpec> = manifest.assets.iter().filter(|a| a.import.is_some()).collect();
     let report = ImportReport { imports: imported.len(), ..ImportReport::default() };
-    if imported.is_empty() { return Ok(report); }
+    if imported.is_empty() {
+        return Ok(report);
+    }
     let root = paths.root.clone();
     let import_config = config.import.clone().unwrap_or_default();
     let roots = resolve_roots(&root, &import_config);
     let stamp_path = root.join(STAMP_FILE);
     let config_digest = stamp_config_digest(&config, &imported);
-    if let Some(report) = stamped_report(&stamp_path, &roots, &config_digest) { return Ok(report); }
+    if let Some(report) = stamped_report(&stamp_path, &roots, &config_digest) {
+        return Ok(report);
+    }
     let _ = std::fs::remove_file(&stamp_path);
     // Each file is stamped before it is read, so a change while reading shows next time.
     let mut files: BTreeMap<PathBuf, Option<FileStamp>> = BTreeMap::new();
@@ -146,23 +176,33 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
     let wiring = Wiring { config: &import_config, importers: &importers, by_id: &by_id };
     let order = import_order(&wiring.dependencies(&imported)?)?;
     let mut run = ImportRun::new(&root, roots, &importers, &by_id, files, report);
-    for id in order { run.import_asset(id)?; }
+    for id in order {
+        run.import_asset(id)?;
+    }
     run.write_provenance()?;
     Ok(run.write_stamp(&stamp_path, config_digest))
 }
 
 /// Reads and describes each registered importer's module, stamping it first.
-fn load_importers(root: &Path, config: &crate::ImportConfig, files: &mut BTreeMap<PathBuf, Option<FileStamp>>) -> Result<BTreeMap<String, Importer>, Box<Diagnostic>> {
+fn load_importers(
+    root: &Path,
+    config: &crate::ImportConfig,
+    files: &mut BTreeMap<PathBuf, Option<FileStamp>>,
+) -> Result<BTreeMap<String, Importer>, Box<Diagnostic>> {
     let mut importers = BTreeMap::new();
     for (name, spec) in &config.importers {
         let module = contained(root, &spec.module)?;
         files.insert(module.clone(), file_stamp(&module));
-        let source = std::fs::read_to_string(module)
-            .map_err(|e| error("IMPORTER_MODULE_MISSING", format!("{}: {e}", spec.module)))?;
-        let definition = crate::describe_import_nodes(&spec.module, &source).map_err(|e| error("IMPORTER_INVALID", e))?
-            .into_iter().find(|n| n.name == spec.node)
+        let source = std::fs::read_to_string(module).map_err(|e| error("IMPORTER_MODULE_MISSING", format!("{}: {e}", spec.module)))?;
+        let definition = crate::describe_import_nodes(&spec.module, &source)
+            .map_err(|e| error("IMPORTER_INVALID", e))?
+            .into_iter()
+            .find(|n| n.name == spec.node)
             .ok_or_else(|| error("IMPORTER_NODE_MISSING", format!("{} has no node '{}'", spec.module, spec.node)))?;
-        importers.insert(name.clone(), Importer { module: spec.module.clone(), module_sha256: sha256(source.as_bytes()), source, node: spec.node.clone(), definition });
+        importers.insert(
+            name.clone(),
+            Importer { module: spec.module.clone(), module_sha256: sha256(source.as_bytes()), source, node: spec.node.clone(), definition },
+        );
     }
     Ok(importers)
 }

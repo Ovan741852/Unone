@@ -14,14 +14,20 @@ use mp3lame_encoder::{Builder, DualPcm, FlushGap, MonoPcm, Quality, VbrMode};
 const VBR_QUALITY: Quality = Quality::Nice;
 
 fn sample16(sample: i32, bits: u32) -> i16 {
-    match bits { 8 => (sample << 8) as i16, 16 => sample as i16, _ => (sample >> 8) as i16 }
+    match bits {
+        8 => (sample << 8) as i16,
+        16 => sample as i16,
+        _ => (sample >> 8) as i16,
+    }
 }
 
 /// The MP3 stream of a PCM WAV file's samples (mono or stereo).
 pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
     let pcm = crate::flac::read_wav(wav)?;
     let channels = pcm.channels.len();
-    if channels > 2 { return Err(format!("MP3 holds mono or stereo, not {channels} channels")); }
+    if channels > 2 {
+        return Err(format!("MP3 holds mono or stereo, not {channels} channels"));
+    }
     let samples: Vec<Vec<i16>> = pcm.channels.iter().map(|c| c.iter().map(|&s| sample16(s, pcm.bits)).collect()).collect();
     let fail = |what: &str, e: &dyn std::fmt::Debug| format!("LAME {what}: {e:?}");
     let mut builder = Builder::new().ok_or("LAME could not be initialised")?;
@@ -69,7 +75,11 @@ mod tests {
     fn wav(rate: u32, channels: &[Vec<i16>]) -> Vec<u8> {
         let n = channels.len() as u16;
         let mut data = Vec::new();
-        for f in 0..channels[0].len() { for c in channels { data.extend_from_slice(&c[f].to_le_bytes()); } }
+        for f in 0..channels[0].len() {
+            for c in channels {
+                data.extend_from_slice(&c[f].to_le_bytes());
+            }
+        }
         let mut out = b"RIFF".to_vec();
         out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
         out.extend_from_slice(b"WAVEfmt ");
@@ -99,7 +109,9 @@ mod tests {
         let n = 50_000;
         let tone: Vec<i16> = (0..n).map(|i| (9000.0 * (i as f64 * 0.05).sin()) as i16).collect();
         let other: Vec<i16> = tone.iter().map(|&s| s / 3).collect();
-        for (rate, channels) in [(22050, vec![tone.clone(), other.clone()]), (22050, vec![tone.clone()]), (44100, vec![other.clone(), tone.clone()])] {
+        for (rate, channels) in
+            [(22050, vec![tone.clone(), other.clone()]), (22050, vec![tone.clone()]), (44100, vec![other.clone(), tone.clone()])]
+        {
             let source = wav(rate, &channels);
             let mp3 = encode_wav(&source).unwrap();
             assert_eq!(mp3[0], 0xFF, "the stream starts with a frame, no ID3");
@@ -116,4 +128,3 @@ mod tests {
         assert!(encode_wav(&wav(22050, &[tone.clone(), tone.clone(), tone])).unwrap_err().contains("mono or stereo"));
     }
 }
-

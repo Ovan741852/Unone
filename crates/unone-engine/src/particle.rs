@@ -318,33 +318,19 @@ impl ParticleDefinition {
             .iter()
             .map(|e| {
                 u64::from(e.count)
-                    * duration_frames
-                        .saturating_sub(u64::from(e.start_delay_frames))
-                        .div_ceil(u64::from(e.interval_frames.max(1)))
+                    * duration_frames.saturating_sub(u64::from(e.start_delay_frames)).div_ceil(u64::from(e.interval_frames.max(1)))
             })
             .sum()
     }
     /// The most particles a looping effect has alive at once.
     fn window_capacity(&self) -> u64 {
-        self.emitters
-            .iter()
-            .map(|e| u64::from(e.count) * u64::from(e.lifetime_frames).div_ceil(u64::from(e.interval_frames.max(1))))
-            .sum()
+        self.emitters.iter().map(|e| u64::from(e.count) * u64::from(e.lifetime_frames).div_ceil(u64::from(e.interval_frames.max(1)))).sum()
     }
     fn capacity(&self) -> u64 {
-        if self.looping {
-            self.window_capacity()
-        } else {
-            self.capacity_for(u64::from(self.duration_frames))
-        }
+        if self.looping { self.window_capacity() } else { self.capacity_for(u64::from(self.duration_frames)) }
     }
     /// Pure sampling supports deterministic frame scrubbing without advancing a game.
-    pub fn sample(
-        &self,
-        seed: u64,
-        age: u64,
-        position: Vec3,
-    ) -> Result<Vec<ParticleSnapshot>, String> {
+    pub fn sample(&self, seed: u64, age: u64, position: Vec3) -> Result<Vec<ParticleSnapshot>, String> {
         self.validate()?;
         validate_particle_vector(position)?;
         let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
@@ -362,53 +348,15 @@ mod tests {
     fn batch_origins_are_bounded_atomic_and_share_a_handle() {
         let mut world = ParticleWorld::default();
         crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
-        let h = world
-            .play_batch(
-                "spark",
-                vec![
-                    Vec3::default(),
-                    Vec3 {
-                        x: 10.,
-                        y: 0.,
-                        z: 0.,
-                    },
-                ],
-                42,
-                0,
-                1.0,
-                0.0,
-            )
-            .unwrap();
+        let h = world.play_batch("spark", vec![Vec3::default(), Vec3 { x: 10., y: 0., z: 0. }], 42, 0, 1.0, 0.0).unwrap();
         let a = world.snapshot(1);
         let b = world.snapshot(1);
-        assert_eq!(
-            serde_json::to_value(&a).unwrap(),
-            serde_json::to_value(&b).unwrap()
-        );
+        assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::to_value(&b).unwrap());
         assert!(a.iter().all(|p| p.instance == h));
         let ids: BTreeSet<_> = a.iter().map(|p| &p.id).collect();
         assert_eq!(ids.len(), a.len());
-        assert!(
-            world
-                .play_batch(
-                    "spark",
-                    vec![Vec3 {
-                        x: f64::NAN,
-                        y: 0.,
-                        z: 0.
-                    }],
-                    0,
-                    0,
-                    1.0,
-                    0.0
-                )
-                .is_err()
-        );
-        assert!(
-            world
-                .play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0, 0.0)
-                .is_err()
-        );
+        assert!(world.play_batch("spark", vec![Vec3 { x: f64::NAN, y: 0., z: 0. }], 0, 0, 1.0, 0.0).is_err());
+        assert!(world.play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0, 0.0).is_err());
         assert_eq!(world.stats(1)["active_handles"], 1);
         assert!(world.stop(&h));
         assert_eq!(world.stats(1)["reserved_particles"], 0);
@@ -417,14 +365,8 @@ mod tests {
     fn sampling_is_seeded_seekable_and_backward_compatible() {
         let d = definition();
         let a = d.sample(7, 15, Vec3::default()).unwrap();
-        assert_eq!(
-            serde_json::to_value(&a).unwrap(),
-            serde_json::to_value(d.sample(7, 15, Vec3::default()).unwrap()).unwrap()
-        );
-        assert_ne!(
-            serde_json::to_value(&a).unwrap(),
-            serde_json::to_value(d.sample(8, 15, Vec3::default()).unwrap()).unwrap()
-        );
+        assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::to_value(d.sample(7, 15, Vec3::default()).unwrap()).unwrap());
+        assert_ne!(serde_json::to_value(&a).unwrap(), serde_json::to_value(d.sample(8, 15, Vec3::default()).unwrap()).unwrap());
         let first = serde_json::to_value(&a[0]).unwrap();
         assert!(first.get("rotation").is_none());
         assert!(first.get("sprite_shape").is_none());
@@ -441,11 +383,7 @@ mod tests {
         e.lifetime_frames = 100;
         e.emission_shape = ParticleEmissionShape::Point;
         e.velocity_mode = ParticleVelocityMode::Cone;
-        e.direction = Vec3 {
-            x: 1.,
-            y: 0.,
-            z: 0.,
-        };
+        e.direction = Vec3 { x: 1., y: 0., z: 0. };
         e.cone_angle_degrees = 0.;
         e.speed_min = 2.;
         e.speed_max = 2.;
@@ -482,8 +420,7 @@ mod tests {
         assert_eq!(painted.len(), plain.len(), "an image changes what is drawn, not the emission");
         assert!(painted.iter().all(|v| v.texture.as_deref() == Some("asset://fx/heart")));
         assert_eq!(serde_json::to_value(&painted[0]).unwrap()["texture"], "asset://fx/heart");
-        let round: ParticleDefinition =
-            serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        let round: ParticleDefinition = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
         assert_eq!(round.emitters[0].texture.as_deref(), Some("asset://fx/heart"));
         for bad in ["", "   ", "asset://a\nb"] {
             d.emitters[0].texture = Some(bad.into());
@@ -531,7 +468,10 @@ mod tests {
         assert!((p.position.x - x).abs() < 0.05, "{} vs {x}", p.position.x);
         assert!((p.position.y - y).abs() < 0.05, "{} vs {y}", p.position.y);
         let plain = one(|_| {});
-        assert!(d.sample(1, 60, Vec3::default()).unwrap()[0].position.x < plain.sample(1, 60, Vec3::default()).unwrap()[0].position.x, "drag slows the launch");
+        assert!(
+            d.sample(1, 60, Vec3::default()).unwrap()[0].position.x < plain.sample(1, 60, Vec3::default()).unwrap()[0].position.x,
+            "drag slows the launch"
+        );
     }
     #[test]
     fn orbit_turns_the_path_around_the_origin_and_keeps_its_radius() {
@@ -547,14 +487,22 @@ mod tests {
         let r0 = (start.position.x.powi(2) + start.position.y.powi(2)).sqrt();
         let r1 = (half.position.x.powi(2) + half.position.y.powi(2)).sqrt();
         assert!((r0 - r1).abs() < 1e-4, "orbit keeps the distance from the origin");
-        assert!((start.position.x + half.position.x).abs() < 1e-4 && (start.position.y + half.position.y).abs() < 1e-4, "half a turn mirrors the point");
+        assert!(
+            (start.position.x + half.position.x).abs() < 1e-4 && (start.position.y + half.position.y).abs() < 1e-4,
+            "half a turn mirrors the point"
+        );
     }
     #[test]
     fn keys_shape_size_and_colour_over_life() {
         let d = one(|e| {
             e.lifetime_frames = 100;
-            e.size_keys = vec![ParticleSizeKey { t: 0.0, size: 0.0 }, ParticleSizeKey { t: 0.2, size: 20.0 }, ParticleSizeKey { t: 1.0, size: 10.0 }];
-            e.color_keys = vec![ParticleColorKey { t: 0.0, color: [1.0, 1.0, 1.0, 0.0] }, ParticleColorKey { t: 0.1, color: [1.0, 1.0, 1.0, 1.0] }, ParticleColorKey { t: 1.0, color: [1.0, 0.0, 0.0, 0.0] }];
+            e.size_keys =
+                vec![ParticleSizeKey { t: 0.0, size: 0.0 }, ParticleSizeKey { t: 0.2, size: 20.0 }, ParticleSizeKey { t: 1.0, size: 10.0 }];
+            e.color_keys = vec![
+                ParticleColorKey { t: 0.0, color: [1.0, 1.0, 1.0, 0.0] },
+                ParticleColorKey { t: 0.1, color: [1.0, 1.0, 1.0, 1.0] },
+                ParticleColorKey { t: 1.0, color: [1.0, 0.0, 0.0, 0.0] },
+            ];
         });
         let at = |frame| d.sample(1, frame, Vec3::default()).unwrap()[0].clone();
         assert_eq!(at(0).size, 0.0);
@@ -605,14 +553,16 @@ mod tests {
         let mut d = one(|e| {
             e.lifetime_frames = 40;
             e.texture = Some("asset://fx/sheet".into());
-            e.texture_frames = Some(ParticleTextureFrames { columns: 2, rows: 2, count: None, fps: 0.0, random_start: false, blend: false });
+            e.texture_frames =
+                Some(ParticleTextureFrames { columns: 2, rows: 2, count: None, fps: 0.0, random_start: false, blend: false });
         });
         let uv = |d: &ParticleDefinition, frame| d.sample(1, frame, Vec3::default()).unwrap()[0].uv.unwrap();
         assert_eq!(uv(&d, 0), [0.0, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 10), [0.5, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 20), [0.0, 0.5, 0.5, 0.5]);
         assert_eq!(uv(&d, 39), [0.5, 0.5, 0.5, 0.5]);
-        d.emitters[0].texture_frames = Some(ParticleTextureFrames { columns: 4, rows: 1, count: Some(3), fps: 6.0, random_start: false, blend: false });
+        d.emitters[0].texture_frames =
+            Some(ParticleTextureFrames { columns: 4, rows: 1, count: Some(3), fps: 6.0, random_start: false, blend: false });
         assert_eq!(uv(&d, 25), [0.5, 0.0, 0.25, 1.0], "6 fps after 25 frames is the third cell");
         assert_eq!(uv(&d, 35), [0.0, 0.0, 0.25, 1.0], "three frames loop back to the first");
         d.emitters[0].texture = None;
@@ -622,7 +572,25 @@ mod tests {
     fn extensions_are_absent_from_json_until_used() {
         let d = definition();
         let json = serde_json::to_value(&d).unwrap();
-        for key in ["drag", "orbit_velocity", "orbit_axis", "size_keys", "color_keys", "size_random", "rotation_random", "angular_velocity_random", "lifetime_random_frames", "align_to_velocity", "texture_frames", "emission_scale", "noise_strength", "noise_frequency", "noise_speed", "erosion_keys", "erosion_softness"] {
+        for key in [
+            "drag",
+            "orbit_velocity",
+            "orbit_axis",
+            "size_keys",
+            "color_keys",
+            "size_random",
+            "rotation_random",
+            "angular_velocity_random",
+            "lifetime_random_frames",
+            "align_to_velocity",
+            "texture_frames",
+            "emission_scale",
+            "noise_strength",
+            "noise_frequency",
+            "noise_speed",
+            "erosion_keys",
+            "erosion_softness",
+        ] {
             assert!(json["emitters"][0].get(key).is_none(), "{key} is not serialized when off");
         }
         assert!(json.get("loop").is_none(), "loop is not serialized when off");
@@ -654,9 +622,7 @@ mod tests {
             e.emission_radius = 3.;
         }
         let ring = d.sample(42, 0, Vec3::default()).unwrap();
-        assert!(ring.iter().all(|p| {
-            (p.position.x * p.position.x + p.position.z * p.position.z - 9.0).abs() < 0.00001
-        }));
+        assert!(ring.iter().all(|p| { (p.position.x * p.position.x + p.position.z * p.position.z - 9.0).abs() < 0.00001 }));
     }
     #[test]
     fn emitter_delay_stages_authored_effect_phases() {
@@ -691,19 +657,7 @@ mod tests {
         let mut world = ParticleWorld::default();
         crate::Shared::make_mut(&mut world.definitions).insert("trail".into(), d);
         let h = world.play("trail", Vec3::default(), 42, 0, 1.0).unwrap();
-        assert!(
-            world
-                .move_to(
-                    &h,
-                    Vec3 {
-                        x: 5.,
-                        y: 0.,
-                        z: 0.
-                    },
-                    1
-                )
-                .unwrap()
-        );
+        assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
         let samples = world.snapshot(1);
         assert_eq!(samples.len(), 2);
         assert_eq!(samples[0].position.x, 0.);
@@ -712,11 +666,7 @@ mod tests {
         assert_eq!(world.stats(1)["reserved_particles"], 2);
         let samples = world.snapshot(5);
         assert_eq!(samples.len(), 2);
-        assert!(
-            samples
-                .iter()
-                .all(|p| p.id.ends_with("/0") || p.id.ends_with("/1"))
-        );
+        assert!(samples.iter().all(|p| p.id.ends_with("/0") || p.id.ends_with("/1")));
         world.advance(22);
         assert_eq!(world.stats(22)["active_handles"], 0);
         assert_eq!(world.stats(22)["reserved_particles"], 0);
@@ -882,7 +832,10 @@ mod tests {
         assert!(w.iter().all(|p| p.position.z == 0.0), "a zero axis stays still");
         assert_eq!(serde_json::to_value(&w).unwrap(), serde_json::to_value(at(&windy, 120)).unwrap());
         let (a, b) = (at(&windy, 60), at(&windy, 61));
-        assert!(a.iter().zip(&b).all(|(a, b)| (a.position.x - b.position.x).hypot(a.position.y - b.position.y) < 0.1), "the drift is smooth frame to frame");
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| (a.position.x - b.position.x).hypot(a.position.y - b.position.y) < 0.1),
+            "the drift is smooth frame to frame"
+        );
         windy.emitters[0].noise_frequency = 0.0;
         assert!(windy.validate().unwrap_err().starts_with("PARTICLE_NOISE_INVALID"));
     }

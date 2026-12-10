@@ -11,9 +11,7 @@ pub(super) fn assets(ns: &Namespace<'_, Ungated>, loaders: Loaders) -> mlua::Res
     ns.unmigrated("load", loaders.load)?;
     ns.change("request", |sim, id: String| sim.data_assets_mut().deferred.request(&id).map_err(mlua::Error::RuntimeError))?;
     ns.change("release", |sim, id: String| sim.data_assets_mut().deferred.release(&id).map_err(mlua::Error::RuntimeError))?;
-    ns.read("status", |sim, id: String| {
-        sim.data_assets().deferred.status(&id).map(DeferredStatus).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.read("status", |sim, id: String| sim.data_assets().deferred.status(&id).map(DeferredStatus).map_err(mlua::Error::RuntimeError))?;
     ns.unmigrated("registerLoader", loaders.register)?;
     ns.nested("imageGroups", Some("imagePreloads"), image_groups)
 }
@@ -36,7 +34,9 @@ impl IntoLua for DeferredStatus {
 /// hold or drop a declared image group. Requests and reports stay outside
 /// World (see image_groups.rs), and rollback keeps them.
 fn image_groups(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    for (key, request) in [("preload", ImageGroupRequest::Preload), ("load", ImageGroupRequest::Load), ("unload", ImageGroupRequest::Unload)] {
+    for (key, request) in
+        [("preload", ImageGroupRequest::Preload), ("load", ImageGroupRequest::Load), ("unload", ImageGroupRequest::Unload)]
+    {
         ns.change(key, move |sim, name: String| sim.image_groups_mut().request(&name, request).map_err(mlua::Error::RuntimeError))?;
     }
     ns.change("setOwner", |sim, (owner, Demands(demands)): (String, Demands)| {

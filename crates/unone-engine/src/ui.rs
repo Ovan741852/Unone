@@ -65,23 +65,39 @@ mod tests {
         assert_eq!(json["children"][0]["drag"]["axis"], "horizontal");
         assert_eq!(json["children"][0]["drag"]["reverse"], false);
         assert_eq!(json["children"][0]["drag"]["enabled"], true);
-        let mut old = slider.clone(); old.as_object_mut().unwrap().remove("drag");
+        let mut old = slider.clone();
+        old.as_object_mut().unwrap().remove("drag");
         assert!(serde_json::to_value(UiTree::from_json(tree(old)).unwrap()).unwrap()["children"][0].get("drag").is_none());
-        for (field, invalid) in [("axis", serde_json::json!("diagonal")), ("reverse", serde_json::json!(1)), ("enabled", serde_json::json!("true")), ("unknown", serde_json::json!(true))] {
-            let mut node = slider.clone(); node["drag"][field] = invalid;
+        for (field, invalid) in [
+            ("axis", serde_json::json!("diagonal")),
+            ("reverse", serde_json::json!(1)),
+            ("enabled", serde_json::json!("true")),
+            ("unknown", serde_json::json!(true)),
+        ] {
+            let mut node = slider.clone();
+            node["drag"][field] = invalid;
             assert!(UiTree::from_json(tree(node)).is_err(), "{field}");
         }
         for (field, invalid) in [("x", -1.0), ("y", -1.0), ("width", 0.0), ("height", -1.0), ("x", 90.0)] {
-            let mut node = slider.clone(); node["drag"]["track_rect"][field] = invalid.into();
+            let mut node = slider.clone();
+            node["drag"]["track_rect"][field] = invalid.into();
             assert!(UiTree::from_json(tree(node)).unwrap_err().contains("UI_SLIDER_DRAG_INVALID"));
         }
-        let mut node = slider.clone();node["kind"] = "button".into();
+        let mut node = slider.clone();
+        node["kind"] = "button".into();
         assert!(UiTree::from_json(tree(node)).unwrap_err().contains("UI_SLIDER_DRAG_KIND"));
-        let mut node = slider.clone();node.as_object_mut().unwrap().remove("rect");
-        node["anchor"] = "center".into();node["size"] = serde_json::json!({"width":30,"height":10});
+        let mut node = slider.clone();
+        node.as_object_mut().unwrap().remove("rect");
+        node["anchor"] = "center".into();
+        node["size"] = serde_json::json!({"width":30,"height":10});
         assert!(UiTree::from_json(tree(node)).is_ok());
-        let mut local = slider;local["drag"]["track_rect"]["y"] = 1000.into();
-        let local_tree = |node| tree(serde_json::json!({"kind":"scroll_view","id":"list","viewport":{"left":10,"top":10,"width":50,"height":50},"scroll":{},"children":[node]}));
+        let mut local = slider;
+        local["drag"]["track_rect"]["y"] = 1000.into();
+        let local_tree = |node| {
+            tree(
+                serde_json::json!({"kind":"scroll_view","id":"list","viewport":{"left":10,"top":10,"width":50,"height":50},"scroll":{},"children":[node]}),
+            )
+        };
         assert!(UiTree::from_json(local_tree(local.clone())).is_ok());
         local["drag"]["hit_rect"]["x"] = (-1).into();
         assert!(UiTree::from_json(local_tree(local.clone())).is_ok(), "hit tolerance is clipped by the host");
@@ -140,14 +156,13 @@ mod tests {
         value["id"] = "card".into();
         let tree = UiTree::from_json(value).unwrap();
         assert_eq!(tree.children[0].background_for(), Some(&UiBackgroundScope::Screen { screen: true }));
-        assert_eq!(tree.children[1].children()[0].background_for(),
-            Some(&UiBackgroundScope::Component { component: "card".into() }));
+        assert_eq!(tree.children[1].children()[0].background_for(), Some(&UiBackgroundScope::Component { component: "card".into() }));
         assert!(tree.children[2].background_for().is_none());
         let serialized = serde_json::to_value(&tree).unwrap();
         assert_eq!(serialized["children"][0]["id"], "backdrop");
         assert_eq!(serialized["children"][0]["background_for"], serde_json::json!({"screen":true}));
         assert_eq!(serialized["children"][1]["children"][0]["background_for"], serde_json::json!({"component":"card"}));
-        assert_eq!(*tree.children[1].children()[0].rect(), UiRect {x:12.0,y:12.0,width:16.0,height:16.0});
+        assert_eq!(*tree.children[1].children()[0].rect(), UiRect { x: 12.0, y: 12.0, width: 16.0, height: 16.0 });
         assert!(serialized["children"][2].get("background_for").is_none());
         assert!(serde_json::to_value(UiBackgroundScope::Screen { screen: false }).is_err());
     }
@@ -159,7 +174,8 @@ mod tests {
             serde_json::json!({"screen":true,"component":"card"}),
             serde_json::json!({"screen":true,"extra":true}),
             serde_json::json!({"component":"card","extra":true}),
-            serde_json::json!({}), serde_json::json!("screen"),
+            serde_json::json!({}),
+            serde_json::json!("screen"),
             serde_json::json!({"screen":"true"}),
         ] {
             assert!(UiTree::from_json(background_screen(vec![background_panel(scope.clone())])).is_err(), "accepted {scope}");
@@ -179,7 +195,8 @@ mod tests {
     fn a_screen_without_children_is_refused_by_name() {
         // `{}` is what an empty Luau table converts to.
         for children in [serde_json::json!([]), serde_json::json!({})] {
-            let error = UiTree::from_json(serde_json::json!({"kind":"screen","id":"blank","node":"blank","children":children})).unwrap_err();
+            let error =
+                UiTree::from_json(serde_json::json!({"kind":"screen","id":"blank","node":"blank","children":children})).unwrap_err();
             assert!(error.starts_with("UI_SCREEN_EMPTY") && error.contains("'blank'"), "{error}");
         }
     }
@@ -207,8 +224,10 @@ mod tests {
 
     #[test]
     fn background_ownership_cannot_cross_scroll_coordinate_boundaries() {
-        let scroll = |children: Vec<serde_json::Value>| serde_json::json!({"kind":"scroll_view","id":"scroller",
-            "viewport":{"left":10,"top":10,"width":30,"height":30},"scroll":{},"children":children});
+        let scroll = |children: Vec<serde_json::Value>| {
+            serde_json::json!({"kind":"scroll_view","id":"scroller",
+            "viewport":{"left":10,"top":10,"width":30,"height":30},"scroll":{},"children":children})
+        };
         for scope in [serde_json::json!({"screen":true}), serde_json::json!({"component":"card"})] {
             let value = background_screen(vec![background_component(vec![scroll(vec![background_panel(scope)])])]);
             assert!(UiTree::from_json(value).unwrap_err().contains("UI_BACKGROUND_SCOPE"));
@@ -265,35 +284,19 @@ mod tests {
         let node = |i| serde_json::json!({"kind":"text","id":format!("t{i}"),"text":"x","rect":{"x":0,"y":0,"width":1,"height":1}});
         let mut value = serde_json::json!({"kind":"screen","id":"s","node":"test","children":(0..3000).map(node).collect::<Vec<_>>()});
         let error = UiTree::from_json(value.clone()).unwrap_err();
-        assert!(
-            error.contains("UI_NODE_LIMIT")
-                && error.contains("children[2048]")
-                && error.contains("used=2049"),
-            "{error}"
-        );
+        assert!(error.contains("UI_NODE_LIMIT") && error.contains("children[2048]") && error.contains("used=2049"), "{error}");
         value["budget"] = serde_json::json!({"max_nodes":3000});
         let tree = UiTree::from_json(value.clone()).unwrap();
         assert_eq!(tree.usage().logical_nodes, 3000);
         assert_eq!(tree.usage().limit_source, "screen.budget");
-        assert_eq!(
-            serde_json::to_value(tree).unwrap()["budget"]["max_nodes"],
-            3000
-        );
+        assert_eq!(serde_json::to_value(tree).unwrap()["budget"]["max_nodes"], 3000);
         for bad in [0, 16385] {
             value["budget"]["max_nodes"] = bad.into();
-            assert!(
-                UiTree::from_json(value.clone())
-                    .unwrap_err()
-                    .contains("UI_BUDGET_INVALID")
-            );
+            assert!(UiTree::from_json(value.clone()).unwrap_err().contains("UI_BUDGET_INVALID"));
         }
         value["children"] = serde_json::json!([{"kind":"component","id":"group","component":"panel","rect":{"x":0,"y":0,"width":1,"height":1},"children":[node(0)]}]);
         value["budget"]["max_nodes"] = 1.into();
-        assert!(
-            UiTree::from_json(value)
-                .unwrap_err()
-                .contains("children[0].children[0]")
-        );
+        assert!(UiTree::from_json(value).unwrap_err().contains("children[0].children[0]"));
     }
 
     #[test]
@@ -302,12 +305,7 @@ mod tests {
         let tree = UiTree::from_json(value.clone()).unwrap();
         assert_eq!(tree.usage().logical_nodes, 1);
         assert_eq!(tree.usage().render_regions_upper_bound, 9);
-        let UiNode::Image {
-            slice: Some(slice), ..
-        } = tree.children[0]
-        else {
-            panic!()
-        };
+        let UiNode::Image { slice: Some(slice), .. } = tree.children[0] else { panic!() };
         let patches = slice.patches(20.0, 20.0, 200.0, 100.0, 100.0).unwrap();
         assert_eq!(patches.len(), 9);
         assert_eq!(patches[0].1.width, 1.0);
@@ -316,25 +314,12 @@ mod tests {
         for (_, d) in small {
             assert!(d.x + d.width <= 1.0 + 1e-9 && d.y + d.height <= 1.0 + 1e-9);
         }
-        assert!(
-            slice
-                .patches(4.0, 4.0, 100.0, 100.0, 100.0)
-                .unwrap_err()
-                .contains("UI_SLICE_BOUNDS")
-        );
+        assert!(slice.patches(4.0, 4.0, 100.0, 100.0, 100.0).unwrap_err().contains("UI_SLICE_BOUNDS"));
         value["children"][0]["slice"]["pixels_per_unit"] = 0.into();
-        assert!(
-            UiTree::from_json(value.clone())
-                .unwrap_err()
-                .contains("UI_SLICE_INVALID")
-        );
+        assert!(UiTree::from_json(value.clone()).unwrap_err().contains("UI_SLICE_INVALID"));
         value["children"][0]["slice"]["pixels_per_unit"] = 2.into();
         value["children"][0]["fit"] = "cover".into();
-        assert!(
-            UiTree::from_json(value)
-                .unwrap_err()
-                .contains("UI_SLICE_FIT_CONFLICT")
-        );
+        assert!(UiTree::from_json(value).unwrap_err().contains("UI_SLICE_FIT_CONFLICT"));
     }
 
     #[test]
@@ -414,11 +399,11 @@ mod tests {
     #[test]
     fn a_following_component_is_authored_at_the_centre_and_moved_by_its_projected_point() {
         let label = serde_json::json!({"kind": "component", "id": "tag", "component": "name",
-            "follow": {"entity": "npc", "y": -1.0}, "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0},
-            "children": [
-                {"kind": "panel", "id": "tag-paper", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
-                {"kind": "text", "id": "tag-text", "text": "Hu", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
-            ]});
+        "follow": {"entity": "npc", "y": -1.0}, "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0},
+        "children": [
+            {"kind": "panel", "id": "tag-paper", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
+            {"kind": "text", "id": "tag-text", "text": "Hu", "rect": {"x": 47.0, "y": 48.0, "width": 6.0, "height": 2.0}},
+        ]});
         let tree = follow_tree(label.clone()).unwrap();
         assert!(tree.has_follow());
         let json = serde_json::to_value(&tree).unwrap();
@@ -444,11 +429,9 @@ mod tests {
     }
 
     fn anchored(node: serde_json::Value, aspect: f64) -> UiRect {
-        let tree = UiTree::from_json_for_viewport(
-            serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [node]}),
-            aspect,
-        )
-        .unwrap();
+        let tree =
+            UiTree::from_json_for_viewport(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [node]}), aspect)
+                .unwrap();
         *tree.children[0].rect()
     }
 
@@ -477,10 +460,7 @@ mod tests {
 
         assert!((wide.width * UI_REFERENCE_ASPECT / wide.height - 3.0).abs() < 1e-9);
         assert!((tall.width * (9.0 / 16.0) / tall.height - 3.0).abs() < 1e-9);
-        assert!(
-            tall.width > wide.width,
-            "a narrow screen needs more design width for the same shape"
-        );
+        assert!(tall.width > wide.width, "a narrow screen needs more design width for the same shape");
     }
 
     #[test]
@@ -582,18 +562,9 @@ mod tests {
         assert!(matches!(tree.children[0], UiNode::Component { .. }));
         assert_eq!(tree.children[0].id(), "toolbar");
         assert_eq!(tree.children[0].children().len(), 3);
-        assert_eq!(
-            serde_json::to_value(tree.children[0].children()[0].clone()).unwrap()["kind"],
-            "image"
-        );
-        assert_eq!(
-            serde_json::to_value(tree.children[0].children()[0].clone()).unwrap()["alt"],
-            "Unone"
-        );
-        assert_eq!(
-            serde_json::to_value(tree.children[0].children()[2].clone()).unwrap()["kind"],
-            "slider"
-        );
+        assert_eq!(serde_json::to_value(tree.children[0].children()[0].clone()).unwrap()["kind"], "image");
+        assert_eq!(serde_json::to_value(tree.children[0].children()[0].clone()).unwrap()["alt"], "Unone");
+        assert_eq!(serde_json::to_value(tree.children[0].children()[2].clone()).unwrap()["kind"], "slider");
     }
 
     #[test]
@@ -603,20 +574,20 @@ mod tests {
                 "kind": "component", "id": "group", "component": "ui.group", "rect": {"x": 0, "y": 0, "width": 100, "height": 100},
                 "children": [{"kind": "text", "id": "same", "text": "a", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}}]
             }, {"kind": "text", "id": "same", "text": "b", "rect": {"x": 20, "y": 0, "width": 10, "height": 10}}]
-        })).unwrap_err();
+        }))
+        .unwrap_err();
         assert!(duplicate.contains("duplicated"));
 
         let mut node = serde_json::json!({"kind": "text", "id": "leaf", "text": "x", "rect": {"x": 0, "y": 0, "width": 1, "height": 1}});
         for index in (0..17).rev() {
             node = serde_json::json!({"kind": "component", "id": format!("group{index}"), "component": "ui.group", "rect": {"x": 0, "y": 0, "width": 100, "height": 100}, "children": [node]});
         }
-        let depth_error = UiTree::from_json(
-            serde_json::json!({"kind":"screen","id":"screen","node":"screen","children":[node]}),
-        )
-        .unwrap_err();
+        let depth_error =
+            UiTree::from_json(serde_json::json!({"kind":"screen","id":"screen","node":"screen","children":[node]})).unwrap_err();
         assert!(depth_error.contains("maximum component nesting depth"));
 
-        let mut within_limit = serde_json::json!({"kind": "text", "id": "leaf_ok", "text": "x", "rect": {"x": 0, "y": 0, "width": 1, "height": 1}});
+        let mut within_limit =
+            serde_json::json!({"kind": "text", "id": "leaf_ok", "text": "x", "rect": {"x": 0, "y": 0, "width": 1, "height": 1}});
         for index in (0..16).rev() {
             within_limit = serde_json::json!({"kind": "component", "id": format!("ok{index}"), "component": "ui.group", "rect": {"x": 0, "y": 0, "width": 100, "height": 100}, "children": [within_limit]});
         }
@@ -627,12 +598,7 @@ mod tests {
     fn node_types_have_stable_typed_shape() {
         let _ = UiNode::Text {
             id: "text".to_string(),
-            rect: UiRect {
-                x: 0.0,
-                y: 0.0,
-                width: 1.0,
-                height: 1.0,
-            },
+            rect: UiRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
             text: "hello".to_string(),
             style: None,
         };

@@ -100,10 +100,7 @@ impl<'a> Parser<'a> {
         }
         ensure_non_empty("node id", &raw.id)?;
         if !self.ids.insert(raw.id.clone()) {
-            return Err(format!(
-                "ui.setRoot node id '{}' is duplicated",
-                raw.id
-            ));
+            return Err(format!("ui.setRoot node id '{}' is duplicated", raw.id));
         }
         Ok(())
     }
@@ -130,10 +127,15 @@ impl SharedRules<'_> {
         let id = &raw.id;
         let batch_keys = Fields::QUADS | Fields::CONTENT | Fields::TRANSFORM | Fields::PIXEL_SNAP;
         self.only_where_accepted(batch_keys, || {
-            format!("UI_IMAGE_BATCH_KIND: '{id}' has kind '{}'; only image_batch nodes accept {}", raw.kind, listed(&batch_keys.names(), "and"))
+            format!(
+                "UI_IMAGE_BATCH_KIND: '{id}' has kind '{}'; only image_batch nodes accept {}",
+                raw.kind,
+                listed(&batch_keys.names(), "and")
+            )
         })?;
         if let Some(stage_only) = self.spec.and_then(|spec| spec.stage_only.as_ref())
-            && raw.uses_anchor_placement() {
+            && raw.uses_anchor_placement()
+        {
             return Err((stage_only.anchored)(id));
         }
         self.only_where_accepted(Fields::EXPANDED, || format!("ui.setRoot node '{id}' only supports expanded on combobox"))?;
@@ -165,7 +167,8 @@ impl SharedRules<'_> {
             format!("UI_TEXT_INPUT_KIND: '{id}' accepts editing fields only on text_input")
         })?;
         if let Some(stage_only) = self.spec.and_then(|spec| spec.stage_only.as_ref())
-            && local {
+            && local
+        {
             return Err((stage_only.in_scroll)(id));
         }
         Ok(())
@@ -204,19 +207,11 @@ pub(super) fn ensure_asset_id(value: &str) -> Result<(), String> {
         return Err("ui.setRoot image asset must be a stable id such as asset://ui/logo, not a project path or URL".to_string());
     };
     if scheme.is_empty()
-        || !scheme.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
-        })
+        || !scheme.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.'))
         || path.trim().is_empty()
-        || matches!(
-            scheme.to_ascii_lowercase().as_str(),
-            "http" | "https" | "file" | "data"
-        )
+        || matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "file" | "data")
     {
-        return Err(
-            "ui.setRoot image asset must be a stable non-URL id such as asset://ui/logo"
-                .to_string(),
-        );
+        return Err("ui.setRoot image asset must be a stable non-URL id such as asset://ui/logo".to_string());
     }
     Ok(())
 }

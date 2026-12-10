@@ -13,16 +13,19 @@ pub(crate) enum SdkCommand {
     Inspect,
     /// Publisher-only: package this release CLI, host templates and runtimes.
     Pack {
-        #[arg(long)] source_root: PathBuf,
-        #[arg(long, required=true)] runtime: Vec<PathBuf>,
-        #[arg(long)] output: PathBuf,
+        #[arg(long)]
+        source_root: PathBuf,
+        #[arg(long, required = true)]
+        runtime: Vec<PathBuf>,
+        #[arg(long)]
+        output: PathBuf,
     },
 }
 
 pub(crate) fn run(globals: &Globals, command: SdkCommand) -> Result<ExitCode> {
-    let result=match command {
-        SdkCommand::Inspect=>sdk::inspect(globals.sdk.as_deref()),
-        SdkCommand::Pack{source_root,runtime,output}=>sdk::pack(&source_root,&runtime,&output),
+    let result = match command {
+        SdkCommand::Inspect => sdk::inspect(globals.sdk.as_deref()),
+        SdkCommand::Pack { source_root, runtime, output } => sdk::pack(&source_root, &runtime, &output),
     };
-    print_report(result,globals.json)
+    print_report(result, globals.json)
 }

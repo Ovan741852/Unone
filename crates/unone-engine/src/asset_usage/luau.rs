@@ -24,21 +24,16 @@ pub(super) fn scan_luau(text: &str, path: &str, index: &mut AssetUsageIndex) {
             continue;
         }
         if !ids.is_empty()
-            && let Some((name, _, _)) = helpers
-                .iter()
-                .filter(|(_, start, end)| *start < i && i < *end)
-                .min_by_key(|(_, start, end)| end - start)
+            && let Some((name, _, _)) =
+                helpers.iter().filter(|(_, start, end)| *start < i && i < *end).min_by_key(|(_, start, end)| end - start)
         {
-            dependencies
-                .entry(name.clone())
-                .or_default()
-                .extend(ids.iter().cloned());
+            dependencies.entry(name.clone()).or_default().extend(ids.iter().cloned());
         }
         add(index, lines.reference(path, token.offset, ids, kind, None));
     }
-    for (i, token) in tokens.iter().enumerate().filter(|(i, token)| {
-        !token.string && tokens.get(i + 1).is_some_and(|next| next.value == "(")
-    }) {
+    for (i, token) in
+        tokens.iter().enumerate().filter(|(i, token)| !token.string && tokens.get(i + 1).is_some_and(|next| next.value == "("))
+    {
         let Some(name) = called_name(&tokens, i) else {
             continue;
         };
@@ -64,11 +59,9 @@ impl AssetNames {
         for (id, source) in assets {
             by_source.entry(source.clone()).or_default().push(id.clone());
             // Derive complete shorthand names only; arbitrary hyphen prefixes like "shop" produce noisy false families.
-            for start in std::iter::once(0).chain(
-                id.char_indices()
-                    .filter(|(_, ch)| matches!(ch, '/' | '_' | ':'))
-                    .map(|(at, ch)| at + ch.len_utf8()),
-            ) {
+            for start in std::iter::once(0)
+                .chain(id.char_indices().filter(|(_, ch)| matches!(ch, '/' | '_' | ':')).map(|(at, ch)| at + ch.len_utf8()))
+            {
                 let suffix = &id[start..];
                 if suffix.len() >= 3 {
                     by_shorthand.entry(suffix.into()).or_default().insert(id.clone());
@@ -89,11 +82,7 @@ impl AssetNames {
             (ids.clone(), "source_path")
         } else {
             // ponytail: lexical template candidates, not a fabricated call graph. A precomputed name index avoids an assets × strings scan.
-            let ids = self
-                .by_shorthand
-                .get(token.value.as_str())
-                .map(|ids| ids.iter().cloned().collect())
-                .unwrap_or_default();
+            let ids = self.by_shorthand.get(token.value.as_str()).map(|ids| ids.iter().cloned().collect()).unwrap_or_default();
             (ids, if asset_field { "unresolved_asset_literal" } else { "template_prefix" })
         }
     }
@@ -127,14 +116,7 @@ impl<'a> Lines<'a> {
             line,
             column: self.text[self.starts[line - 1]..offset].chars().count() + 1,
             kind: kind.into(),
-            evidence: self
-                .lines
-                .get(line - 1)
-                .unwrap_or(&"")
-                .trim()
-                .chars()
-                .take(300)
-                .collect(),
+            evidence: self.lines.get(line - 1).unwrap_or(&"").trim().chars().take(300).collect(),
             via,
             json_pointer: None,
         }
@@ -145,10 +127,7 @@ impl<'a> Lines<'a> {
 /// is a function declaring itself.
 fn called_name(tokens: &[Token], i: usize) -> Option<String> {
     let mut start = i;
-    while start >= 2
-        && matches!(tokens[start - 1].value.as_str(), "." | ":")
-        && !tokens[start - 2].string
-    {
+    while start >= 2 && matches!(tokens[start - 1].value.as_str(), "." | ":") && !tokens[start - 2].string {
         start -= 2;
     }
     if start > 0 && tokens[start - 1].value == "function" {
@@ -167,26 +146,15 @@ fn named_helpers(tokens: &[Token]) -> Vec<(String, usize, usize)> {
             "function" => {
                 let mut name = String::new();
                 let mut at = i + 1;
-                while let Some(next) = tokens
-                    .get(at)
-                    .filter(|next| !next.string && next.value != "(")
-                {
-                    if next
-                        .value
-                        .chars()
-                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':'))
-                    {
+                while let Some(next) = tokens.get(at).filter(|next| !next.string && next.value != "(") {
+                    if next.value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':')) {
                         name.push_str(&next.value);
                         at += 1;
                     } else {
                         break;
                     }
                 }
-                stack.push((
-                    "function",
-                    (!name.is_empty() && tokens.get(at).is_some_and(|token| token.value == "("))
-                        .then_some((name, i)),
-                ));
+                stack.push(("function", (!name.is_empty() && tokens.get(at).is_some_and(|token| token.value == "(")).then_some((name, i))));
             }
             // Expression-if has no matching end; keep it out of statement blocks.
             "if" if i == 0 || !matches!(tokens[i - 1].value.as_str(), "=" | "(" | "," | "return") => {

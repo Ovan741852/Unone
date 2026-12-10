@@ -29,9 +29,15 @@ pub struct UiScroll {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtual_items: Option<UiVirtualItems>,
 }
-fn vertical_axis() -> String { "vertical".into() }
-fn enabled_scroll() -> bool { true }
-fn scroll_deceleration() -> f64 { 8.0 }
+fn vertical_axis() -> String {
+    "vertical".into()
+}
+fn enabled_scroll() -> bool {
+    true
+}
+fn scroll_deceleration() -> f64 {
+    8.0
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -51,7 +57,9 @@ pub struct UiVirtualItems {
 }
 fn virtual_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
-    if value.as_object().is_some_and(|o| o.is_empty()) { return Ok(Vec::new()); }
+    if value.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(Vec::new());
+    }
     serde_json::from_value(value).map_err(serde::de::Error::custom)
 }
 
@@ -66,7 +74,9 @@ impl UiScroll {
             return Err(format!("UI_SCROLL_DECELERATION: '{id}' needs a finite number in (0, 100] per second"));
         }
         if let Some(r) = self.wheel_rect {
-            if local { return Err(format!("UI_SCROLL_WHEEL_RECT: nested '{id}' uses its viewport only")); }
+            if local {
+                return Err(format!("UI_SCROLL_WHEEL_RECT: nested '{id}' uses its viewport only"));
+            }
             validate_rect(r)?;
         }
         if let Some(v) = &self.virtual_items {
@@ -80,15 +90,21 @@ impl UiVirtualItems {
     fn validate(&self, id: &str, axis: &str, rect: UiRect, materialized: usize) -> Result<(), String> {
         let v = self;
         let mut keys = BTreeSet::new();
-        if axis != "vertical" || v.columns == 0 || v.columns > 1024
+        if axis != "vertical"
+            || v.columns == 0
+            || v.columns > 1024
             || [v.row_height, v.column_width].iter().any(|n| !n.is_finite() || *n <= 0.0)
             || [v.gap_x, v.gap_y].iter().any(|n| !n.is_finite() || *n < 0.0)
             || v.column_width * v.columns as f64 + v.gap_x * (v.columns - 1) as f64 > rect.width + 1e-8
             || !(v.keys.len().div_ceil(v.columns.max(1)) as f64 * (v.row_height + v.gap_y)).is_finite()
-            || v.keys.len() > 100_000 || v.keys.iter().any(|k| k.trim().is_empty() || !keys.insert(k))
+            || v.keys.len() > 100_000
+            || v.keys.iter().any(|k| k.trim().is_empty() || !keys.insert(k))
             || (v.keys.is_empty() && (v.first != 0 || v.last != 0))
-            || (!v.keys.is_empty() && (v.first == 0 || v.first > v.last || v.last > v.keys.len())) {
-            return Err(format!("UI_VIRTUAL_SPEC: '{id}' needs unique stable keys, positive cell size, fitting columns and a valid inclusive range"));
+            || (!v.keys.is_empty() && (v.first == 0 || v.first > v.last || v.last > v.keys.len()))
+        {
+            return Err(format!(
+                "UI_VIRTUAL_SPEC: '{id}' needs unique stable keys, positive cell size, fitting columns and a valid inclusive range"
+            ));
         }
         let expected = if v.keys.is_empty() { 0 } else { v.last - v.first + 1 };
         if materialized != expected {

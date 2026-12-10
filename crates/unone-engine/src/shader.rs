@@ -23,15 +23,9 @@ impl ShaderUniform {
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Float(x) => x.is_finite() && x.abs() <= f32::MAX as f64,
-            Self::Vec2(x) => x
-                .iter()
-                .all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
-            Self::Vec3(x) => x
-                .iter()
-                .all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
-            Self::Vec4(x) => x
-                .iter()
-                .all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
+            Self::Vec2(x) => x.iter().all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
+            Self::Vec3(x) => x.iter().all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
+            Self::Vec4(x) => x.iter().all(|x| x.is_finite() && x.abs() <= f32::MAX as f64),
         }
     }
 
@@ -153,14 +147,37 @@ fn author_name(name: &str, mesh: bool) -> bool {
         || name.contains("__")
         || matches!(
             name,
-            "main" | "uniform" | "varying" | "attribute" | "precision" | "float" | "vec2" | "vec3"
-                | "vec4" | "void" | "in" | "out" | "flat" | "texture" | "texture2D"
+            "main"
+                | "uniform"
+                | "varying"
+                | "attribute"
+                | "precision"
+                | "float"
+                | "vec2"
+                | "vec3"
+                | "vec4"
+                | "void"
+                | "in"
+                | "out"
+                | "flat"
+                | "texture"
+                | "texture2D"
         )
         || (mesh
             && matches!(
                 name,
-                "position" | "uv" | "color" | "normal" | "instanceMatrix" | "modelMatrix" | "viewMatrix"
-                    | "projectionMatrix" | "modelViewMatrix" | "normalMatrix" | "cameraPosition" | "isOrthographic"
+                "position"
+                    | "uv"
+                    | "color"
+                    | "normal"
+                    | "instanceMatrix"
+                    | "modelMatrix"
+                    | "viewMatrix"
+                    | "projectionMatrix"
+                    | "modelViewMatrix"
+                    | "normalMatrix"
+                    | "cameraPosition"
+                    | "isOrthographic"
             ));
     valid_identifier(name) && !reserved
 }
@@ -181,31 +198,41 @@ impl ShaderMaterialDefinition {
         if self.vertex.is_none() && !(self.attributes.is_empty() && self.varyings.is_empty()) {
             return Err("SHADER_DEFINITION_INVALID: attributes and varyings need a vertex stage".into());
         }
-        if self.attributes.len() > MAX_SHADER_ATTRIBUTES || self.attribute_floats() > MAX_SHADER_ATTRIBUTE_FLOATS
-            || self.varyings.len() > MAX_SHADER_VARYINGS || self.samplers.len() > MAX_SHADER_SAMPLERS
+        if self.attributes.len() > MAX_SHADER_ATTRIBUTES
+            || self.attribute_floats() > MAX_SHADER_ATTRIBUTE_FLOATS
+            || self.varyings.len() > MAX_SHADER_VARYINGS
+            || self.samplers.len() > MAX_SHADER_SAMPLERS
         {
             return Err("SHADER_DEFINITION_INVALID: at most 8 attributes of 16 floats in total, 8 varyings and 8 samplers".into());
         }
         let mesh = self.mesh_only();
         let mut names = std::collections::BTreeSet::new();
-        let inputs = self.attributes.iter().map(|a| (a.name.as_str(), a.size))
+        let inputs = self
+            .attributes
+            .iter()
+            .map(|a| (a.name.as_str(), a.size))
             .chain(self.varyings.iter().map(|v| (v.name.as_str(), v.size)))
             .chain(self.samplers.keys().map(|name| (name.as_str(), 1)));
         for (name, size) in inputs {
             if !author_name(name, mesh) || !(1..=4).contains(&size) || self.uniforms.contains_key(name) || !names.insert(name) {
-                return Err(format!(
-                    "SHADER_INPUT_INVALID: '{name}' must be a unique unreserved GLSL identifier of 1..4 floats"
-                ));
+                return Err(format!("SHADER_INPUT_INVALID: '{name}' must be a unique unreserved GLSL identifier of 1..4 floats"));
             }
         }
         for (name, sampler) in &self.samplers {
             match &sampler.source {
                 None => {}
-                Some(ShaderTextureSource::Asset(asset)) if sampler.kind == ShaderSamplerType::Float && !asset.is_empty() && asset.len() <= 256 => {}
-                Some(ShaderTextureSource::Asset(_)) => return Err(format!(
-                    "SHADER_TEXTURE_INVALID: '{name}' reads an asset, which needs a float sampler and a 1..256 byte asset ID")),
-                Some(ShaderTextureSource::Data(_)) => return Err(format!(
-                    "SHADER_TEXTURE_INVALID: '{name}': data textures exist only at runtime; bind them with api.shader.setTexture")),
+                Some(ShaderTextureSource::Asset(asset))
+                    if sampler.kind == ShaderSamplerType::Float && !asset.is_empty() && asset.len() <= 256 => {}
+                Some(ShaderTextureSource::Asset(_)) => {
+                    return Err(format!(
+                        "SHADER_TEXTURE_INVALID: '{name}' reads an asset, which needs a float sampler and a 1..256 byte asset ID"
+                    ));
+                }
+                Some(ShaderTextureSource::Data(_)) => {
+                    return Err(format!(
+                        "SHADER_TEXTURE_INVALID: '{name}': data textures exist only at runtime; bind them with api.shader.setTexture"
+                    ));
+                }
             }
         }
         Ok(())
@@ -219,11 +246,12 @@ impl ShaderMaterialDefinition {
         {
             return Err("SHADER_DEFINITION_INVALID: fragment must define unoneShade, omit #version, and use at most 16384 UTF-8 bytes; see docs/shader-materials.md".into());
         }
-        if self.vertex.as_ref().is_some_and(|vertex| vertex.trim().is_empty()
-            || vertex.len() > MAX_SHADER_SOURCE_BYTES
-            || !vertex.contains("unoneVertex")
-            || vertex.contains("#version"))
-        {
+        if self.vertex.as_ref().is_some_and(|vertex| {
+            vertex.trim().is_empty()
+                || vertex.len() > MAX_SHADER_SOURCE_BYTES
+                || !vertex.contains("unoneVertex")
+                || vertex.contains("#version")
+        }) {
             return Err("SHADER_DEFINITION_INVALID: vertex must define unoneVertex, omit #version, and use at most 16384 UTF-8 bytes; see docs/shader-materials.md".into());
         }
         if self.uniforms.len() > MAX_SHADER_UNIFORMS {
@@ -245,69 +273,46 @@ pub(crate) fn sprite_material<'a>(
     materials: &'a BTreeMap<String, ShaderMaterialDefinition>,
     id: &str,
 ) -> Result<&'a ShaderMaterialDefinition, String> {
-    let definition = materials.get(id).ok_or_else(|| {
-        format!("SHADER_MATERIAL_UNKNOWN: '{id}' is not declared in scene.shader_materials")
-    })?;
+    let definition =
+        materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{id}' is not declared in scene.shader_materials"))?;
     if definition.mesh_only() {
-        return Err(format!(
-            "SHADER_TARGET_UNSUPPORTED: '{id}' has a vertex stage or samplers, which only geometry3d meshes use"
-        ));
+        return Err(format!("SHADER_TARGET_UNSUPPORTED: '{id}' has a vertex stage or samplers, which only geometry3d meshes use"));
     }
     Ok(definition)
 }
 
 impl World {
-    pub(crate) fn set_shader_material(
-        &mut self,
-        entity: &str,
-        material: &str,
-    ) -> Result<(), String> {
+    pub(crate) fn set_shader_material(&mut self, entity: &str, material: &str) -> Result<(), String> {
         sprite_material(&self.shader_materials, material)?;
-        let target = self
-            .entities
-            .get_mut(entity)
-            .ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
+        let target = self.entities.get_mut(entity).ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
         if target.sprite.is_none() {
-            return Err(format!(
-                "SHADER_TARGET_UNSUPPORTED: '{entity}' must have a 2D sprite"
-            ));
+            return Err(format!("SHADER_TARGET_UNSUPPORTED: '{entity}' must have a 2D sprite"));
         }
         target.shader_material = Some(material.into());
-        target.sprite_uniforms.clear(); target.sprite_appearance = None;
+        target.sprite_uniforms.clear();
+        target.sprite_appearance = None;
         Ok(())
     }
 
     pub(crate) fn clear_shader_material(&mut self, entity: &str) -> Result<(), String> {
-        let target = self
-            .entities
-            .get_mut(entity)
-            .ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
+        let target = self.entities.get_mut(entity).ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
         target.shader_material = None;
-        target.sprite_uniforms.clear(); target.sprite_appearance = None;
+        target.sprite_uniforms.clear();
+        target.sprite_appearance = None;
         Ok(())
     }
 
-    pub(crate) fn set_shader_uniform(
-        &mut self,
-        material: &str,
-        name: &str,
-        value: ShaderUniform,
-    ) -> Result<(), String> {
+    pub(crate) fn set_shader_uniform(&mut self, material: &str, name: &str, value: ShaderUniform) -> Result<(), String> {
         if !value.valid() {
-            return Err(
-                "SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into(),
-            );
+            return Err("SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into());
         }
         let definition = crate::Shared::make_mut(&mut self.shader_materials)
             .get_mut(material)
             .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
-        let current = definition.uniforms.get_mut(name).ok_or_else(|| {
-            format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared")
-        })?;
+        let current =
+            definition.uniforms.get_mut(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
         if !current.same_type(&value) {
-            return Err(format!(
-                "SHADER_UNIFORM_TYPE: '{material}.{name}' must retain its declared scalar/vector width"
-            ));
+            return Err(format!("SHADER_UNIFORM_TYPE: '{material}.{name}' must retain its declared scalar/vector width"));
         }
         *current = value;
         Ok(())
@@ -319,25 +324,35 @@ impl World {
     /// texture must exist and match the sampler's type.
     pub(crate) fn set_shader_texture(&mut self, material: &str, sampler: &str, source: Option<ShaderTextureSource>) -> Result<(), String> {
         let definition = self.shader_materials.get(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
-        let declared = definition.samplers.get(sampler)
-            .ok_or_else(|| format!("SHADER_SAMPLER_UNKNOWN: '{material}.{sampler}' is not declared"))?;
+        let declared =
+            definition.samplers.get(sampler).ok_or_else(|| format!("SHADER_SAMPLER_UNKNOWN: '{material}.{sampler}' is not declared"))?;
         match &source {
             None => {}
             Some(ShaderTextureSource::Data(id)) => {
                 let texture = self.data_textures.get(id).ok_or_else(|| format!("DATA_TEXTURE_MISSING: {id}"))?;
                 if texture.format.integer() != (declared.kind == ShaderSamplerType::Int) {
-                    return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' reads {:?} texels; '{id}' is {:?}", declared.kind, texture.format));
+                    return Err(format!(
+                        "SHADER_TEXTURE_TYPE: '{material}.{sampler}' reads {:?} texels; '{id}' is {:?}",
+                        declared.kind, texture.format
+                    ));
                 }
             }
             Some(ShaderTextureSource::Asset(asset))
                 if declared.kind != ShaderSamplerType::Float || asset.is_empty() || asset.len() > 256 =>
             {
-                return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler and a 1..256 byte asset ID for an asset"));
+                return Err(format!(
+                    "SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler and a 1..256 byte asset ID for an asset"
+                ));
             }
             Some(ShaderTextureSource::Asset(_)) => {}
         }
-        crate::Shared::make_mut(&mut self.shader_materials).get_mut(material).expect("checked above")
-            .samplers.get_mut(sampler).expect("checked above").source = source;
+        crate::Shared::make_mut(&mut self.shader_materials)
+            .get_mut(material)
+            .expect("checked above")
+            .samplers
+            .get_mut(sampler)
+            .expect("checked above")
+            .source = source;
         Ok(())
     }
 }
@@ -352,7 +367,8 @@ mod tests {
             "uniforms": {"zoom": 1.0},
             "attributes": [{"name": "cell", "size": 3}],
             "varyings": [{"name": "specular", "size": 4, "interpolation": "flat"}]
-        })).unwrap()
+        }))
+        .unwrap()
     }
     #[test]
     fn stage_interfaces_are_unique_bounded_and_need_a_vertex_stage() {
@@ -369,12 +385,20 @@ mod tests {
         assert!(reject(&|d| d.varyings[0].name = "cell".into()).starts_with("SHADER_INPUT_INVALID"));
         assert!(reject(&|d| d.attributes[0].name = "position".into()).starts_with("SHADER_INPUT_INVALID"), "renderer inputs stay reserved");
         assert!(reject(&|d| d.attributes[0].size = 5).starts_with("SHADER_INPUT_INVALID"));
-        assert!(reject(&|d| d.attributes = (0..5).map(|i| ShaderAttribute { name: format!("a{i}"), size: 4 }).collect()).contains("16 floats"));
-        assert!(reject(&|d| { d.uniforms.insert("color".into(), ShaderUniform::Float(0.)); }).starts_with("SHADER_UNIFORM_INVALID"));
+        assert!(
+            reject(&|d| d.attributes = (0..5).map(|i| ShaderAttribute { name: format!("a{i}"), size: 4 }).collect()).contains("16 floats")
+        );
+        assert!(
+            reject(&|d| {
+                d.uniforms.insert("color".into(), ShaderUniform::Float(0.));
+            })
+            .starts_with("SHADER_UNIFORM_INVALID")
+        );
         assert!(reject(&|d| d.vertex = Some("void main() {}".into())).contains("unoneVertex"));
         // Sprite materials keep their names: only vertex-stage materials see the renderer's inputs.
         let sprite: ShaderMaterialDefinition = serde_json::from_value(serde_json::json!({
-            "fragment": "vec4 unoneShade(vec2 uv, vec4 c) { return c * color.x; }", "uniforms": {"color": 1.0}})).unwrap();
+            "fragment": "vec4 unoneShade(vec2 uv, vec4 c) { return c * color.x; }", "uniforms": {"color": 1.0}}))
+        .unwrap();
         sprite.validate().unwrap();
         let materials = BTreeMap::from([("glow".to_string(), sprite), ("land".to_string(), mesh())]);
         sprite_material(&materials, "glow").unwrap();
@@ -385,7 +409,10 @@ mod tests {
     fn samplers_bind_assets_or_runtime_data_textures_of_their_type() {
         let mut definition = mesh();
         definition.samplers.insert("heights".into(), ShaderSampler { kind: ShaderSamplerType::Int, source: None });
-        definition.samplers.insert("ground".into(), ShaderSampler { kind: ShaderSamplerType::Float, source: Some(ShaderTextureSource::Asset("texture://ground".into())) });
+        definition.samplers.insert(
+            "ground".into(),
+            ShaderSampler { kind: ShaderSamplerType::Float, source: Some(ShaderTextureSource::Asset("texture://ground".into())) },
+        );
         definition.validate().unwrap();
         let as_json = serde_json::to_value(&definition.samplers).unwrap();
         assert_eq!(as_json, serde_json::json!({"ground":{"type":"float","source":{"asset":"texture://ground"}},"heights":{"type":"int"}}));
@@ -411,9 +438,17 @@ mod tests {
         world.set_shader_texture("land", "heights", data("heights")).unwrap();
         assert!(world.set_shader_texture("land", "heights", data("palette")).unwrap_err().starts_with("SHADER_TEXTURE_TYPE"));
         assert!(world.set_shader_texture("land", "heights", data("missing")).unwrap_err().starts_with("DATA_TEXTURE_MISSING"));
-        assert!(world.set_shader_texture("land", "heights", Some(ShaderTextureSource::Asset("texture://x".into()))).unwrap_err().starts_with("SHADER_TEXTURE_TYPE"));
+        assert!(
+            world
+                .set_shader_texture("land", "heights", Some(ShaderTextureSource::Asset("texture://x".into())))
+                .unwrap_err()
+                .starts_with("SHADER_TEXTURE_TYPE")
+        );
         assert!(world.set_shader_texture("land", "nothing", None).unwrap_err().starts_with("SHADER_SAMPLER_UNKNOWN"));
-        assert!(world.remove_data_texture("heights").unwrap_err().starts_with("DATA_TEXTURE_BOUND"), "bound textures cannot vanish under a material");
+        assert!(
+            world.remove_data_texture("heights").unwrap_err().starts_with("DATA_TEXTURE_BOUND"),
+            "bound textures cannot vanish under a material"
+        );
         world.set_shader_texture("land", "heights", None).unwrap();
         world.remove_data_texture("heights").unwrap();
     }

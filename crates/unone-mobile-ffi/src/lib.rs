@@ -1,8 +1,5 @@
 use serde::Serialize;
-use unone_engine::{
-    BundleVerifier, Diagnostic, EngineRuntime,
-    HostProject, HostInputState,
-};
+use unone_engine::{BundleVerifier, Diagnostic, EngineRuntime, HostInputState, HostProject};
 
 mod bundle;
 mod input;
@@ -10,8 +7,8 @@ mod surface;
 
 pub use bundle::{unone_mobile_bundle_begin, unone_mobile_bundle_finish, unone_mobile_bundle_write};
 pub use input::{unone_mobile_set_action, unone_mobile_set_input_frame, unone_mobile_set_pointer, unone_mobile_set_screen_pointer};
-pub use surface::{unone_mobile_pause, unone_mobile_resize, unone_mobile_resume, unone_mobile_surface_lost};
 use surface::SurfaceState;
+pub use surface::{unone_mobile_pause, unone_mobile_resize, unone_mobile_resume, unone_mobile_surface_lost};
 
 #[derive(Debug, Serialize)]
 struct MobileObservation {
@@ -116,9 +113,7 @@ unsafe fn bytes_from_ptr(pointer: *const u8, length: usize) -> Result<Vec<u8>, S
 /// The pointer and length must satisfy `bytes_from_ptr`'s contract.
 unsafe fn str_from_ptr(pointer: *const u8, length: usize) -> Result<String, String> {
     let bytes = unsafe { bytes_from_ptr(pointer, length) }?;
-    std::str::from_utf8(&bytes)
-        .map(str::to_owned)
-        .map_err(|error| format!("payload is not valid UTF-8: {error}"))
+    std::str::from_utf8(&bytes).map(str::to_owned).map_err(|error| format!("payload is not valid UTF-8: {error}"))
 }
 
 #[unsafe(no_mangle)]
@@ -144,12 +139,7 @@ pub unsafe extern "C" fn unone_mobile_shutdown(session: *mut UnoneMobileSession)
 /// `pointer` must reference `length` readable UTF-8 JSON bytes for this call.
 /// The JSON payload contains `project`, `script`, and optional `scene` fields.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_load_project(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-    seed: u64,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_load_project(session: *mut UnoneMobileSession, pointer: *const u8, length: usize, seed: u64) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -185,11 +175,7 @@ pub unsafe extern "C" fn unone_mobile_load_project(
 /// `session` must be live. `pointer` must reference `length` readable UTF-8
 /// JSON bytes for the duration of this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_save_payload(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_set_save_payload(session: *mut UnoneMobileSession, pointer: *const u8, length: usize) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -225,11 +211,7 @@ pub unsafe extern "C" fn unone_mobile_tick(session: *mut UnoneMobileSession) -> 
         return 0;
     }
     let frame = session.pending_input.consume_frame();
-    let result = session
-        .runtime
-        .as_mut()
-        .expect("runtime checked above")
-        .tick_with_input(&frame);
+    let result = session.runtime.as_mut().expect("runtime checked above").tick_with_input(&frame);
     match result {
         Ok(_) => {
             session.write_observation("tick", None);
@@ -244,11 +226,7 @@ pub unsafe extern "C" fn unone_mobile_tick(session: *mut UnoneMobileSession) -> 
 /// `session` must be a live pointer returned by `unone_mobile_init`.
 /// `pointer` must reference `length` readable UTF-8 Luau bytes for this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_reload_script(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_reload_script(session: *mut UnoneMobileSession, pointer: *const u8, length: usize) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -275,9 +253,7 @@ pub unsafe extern "C" fn unone_mobile_reload_script(
 ///
 /// `session` must be a live pointer returned by `unone_mobile_init`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_observation_ptr(
-    session: *const UnoneMobileSession,
-) -> *const u8 {
+pub unsafe extern "C" fn unone_mobile_observation_ptr(session: *const UnoneMobileSession) -> *const u8 {
     let Some(session) = (unsafe { session.as_ref() }) else {
         return std::ptr::null();
     };
@@ -298,9 +274,8 @@ pub unsafe extern "C" fn unone_mobile_observation_len(session: *const UnoneMobil
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unone_engine::parse_input_frame;
     use serde_json::{Value, json};
-
+    use unone_engine::parse_input_frame;
 
     #[test]
     fn mobile_normalized_3d_replay_matches_core_every_frame() {
@@ -308,15 +283,15 @@ mod tests {
         let payload = serde_json::to_vec(&fixture["project"]).unwrap();
         let mut core = HostProject::parse(&payload).unwrap().into_runtime(42).unwrap();
         let session = unone_mobile_init();
-        assert_eq!(unsafe { unone_mobile_load_project(session,payload.as_ptr(),payload.len(),42) },0);
-        assert_eq!(output(session)["world"],serde_json::to_value(core.observe()).unwrap());
+        assert_eq!(unsafe { unone_mobile_load_project(session, payload.as_ptr(), payload.len(), 42) }, 0);
+        assert_eq!(output(session)["world"], serde_json::to_value(core.observe()).unwrap());
         for frame in fixture["frames"].as_array().unwrap() {
             let bytes = serde_json::to_vec(frame).unwrap();
-            assert_eq!(unsafe { unone_mobile_set_input_frame(session,bytes.as_ptr(),bytes.len()) },0);
-            assert_eq!(unsafe { unone_mobile_tick(session) },0);
+            assert_eq!(unsafe { unone_mobile_set_input_frame(session, bytes.as_ptr(), bytes.len()) }, 0);
+            assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
             let expected = core.tick_with_input(&parse_input_frame(&bytes).unwrap()).unwrap();
-            assert_eq!(output(session)["world"],serde_json::to_value(&expected).unwrap());
-            assert_eq!(output(session)["observation_digest"],unone_engine::observation_digest(&expected).unwrap());
+            assert_eq!(output(session)["world"], serde_json::to_value(&expected).unwrap());
+            assert_eq!(output(session)["observation_digest"], unone_engine::observation_digest(&expected).unwrap());
         }
         unsafe { unone_mobile_shutdown(session) };
     }
@@ -394,20 +369,11 @@ return Game
         }))
         .unwrap();
 
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            -1
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, -1);
         let diagnostic = output(session)["diagnostic"].clone();
         assert_eq!(diagnostic["code"], json!("SCENE_INVALID"));
-        assert_eq!(
-            diagnostic["facts"]["source_kind"],
-            json!("host_payload_scene")
-        );
-        assert_eq!(
-            diagnostic["facts"]["location_scope"],
-            json!("scene_fragment")
-        );
+        assert_eq!(diagnostic["facts"]["source_kind"], json!("host_payload_scene"));
+        assert_eq!(diagnostic["facts"]["location_scope"], json!("scene_fragment"));
         assert_eq!(diagnostic["facts"]["pointer_base"], json!("/scene"));
         assert!(diagnostic["facts"]["line"].is_number());
         assert!(diagnostic["facts"]["column"].is_number());
@@ -418,30 +384,10 @@ return Game
     #[test]
     fn c_abi_rejects_negative_scene_fixture_matrix() {
         let fixtures = [
-            (
-                "root-typo",
-                r#"{"entities":[],"typo":true}"#,
-                "SCENE_INVALID",
-                None,
-            ),
-            (
-                "deep-vector-typo",
-                r#"{"entities":[{"id":"player","transform":{"x":0,"y":0,"z":0}}]}"#,
-                "SCENE_INVALID",
-                None,
-            ),
-            (
-                "blank-id",
-                r#"{"entities":[{"id":"  \t"}]}"#,
-                "SCENE_ENTITY_ID_INVALID",
-                Some("/entities/0/id"),
-            ),
-            (
-                "duplicate-id",
-                r#"{"entities":[{"id":"player"},{"id":"player"}]}"#,
-                "SCENE_ENTITY_ID_DUPLICATE",
-                Some("/entities/1/id"),
-            ),
+            ("root-typo", r#"{"entities":[],"typo":true}"#, "SCENE_INVALID", None),
+            ("deep-vector-typo", r#"{"entities":[{"id":"player","transform":{"x":0,"y":0,"z":0}}]}"#, "SCENE_INVALID", None),
+            ("blank-id", r#"{"entities":[{"id":"  \t"}]}"#, "SCENE_ENTITY_ID_INVALID", Some("/entities/0/id")),
+            ("duplicate-id", r#"{"entities":[{"id":"player"},{"id":"player"}]}"#, "SCENE_ENTITY_ID_DUPLICATE", Some("/entities/1/id")),
             (
                 "invalid-geometry",
                 r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player","size":{"x":0,"y":1}}}]}"#,
@@ -454,14 +400,7 @@ return Game
             let session = unone_mobile_init();
             let valid_project = payload();
             assert_eq!(
-                unsafe {
-                    unone_mobile_load_project(
-                        session,
-                        valid_project.as_ptr(),
-                        valid_project.len(),
-                        42,
-                    )
-                },
+                unsafe { unone_mobile_load_project(session, valid_project.as_ptr(), valid_project.len(), 42,) },
                 0,
                 "valid fixture setup"
             );
@@ -473,23 +412,11 @@ return Game
                 "scene": scene,
             }))
             .unwrap();
-            assert_eq!(
-                unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-                -1,
-                "fixture {name}"
-            );
+            assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, -1, "fixture {name}");
             let diagnostic = output(session)["diagnostic"].clone();
             assert_eq!(diagnostic["code"], json!(code), "fixture {name}");
-            assert_eq!(
-                diagnostic["facts"]["source_kind"],
-                json!("host_payload_scene"),
-                "fixture {name}"
-            );
-            assert_eq!(
-                diagnostic["facts"]["location_scope"],
-                json!("scene_fragment"),
-                "fixture {name}"
-            );
+            assert_eq!(diagnostic["facts"]["source_kind"], json!("host_payload_scene"), "fixture {name}");
+            assert_eq!(diagnostic["facts"]["location_scope"], json!("scene_fragment"), "fixture {name}");
             assert_eq!(diagnostic["facts"]["pointer_base"], json!("/scene"));
             assert!(diagnostic["source"].is_null(), "fixture {name}");
             if code == "SCENE_INVALID" {
@@ -505,10 +432,7 @@ return Game
             }
             assert_eq!(unsafe { unone_mobile_tick(session) }, 0, "fixture {name}");
             let after_failed_load = output(session);
-            assert_eq!(
-                after_failed_load["world"]["entities"], before_entities,
-                "failed scene load replaced the mobile runtime: {name}"
-            );
+            assert_eq!(after_failed_load["world"]["entities"], before_entities, "failed scene load replaced the mobile runtime: {name}");
             unsafe { unone_mobile_shutdown(session) };
         }
     }
@@ -516,31 +440,19 @@ return Game
     #[test]
     fn lifecycle_surface_and_pause_resume_preserve_session() {
         let session = unone_mobile_init();
-        assert_eq!(
-            unsafe { unone_mobile_resize(session, 1920, 1080, 3.0, 0.0, 80.0, 0.0, 0.0) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_resize(session, 1920, 1080, 3.0, 0.0, 80.0, 0.0, 0.0) }, 0);
         let project = payload();
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
 
         let action = b"Right";
-        assert_eq!(
-            unsafe { unone_mobile_set_action(session, action.as_ptr(), action.len(), 1) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_set_action(session, action.as_ptr(), action.len(), 1) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         assert_eq!(output(session)["world"]["frame"], json!(1));
         assert_eq!(unsafe { unone_mobile_set_pointer(session, 7.0, 8.0, 1) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         let pointer_tick = output(session);
         assert_eq!(pointer_tick["world"]["frame"], json!(2));
-        assert_eq!(
-            pointer_tick["world"]["entities"]["player"]["transform"],
-            json!({"x": 7.0, "y": 8.0})
-        );
+        assert_eq!(pointer_tick["world"]["entities"]["player"]["transform"], json!({"x": 7.0, "y": 8.0}));
 
         assert_eq!(unsafe { unone_mobile_pause(session) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
@@ -551,10 +463,7 @@ return Game
 
         assert_eq!(unsafe { unone_mobile_surface_lost(session) }, 0);
         assert_eq!(output(session)["surface"], Value::Null);
-        assert_eq!(
-            unsafe { unone_mobile_resize(session, 1080, 1920, 3.0, 50.0, 0.0, 50.0, 90.0) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_resize(session, 1080, 1920, 3.0, 50.0, 0.0, 50.0, 90.0) }, 0);
         assert_eq!(unsafe { unone_mobile_resume(session) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         let resumed = output(session);
@@ -597,18 +506,14 @@ return Game
 
         assert_eq!(unsafe { unone_mobile_surface_lost(session) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
-        assert_eq!(output(session)["world"]["observations"]["tick_insets"],
-                   json!({"left":0,"top":0,"right":0,"bottom":0}));
+        assert_eq!(output(session)["world"]["observations"]["tick_insets"], json!({"left":0,"top":0,"right":0,"bottom":0}));
         unsafe { unone_mobile_shutdown(session) };
     }
 
     #[test]
     fn invalid_surface_returns_semantic_diagnostic() {
         let session = unone_mobile_init();
-        assert_eq!(
-            unsafe { unone_mobile_resize(session, 100, 100, 0.0, 0.0, 0.0, 0.0, 0.0) },
-            -1
-        );
+        assert_eq!(unsafe { unone_mobile_resize(session, 100, 100, 0.0, 0.0, 0.0, 0.0, 0.0) }, -1);
         let value = output(session);
         assert_eq!(value["diagnostic"]["code"], json!("MOBILE_SURFACE_INVALID"));
         assert_eq!(value["diagnostic"]["severity"], json!("ERROR"));
@@ -619,24 +524,15 @@ return Game
     fn script_reload_preserves_world_and_failed_reload_is_explained() {
         let session = unone_mobile_init();
         let project = payload();
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         let bad = b"return broken syntax";
-        assert_eq!(
-            unsafe { unone_mobile_reload_script(session, bad.as_ptr(), bad.len()) },
-            -1
-        );
+        assert_eq!(unsafe { unone_mobile_reload_script(session, bad.as_ptr(), bad.len()) }, -1);
         let error = output(session);
         assert_eq!(error["diagnostic"]["code"], json!("LUAU_RUNTIME_ERROR"));
         assert_eq!(error["diagnostic"]["source"]["file"], json!("scripts/main.luau"));
         let good = SCRIPT.replace("position.x += dt", "position.x += dt * 2");
-        assert_eq!(
-            unsafe { unone_mobile_reload_script(session, good.as_ptr(), good.len()) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_reload_script(session, good.as_ptr(), good.len()) }, 0);
         assert_eq!(output(session)["event"], json!("script_reloaded"));
         unsafe { unone_mobile_shutdown(session) };
     }
@@ -645,70 +541,48 @@ return Game
     fn semantic_input_frame_replaces_actions_for_one_tick() {
         let session = unone_mobile_init();
         let project = payload();
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
         let frame = serde_json::to_vec(&json!({"actions": {"Right": true}})).unwrap();
-        assert_eq!(
-            unsafe { unone_mobile_set_input_frame(session, frame.as_ptr(), frame.len()) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_set_input_frame(session, frame.as_ptr(), frame.len()) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         assert_eq!(output(session)["world"]["frame"], json!(1));
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         let next = output(session);
         assert_eq!(next["world"]["frame"], json!(2));
-        assert!(
-            (next["world"]["entities"]["player"]["transform"]["x"]
-                .as_f64()
-                .unwrap()
-                - 1.0 / 60.0)
-                .abs()
-                < 0.000_001
-        );
+        assert!((next["world"]["entities"]["player"]["transform"]["x"].as_f64().unwrap() - 1.0 / 60.0).abs() < 0.000_001);
         unsafe { unone_mobile_shutdown(session) };
     }
 
     #[test]
-    fn ordered_physical_rejection_preserves_accepted_legacy_input_and_session(){
-        let session=unone_mobile_init();let project=payload();
-        assert_eq!(unsafe{unone_mobile_load_project(session,project.as_ptr(),project.len(),42)},0);
-        let legacy=br#"{"actions":{"Right":true}}"#;
-        assert_eq!(unsafe{unone_mobile_set_input_frame(session,legacy.as_ptr(),legacy.len())},0);
-        let physical=br#"{"physical":{"profile":"ordered_physical_v1","epoch":1,"after_sequence":0,"through_sequence":0,"events":[]}}"#;
-        assert_eq!(unsafe{unone_mobile_set_input_frame(session,physical.as_ptr(),physical.len())},-1);
+    fn ordered_physical_rejection_preserves_accepted_legacy_input_and_session() {
+        let session = unone_mobile_init();
+        let project = payload();
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
+        let legacy = br#"{"actions":{"Right":true}}"#;
+        assert_eq!(unsafe { unone_mobile_set_input_frame(session, legacy.as_ptr(), legacy.len()) }, 0);
+        let physical = br#"{"physical":{"profile":"ordered_physical_v1","epoch":1,"after_sequence":0,"through_sequence":0,"events":[]}}"#;
+        assert_eq!(unsafe { unone_mobile_set_input_frame(session, physical.as_ptr(), physical.len()) }, -1);
         assert!(output(session)["error"].as_str().unwrap().contains("PHYSICAL_UNSUPPORTED"));
-        assert_eq!(unsafe{unone_mobile_tick(session)},0);let snapshot=output(session);
-        assert_eq!(snapshot["world"]["frame"],1);assert!(snapshot["world"].get("physical_input_receipt").is_none());
-        assert!((snapshot["world"]["entities"]["player"]["transform"]["x"].as_f64().unwrap()-1.0/60.0).abs()<1e-6);
-        unsafe{unone_mobile_shutdown(session)};
+        assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
+        let snapshot = output(session);
+        assert_eq!(snapshot["world"]["frame"], 1);
+        assert!(snapshot["world"].get("physical_input_receipt").is_none());
+        assert!((snapshot["world"]["entities"]["player"]["transform"]["x"].as_f64().unwrap() - 1.0 / 60.0).abs() < 1e-6);
+        unsafe { unone_mobile_shutdown(session) };
     }
 
     #[test]
     fn save_payload_bridge_injects_json_before_tick() {
         let session = unone_mobile_init();
         let project = payload_with_script(SAVE_SCRIPT);
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
         let save = serde_json::to_vec(&json!({"version": 1, "node": "brave"})).unwrap();
-        assert_eq!(
-            unsafe { unone_mobile_set_save_payload(session, save.as_ptr(), save.len()) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_set_save_payload(session, save.as_ptr(), save.len()) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
         let value = output(session);
         assert_eq!(value["event"], json!("tick"));
-        assert_eq!(
-            value["world"]["observations"]["loaded_node"],
-            json!("brave")
-        );
-        assert_eq!(
-            value["save_payload"],
-            json!({"version": 1, "node": "brave"})
-        );
+        assert_eq!(value["world"]["observations"]["loaded_node"], json!("brave"));
+        assert_eq!(value["save_payload"], json!({"version": 1, "node": "brave"}));
         unsafe { unone_mobile_shutdown(session) };
     }
 
@@ -725,18 +599,9 @@ return Game
             "dependencies": []
         }))
         .unwrap();
-        assert_eq!(
-            unsafe { unone_mobile_bundle_begin(session, spec.as_ptr(), spec.len()) },
-            0
-        );
-        assert_eq!(
-            unsafe { unone_mobile_bundle_write(session, content.as_ptr(), 6) },
-            0
-        );
-        assert_eq!(
-            unsafe { unone_mobile_bundle_write(session, content[6..].as_ptr(), content.len() - 6) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_bundle_begin(session, spec.as_ptr(), spec.len()) }, 0);
+        assert_eq!(unsafe { unone_mobile_bundle_write(session, content.as_ptr(), 6) }, 0);
+        assert_eq!(unsafe { unone_mobile_bundle_write(session, content[6..].as_ptr(), content.len() - 6) }, 0);
         assert_eq!(unsafe { unone_mobile_bundle_finish(session) }, 0);
         let value = output(session);
         assert_eq!(value["status"], json!("verified"));
@@ -756,23 +621,14 @@ return Game
             "dependencies": []
         }))
         .unwrap();
-        assert_eq!(
-            unsafe { unone_mobile_bundle_begin(session, spec.as_ptr(), spec.len()) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_bundle_begin(session, spec.as_ptr(), spec.len()) }, 0);
         let tampered = b"tampered-bytes";
-        assert_eq!(
-            unsafe { unone_mobile_bundle_write(session, tampered.as_ptr(), tampered.len()) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_bundle_write(session, tampered.as_ptr(), tampered.len()) }, 0);
         assert_eq!(unsafe { unone_mobile_bundle_finish(session) }, -1);
         let value = output(session);
         assert_eq!(value["diagnostic"]["code"], json!("BUNDLE_VERIFY_FAILED"));
         assert_eq!(unsafe { unone_mobile_bundle_finish(session) }, -1);
-        assert_eq!(
-            output(session)["message"],
-            json!("bundle verifier has not started")
-        );
+        assert_eq!(output(session)["message"], json!("bundle verifier has not started"));
         unsafe { unone_mobile_shutdown(session) };
     }
 
@@ -780,20 +636,11 @@ return Game
     fn screen_pointer_bridge_keeps_ui_space_separate_from_world_space() {
         let session = unone_mobile_init();
         let project = payload_with_script(SCREEN_POINTER_SCRIPT);
-        assert_eq!(
-            unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_load_project(session, project.as_ptr(), project.len(), 42) }, 0);
         assert_eq!(unsafe { unone_mobile_set_pointer(session, 3.0, 4.0, 1) }, 0);
-        assert_eq!(
-            unsafe { unone_mobile_set_screen_pointer(session, 20.0, 15.0) },
-            0
-        );
+        assert_eq!(unsafe { unone_mobile_set_screen_pointer(session, 20.0, 15.0) }, 0);
         assert_eq!(unsafe { unone_mobile_tick(session) }, 0);
-        assert_eq!(
-            output(session)["world"]["observations"]["screen_pointer"],
-            json!({"x": 20, "y": 15})
-        );
+        assert_eq!(output(session)["world"]["observations"]["screen_pointer"], json!({"x": 20, "y": 15}));
         unsafe { unone_mobile_shutdown(session) };
     }
 }

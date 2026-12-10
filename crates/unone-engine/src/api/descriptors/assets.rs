@@ -7,7 +7,8 @@ use crate::api::ApiDescriptor;
 pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     vec![
         descriptor(
-            "assets.load", "assets",
+            "assets.load",
+            "assets",
             "Load a data asset (game data, level, table, binary blob; 讀取資料資產) as a frozen value decoded by the loader its manifest entry names.",
             "When game data lives in files: level layouts, balance tables, dialogue, original game binaries. Declare them with kind \"data\" instead of inlining tables in Luau.",
             "The asset must be declared in the asset manifest with kind \"data\"; encoding.decoder selects the loader (\"bytes\" when absent). Textures, meshes and audio are not data assets.",
@@ -27,67 +28,116 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["assets.request", "assets.status", "assets.release", "assets.registerLoader", "bytes.freeze"],
         ),
         descriptor(
-            "assets.request", "assets", "Request an on-demand binary data asset.", "Start streaming declared data when entering a scene.",
+            "assets.request",
+            "assets",
+            "Request an on-demand binary data asset.",
+            "Start streaming declared data when entering a scene.",
             "Only kind data with encoding.on_demand=true and decoder bytes supports explicit requests.",
-            vec![parameter("id","string","Declared on-demand asset id")], "()", vec!["Queue a read for the host"],
+            vec![parameter("id", "string", "Declared on-demand asset id")],
+            "()",
+            vec!["Queue a read for the host"],
             "Loading and ready requests are idempotent. Request again after failure to retry with a fresh token.",
-            vec!["ASSET_NOT_DEFERRED","UI_PURE_VIEW"], "api.assets.request(\"data://intro\")",vec!["assets.status","assets.load","assets.release"],
+            vec!["ASSET_NOT_DEFERRED", "UI_PURE_VIEW"],
+            "api.assets.request(\"data://intro\")",
+            vec!["assets.status", "assets.load", "assets.release"],
         ),
         descriptor(
-            "assets.status", "assets", "Read the state of an on-demand data asset.", "Poll before loading game data.",
-            "Use only for declared on-demand data assets.",vec![parameter("id","string","Declared on-demand asset id")],
-            "{state: idle | loading | ready | failed, error: string?}", vec![], "Only recorded input receipts publish a completion.",
-            vec!["ASSET_NOT_DEFERRED"], "if api.assets.status(id).state == \"ready\" then play(api.assets.load(id)) end",
-            vec!["assets.request","assets.load","assets.release"],
+            "assets.status",
+            "assets",
+            "Read the state of an on-demand data asset.",
+            "Poll before loading game data.",
+            "Use only for declared on-demand data assets.",
+            vec![parameter("id", "string", "Declared on-demand asset id")],
+            "{state: idle | loading | ready | failed, error: string?}",
+            vec![],
+            "Only recorded input receipts publish a completion.",
+            vec!["ASSET_NOT_DEFERRED"],
+            "if api.assets.status(id).state == \"ready\" then play(api.assets.load(id)) end",
+            vec!["assets.request", "assets.load", "assets.release"],
         ),
         descriptor(
-            "assets.release", "assets", "Release the engine's reference to an on-demand data asset.", "Drop a scene's data, or cancel an in-flight request.",
-            "Only on-demand data supports release.",vec![parameter("id","string","Declared on-demand asset id")],"()",
+            "assets.release",
+            "assets",
+            "Release the engine's reference to an on-demand data asset.",
+            "Drop a scene's data, or cancel an in-flight request.",
+            "Only on-demand data supports release.",
+            vec![parameter("id", "string", "Declared on-demand asset id")],
+            "()",
             vec!["Drop staged bytes and cached decoded value; return the asset to idle"],
             "Existing buffer references keep their immutable bytes. A future request creates a fresh generation.",
-            vec!["ASSET_NOT_DEFERRED","UI_PURE_VIEW"],"api.assets.release(\"data://intro\")",vec!["assets.request","assets.status"],
+            vec!["ASSET_NOT_DEFERRED", "UI_PURE_VIEW"],
+            "api.assets.release(\"data://intro\")",
+            vec!["assets.request", "assets.status"],
         ),
         descriptor(
-            "assets.registerLoader", "assets",
+            "assets.registerLoader",
+            "assets",
             "Add a data asset loader at runtime (custom format, 自訂格式), named by encoding.decoder in the asset manifest.",
             "When data uses a format the built-in bytes, text and json loaders do not decode: CSV, a packed level format, an original game's file layout.",
             "Register before the first api.assets.load of an asset that names it. The loader runs synchronously in the game VM, so keep it deterministic. Built-in names are reserved.",
             vec![
                 parameter("name", "string", "Loader name, 1-64 characters of a-z, 0-9, '.', '_' or '-'"),
-                parameter("loader", "AssetLoader", "function(data: buffer, id: string) -> any; data is a frozen buffer of the asset's bytes"),
+                parameter(
+                    "loader",
+                    "AssetLoader",
+                    "function(data: buffer, id: string) -> any; data is a frozen buffer of the asset's bytes",
+                ),
             ],
             "(): no additional data on success.",
             vec!["Change how data assets naming this loader decode"],
             "The result is cached per asset and deep-frozen (tables and buffers). Replacing a loader drops values it decoded, so the next load decodes again; a shipped player can only do that before the first decode, since it releases the bytes.",
-            vec!["ASSET_LOADER_RESERVED for bytes, text or json", "ASSET_LOADER_INVALID for a malformed name", "UI_PURE_VIEW inside renderItem"],
+            vec![
+                "ASSET_LOADER_RESERVED for bytes, text or json",
+                "ASSET_LOADER_INVALID for a malformed name",
+                "UI_PURE_VIEW inside renderItem",
+            ],
             "api.assets.registerLoader(\"csv\", function(data, id) return parseCsv(buffer.tostring(data)) end)",
             vec!["assets.load"],
         ),
         descriptor(
-            "assets.imageGroups.retry", "assets", "Retry a failed held image selector while preserving every owner's demand.",
-            "Respond to an explicit retry after status reports an error.", "The selector must be a named group or an individual texture ID listed in streamable.",
-            vec![parameter("name", "string", "Failed group name or streamable texture ID")], "()",
+            "assets.imageGroups.retry",
+            "assets",
+            "Retry a failed held image selector while preserving every owner's demand.",
+            "Respond to an explicit retry after status reports an error.",
+            "The selector must be a named group or an individual texture ID listed in streamable.",
+            vec![parameter("name", "string", "Failed group name or streamable texture ID")],
+            "()",
             vec!["Starts another host attempt for a held group with an error receipt"],
             "Idle, released, ready or loading groups have no work to retry. Poll status for the new receipt.",
-            vec!["IMAGE_GROUP_UNKNOWN", "UI_PURE_VIEW"], "api.assets.imageGroups.retry(\"town\")",
+            vec!["IMAGE_GROUP_UNKNOWN", "UI_PURE_VIEW"],
+            "api.assets.imageGroups.retry(\"town\")",
             vec!["assets.imageGroups.status", "assets.imageGroups.setOwner"],
         ),
         descriptor(
-            "assets.imageGroups.setOwner", "assets",
+            "assets.imageGroups.setOwner",
+            "assets",
             "Atomically replace a screen or feature's working set of named image groups and individual streamable textures (shared image leases, 單張圖片預載與釋放).",
             "Declare the images an approaching or visible scene needs when another scene, overlay or dialogue can use the same group.",
             "player.image-assets.json declares groups and streamable texture IDs. Up to 128 stable owners can hold 4096 distinct selectors across owners and direct holds.",
-            vec![parameter("owner", "string", "Stable screen or subsystem name (1..128 UTF-8 bytes)"),
-                 parameter("desired", "{[string]: \"preload\" | \"load\"}", "Complete set for this owner; omit a previous selector to release it")],
+            vec![
+                parameter("owner", "string", "Stable screen or subsystem name (1..128 UTF-8 bytes)"),
+                parameter(
+                    "desired",
+                    "{[string]: \"preload\" | \"load\"}",
+                    "Complete set for this owner; omit a previous selector to release it",
+                ),
+            ],
             "(): the host sees the effective set after this tick.",
             vec!["A load outranks a preload; other owners and the direct preload/load API keep their holds"],
             "Validates the entire set first. An unchanged effective set issues no new host plan. The host reports actual readiness through status.",
-            vec!["IMAGE_GROUP_UNKNOWN for an undeclared selector", "IMAGE_GROUP_OWNER_INVALID for an invalid name or mode", "IMAGE_GROUP_OWNER_LIMIT for too many live owners", "IMAGE_PRELOAD_ACTIVE_LIMIT above 4096 held selectors", "UI_PURE_VIEW inside renderItem"],
+            vec![
+                "IMAGE_GROUP_UNKNOWN for an undeclared selector",
+                "IMAGE_GROUP_OWNER_INVALID for an invalid name or mode",
+                "IMAGE_GROUP_OWNER_LIMIT for too many live owners",
+                "IMAGE_PRELOAD_ACTIVE_LIMIT above 4096 held selectors",
+                "UI_PURE_VIEW inside renderItem",
+            ],
             "api.assets.imageGroups.setOwner(\"dialogue\", {[\"dialogue-base\"]=\"load\", [\"next-speaker\"]=\"preload\"})",
             vec!["assets.imageGroups.releaseOwner", "assets.imageGroups.owners", "assets.imageGroups.status"],
         ),
         descriptor(
-            "assets.imageGroups.releaseOwner", "assets",
+            "assets.imageGroups.releaseOwner",
+            "assets",
             "Release all image bundle holds belonging to one screen or subsystem.",
             "Call when a scene, UI overlay, character or session is no longer using its declared groups.",
             "Direct requests and other owners continue to hold their requested groups.",
@@ -100,19 +150,22 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["assets.imageGroups.setOwner", "assets.imageGroups.owners"],
         ),
         descriptor(
-            "assets.imageGroups.owners", "assets",
+            "assets.imageGroups.owners",
+            "assets",
             "Inspect which named scenes or subsystems still hold a named image group or streamable texture ID and at what priority.",
             "Diagnose a shared group that stays resident after a transition, or verify the outgoing owner has released its leases.",
             "Returns named owner demand. Check status and host diagnostics separately for actual decoded readiness and direct/manual consumers.",
             vec![parameter("group", "string", "A named group or individual texture ID declared in streamable")],
             "{[string]: \"preload\" | \"load\"}: detached owner-to-demand table, empty if no named owner holds this group.",
-            vec![], "Read-only query with no host request and no World snapshot change.",
+            vec![],
+            "Read-only query with no host request and no World snapshot change.",
             vec!["IMAGE_GROUP_UNKNOWN for an undeclared selector"],
             "local owners = api.assets.imageGroups.owners(\"dialogue-base\")",
             vec!["assets.imageGroups.setOwner", "assets.imageGroups.releaseOwner", "assets.imageGroups.status"],
         ),
         descriptor(
-            "assets.imageGroups.preload", "assets",
+            "assets.imageGroups.preload",
+            "assets",
             "Ask the official Web player to preload and decode a named group or individual streamable texture ID in the background and hold it (warm the next screen, 預載圖片群組).",
             "When the player approaches a place whose large art (town ground, buildings) should be ready before it is shown, so entering does not pop in.",
             "Declare selectors in player.image-assets.json using groups or streamable. Do not preload the whole catalog: the plan's budget (default 64 MiB / 128 images) bounds what all held groups reserve. Not a way to load data or audio.",
@@ -129,7 +182,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["assets.imageGroups.load", "assets.imageGroups.unload", "assets.imageGroups.status"],
         ),
         descriptor(
-            "assets.imageGroups.load", "assets",
+            "assets.imageGroups.load",
+            "assets",
             "Ask the official Web player to hold a named group or individual streamable texture as the current working set (載入圖片群組).",
             "When the screen that draws the group is entered. A group already preloaded is promoted without decoding again.",
             "Loading is asynchronous and never pauses the simulation; read status to show a loading cue. Unload groups the game no longer needs, or later requests fail the budget.",
@@ -146,7 +200,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["assets.imageGroups.preload", "assets.imageGroups.unload", "assets.imageGroups.status"],
         ),
         descriptor(
-            "assets.imageGroups.unload", "assets",
+            "assets.imageGroups.unload",
+            "assets",
             "Release a named group or a held streamable texture so the official Web player can free its decoded images (卸載圖片群組).",
             "When the player is far from the place, or a screen will not come back soon.",
             "Unload never breaks what is on screen: an image still used by another held group, the scene or a drawn sprite or UI stays. Unloading a group that was never requested does nothing.",
@@ -163,7 +218,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["assets.imageGroups.preload", "assets.imageGroups.load", "assets.imageGroups.status"],
         ),
         descriptor(
-            "assets.imageGroups.status", "assets",
+            "assets.imageGroups.status",
+            "assets",
             "Read the state the host last reported for a named group or individual streamable texture (idle, loading, ready, error, unloaded) and the game's latest request.",
             "To show a loading cue, or to wait for a group before revealing a screen when the art must not pop in.",
             "Do not make game rules depend on it: it describes presentation, and it reads unsupported wherever no host holds groups, so treat unsupported like ready.",
@@ -186,11 +242,17 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
 /// names expose the same table, so their descriptions and examples stay in
 /// sync.
 pub(super) fn image_preload_aliases(catalogue: &[ApiDescriptor]) -> Vec<ApiDescriptor> {
-    catalogue.iter().filter(|entry| entry.name.starts_with("assets.imageGroups."))
-        .cloned().map(|mut entry| {
+    catalogue
+        .iter()
+        .filter(|entry| entry.name.starts_with("assets.imageGroups."))
+        .cloned()
+        .map(|mut entry| {
             entry.name = entry.name.replace("imageGroups.", "imagePreloads.");
             entry.example = entry.example.replace("imageGroups.", "imagePreloads.");
-            for name in &mut entry.related_apis { *name = name.replace("imageGroups.", "imagePreloads."); }
+            for name in &mut entry.related_apis {
+                *name = name.replace("imageGroups.", "imagePreloads.");
+            }
             entry
-        }).collect()
+        })
+        .collect()
 }

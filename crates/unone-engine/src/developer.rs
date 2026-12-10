@@ -34,11 +34,7 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RECORDING_BYTES: usize = 16 * 1024 * 1024;
 
 fn error(code: &str, detail: impl Into<String>) -> Box<Diagnostic> {
-    Box::new(Diagnostic::error(
-        code,
-        "Developer operation rejected",
-        detail,
-    ))
+    Box::new(Diagnostic::error(code, "Developer operation rejected", detail))
 }
 
 fn engine_result(result: Result<Value, Box<Diagnostic>>) -> EngineResult<Value> {
@@ -158,9 +154,7 @@ pub struct DeveloperProtocol {
 impl DeveloperProtocol {
     pub fn execute(&mut self, project: &Path, request: DeveloperRequest) -> EngineResult<Value> {
         match request {
-            DeveloperRequest::Replay { recording } => {
-                engine_result(replay::replay(project, recording))
-            }
+            DeveloperRequest::Replay { recording } => engine_result(replay::replay(project, recording)),
             DeveloperRequest::Open { seed } => self.open(project, seed),
             request => self.forward(request),
         }
@@ -169,25 +163,18 @@ impl DeveloperProtocol {
     pub fn execute_json(&mut self, project: &Path, request: Value) -> EngineResult<Value> {
         match serde_json::from_value(request) {
             Ok(request) => self.execute(project, request),
-            Err(detail) => {
-                EngineResult::failure(*error("DEVELOPER_REQUEST_INVALID", detail.to_string()))
-            }
+            Err(detail) => EngineResult::failure(*error("DEVELOPER_REQUEST_INVALID", detail.to_string())),
         }
     }
 
     fn open(&mut self, project: &Path, seed: u64) -> EngineResult<Value> {
         if self.session.is_some() {
-            return EngineResult::failure(*error(
-                "SESSION_EXISTS",
-                "Close the current session before opening another",
-            ));
+            return EngineResult::failure(*error("SESSION_EXISTS", "Close the current session before opening another"));
         }
         match crate::diff::load_record_runtime(project, seed) {
             Ok(runtime) => {
                 let session = DeveloperSession::new(runtime, seed);
-                let report = session
-                    .snapshot_report(None, &[])
-                    .expect("full snapshot selects");
+                let report = session.snapshot_report(None, &[]).expect("full snapshot selects");
                 self.session = Some(session);
                 EngineResult::success(report)
             }
@@ -198,10 +185,7 @@ impl DeveloperProtocol {
     /// Every other command goes to the open session; a successful close releases it.
     fn forward(&mut self, request: DeveloperRequest) -> EngineResult<Value> {
         let Some(session) = self.session.as_mut() else {
-            return EngineResult::failure(*error(
-                "SESSION_REQUIRED",
-                "Open a developer session first",
-            ));
+            return EngineResult::failure(*error("SESSION_REQUIRED", "Open a developer session first"));
         };
         let close = matches!(request, DeveloperRequest::Close { .. });
         let result = session.execute(request);

@@ -15,8 +15,7 @@ mod renderer;
 mod tools;
 
 pub fn run(project: &Path, watch: bool, tools_port: u16) -> Result<ExitCode> {
-    let runtime = EngineRuntime::load(project)
-        .map_err(|diagnostic| anyhow::anyhow!("{}: {}", diagnostic.code, diagnostic.explanation))?;
+    let runtime = EngineRuntime::load(project).map_err(|diagnostic| anyhow::anyhow!("{}: {}", diagnostic.code, diagnostic.explanation))?;
     report_host_assets(project);
     let event_loop = EventLoop::new()?;
     let tools = tools::NativeTools::start(tools_port, event_loop.create_proxy())?;
@@ -40,9 +39,6 @@ fn report_host_assets(project: &Path) {
         eprintln!("unone preview: asset unresolved {note}");
     }
     if !assets.textures.is_empty() {
-        eprintln!(
-            "unone preview: {} texture(s) decoded; CLI preview uses deterministic mesh silhouettes",
-            assets.textures.len()
-        );
+        eprintln!("unone preview: {} texture(s) decoded; CLI preview uses deterministic mesh silhouettes", assets.textures.len());
     }
 }

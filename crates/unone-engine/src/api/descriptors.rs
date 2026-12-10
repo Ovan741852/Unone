@@ -93,11 +93,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
 }
 
 fn parameter(name: &str, type_name: &str, meaning: &str) -> ApiParameter {
-    ApiParameter {
-        name: name.to_string(),
-        type_name: type_name.to_string(),
-        meaning: meaning.to_string(),
-    }
+    ApiParameter { name: name.to_string(), type_name: type_name.to_string(), meaning: meaning.to_string() }
 }
 
 #[allow(clippy::too_many_arguments)]

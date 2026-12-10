@@ -1,16 +1,12 @@
 //! Narrow developer hook. Scenario meaning and invariant values remain in Luau.
 use super::*;
-use mlua::Value;
 use bindings::value::{json_to_lua, lua_value_to_json};
+use mlua::Value;
 
 impl EngineRuntime {
     /// Call a Game.replay callback between ticks on an isolated replay runtime.
     /// The CLI owns version/schema validation, deadlines and persistence.
-    pub fn replay_adapter_call(
-        &self,
-        method: &str,
-        payload: serde_json::Value,
-    ) -> Result<serde_json::Value, Box<Diagnostic>> {
+    pub fn replay_adapter_call(&self, method: &str, payload: serde_json::Value) -> Result<serde_json::Value, Box<Diagnostic>> {
         // Keep diagnostic callbacks out of gameplay function sampling without
         // replacing the VM interrupt slot used by the profiler/GC hooks.
         struct Resume {
@@ -30,31 +26,18 @@ impl EngineRuntime {
         let result = (|| -> mlua::Result<serde_json::Value> {
             let adapter: Table = self.script.lua.named_registry_value("unone.replay.adapter")?;
             let callback: Function = adapter.get(method)?;
-            let result: Value =
-                callback.call((json_to_lua(&self.script.lua, payload)?, self.script.api.clone()))?;
+            let result: Value = callback.call((json_to_lua(&self.script.lua, payload)?, self.script.api.clone()))?;
             lua_value_to_json(result).map_err(mlua::Error::RuntimeError)
         })();
-        result.map_err(|e| {
-            Box::new(Diagnostic::error(
-                "REPLAY_ADAPTER_FAILED",
-                format!("Game.replay.{method} failed"),
-                e.to_string(),
-            ))
-        })
+        result.map_err(|e| Box::new(Diagnostic::error("REPLAY_ADAPTER_FAILED", format!("Game.replay.{method} failed"), e.to_string())))
     }
     pub fn replay_adapter_identity(&self) -> Result<serde_json::Value, Box<Diagnostic>> {
         let result = (|| -> mlua::Result<serde_json::Value> {
             let adapter: Table = self.script.lua.named_registry_value("unone.replay.adapter")?;
-            Ok(
-                serde_json::json!({"id":adapter.get::<String>("id")?,"version":adapter.get::<String>("version")?}),
-            )
+            Ok(serde_json::json!({"id":adapter.get::<String>("id")?,"version":adapter.get::<String>("version")?}))
         })();
         result.map_err(|e| {
-            Box::new(Diagnostic::error(
-                "REPLAY_ADAPTER_MISSING",
-                "Game must expose Game.replay id/version/restore/inspect",
-                e.to_string(),
-            ))
+            Box::new(Diagnostic::error("REPLAY_ADAPTER_MISSING", "Game must expose Game.replay id/version/restore/inspect", e.to_string()))
         })
     }
 }
@@ -76,15 +59,10 @@ end,restore=function() error('restore failed') end}}
             None,
         )
         .unwrap();
-        r.preview_request(PreviewRequest::ProfileStart { sampling: true })
-            .unwrap();
-        r.replay_adapter_call("inspect", serde_json::json!({}))
-            .unwrap();
+        r.preview_request(PreviewRequest::ProfileStart { sampling: true }).unwrap();
+        r.replay_adapter_call("inspect", serde_json::json!({})).unwrap();
         assert_eq!(profiling::state(&r.script.lua).borrow().samples, 0);
-        assert!(
-            r.replay_adapter_call("restore", serde_json::json!({}))
-                .is_err()
-        );
+        assert!(r.replay_adapter_call("restore", serde_json::json!({})).is_err());
         assert!(!profiling::state(&r.script.lua).borrow().sampling_suspended);
     }
     #[test]

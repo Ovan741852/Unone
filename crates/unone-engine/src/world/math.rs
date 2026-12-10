@@ -24,11 +24,7 @@ pub struct Vec3 {
 
 impl Default for Vec3 {
     fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        }
+        Self { x: 0.0, y: 0.0, z: 0.0 }
     }
 }
 
@@ -60,11 +56,7 @@ pub(super) fn default_scale2d() -> Vec2 {
 
 impl Default for Transform2DData {
     fn default() -> Self {
-        Self {
-            position: Vec2::default(),
-            rotation: 0.0,
-            scale: default_scale2d(),
-        }
+        Self { position: Vec2::default(), rotation: 0.0, scale: default_scale2d() }
     }
 }
 
@@ -83,20 +75,12 @@ pub struct Transform3DData {
 }
 
 fn default_scale3d() -> Vec3 {
-    Vec3 {
-        x: 1.0,
-        y: 1.0,
-        z: 1.0,
-    }
+    Vec3 { x: 1.0, y: 1.0, z: 1.0 }
 }
 
 impl Default for Transform3DData {
     fn default() -> Self {
-        Self {
-            position: Vec3::default(),
-            rotation: Vec3::default(),
-            scale: default_scale3d(),
-        }
+        Self { position: Vec3::default(), rotation: Vec3::default(), scale: default_scale3d() }
     }
 }
 
@@ -128,12 +112,7 @@ pub(crate) fn validate_vec2(value: Vec2, label: &str) -> Result<(), Box<Diagnost
     Ok(())
 }
 
-pub(crate) fn validate_transform2d(
-    position: Vec2,
-    rotation: f64,
-    scale: Vec2,
-    label: &str,
-) -> Result<(), Box<Diagnostic>> {
+pub(crate) fn validate_transform2d(position: Vec2, rotation: f64, scale: Vec2, label: &str) -> Result<(), Box<Diagnostic>> {
     if !position.x.is_finite() || !position.y.is_finite() || !rotation.is_finite() {
         return Err(Box::new(Diagnostic::error(
             "SCENE_TRANSFORM2D_INVALID",
@@ -164,18 +143,11 @@ pub(crate) fn validate_scale3d(scale: Vec3) -> Result<(), Box<Diagnostic>> {
 }
 
 pub(super) fn quantize_vec3(value: Vec3) -> Vec3 {
-    Vec3 {
-        x: quantize_observation(value.x),
-        y: quantize_observation(value.y),
-        z: quantize_observation(value.z),
-    }
+    Vec3 { x: quantize_observation(value.x), y: quantize_observation(value.y), z: quantize_observation(value.z) }
 }
 
 pub(crate) fn quantize_vec2(value: Vec2) -> Vec2 {
-    Vec2 {
-        x: quantize_observation(value.x),
-        y: quantize_observation(value.y),
-    }
+    Vec2 { x: quantize_observation(value.x), y: quantize_observation(value.y) }
 }
 
 /// Rounds to six decimals, so observations and digests agree across platforms.

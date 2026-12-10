@@ -4,9 +4,7 @@ use std::{fs, path::Path};
 
 use serde::Serialize;
 
-use super::declaration::{
-    AssetManifest, AssetSpec, load_active_asset_manifest, load_declared_manifest,
-};
+use super::declaration::{AssetManifest, AssetSpec, load_active_asset_manifest, load_declared_manifest};
 use crate::{
     bundle::{BundleManager, digest_bytes},
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
@@ -43,12 +41,7 @@ pub struct ResolvedAssetBytes {
 /// must produce the same bytes and digest in the Web host and here. The engine
 /// verifies the complete active declaration, bundle/archive integrity and the
 /// observation token; decoding, texture upload and download policy stay in each host.
-pub fn read(
-    project_root: impl AsRef<Path>,
-    asset_id: &str,
-    file: Option<&str>,
-    output: Option<&Path>,
-) -> EngineResult<AssetReadReport> {
+pub fn read(project_root: impl AsRef<Path>, asset_id: &str, file: Option<&str>, output: Option<&Path>) -> EngineResult<AssetReadReport> {
     read_with_observation_hook(project_root, asset_id, file, output, || {})
 }
 
@@ -101,29 +94,18 @@ fn resolve_asset_bytes_with_observation_hook(
         });
         return Err(Box::new(diagnostic));
     }
-    Ok(ResolvedAssetBytes {
-        project: config.name,
-        asset: active_asset.clone(),
-        bundle_generation,
-        bytes,
-    })
+    Ok(ResolvedAssetBytes { project: config.name, asset: active_asset.clone(), bundle_generation, bytes })
 }
 
 /// The authoring declaration of `asset_id`; the engine never guesses one.
 fn authoring_spec<'a>(manifest: &'a AssetManifest, asset_id: &str) -> Result<&'a AssetSpec, Box<Diagnostic>> {
-    if let Some(asset) = manifest
-        .assets
-        .iter()
-        .find(|candidate| candidate.id == asset_id)
-    {
+    if let Some(asset) = manifest.assets.iter().find(|candidate| candidate.id == asset_id) {
         return Ok(asset);
     }
     let mut diagnostic = Diagnostic::error(
         "ASSET_ID_NOT_DECLARED",
         "Asset manifest does not contain this asset id",
-        format!(
-            "The manifest does not declare asset '{asset_id}'; the engine will not guess the asset source."
-        ),
+        format!("The manifest does not declare asset '{asset_id}'; the engine will not guess the asset source."),
     );
     diagnostic.facts = serde_json::json!({
         "asset_id": asset_id,
@@ -150,10 +132,7 @@ fn matching_active_spec<'a>(
     bundle_generation: u64,
 ) -> Result<&'a AssetSpec, Box<Diagnostic>> {
     let asset_id = &asset.id;
-    let active_asset = active_manifest
-        .assets
-        .iter()
-        .find(|candidate| candidate.id == *asset_id);
+    let active_asset = active_manifest.assets.iter().find(|candidate| candidate.id == *asset_id);
     if let Some(active_asset) = active_asset
         && active_asset == asset
     {
@@ -187,9 +166,7 @@ fn requested_spec(active_asset: &AssetSpec, file: Option<&str>) -> Result<AssetS
         let mut diagnostic = Diagnostic::error(
             "ASSET_FILE_NOT_DECLARED",
             "Asset has not declared this companion file",
-            format!(
-                "The files for asset '{asset_id}' do not include '{file}'; the engine will not read undeclared content."
-            ),
+            format!("The files for asset '{asset_id}' do not include '{file}'; the engine will not read undeclared content."),
         );
         diagnostic.facts = serde_json::json!({
             "asset_id": asset_id,
@@ -209,27 +186,18 @@ fn read_with_observation_hook(
     output: Option<&Path>,
     after_read: impl FnOnce(),
 ) -> EngineResult<AssetReadReport> {
-    let ResolvedAssetBytes {
-        project,
-        asset,
-        bundle_generation,
-        bytes,
-    } = match resolve_asset_bytes_with_observation_hook(project_root, asset_id, file, after_read) {
-        Ok(resolved) => resolved,
-        Err(diagnostic) => return EngineResult::failure(*diagnostic),
-    };
+    let ResolvedAssetBytes { project, asset, bundle_generation, bytes } =
+        match resolve_asset_bytes_with_observation_hook(project_root, asset_id, file, after_read) {
+            Ok(resolved) => resolved,
+            Err(diagnostic) => return EngineResult::failure(*diagnostic),
+        };
     let mut effects = Vec::new();
     let written = match output {
         Some(path) => {
             if let Err(diagnostic) = write_output(path, &bytes) {
                 return EngineResult::failure(*diagnostic);
             }
-            effects.push(format!(
-                "asset '{}' ({}) written to {}",
-                asset.id,
-                file.unwrap_or(&asset.source),
-                path.display()
-            ));
+            effects.push(format!("asset '{}' ({}) written to {}", asset.id, file.unwrap_or(&asset.source), path.display()));
             Some(path.display().to_string())
         }
         None => None,
@@ -265,11 +233,7 @@ fn write_output(path: &Path, bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
         )));
     }
     fs::write(path, bytes).map_err(|error| {
-        Box::new(Diagnostic::error(
-            "ASSET_OUTPUT_WRITE_FAILED",
-            "Unable to write asset contents",
-            format!("{}: {}", path.display(), error),
-        ))
+        Box::new(Diagnostic::error("ASSET_OUTPUT_WRITE_FAILED", "Unable to write asset contents", format!("{}: {}", path.display(), error)))
     })
 }
 
@@ -280,9 +244,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{read, read_with_observation_hook};
-    use crate::asset::workflow_test_support::{
-        bundle_manifest, cache_path, installed_project, replace_installed_bundle, write_project,
-    };
+    use crate::asset::workflow_test_support::{bundle_manifest, cache_path, installed_project, replace_installed_bundle, write_project};
     use crate::bundle::{BundleManager, pack_project};
 
     #[test]
@@ -292,11 +254,9 @@ mod tests {
         // Authoring byte changes alone do not authorize a source fallback.
         fs::write(dir.path().join("assets/a.svg"), b"unpacked-primary").unwrap();
         fs::write(dir.path().join("assets/a.atlas"), b"unpacked-atlas").unwrap();
-        for (file, expected) in [
-            (None, b"primary".as_slice()),
-            (Some("assets/a.atlas"), b"atlas".as_slice()),
-            (Some("assets/a.png"), b"page".as_slice()),
-        ] {
+        for (file, expected) in
+            [(None, b"primary".as_slice()), (Some("assets/a.atlas"), b"atlas".as_slice()), (Some("assets/a.png"), b"page".as_slice())]
+        {
             let output = exports.path().join("export.bin");
             let result = read(dir.path(), "asset://a", file, Some(&output));
             assert!(result.ok, "{result:?}");
@@ -319,8 +279,7 @@ mod tests {
     fn read_rejects_every_unpacked_asset_spec_change_before_export() {
         let dir = installed_project();
         let manifest_path = dir.path().join("assets/manifest.json");
-        let original: serde_json::Value =
-            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let original: serde_json::Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
         let output = dir.path().join("existing-export.bin");
         fs::write(&output, b"keep-existing-output").unwrap();
         let new_output = dir.path().join("uncreated-export/result.bin");
@@ -336,14 +295,8 @@ mod tests {
             ("source", serde_json::json!("assets/moved.svg")),
             ("bundle", serde_json::json!("other")),
             ("files", serde_json::json!([])),
-            (
-                "files",
-                serde_json::json!(["assets/a.atlas", "assets/a.png", "assets/new.png"]),
-            ),
-            (
-                "files",
-                serde_json::json!(["assets/a.png", "assets/a.atlas"]),
-            ),
+            ("files", serde_json::json!(["assets/a.atlas", "assets/a.png", "assets/new.png"])),
+            ("files", serde_json::json!(["assets/a.png", "assets/a.atlas"])),
         ] {
             let mut changed = original.clone();
             changed["assets"][0][field] = value;
@@ -354,10 +307,7 @@ mod tests {
                 assert!(result.value.is_none());
                 assert!(result.effects.is_empty());
                 assert_eq!(result.diagnostics[0].code, "BUNDLE_GENERATION_MISMATCH");
-                assert_eq!(
-                    result.diagnostics[0].facts["active_asset"],
-                    original["assets"][0]
-                );
+                assert_eq!(result.diagnostics[0].facts["active_asset"], original["assets"][0]);
                 assert_eq!(fs::read(&output).unwrap(), b"keep-existing-output");
                 assert!(!new_output.parent().unwrap().exists());
             }
@@ -376,31 +326,14 @@ mod tests {
         unsafe_companion["files"] = serde_json::json!(["../outside.png"]);
         for (bytes, code) in [
             (b"not-json".to_vec(), "ASSET_ACTIVE_MANIFEST_INVALID"),
+            (serde_json::to_vec(&serde_json::json!({"version":1,"assets":[]})).unwrap(), "BUNDLE_GENERATION_MISMATCH"),
             (
-                serde_json::to_vec(&serde_json::json!({"version":1,"assets":[]})).unwrap(),
-                "BUNDLE_GENERATION_MISMATCH",
-            ),
-            (
-                serde_json::to_vec(
-                    &serde_json::json!({"version":1,"assets":[valid.clone(), valid.clone()]}),
-                )
-                .unwrap(),
+                serde_json::to_vec(&serde_json::json!({"version":1,"assets":[valid.clone(), valid.clone()]})).unwrap(),
                 "ASSET_MANIFEST_DUPLICATE_ID",
             ),
-            (
-                serde_json::to_vec(&serde_json::json!({"version":1,"assets":[invalid_kind]}))
-                    .unwrap(),
-                "ASSET_SPEC_INVALID",
-            ),
-            (
-                serde_json::to_vec(&serde_json::json!({"version":1,"assets":[unsafe_companion]}))
-                    .unwrap(),
-                "ASSET_SOURCE_OUTSIDE_PROJECT",
-            ),
-            (
-                serde_json::to_vec(&serde_json::json!({"version":2,"assets":[valid]})).unwrap(),
-                "ASSET_MANIFEST_VERSION_INVALID",
-            ),
+            (serde_json::to_vec(&serde_json::json!({"version":1,"assets":[invalid_kind]})).unwrap(), "ASSET_SPEC_INVALID"),
+            (serde_json::to_vec(&serde_json::json!({"version":1,"assets":[unsafe_companion]})).unwrap(), "ASSET_SOURCE_OUTSIDE_PROJECT"),
+            (serde_json::to_vec(&serde_json::json!({"version":2,"assets":[valid]})).unwrap(), "ASSET_MANIFEST_VERSION_INVALID"),
         ] {
             let dir = installed_project();
             replace_installed_bundle(dir.path(), "asset-manifest", &bytes);
@@ -417,11 +350,9 @@ mod tests {
 
     #[test]
     fn read_requires_verified_reserved_manifest_bundle_before_export() {
-        for (failure, code) in [
-            ("missing_bundle", "BUNDLE_NOT_FOUND"),
-            ("cache_miss", "BUNDLE_CACHE_MISS"),
-            ("cache_corrupt", "BUNDLE_CACHE_CORRUPT"),
-        ] {
+        for (failure, code) in
+            [("missing_bundle", "BUNDLE_NOT_FOUND"), ("cache_miss", "BUNDLE_CACHE_MISS"), ("cache_corrupt", "BUNDLE_CACHE_CORRUPT")]
+        {
             let dir = installed_project();
             let manager = BundleManager::from_project(dir.path()).unwrap();
             match failure {
@@ -431,18 +362,12 @@ mod tests {
                     for spec in &mut manifest.bundles {
                         spec.dependencies.retain(|id| id != "asset-manifest");
                     }
-                    fs::write(
-                        dir.path().join("bundles/manifest.json"),
-                        serde_json::to_vec(&manifest).unwrap(),
-                    )
-                    .unwrap();
+                    fs::write(dir.path().join("bundles/manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
                     let installed = manager.install("content");
                     assert!(installed.ok, "{installed:?}");
                 }
                 "cache_miss" => fs::remove_file(cache_path(dir.path(), "asset-manifest")).unwrap(),
-                "cache_corrupt" => {
-                    fs::write(cache_path(dir.path(), "asset-manifest"), b"corrupt").unwrap()
-                }
+                "cache_corrupt" => fs::write(cache_path(dir.path(), "asset-manifest"), b"corrupt").unwrap(),
                 _ => unreachable!(),
             }
             let output = dir.path().join("export.bin");
@@ -462,51 +387,33 @@ mod tests {
                 let dir = installed_project();
                 let output = dir.path().join("export.bin");
                 fs::write(&output, b"keep-existing-output").unwrap();
-                let result = read_with_observation_hook(
-                    dir.path(),
-                    "asset://a",
-                    file,
-                    Some(&output),
-                    || match change {
-                        "generation" => {
-                            fs::write(dir.path().join("assets/a.svg"), b"new-primary").unwrap();
-                            fs::write(dir.path().join("assets/a.atlas"), b"new-atlas").unwrap();
-                            let packed = pack_project(dir.path(), None);
-                            assert!(packed.ok, "{packed:?}");
-                            let installed = BundleManager::from_project(dir.path())
-                                .unwrap()
-                                .install("content");
-                            assert!(installed.ok, "{installed:?}");
-                        }
-                        "manifest" => {
-                            let path = dir.path().join("bundles/manifest.json");
-                            let mut bytes = fs::read(&path).unwrap();
-                            bytes.push(b'\n');
-                            fs::write(path, bytes).unwrap();
-                        }
-                        "corrupt_record" => {
-                            fs::write(
-                                dir.path().join(
-                                    ".unone/active/bundles/generation-00000000000000000001.json",
-                                ),
-                                b"corrupt",
-                            )
-                            .unwrap();
-                        }
-                        _ => unreachable!(),
-                    },
-                );
+                let result = read_with_observation_hook(dir.path(), "asset://a", file, Some(&output), || match change {
+                    "generation" => {
+                        fs::write(dir.path().join("assets/a.svg"), b"new-primary").unwrap();
+                        fs::write(dir.path().join("assets/a.atlas"), b"new-atlas").unwrap();
+                        let packed = pack_project(dir.path(), None);
+                        assert!(packed.ok, "{packed:?}");
+                        let installed = BundleManager::from_project(dir.path()).unwrap().install("content");
+                        assert!(installed.ok, "{installed:?}");
+                    }
+                    "manifest" => {
+                        let path = dir.path().join("bundles/manifest.json");
+                        let mut bytes = fs::read(&path).unwrap();
+                        bytes.push(b'\n');
+                        fs::write(path, bytes).unwrap();
+                    }
+                    "corrupt_record" => {
+                        fs::write(dir.path().join(".unone/active/bundles/generation-00000000000000000001.json"), b"corrupt").unwrap();
+                    }
+                    _ => unreachable!(),
+                });
                 assert!(!result.ok, "{change}: {result:?}");
                 assert!(result.value.is_none());
                 assert!(result.effects.is_empty());
                 assert_eq!(result.diagnostics.len(), 1);
                 assert_eq!(
                     result.diagnostics[0].code,
-                    if change == "corrupt_record" {
-                        "BUNDLE_ACTIVE_GENERATION_UNREADABLE"
-                    } else {
-                        "BUNDLE_GENERATION_MISMATCH"
-                    }
+                    if change == "corrupt_record" { "BUNDLE_ACTIVE_GENERATION_UNREADABLE" } else { "BUNDLE_GENERATION_MISMATCH" }
                 );
                 assert_eq!(fs::read(&output).unwrap(), b"keep-existing-output");
                 if change == "generation" {
@@ -514,11 +421,7 @@ mod tests {
                     assert!(next.ok, "{next:?}");
                     let next = next.value.unwrap();
                     assert_eq!(next.bundle_generation, 2);
-                    let expected = if file.is_some() {
-                        b"new-atlas".as_slice()
-                    } else {
-                        b"new-primary".as_slice()
-                    };
+                    let expected = if file.is_some() { b"new-atlas".as_slice() } else { b"new-primary".as_slice() };
                     assert_eq!(next.sha256, crate::bundle::digest_bytes(expected));
                 }
             }
@@ -551,17 +454,9 @@ mod tests {
 
         let before_install = read(dir.path(), "asset://bird", None, None);
         assert!(!before_install.ok);
-        assert_eq!(
-            before_install.diagnostics[0].code,
-            "BUNDLE_GENERATION_MISMATCH"
-        );
+        assert_eq!(before_install.diagnostics[0].code, "BUNDLE_GENERATION_MISMATCH");
 
-        assert!(
-            BundleManager::from_project(dir.path())
-                .unwrap()
-                .install("content")
-                .ok
-        );
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
 
         let output = dir.path().join("out/bird.svg");
         let result = read(dir.path(), "asset://bird", None, Some(&output));
@@ -570,10 +465,7 @@ mod tests {
         assert_eq!(report.asset.id, "asset://bird");
         assert_eq!(report.bundle_generation, 1);
         assert_eq!(report.size_bytes, 15);
-        assert_eq!(
-            report.sha256,
-            crate::bundle::digest_bytes(b"<svg>bird</svg>")
-        );
+        assert_eq!(report.sha256, crate::bundle::digest_bytes(b"<svg>bird</svg>"));
         assert_eq!(fs::read(&output).unwrap(), b"<svg>bird</svg>");
 
         let unknown = read(dir.path(), "asset://missing", None, None);

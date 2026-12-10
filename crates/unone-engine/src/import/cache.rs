@@ -24,12 +24,17 @@ pub(super) fn cache_load(dir: &Path) -> Option<BTreeMap<String, ImportValue>> {
     let mut outputs = BTreeMap::new();
     for (port, kind) in meta {
         let data = std::fs::read(dir.join(format!("{port}.bin"))).ok()?;
-        outputs.insert(port, match kind["type"].as_str()? {
-            "bytes" => ImportValue::Bytes(data),
-            "image" => ImportValue::Image { width: kind["width"].as_u64()? as u32, height: kind["height"].as_u64()? as u32, rgba: data },
-            "json" => ImportValue::Json(serde_json::from_slice(&data).ok()?),
-            _ => return None,
-        });
+        outputs.insert(
+            port,
+            match kind["type"].as_str()? {
+                "bytes" => ImportValue::Bytes(data),
+                "image" => {
+                    ImportValue::Image { width: kind["width"].as_u64()? as u32, height: kind["height"].as_u64()? as u32, rgba: data }
+                }
+                "json" => ImportValue::Json(serde_json::from_slice(&data).ok()?),
+                _ => return None,
+            },
+        );
     }
     Some(outputs)
 }

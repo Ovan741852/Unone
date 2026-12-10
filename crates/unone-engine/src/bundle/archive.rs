@@ -40,9 +40,7 @@ pub fn build_bundle_archive(mut entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u
             && previous_path == &path
         {
             if previous_bytes != &bytes {
-                return Err(format!(
-                    "The asset bundle source path '{path}' resolved to conflicting contents"
-                ));
+                return Err(format!("The asset bundle source path '{path}' resolved to conflicting contents"));
             }
             continue;
         }
@@ -53,20 +51,13 @@ pub fn build_bundle_archive(mut entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u
     for (path, bytes) in unique {
         let offset = payload.len() as u64;
         let size_bytes = bytes.len() as u64;
-        files.push(AssetArchiveEntry {
-            path,
-            offset,
-            size_bytes,
-            sha256: digest_bytes(&bytes),
-        });
+        files.push(AssetArchiveEntry { path, offset, size_bytes, sha256: digest_bytes(&bytes) });
         payload.extend_from_slice(&bytes);
     }
     let header = serde_json::to_vec(&BundleArchiveHeader { version: 1, files })
         .map_err(|error| format!("Failed to serialize the asset bundle archive header: {error}"))?;
-    let header_len = u32::try_from(header.len())
-        .map_err(|_| "The asset bundle archive header exceeds 4 GiB".to_string())?;
-    let mut archive =
-        Vec::with_capacity(BUNDLE_ARCHIVE_MAGIC.len() + 4 + header.len() + payload.len());
+    let header_len = u32::try_from(header.len()).map_err(|_| "The asset bundle archive header exceeds 4 GiB".to_string())?;
+    let mut archive = Vec::with_capacity(BUNDLE_ARCHIVE_MAGIC.len() + 4 + header.len() + payload.len());
     archive.extend_from_slice(BUNDLE_ARCHIVE_MAGIC);
     archive.extend_from_slice(&header_len.to_le_bytes());
     archive.extend_from_slice(&header);
@@ -81,20 +72,14 @@ pub fn build_bundle_archive(mut entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u
 /// bytes, the engine resolves the manifest source to an archive entry and
 /// verifies that entry's own digest. The engine still does not decode, cache,
 /// download or manage GPU resources for the asset.
-pub fn read_asset_from_archive(
-    archive: &[u8],
-    asset: &AssetSpec,
-) -> Result<Vec<u8>, Box<Diagnostic>> {
+pub fn read_asset_from_archive(archive: &[u8], asset: &AssetSpec) -> Result<Vec<u8>, Box<Diagnostic>> {
     let (header, payload_offset) = read_archive_header(archive, asset)?;
     let source = normalize_source_path(&asset.source);
     let Some(entry) = header.files.iter().find(|entry| entry.path == source) else {
         let mut diagnostic = Diagnostic::error(
             "ASSET_NOT_IN_BUNDLE",
             "Asset is not in the specified bundle",
-            format!(
-                "Asset '{}' source '{}' is not in bundle '{}' archive.",
-                asset.id, source, asset.bundle
-            ),
+            format!("Asset '{}' source '{}' is not in bundle '{}' archive.", asset.id, source, asset.bundle),
         );
         diagnostic.facts = serde_json::json!({
             "asset_id": asset.id,
@@ -115,10 +100,7 @@ pub fn read_asset_from_archive(
         let mut diagnostic = Diagnostic::error(
             "ASSET_CONTENT_CORRUPT",
             "Asset content digest does not match the archive declaration",
-            format!(
-                "Asset '{}' content in bundle '{}' has a mismatched digest; the host must not use it.",
-                asset.id, asset.bundle
-            ),
+            format!("Asset '{}' content in bundle '{}' has a mismatched digest; the host must not use it.", asset.id, asset.bundle),
         );
         diagnostic.facts = serde_json::json!({
             "asset_id": asset.id,
@@ -140,38 +122,28 @@ fn read_archive_header(archive: &[u8], asset: &AssetSpec) -> Result<(BundleArchi
         return Err(Box::new(Diagnostic::error(
             "ASSET_ARCHIVE_INVALID",
             "Asset bundle is not an engine archive",
-            format!(
-                "Bundle '{}' content has no engine asset archive header.",
-                asset.bundle
-            ),
+            format!("Bundle '{}' content has no engine asset archive header.", asset.bundle),
         )));
     }
-    let header_len = u32::from_le_bytes(
-        archive[header_len_offset..header_offset]
-            .try_into()
-            .expect("archive header length slice is 4 bytes"),
-    ) as usize;
+    let header_len =
+        u32::from_le_bytes(archive[header_len_offset..header_offset].try_into().expect("archive header length slice is 4 bytes")) as usize;
     let payload_offset = match header_offset.checked_add(header_len) {
         Some(offset) if offset <= archive.len() => offset,
         _ => {
             return Err(Box::new(Diagnostic::error(
                 "ASSET_ARCHIVE_INVALID",
                 "Asset bundle header length exceeds the content",
-                format!(
-                    "Bundle '{}' declares a header longer than the verified bytes.",
-                    asset.bundle
-                ),
+                format!("Bundle '{}' declares a header longer than the verified bytes.", asset.bundle),
             )));
         }
     };
-    let header: BundleArchiveHeader =
-        serde_json::from_slice(&archive[header_offset..payload_offset]).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "ASSET_ARCHIVE_INVALID",
-                "Asset bundle header is not valid JSON",
-                format!("bundle '{}': {error}", asset.bundle),
-            ))
-        })?;
+    let header: BundleArchiveHeader = serde_json::from_slice(&archive[header_offset..payload_offset]).map_err(|error| {
+        Box::new(Diagnostic::error(
+            "ASSET_ARCHIVE_INVALID",
+            "Asset bundle header is not valid JSON",
+            format!("bundle '{}': {error}", asset.bundle),
+        ))
+    })?;
     if header.version != ASSET_ARCHIVE_VERSION {
         return Err(Box::new(Diagnostic::error(
             "ASSET_ARCHIVE_INVALID",
@@ -204,10 +176,7 @@ fn entry_range(
             Box::new(Diagnostic::error(
                 "ASSET_ARCHIVE_INVALID",
                 "Asset archive entry is outside the content",
-                format!(
-                    "Asset '{}' in bundle '{}' has offset/size outside the verified bytes.",
-                    asset.id, asset.bundle
-                ),
+                format!("Asset '{}' in bundle '{}' has offset/size outside the verified bytes.", asset.id, asset.bundle),
             ))
         })
 }

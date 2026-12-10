@@ -10,15 +10,7 @@ fn ball() -> Body3D {
     body("dynamic", json!({"kind":"sphere","radius":0.5}))
 }
 fn add(p: &mut PhysicsWorld3D, id: &str, b: Body3D, position: Vec3) {
-    p.add(
-        id.into(),
-        b,
-        Pose3D {
-            position,
-            rotation: Vec3::default(),
-        },
-    )
-    .unwrap();
+    p.add(id.into(), b, Pose3D { position, rotation: Vec3::default() }).unwrap();
 }
 fn step(p: &mut PhysicsWorld3D, n: usize) {
     for _ in 0..n {
@@ -26,15 +18,7 @@ fn step(p: &mut PhysicsWorld3D, n: usize) {
     }
 }
 fn floor(p: &mut PhysicsWorld3D) {
-    add(
-        p,
-        "floor",
-        body(
-            "static",
-            json!({"kind":"box","half_extents":{"x":500,"y":0.5,"z":500}}),
-        ),
-        vec(0., -0.5, 0.),
-    );
+    add(p, "floor", body("static", json!({"kind":"box","half_extents":{"x":500,"y":0.5,"z":500}})), vec(0., -0.5, 0.));
 }
 
 #[test]
@@ -45,10 +29,7 @@ fn rigid3d_drop_stacks_sleep_and_impulse_wakes() {
         add(
             &mut p,
             &format!("box{i}"),
-            body(
-                "dynamic",
-                json!({"kind":"box","half_extents":{"x":0.5,"y":0.5,"z":0.5}}),
-            ),
+            body("dynamic", json!({"kind":"box","half_extents":{"x":0.5,"y":0.5,"z":0.5}})),
             vec(0., 0.6 + i as f64 * 1.05, 0.),
         );
     }
@@ -59,8 +40,7 @@ fn rigid3d_drop_stacks_sleep_and_impulse_wakes() {
         assert!((b.position.y - (0.5 + i as f64)).abs() < 0.12, "{b:?}");
         assert!(b.sleeping, "{b:?}");
     }
-    p.vector_command("box5", vec(0., 5., 0.), "applyImpulse")
-        .unwrap();
+    p.vector_command("box5", vec(0., 5., 0.), "applyImpulse").unwrap();
     step(&mut p, 1);
     assert!(!p.snapshot().bodies["box5"].sleeping);
     assert!(p.snapshot().bodies["box5"].velocity.y > 4.);
@@ -70,15 +50,7 @@ fn rigid3d_ccd_stops_fast_ball_at_thin_wall() {
     let run = |ccd| {
         let mut p = PhysicsWorld3D::default();
         p.set_gravity(Vec3::default()).unwrap();
-        add(
-            &mut p,
-            "wall",
-            body(
-                "static",
-                json!({"kind":"box","half_extents":{"x":0.05,"y":5,"z":5}}),
-            ),
-            Vec3::default(),
-        );
+        add(&mut p, "wall", body("static", json!({"kind":"box","half_extents":{"x":0.05,"y":5,"z":5}})), Vec3::default());
         let mut b = ball();
         b.ccd = ccd;
         b.velocity = vec(1000., 0., 0.);
@@ -94,16 +66,10 @@ fn rigid3d_ccd_stops_fast_ball_at_thin_wall() {
 fn rigid3d_restitution_and_friction_change_physical_response() {
     let slide = |friction: f64| {
         let mut p = PhysicsWorld3D::default();
-        let mut f = body(
-            "static",
-            json!({"kind":"box","half_extents":{"x":100,"y":0.5,"z":100}}),
-        );
+        let mut f = body("static", json!({"kind":"box","half_extents":{"x":100,"y":0.5,"z":100}}));
         f.friction = friction;
         add(&mut p, "floor", f, vec(0., -0.5, 0.));
-        let mut b = body(
-            "dynamic",
-            json!({"kind":"box","half_extents":{"x":0.5,"y":0.5,"z":0.5}}),
-        );
+        let mut b = body("dynamic", json!({"kind":"box","half_extents":{"x":0.5,"y":0.5,"z":0.5}}));
         b.friction = friction;
         b.velocity = vec(5., 0., 0.);
         add(&mut p, "b", b, vec(0., 0.5, 0.));
@@ -161,33 +127,17 @@ fn rigid3d_queries_cover_rotated_box_capsule_convex_and_mesh() {
     let mut p = PhysicsWorld3D::default();
     p.add(
         "box".into(),
-        body(
-            "static",
-            json!({"kind":"box","half_extents":{"x":1,"y":1,"z":1}}),
-        ),
-        Pose3D {
-            position: Vec3::default(),
-            rotation: vec(0., 0.4, 0.),
-        },
+        body("static", json!({"kind":"box","half_extents":{"x":1,"y":1,"z":1}})),
+        Pose3D { position: Vec3::default(), rotation: vec(0., 0.4, 0.) },
     )
     .unwrap();
-    let ray = || Ray3D {
-        from: vec(-5., 0., 0.),
-        to: vec(5., 0., 0.),
-        filter: Query3DFilter::default(),
-    };
+    let ray = || Ray3D { from: vec(-5., 0., 0.), to: vec(5., 0., 0.), filter: Query3DFilter::default() };
     assert_eq!(p.raycast(ray()).unwrap().unwrap().id, "box");
     let h = p
         .cast(Cast3D {
-            pose: Pose3D {
-                position: vec(-5., 0., 0.),
-                ..Default::default()
-            },
+            pose: Pose3D { position: vec(-5., 0., 0.), ..Default::default() },
             to: vec(5., 0., 0.),
-            shape: Shape3D::Capsule {
-                half_height: 0.5,
-                radius: 0.25,
-            },
+            shape: Shape3D::Capsule { half_height: 0.5, radius: 0.25 },
             filter: Default::default(),
         })
         .unwrap()
@@ -195,23 +145,10 @@ fn rigid3d_queries_cover_rotated_box_capsule_convex_and_mesh() {
     assert!(h.fraction > 0. && h.fraction < 0.5);
     assert!(h.normal.x < 0.);
     assert_eq!(
-        p.overlap(Overlap3D {
-            pose: Default::default(),
-            shape: Shape3D::Sphere { radius: 2. },
-            filter: Default::default()
-        })
-        .unwrap(),
+        p.overlap(Overlap3D { pose: Default::default(), shape: Shape3D::Sphere { radius: 2. }, filter: Default::default() }).unwrap(),
         vec!["box"]
     );
-    p.move_body(
-        "box",
-        Pose3D {
-            position: vec(30., 0., 0.),
-            ..Default::default()
-        },
-        false,
-    )
-    .unwrap();
+    p.move_body("box", Pose3D { position: vec(30., 0., 0.), ..Default::default() }, false).unwrap();
     assert!(p.raycast(ray()).unwrap().is_none());
     add(
         &mut p,
@@ -232,28 +169,13 @@ fn rigid3d_queries_cover_rotated_box_capsule_convex_and_mesh() {
         ),
         vec(10., 0., 0.),
     );
-    assert_eq!(
-        p.raycast(Ray3D {
-            from: vec(10., 2., 0.),
-            to: vec(10., -2., 0.),
-            filter: Default::default()
-        })
-        .unwrap()
-        .unwrap()
-        .id,
-        "mesh"
-    );
+    assert_eq!(p.raycast(Ray3D { from: vec(10., 2., 0.), to: vec(10., -2., 0.), filter: Default::default() }).unwrap().unwrap().id, "mesh");
 }
 #[test]
 fn rigid3d_kinematic_joint_and_clone_preserve_solver_state() {
     let mut p = PhysicsWorld3D::default();
     floor(&mut p);
-    add(
-        &mut p,
-        "anchor",
-        body("kinematic", json!({"kind":"sphere","radius":0.1})),
-        vec(0., 3., 0.),
-    );
+    add(&mut p, "anchor", body("kinematic", json!({"kind":"sphere","radius":0.1})), vec(0., 3., 0.));
     add(&mut p, "ball", ball(), vec(0., 2., 0.));
     p.add_joint(
         "rope".into(),
@@ -268,24 +190,13 @@ fn rigid3d_kinematic_joint_and_clone_preserve_solver_state() {
     )
     .unwrap();
     step(&mut p, 20);
-    p.move_body(
-        "anchor",
-        Pose3D {
-            position: vec(1., 3., 0.),
-            ..Default::default()
-        },
-        true,
-    )
-    .unwrap();
+    p.move_body("anchor", Pose3D { position: vec(1., 3., 0.), ..Default::default() }, true).unwrap();
     step(&mut p, 30);
     assert!(p.snapshot().bodies["ball"].position.y > 1.8);
     let mut clone = p.clone();
     step(&mut p, 120);
     step(&mut clone, 120);
-    assert_eq!(
-        serde_json::to_value(p.snapshot()).unwrap(),
-        serde_json::to_value(clone.snapshot()).unwrap()
-    );
+    assert_eq!(serde_json::to_value(p.snapshot()).unwrap(), serde_json::to_value(clone.snapshot()).unwrap());
     p.remove("ball").unwrap();
     assert!(p.snapshot().joints.is_empty());
 }
@@ -296,21 +207,9 @@ fn rigid3d_invalid_contracts_are_errors_before_mutation() {
     b.mass = f64::NAN;
     assert!(p.add("bad".into(), b, Default::default()).is_err());
     assert!(p.ids.is_empty());
-    assert!(
-        serde_json::from_value::<Body3D>(
-            json!({"body_type":"dynamic","shape":{"kind":"sphere","radius":1},"restituton":1})
-        )
-        .is_err()
-    );
+    assert!(serde_json::from_value::<Body3D>(json!({"body_type":"dynamic","shape":{"kind":"sphere","radius":1},"restituton":1})).is_err());
     assert!(serde_json::from_value::<JointKind3D>(json!({"kind":"fixed","typo":1})).is_err());
-    assert!(
-        p.raycast(Ray3D {
-            from: Vec3::default(),
-            to: Vec3::default(),
-            filter: Default::default()
-        })
-        .is_err()
-    );
+    assert!(p.raycast(Ray3D { from: Vec3::default(), to: Vec3::default(), filter: Default::default() }).is_err());
 }
 #[test]
 fn rigid3d_host_and_lua_enforce_ownership_and_lifecycle() {
@@ -335,31 +234,15 @@ fn rigid3d_host_and_lua_enforce_ownership_and_lifecycle() {
         end,update=function() end}
     "#;
     let payload = json!({"config":{"name":"physics boundary","entry_script":"main.luau","systems":{"physics3d":true,"physics2d":false}},"script":script,"scene":{"entities":[{"id":"free","transform3d":{}}]}});
-    let mut runtime = crate::HostProject::parse(&serde_json::to_vec(&payload).unwrap())
-        .unwrap()
-        .into_runtime(42)
-        .unwrap();
-    assert_eq!(
-        runtime.tick().unwrap().observations["ownership_and_cleanup"],
-        true
-    );
+    let mut runtime = crate::HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    assert_eq!(runtime.tick().unwrap().observations["ownership_and_cleanup"], true);
     let disabled = json!({"config":{"name":"disabled physics","entry_script":"main.luau","systems":{"physics3d":false}},"script":"return {start=function() end,update=function() end}","scene":{"physics3d":{},"entities":[]}});
-    let error = crate::HostProject::parse(&serde_json::to_vec(&disabled).unwrap())
-        .unwrap()
-        .into_runtime(42)
-        .err()
-        .unwrap();
+    let error = crate::HostProject::parse(&serde_json::to_vec(&disabled).unwrap()).unwrap().into_runtime(42).err().unwrap();
     assert_eq!(error.code, "SYSTEM_DISABLED");
 }
 #[test]
 fn rigid3d_fixed_and_limited_revolute_joints_hold_and_remove() {
-    for kind in [
-        JointKind3D::Fixed {},
-        JointKind3D::Revolute {
-            axis: vec(0., 0., 1.),
-            limits: Some([-0.1, 0.1]),
-        },
-    ] {
+    for kind in [JointKind3D::Fixed {}, JointKind3D::Revolute { axis: vec(0., 0., 1.), limits: Some([-0.1, 0.1]) }] {
         let mut p = PhysicsWorld3D::default();
         let mut fixed = ball();
         fixed.body_type = BodyKind::Static;
@@ -377,8 +260,7 @@ fn rigid3d_fixed_and_limited_revolute_joints_hold_and_remove() {
             },
         )
         .unwrap();
-        p.vector_command("b", vec(0., 0., 3.), "applyTorqueImpulse")
-            .unwrap();
+        p.vector_command("b", vec(0., 0., 3.), "applyTorqueImpulse").unwrap();
         step(&mut p, 120);
         assert!((p.snapshot().bodies["b"].position.y - 2.).abs() < 0.02);
         p.remove_joint("j").unwrap();
@@ -398,21 +280,8 @@ fn rigid3d_sleeping_fast_path_preserves_removal_exit_and_static_teleport() {
     assert_eq!(p.contacts[0].phase, "enter");
     step(&mut p, 2);
     assert_eq!(p.contacts[0].phase, "stay");
-    p.move_body(
-        "b",
-        Pose3D {
-            position: vec(10., 0., 0.),
-            ..Default::default()
-        },
-        false,
-    )
-    .unwrap();
-    p.raycast(Ray3D {
-        from: vec(-1., 0., 0.),
-        to: vec(2., 0., 0.),
-        filter: Default::default(),
-    })
-    .unwrap(); // Query refresh must not consume pending solver changes.
+    p.move_body("b", Pose3D { position: vec(10., 0., 0.), ..Default::default() }, false).unwrap();
+    p.raycast(Ray3D { from: vec(-1., 0., 0.), to: vec(2., 0., 0.), filter: Default::default() }).unwrap(); // Query refresh must not consume pending solver changes.
     step(&mut p, 1);
     assert_eq!(p.contacts[0].phase, "exit");
     step(&mut p, 1);
@@ -435,11 +304,7 @@ fn rigid3d_benchmark() {
                     b.can_sleep = false;
                 }
                 let position = if layout == "dense_stack" {
-                    vec(
-                        (i % 20) as f64 * 1.01,
-                        0.5 + (i / 400) as f64 * 1.01,
-                        ((i / 20) % 20) as f64 * 1.01,
-                    )
+                    vec((i % 20) as f64 * 1.01, 0.5 + (i / 400) as f64 * 1.01, ((i / 20) % 20) as f64 * 1.01)
                 } else {
                     vec((i % 100) as f64 * 3., 0.5, (i / 100) as f64 * 3.)
                 };

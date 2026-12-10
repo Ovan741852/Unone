@@ -30,14 +30,14 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Loaders> {
 fn load(lua: &Lua, state: &ApiState, cache: Table, registered: Table) -> mlua::Result<Function> {
     let store = Rc::clone(&state.data_assets);
     let view = Rc::clone(&state.pure_view);
-    let vm=Rc::new(());
+    let vm = Rc::new(());
     // Decoding takes the asset's bytes from the store, and an on-demand load
     // changes its row, so both refuse inside renderItem; reading a value this
     // VM already decoded does not.
     lua.create_function(move |lua, id: String| {
         if store.borrow().decl(&id).is_some_and(|decl| decl.on_demand) {
             super::ensure_not_view(&view, "assets.load")?;
-            return store.borrow_mut().deferred.load(&vm,&id,|bytes| frozen_buffer(lua,bytes)).map(Value::Buffer);
+            return store.borrow_mut().deferred.load(&vm, &id, |bytes| frozen_buffer(lua, bytes)).map(Value::Buffer);
         }
         let cached: Value = cache.raw_get(id.as_str())?;
         if !cached.is_nil() {
@@ -57,7 +57,8 @@ fn register_loader(lua: &Lua, state: &ApiState, values: Table, loaders: Table) -
         super::ensure_not_view(&view, "assets.registerLoader")?;
         if BUILTIN_DATA_LOADERS.contains(&name.as_str()) {
             return Err(mlua::Error::RuntimeError(format!(
-                "ASSET_LOADER_RESERVED: '{name}' is a built-in loader ({})", BUILTIN_DATA_LOADERS.join(", ")
+                "ASSET_LOADER_RESERVED: '{name}' is a built-in loader ({})",
+                BUILTIN_DATA_LOADERS.join(", ")
             )));
         }
         if !valid_loader_name(&name) {
@@ -85,9 +86,11 @@ fn decode(lua: &Lua, store: &Rc<RefCell<DataAssets>>, loaders: &Table, id: &str)
             ));
         };
         let loader = decl.loader.clone();
-        let bytes = store.take(id).ok_or_else(|| format!(
-            "ASSET_DATA_RELEASED: '{id}' was already decoded and its bytes released; register loaders before the first api.assets.load"
-        ))?;
+        let bytes = store.take(id).ok_or_else(|| {
+            format!(
+                "ASSET_DATA_RELEASED: '{id}' was already decoded and its bytes released; register loaders before the first api.assets.load"
+            )
+        })?;
         (loader, bytes)
     };
     let failed = |error: mlua::Error| format!("ASSET_LOAD_FAILED: '{id}' with loader '{loader}': {error}");

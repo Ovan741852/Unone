@@ -10,10 +10,7 @@ pub(super) fn types_step(project_root: &Path, required: bool) -> VerifyStep {
         "game check --types",
         resolve_status(types.ok, required),
         match types.value.as_ref() {
-            Some(report) if types.ok => format!(
-                "entrypoints {:?}, strict_mode {}",
-                report.entrypoints, report.strict_mode
-            ),
+            Some(report) if types.ok => format!("entrypoints {:?}, strict_mode {}", report.entrypoints, report.strict_mode),
             _ => "the entry script did not pass the Luau contract or type check".to_string(),
         },
         types.diagnostics,
@@ -40,12 +37,7 @@ pub(super) fn assets_step(project_root: &Path, required: bool) -> VerifyStep {
 }
 
 /// Run the project to a screen and check the layout it publishes.
-pub(super) fn layout_step(
-    project_root: &Path,
-    preview: Option<&UiPreviewSpec>,
-    root: &Path,
-    required: bool,
-) -> VerifyStep {
+pub(super) fn layout_step(project_root: &Path, preview: Option<&UiPreviewSpec>, root: &Path, required: bool) -> VerifyStep {
     let name = match preview {
         Some(preview) => format!("layout:{}", preview.name),
         None => "layout".to_string(),
@@ -55,9 +47,7 @@ pub(super) fn layout_step(
     let save_fixture = preview.and_then(|preview| preview.save_fixture.as_deref());
     let command = preview_command(preview, frames, seed);
     let command = command.as_str();
-    let failed = |summary: &str, diagnostics: Vec<Diagnostic>| {
-        step(&name, command, resolve_status(false, required), summary, diagnostics)
-    };
+    let failed = |summary: &str, diagnostics: Vec<Diagnostic>| step(&name, command, resolve_status(false, required), summary, diagnostics);
     let sequence = match read_input_sequence(preview, root) {
         Ok(sequence) => sequence,
         Err(diagnostic) => return failed("the declared input sequence could not be read", vec![*diagnostic]),
@@ -66,54 +56,30 @@ pub(super) fn layout_step(
         Ok(runtime) => runtime,
         Err(diagnostic) => return failed("the project could not be loaded to draw its screen", vec![*diagnostic]),
     };
-    let run = if sequence.is_empty() {
-        runtime.run(frames, seed)
-    } else {
-        runtime.run_with_input_sequence(frames, seed, &sequence)
-    };
+    let run = if sequence.is_empty() { runtime.run(frames, seed) } else { runtime.run_with_input_sequence(frames, seed, &sequence) };
     if !run.ok {
         return failed("the project could not reach this screen", run.diagnostics);
     }
     let Some(tree) = runtime.observe().presented_ui() else {
-        return step(
-            &name,
-            command,
-            StepStatus::NotApplicable,
-            "the game publishes no UI tree",
-            Vec::new(),
-        );
+        return step(&name, command, StepStatus::NotApplicable, "the game publishes no UI tree", Vec::new());
     };
-    let mut report = layout::inspect(
-        &tree,
-        layout::DEFAULT_LAYOUT_COLS,
-        layout::DEFAULT_LAYOUT_ROWS,
-    );
+    let mut report = layout::inspect(&tree, layout::DEFAULT_LAYOUT_COLS, layout::DEFAULT_LAYOUT_ROWS);
     if let Err(diagnostic) = apply_preview_overlap_policy(preview, root, &mut report) {
         return failed("the declared art overlap policy could not be applied", vec![*diagnostic]);
     }
-    step(
-        &name,
-        command,
-        resolve_status(report.readable, required),
-        findings_summary(&report),
-        finding_diagnostics(&report),
-    )
+    step(&name, command, resolve_status(report.readable, required), findings_summary(&report), finding_diagnostics(&report))
 }
 
 /// The command that reruns this gate on its own.
 fn preview_command(preview: Option<&UiPreviewSpec>, frames: u64, seed: u64) -> String {
-    let policy_arg = preview
-        .and_then(|preview| preview.overlap_policy.as_deref())
-        .map(|path| format!(" --overlap-policy {path}"))
-        .unwrap_or_default();
-    let fixture_arg = preview
-        .and_then(|preview| preview.save_fixture.as_deref())
-        .map(|path| format!(" --save-fixture {path:?}"))
-        .unwrap_or_default();
+    let policy_arg =
+        preview.and_then(|preview| preview.overlap_policy.as_deref()).map(|path| format!(" --overlap-policy {path}")).unwrap_or_default();
+    let fixture_arg =
+        preview.and_then(|preview| preview.save_fixture.as_deref()).map(|path| format!(" --save-fixture {path:?}")).unwrap_or_default();
     match preview.and_then(|preview| preview.input_sequence.as_deref()) {
-        Some(sequence) => format!(
-            "game ui preview --strict --frames {frames} --seed {seed} --input-sequence {sequence}{policy_arg}{fixture_arg}"
-        ),
+        Some(sequence) => {
+            format!("game ui preview --strict --frames {frames} --seed {seed} --input-sequence {sequence}{policy_arg}{fixture_arg}")
+        }
         None => format!("game ui preview --strict --frames {frames} --seed {seed}{policy_arg}{fixture_arg}"),
     }
 }
@@ -125,9 +91,7 @@ fn read_input_sequence(preview: Option<&UiPreviewSpec>, root: &Path) -> Result<V
     };
     std::fs::read_to_string(root.join(path))
         .map_err(|error| error.to_string())
-        .and_then(|text| {
-            serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string())
-        })
+        .and_then(|text| serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string()))
         .map_err(|error| {
             Box::new(Diagnostic::error(
                 "INPUT_SEQUENCE_INVALID",
@@ -138,19 +102,13 @@ fn read_input_sequence(preview: Option<&UiPreviewSpec>, root: &Path) -> Result<V
 }
 
 /// Applies the art overlap policy the preview declares, if any.
-fn apply_preview_overlap_policy(
-    preview: Option<&UiPreviewSpec>,
-    root: &Path,
-    report: &mut LayoutReport,
-) -> Result<(), Box<Diagnostic>> {
+fn apply_preview_overlap_policy(preview: Option<&UiPreviewSpec>, root: &Path, report: &mut LayoutReport) -> Result<(), Box<Diagnostic>> {
     let Some(path) = preview.and_then(|preview| preview.overlap_policy.as_deref()) else {
         return Ok(());
     };
     std::fs::read_to_string(root.join(path))
         .map_err(|error| error.to_string())
-        .and_then(|text| {
-            serde_json::from_str::<serde_json::Value>(&text).map_err(|error| error.to_string())
-        })
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).map_err(|error| error.to_string()))
         .and_then(|policy| layout::apply_overlap_policy(report, &policy))
         .map_err(|error| {
             Box::new(Diagnostic::error(
@@ -167,11 +125,7 @@ fn finding_diagnostics(report: &LayoutReport) -> Vec<Diagnostic> {
         .findings
         .iter()
         .map(|finding| {
-            let mut diagnostic = Diagnostic::error(
-                finding.code.clone(),
-                "UI layout has structural problems",
-                finding.detail.clone(),
-            );
+            let mut diagnostic = Diagnostic::error(finding.code.clone(), "UI layout has structural problems", finding.detail.clone());
             diagnostic.facts = serde_json::json!({"nodes": finding.nodes});
             diagnostic.suggested_actions.push(ActionSuggestion {
                 action: "resolve_layout_finding".to_string(),
@@ -190,16 +144,7 @@ fn finding_diagnostics(report: &LayoutReport) -> Vec<Diagnostic> {
 /// a gate that proves nothing — but "almost certainly" is a judgement, so this
 /// reports the fact and leaves the call to the reader.
 fn findings_summary(report: &LayoutReport) -> String {
-    format!(
-        "{} findings; nodes: {}",
-        report.findings.len(),
-        report
-            .nodes
-            .iter()
-            .map(|node| node.id.clone())
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    format!("{} findings; nodes: {}", report.findings.len(), report.nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>().join(", "))
 }
 
 pub(super) fn tests_step(project_root: &Path, paths: &ProjectPaths, required: bool) -> VerifyStep {
@@ -244,13 +189,7 @@ pub(super) fn tests_step(project_root: &Path, paths: &ProjectPaths, required: bo
         diagnostic.facts = serde_json::json!({ "failed_cases": failed_cases });
         diagnostics.push(diagnostic);
     }
-    step(
-        "tests",
-        "game test",
-        resolve_status(tests.ok && suite_passed, required),
-        summary,
-        diagnostics,
-    )
+    step("tests", "game test", resolve_status(tests.ok && suite_passed, required), summary, diagnostics)
 }
 
 fn tests_missing_diagnostic() -> Diagnostic {
@@ -276,17 +215,28 @@ fn tests_missing_diagnostic() -> Diagnostic {
 /// perf` makes, driven by `performance.input_sequence` when declared). Not
 /// applicable until the project declares targets: the engine does not guess
 /// what fast enough is.
-pub(super) fn performance_step(project_root: &Path, paths: &ProjectPaths, targets: Option<&PerformanceTargets>, required: bool) -> VerifyStep {
+pub(super) fn performance_step(
+    project_root: &Path,
+    paths: &ProjectPaths,
+    targets: Option<&PerformanceTargets>,
+    required: bool,
+) -> VerifyStep {
     let Some(targets) = targets else {
-        return step("performance", "game perf", StepStatus::NotApplicable,
-            "no performance targets declared; declare performance in project.unone.json to have them checked", Vec::new());
+        return step(
+            "performance",
+            "game perf",
+            StepStatus::NotApplicable,
+            "no performance targets declared; declare performance in project.unone.json to have them checked",
+            Vec::new(),
+        );
     };
     let frames = targets.frames.map_or(DEFAULT_MEASURED_FRAMES, |frames| frames.get());
     let command = match &targets.input_sequence {
         Some(path) => format!("game perf --frames {frames} --input-sequence {path}"),
         None => format!("game perf --frames {frames}"),
     };
-    let failed = |summary: &str, diagnostics: Vec<Diagnostic>| step("performance", &command, resolve_status(false, required), summary, diagnostics);
+    let failed =
+        |summary: &str, diagnostics: Vec<Diagnostic>| step("performance", &command, resolve_status(false, required), summary, diagnostics);
     let mut runtime = match EngineRuntime::load_with_seed(project_root, 42) {
         Ok(runtime) => runtime,
         Err(diagnostic) => return failed("the project could not load to be measured", vec![*diagnostic]),
@@ -295,16 +245,21 @@ pub(super) fn performance_step(project_root: &Path, paths: &ProjectPaths, target
     let run = match &targets.input_sequence {
         Some(path) => {
             let file = paths.root.join(path);
-            let sequence = fs::read_to_string(&file).map_err(|error| error.to_string()).and_then(|text| {
-                serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string())
-            });
+            let sequence = fs::read_to_string(&file)
+                .map_err(|error| error.to_string())
+                .and_then(|text| serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string()));
             match sequence {
                 Ok(sequence) => runtime.run_with_input_sequence(frames, 42, &sequence),
-                Err(error) => return failed("the measured input sequence could not be read", vec![Diagnostic::error(
-                    "INPUT_SEQUENCE_INVALID",
-                    "performance.input_sequence is not a readable JSON array of input frames",
-                    format!("{}: {error}", file.display()),
-                )]),
+                Err(error) => {
+                    return failed(
+                        "the measured input sequence could not be read",
+                        vec![Diagnostic::error(
+                            "INPUT_SEQUENCE_INVALID",
+                            "performance.input_sequence is not a readable JSON array of input frames",
+                            format!("{}: {error}", file.display()),
+                        )],
+                    );
+                }
             }
         }
         None => runtime.run(frames, 42),
@@ -318,7 +273,10 @@ pub(super) fn performance_step(project_root: &Path, paths: &ProjectPaths, target
     let summary = format!(
         "{}: p95 {:.3} ms over {} frames, heap {} bytes ({} build)",
         if missed { "a target was missed" } else { "within the declared targets" },
-        performance.p95_frame_ms, performance.frames, performance.luau_memory_bytes, performance.profile
+        performance.p95_frame_ms,
+        performance.frames,
+        performance.luau_memory_bytes,
+        performance.profile
     );
     step("performance", &command, resolve_status(!missed, required), summary, review)
 }

@@ -14,11 +14,7 @@ pub(super) fn preflight_diagnostic(
     request: RuntimeRequest<'_>,
     recovery: &str,
 ) -> Diagnostic {
-    retarget_to_preflight(
-        prepare_diagnostic(stage, error, project, Path::new("<not-created>"), request, recovery),
-        project,
-        request,
-    )
+    retarget_to_preflight(prepare_diagnostic(stage, error, project, Path::new("<not-created>"), request, recovery), project, request)
 }
 
 pub(super) fn retarget_to_preflight(mut diagnostic: Diagnostic, project: &Path, request: RuntimeRequest<'_>) -> Diagnostic {
@@ -36,7 +32,8 @@ pub(super) fn retarget_to_preflight(mut diagnostic: Diagnostic, project: &Path, 
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "retry_project_preflight".to_string(),
         description: format!(
-            "Re-run the read-only project preflight for the concrete {} target; it never creates an output directory.", request.target
+            "Re-run the read-only project preflight for the concrete {} target; it never creates an output directory.",
+            request.target
         ),
         command: Some(command),
     });
@@ -72,7 +69,8 @@ fn retry_command(diagnostic: &Diagnostic, project: &Path, output: &Path, request
 }
 
 fn selected_sdk_args(diagnostic: &Diagnostic) -> Vec<&str> {
-    diagnostic.facts["runtime_selection"]["sdk_root"].as_str()
+    diagnostic.facts["runtime_selection"]["sdk_root"]
+        .as_str()
         .or_else(|| diagnostic.facts["requested_sdk_root"].as_str())
         .map(|root| vec!["--sdk", root])
         .unwrap_or_default()
@@ -93,7 +91,9 @@ pub(super) fn diagnostic_command(args: &[&str]) -> String {
         command.push(' ');
         if !arg.is_empty() && arg.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte)) {
             command.push_str(arg);
-        } else { command.push_str(&quote(arg)); }
+        } else {
+            command.push_str(&quote(arg));
+        }
     }
     command
 }
@@ -109,21 +109,16 @@ pub(super) fn prepare_diagnostic(
     let raw = format!("{error:#}");
     let cause_code = if error.is::<sdk::RuntimeUnavailable>() {
         "SDK_RUNTIME_UNAVAILABLE"
-    } else { raw
-        .split(|character: char| character == ':' || character.is_whitespace())
-        .next()
-        .filter(|code| {
-            !code.is_empty()
-                && code.chars().all(|character| {
-                    character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit()
-                })
-        })
-        .unwrap_or("PROJECT_PREPARE_FAILED") };
-    let mut diagnostic = Diagnostic::error(
-        cause_code,
-        format!("Project prepare {stage} failed"),
-        format!("{raw}. Recovery: {recovery}"),
-    );
+    } else {
+        raw.split(|character: char| character == ':' || character.is_whitespace())
+            .next()
+            .filter(|code| {
+                !code.is_empty()
+                    && code.chars().all(|character| character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit())
+            })
+            .unwrap_or("PROJECT_PREPARE_FAILED")
+    };
+    let mut diagnostic = Diagnostic::error(cause_code, format!("Project prepare {stage} failed"), format!("{raw}. Recovery: {recovery}"));
     diagnostic.facts = json!({
         "schema": SCHEMA,
         "stage": stage,

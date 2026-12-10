@@ -9,11 +9,7 @@ impl Query3DFilter {
                 Group::from_bits_truncate(self.filter as u32),
             )),
             exclude_rigid_body: self.exclude.as_deref().map(|id| p.handle(id)).transpose()?,
-            flags: if self.include_sensors {
-                QueryFilterFlags::empty()
-            } else {
-                QueryFilterFlags::EXCLUDE_SENSORS
-            },
+            flags: if self.include_sensors { QueryFilterFlags::empty() } else { QueryFilterFlags::EXCLUDE_SENSORS },
             ..Default::default()
         })
     }
@@ -30,15 +26,12 @@ impl PhysicsWorld3D {
         let filter = r.filter.filter(self)?;
         self.refresh_queries();
         let ray = Ray::new(Point::from(v(r.from)), dir);
-        Ok(self
-            .query
-            .cast_ray_and_get_normal(&self.bodies, &self.colliders, &ray, 1., true, filter)
-            .map(|(h, hit)| QueryHit3D {
-                id: self.names[&h].clone(),
-                fraction: hit.time_of_impact,
-                point: out(ray.point_at(hit.time_of_impact).coords),
-                normal: out(hit.normal),
-            }))
+        Ok(self.query.cast_ray_and_get_normal(&self.bodies, &self.colliders, &ray, 1., true, filter).map(|(h, hit)| QueryHit3D {
+            id: self.names[&h].clone(),
+            fraction: hit.time_of_impact,
+            point: out(ray.point_at(hit.time_of_impact).coords),
+            normal: out(hit.normal),
+        }))
     }
     pub fn cast(&mut self, r: Cast3D) -> Result<Option<QueryHit3D>, String> {
         let p = pose(&r.pose)?;
@@ -49,27 +42,15 @@ impl PhysicsWorld3D {
         let shape = r.shape.build()?;
         let filter = r.filter.filter(self)?;
         self.refresh_queries();
-        let options = rapier3d::parry::query::ShapeCastOptions {
-            max_time_of_impact: 1.,
-            ..Default::default()
-        };
-        Ok(self
-            .query
-            .cast_shape(
-                &self.bodies,
-                &self.colliders,
-                &p,
-                &(v(r.to) - v(r.pose.position)),
-                &*shape,
-                options,
-                filter,
-            )
-            .map(|(h, hit)| QueryHit3D {
+        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1., ..Default::default() };
+        Ok(self.query.cast_shape(&self.bodies, &self.colliders, &p, &(v(r.to) - v(r.pose.position)), &*shape, options, filter).map(
+            |(h, hit)| QueryHit3D {
                 id: self.names[&h].clone(),
                 fraction: hit.time_of_impact,
                 point: out(hit.witness1.coords),
                 normal: out(*hit.normal1),
-            }))
+            },
+        ))
     }
     pub fn overlap(&mut self, r: Overlap3D) -> Result<Vec<String>, String> {
         let p = pose(&r.pose)?;
@@ -80,17 +61,10 @@ impl PhysicsWorld3D {
         let filter = r.filter.filter(self)?;
         self.refresh_queries();
         let mut ids = vec![];
-        self.query.intersections_with_shape(
-            &self.bodies,
-            &self.colliders,
-            &p,
-            &*shape,
-            filter,
-            |h| {
-                ids.push(self.names[&h].clone());
-                true
-            },
-        );
+        self.query.intersections_with_shape(&self.bodies, &self.colliders, &p, &*shape, filter, |h| {
+            ids.push(self.names[&h].clone());
+            true
+        });
         ids.sort();
         Ok(ids)
     }

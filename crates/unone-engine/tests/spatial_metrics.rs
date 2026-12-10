@@ -1,9 +1,9 @@
 use serde_json::json;
-use unone_engine::{HostProject,observation_digest};
+use unone_engine::{HostProject, observation_digest};
 
 #[test]
 fn binding_costs_count_attempts_correlate_tickets_and_remain_observer_pure() {
- let source=r#"
+    let source = r#"
 local index,ticket,phase=0,0,0
 return {
  start=function(api)
@@ -34,8 +34,13 @@ return {
  end,
 }
 "#;
- let payload=serde_json::to_vec(&json!({"config":{"name":"generic-spatial-conversion","entry_script":"main.luau","systems":{"physics2d":false,"physics3d":false,"jobs":false}},"script":source,"scene":{"entities":[]}})).unwrap();
- let mut runtime=HostProject::parse(&payload).unwrap().into_runtime(42).unwrap();
- let digest=observation_digest(&runtime.observe()).unwrap();let first=runtime.spatial_profile();assert_eq!(first,runtime.spatial_profile());assert_eq!(digest,observation_digest(&runtime.observe()).unwrap());
- runtime.tick().unwrap();runtime.tick().unwrap();assert_eq!(runtime.semantic_observations()["binding_profile"]["calls"],6);
+    let payload=serde_json::to_vec(&json!({"config":{"name":"generic-spatial-conversion","entry_script":"main.luau","systems":{"physics2d":false,"physics3d":false,"jobs":false}},"script":source,"scene":{"entities":[]}})).unwrap();
+    let mut runtime = HostProject::parse(&payload).unwrap().into_runtime(42).unwrap();
+    let digest = observation_digest(&runtime.observe()).unwrap();
+    let first = runtime.spatial_profile();
+    assert_eq!(first, runtime.spatial_profile());
+    assert_eq!(digest, observation_digest(&runtime.observe()).unwrap());
+    runtime.tick().unwrap();
+    runtime.tick().unwrap();
+    assert_eq!(runtime.semantic_observations()["binding_profile"]["calls"], 6);
 }

@@ -18,9 +18,14 @@ fn project(tests: &[(&str, serde_json::Value)]) -> tempfile::TempDir {
     std::fs::create_dir(dir.path().join("tests")).unwrap();
     std::fs::write(dir.path().join("main.luau"), SOURCE).unwrap();
     let files: Vec<String> = tests.iter().map(|(file, _)| format!("tests/{file}")).collect();
-    std::fs::write(dir.path().join("project.unone.json"), json!({
-        "name":"selection", "entry_script":"main.luau", "test_files":files, "input_actions":["Boom"]
-    }).to_string()).unwrap();
+    std::fs::write(
+        dir.path().join("project.unone.json"),
+        json!({
+            "name":"selection", "entry_script":"main.luau", "test_files":files, "input_actions":["Boom"]
+        })
+        .to_string(),
+    )
+    .unwrap();
     for (file, case) in tests {
         std::fs::write(dir.path().join("tests").join(file), case.to_string()).unwrap();
     }

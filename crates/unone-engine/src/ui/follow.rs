@@ -44,12 +44,19 @@ impl crate::world::WorldSnapshot {
     /// else 16:9. Every `UiTree` is built with a positive finite one.
     pub fn presented_ui(&self) -> Option<UiTree> {
         let tree = self.ui.as_deref()?;
-        if !tree.has_follow() { return Some(tree.clone()); }
+        if !tree.has_follow() {
+            return Some(tree.clone());
+        }
         let height = (self.camera.view_height / self.camera.zoom).max(0.0001);
         let width = height * tree.viewport_aspect;
-        Some(tree.resolve_follow(|follow| self.entities.get(&follow.entity).map(|entity| (
-            UI_DESIGN_WIDTH / 2.0 + (entity.transform.x + follow.x - self.camera.position.x) / width * UI_DESIGN_WIDTH,
-            UI_DESIGN_HEIGHT / 2.0 + (entity.transform.y + follow.y - self.camera.position.y) / height * UI_DESIGN_HEIGHT))))
+        Some(tree.resolve_follow(|follow| {
+            self.entities.get(&follow.entity).map(|entity| {
+                (
+                    UI_DESIGN_WIDTH / 2.0 + (entity.transform.x + follow.x - self.camera.position.x) / width * UI_DESIGN_WIDTH,
+                    UI_DESIGN_HEIGHT / 2.0 + (entity.transform.y + follow.y - self.camera.position.y) / height * UI_DESIGN_HEIGHT,
+                )
+            })
+        }))
     }
 }
 
@@ -69,7 +76,11 @@ impl UiTree {
                         }
                     }
                     UiNode::Component { id, rect, component, children, follow: None } => out.push(UiNode::Component {
-                        id: id.clone(), rect: *rect, component: component.clone(), children: walk(children, point), follow: None,
+                        id: id.clone(),
+                        rect: *rect,
+                        component: component.clone(),
+                        children: walk(children, point),
+                        follow: None,
                     }),
                     other => out.push(other.clone()),
                 }
@@ -99,11 +110,23 @@ impl UiTree {
 pub(super) fn check_following_children(nodes: &[UiNode], id: &str) -> Result<(), String> {
     for node in nodes {
         match node {
-            UiNode::InputRegion { .. } | UiNode::TextInput { .. } | UiNode::Button { .. }
-            | UiNode::Slider { .. } | UiNode::ComboBox { .. } | UiNode::ScrollView { .. } =>
-                return Err(format!("UI_FOLLOW_INTERACTIVE: '{id}' follows an entity and cannot hold the interactive node '{}'", node.id())),
-            UiNode::Component { follow: Some(_), .. } =>
-                return Err(format!("UI_FOLLOW_NESTED: '{id}' follows an entity and cannot hold another following component '{}'", node.id())),
+            UiNode::InputRegion { .. }
+            | UiNode::TextInput { .. }
+            | UiNode::Button { .. }
+            | UiNode::Slider { .. }
+            | UiNode::ComboBox { .. }
+            | UiNode::ScrollView { .. } => {
+                return Err(format!(
+                    "UI_FOLLOW_INTERACTIVE: '{id}' follows an entity and cannot hold the interactive node '{}'",
+                    node.id()
+                ));
+            }
+            UiNode::Component { follow: Some(_), .. } => {
+                return Err(format!(
+                    "UI_FOLLOW_NESTED: '{id}' follows an entity and cannot hold another following component '{}'",
+                    node.id()
+                ));
+            }
             UiNode::Component { children, .. } => check_following_children(children, id)?,
             UiNode::Text { .. } | UiNode::Image { .. } | UiNode::ImageBatch { .. } | UiNode::Panel { .. } => {}
         }

@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de::Error as DeError, ser::Error as SerError};
 
 use super::{
-    AnimationData, Camera2DData, Camera3DData, CameraHandedness, Mesh3DData, PhysicsSettings, RigidBody2DData,
-    SpriteAnimationData, SpriteData, Transform3DData, Vec2, Vec3,
+    AnimationData, Camera2DData, Camera3DData, CameraHandedness, Mesh3DData, PhysicsSettings, RigidBody2DData, SpriteAnimationData,
+    SpriteData, Transform3DData, Vec2, Vec3,
     camera::{default_camera3d_fov, default_camera3d_position, default_view_height},
     math::default_scale2d,
 };
@@ -104,10 +104,7 @@ fn camera_scene_schema(generator: &mut schemars::SchemaGenerator) -> schemars::S
         "description": "Unified Camera authoring. Use projection=orthographic for 2D framing or projection=perspective for 3D. The legacy {position, zoom, view_height} shape remains accepted.",
         "oneOf": [legacy],
     });
-    let one_of = schema
-        .get_mut("oneOf")
-        .and_then(serde_json::Value::as_array_mut)
-        .expect("camera schema oneOf");
+    let one_of = schema.get_mut("oneOf").and_then(serde_json::Value::as_array_mut).expect("camera schema oneOf");
     one_of.push(serde_json::json!({
         "type": "object",
         "additionalProperties": false,
@@ -166,8 +163,7 @@ impl<'de> Deserialize<'de> for SceneFile {
         D: serde::Deserializer<'de>,
     {
         let wire = SceneFileWire::deserialize(deserializer)?;
-        let (camera, camera3d) = decode_camera_definition(wire.camera, wire.camera3d)
-            .map_err(D::Error::custom)?;
+        let (camera, camera3d) = decode_camera_definition(wire.camera, wire.camera3d).map_err(D::Error::custom)?;
         Ok(Self {
             physics3d: wire.physics3d,
             particle_effects: wire.particle_effects,
@@ -192,21 +188,16 @@ fn decode_camera_definition(
     let Some(value) = value else {
         return Ok((Camera2DData::default(), legacy_perspective));
     };
-    let object = value
-        .as_object()
-        .ok_or("camera must be an object")?;
+    let object = value.as_object().ok_or("camera must be an object")?;
     let fields = CameraFields::read(object)?;
     if !fields.unified() {
-        let camera: Camera2DData = serde_json::from_value(value)
-            .map_err(|error| format!("legacy camera is invalid: {error}"))?;
+        let camera: Camera2DData = serde_json::from_value(value).map_err(|error| format!("legacy camera is invalid: {error}"))?;
         return Ok((camera, legacy_perspective));
     }
     match fields.projection() {
         "orthographic" => orthographic_camera(object, &fields),
         "perspective" => perspective_camera(object, &fields),
-        other => Err(format!(
-            "camera.projection must be 'orthographic' or 'perspective', got '{other}'"
-        )),
+        other => Err(format!("camera.projection must be 'orthographic' or 'perspective', got '{other}'")),
     }
 }
 
@@ -226,15 +217,7 @@ struct CameraFields<'a> {
 impl<'a> CameraFields<'a> {
     fn read(object: &'a serde_json::Map<String, serde_json::Value>) -> Result<Self, String> {
         const CAMERA_FIELDS: &[&str] = &[
-            "projection",
-            "position",
-            "target",
-            "fovDegrees",
-            "fov_degrees",
-            "orthographicSize",
-            "orthographic_size",
-            "zoom",
-            "view_height",
+            "projection", "position", "target", "fovDegrees", "fov_degrees", "orthographicSize", "orthographic_size", "zoom", "view_height",
         ];
         if let Some(field) = object.keys().find(|field| !CAMERA_FIELDS.contains(&field.as_str())) {
             return Err(format!("camera has unknown field '{field}'"));
@@ -244,18 +227,11 @@ impl<'a> CameraFields<'a> {
         if projection_value.is_some() && projection.is_none() {
             return Err("camera.projection must be a string".into());
         }
-        let position = object.get("position").cloned().unwrap_or_else(|| {
-            serde_json::json!({"x": 0.0, "y": 0.0})
-        });
-        let position_object = position
-            .as_object()
-            .ok_or("camera.position must be an object")?;
+        let position = object.get("position").cloned().unwrap_or_else(|| serde_json::json!({"x": 0.0, "y": 0.0}));
+        let position_object = position.as_object().ok_or("camera.position must be an object")?;
         let x = number(position_object.get("x"), "camera.position.x")?;
         let y = number(position_object.get("y"), "camera.position.y")?;
-        let z = position_object
-            .get("z")
-            .map(|value| number(Some(value), "camera.position.z"))
-            .transpose()?;
+        let z = position_object.get("z").map(|value| number(Some(value), "camera.position.z")).transpose()?;
         Ok(Self {
             projection,
             x,
@@ -263,8 +239,7 @@ impl<'a> CameraFields<'a> {
             z,
             has_target: object.contains_key("target"),
             has_fov: object.contains_key("fovDegrees") || object.contains_key("fov_degrees"),
-            has_orthographic_size: object.contains_key("orthographicSize")
-                || object.contains_key("orthographic_size"),
+            has_orthographic_size: object.contains_key("orthographicSize") || object.contains_key("orthographic_size"),
             has_orthographic_legacy: object.contains_key("zoom") || object.contains_key("view_height"),
         })
     }
@@ -272,25 +247,20 @@ impl<'a> CameraFields<'a> {
     /// Whether this is the one-camera definition; otherwise it is the legacy
     /// Camera2D shape (position, zoom, view_height).
     fn unified(&self) -> bool {
-        self.projection.is_some()
-            || self.has_target
-            || self.has_fov
-            || self.has_orthographic_size
-            || self.z.is_some()
+        self.projection.is_some() || self.has_target || self.has_fov || self.has_orthographic_size || self.z.is_some()
     }
 
     /// A target/FOV or a 3D position means perspective when the author omits
     /// the discriminator. Orthographic remains the safe default for a 2D
     /// position and the old zoom/view-height fields.
     fn projection(&self) -> &'a str {
-        self.projection.unwrap_or(if self.has_target
-            || self.has_fov
-            || (self.z.is_some() && !self.has_orthographic_size && !self.has_orthographic_legacy)
-        {
-            "perspective"
-        } else {
-            "orthographic"
-        })
+        self.projection.unwrap_or(
+            if self.has_target || self.has_fov || (self.z.is_some() && !self.has_orthographic_size && !self.has_orthographic_legacy) {
+                "perspective"
+            } else {
+                "orthographic"
+            },
+        )
     }
 }
 
@@ -299,16 +269,10 @@ fn orthographic_camera(
     fields: &CameraFields,
 ) -> Result<(Camera2DData, Option<Camera3DData>), String> {
     if fields.has_target || fields.has_fov {
-        return Err(
-            "orthographic camera cannot declare target or fovDegrees; use projection=perspective"
-                .into(),
-        );
+        return Err("orthographic camera cannot declare target or fovDegrees; use projection=perspective".into());
     }
-    let view_height = object
-        .get("view_height")
-        .map(|value| number(Some(value), "camera.view_height"))
-        .transpose()?
-        .unwrap_or(default_view_height());
+    let view_height =
+        object.get("view_height").map(|value| number(Some(value), "camera.view_height")).transpose()?.unwrap_or(default_view_height());
     let size = object
         .get("orthographicSize")
         .or_else(|| object.get("orthographic_size"))
@@ -318,14 +282,7 @@ fn orthographic_camera(
     if !size.is_finite() || size <= 0.0 {
         return Err("camera.orthographicSize must be finite and greater than 0".into());
     }
-    Ok((
-        Camera2DData {
-            position: Vec2 { x: fields.x, y: fields.y },
-            zoom: view_height / size,
-            view_height,
-        },
-        None,
-    ))
+    Ok((Camera2DData { position: Vec2 { x: fields.x, y: fields.y }, zoom: view_height / size, view_height }, None))
 }
 
 fn perspective_camera(
@@ -333,17 +290,10 @@ fn perspective_camera(
     fields: &CameraFields,
 ) -> Result<(Camera2DData, Option<Camera3DData>), String> {
     if fields.has_orthographic_size || fields.has_orthographic_legacy {
-        return Err(
-            "perspective camera cannot declare orthographicSize, zoom, or view_height"
-                .into(),
-        );
+        return Err("perspective camera cannot declare orthographicSize, zoom, or view_height".into());
     }
-    let target = object
-        .get("target")
-        .ok_or("perspective camera requires target")?;
-    let target = target
-        .as_object()
-        .ok_or("camera.target must be an object")?;
+    let target = object.get("target").ok_or("perspective camera requires target")?;
+    let target = target.as_object().ok_or("camera.target must be an object")?;
     let target = Vec3 {
         x: number(target.get("x"), "camera.target.x")?,
         y: number(target.get("y"), "camera.target.y")?,
@@ -357,16 +307,9 @@ fn perspective_camera(
         .unwrap_or(default_camera3d_fov());
     let (x, y) = (fields.x, fields.y);
     Ok((
-        Camera2DData {
-            position: Vec2 { x, y },
-            ..Camera2DData::default()
-        },
+        Camera2DData { position: Vec2 { x, y }, ..Camera2DData::default() },
         Some(Camera3DData {
-            position: Vec3 {
-                x,
-                y,
-                z: fields.z.unwrap_or(default_camera3d_position().z),
-            },
+            position: Vec3 { x, y, z: fields.z.unwrap_or(default_camera3d_position().z) },
             target,
             fov_degrees,
             curvature: 0.0,
@@ -377,9 +320,7 @@ fn perspective_camera(
 }
 
 fn number(value: Option<&serde_json::Value>, field: &str) -> Result<f64, String> {
-    let value = value
-        .and_then(serde_json::Value::as_f64)
-        .ok_or_else(|| format!("{field} must be a number"))?;
+    let value = value.and_then(serde_json::Value::as_f64).ok_or_else(|| format!("{field} must be a number"))?;
     if !value.is_finite() {
         return Err(format!("{field} must be finite"));
     }

@@ -1,4 +1,9 @@
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    sync::Arc,
+};
 #[cfg(feature = "dev-tools")]
 use std::{path::PathBuf, time::SystemTime};
 
@@ -60,10 +65,10 @@ mod replay_adapter;
 pub(crate) mod script_watchdog;
 #[cfg(feature = "dev-tools")]
 mod test_suite;
-#[cfg(feature = "preview-tools")]
-mod vm_metrics;
 #[cfg(all(test, feature = "ui"))]
 mod ui_snapshot_tests;
+#[cfg(feature = "preview-tools")]
+mod vm_metrics;
 
 #[cfg(feature = "preview-tools")]
 pub use preview::{DebugControl, DebugTab, PreviewRequest};
@@ -92,9 +97,7 @@ pub fn observation_digest(snapshot: &WorldSnapshot) -> Result<String, serde_json
     // same digest, without first growing a world-sized buffer to hold them.
     let mut writer = std::io::BufWriter::with_capacity(DIGEST_CHUNK_BYTES, HashWriter(Sha256::new()));
     serde_json::to_writer(&mut writer, snapshot)?;
-    let HashWriter(hash) = writer
-        .into_inner()
-        .map_err(|error| <serde_json::Error as serde::ser::Error>::custom(error.into_error()))?;
+    let HashWriter(hash) = writer.into_inner().map_err(|error| <serde_json::Error as serde::ser::Error>::custom(error.into_error()))?;
     Ok(format!("sha256:{}", hex(&hash.finalize())))
 }
 
@@ -115,9 +118,7 @@ impl std::io::Write for HashWriter {
 }
 
 /// Serialize the canonical world (no instance pose payloads) and its digest.
-pub fn encode_observation(
-    snapshot: &WorldSnapshot,
-) -> Result<(Box<serde_json::value::RawValue>, String), serde_json::Error> {
+pub fn encode_observation(snapshot: &WorldSnapshot) -> Result<(Box<serde_json::value::RawValue>, String), serde_json::Error> {
     let raw = serde_json::value::to_raw_value(snapshot)?;
     let digest = format!("sha256:{}", hex_digest(raw.get().as_bytes()));
     Ok((raw, digest))
@@ -144,9 +145,9 @@ pub struct SourceProject {
     pub seed: u64,
     pub restored_save: Option<serde_json::Value>,
     pub viewport_aspect: Option<f64>,
-    pub viewport_size: Option<[u32;2]>,
+    pub viewport_size: Option<[u32; 2]>,
     /// Normalized left, top, right and bottom insets, available at Game.start.
-    pub viewport_safe_area: Option<[f64;4]>,
+    pub viewport_safe_area: Option<[f64; 4]>,
     /// Declared data assets and the bytes the host delivered for each.
     pub data_assets: Vec<crate::DataAssetDecl>,
     pub data: BTreeMap<String, Vec<u8>>,
@@ -215,11 +216,7 @@ impl ApiState {
     /// world-owned subsystem together. The rest are the live cells.
     #[cfg(feature = "dev-tools")]
     fn reload_candidate(&self, private_world: bool) -> ApiState {
-        let world = if private_world {
-            Rc::new(RefCell::new(self.world.borrow().clone()))
-        } else {
-            Rc::clone(&self.world)
-        };
+        let world = if private_world { Rc::new(RefCell::new(self.world.borrow().clone())) } else { Rc::clone(&self.world) };
         ApiState {
             sprite_resources: Rc::new(RefCell::new(self.sprite_resources.borrow().clone())),
             image_groups: Rc::new(RefCell::new(self.image_groups.borrow().clone())),
@@ -228,9 +225,7 @@ impl ApiState {
             runtime_packages: self.runtime_packages.clone(),
             #[cfg(feature = "jobs")]
             jobs: Rc::new(RefCell::new(self.jobs.borrow().reload_candidate())),
-            debug_tools: Rc::new(RefCell::new(preview::DebugTools::with_revision(
-                self.debug_tools.borrow().revision + 1,
-            ))),
+            debug_tools: Rc::new(RefCell::new(preview::DebugTools::with_revision(self.debug_tools.borrow().revision + 1))),
             world,
             input: Rc::clone(&self.input),
             random: Rc::clone(&self.random),
@@ -272,9 +267,7 @@ impl DeterministicRng {
 
     fn next_int(&mut self, min: i64, max: i64) -> Result<i64, String> {
         if min > max {
-            return Err(format!(
-                "random.nextInt min ({min}) must not exceed max ({max})."
-            ));
+            return Err(format!("random.nextInt min ({min}) must not exceed max ({max})."));
         }
         let range = (max as i128 - min as i128 + 1) as u128;
         let domain = 1u128 << 64;
@@ -340,7 +333,9 @@ impl EngineRuntime {
     /// UI-only work: no Game.update, input consumption or world-frame advance.
     /// renderItem is a pure view callback, never a gameplay callback.
     pub fn ui_request(&mut self, request: serde_json::Value) -> Result<(), String> {
-        if !self.systems.is_enabled("ui") { return Err("UI_SYSTEM_DISABLED".into()); }
+        if !self.systems.is_enabled("ui") {
+            return Err("UI_SYSTEM_DISABLED".into());
+        }
         let ui = self.script.api.get::<Table>("ui").map_err(|e| e.to_string())?;
         let render = ui.get::<Function>("_materialize").map_err(|e| e.to_string())?;
         let request = bindings::value::json_to_lua(&self.script.lua, request).map_err(|e| e.to_string())?;
@@ -417,8 +412,6 @@ impl EngineRuntime {
         self.cells.world.borrow().frame
     }
 
-
-
     #[cfg(feature = "dev-tools")]
     pub(crate) fn developer_generation(&self) -> u64 {
         self.generation
@@ -447,8 +440,7 @@ impl EngineRuntime {
     ) -> Result<(WorldSnapshot, Vec<serde_json::Value>), Box<Diagnostic>> {
         let mut world = self.cells.world.borrow().clone();
         let mut ui = self.cells.ui.borrow().clone();
-        let results =
-            crate::developer::apply_operations(&mut world, &mut ui, &self.systems, operations)?;
+        let results = crate::developer::apply_operations(&mut world, &mut ui, &self.systems, operations)?;
         world.follow_audio_entities();
         let mut snapshot = world.snapshot();
         snapshot.observations = self.cells.observations.borrow().clone();
@@ -477,36 +469,28 @@ fn recoverable_update_error(error: &mlua::Error, diagnostic: &Diagnostic) -> boo
 /// Only promote a location explicitly reported for this exact loaded chunk.
 /// Unknown/truncated chunk names remain unknown rather than guessing a line.
 fn reported_chunk_line(script_file: &str, message: &str) -> Option<u32> {
-    [format!("[string \"{script_file}\"]:"), format!("{script_file}:")]
-        .iter().find_map(|prefix| {
-            let offset = message.find(prefix)? + prefix.len();
-            let suffix = &message[offset..];
-            let digits = suffix.split_once(':')?.0;
-            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
-            digits.parse::<u32>().ok().filter(|n| *n > 0)
-        })
+    [format!("[string \"{script_file}\"]:"), format!("{script_file}:")].iter().find_map(|prefix| {
+        let offset = message.find(prefix)? + prefix.len();
+        let suffix = &message[offset..];
+        let digits = suffix.split_once(':')?.0;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse::<u32>().ok().filter(|n| *n > 0)
+    })
 }
 
 fn script_diagnostic(paths: &ProjectPaths, message: String) -> Diagnostic {
     let reported_line = reported_chunk_line(&paths.entry_script.display().to_string(), &message);
-    let mut diagnostic = Diagnostic::error(
-        "LUAU_RUNTIME_ERROR",
-        "Luau script could not be loaded or executed",
-        message.clone(),
-    );
+    let mut diagnostic = Diagnostic::error("LUAU_RUNTIME_ERROR", "Luau script could not be loaded or executed", message.clone());
     diagnostic.facts = serde_json::json!({
         "script": paths.entry_script.display().to_string(),
         "runtime": "Luau",
         "message": message,
     });
-    diagnostic.source = Some(SourceLocation {
-        file: paths.entry_script.display().to_string(),
-        line: reported_line,
-        column: None,
-    });
+    diagnostic.source = Some(SourceLocation { file: paths.entry_script.display().to_string(), line: reported_line, column: None });
     diagnostic.likely_causes = vec![
-        "The entry script syntax or Engine API calls do not satisfy the current contract"
-            .to_string(),
+        "The entry script syntax or Engine API calls do not satisfy the current contract".to_string(),
         "The script uses a missing Entity or field at runtime".to_string(),
     ];
     diagnostic.suggested_actions = vec![
@@ -661,16 +645,8 @@ return Game
         let dir = tempdir().unwrap();
         write_project_with_systems(dir.path(), PHYSICS_SCRIPT, r#"{"physics2d": false}"#);
         let error = EngineRuntime::load(dir.path()).unwrap().tick().unwrap_err();
-        assert!(
-            error.explanation.contains("SYSTEM_DISABLED"),
-            "{}",
-            error.explanation
-        );
-        assert!(
-            error.explanation.contains("physics2d"),
-            "{}",
-            error.explanation
-        );
+        assert!(error.explanation.contains("SYSTEM_DISABLED"), "{}", error.explanation);
+        assert!(error.explanation.contains("physics2d"), "{}", error.explanation);
 
         write_project_with_systems(dir.path(), IDLE_SCRIPT, r#"{"physics2d": false}"#);
         let mut disabled = EngineRuntime::load(dir.path()).unwrap();
@@ -701,11 +677,7 @@ return Game
     #[test]
     fn animation_and_effect_state_reach_the_snapshot_for_a_host_to_play() {
         let dir = tempdir().unwrap();
-        write_project_with_systems(
-            dir.path(),
-            PRESENTATION_SCRIPT,
-            r#"{"spine": true, "effekseer": true}"#,
-        );
+        write_project_with_systems(dir.path(), PRESENTATION_SCRIPT, r#"{"spine": true, "effekseer": true}"#);
         let mut runtime = EngineRuntime::load(dir.path()).unwrap();
         runtime.run(3, 42);
         let snapshot = runtime.observe();
@@ -731,11 +703,7 @@ return Game
         let dir = tempdir().unwrap();
         write_project_with_systems(dir.path(), PRESENTATION_SCRIPT, "{}");
         let error = EngineRuntime::load(dir.path()).unwrap().tick().unwrap_err();
-        assert!(
-            error.explanation.contains("SYSTEM_DISABLED"),
-            "{}",
-            error.explanation
-        );
+        assert!(error.explanation.contains("SYSTEM_DISABLED"), "{}", error.explanation);
         assert!(error.explanation.contains("spine"), "{}", error.explanation);
     }
 
@@ -808,7 +776,12 @@ return Game
         assert_eq!(ui["children"][0]["children"][0]["children"][0]["id"], "row_key_9982");
         runtime.ui_request(serde_json::json!({"id":"list","revision":0,"first":1,"last":20})).unwrap();
         assert_eq!(runtime.observe().ui, after.ui);
-        assert!(runtime.ui_request(serde_json::json!({"id":"list","revision":revision,"first":1,"last":10000})).unwrap_err().contains("UI_VIRTUAL_RANGE"));
+        assert!(
+            runtime
+                .ui_request(serde_json::json!({"id":"list","revision":revision,"first":1,"last":10000}))
+                .unwrap_err()
+                .contains("UI_VIRTUAL_RANGE")
+        );
         assert_eq!(runtime.observe().ui, after.ui);
         assert_eq!(runtime.tick().unwrap().observations["sample"], baseline.tick().unwrap().observations["sample"]);
     }
@@ -885,11 +858,7 @@ return Game
         let dir = tempdir().unwrap();
         write_project_with_systems(dir.path(), ANCHOR_SCRIPT, "{}");
 
-        let wide = EngineRuntime::load(dir.path())
-            .unwrap()
-            .observe()
-            .ui
-            .unwrap();
+        let wide = EngineRuntime::load(dir.path()).unwrap().observe().ui.unwrap();
         let mut narrow_runtime = EngineRuntime::load(dir.path()).unwrap();
         narrow_runtime.set_viewport_aspect(9.0 / 16.0).unwrap();
         narrow_runtime.run(1, 42);
@@ -898,20 +867,10 @@ return Game
         let rect_of = |tree: &crate::ui::UiTree| *tree.children[0].rect();
         let wide_rect = rect_of(&wide);
         let narrow_rect = rect_of(&narrow);
-        assert!(
-            narrow_rect.width > wide_rect.width,
-            "a narrow screen needs more design width: {wide_rect:?} vs {narrow_rect:?}"
-        );
+        assert!(narrow_rect.width > wide_rect.width, "a narrow screen needs more design width: {wide_rect:?} vs {narrow_rect:?}");
         assert!((wide_rect.y - narrow_rect.y).abs() < 1e-9);
 
-        assert_eq!(
-            EngineRuntime::load(dir.path())
-                .unwrap()
-                .set_viewport_aspect(0.0)
-                .unwrap_err()
-                .code,
-            "VIEWPORT_ASPECT_INVALID"
-        );
+        assert_eq!(EngineRuntime::load(dir.path()).unwrap().set_viewport_aspect(0.0).unwrap_err().code, "VIEWPORT_ASPECT_INVALID");
     }
 
     #[test]
@@ -919,18 +878,10 @@ return Game
         let dir = tempdir().unwrap();
         write_project_with_systems(dir.path(), SAVE_SCRIPT, "{}");
         let payload = serde_json::json!({"version": 1, "credits": 9});
-        let mut runtime =
-            EngineRuntime::load_with_seed_and_save(dir.path(), 42, Some(payload.clone())).unwrap();
-        assert_eq!(
-            runtime.observe().observations.get("restored_in_start"),
-            Some(&payload),
-            "Game.start could not see the restored save"
-        );
+        let mut runtime = EngineRuntime::load_with_seed_and_save(dir.path(), 42, Some(payload.clone())).unwrap();
+        assert_eq!(runtime.observe().observations.get("restored_in_start"), Some(&payload), "Game.start could not see the restored save");
         runtime.run(1, 42);
-        assert_eq!(
-            runtime.observe().observations.get("restored_in_start"),
-            Some(&payload)
-        );
+        assert_eq!(runtime.observe().observations.get("restored_in_start"), Some(&payload));
     }
 
     #[test]
@@ -954,16 +905,12 @@ return Game
         right.set_input("Right", true);
         let left_report = left.run(60, 42).value.unwrap();
         let right_report = right.run(60, 42).value.unwrap();
-        assert_eq!(
-            left_report.observation_digest,
-            right_report.observation_digest
-        );
+        assert_eq!(left_report.observation_digest, right_report.observation_digest);
     }
 
     #[test]
     fn observation_digest_matches_snapshot_bytes_and_does_not_mutate_snapshot() {
-        let runtime =
-            EngineRuntime::load_source("DigestSmoke", "main.luau", IDLE_SCRIPT, None).unwrap();
+        let runtime = EngineRuntime::load_source("DigestSmoke", "main.luau", IDLE_SCRIPT, None).unwrap();
         let snapshot = runtime.observe();
         let before = serde_json::to_vec(&snapshot).unwrap();
 
@@ -975,11 +922,7 @@ return Game
 
         let mut changed = snapshot.clone();
         changed.frame += 1;
-        assert_ne!(
-            observation_digest(&changed).unwrap(),
-            digest,
-            "different snapshot state must produce a different digest"
-        );
+        assert_ne!(observation_digest(&changed).unwrap(), digest, "different snapshot state must produce a different digest");
     }
 
     #[test]
@@ -1016,9 +959,7 @@ function Game.update(_api, _dt) end
 return Game
 "#;
 
-        let runtime =
-            EngineRuntime::load_source("Transform2DSmoke", "main.luau", source, Some(scene))
-                .unwrap();
+        let runtime = EngineRuntime::load_source("Transform2DSmoke", "main.luau", source, Some(scene)).unwrap();
         let snapshot = runtime.observe();
         let player = snapshot.entities.get("player").unwrap();
 
@@ -1031,17 +972,9 @@ return Game
     fn visual_transform_changes_snapshot_but_not_same_seed_physics() {
         let scene = |visual: bool| {
             let bird_rotation = if visual { 1.25 } else { 0.0 };
-            let bird_scale = if visual {
-                serde_json::json!({"x": 2.0, "y": 0.5})
-            } else {
-                serde_json::json!({"x": 1.0, "y": 1.0})
-            };
+            let bird_scale = if visual { serde_json::json!({"x": 2.0, "y": 0.5}) } else { serde_json::json!({"x": 1.0, "y": 1.0}) };
             let pig_rotation = if visual { -0.75 } else { 0.0 };
-            let pig_scale = if visual {
-                serde_json::json!({"x": 0.75, "y": 1.75})
-            } else {
-                serde_json::json!({"x": 1.0, "y": 1.0})
-            };
+            let pig_scale = if visual { serde_json::json!({"x": 0.75, "y": 1.75}) } else { serde_json::json!({"x": 1.0, "y": 1.0}) };
             serde_json::from_value::<SceneFile>(serde_json::json!({
                 "physics": {"ground_y": 0.0},
                 "entities": [
@@ -1065,56 +998,25 @@ return Game
             }))
             .unwrap()
         };
-        let mut baseline = EngineRuntime::load_source_with_seed(
-            "TransformPhysicsBaseline",
-            "main.luau",
-            IDLE_SCRIPT,
-            Some(scene(false)),
-            1337,
-        )
-        .unwrap();
-        let mut visual_only = EngineRuntime::load_source_with_seed(
-            "TransformPhysicsVisualOnly",
-            "main.luau",
-            IDLE_SCRIPT,
-            Some(scene(true)),
-            1337,
-        )
-        .unwrap();
+        let mut baseline =
+            EngineRuntime::load_source_with_seed("TransformPhysicsBaseline", "main.luau", IDLE_SCRIPT, Some(scene(false)), 1337).unwrap();
+        let mut visual_only =
+            EngineRuntime::load_source_with_seed("TransformPhysicsVisualOnly", "main.luau", IDLE_SCRIPT, Some(scene(true)), 1337).unwrap();
         let input_sequence = vec![InputFrame::default(); 120];
 
-        let baseline_report = baseline
-            .run_with_input_sequence(120, 1337, &input_sequence)
-            .value
-            .unwrap();
-        let visual_report = visual_only
-            .run_with_input_sequence(120, 1337, &input_sequence)
-            .value
-            .unwrap();
+        let baseline_report = baseline.run_with_input_sequence(120, 1337, &input_sequence).value.unwrap();
+        let visual_report = visual_only.run_with_input_sequence(120, 1337, &input_sequence).value.unwrap();
 
         for id in ["bird", "pig"] {
             let expected = &baseline_report.world.entities[id];
             let actual = &visual_report.world.entities[id];
             assert_eq!(actual.transform, expected.transform, "position for {id}");
-            assert_eq!(
-                actual.rigidbody.as_ref().unwrap().velocity,
-                expected.rigidbody.as_ref().unwrap().velocity,
-                "velocity for {id}"
-            );
+            assert_eq!(actual.rigidbody.as_ref().unwrap().velocity, expected.rigidbody.as_ref().unwrap().velocity, "velocity for {id}");
         }
         assert_eq!(visual_report.world.contacts, baseline_report.world.contacts);
-        assert_eq!(
-            visual_report.world.ground_contacts,
-            baseline_report.world.ground_contacts
-        );
-        assert_ne!(
-            visual_report.world.entities["bird"].rotation,
-            baseline_report.world.entities["bird"].rotation
-        );
-        assert_ne!(
-            visual_report.world.entities["bird"].scale,
-            baseline_report.world.entities["bird"].scale
-        );
+        assert_eq!(visual_report.world.ground_contacts, baseline_report.world.ground_contacts);
+        assert_ne!(visual_report.world.entities["bird"].rotation, baseline_report.world.entities["bird"].rotation);
+        assert_ne!(visual_report.world.entities["bird"].scale, baseline_report.world.entities["bird"].scale);
         assert_ne!(
             visual_report.observation_digest, baseline_report.observation_digest,
             "full snapshot digest includes visual state, not a physics verdict"
@@ -1175,36 +1077,22 @@ function Game.update(_api, _dt) end
 return Game
 "#;
 
-        let mut runtime =
-            EngineRuntime::load_source_with_seed("Reload", "main.luau", OLD, None, 7).unwrap();
-        let mut control =
-            EngineRuntime::load_source_with_seed("Reload", "main.luau", OLD, None, 7).unwrap();
+        let mut runtime = EngineRuntime::load_source_with_seed("Reload", "main.luau", OLD, None, 7).unwrap();
+        let mut control = EngineRuntime::load_source_with_seed("Reload", "main.luau", OLD, None, 7).unwrap();
         let save = serde_json::json!({"value": "before"});
         runtime.set_save_payload(Some(save.clone()));
         control.set_save_payload(Some(save));
 
         let error = runtime.reload_source(BROKEN).unwrap_err();
-        assert!(
-            error.explanation.contains("candidate reload failed"),
-            "{error:?}"
-        );
-        assert_eq!(
-            serde_json::to_value(runtime.observe().entities).unwrap(),
-            serde_json::to_value(control.observe().entities).unwrap()
-        );
-        assert_eq!(
-            runtime.observe().observations,
-            control.observe().observations
-        );
+        assert!(error.explanation.contains("candidate reload failed"), "{error:?}");
+        assert_eq!(serde_json::to_value(runtime.observe().entities).unwrap(), serde_json::to_value(control.observe().entities).unwrap());
+        assert_eq!(runtime.observe().observations, control.observe().observations);
         assert_eq!(runtime.observe().ui, control.observe().ui);
         assert_eq!(runtime.save_payload(), control.save_payload());
 
         let actual = runtime.run(1, 7).value.unwrap();
         let expected = control.run(1, 7).value.unwrap();
-        assert_eq!(
-            serde_json::to_value(actual.world).unwrap(),
-            serde_json::to_value(expected.world).unwrap()
-        );
+        assert_eq!(serde_json::to_value(actual.world).unwrap(), serde_json::to_value(expected.world).unwrap());
         assert_eq!(actual.observation_digest, expected.observation_digest);
         assert_eq!(actual.save_payload, expected.save_payload);
     }
@@ -1233,28 +1121,25 @@ return Game
         let mut runtime = EngineRuntime::load(dir.path()).unwrap();
         let mut actions = BTreeMap::new();
         actions.insert("Right".to_string(), true);
-        let active = InputFrame {
-            actions,
-            pointer: None,
-            ..InputFrame::default()
-        };
-        let sequence = vec![active; 30]
-            .into_iter()
-            .chain((0..30).map(|_| InputFrame::default()))
-            .collect::<Vec<_>>();
+        let active = InputFrame { actions, pointer: None, ..InputFrame::default() };
+        let sequence = vec![active; 30].into_iter().chain((0..30).map(|_| InputFrame::default())).collect::<Vec<_>>();
 
-        let report = runtime
-            .run_with_input_sequence(60, 42, &sequence)
-            .value
-            .unwrap();
+        let report = runtime.run_with_input_sequence(60, 42, &sequence).value.unwrap();
         let x = report.world.entities.get("player").unwrap().transform.x;
         assert!((x - 2.0).abs() < 0.000_001);
     }
 
     #[test]
     fn only_an_ordinary_luau_error_is_recoverable() {
-        let paths = crate::ProjectPaths { root: "<memory>".into(), config: "<memory>/project.unone.json".into(),
-            entry_script: "main.luau".into(), main_scene: None, test_files: Vec::new(), bundle_manifest: None, asset_manifest: None };
+        let paths = crate::ProjectPaths {
+            root: "<memory>".into(),
+            config: "<memory>/project.unone.json".into(),
+            entry_script: "main.luau".into(),
+            main_scene: None,
+            test_files: Vec::new(),
+            bundle_manifest: None,
+            asset_manifest: None,
+        };
         let ordinary = mlua::Error::RuntimeError("main.luau:3: attempt to index nil".into());
         assert!(super::recoverable_update_error(&ordinary, &super::script_diagnostic(&paths, ordinary.to_string())));
         let memory = mlua::Error::MemoryError("not enough memory".into());
@@ -1299,10 +1184,7 @@ return Game
 
         let snapshot = runtime.tick_with_input(&frame).unwrap();
 
-        assert_eq!(
-            snapshot.entities.get("player").unwrap().transform,
-            crate::world::Vec2 { x: 3.0, y: 4.0 }
-        );
+        assert_eq!(snapshot.entities.get("player").unwrap().transform, crate::world::Vec2 { x: 3.0, y: 4.0 });
     }
 
     #[test]
@@ -1319,8 +1201,7 @@ function Game.update(api, dt)
 end
 return Game
 "#;
-        let mut runtime =
-            EngineRuntime::load_source("WebSmoke", "main.luau", source, None).unwrap();
+        let mut runtime = EngineRuntime::load_source("WebSmoke", "main.luau", source, None).unwrap();
         let report = runtime.run(60, 42).value.unwrap();
         let x = report.world.entities.get("player").unwrap().transform.x;
         assert!((x - 1.0).abs() < 0.000_001);
@@ -1359,8 +1240,7 @@ function Game.update(_api, _dt) end
 return Game
 "#;
 
-        let runtime =
-            EngineRuntime::load_source("3DContract", "main.luau", source, Some(scene)).unwrap();
+        let runtime = EngineRuntime::load_source("3DContract", "main.luau", source, Some(scene)).unwrap();
         let snapshot = runtime.observe();
 
         let car = snapshot.entities.get("car").unwrap();
@@ -1385,8 +1265,7 @@ end
 function Game.update(_api, _dt) end
 return Game
 "#;
-        let runtime = EngineRuntime::load_source("UnifiedCamera", "main.luau", source, None)
-            .unwrap();
+        let runtime = EngineRuntime::load_source("UnifiedCamera", "main.luau", source, None).unwrap();
         let snapshot = runtime.observe();
         let camera = snapshot.camera3d.expect("perspective projection is visible to legacy hosts");
         assert_eq!(camera.position.z, 8.0);
@@ -1413,8 +1292,7 @@ end
 function Game.update(_api, _dt) end
 return Game
 "#;
-        let runtime = EngineRuntime::load_source("InvalidUnifiedCamera", "main.luau", source, None)
-            .unwrap();
+        let runtime = EngineRuntime::load_source("InvalidUnifiedCamera", "main.luau", source, None).unwrap();
         let observation = runtime.observe().observations["camera_attempt"].clone();
         assert_eq!(observation["ok"], false);
         assert_eq!(observation["projection"], "orthographic");
@@ -1435,8 +1313,7 @@ end
 function Game.update(_api, _dt) end
 return Game
 "#;
-        let runtime =
-            EngineRuntime::load_source("ObservationSmoke", "main.luau", source, None).unwrap();
+        let runtime = EngineRuntime::load_source("ObservationSmoke", "main.luau", source, None).unwrap();
 
         let snapshot = runtime.observe();
 
@@ -1461,18 +1338,13 @@ function Game.update(api, _dt)
 end
 return Game
 "#;
-        let mut runtime =
-            EngineRuntime::load_source("ObservationError", "main.luau", source, None).unwrap();
+        let mut runtime = EngineRuntime::load_source("ObservationError", "main.luau", source, None).unwrap();
 
         let result = runtime.run(1, 42);
 
         assert!(!result.ok);
         assert_eq!(result.diagnostics[0].code, "LUAU_RUNTIME_ERROR");
-        assert!(
-            result.diagnostics[0]
-                .explanation
-                .contains("not serializable")
-        );
+        assert!(result.diagnostics[0].explanation.contains("not serializable"));
     }
 
     #[test]
@@ -1492,8 +1364,7 @@ function Game.update(api, _dt)
 end
 return Game
 "#;
-        let mut runtime =
-            EngineRuntime::load_source("ObservationBinary64", "main.luau", source, None).unwrap();
+        let mut runtime = EngineRuntime::load_source("ObservationBinary64", "main.luau", source, None).unwrap();
 
         let result = runtime.run(1, 42);
 
@@ -1577,9 +1448,7 @@ function Game.update(api, _dt)
 end
 return Game
 "#;
-        let mut runtime =
-            EngineRuntime::load_source_with_seed("SaveSmoke", "main.luau", source, None, 42)
-                .unwrap();
+        let mut runtime = EngineRuntime::load_source_with_seed("SaveSmoke", "main.luau", source, None, 42).unwrap();
         runtime.set_save_payload(Some(serde_json::json!({
             "version": 1,
             "node": "brave",
@@ -1588,10 +1457,7 @@ return Game
 
         let report = runtime.run(1, 42).value.unwrap();
 
-        assert_eq!(
-            report.world.observations.get("loaded_node"),
-            Some(&serde_json::json!("brave"))
-        );
+        assert_eq!(report.world.observations.get("loaded_node"), Some(&serde_json::json!("brave")));
         assert_eq!(
             report.save_payload,
             Some(serde_json::json!({
@@ -1615,15 +1481,9 @@ function Game.update(api, _dt)
 end
 return Game
 "#;
-        let mut left =
-            EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 7)
-                .unwrap();
-        let mut right =
-            EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 7)
-                .unwrap();
-        let mut different =
-            EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 8)
-                .unwrap();
+        let mut left = EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 7).unwrap();
+        let mut right = EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 7).unwrap();
+        let mut different = EngineRuntime::load_source_with_seed("RandomSmoke", "main.luau", source, None, 8).unwrap();
         let left_digest = left.run(3, 7).value.unwrap().observation_digest;
         let right_digest = right.run(3, 7).value.unwrap().observation_digest;
         let different_digest = different.run(3, 8).value.unwrap().observation_digest;
@@ -1672,22 +1532,11 @@ return Game
         assert_eq!(first.audio_events[0].asset, "sfx://boot");
         assert!(!first.audio_events[0].looping);
         assert_eq!(first.audio_loops.len(), 1);
-        assert_eq!(
-            first.audio_loops[0].phase,
-            crate::audio::AudioPhase::Playing
-        );
+        assert_eq!(first.audio_loops[0].phase, crate::audio::AudioPhase::Playing);
 
         let second = runtime.tick().unwrap();
-        assert!(
-            second.audio_events.is_empty(),
-            "an event belongs to one frame only: {:?}",
-            second.audio_events
-        );
-        assert_eq!(
-            second.audio_loops.len(),
-            1,
-            "a loop is state and survives the frame"
-        );
+        assert!(second.audio_events.is_empty(), "an event belongs to one frame only: {:?}", second.audio_events);
+        assert_eq!(second.audio_loops.len(), 1, "a loop is state and survives the frame");
     }
 
     /// The rule a game cannot implement itself: the engine decides which track
@@ -1717,29 +1566,14 @@ return Game
 
         runtime.tick().unwrap();
         let switched = runtime.tick().unwrap();
-        assert_eq!(
-            switched.audio_loops.len(),
-            2,
-            "the old track is still fading"
-        );
-        assert_eq!(
-            switched.audio_loops[0].phase,
-            crate::audio::AudioPhase::FadingOut
-        );
+        assert_eq!(switched.audio_loops.len(), 2, "the old track is still fading");
+        assert_eq!(switched.audio_loops[0].phase, crate::audio::AudioPhase::FadingOut);
         assert_eq!(switched.audio_loops[0].asset, "music://lobby");
         assert_eq!(switched.audio_loops[1].asset, "music://game");
 
         let mut assets = Vec::new();
         for _ in 0..4 {
-            assets.push(
-                runtime
-                    .tick()
-                    .unwrap()
-                    .audio_loops
-                    .iter()
-                    .map(|source| source.asset.clone())
-                    .collect::<Vec<_>>(),
-            );
+            assets.push(runtime.tick().unwrap().audio_loops.iter().map(|source| source.asset.clone()).collect::<Vec<_>>());
         }
         assert_eq!(
             assets,
@@ -1757,8 +1591,7 @@ return Game
     /// existing baseline digest breaks for no reason.
     #[test]
     fn a_game_that_makes_no_sound_observes_exactly_what_it_did_before() {
-        let mut runtime =
-            EngineRuntime::load_source("SilentSmoke", "main.luau", IDLE_SCRIPT, None).unwrap();
+        let mut runtime = EngineRuntime::load_source("SilentSmoke", "main.luau", IDLE_SCRIPT, None).unwrap();
         let snapshot = runtime.tick().unwrap();
         let json = serde_json::to_string(&snapshot).unwrap();
         assert!(!json.contains("audio_events"), "{json}");
@@ -1770,26 +1603,14 @@ return Game
     #[test]
     fn a_reserved_audio_rule_fails_the_load_and_names_what_is_implemented() {
         let dir = tempdir().unwrap();
-        write_audio_project(
-            dir.path(),
-            IDLE_SCRIPT,
-            r#"{"categories": {"sfx": {"ducking": true}}}"#,
-        );
+        write_audio_project(dir.path(), IDLE_SCRIPT, r#"{"categories": {"sfx": {"ducking": true}}}"#);
         let error = match EngineRuntime::load(dir.path()) {
             Ok(_) => panic!("a reserved rule must not load"),
             Err(error) => error,
         };
         assert_eq!(error.code, "AUDIO_RULE_NOT_IMPLEMENTED");
-        assert!(
-            error.explanation.contains("ducking"),
-            "{}",
-            error.explanation
-        );
-        assert!(
-            error.explanation.contains("fade_out_frames"),
-            "{}",
-            error.explanation
-        );
+        assert!(error.explanation.contains("ducking"), "{}", error.explanation);
+        assert!(error.explanation.contains("fade_out_frames"), "{}", error.explanation);
     }
 
     #[test]
@@ -1818,12 +1639,7 @@ return Game
         )
         .unwrap();
         let error = EngineRuntime::load(dir.path()).unwrap().tick().unwrap_err();
-        assert!(
-            error.explanation.contains("SYSTEM_DISABLED")
-                && error.explanation.contains("--id audio"),
-            "{}",
-            error.explanation
-        );
+        assert!(error.explanation.contains("SYSTEM_DISABLED") && error.explanation.contains("--id audio"), "{}", error.explanation);
     }
 
     #[test]

@@ -104,21 +104,11 @@ pub fn list(project: &Path) -> EngineResult<PluginListReport> {
             version: record.manifest.version.clone(),
             root: record.root.display().to_string(),
             capabilities: record.manifest.capabilities.clone(),
-            tools: record
-                .manifest
-                .tools
-                .iter()
-                .map(|tool| tool.name.clone())
-                .collect(),
+            tools: record.manifest.tools.iter().map(|tool| tool.name.clone()).collect(),
         })
         .collect();
-    let mut result = EngineResult::success(PluginListReport {
-        plugins,
-        searched_roots: roots
-            .iter()
-            .map(|root| root.display().to_string())
-            .collect(),
-    });
+    let mut result =
+        EngineResult::success(PluginListReport { plugins, searched_roots: roots.iter().map(|root| root.display().to_string()).collect() });
     result.diagnostics.extend(diagnostics);
     result
 }
@@ -157,22 +147,13 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
 /// PLUGIN_TOOL_NOT_FOUND unless the plugin declares the tool; plugin.test
 /// needs no declaration.
 fn undeclared_tool(record: &PluginRecord, id: &str, tool: &str) -> Option<Diagnostic> {
-    if record
-        .manifest
-        .tools
-        .iter()
-        .any(|candidate| candidate.name == tool)
-        || tool == "plugin.test"
-    {
+    if record.manifest.tools.iter().any(|candidate| candidate.name == tool) || tool == "plugin.test" {
         return None;
     }
     let mut diagnostic = Diagnostic::error(
         "PLUGIN_TOOL_NOT_FOUND",
         "The plugin does not declare this tool",
-        format!(
-            "Plugin '{}' does not expose tool '{}'. Run plugin inspect to see its tools.",
-            id, tool
-        ),
+        format!("Plugin '{}' does not expose tool '{}'. Run plugin inspect to see its tools.", id, tool),
     );
     diagnostic.facts = json!({
         "plugin": id,
@@ -184,13 +165,7 @@ fn undeclared_tool(record: &PluginRecord, id: &str, tool: &str) -> Option<Diagno
 
 /// Send one JSON request to the plugin's entry command on stdin and read its
 /// response.
-fn run_plugin(
-    record: &PluginRecord,
-    project_root: &Path,
-    id: &str,
-    tool: &str,
-    input: Value,
-) -> Result<Value, Box<Diagnostic>> {
+fn run_plugin(record: &PluginRecord, project_root: &Path, id: &str, tool: &str, input: Value) -> Result<Value, Box<Diagnostic>> {
     let request = json!({
         "protocol": PLUGIN_API,
         "action": "call",
@@ -211,17 +186,11 @@ fn run_plugin(
         }
     };
     if let Some(mut stdin) = child.stdin.take()
-        && let Err(error) = stdin
-            .write_all(&payload)
-            .and_then(|_| stdin.write_all(b"\n"))
-        {
-            let _ = child.kill();
-            return Err(Box::new(Diagnostic::error(
-                "PLUGIN_REQUEST_WRITE_FAILED",
-                "Could not send the plugin request",
-                error.to_string(),
-            )));
-        }
+        && let Err(error) = stdin.write_all(&payload).and_then(|_| stdin.write_all(b"\n"))
+    {
+        let _ = child.kill();
+        return Err(Box::new(Diagnostic::error("PLUGIN_REQUEST_WRITE_FAILED", "Could not send the plugin request", error.to_string())));
+    }
     let output = match child.wait_with_output() {
         Ok(output) => output,
         Err(error) => {
@@ -267,11 +236,8 @@ fn spawn_plugin(record: &PluginRecord, project_root: &Path, id: &str) -> Result<
 /// A successful run's last non-empty stdout line, as JSON.
 fn read_response(output: &std::process::Output, id: &str, tool: &str) -> Result<Value, Box<Diagnostic>> {
     if !output.status.success() {
-        let mut diagnostic = Diagnostic::error(
-            "PLUGIN_PROCESS_FAILED",
-            "The plugin failed",
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        );
+        let mut diagnostic =
+            Diagnostic::error("PLUGIN_PROCESS_FAILED", "The plugin failed", String::from_utf8_lossy(&output.stderr).trim().to_string());
         diagnostic.facts = json!({
             "plugin": id,
             "tool": tool,
@@ -282,11 +248,7 @@ fn read_response(output: &std::process::Output, id: &str, tool: &str) -> Result<
         return Err(Box::new(diagnostic));
     }
     let stdout_text = String::from_utf8_lossy(&output.stdout);
-    let Some(line) = stdout_text
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-    else {
+    let Some(line) = stdout_text.lines().rev().find(|line| !line.trim().is_empty()) else {
         return Err(Box::new(Diagnostic::error(
             "PLUGIN_RESPONSE_EMPTY",
             "The plugin returned no JSON",
@@ -296,11 +258,7 @@ fn read_response(output: &std::process::Output, id: &str, tool: &str) -> Result<
     let response = match serde_json::from_str::<Value>(line) {
         Ok(response) => response,
         Err(error) => {
-            let mut diagnostic = Diagnostic::error(
-                "PLUGIN_RESPONSE_INVALID",
-                "The plugin did not return valid JSON",
-                error.to_string(),
-            );
+            let mut diagnostic = Diagnostic::error("PLUGIN_RESPONSE_INVALID", "The plugin did not return valid JSON", error.to_string());
             diagnostic.facts = json!({
                 "plugin": id,
                 "tool": tool,
@@ -316,15 +274,13 @@ fn read_response(output: &std::process::Output, id: &str, tool: &str) -> Result<
 /// diagnostics and effects.
 fn plugin_result(response: Value, id: &str, tool: &str) -> EngineResult<Value> {
     if response.get("ok").and_then(Value::as_bool) == Some(false) {
-        if let Some(diagnostics) = response
-            .get("diagnostics")
-            .cloned()
-            .and_then(|raw| serde_json::from_value::<Vec<Diagnostic>>(raw).ok())
-            && let Some(first) = diagnostics.first().cloned() {
-                let mut result = EngineResult::failure(first);
-                result.diagnostics.extend(diagnostics.into_iter().skip(1));
-                return result;
-            }
+        if let Some(diagnostics) = response.get("diagnostics").cloned().and_then(|raw| serde_json::from_value::<Vec<Diagnostic>>(raw).ok())
+            && let Some(first) = diagnostics.first().cloned()
+        {
+            let mut result = EngineResult::failure(first);
+            result.diagnostics.extend(diagnostics.into_iter().skip(1));
+            return result;
+        }
         let mut diagnostic = Diagnostic::error(
             "PLUGIN_TOOL_FAILED",
             "The plugin tool reported a failure",
@@ -333,27 +289,14 @@ fn plugin_result(response: Value, id: &str, tool: &str) -> EngineResult<Value> {
         diagnostic.facts = json!({"plugin": id, "tool": tool, "response": response});
         return EngineResult::failure(diagnostic);
     }
-    let mut result = EngineResult::success(
-        response
-            .get("value")
-            .cloned()
-            .unwrap_or_else(|| response.clone()),
-    );
-    if let Some(diagnostics) = response
-        .get("diagnostics")
-        .cloned()
-        .and_then(|raw| serde_json::from_value::<Vec<Diagnostic>>(raw).ok())
-    {
+    let mut result = EngineResult::success(response.get("value").cloned().unwrap_or_else(|| response.clone()));
+    if let Some(diagnostics) = response.get("diagnostics").cloned().and_then(|raw| serde_json::from_value::<Vec<Diagnostic>>(raw).ok()) {
         result.diagnostics = diagnostics;
     }
     if let Some(effects) = response.get("effects").and_then(Value::as_array) {
-        result
-            .effects
-            .extend(effects.iter().filter_map(Value::as_str).map(str::to_string));
+        result.effects.extend(effects.iter().filter_map(Value::as_str).map(str::to_string));
     }
-    result
-        .effects
-        .push(format!("plugin {}:{} completed", id, tool));
+    result.effects.push(format!("plugin {}:{} completed", id, tool));
     result
 }
 
@@ -373,13 +316,11 @@ fn find_record(project: &Path, id: &str) -> Result<PluginRecord, Box<Diagnostic>
         "searched_roots": roots,
         "manifest_diagnostics": diagnostics,
     });
-    diagnostic
-        .suggested_actions
-        .push(unone_engine::ActionSuggestion {
-            action: "plugin_list".to_string(),
-            description: "List the plugins discoverable for the current project and engine.".to_string(),
-            command: Some("game plugin list --json".to_string()),
-        });
+    diagnostic.suggested_actions.push(unone_engine::ActionSuggestion {
+        action: "plugin_list".to_string(),
+        description: "List the plugins discoverable for the current project and engine.".to_string(),
+        command: Some("game plugin list --json".to_string()),
+    });
     Err(Box::new(diagnostic))
 }
 
@@ -394,14 +335,14 @@ fn search_roots(project: &Path) -> Vec<PathBuf> {
         roots.push(current_dir.join("plugins"));
     }
     if let Ok(exe) = env::current_exe()
-        && let Some(bin) = exe.parent() { roots.push(bin.join("../plugins")); }
+        && let Some(bin) = exe.parent()
+    {
+        roots.push(bin.join("../plugins"));
+    }
     let mut unique = Vec::new();
     for root in roots {
         let resolved = fs::canonicalize(&root).unwrap_or(root);
-        if !unique
-            .iter()
-            .any(|existing: &PathBuf| existing == &resolved)
-        {
+        if !unique.iter().any(|existing: &PathBuf| existing == &resolved) {
             unique.push(resolved);
         }
     }
@@ -423,37 +364,25 @@ fn discover_records(roots: &[PathBuf]) -> (Vec<PluginRecord>, Vec<Diagnostic>) {
             if !manifest_path.is_file() {
                 continue;
             }
-            match fs::read_to_string(&manifest_path)
-                .map_err(|error| format!("{}: {}", manifest_path.display(), error))
-                .and_then(|text| {
-                    serde_json::from_str::<PluginManifest>(&text)
-                        .map_err(|error| format!("{}: {}", manifest_path.display(), error))
-                }) {
+            match fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {}", manifest_path.display(), error)).and_then(|text| {
+                serde_json::from_str::<PluginManifest>(&text).map_err(|error| format!("{}: {}", manifest_path.display(), error))
+            }) {
                 Ok(manifest) => {
                     if let Err(diagnostic) = validate_manifest(&manifest) {
                         diagnostics.push(*diagnostic);
-                    } else if records
-                        .iter()
-                        .any(|record: &PluginRecord| record.manifest.id == manifest.id)
-                    {
+                    } else if records.iter().any(|record: &PluginRecord| record.manifest.id == manifest.id) {
                         diagnostics.push(Diagnostic::warning(
                             "PLUGIN_ID_DUPLICATE",
                             "Duplicate plugin id",
                             format!("Plugin '{}' appears more than once; the first one found is kept.", manifest.id),
                         ));
                     } else {
-                        records.push(PluginRecord {
-                            root: plugin_root,
-                            manifest_path,
-                            manifest,
-                        });
+                        records.push(PluginRecord { root: plugin_root, manifest_path, manifest });
                     }
                 }
-                Err(error) => diagnostics.push(Diagnostic::warning(
-                    "PLUGIN_MANIFEST_INVALID",
-                    "The plugin manifest could not be read",
-                    error,
-                )),
+                Err(error) => {
+                    diagnostics.push(Diagnostic::warning("PLUGIN_MANIFEST_INVALID", "The plugin manifest could not be read", error))
+                }
             }
         }
     }

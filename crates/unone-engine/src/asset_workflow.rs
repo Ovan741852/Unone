@@ -1,8 +1,4 @@
-use std::{
-    collections::BTreeSet,
-    fs,
-    path::Path,
-};
+use std::{collections::BTreeSet, fs, path::Path};
 
 use serde::Serialize;
 
@@ -126,10 +122,7 @@ pub struct AssetWorkflowAction {
 ///
 /// The query is deliberately read-only. It observes one native-local active
 /// generation and refuses to call a failed or changing observation fresh.
-pub fn describe_asset(
-    project_root: impl AsRef<Path>,
-    asset_id: &str,
-) -> EngineResult<AssetDescribeReport> {
+pub fn describe_asset(project_root: impl AsRef<Path>, asset_id: &str) -> EngineResult<AssetDescribeReport> {
     let requested_root = project_root.as_ref().to_path_buf();
     let (config, paths) = match ProjectPaths::discover(&requested_root) {
         Ok(value) => value,
@@ -157,11 +150,7 @@ pub fn describe_asset(
         return EngineResult::failure(*diagnostic);
     }
 
-    let manifest_relative = config
-        .asset_manifest
-        .as_deref()
-        .map(|path| path.replace('\\', "/"))
-        .unwrap_or_default();
+    let manifest_relative = config.asset_manifest.as_deref().map(|path| path.replace('\\', "/")).unwrap_or_default();
     if !manifest_relative.is_empty()
         && let Err(diagnostic) = resolve_project_path(&root, &manifest_relative)
     {
@@ -173,24 +162,14 @@ pub fn describe_asset(
 
 /// The manifest entry for `asset_id` and its index, or the error that lists
 /// the declared ids.
-fn declared_asset<'a>(
-    manifest: &'a AssetManifest,
-    asset_id: &str,
-) -> Result<(usize, &'a AssetSpec), Box<Diagnostic>> {
-    if let Some(found) = manifest
-        .assets
-        .iter()
-        .enumerate()
-        .find(|(_, candidate)| candidate.id == asset_id)
-    {
+fn declared_asset<'a>(manifest: &'a AssetManifest, asset_id: &str) -> Result<(usize, &'a AssetSpec), Box<Diagnostic>> {
+    if let Some(found) = manifest.assets.iter().enumerate().find(|(_, candidate)| candidate.id == asset_id) {
         return Ok(found);
     }
     let mut diagnostic = Diagnostic::error(
         "ASSET_ID_NOT_DECLARED",
         "The asset manifest has no such asset id",
-        format!(
-            "The manifest does not declare asset '{asset_id}'; the engine does not guess asset sources."
-        ),
+        format!("The manifest does not declare asset '{asset_id}'; the engine does not guess asset sources."),
     );
     diagnostic.facts = serde_json::json!({
         "asset_id": asset_id,
@@ -202,8 +181,7 @@ fn declared_asset<'a>(
     });
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "inspect_assets".to_string(),
-        description: "List the current declarations, sources, and static references before choosing an asset id to describe."
-            .to_string(),
+        description: "List the current declarations, sources, and static references before choosing an asset id to describe.".to_string(),
         command: Some("game asset inspect --json".to_string()),
     });
     Err(Box::new(diagnostic))
@@ -225,11 +203,7 @@ fn describe_declared(
     };
     let reference_scope = reference_scope(main_scene, root);
 
-    let mut diagnostics = authoring
-        .files
-        .iter()
-        .filter_map(|file| file.diagnostic.clone())
-        .collect::<Vec<_>>();
+    let mut diagnostics = authoring.files.iter().filter_map(|file| file.diagnostic.clone()).collect::<Vec<_>>();
     if let Some(diagnostic) = reference_diagnostic {
         diagnostics.push(diagnostic);
     }
@@ -237,13 +211,7 @@ fn describe_declared(
     let active_comparison = observe_active(root, asset, &authoring.files);
     diagnostics.extend(active_comparison.report.diagnostics.iter().cloned());
     let publication = publication_report(asset, &authoring.files, &active_comparison);
-    let required_next_actions = required_next_actions(
-        root,
-        asset,
-        &authoring.files,
-        &active_comparison.report,
-        &publication,
-    );
+    let required_next_actions = required_next_actions(root, asset, &authoring.files, &active_comparison.report, &publication);
     let report = AssetDescribeReport {
         project_root: root.display().to_string(),
         asset: asset.clone(),
@@ -293,13 +261,7 @@ fn authoring_report(
     }
 }
 
-fn authoring_file(
-    root: &Path,
-    manifest: &AssetManifest,
-    selected: &AssetSpec,
-    path: &str,
-    role: &str,
-) -> AssetAuthoringFileReport {
+fn authoring_file(root: &Path, manifest: &AssetManifest, selected: &AssetSpec, path: &str, role: &str) -> AssetAuthoringFileReport {
     let shared_with_asset_ids = manifest
         .assets
         .iter()
@@ -327,11 +289,7 @@ fn authoring_file(
 
 /// Whether the authoring file at project-relative `path` exists, and its
 /// bytes or why they could not be read.
-fn read_authoring_file(
-    root: &Path,
-    selected: &AssetSpec,
-    path: &str,
-) -> (bool, Result<Vec<u8>, Diagnostic>) {
+fn read_authoring_file(root: &Path, selected: &AssetSpec, path: &str) -> (bool, Result<Vec<u8>, Diagnostic>) {
     let resolved = match resolve_project_path(root, path) {
         Ok(path) => path,
         Err(diagnostic) => return (false, Err(*diagnostic)),
@@ -369,19 +327,14 @@ fn scene_references(
     };
     let scene_path = resolve_project_path(root, configured_scene)?;
     let scene_relative = relative_path(root, &scene_path);
-    let text = fs::read_to_string(&scene_path).map_err(|error| {
-        scene_read_failed(&scene_path, error)
-    })?;
+    let text = fs::read_to_string(&scene_path).map_err(|error| scene_read_failed(&scene_path, error))?;
     let scene = parse_scene_file(&text, &scene_path)?;
     let mut references = Vec::new();
     for (index, entity) in scene.entities.iter().enumerate() {
         let components = [
             ("sprite", entity.sprite.as_ref().map(|component| component.asset.as_str())),
             ("mesh3d", entity.mesh3d.as_ref().map(|component| component.asset.as_str())),
-            (
-                "animation",
-                entity.animation.as_ref().map(|component| component.asset.as_str()),
-            ),
+            ("animation", entity.animation.as_ref().map(|component| component.asset.as_str())),
         ];
         for (component, id) in components {
             if let Some(id) = id.filter(|id| *id == selected_id) {
@@ -406,11 +359,7 @@ fn reference_scope(configured_scene: Option<&str>, root: &Path) -> AssetReferenc
     AssetReferenceScope {
         scope: "main_scene_only".to_string(),
         roots_inspected,
-        components_inspected: vec![
-            "sprite".to_string(),
-            "mesh3d".to_string(),
-            "animation".to_string(),
-        ],
+        components_inspected: vec!["sprite".to_string(), "mesh3d".to_string(), "animation".to_string()],
         dynamic_luau_assets_included: false,
         limitations: vec![
             "Only the configured main scene is inspected for static asset references.".to_string(),
@@ -432,10 +381,8 @@ mod tests {
 
     use tempfile::tempdir;
 
+    use crate::asset::workflow_test_support::{cache_path, installed_project, replace_installed_bundle};
     use crate::{BundleManager, pack_project};
-    use crate::asset::workflow_test_support::{
-        cache_path, installed_project, replace_installed_bundle,
-    };
 
     use super::describe_asset;
 
@@ -477,10 +424,7 @@ mod tests {
         fs::write(dir.path().join("assets/a.atlas"), b"atlas").unwrap();
         fs::write(dir.path().join("assets/b.svg"), b"b").unwrap();
         assert!(pack_project(dir.path(), None).ok);
-        assert!(BundleManager::from_project(dir.path())
-            .unwrap()
-            .install("content")
-            .ok);
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
 
         let before_manifest = fs::read(dir.path().join("assets/manifest.json")).unwrap();
         let before_scene = fs::read(dir.path().join("scenes/main.scene.json")).unwrap();
@@ -491,43 +435,22 @@ mod tests {
         assert_eq!(report.authoring.manifest_json_pointer, "/assets/0");
         assert_eq!(report.authoring.files[0].path, "assets/shared.svg");
         assert_eq!(report.authoring.files[0].role, "primary");
-        assert_eq!(
-            report.authoring.files[0].shared_with_asset_ids,
-            vec!["asset://b"]
-        );
+        assert_eq!(report.authoring.files[0].shared_with_asset_ids, vec!["asset://b"]);
         assert_eq!(report.references.len(), 2);
         assert_eq!(report.references[0].json_pointer, "/entities/0/sprite/asset");
         assert_eq!(report.references[0].entity, "a-sprite");
         assert_eq!(report.references[1].json_pointer, "/entities/2/mesh3d/asset");
-        assert!(report
-            .references
-            .iter()
-            .all(|reference| reference.id == "asset://a"));
+        assert!(report.references.iter().all(|reference| reference.id == "asset://a"));
         assert_eq!(report.reference_scope.scope, "main_scene_only");
         assert!(!report.reference_scope.dynamic_luau_assets_included);
         assert_eq!(report.publication.matches_authoring, Some(true));
-        let companion_read = report
-            .required_next_actions
-            .iter()
-            .find(|action| action.action == "asset_read_companion")
-            .unwrap();
+        let companion_read = report.required_next_actions.iter().find(|action| action.action == "asset_read_companion").unwrap();
         assert_eq!(companion_read.executable.as_deref(), Some("game"));
-        assert!(companion_read.argv.windows(2).any(|pair| {
-            pair == ["--file", "assets/a.atlas"]
-        }));
+        assert!(companion_read.argv.windows(2).any(|pair| { pair == ["--file", "assets/a.atlas"] }));
         assert!(!companion_read.argv.iter().any(|arg| arg == "--output"));
-        assert_eq!(
-            fs::read(dir.path().join("assets/manifest.json")).unwrap(),
-            before_manifest
-        );
-        assert_eq!(
-            fs::read(dir.path().join("scenes/main.scene.json")).unwrap(),
-            before_scene
-        );
-        assert_eq!(
-            fs::read(dir.path().join("assets/shared.svg")).unwrap(),
-            before_source
-        );
+        assert_eq!(fs::read(dir.path().join("assets/manifest.json")).unwrap(), before_manifest);
+        assert_eq!(fs::read(dir.path().join("scenes/main.scene.json")).unwrap(), before_scene);
+        assert_eq!(fs::read(dir.path().join("assets/shared.svg")).unwrap(), before_source);
     }
 
     #[test]
@@ -547,18 +470,12 @@ mod tests {
         assert_eq!(uninstalled.publication.matches_authoring, None);
         assert_eq!(uninstalled.required_next_actions[0].action, "bundle_pack");
 
-        assert!(BundleManager::from_project(dir.path())
-            .unwrap()
-            .install("content")
-            .ok);
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
         fs::write(dir.path().join("assets/a.svg"), b"new").unwrap();
         assert!(pack_project(dir.path(), None).ok);
         let repacked = describe_asset(dir.path(), "asset://a");
         assert!(repacked.ok);
-        assert_ne!(
-            repacked.value.unwrap().publication.matches_authoring,
-            Some(true)
-        );
+        assert_ne!(repacked.value.unwrap().publication.matches_authoring, Some(true));
     }
 
     #[test]
@@ -579,25 +496,9 @@ mod tests {
         let project = std::fs::canonicalize(&root).unwrap().display().to_string();
         let pack = &report.required_next_actions[0];
         assert_eq!(pack.action, "bundle_pack");
-        assert_eq!(
-            pack.argv,
-            vec![
-                "--project".to_string(),
-                project,
-                "bundle".to_string(),
-                "pack".to_string(),
-                "--json".to_string()
-            ]
-        );
-        let describe = report
-            .required_next_actions
-            .iter()
-            .find(|action| action.action == "asset_describe")
-            .unwrap();
-        assert!(describe
-            .argv
-            .windows(2)
-            .any(|pair| pair == ["--id", "asset://hero-red"]));
+        assert_eq!(pack.argv, vec!["--project".to_string(), project, "bundle".to_string(), "pack".to_string(), "--json".to_string()]);
+        let describe = report.required_next_actions.iter().find(|action| action.action == "asset_describe").unwrap();
+        assert!(describe.argv.windows(2).any(|pair| pair == ["--id", "asset://hero-red"]));
         assert!(!describe.argv.iter().any(|arg| arg == "--output"));
     }
 
@@ -611,10 +512,7 @@ mod tests {
         );
         fs::write(dir.path().join("assets/a.svg"), b"same-bytes").unwrap();
         assert!(pack_project(dir.path(), None).ok);
-        assert!(BundleManager::from_project(dir.path())
-            .unwrap()
-            .install("content")
-            .ok);
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
 
         fs::write(
             dir.path().join("assets/manifest.json"),
@@ -665,30 +563,19 @@ mod tests {
             let dir = installed_project();
             match failure {
                 "cache_miss" => fs::remove_file(cache_path(dir.path(), "content")).unwrap(),
-                "cache_corrupt" => {
-                    fs::write(cache_path(dir.path(), "content"), b"corrupt").unwrap()
-                }
-                "archive_invalid" => {
-                    replace_installed_bundle(dir.path(), "content", b"not-an-archive")
-                }
+                "cache_corrupt" => fs::write(cache_path(dir.path(), "content"), b"corrupt").unwrap(),
+                "archive_invalid" => replace_installed_bundle(dir.path(), "content", b"not-an-archive"),
                 "entry_missing" => {
                     let path = dir.path().join("assets/manifest.json");
-                    let mut manifest: serde_json::Value =
-                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                    manifest["assets"][0]["files"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(serde_json::json!("assets/missing-from-archive.png"));
+                    let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                    manifest["assets"][0]["files"].as_array_mut().unwrap().push(serde_json::json!("assets/missing-from-archive.png"));
                     let bytes = serde_json::to_vec(&manifest).unwrap();
                     fs::write(path, &bytes).unwrap();
                     fs::write(dir.path().join("assets/missing-from-archive.png"), b"page").unwrap();
                     replace_installed_bundle(dir.path(), "asset-manifest", &bytes);
                 }
                 "entry_corrupt" => {
-                    let mut archive = BundleManager::from_project(dir.path())
-                        .unwrap()
-                        .read_active_bundle("content")
-                        .unwrap();
+                    let mut archive = BundleManager::from_project(dir.path()).unwrap().read_active_bundle("content").unwrap();
                     *archive.last_mut().unwrap() ^= 1;
                     replace_installed_bundle(dir.path(), "content", &archive);
                 }
@@ -703,22 +590,11 @@ mod tests {
             assert_eq!(report.active.diagnostics[0].code, code);
             assert_eq!(report.publication.matches_authoring, None);
             assert!(report.active.observation_consistent);
-            let failed = report
-                .active
-                .files
-                .iter()
-                .filter(|file| !file.verified)
-                .collect::<Vec<_>>();
+            let failed = report.active.files.iter().filter(|file| !file.verified).collect::<Vec<_>>();
             assert_eq!(failed.len(), failed_files, "{failure}");
             for file in failed {
                 assert_eq!(file.diagnostic.as_ref().unwrap().code, code);
-                assert!(
-                    report
-                        .authoring
-                        .files
-                        .iter()
-                        .any(|authoring| authoring.path == file.path)
-                );
+                assert!(report.authoring.files.iter().any(|authoring| authoring.path == file.path));
                 assert_eq!(file.sha256, None);
                 assert_eq!(file.size_bytes, None);
                 if failure == "entry_missing" {
@@ -726,12 +602,8 @@ mod tests {
                     assert_eq!(file.role, "companion");
                 }
                 let output = dir.path().join("export/result.bin");
-                let read = crate::asset::read(
-                    dir.path(),
-                    "asset://a",
-                    (file.role == "companion").then_some(file.path.as_str()),
-                    Some(&output),
-                );
+                let read =
+                    crate::asset::read(dir.path(), "asset://a", (file.role == "companion").then_some(file.path.as_str()), Some(&output));
                 assert!(!read.ok, "{failure}: {read:?}");
                 assert_eq!(read.diagnostics[0].code, code);
                 assert!(read.effects.is_empty());
@@ -750,16 +622,10 @@ mod tests {
         );
         fs::write(dir.path().join("assets/a.svg"), b"old").unwrap();
         assert!(pack_project(dir.path(), None).ok);
-        assert!(BundleManager::from_project(dir.path())
-            .unwrap()
-            .install("content")
-            .ok);
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
         fs::write(dir.path().join("assets/a.svg"), b"new").unwrap();
         assert!(pack_project(dir.path(), None).ok);
-        assert!(BundleManager::from_project(dir.path())
-            .unwrap()
-            .install("content")
-            .ok);
+        assert!(BundleManager::from_project(dir.path()).unwrap().install("content").ok);
 
         let active_dir = dir.path().join(".unone/active/bundles");
         let mut records = fs::read_dir(&active_dir)
@@ -775,31 +641,12 @@ mod tests {
         let report = result.value.unwrap();
         assert_eq!(report.publication.matches_authoring, None);
         assert_eq!(
-            report
-                .active
-                .diagnostics
-                .iter()
-                .filter(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE")
-                .count(),
+            report.active.diagnostics.iter().filter(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE").count(),
             1
         );
-        assert_eq!(
-            result
-                .diagnostics
-                .iter()
-                .filter(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE")
-                .count(),
-            1
-        );
+        assert_eq!(result.diagnostics.iter().filter(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE").count(), 1);
         assert_eq!(report.required_next_actions[0].action, "repair_active_generation_record");
-        assert!(report
-            .required_next_actions
-            .iter()
-            .filter(|action| action.kind == "command")
-            .all(|action| !action.ready));
-        assert!(!report
-            .required_next_actions
-            .iter()
-            .any(|action| action.reason.contains("clear cache")));
+        assert!(report.required_next_actions.iter().filter(|action| action.kind == "command").all(|action| !action.ready));
+        assert!(!report.required_next_actions.iter().any(|action| action.reason.contains("clear cache")));
     }
 }

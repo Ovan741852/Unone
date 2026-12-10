@@ -24,18 +24,13 @@ fn run(args: &[String]) -> Result<serde_json::Value, Box<dyn std::error::Error>>
     }
     let scenario: Scenario = serde_json::from_slice(&scenario_bytes)?;
     if scenario.inputs.is_empty() || scenario.inputs.len() + scenario.warmup > 60000 {
-        return Err(
-            "PROBE_SCENARIO_INVALID: require measured inputs and at most 60,000 total ticks".into(),
-        );
+        return Err("PROBE_SCENARIO_INVALID: require measured inputs and at most 60,000 total ticks".into());
     }
     for input in &scenario.inputs {
         input.validate().map_err(|e| e.explanation)?;
     }
     let started = Instant::now();
-    let mut runtime = HostProject::parse(&payload)
-        .map_err(|e| e.explanation)?
-        .into_runtime(scenario.seed)
-        .map_err(|e| e.explanation)?;
+    let mut runtime = HostProject::parse(&payload).map_err(|e| e.explanation)?.into_runtime(scenario.seed).map_err(|e| e.explanation)?;
     let load_ms = started.elapsed().as_secs_f64() * 1000.0;
     let mut checkpoints = vec![json!({"tick":0,"digest":observation_digest(&runtime.observe())?})];
     let mut tick_ms = Vec::new();
@@ -47,20 +42,15 @@ fn run(args: &[String]) -> Result<serde_json::Value, Box<dyn std::error::Error>>
                 .preview_request(unone_engine::PreviewRequest::ProfileStart { sampling: !cfg!(feature = "phase-profile") })
                 .map_err(|e| e.explanation)?;
         }
-        let input = if index < scenario.warmup {
-            InputFrame::default()
-        } else {
-            scenario.inputs[index - scenario.warmup].clone()
-        };
+        let input = if index < scenario.warmup { InputFrame::default() } else { scenario.inputs[index - scenario.warmup].clone() };
         let began = Instant::now();
         let result = runtime.tick_with_input(&input);
         let ms = began.elapsed().as_secs_f64() * 1000.0;
         let digest = observation_digest(&runtime.observe())?; // outside measured span
         checkpoints.push(json!({"tick":index+1,"digest":digest,"failure_code":result.as_ref().err().map(|e|&e.code)}));
         if let Err(diagnostic) = result {
-            failure = Some(
-                json!({"tick":index+1,"phase":if index < scenario.warmup {"warmup"} else {"measurement"},"diagnostic":diagnostic}),
-            );
+            failure =
+                Some(json!({"tick":index+1,"phase":if index < scenario.warmup {"warmup"} else {"measurement"},"diagnostic":diagnostic}));
             break;
         }
         if index >= scenario.warmup {
@@ -68,13 +58,10 @@ fn run(args: &[String]) -> Result<serde_json::Value, Box<dyn std::error::Error>>
         }
     }
     #[cfg(feature = "preview-tools")]
-    let diagnosis = runtime
-        .preview_request(unone_engine::PreviewRequest::ProfileStop {})
-        .map_err(|e| e.explanation)?;
+    let diagnosis = runtime.preview_request(unone_engine::PreviewRequest::ProfileStop {}).map_err(|e| e.explanation)?;
     #[cfg(not(feature = "preview-tools"))]
     let diagnosis = serde_json::Value::Null;
-    Ok(
-        json!({"schema":"unone.execution-probe.v1","execution":unone_engine::execution_mode(),
+    Ok(json!({"schema":"unone.execution-probe.v1","execution":unone_engine::execution_mode(),
         "engine_version":env!("CARGO_PKG_VERSION"),"compiled_systems":unone_engine::compiled_systems(),
         "project_sha256":format!("{:x}",Sha256::digest(&payload)),"scenario_sha256":format!("{:x}",Sha256::digest(&scenario_bytes)),
         "seed":scenario.seed,"warmup":scenario.warmup,"requested_frames":scenario.inputs.len(),
@@ -82,8 +69,7 @@ fn run(args: &[String]) -> Result<serde_json::Value, Box<dyn std::error::Error>>
         "failure":failure,"diagnosis":diagnosis,
         "measurement":{"clock":"monotonic","scope":"tick_with_input including returned snapshot; digest excluded",
             "renderer":false,"gpu":false,"sampling":cfg!(feature="preview-tools"),
-            "limitation":"Diagnostic timing includes probes; only unsampled production timing estimates production-mode CPU cost. Eligibility is not per-function native-codegen proof."}}),
-    )
+            "limitation":"Diagnostic timing includes probes; only unsampled production timing estimates production-mode CPU cost. Eligibility is not per-function native-codegen proof."}}))
 }
 
 fn main() {

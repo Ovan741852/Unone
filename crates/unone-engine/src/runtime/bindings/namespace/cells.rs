@@ -1,12 +1,12 @@
 //! The cells a binding may borrow, and what each kind of binding sees of them.
 use super::kinds::Wording;
-#[cfg(feature = "jobs")]
-use crate::runtime::jobs::Jobs;
-#[cfg(feature = "save")]
-use crate::runtime::SaveState;
 #[cfg(feature = "random")]
 use crate::runtime::DeterministicRng;
-use crate::runtime::{sprite_resources, ApiState, InputState, TraceEvent};
+#[cfg(feature = "save")]
+use crate::runtime::SaveState;
+#[cfg(feature = "jobs")]
+use crate::runtime::jobs::Jobs;
+use crate::runtime::{ApiState, InputState, TraceEvent, sprite_resources};
 use crate::systems::SystemSettings;
 use crate::world::World;
 use std::cell::{Ref, RefCell, RefMut};
@@ -191,7 +191,9 @@ impl<'c> SimMut<'c> {
 
     /// Sprite resources and the world, both to change, borrowed in that
     /// order (a sprite commit writes both).
-    pub(in crate::runtime::bindings) fn sprite_resources_and_world_mut(&mut self) -> (RefMut<'_, sprite_resources::Registry>, RefMut<'_, World>) {
+    pub(in crate::runtime::bindings) fn sprite_resources_and_world_mut(
+        &mut self,
+    ) -> (RefMut<'_, sprite_resources::Registry>, RefMut<'_, World>) {
         let resources = self.cells.sprite_resources.borrow_mut();
         (resources, self.cells.world.borrow_mut())
     }
@@ -224,9 +226,5 @@ impl<'c> Host<'c> {
 }
 
 fn require(systems: &SystemSettings, system: &'static str, function: &str) -> mlua::Result<()> {
-    if systems.is_enabled(system) {
-        Ok(())
-    } else {
-        Err(mlua::Error::RuntimeError(Wording::Short.message(system, function)))
-    }
+    if systems.is_enabled(system) { Ok(()) } else { Err(mlua::Error::RuntimeError(Wording::Short.message(system, function))) }
 }

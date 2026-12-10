@@ -1,24 +1,30 @@
 use serde_json::json;
 use std::{cell::Cell, rc::Rc};
-use unone_engine::{EngineRuntime, HostProject, observation_digest};
 use unone_engine::spatial::{SpatialBatch, SpatialBatchResult, SpatialExecutor, execute_cpu};
+use unone_engine::{EngineRuntime, HostProject, observation_digest};
 
 fn runtime(source: &str) -> EngineRuntime {
-    HostProject::parse(&serde_json::to_vec(&json!({
-        "config": {
-            "name": "spatial-runtime-test",
-            "entry_script": "main.luau",
-            "systems": {
-                "physics2d": false, "physics3d": false,
-                "camera2d": false, "camera3d": false,
-                "random": false, "ui": false, "save": false,
-                "audio": false, "spine": false, "particle": false,
-                "effekseer": false, "jobs": false
-            }
-        },
-        "script": source,
-        "scene": {"entities": []}
-    })).unwrap()).unwrap().into_runtime(42).unwrap()
+    HostProject::parse(
+        &serde_json::to_vec(&json!({
+            "config": {
+                "name": "spatial-runtime-test",
+                "entry_script": "main.luau",
+                "systems": {
+                    "physics2d": false, "physics3d": false,
+                    "camera2d": false, "camera3d": false,
+                    "random": false, "ui": false, "save": false,
+                    "audio": false, "spine": false, "particle": false,
+                    "effekseer": false, "jobs": false
+                }
+            },
+            "script": source,
+            "scene": {"entities": []}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+    .into_runtime(42)
+    .unwrap()
 }
 
 const BATCH_SCRIPT: &str = r#"
@@ -52,7 +58,8 @@ return {
 
 #[test]
 fn full_info_and_results_publish_without_adapters_including_unsigned_ids() {
-    let mut runtime = runtime(r#"
+    let mut runtime = runtime(
+        r#"
 local index, ticket
 return {
     start = function(api)
@@ -72,7 +79,8 @@ return {
     end,
 }
 
-"#);
+"#,
+    );
     runtime.tick().unwrap();
     runtime.tick().unwrap();
     let observations = runtime.semantic_observations();
@@ -83,7 +91,8 @@ return {
 
 #[test]
 fn reading_spatial_profiles_preserves_world_digests_and_exposes_measured_work() {
-    let profiled = BATCH_SCRIPT.replace("phase += 1", "local diagnostics = api.spatial.profile(); assert(diagnostics.backend == 'cpu'); phase += 1");
+    let profiled =
+        BATCH_SCRIPT.replace("phase += 1", "local diagnostics = api.spatial.profile(); assert(diagnostics.backend == 'cpu'); phase += 1");
     let mut control = runtime(BATCH_SCRIPT);
     let mut measured = runtime(&profiled);
     for _ in 0..2 {
@@ -107,7 +116,8 @@ fn reading_spatial_profiles_preserves_world_digests_and_exposes_measured_work() 
 fn spatial_observation_records_pass_strict_types_without_casts_and_reject_bad_fields() {
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("main.luau");
-    let source = format!(r#"--!strict
+    let source = format!(
+        r#"--!strict
 {}
 local function publish(api: EngineApi, ticket: number)
     api.observation.set('info', api.spatial.info())
@@ -136,7 +146,9 @@ local function publish(api: EngineApi, ticket: number)
     return id + coordinate + typed + completed
 end
 return publish
-"#, unone_engine::api_typings());
+"#,
+        unone_engine::api_typings()
+    );
     let analyzer = std::env::var_os("UNONE_LUAU_ANALYZER").expect("set UNONE_LUAU_ANALYZER to official luau-analyze");
     std::fs::write(&script, &source).unwrap();
     let run = || std::process::Command::new(&analyzer).arg("--formatter=gnu").arg(&script).output().unwrap();
@@ -154,7 +166,8 @@ return publish
 
 #[test]
 fn table_and_packed_buffer_api_freeze_submissions_and_deliver_once_next_tick() {
-    let mut runtime = runtime(r#"
+    let mut runtime = runtime(
+        r#"
 local first, second, empty, ticket, emptyTicket
 local phase = 0
 return {
@@ -194,7 +207,8 @@ return {
         end
     end,
 }
-"#);
+"#,
+    );
     runtime.tick().unwrap();
     let pending = runtime.observe().spatial.unwrap();
     assert_eq!(pending["indices"].as_array().unwrap().len(), 1);
@@ -248,7 +262,9 @@ struct CountingExecutor {
 }
 
 impl SpatialExecutor for CountingExecutor {
-    fn name(&self) -> &str { "test-compute" }
+    fn name(&self) -> &str {
+        "test-compute"
+    }
 
     fn execute(&mut self, batch: &SpatialBatch) -> Result<SpatialBatchResult, String> {
         self.calls.set(self.calls.get() + 1);
@@ -289,7 +305,8 @@ fn executors_dispatch_after_successful_script_update_and_fault_on_invalid_result
 
 #[test]
 fn cancelled_external_work_is_not_dispatched_and_destroy_keeps_frozen_work_valid() {
-    let mut runtime = runtime(r#"
+    let mut runtime = runtime(
+        r#"
 local index, surviving
 local phase = 0
 return {
@@ -308,7 +325,8 @@ return {
         end
     end,
 }
-"#);
+"#,
+    );
     runtime.set_spatial_external_backend("test-webgpu".into()).unwrap();
     runtime.tick().unwrap();
     let tasks = runtime.drain_spatial_tasks();
@@ -343,7 +361,8 @@ fn reload_preserves_indices_and_backend_while_invalidating_previous_tickets() {
     runtime.tick().unwrap();
     let old_task = runtime.drain_spatial_tasks().pop().unwrap();
     let index = runtime.semantic_observations()["index"].as_u64().unwrap();
-    let replacement = format!(r#"
+    let replacement = format!(
+        r#"
 local index = {index}
 local oldTicket = {old_ticket}
 local phase, ticket = 0, nil
@@ -365,7 +384,9 @@ return {{
         end
     end,
 }}
-"#, old_ticket = old_task.id);
+"#,
+        old_ticket = old_task.id
+    );
     runtime.reload_source(replacement).unwrap();
     assert_eq!(runtime.spatial_report()["backend"], "test-webgpu");
     assert_eq!(runtime.spatial_report()["tickets"], 0);
@@ -383,20 +404,20 @@ return {{
 #[test]
 fn failed_reload_preserves_future_handle_sequence_and_canonical_state() {
     let source = "return {start=function(api) api.spatial.create({}) end, update=function(api) api.observation.set('next',api.spatial.create({})) end}";
-    let mut tested=runtime(source);
-    let mut control=runtime(source);
-    let before=observation_digest(&tested.observe()).unwrap();
-    let replacement="return {start=function() end, onReload=function(api) api.spatial.create({}); error('reject candidate') end, update=function() end}";
+    let mut tested = runtime(source);
+    let mut control = runtime(source);
+    let before = observation_digest(&tested.observe()).unwrap();
+    let replacement = "return {start=function() end, onReload=function(api) api.spatial.create({}); error('reject candidate') end, update=function() end}";
     assert!(tested.reload_source(replacement).is_err());
-    assert_eq!(observation_digest(&tested.observe()).unwrap(),before);
-    assert_eq!(observation_digest(&tested.tick().unwrap()).unwrap(),observation_digest(&control.tick().unwrap()).unwrap());
-    assert_eq!(tested.semantic_observations()["next"],2);
+    assert_eq!(observation_digest(&tested.observe()).unwrap(), before);
+    assert_eq!(observation_digest(&tested.tick().unwrap()).unwrap(), observation_digest(&control.tick().unwrap()).unwrap());
+    assert_eq!(tested.semantic_observations()["next"], 2);
 }
 
 #[cfg(feature = "jobs")]
 #[test]
 fn external_cpu_job_barrier_can_be_retried_without_poisoning_spatial() {
-    let payload=json!({
+    let payload = json!({
         "config":{"name":"spatial-job-barrier","entry_script":"main.luau","systems":{"jobs":true}},
         "scene":{"entities":[]},
         "script":r#"local pending
@@ -408,16 +429,16 @@ fn external_cpu_job_barrier_can_be_retried_without_poisoning_spatial() {
          end,
         }"#
     });
-    let mut tested=HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    let mut tested = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
     tested.jobs_host_request(json!({"kind":"configure","workers":1})).unwrap();
     tested.tick().unwrap();
-    let tasks=tested.jobs_host_request(json!({"kind":"drain"})).unwrap();
+    let tasks = tested.jobs_host_request(json!({"kind":"drain"})).unwrap();
     assert!(tested.tick().unwrap_err().explanation.contains("JOB_BARRIER_NOT_READY"));
     assert!(tested.spatial_report()["fault"].is_null());
     for task in tasks["tasks"].as_array().unwrap() {
-        let reply=EngineRuntime::execute_job_host(task.clone()).unwrap();
+        let reply = EngineRuntime::execute_job_host(task.clone()).unwrap();
         tested.jobs_host_request(reply).unwrap();
     }
     tested.tick().unwrap();
-    assert_eq!(tested.current_frame(),2);
+    assert_eq!(tested.current_frame(), 2);
 }

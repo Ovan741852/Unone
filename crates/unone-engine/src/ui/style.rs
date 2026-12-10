@@ -23,22 +23,36 @@ pub struct UiInsets {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum UiTextAlign { Start, Center, End }
+pub enum UiTextAlign {
+    Start,
+    Center,
+    End,
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum UiVerticalAlign { Top, Middle, Bottom }
+pub enum UiVerticalAlign {
+    Top,
+    Middle,
+    Bottom,
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum UiTextWrap { None, Word }
+pub enum UiTextWrap {
+    None,
+    Word,
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum UiTextOverflow { Clip, Ellipsis }
+pub enum UiTextOverflow {
+    Clip,
+    Ellipsis,
+}
 
 /// Portable style data. Web and native hosts draw sharp text_shadow (native
 /// clips the shadow pass to the unshifted content rectangle); editable
@@ -90,15 +104,23 @@ pub struct UiStyle {
 
 impl UiStyle {
     pub fn validate(&self) -> Result<(), String> {
-        if let Some(shadow) = self.text_shadow { shadow.validate()?; }
+        if let Some(shadow) = self.text_shadow {
+            shadow.validate()?;
+        }
         let range = |name: &str, value: Option<f64>, min: f64, max: f64, inclusive_min: bool| {
             if value.is_some_and(|v| !v.is_finite() || v > max || if inclusive_min { v < min } else { v <= min }) {
                 Err(format!("UI_STYLE_INVALID: {name} must be finite and {} {min} and <= {max}", if inclusive_min { ">=" } else { ">" }))
-            } else { Ok(()) }
+            } else {
+                Ok(())
+            }
         };
-        if self.font_family.as_ref().is_some_and(|name| name.trim().is_empty()
-            || name.len() > 256 || name.chars().any(char::is_control)
-            || name.contains("://") || name.contains([';', '{', '}'])) {
+        if self.font_family.as_ref().is_some_and(|name| {
+            name.trim().is_empty()
+                || name.len() > 256
+                || name.chars().any(char::is_control)
+                || name.contains("://")
+                || name.contains([';', '{', '}'])
+        }) {
             return Err("UI_STYLE_INVALID: font_family must name installed font families (1..256 bytes), not a URL or stylesheet".into());
         }
         range("font_size", self.font_size, 0.0, 100.0, false)?;
@@ -111,7 +133,12 @@ impl UiStyle {
         range("border_radius", self.border_radius, 0.0, 100.0, true)?;
         range("opacity", self.opacity, 0.0, 1.0, true)?;
         if let Some(padding) = self.padding {
-            for (name, value) in [("padding.left", padding.left), ("padding.top", padding.top), ("padding.right", padding.right), ("padding.bottom", padding.bottom)] {
+            for (name, value) in [
+                ("padding.left", padding.left),
+                ("padding.top", padding.top),
+                ("padding.right", padding.right),
+                ("padding.bottom", padding.bottom),
+            ] {
                 range(name, Some(value), 0.0, 100.0, true)?;
             }
         }
@@ -127,9 +154,16 @@ impl UiStyle {
     }
 
     pub(super) fn has_text_fields(&self) -> bool {
-        self.text_shadow.is_some() || self.font_family.is_some() || self.font_size.is_some() || self.font_weight.is_some()
-            || self.line_height.is_some() || self.letter_spacing.is_some() || self.color.is_some()
-            || self.text_align.is_some() || self.vertical_align.is_some() || self.wrap.is_some()
+        self.text_shadow.is_some()
+            || self.font_family.is_some()
+            || self.font_size.is_some()
+            || self.font_weight.is_some()
+            || self.line_height.is_some()
+            || self.letter_spacing.is_some()
+            || self.color.is_some()
+            || self.text_align.is_some()
+            || self.vertical_align.is_some()
+            || self.wrap.is_some()
             || self.overflow.is_some()
     }
 }

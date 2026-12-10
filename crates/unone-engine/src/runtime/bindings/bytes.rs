@@ -34,14 +34,36 @@ pub(super) fn bind(lua: &Lua) -> mlua::Result<Table> {
 
 /// Whole planes of a picture: the conversion a script would pay per pixel.
 #[allow(clippy::type_complexity)]
-fn yuv420_to_rgba(_: &Lua, (y, y_stride, u, v, uv_stride, width, height, out): (mlua::Buffer, usize, mlua::Buffer, mlua::Buffer, usize, usize, usize, mlua::Buffer)) -> mlua::Result<()> {
+fn yuv420_to_rgba(
+    _: &Lua,
+    (y, y_stride, u, v, uv_stride, width, height, out): (
+        mlua::Buffer,
+        usize,
+        mlua::Buffer,
+        mlua::Buffer,
+        usize,
+        usize,
+        usize,
+        mlua::Buffer,
+    ),
+) -> mlua::Result<()> {
     let invalid = |what: &str| mlua::Error::RuntimeError(format!("BYTES_RANGE_INVALID: yuv420ToRgba {what}"));
-    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 { return Err(invalid("needs an even, non-zero size")); }
-    if y_stride < width || uv_stride < width / 2 { return Err(invalid("stride smaller than the row")); }
+    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+        return Err(invalid("needs an even, non-zero size"));
+    }
+    if y_stride < width || uv_stride < width / 2 {
+        return Err(invalid("stride smaller than the row"));
+    }
     let (y, u, v) = (y.to_vec(), u.to_vec(), v.to_vec());
-    if y.len() < y_stride * height { return Err(invalid("luma plane too small")); }
-    if u.len() < uv_stride * (height / 2) || v.len() < uv_stride * (height / 2) { return Err(invalid("chroma plane too small")); }
-    if out.len() != width * height * 4 { return Err(invalid("output must hold width * height * 4 bytes")); }
+    if y.len() < y_stride * height {
+        return Err(invalid("luma plane too small"));
+    }
+    if u.len() < uv_stride * (height / 2) || v.len() < uv_stride * (height / 2) {
+        return Err(invalid("chroma plane too small"));
+    }
+    if out.len() != width * height * 4 {
+        return Err(invalid("output must hold width * height * 4 bytes"));
+    }
     let mut rgba = vec![255u8; width * height * 4];
     for (row, line) in rgba.chunks_exact_mut(width * 4).enumerate() {
         let luma = &y[row * y_stride..row * y_stride + width];

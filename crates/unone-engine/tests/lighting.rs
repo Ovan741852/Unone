@@ -34,16 +34,22 @@ fn scene_lighting_is_published_and_replaced_through_the_api() {
     assert_eq!(runtime.semantic_observations()["start"], "0.3:2048:12", "defaults are filled in");
     let lighting = serde_json::to_value(runtime.observe()).unwrap()["lighting"].clone();
     assert_eq!(lighting["sun"]["intensity"], 0.5);
-    assert_eq!(lighting["points"][0], serde_json::json!({"position": {"x": 0.0, "y": 2.0, "z": 0.0}, "color": "#ffaa44", "intensity": 1.0, "range": 6.0}));
+    assert_eq!(
+        lighting["points"][0],
+        serde_json::json!({"position": {"x": 0.0, "y": 2.0, "z": 0.0}, "color": "#ffaa44", "intensity": 1.0, "range": 6.0})
+    );
 }
 
 #[test]
 fn an_unlit_scene_has_no_lighting_and_nil_turns_it_off() {
-    let runtime = host(serde_json::Value::Null, r#"
+    let runtime = host(
+        serde_json::Value::Null,
+        r#"
         api.observation.set("unlit", api.lighting.get() == nil)
         api.lighting.set({ambient = {intensity = 1}})
         api.lighting.set(nil)
-    "#)
+    "#,
+    )
     .unwrap();
     assert_eq!(runtime.semantic_observations()["unlit"], true);
     assert!(serde_json::to_value(runtime.observe()).unwrap().get("lighting").is_none(), "unlit games keep their snapshot bytes");
@@ -53,7 +59,9 @@ fn an_unlit_scene_has_no_lighting_and_nil_turns_it_off() {
 fn invalid_lighting_fails_with_the_field_and_keeps_the_old_value() {
     let error = host(serde_json::json!({"sun": {"direction": {"x": 0, "y": 0, "z": 0}}}), "").err().unwrap();
     assert!(error.starts_with("SCENE_LIGHTING_INVALID") && error.contains("must not be zero"), "{error}");
-    let runtime = host(serde_json::json!({"ambient": {"intensity": 0.5}}), r#"
+    let runtime = host(
+        serde_json::json!({"ambient": {"intensity": 0.5}}),
+        r#"
         local errors = {}
         for _, value in {
             {ambient = {intensity = 99}},
@@ -65,7 +73,8 @@ fn invalid_lighting_fails_with_the_field_and_keeps_the_old_value() {
             table.insert(errors, tostring(err))
         end
         api.observation.set("errors", table.concat(errors, "\n"))
-    "#)
+    "#,
+    )
     .unwrap();
     let errors = runtime.semantic_observations()["errors"].as_str().unwrap().to_string();
     for expected in ["ambient.intensity", "shadows.size", "unknown field"] {

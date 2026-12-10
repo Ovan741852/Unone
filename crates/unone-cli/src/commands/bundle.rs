@@ -18,10 +18,7 @@ pub(crate) enum BundleCommand {
     Install {
         #[arg(value_name = "ID", help = "Bundle id from the project manifest")]
         id: Option<String>,
-        #[arg(
-            long,
-            help = "Select every bundle in the manifest (mutually exclusive with ID)"
-        )]
+        #[arg(long, help = "Select every bundle in the manifest (mutually exclusive with ID)")]
         all: bool,
     },
 }
@@ -39,8 +36,6 @@ pub(crate) fn run(globals: &Globals, command: BundleCommand) -> Result<ExitCode>
     match command {
         BundleCommand::Pack { .. } => unreachable!("bundle pack was handled above"),
         BundleCommand::Inspect => print_result(manager.inspect(), globals.json),
-        BundleCommand::Install { id, all } => {
-            print_result(manager.install_selected(id.as_deref(), all), globals.json)
-        }
+        BundleCommand::Install { id, all } => print_result(manager.install_selected(id.as_deref(), all), globals.json),
     }
 }

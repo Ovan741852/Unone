@@ -49,17 +49,28 @@ impl InputDiagnostic {
 impl EngineDiagnostic {
     pub(crate) fn new(code: &str, operation: &str, message: &str, retry: &str, action: &str) -> Self {
         Self {
-            api_version: 1, code: bounded_text(code, 96), operation: bounded_text(operation, 96),
-            message: bounded_text(message, 2048), path: None, actual: None, expected: None,
+            api_version: 1,
+            code: bounded_text(code, 96),
+            operation: bounded_text(operation, 96),
+            message: bounded_text(message, 2048),
+            path: None,
+            actual: None,
+            expected: None,
             recovery: EngineDiagnosticRecovery { action: bounded_text(action, 512), retry: retry.into() },
-            recoverable: retry != "new_session" && retry != "none", terminal: retry == "new_session",
+            recoverable: retry != "new_session" && retry != "none",
+            terminal: retry == "new_session",
             context: EngineDiagnosticContext::default(),
         }
     }
 
     pub(crate) fn input(operation: &str, issue: InputDiagnostic) -> Self {
-        let mut diagnostic = Self::new("SPATIAL_INPUT_INVALID", operation, &issue.message,
-            "after_correction", "Correct the reported input field and call the operation again.");
+        let mut diagnostic = Self::new(
+            "SPATIAL_INPUT_INVALID",
+            operation,
+            &issue.message,
+            "after_correction",
+            "Correct the reported input field and call the operation again.",
+        );
         diagnostic.path = Some(bounded_text(&issue.path, 256));
         diagnostic.actual = Some(bound_fact(issue.actual));
         diagnostic.expected = Some(bound_fact(issue.expected));
@@ -68,15 +79,22 @@ impl EngineDiagnostic {
 }
 
 fn bounded_text(value: &str, maximum: usize) -> String {
-    if value.len() <= maximum { return value.into(); }
+    if value.len() <= maximum {
+        return value.into();
+    }
     let mut end = maximum.saturating_sub(3);
-    while !value.is_char_boundary(end) { end -= 1; }
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
     format!("{}...", &value[..end])
 }
 
 fn bound_fact(value: serde_json::Value) -> serde_json::Value {
-    if serde_json::to_vec(&value).is_ok_and(|bytes| bytes.len() <= 1024) { value }
-    else { serde_json::json!({ "omitted": "value exceeds diagnostic fact limit", "max_bytes": 1024 }) }
+    if serde_json::to_vec(&value).is_ok_and(|bytes| bytes.len() <= 1024) {
+        value
+    } else {
+        serde_json::json!({ "omitted": "value exceeds diagnostic fact limit", "max_bytes": 1024 })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,11 +132,7 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    pub fn error(
-        code: impl Into<String>,
-        summary: impl Into<String>,
-        explanation: impl Into<String>,
-    ) -> Self {
+    pub fn error(code: impl Into<String>, summary: impl Into<String>, explanation: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             severity: DiagnosticSeverity::Error,
@@ -131,11 +145,7 @@ impl Diagnostic {
         }
     }
 
-    pub fn warning(
-        code: impl Into<String>,
-        summary: impl Into<String>,
-        explanation: impl Into<String>,
-    ) -> Self {
+    pub fn warning(code: impl Into<String>, summary: impl Into<String>, explanation: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             severity: DiagnosticSeverity::Warning,
@@ -159,20 +169,10 @@ pub struct EngineResult<T: Serialize> {
 
 impl<T: Serialize> EngineResult<T> {
     pub fn success(value: T) -> Self {
-        Self {
-            ok: true,
-            value: Some(value),
-            diagnostics: Vec::new(),
-            effects: Vec::new(),
-        }
+        Self { ok: true, value: Some(value), diagnostics: Vec::new(), effects: Vec::new() }
     }
 
     pub fn failure(diagnostic: Diagnostic) -> Self {
-        Self {
-            ok: false,
-            value: None,
-            diagnostics: vec![diagnostic],
-            effects: Vec::new(),
-        }
+        Self { ok: false, value: None, diagnostics: vec![diagnostic], effects: Vec::new() }
     }
 }

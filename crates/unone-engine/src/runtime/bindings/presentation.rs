@@ -1,14 +1,14 @@
 //! `api.animation` (Spine), `api.particle`, `api.effect` (Effekseer) and
 //! `api.instances3d`: what the host draws for the world, beyond sprites.
 #[cfg(any(feature = "spine", feature = "particle", feature = "effekseer"))]
-use super::namespace::{Arg, Fields, Whole};
+use super::Table;
 #[cfg(feature = "particle")]
 use super::namespace::Integer;
-use super::namespace::{Args, Decode, Namespace, Ungated};
 #[cfg(feature = "particle")]
 use super::namespace::Xyz;
 #[cfg(any(feature = "spine", feature = "particle", feature = "effekseer"))]
-use super::Table;
+use super::namespace::{Arg, Fields, Whole};
+use super::namespace::{Args, Decode, Namespace, Ungated};
 #[cfg(feature = "particle")]
 use super::{Lua, Value};
 #[cfg(feature = "effekseer")]
@@ -159,7 +159,8 @@ impl IntoLua for Stats {
 #[cfg(feature = "effekseer")]
 pub(super) fn effect(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("spawn", |sim, (asset, placement): (String, Option<Placement>)| {
-        let Placement { position, scale, rotation } = placement.unwrap_or(Placement { position: Vec2::default(), scale: None, rotation: None });
+        let Placement { position, scale, rotation } =
+            placement.unwrap_or(Placement { position: Vec2::default(), scale: None, rotation: None });
         sim.world_mut().spawn_effect(&asset, position, scale, rotation).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("stop", |sim, handle: String| sim.world_mut().stop_effect(&handle).map_err(mlua::Error::RuntimeError))

@@ -5,44 +5,44 @@ use mlua::{Lua, Table, Value};
 mod application;
 mod assets;
 mod assets_load;
-mod render;
-mod lighting;
-mod material;
-mod namespace;
 #[cfg(feature = "audio")]
 mod audio;
 mod bytes;
 #[cfg(any(feature = "camera2d", feature = "camera3d"))]
 mod camera;
 mod debug;
-mod profile;
 mod entity;
-mod input;
-#[cfg(feature = "random")]
-mod random;
-mod heightfield;
 mod geometry3d;
-mod texture;
+mod heightfield;
 mod host_time;
-mod log;
-mod observation;
-mod projected;
-mod projected_frame;
+mod input;
 #[cfg(feature = "jobs")]
 mod jobs;
+mod lighting;
+mod log;
+mod material;
+mod namespace;
+mod network;
+mod observation;
 #[cfg(any(feature = "physics2d", feature = "physics3d"))]
 mod physics;
 mod presentation;
+mod profile;
+mod projected;
+mod projected_frame;
+#[cfg(feature = "random")]
+mod random;
+mod render;
 #[cfg(feature = "save")]
 mod save;
-#[cfg(feature = "ui")]
-mod ui;
-mod ui_cursor;
 mod shader;
 mod spatial;
 mod sprite;
+mod texture;
+#[cfg(feature = "ui")]
+mod ui;
+mod ui_cursor;
 pub(super) mod value;
-mod network;
 
 /// Publish `$name` from `$build` when `$cfg` is compiled in, or else the stub
 /// that names the missing feature. Members keep the order of the calls, which
@@ -56,11 +56,7 @@ macro_rules! optional {
     };
 }
 
-pub(super) fn build_api(
-    lua: &Lua,
-    state: &ApiState,
-    systems: &SystemSettings,
-) -> mlua::Result<Table> {
+pub(super) fn build_api(lua: &Lua, state: &ApiState, systems: &SystemSettings) -> mlua::Result<Table> {
     use namespace::Namespace;
     #[cfg(test)]
     lua.set_app_data(namespace::Registered::default());
@@ -126,11 +122,14 @@ fn name_unknown_members(lua: &Lua, table: &Table, path: String) -> mlua::Result<
         }
     }
     let meta = lua.create_table()?;
-    meta.set("__index", lua.create_function(move |_, (table, key): (Table, Value)| {
-        let Value::String(name) = key else { return Ok(Value::Nil) };
-        let name = name.to_str()?.to_string();
-        Err(mlua::Error::RuntimeError(unknown_member_message(&path, &name, &table)?))
-    })?)?;
+    meta.set(
+        "__index",
+        lua.create_function(move |_, (table, key): (Table, Value)| {
+            let Value::String(name) = key else { return Ok(Value::Nil) };
+            let name = name.to_str()?.to_string();
+            Err(mlua::Error::RuntimeError(unknown_member_message(&path, &name, &table)?))
+        })?,
+    )?;
     table.set_metatable(Some(meta))
 }
 
@@ -209,20 +208,12 @@ pub(super) fn ensure_not_view(depth: &std::cell::Cell<usize>, name: &str) -> mlu
 /// Removing the table would surface as "attempt to index nil", which tells a
 /// game author nothing. A disabled call names the system, the function's full
 /// path (`path` is the table's path from `api`) and the switch.
-fn disable_if_off(
-    lua: &Lua,
-    systems: &SystemSettings,
-    system: &'static str,
-    table: Table,
-    path: &str,
-) -> mlua::Result<Table> {
+fn disable_if_off(lua: &Lua, systems: &SystemSettings, system: &'static str, table: Table, path: &str) -> mlua::Result<Table> {
     if systems.is_enabled(system) {
         return Ok(table);
     }
     let disabled = lua.create_table()?;
-    let entries: Vec<(String, Value)> = table
-        .pairs::<String, Value>()
-        .collect::<mlua::Result<_>>()?;
+    let entries: Vec<(String, Value)> = table.pairs::<String, Value>().collect::<mlua::Result<_>>()?;
     for (name, value) in entries {
         let member = format!("{path}.{name}");
         if let Value::Table(child) = value {
@@ -230,12 +221,7 @@ fn disable_if_off(
             continue;
         }
         let message = namespace::Wording::Short.message(system, &member);
-        disabled.set(
-            name,
-            lua.create_function(move |_, _: mlua::MultiValue| {
-                Err::<(), _>(mlua::Error::RuntimeError(message.clone()))
-            })?,
-        )?;
+        disabled.set(name, lua.create_function(move |_, _: mlua::MultiValue| Err::<(), _>(mlua::Error::RuntimeError(message.clone())))?)?;
     }
     Ok(disabled)
 }

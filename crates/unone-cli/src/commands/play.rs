@@ -9,21 +9,11 @@ use super::{Globals, print_failure, print_result, read_input_frames};
 use crate::test_runs;
 
 pub(crate) fn check(globals: &Globals, types: bool) -> Result<ExitCode> {
-    let result = if types {
-        EngineRuntime::check_with_types(&globals.project)
-    } else {
-        EngineRuntime::check(&globals.project)
-    };
+    let result = if types { EngineRuntime::check_with_types(&globals.project) } else { EngineRuntime::check(&globals.project) };
     print_result(result, globals.json)
 }
 
-pub(crate) fn run(
-    globals: &Globals,
-    frames: u64,
-    seed: u64,
-    action: Option<String>,
-    input_sequence: Option<PathBuf>,
-) -> Result<ExitCode> {
+pub(crate) fn run(globals: &Globals, frames: u64, seed: u64, action: Option<String>, input_sequence: Option<PathBuf>) -> Result<ExitCode> {
     let mut runtime = match EngineRuntime::load_with_seed(&globals.project, seed) {
         Ok(runtime) => runtime,
         Err(diagnostic) => {
@@ -34,21 +24,27 @@ pub(crate) fn run(
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => {
-                return print_failure(unone_engine::Diagnostic::error(
-                    "INPUT_SEQUENCE_READ_FAILED",
-                    "Could not read the input sequence",
-                    format!("{}: {}", path.display(), error),
-                ), globals.json);
+                return print_failure(
+                    unone_engine::Diagnostic::error(
+                        "INPUT_SEQUENCE_READ_FAILED",
+                        "Could not read the input sequence",
+                        format!("{}: {}", path.display(), error),
+                    ),
+                    globals.json,
+                );
             }
         };
         let sequence: Vec<InputFrame> = match serde_json::from_str(&text) {
             Ok(sequence) => sequence,
             Err(error) => {
-                return print_failure(unone_engine::Diagnostic::error(
-                    "INPUT_SEQUENCE_INVALID",
-                    "The input sequence is not a valid JSON array of input frames",
-                    format!("{}: {}", path.display(), error),
-                ), globals.json);
+                return print_failure(
+                    unone_engine::Diagnostic::error(
+                        "INPUT_SEQUENCE_INVALID",
+                        "The input sequence is not a valid JSON array of input frames",
+                        format!("{}: {}", path.display(), error),
+                    ),
+                    globals.json,
+                );
             }
         };
         let result = runtime.run_with_input_sequence(frames, seed, &sequence);
@@ -77,12 +73,7 @@ pub(crate) fn test(globals: &Globals, selection: TestSelection, jobs: usize, lis
     } else {
         test_runs::run_here(&globals.project, &selection)
     };
-    let passed = result.ok
-        && result
-            .value
-            .as_ref()
-            .map(|report| report.passed)
-            .unwrap_or(false);
+    let passed = result.ok && result.value.as_ref().map(|report| report.passed).unwrap_or(false);
     let code = print_result(result, globals.json)?;
     Ok(if passed { code } else { ExitCode::from(1) })
 }
@@ -129,10 +120,7 @@ pub(crate) fn perf(globals: &Globals, frames: u64, seed: u64, input_sequence: Op
         result.diagnostics.extend(review);
         return print_result(result, true);
     }
-    println!(
-        "{}",
-        unone_engine::performance_markdown(&report.performance)
-    );
+    println!("{}", unone_engine::performance_markdown(&report.performance));
     if !review.is_empty() {
         println!("## Targets\n");
         for diagnostic in &review {
@@ -146,10 +134,7 @@ pub(crate) fn perf(globals: &Globals, frames: u64, seed: u64, input_sequence: Op
 }
 
 pub(crate) fn particle(globals: &Globals, file: PathBuf, frame: u64, seed: u64) -> Result<ExitCode> {
-    let definition: unone_engine::ParticleDefinition =
-        serde_json::from_slice(&fs::read(file)?)?;
-    let samples = definition
-        .sample(seed, frame, Vec3::default())
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let definition: unone_engine::ParticleDefinition = serde_json::from_slice(&fs::read(file)?)?;
+    let samples = definition.sample(seed, frame, Vec3::default()).map_err(|e| anyhow::anyhow!(e))?;
     print_result(EngineResult::success(samples), globals.json)
 }

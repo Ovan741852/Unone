@@ -73,18 +73,38 @@ pub(crate) struct RuntimeUnavailable {
 
 impl std::fmt::Display for RuntimeUnavailable {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let installed = self.available_runtimes.iter().map(|runtime| format!(
-            "{} ({}/{}): missing systems [{}], package mismatches [{}]{}{}{}", runtime.id, runtime.target, runtime.variant,
-            runtime.missing_systems.join(", "),
-            runtime.missing_packages.iter().map(|(id, gap)| format!("{id}: expected {}, found {}", gap.expected, gap.found.as_deref().unwrap_or("<missing>"))).collect::<Vec<_>>().join(", "),
-            if runtime.matches_target { "" } else { "; target does not match" },
-            if runtime.matches_variant { "" } else { "; variant does not match" },
-            if runtime.matches_requested_id { "" } else { "; requested ID does not match" },
-        )).collect::<Vec<_>>().join("; ");
-        write!(formatter,
+        let installed = self
+            .available_runtimes
+            .iter()
+            .map(|runtime| {
+                format!(
+                    "{} ({}/{}): missing systems [{}], package mismatches [{}]{}{}{}",
+                    runtime.id,
+                    runtime.target,
+                    runtime.variant,
+                    runtime.missing_systems.join(", "),
+                    runtime
+                        .missing_packages
+                        .iter()
+                        .map(|(id, gap)| format!("{id}: expected {}, found {}", gap.expected, gap.found.as_deref().unwrap_or("<missing>")))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    if runtime.matches_target { "" } else { "; target does not match" },
+                    if runtime.matches_variant { "" } else { "; variant does not match" },
+                    if runtime.matches_requested_id { "" } else { "; requested ID does not match" },
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        write!(
+            formatter,
             "SDK_RUNTIME_UNAVAILABLE: no matching target={}, variant={}, runtime_id={}; enabled project systems [{}]; required runtime packages [{}]; installed runtimes: {}. Run game sdk inspect --json and game systems list --json. Explicitly disable only systems the project does not use, or install a runtime pack supporting all required systems and exact package versions. Keep required package declarations intact",
-            self.target, self.variant, self.requested_runtime_id.as_deref().unwrap_or("<automatic>"),
-            self.required_systems.join(", "), self.required_packages.iter().map(|(id, version)| format!("{id}@{version}")).collect::<Vec<_>>().join(", "), if installed.is_empty() { "<none>" } else { &installed },
+            self.target,
+            self.variant,
+            self.requested_runtime_id.as_deref().unwrap_or("<automatic>"),
+            self.required_systems.join(", "),
+            self.required_packages.iter().map(|(id, version)| format!("{id}@{version}")).collect::<Vec<_>>().join(", "),
+            if installed.is_empty() { "<none>" } else { &installed },
         )
     }
 }
@@ -102,33 +122,43 @@ fn matching_runtime<'a>(
     systems: &[String],
     packages: &BTreeMap<String, String>,
 ) -> Result<&'a Runtime> {
-    let mut candidates: Vec<_> = runtimes.iter().filter(|runtime| {
-        runtime.target == target && runtime.variant == variant
-            && id.is_none_or(|wanted| wanted == runtime.id)
-            && systems.iter().all(|system| runtime.compiled_systems.contains(system))
-            && package_version_gaps(packages, &runtime.runtime_packages).is_empty()
-    }).collect();
+    let mut candidates: Vec<_> = runtimes
+        .iter()
+        .filter(|runtime| {
+            runtime.target == target
+                && runtime.variant == variant
+                && id.is_none_or(|wanted| wanted == runtime.id)
+                && systems.iter().all(|system| runtime.compiled_systems.contains(system))
+                && package_version_gaps(packages, &runtime.runtime_packages).is_empty()
+        })
+        .collect();
     candidates.sort_by(|left, right| left.bytes.cmp(&right.bytes).then(left.id.cmp(&right.id)));
-    candidates.first().copied().ok_or_else(|| RuntimeUnavailable {
-        sdk_root: sdk_root.to_path_buf(),
-        target: target.to_string(),
-        variant: variant.to_string(),
-        requested_runtime_id: id.map(str::to_string),
-        required_systems: systems.to_vec(),
-        required_packages: packages.clone(),
-        available_runtimes: runtimes.iter().map(|runtime| RuntimeGap {
-            id: runtime.id.clone(),
-            target: runtime.target.clone(),
-            variant: runtime.variant.clone(),
-            compiled_systems: runtime.compiled_systems.clone(),
-            runtime_packages: runtime.runtime_packages.clone(),
-            matches_target: runtime.target == target,
-            matches_variant: runtime.variant == variant,
-            matches_requested_id: id.is_none_or(|wanted| wanted == runtime.id),
-            missing_systems: systems.iter().filter(|system| !runtime.compiled_systems.contains(system)).cloned().collect(),
-            missing_packages: package_version_gaps(packages, &runtime.runtime_packages),
-        }).collect(),
-    }.into())
+    candidates.first().copied().ok_or_else(|| {
+        RuntimeUnavailable {
+            sdk_root: sdk_root.to_path_buf(),
+            target: target.to_string(),
+            variant: variant.to_string(),
+            requested_runtime_id: id.map(str::to_string),
+            required_systems: systems.to_vec(),
+            required_packages: packages.clone(),
+            available_runtimes: runtimes
+                .iter()
+                .map(|runtime| RuntimeGap {
+                    id: runtime.id.clone(),
+                    target: runtime.target.clone(),
+                    variant: runtime.variant.clone(),
+                    compiled_systems: runtime.compiled_systems.clone(),
+                    runtime_packages: runtime.runtime_packages.clone(),
+                    matches_target: runtime.target == target,
+                    matches_variant: runtime.variant == variant,
+                    matches_requested_id: id.is_none_or(|wanted| wanted == runtime.id),
+                    missing_systems: systems.iter().filter(|system| !runtime.compiled_systems.contains(system)).cloned().collect(),
+                    missing_packages: package_version_gaps(packages, &runtime.runtime_packages),
+                })
+                .collect(),
+        }
+        .into()
+    })
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -183,10 +213,7 @@ fn runtime_files(r: &Value) -> Result<Vec<(String, String)>> {
             .map(|key| {
                 Ok((
                     r[key].as_str().context("SDK_RUNTIME_FILE_INVALID")?.into(),
-                    r[format!("{key}_sha256")]
-                        .as_str()
-                        .context("SDK_RUNTIME_HASH_INVALID")?
-                        .into(),
+                    r[format!("{key}_sha256")].as_str().context("SDK_RUNTIME_HASH_INVALID")?.into(),
                 ))
             })
             .collect();
@@ -197,23 +224,16 @@ fn runtime_files(r: &Value) -> Result<Vec<(String, String)>> {
         .iter()
         .map(|f| {
             Ok((
-                f["path"]
-                    .as_str()
-                    .context("SDK_RUNTIME_PATH_REQUIRED")?
-                    .into(),
-                f["sha256"]
-                    .as_str()
-                    .context("SDK_RUNTIME_HASH_REQUIRED")?
-                    .into(),
+                f["path"].as_str().context("SDK_RUNTIME_PATH_REQUIRED")?.into(),
+                f["sha256"].as_str().context("SDK_RUNTIME_HASH_REQUIRED")?.into(),
             ))
         })
         .collect()
 }
 pub(crate) fn descriptor_packages(descriptor: &Value) -> Result<BTreeMap<String, String>> {
-    descriptor.get("runtime_packages").map_or_else(
-        || Ok(BTreeMap::new()),
-        |packages| serde_json::from_value(packages.clone()).context("SDK_RUNTIME_PACKAGES_INVALID"),
-    )
+    descriptor
+        .get("runtime_packages")
+        .map_or_else(|| Ok(BTreeMap::new()), |packages| serde_json::from_value(packages.clone()).context("SDK_RUNTIME_PACKAGES_INVALID"))
 }
 
 /// Shared exact-version policy for SDK selection and direct runtime export.
@@ -222,10 +242,11 @@ pub(crate) fn package_version_gaps(
     required: &BTreeMap<String, String>,
     available: &BTreeMap<String, String>,
 ) -> BTreeMap<String, PackageVersionGap> {
-    required.iter().filter(|(id, version)| available.get(*id) != Some(*version))
-        .map(|(id, version)| (id.clone(), PackageVersionGap {
-            expected: version.clone(), found: available.get(id).cloned(),
-        })).collect()
+    required
+        .iter()
+        .filter(|(id, version)| available.get(*id) != Some(*version))
+        .map(|(id, version)| (id.clone(), PackageVersionGap { expected: version.clone(), found: available.get(id).cloned() }))
+        .collect()
 }
 
 fn validate_runtime_package_metadata(runtime: &Runtime, descriptor: &Value) -> Result<()> {
@@ -248,20 +269,12 @@ fn safe(root: &Path, name: &str) -> Result<PathBuf> {
         !name.is_empty()
             && !name.contains('\\')
             && !name.contains(':')
-            && !name
-                .split('/')
-                .any(|p| p.is_empty() || p == "." || p == "..")
+            && !name.split('/').any(|p| p.is_empty() || p == "." || p == "..")
             && !Path::new(name).is_absolute(),
         "SDK_PATH_INVALID: {name}"
     );
-    let path = root
-        .join(name)
-        .canonicalize()
-        .with_context(|| format!("SDK_FILE_MISSING: {name}"))?;
-    ensure!(
-        path.starts_with(root.canonicalize()?),
-        "SDK_PATH_ESCAPE: {name}"
-    );
+    let path = root.join(name).canonicalize().with_context(|| format!("SDK_FILE_MISSING: {name}"))?;
+    ensure!(path.starts_with(root.canonicalize()?), "SDK_PATH_ESCAPE: {name}");
     Ok(path)
 }
 pub fn root(explicit: Option<&Path>) -> Result<PathBuf> {
@@ -272,60 +285,34 @@ pub fn root(explicit: Option<&Path>) -> Result<PathBuf> {
         return Ok(PathBuf::from(path).canonicalize()?);
     }
     let exe = std::env::current_exe()?;
-    for path in [
-        exe.parent().unwrap().to_path_buf(),
-        exe.parent().unwrap().join(".."),
-    ] {
+    for path in [exe.parent().unwrap().to_path_buf(), exe.parent().unwrap().join("..")] {
         if path.join(NAME).is_file() {
             return Ok(path.canonicalize()?);
         }
     }
-    bail!(
-        "SDK_NOT_FOUND: pass --sdk <directory> or set UNONE_SDK_ROOT; install the published Core SDK"
-    )
+    bail!("SDK_NOT_FOUND: pass --sdk <directory> or set UNONE_SDK_ROOT; install the published Core SDK")
 }
 fn load(root: &Path) -> Result<Manifest> {
-    let m: Manifest =
-        serde_json::from_slice(&fs::read(root.join(NAME))?).context("SDK_MANIFEST_INVALID")?;
-    ensure!(
-        m.version == 1,
-        "SDK_VERSION_UNSUPPORTED: use a CLI matching this SDK"
-    );
-    ensure!(
-        m.engine_version == env!("CARGO_PKG_VERSION"),
-        "SDK_ENGINE_VERSION_MISMATCH: use the CLI supplied with this SDK"
-    );
-    ensure!(
-        m.host == host(),
-        "SDK_HOST_MISMATCH: install SDK for {}",
-        host()
-    );
+    let m: Manifest = serde_json::from_slice(&fs::read(root.join(NAME))?).context("SDK_MANIFEST_INVALID")?;
+    ensure!(m.version == 1, "SDK_VERSION_UNSUPPORTED: use a CLI matching this SDK");
+    ensure!(m.engine_version == env!("CARGO_PKG_VERSION"), "SDK_ENGINE_VERSION_MISMATCH: use the CLI supplied with this SDK");
+    ensure!(m.host == host(), "SDK_HOST_MISMATCH: install SDK for {}", host());
     let mut paths = BTreeSet::new();
     for file in &m.files {
         ensure!(paths.insert(file.path.to_lowercase()), "SDK_DUPLICATE_PATH");
         let bytes = fs::read(safe(root, &file.path)?)?;
-        ensure!(
-            bytes.len() as u64 == file.bytes && hash(&bytes) == file.sha256,
-            "SDK_HASH_MISMATCH: {}; reinstall SDK",
-            file.path
-        );
+        ensure!(bytes.len() as u64 == file.bytes && hash(&bytes) == file.sha256, "SDK_HASH_MISMATCH: {}; reinstall SDK", file.path);
     }
     ensure!(paths.contains(&m.cli.to_lowercase()), "SDK_CLI_UNLISTED");
     ensure!(
         hash(&fs::read(std::env::current_exe()?)?) == hash(&fs::read(safe(root, &m.cli)?)?),
         "SDK_CLI_MISMATCH: use the CLI supplied with this SDK"
     );
-    ensure!(
-        paths.contains("scripts/pack-native-android.ps1"),
-        "SDK_PACKAGER_UNLISTED"
-    );
+    ensure!(paths.contains("scripts/pack-native-android.ps1"), "SDK_PACKAGER_UNLISTED");
     verify_runtimes(root, &m, &paths)?;
     for file in template_files() {
         let path = format!("{}/web/{file}", m.templates);
-        ensure!(
-            paths.contains(&path.to_lowercase()),
-            "SDK_TEMPLATE_UNLISTED: {file}"
-        );
+        ensure!(paths.contains(&path.to_lowercase()), "SDK_TEMPLATE_UNLISTED: {file}");
         safe(root, &path)?;
     }
     Ok(m)
@@ -337,8 +324,7 @@ fn verify_runtimes(root: &Path, m: &Manifest, paths: &BTreeSet<String>) -> Resul
     for runtime in &m.runtimes {
         ensure!(ids.insert(&runtime.id), "SDK_RUNTIME_DUPLICATE");
         ensure!(
-            ["web", "windows", "android-arm64", "android-x86_64"]
-                .contains(&runtime.target.as_str())
+            ["web", "windows", "android-arm64", "android-x86_64"].contains(&runtime.target.as_str())
                 && ["production", "development"].contains(&runtime.variant.as_str()),
             "SDK_RUNTIME_UNSUPPORTED"
         );
@@ -346,30 +332,16 @@ fn verify_runtimes(root: &Path, m: &Manifest, paths: &BTreeSet<String>) -> Resul
         ensure!(paths.contains(&path.to_lowercase()), "SDK_RUNTIME_UNLISTED");
         let r: Value = serde_json::from_slice(&fs::read(safe(root, &path)?)?)?;
         ensure!(
-            r["profile"] == "release"
-                && r["dev_tools"] == false
-                && r["preview_tools"] == (runtime.variant == "development"),
+            r["profile"] == "release" && r["dev_tools"] == false && r["preview_tools"] == (runtime.variant == "development"),
             "SDK_RUNTIME_VARIANT_MISMATCH"
         );
-        ensure!(
-            serde_json::to_value(&runtime.compiled_systems)? == r["compiled_systems"],
-            "SDK_CAPABILITIES_MISMATCH"
-        );
+        ensure!(serde_json::to_value(&runtime.compiled_systems)? == r["compiled_systems"], "SDK_CAPABILITIES_MISMATCH");
         validate_runtime_package_metadata(runtime, &r)?;
-        ensure!(
-            r.get("target").and_then(Value::as_str).unwrap_or("web") == runtime.target,
-            "SDK_RUNTIME_TARGET_MISMATCH"
-        );
+        ensure!(r.get("target").and_then(Value::as_str).unwrap_or("web") == runtime.target, "SDK_RUNTIME_TARGET_MISMATCH");
         for (name, expected) in runtime_files(&r)? {
             let path = format!("{}/{name}", runtime.path);
-            ensure!(
-                paths.contains(&path.to_lowercase()),
-                "SDK_RUNTIME_FILE_UNLISTED"
-            );
-            ensure!(
-                hash(&fs::read(safe(root, &path)?)?) == expected,
-                "SDK_RUNTIME_HASH_MISMATCH"
-            );
+            ensure!(paths.contains(&path.to_lowercase()), "SDK_RUNTIME_FILE_UNLISTED");
+            ensure!(hash(&fs::read(safe(root, &path)?)?) == expected, "SDK_RUNTIME_HASH_MISMATCH");
         }
     }
     Ok(())
@@ -415,14 +387,17 @@ pub fn inspect(explicit: Option<&Path>) -> Result<Value> {
         Ok(json!({"id":runtime.id,"path":path,"sha256":hash(&data),"descriptor":descriptor,"evidence":"hash-verified declaration; not renderer execution"}))
     }).collect::<Result<Vec<_>>>()?;
     let package_paths: BTreeSet<_> = unone_engine::runtime_package_files().into_iter().map(|(path, _)| path).collect();
-    let package_files = m.files.iter().filter(|file| package_paths.contains(file.path.as_str())).map(|file| -> Result<Value> {
-        Ok(json!({"path":safe(&root,&file.path)?,"relative_path":file.path,"bytes":file.bytes,"sha256":file.sha256}))
-    }).collect::<Result<Vec<_>>>()?;
-    let source_evidence=json!({"sdk_root":root,"cli":{"path":safe(&root,&m.cli)?,"sha256":hash(&fs::read(safe(&root,&m.cli)?)?)},"templates":{"path":safe(&root,&m.templates)?,"files":m.files.iter().filter(|f|f.path.starts_with(&format!("{}/",m.templates))).collect::<Vec<_>>()},"runtime_packages":{"files":package_files,"evidence":"hash-verified bundled source and type inventory; selected runtime descriptors declare executable package versions"},"runtimes":sources,"plugins":"separately discovered; not pinned or compatibility-certified by sdk.json; run plugin list/inspect/test"});
-    let mut report =
-        json!({"version":m.version,"engine_version":m.engine_version,"host":m.host,"verified":true,"runtimes":m.runtimes,"content":"shared-luau-and-declared-assets","targets":crate::hosts::inspect_targets()})
-    ;
-    report["sources"]=source_evidence;
+    let package_files = m
+        .files
+        .iter()
+        .filter(|file| package_paths.contains(file.path.as_str()))
+        .map(|file| -> Result<Value> {
+            Ok(json!({"path":safe(&root,&file.path)?,"relative_path":file.path,"bytes":file.bytes,"sha256":file.sha256}))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let source_evidence = json!({"sdk_root":root,"cli":{"path":safe(&root,&m.cli)?,"sha256":hash(&fs::read(safe(&root,&m.cli)?)?)},"templates":{"path":safe(&root,&m.templates)?,"files":m.files.iter().filter(|f|f.path.starts_with(&format!("{}/",m.templates))).collect::<Vec<_>>()},"runtime_packages":{"files":package_files,"evidence":"hash-verified bundled source and type inventory; selected runtime descriptors declare executable package versions"},"runtimes":sources,"plugins":"separately discovered; not pinned or compatibility-certified by sdk.json; run plugin list/inspect/test"});
+    let mut report = json!({"version":m.version,"engine_version":m.engine_version,"host":m.host,"verified":true,"runtimes":m.runtimes,"content":"shared-luau-and-declared-assets","targets":crate::hosts::inspect_targets()});
+    report["sources"] = source_evidence;
     Ok(report)
 }
 
@@ -450,11 +425,7 @@ pub(crate) fn preflight(
     if selection.host.family == "native-wgpu" {
         crate::export::native_shader_gate(&files)?;
         crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
-        windows_gpu_memory_for_target(
-            selection.host.id,
-            presentation.windows_gpu_memory,
-            &selection.runtime_manifest,
-        )?;
+        windows_gpu_memory_for_target(selection.host.id, presentation.windows_gpu_memory, &selection.runtime_manifest)?;
         native_asset_gate(&assets, &selection.runtime_manifest)?;
     }
     if selection.host.id == "windows" {
@@ -468,31 +439,18 @@ pub(crate) fn preflight(
     Ok(selection)
 }
 
-fn select_runtime(
-    project: &Path,
-    explicit: Option<&Path>,
-    target: &str,
-    id: Option<&str>,
-    development: bool,
-) -> Result<SdkSelection> {
+fn select_runtime(project: &Path, explicit: Option<&Path>, target: &str, id: Option<&str>, development: bool) -> Result<SdkSelection> {
     let host = crate::hosts::require_exportable(target)?;
     let sdk_root = root(explicit)?;
     let manifest = load(&sdk_root)?;
-    let (config, _) = unone_engine::ProjectPaths::discover(project)
-        .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
-    let systems = unone_engine::SystemSettings::from_config(&config)
-        .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?
-        .enabled_ids();
-    let variant = if development {
-        "development"
-    } else {
-        "production"
-    };
+    let (config, _) = unone_engine::ProjectPaths::discover(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+    let systems =
+        unone_engine::SystemSettings::from_config(&config).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?.enabled_ids();
+    let variant = if development { "development" } else { "production" };
     let selected = matching_runtime(&manifest.runtimes, &sdk_root, host.id, variant, id, &systems, &config.runtime_packages)?;
     let runtime_root = safe(&sdk_root, &selected.path)?;
     let templates_root = safe(&sdk_root, &manifest.templates)?;
-    let runtime_manifest: Value =
-        serde_json::from_slice(&fs::read(runtime_root.join("runtime.json"))?)?;
+    let runtime_manifest: Value = serde_json::from_slice(&fs::read(runtime_root.join("runtime.json"))?)?;
     Ok(SdkSelection {
         sdk_root,
         templates_root,
@@ -505,46 +463,24 @@ fn select_runtime(
     })
 }
 
-pub fn export(
-    project: &Path,
-    output: &Path,
-    explicit: Option<&Path>,
-    target: &str,
-    id: Option<&str>,
-    development: bool,
-) -> Result<Value> {
+pub fn export(project: &Path, output: &Path, explicit: Option<&Path>, target: &str, id: Option<&str>, development: bool) -> Result<Value> {
     let selection = select_runtime(project, explicit, target, id, development)?;
     let mut result = match selection.host.packager {
-        "web-directory" => crate::export::web_with_templates(
-            project,
-            output,
-            Some(&selection.runtime_root),
-            development,
-            &selection.templates_root,
-        )?,
-        "native-directory" | "native-activity-apk" => {
-            native_export(
-                project,
-                output,
-                &selection.sdk_root,
-                &selection.runtime_root,
-                selection.host,
-                development,
-            )?
+        "web-directory" => {
+            crate::export::web_with_templates(project, output, Some(&selection.runtime_root), development, &selection.templates_root)?
         }
-        _ => bail!(
-            "SDK_TARGET_UNSUPPORTED: {}; {}",
-            selection.host.id,
-            selection.host.note
-        ),
+        "native-directory" | "native-activity-apk" => {
+            native_export(project, output, &selection.sdk_root, &selection.runtime_root, selection.host, development)?
+        }
+        _ => bail!("SDK_TARGET_UNSUPPORTED: {}; {}", selection.host.id, selection.host.note),
     };
     result["sdk_selection"] = selection.report();
     Ok(result)
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::native::native_export_staged;
+    use super::*;
 
     #[test]
     fn native_texture_gate_checks_installed_ui_jpeg_support() {
@@ -564,10 +500,13 @@ mod tests {
 
     fn runtime(id: &str, target: &str, variant: &str, systems: &[&str], bytes: u64) -> Runtime {
         Runtime {
-            id: id.to_string(), target: target.to_string(), variant: variant.to_string(),
+            id: id.to_string(),
+            target: target.to_string(),
+            variant: variant.to_string(),
             path: format!("runtimes/{id}"),
             compiled_systems: systems.iter().map(|system| (*system).to_string()).collect(),
-            runtime_packages: BTreeMap::new(), bytes,
+            runtime_packages: BTreeMap::new(),
+            bytes,
         }
     }
 
@@ -581,11 +520,12 @@ mod tests {
         let legacy = json!({});
         assert_eq!(windows_gpu_memory_for_target("windows", None, &legacy).unwrap(), None);
         assert_eq!(windows_gpu_memory_for_target("android-arm64", profile, &legacy).unwrap(), None);
-        for capability in [Value::Null, json!({"config_key":"windows_gpu_memory",
-            "profiles":["performance"],"default":"performance"})] {
-            let error = windows_gpu_memory_for_target(
-                "windows", profile, &json!({"windows_gpu_memory":capability}),
-            ).unwrap_err();
+        for capability in [
+            Value::Null,
+            json!({"config_key":"windows_gpu_memory",
+            "profiles":["performance"],"default":"performance"}),
+        ] {
+            let error = windows_gpu_memory_for_target("windows", profile, &json!({"windows_gpu_memory":capability})).unwrap_err();
             assert!(error.to_string().contains("HOST_WINDOWS_GPU_MEMORY_UNSUPPORTED"));
         }
         let runtime = json!({"windows_gpu_memory":gpu_memory_runtime_capability()});
@@ -609,9 +549,8 @@ mod tests {
         let output = dir.path().join("legacy");
         let report = native_export_staged(&project, &output, dir.path(), &runtime, host, false).unwrap();
         assert!(report.get("windows_gpu_memory").is_none());
-        let read_presentation = |output: &Path| serde_json::from_slice::<Value>(
-            &fs::read(output.join("content/presentation.json")).unwrap(),
-        ).unwrap();
+        let read_presentation =
+            |output: &Path| serde_json::from_slice::<Value>(&fs::read(output.join("content/presentation.json")).unwrap()).unwrap();
         assert!(read_presentation(&output).get("windows_gpu_memory").is_none());
 
         fs::write(project.join("player.presentation.json"), br#"{"windows_gpu_memory":"memory_usage"}"#).unwrap();
@@ -632,7 +571,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("game");
         fs::create_dir_all(project.join("scripts")).unwrap();
-        fs::write(project.join("project.unone.json"), json!({"name":"native modules","entry_script":"scripts/main.luau"}).to_string()).unwrap();
+        fs::write(project.join("project.unone.json"), json!({"name":"native modules","entry_script":"scripts/main.luau"}).to_string())
+            .unwrap();
         fs::write(project.join("scripts/main.luau"), "local a=require('./a')\nreturn {start=function()end,update=function()end}").unwrap();
         fs::write(project.join("scripts/a.luau"), "return 1").unwrap();
         let host = crate::hosts::require_exportable("windows").unwrap();
@@ -640,8 +580,13 @@ mod tests {
             let runtime = dir.path().join(format!("runtime-{codegen}"));
             fs::create_dir_all(&runtime).unwrap();
             fs::write(runtime.join("player.exe"), b"stub").unwrap();
-            fs::write(runtime.join("runtime.json"), json!({"target":"windows","native_codegen_compiled":codegen,
-                "files":[{"path":"player.exe","sha256":hash(b"stub")}]}).to_string()).unwrap();
+            fs::write(
+                runtime.join("runtime.json"),
+                json!({"target":"windows","native_codegen_compiled":codegen,
+                "files":[{"path":"player.exe","sha256":hash(b"stub")}]})
+                .to_string(),
+            )
+            .unwrap();
             let output = dir.path().join(format!("export-{codegen}"));
             native_export_staged(&project, &output, dir.path(), &runtime, host, false).unwrap();
             let payload: Value = serde_json::from_slice(&fs::read(output.join("content/project.json")).unwrap()).unwrap();
@@ -663,14 +608,18 @@ mod tests {
         let output = dir.path().join("export-declared");
         native_export_staged(&project, &output, dir.path(), &dir.path().join("runtime-false"), host, false).unwrap();
         let presentation: Value = serde_json::from_slice(&fs::read(output.join("content/presentation.json")).unwrap()).unwrap();
-        assert_eq!(presentation["error_policy"], json!({"ui_capacity":"fail","script_errors":"continue","max_consecutive_script_errors":60}));
+        assert_eq!(
+            presentation["error_policy"],
+            json!({"ui_capacity":"fail","script_errors":"continue","max_consecutive_script_errors":60})
+        );
     }
 
     #[test]
     fn unavailable_runtime_exposes_concrete_capability_gaps_without_changing_requirements() {
         let required = ["camera2d", "camera3d", "physics2d", "save", "ui"].map(str::to_string);
         let runtimes = [runtime("web-minimal", "web", "production", &["camera2d", "ui"], 10)];
-        let error = matching_runtime(&runtimes, Path::new("trusted-sdk"), "web", "production", None, &required, &BTreeMap::new()).unwrap_err();
+        let error =
+            matching_runtime(&runtimes, Path::new("trusted-sdk"), "web", "production", None, &required, &BTreeMap::new()).unwrap_err();
         let gap = error.downcast_ref::<RuntimeUnavailable>().unwrap();
         assert_eq!(gap.required_systems, required);
         let candidate = &gap.available_runtimes[0];
@@ -678,7 +627,9 @@ mod tests {
         assert_eq!(candidate.compiled_systems, ["camera2d", "ui"]);
         assert_eq!(candidate.missing_systems, ["camera3d", "physics2d", "save"]);
         let explanation = gap.to_string();
-        for system in ["camera3d", "physics2d", "save"] { assert!(explanation.contains(system)); }
+        for system in ["camera3d", "physics2d", "save"] {
+            assert!(explanation.contains(system));
+        }
         assert!(explanation.contains("only systems the project does not use"));
         assert_eq!(required, ["camera2d", "camera3d", "physics2d", "save", "ui"].map(str::to_string));
     }
@@ -716,7 +667,8 @@ mod tests {
             runtime("other-variant", "web", "development", &["ui"], 1),
         ];
         let required = ["ui".to_string()];
-        let select = |id| matching_runtime(&runtimes, Path::new("sdk"), "web", "production", id, &required, &BTreeMap::new()).unwrap().id.as_str();
+        let select =
+            |id| matching_runtime(&runtimes, Path::new("sdk"), "web", "production", id, &required, &BTreeMap::new()).unwrap().id.as_str();
         assert_eq!(select(None), "a");
         assert_eq!(select(Some("large")), "large");
     }
@@ -738,18 +690,29 @@ mod tests {
         let mut compatible = runtime("compatible", "web", "production", &["ui"], 10);
         compatible.runtime_packages = packages.clone();
         let candidates = [runtime("legacy-ui", "web", "production", &["ui"], 1), compatible];
-        assert_eq!(matching_runtime(&candidates, Path::new("sdk"), "web", "production", None, &["ui".into()], &packages).unwrap().id, "compatible");
-        assert!(matching_runtime(&candidates, Path::new("sdk"), "web", "production", Some("legacy-ui"), &["ui".into()], &packages).is_err());
+        assert_eq!(
+            matching_runtime(&candidates, Path::new("sdk"), "web", "production", None, &["ui".into()], &packages).unwrap().id,
+            "compatible"
+        );
+        assert!(
+            matching_runtime(&candidates, Path::new("sdk"), "web", "production", Some("legacy-ui"), &["ui".into()], &packages).is_err()
+        );
     }
 
     #[test]
     fn legacy_runtime_metadata_remains_usable_without_package_requirements() {
-        let legacy: Runtime = serde_json::from_value(json!({"id":"legacy","target":"web","variant":"production","path":"runtimes/legacy","compiled_systems":["ui"],"bytes":1})).unwrap();
+        let legacy: Runtime = serde_json::from_value(
+            json!({"id":"legacy","target":"web","variant":"production","path":"runtimes/legacy","compiled_systems":["ui"],"bytes":1}),
+        )
+        .unwrap();
         assert!(legacy.runtime_packages.is_empty());
         assert!(serde_json::to_value(&legacy).unwrap().get("runtime_packages").is_none());
         validate_runtime_package_metadata(&legacy, &json!({})).unwrap();
         let candidates = [legacy];
-        assert_eq!(matching_runtime(&candidates, Path::new("sdk"), "web", "production", None, &["ui".into()], &BTreeMap::new()).unwrap().id, "legacy");
+        assert_eq!(
+            matching_runtime(&candidates, Path::new("sdk"), "web", "production", None, &["ui".into()], &BTreeMap::new()).unwrap().id,
+            "legacy"
+        );
     }
 
     #[test]
@@ -757,10 +720,17 @@ mod tests {
         let mut advertised = runtime("ui", "web", "production", &["ui"], 1);
         advertised.runtime_packages.insert("@unone/ui".into(), "0.1.0".into());
         for descriptor in [json!({}), json!({"runtime_packages":{"@unone/ui":"0.0.9"}})] {
-            assert!(validate_runtime_package_metadata(&advertised, &descriptor).unwrap_err().to_string().contains("SDK_RUNTIME_PACKAGES_MISMATCH"));
+            assert!(
+                validate_runtime_package_metadata(&advertised, &descriptor)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("SDK_RUNTIME_PACKAGES_MISMATCH")
+            );
         }
         validate_runtime_package_metadata(&advertised, &json!({"runtime_packages":{"@unone/ui":"0.1.0"}})).unwrap();
-        for invalid in [json!({"runtime_packages":null}), json!({"runtime_packages":["@unone/ui"]}), json!({"runtime_packages":{"@unone/ui":1}})] {
+        for invalid in
+            [json!({"runtime_packages":null}), json!({"runtime_packages":["@unone/ui"]}), json!({"runtime_packages":{"@unone/ui":1}})]
+        {
             assert!(descriptor_packages(&invalid).is_err());
         }
         let legacy = runtime("legacy", "web", "production", &["ui"], 1);
@@ -780,9 +750,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("templates");
         // These bytes only exercise packaging/inventory, never player execution.
-        for name in template_files().into_iter().map(|name| format!("web/{name}"))
-            .chain(["scripts/pack-native-android.ps1".to_owned()])
-        {
+        for name in template_files().into_iter().map(|name| format!("web/{name}")).chain(["scripts/pack-native-android.ps1".to_owned()]) {
             let path = source.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"packaging fixture").unwrap();
@@ -793,24 +761,55 @@ mod tests {
         let wasm = b"packaging fixture, not executable";
         fs::write(runtime.join("player.js"), javascript).unwrap();
         fs::write(runtime.join("player.wasm"), wasm).unwrap();
-        fs::write(runtime.join("runtime.json"), serde_json::to_vec(&json!({
-            "profile":"release", "dev_tools":false, "preview_tools":false,
-            "javascript":"player.js", "javascript_sha256":hash(javascript),
-            "wasm":"player.wasm", "wasm_sha256":hash(wasm),
-            "compiled_systems":["world","input","observation"]
-        })).unwrap()).unwrap();
+        fs::write(
+            runtime.join("runtime.json"),
+            serde_json::to_vec(&json!({
+                "profile":"release", "dev_tools":false, "preview_tools":false,
+                "javascript":"player.js", "javascript_sha256":hash(javascript),
+                "wasm":"player.wasm", "wasm_sha256":hash(wasm),
+                "compiled_systems":["world","input","observation"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         let output = temp.path().join("sdk");
         pack(&source, &[runtime], &output).unwrap();
         let mut manifest = load(&output).unwrap();
-        let added = ["README.md", "llms.txt", "docs/spatial-batches.md", "docs/projected-geometry.md", "scripts/serve-player.py", "scripts/verify-ui-example-browser.mjs", "scripts/audit-ui-fonts.py",
-            "scripts/prepare-web-image-assets.mjs", "docs/web-image-assets.md",
-            "scripts/audit-web-bundle.mjs", "scripts/web-export-files.mjs", "scripts/compare-web-replay.mjs",
-            "scripts/immutable-bytes-emitted-runtime.mjs", "scripts/refresh-official-web.mjs",
-            "scripts/web-export-host.mjs", "scripts/web-export-content.mjs", "scripts/web-export-validate-worker.mjs",
-            "scripts/measure-web-export.mjs", "scripts/measure-web-scenario.mjs", "scripts/web-bundle-trace.mjs",
-            "examples/spatial-diagnostics/README.md", "examples/spatial-diagnostics/project.unone.json", "examples/spatial-diagnostics/scene.json", "examples/spatial-diagnostics/main.luau", "tools/benchmark-spatial.mjs",
-            "tools/html-view/cli.mjs", "tools/html-view/capture.mjs", "tools/html-view/dom.mjs", "tools/html-view/package.json", "tools/html-view/test.mjs", "tools/html-view/README.md",
-            "tools/html-view/example/home.html", "tools/html-view/example/actions.json"];
+        let added = [
+            "README.md",
+            "llms.txt",
+            "docs/spatial-batches.md",
+            "docs/projected-geometry.md",
+            "scripts/serve-player.py",
+            "scripts/verify-ui-example-browser.mjs",
+            "scripts/audit-ui-fonts.py",
+            "scripts/prepare-web-image-assets.mjs",
+            "docs/web-image-assets.md",
+            "scripts/audit-web-bundle.mjs",
+            "scripts/web-export-files.mjs",
+            "scripts/compare-web-replay.mjs",
+            "scripts/immutable-bytes-emitted-runtime.mjs",
+            "scripts/refresh-official-web.mjs",
+            "scripts/web-export-host.mjs",
+            "scripts/web-export-content.mjs",
+            "scripts/web-export-validate-worker.mjs",
+            "scripts/measure-web-export.mjs",
+            "scripts/measure-web-scenario.mjs",
+            "scripts/web-bundle-trace.mjs",
+            "examples/spatial-diagnostics/README.md",
+            "examples/spatial-diagnostics/project.unone.json",
+            "examples/spatial-diagnostics/scene.json",
+            "examples/spatial-diagnostics/main.luau",
+            "tools/benchmark-spatial.mjs",
+            "tools/html-view/cli.mjs",
+            "tools/html-view/capture.mjs",
+            "tools/html-view/dom.mjs",
+            "tools/html-view/package.json",
+            "tools/html-view/test.mjs",
+            "tools/html-view/README.md",
+            "tools/html-view/example/home.html",
+            "tools/html-view/example/actions.json",
+        ];
         for name in added {
             assert!(manifest.files.iter().any(|file| file.path == name), "missing documented SDK entry: {name}");
             assert!(output.join(name).is_file());
@@ -824,7 +823,10 @@ mod tests {
         assert!(example.contains("local diagnostic: EngineDiagnostic? = api.spatial.lastDiagnostic()"));
         assert_eq!(example.matches("-- BEGIN UNONE API TYPES").count(), 1);
         assert_eq!(example.matches("-- END UNONE API TYPES").count(), 1);
-        assert_eq!(fs::read_to_string(output.join("tools/benchmark-spatial.mjs")).unwrap(), include_str!("../../../scripts/benchmark-spatial.mjs"));
+        assert_eq!(
+            fs::read_to_string(output.join("tools/benchmark-spatial.mjs")).unwrap(),
+            include_str!("../../../scripts/benchmark-spatial.mjs")
+        );
         for name in ["spatial.create", "spatial.submit", "spatial.take", "spatial.info"] {
             assert!(unone_engine::api_describe(name).unwrap().when_to_use.contains(guide));
         }
@@ -836,7 +838,9 @@ mod tests {
         fs::write(&tool, original).unwrap();
         // They are author conveniences, not new runtime/SDK schema requirements.
         manifest.files.retain(|file| !added.contains(&file.path.as_str()));
-        for name in added { fs::remove_file(output.join(name)).unwrap(); }
+        for name in added {
+            fs::remove_file(output.join(name)).unwrap();
+        }
         fs::write(output.join(NAME), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
         assert!(inspect(Some(&output)).is_ok());
     }
@@ -844,36 +848,22 @@ mod tests {
     fn unsupported_target_never_creates_output() {
         let root = tempfile::tempdir().unwrap();
         let out = root.path().join("game");
-        assert!(
-            export(root.path(), &out, None, "ios", None, false)
-                .unwrap_err()
-                .to_string()
-                .contains("SDK_TARGET_UNSUPPORTED")
-        );
+        assert!(export(root.path(), &out, None, "ios", None, false).unwrap_err().to_string().contains("SDK_TARGET_UNSUPPORTED"));
         assert!(!out.exists());
-        assert!(
-            export(root.path(), &out, None, "android-webview", None, false)
-                .unwrap_err()
-                .to_string()
-                .contains("WebView")
-        );
+        assert!(export(root.path(), &out, None, "android-webview", None, false).unwrap_err().to_string().contains("WebView"));
         assert!(!out.exists());
     }
 
     #[test]
     fn windows_prepare_requires_the_native_ready_contract() {
         let error = native_readiness_gate(&json!({})).unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("NATIVE_READY_DESCRIPTOR_UNAVAILABLE"));
+        assert!(error.to_string().contains("NATIVE_READY_DESCRIPTOR_UNAVAILABLE"));
 
         let error = native_readiness_gate(&json!({
             "readiness": {"contract": "legacy-ready-v0"}
         }))
         .unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("NATIVE_READY_DESCRIPTOR_UNAVAILABLE"));
+        assert!(error.to_string().contains("NATIVE_READY_DESCRIPTOR_UNAVAILABLE"));
     }
 
     #[test]

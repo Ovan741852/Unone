@@ -1,8 +1,8 @@
 //! `api.lighting`: read or replace the scene lighting (ADR 0054,
 //! docs/lighting.md). Lighting is engine state, so replays and every host
 //! light the scene the same way.
-use super::namespace::{Arg, Namespace, Ungated};
 use super::Value;
+use super::namespace::{Arg, Namespace, Ungated};
 use super::value::ObservationJson;
 
 pub(super) fn lighting(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {

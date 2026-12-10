@@ -37,13 +37,7 @@ impl Connection {
                 }
             }
         });
-        let mut connection = Self {
-            child,
-            input,
-            output,
-            mcp,
-            request_id: 1,
-        };
+        let mut connection = Self { child, input, output, mcp, request_id: 1 };
         if mcp {
             connection.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
                 "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"developer-test","version":"1"}
@@ -58,20 +52,18 @@ impl Connection {
         self.input.flush().unwrap();
     }
     fn read(&self) -> Value {
-        let line = self
-            .output
-            .recv_timeout(Duration::from_secs(20))
-            .expect("server response must arrive without EOF or a new input");
+        let line = self.output.recv_timeout(Duration::from_secs(20)).expect("server response must arrive without EOF or a new input");
         serde_json::from_str(&line).unwrap()
     }
     fn call(&mut self, request: Value) -> Value {
         self.request_id += 1;
         if self.mcp {
-            self.send(json!({"jsonrpc":"2.0","id":self.request_id,"method":"tools/call","params":{"name":"unone_session","arguments":request}}));
+            self.send(
+                json!({"jsonrpc":"2.0","id":self.request_id,"method":"tools/call","params":{"name":"unone_session","arguments":request}}),
+            );
             let response = self.read();
             assert_eq!(response["id"], self.request_id);
-            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
-                .unwrap()
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
         } else {
             self.send(request);
             self.read()
@@ -87,16 +79,9 @@ impl Drop for Connection {
 
 fn exercise(mcp: bool) {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("project.unone.json"),
-        r#"{"name":"TransportTest","entry_script":"main.luau","main_scene":"scene.json"}"#,
-    )
-    .unwrap();
-    fs::write(
-        dir.path().join("scene.json"),
-        r#"{"entities":[{"id":"player","name":"Player"}]}"#,
-    )
-    .unwrap();
+    fs::write(dir.path().join("project.unone.json"), r#"{"name":"TransportTest","entry_script":"main.luau","main_scene":"scene.json"}"#)
+        .unwrap();
+    fs::write(dir.path().join("scene.json"), r#"{"entities":[{"id":"player","name":"Player"}]}"#).unwrap();
     fs::write(
         dir.path().join("main.luau"),
         r#"--!strict
@@ -116,17 +101,13 @@ return Game
     let opened = connection.call(json!({"command":"open"}));
     assert_eq!(opened["ok"], true, "{opened}");
     let session = opened["value"]["session"].clone();
-    let stepped = connection.call(json!({"command":"step","session":session,"expected_revision":0,"frames":2,"input":{"actions":{"Right":true}}}));
-    assert_eq!(
-        stepped["value"]["snapshot"]["entities"]["player"]["transform"]["x"], 2.0,
-        "{stepped}"
-    );
+    let stepped =
+        connection.call(json!({"command":"step","session":session,"expected_revision":0,"frames":2,"input":{"actions":{"Right":true}}}));
+    assert_eq!(stepped["value"]["snapshot"]["entities"]["player"]["transform"]["x"], 2.0, "{stepped}");
     let edit = json!({"selector":{"kind":"entity","id":"player"},"change":{"op":"set_position","position":{"x":9,"y":0}}});
     let preview = connection.call(json!({"command":"enact","session":session,"expected_revision":2,"dry_run":true,"operations":[edit]}));
     assert_eq!(preview["value"]["revision"], 2);
-    let applied = connection.call(
-        json!({"command":"enact","session":session,"expected_revision":2,"operations":[edit]}),
-    );
+    let applied = connection.call(json!({"command":"enact","session":session,"expected_revision":2,"operations":[edit]}));
     assert_eq!(applied["value"]["revision"], 3);
     let stale = connection.call(json!({"command":"step","session":session,"expected_revision":2}));
     assert_eq!(stale["diagnostics"][0]["code"], "REVISION_CONFLICT");

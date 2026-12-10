@@ -241,7 +241,12 @@ fn a_runaway_start_or_top_level_stops_too_and_check_sees_the_top_level() {
 #[test]
 fn the_reported_file_is_the_module_that_is_stuck() {
     let dir = tempdir().unwrap();
-    write_project(dir.path(), one_second(), "local slow = require('./slow')\nreturn {start=function(api) end, update=function(api) slow() end}", OK_TEST);
+    write_project(
+        dir.path(),
+        one_second(),
+        "local slow = require('./slow')\nreturn {start=function(api) end, update=function(api) slow() end}",
+        OK_TEST,
+    );
     fs::write(dir.path().join("scripts/slow.luau"), "return function()\n\nwhile true do\nend\nend").unwrap();
     let error = EngineRuntime::load_with_seed(dir.path(), 1).unwrap().tick().unwrap_err();
     assert_stopped(&error, "Game.update did not return within 1 s", "slow.luau", 3);
@@ -314,7 +319,12 @@ fn verify_reports_a_hung_game_once_instead_of_waiting_out_every_gate() {
     });
     write_project(dir.path(), config, &game("while true do end"), OK_TEST);
     let report = verify(dir.path()).value.unwrap();
-    let stuck: Vec<_> = report.steps.iter().filter(|step| !step.diagnostics.is_empty() && step.diagnostics[0].code == TIME_LIMIT).map(|step| step.name.as_str()).collect();
+    let stuck: Vec<_> = report
+        .steps
+        .iter()
+        .filter(|step| !step.diagnostics.is_empty() && step.diagnostics[0].code == TIME_LIMIT)
+        .map(|step| step.name.as_str())
+        .collect();
     assert_eq!(stuck, ["layout:first"]);
     for name in ["layout:second", "tests"] {
         let step = report.steps.iter().find(|step| step.name == name).unwrap();

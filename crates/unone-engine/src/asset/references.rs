@@ -26,38 +26,23 @@ pub struct StaticReferenceScope {
     pub limitations: Vec<String>,
 }
 
-pub(crate) fn read_scene_references(
-    paths: &ProjectPaths,
-) -> Result<Vec<AssetReference>, Box<Diagnostic>> {
+pub(crate) fn read_scene_references(paths: &ProjectPaths) -> Result<Vec<AssetReference>, Box<Diagnostic>> {
     let Some(scene_path) = paths.main_scene.as_deref() else {
         return Ok(Vec::new());
     };
     let scene_path = project_path_from_path(&paths.root, scene_path, "main scene")?;
-    let text =
-        fs::read_to_string(&scene_path).map_err(|error| scene_read_failed(&scene_path, error))?;
+    let text = fs::read_to_string(&scene_path).map_err(|error| scene_read_failed(&scene_path, error))?;
     let scene = parse_scene_file(&text, &scene_path)?;
     let mut references = Vec::new();
     for entity in scene.entities {
         if let Some(sprite) = entity.sprite {
-            references.push(AssetReference {
-                id: sprite.asset,
-                entity: entity.id.clone(),
-                component: "sprite".to_string(),
-            });
+            references.push(AssetReference { id: sprite.asset, entity: entity.id.clone(), component: "sprite".to_string() });
         }
         if let Some(mesh3d) = entity.mesh3d {
-            references.push(AssetReference {
-                id: mesh3d.asset,
-                entity: entity.id.clone(),
-                component: "mesh3d".to_string(),
-            });
+            references.push(AssetReference { id: mesh3d.asset, entity: entity.id.clone(), component: "mesh3d".to_string() });
         }
         if let Some(animation) = entity.animation {
-            references.push(AssetReference {
-                id: animation.asset,
-                entity: entity.id,
-                component: "animation".to_string(),
-            });
+            references.push(AssetReference { id: animation.asset, entity: entity.id, component: "animation".to_string() });
         }
     }
     // Image particles name their texture in the scene's particle_effects, so they are static references too.
@@ -88,18 +73,12 @@ pub(super) fn static_reference_scope(paths: &ProjectPaths) -> StaticReferenceSco
     }
     StaticReferenceScope {
         roots_inspected,
-        components_inspected: vec![
-            "sprite".to_string(),
-            "mesh3d".to_string(),
-            "animation".to_string(),
-            "particle_texture".to_string(),
-        ],
+        components_inspected: vec!["sprite".to_string(), "mesh3d".to_string(), "animation".to_string(), "particle_texture".to_string()],
         dynamic_luau_assets_included: false,
         limitations: vec![
             "Only main_scene static references are inspected.".to_string(),
             "Assets created or selected dynamically by Luau are not discoverable here.".to_string(),
-            "Effect assets are spawned from Luau, so they are never a static scene reference."
-                .to_string(),
+            "Effect assets are spawned from Luau, so they are never a static scene reference.".to_string(),
         ],
     }
 }

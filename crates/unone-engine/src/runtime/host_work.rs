@@ -25,7 +25,12 @@ impl EngineRuntime {
 
     /// Optional host diagnostics accompany completion without changing the
     /// result, ticket lifecycle, or canonical state. Older hosts may omit them.
-    pub fn complete_spatial_task_with_profile(&mut self, id: u64, result: crate::spatial::SpatialBatchResult, profile: Option<crate::spatial::SpatialExecutionProfile>) -> Result<(), String> {
+    pub fn complete_spatial_task_with_profile(
+        &mut self,
+        id: u64,
+        result: crate::spatial::SpatialBatchResult,
+        profile: Option<crate::spatial::SpatialExecutionProfile>,
+    ) -> Result<(), String> {
         self.cells.spatial.borrow_mut().complete_with_profile(id, result, profile)
     }
 
@@ -69,10 +74,7 @@ impl EngineRuntime {
     }
 
     /// Host-only executor transport. Never exposed to game Lua.
-    pub fn jobs_host_request(
-        &mut self,
-        request: serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
+    pub fn jobs_host_request(&mut self, request: serde_json::Value) -> Result<serde_json::Value, String> {
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
             return self.cells.jobs.borrow_mut().host(request);

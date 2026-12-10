@@ -1,11 +1,19 @@
 //! `game check`: the entry script's contract, embedded data and input action
 //! names, and the Luau type gate (luau-analyze).
 
-use std::{env, fs, path::{Path, PathBuf}, process::Command, rc::Rc};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    rc::Rc,
+};
 
 use mlua::{Table, Value};
 
-use super::{CheckReport, EngineRuntime, ScriptModules, TypeCheckReport, determinism, script_diagnostic, script_load::install_require, script_modules, script_watchdog};
+use super::{
+    CheckReport, EngineRuntime, ScriptModules, TypeCheckReport, determinism, script_diagnostic, script_load::install_require,
+    script_modules, script_watchdog,
+};
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult, SourceLocation},
     project::{ProjectConfig, ProjectPaths},
@@ -22,11 +30,7 @@ impl EngineRuntime {
             Ok(value) => value,
             Err(diagnostic) => return EngineResult::failure(*diagnostic),
         };
-        let strict_mode = source
-            .lines()
-            .next()
-            .map(|line| line.trim() == "--!strict")
-            .unwrap_or(false);
+        let strict_mode = source.lines().next().map(|line| line.trim() == "--!strict").unwrap_or(false);
         let mut result = EngineResult::success(CheckReport {
             project: config.name.clone(),
             script: paths.entry_script.display().to_string(),
@@ -86,11 +90,7 @@ fn entry_contract(config: &ProjectConfig, paths: &ProjectPaths) -> Result<(Strin
     let modules = ScriptModules::Source(Rc::new(script_modules::read_from_disk(&paths.entry_script)?));
     install_require(&lua, config, paths, modules)?;
     let watch = script_watchdog::watch(&lua, script_watchdog::TOP_LEVEL, script_watchdog::limit(config));
-    let evaluated = lua
-        .load(&source)
-        .set_name(paths.entry_script.to_string_lossy())
-        .set_mode(mlua::ChunkMode::Text)
-        .eval::<Value>();
+    let evaluated = lua.load(&source).set_name(paths.entry_script.to_string_lossy()).set_mode(mlua::ChunkMode::Text).eval::<Value>();
     drop(watch);
     let value = evaluated.map_err(|err| Box::new(script_diagnostic(paths, err.to_string())))?;
     let Value::Table(table) = value else {
@@ -114,10 +114,7 @@ fn entrypoint_names(table: &Table, paths: &ProjectPaths) -> Result<Vec<String>, 
                 return Err(Box::new(Diagnostic::error(
                     "SCRIPT_ENTRYPOINT_INVALID",
                     format!("Game.{name} is not a function"),
-                    format!(
-                        "The engine requires Game.{name}(api{}) to run the project.",
-                        if name == "update" { ", dt" } else { "" }
-                    ),
+                    format!("The engine requires Game.{name}(api{}) to run the project.", if name == "update" { ", dt" } else { "" }),
                 )));
             }
             Err(err) => return Err(Box::new(script_diagnostic(paths, err.to_string()))),
@@ -156,9 +153,15 @@ pub(super) fn project_scripts(paths: &ProjectPaths, entry_source: &str) -> Vec<(
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
-                if !name.starts_with('.') && !SKIP.contains(&name.as_str()) { pending.push(path); }
-            } else if path.extension().is_some_and(|ext| ext == "luau") && path != paths.entry_script
-                && let Ok(text) = fs::read_to_string(&path) { scripts.push((path, text)); }
+                if !name.starts_with('.') && !SKIP.contains(&name.as_str()) {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|ext| ext == "luau")
+                && path != paths.entry_script
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                scripts.push((path, text));
+            }
         }
     }
     scripts
@@ -178,9 +181,7 @@ fn analyzer_argument(path: &Path) -> String {
     if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{rest}");
     }
-    text.strip_prefix("\\\\?\\")
-        .map(str::to_string)
-        .unwrap_or(text)
+    text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text)
 }
 
 fn run_luau_analyzer(paths: &ProjectPaths) -> Result<TypeCheckReport, Box<Diagnostic>> {
@@ -189,10 +190,7 @@ fn run_luau_analyzer(paths: &ProjectPaths) -> Result<TypeCheckReport, Box<Diagno
 
 /// The analyzer call itself, with the tool and script named explicitly so a test
 /// can prove the gate still rejects a bad script.
-fn run_luau_analyzer_with(
-    analyzer: &Path,
-    entry_script: &Path,
-) -> Result<TypeCheckReport, Box<Diagnostic>> {
+fn run_luau_analyzer_with(analyzer: &Path, entry_script: &Path) -> Result<TypeCheckReport, Box<Diagnostic>> {
     let script_argument = analyzer_argument(entry_script);
     let output = Command::new(analyzer)
         .arg("--formatter=gnu")
@@ -229,20 +227,10 @@ fn run_luau_analyzer_with(
         })?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let combined = [stdout, stderr]
-        .into_iter()
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let combined = [stdout, stderr].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n");
     let tool = analyzer.display().to_string();
     let files = vec![script_argument.clone()];
-    classify_analyzer_result(
-        output.status.success(),
-        output.status.code(),
-        combined,
-        tool,
-        files,
-    )
+    classify_analyzer_result(output.status.success(), output.status.code(), combined, tool, files)
 }
 
 /// Decide what a finished analyzer run means.
@@ -260,12 +248,7 @@ fn classify_analyzer_result(
     files: Vec<String>,
 ) -> Result<TypeCheckReport, Box<Diagnostic>> {
     if success {
-        return Ok(TypeCheckReport {
-            tool,
-            files,
-            passed: true,
-            output,
-        });
+        return Ok(TypeCheckReport { tool, files, passed: true, output });
     }
     if output.is_empty() {
         return Err(analyzer_said_nothing(tool, exit_code, files));
@@ -319,11 +302,7 @@ fn type_check_failed(output: String, tool: String, exit_code: Option<i32>, files
             None => "The scripts pass the runtime contract but not official luau-analyze; fix the typecheck output before hot reload or running tests.".to_string(),
         },
     );
-    diagnostic.source = first.map(|issue| SourceLocation {
-        file: issue.file.clone(),
-        line: Some(issue.line),
-        column: Some(issue.column),
-    });
+    diagnostic.source = first.map(|issue| SourceLocation { file: issue.file.clone(), line: Some(issue.line), column: Some(issue.column) });
     diagnostic.facts = serde_json::json!({
         "tool": tool,
         "exit_code": exit_code,
@@ -367,13 +346,7 @@ fn parse_analyzer_issue(text: &str) -> Option<AnalyzerIssue> {
         let Some((line, column)) = start.split_once('.') else { continue };
         let (Ok(line), Ok(column)) = (line.parse(), column.parse()) else { continue };
         let (kind, message) = detail.split_once(": ")?;
-        return Some(AnalyzerIssue {
-            file: text[..colon].to_string(),
-            line,
-            column,
-            kind: kind.to_string(),
-            message: message.to_string(),
-        });
+        return Some(AnalyzerIssue { file: text[..colon].to_string(), line, column, kind: kind.to_string(), message: message.to_string() });
     }
     None
 }
@@ -388,11 +361,7 @@ fn analyzer_path() -> PathBuf {
     if let Ok(path) = env::var("UNONE_LUAU_ANALYZER") {
         return PathBuf::from(path);
     }
-    let tool_name = if cfg!(windows) {
-        "luau-analyze.exe"
-    } else {
-        "luau-analyze"
-    };
+    let tool_name = if cfg!(windows) { "luau-analyze.exe" } else { "luau-analyze" };
     if let Ok(executable) = env::current_exe()
         && let Some(bin_dir) = executable.parent()
     {
@@ -428,8 +397,7 @@ mod tests {
     /// test ever proved the gate could still fail.
     #[test]
     fn the_type_gate_still_rejects_a_script_with_a_type_error() {
-        let analyzer = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.toolcache/luau-0.734/luau-analyze.exe");
+        let analyzer = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.toolcache/luau-0.734/luau-analyze.exe");
         if !analyzer.is_file() {
             eprintln!("skipped: no analyzer at {}", analyzer.display());
             return;
@@ -439,42 +407,29 @@ mod tests {
         fs::write(&bad, "--!strict\nlocal x: number = \"text\"\nreturn x\n").unwrap();
         // Canonicalize on purpose: this is the shape the engine really passes.
         let canonical = fs::canonicalize(&bad).unwrap();
-        let error = super::run_luau_analyzer_with(&analyzer, &canonical)
-            .expect_err("a script with a type error must not pass the gate");
+        let error = super::run_luau_analyzer_with(&analyzer, &canonical).expect_err("a script with a type error must not pass the gate");
         assert_eq!(error.code, "LUAU_TYPECHECK_FAILED", "{error:?}");
         assert!(
-            error.facts["output"]
-                .as_str()
-                .is_some_and(|output| output.contains("TypeError")),
+            error.facts["output"].as_str().is_some_and(|output| output.contains("TypeError")),
             "the failure must carry the analyzer own message: {:?}",
             error.facts
         );
 
         let good = dir.path().join("good.luau");
         fs::write(&good, "--!strict\nlocal x: number = 1\nreturn x\n").unwrap();
-        let report =
-            super::run_luau_analyzer_with(&analyzer, &fs::canonicalize(&good).unwrap()).unwrap();
+        let report = super::run_luau_analyzer_with(&analyzer, &fs::canonicalize(&good).unwrap()).unwrap();
         assert!(report.passed);
     }
 
     #[test]
     fn the_analyzer_argument_drops_the_extended_length_prefix() {
         let prefixed = "\\\\?\\D:\\game\\main.luau";
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new(prefixed)),
-            "D:\\game\\main.luau"
-        );
+        assert_eq!(super::analyzer_argument(std::path::Path::new(prefixed)), "D:\\game\\main.luau");
 
         let unc = "\\\\?\\UNC\\server\\share\\main.luau";
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new(unc)),
-            "\\\\server\\share\\main.luau"
-        );
+        assert_eq!(super::analyzer_argument(std::path::Path::new(unc)), "\\\\server\\share\\main.luau");
 
-        assert_eq!(
-            super::analyzer_argument(std::path::Path::new("scripts/main.luau")),
-            "scripts/main.luau"
-        );
+        assert_eq!(super::analyzer_argument(std::path::Path::new("scripts/main.luau")), "scripts/main.luau");
     }
 
     /// Measured against the real analyzer: a good script exits 0 with no output,
@@ -490,15 +445,24 @@ mod tests {
         let error = super::classify_analyzer_result(false, Some(1), output, "tool".to_string(), Vec::new())
             .expect_err("a reported type error fails");
         assert_eq!(error.code, "LUAU_TYPECHECK_FAILED");
-        assert_eq!(error.summary, "TypeError: Key 'isActionJustPressed' not found in table 'InputApi'", "the error, not the lint before it");
+        assert_eq!(
+            error.summary, "TypeError: Key 'isActionJustPressed' not found in table 'InputApi'",
+            "the error, not the lint before it"
+        );
         assert!(error.explanation.contains("2 issue(s)"), "{}", error.explanation);
         let source = error.source.as_ref().expect("the issue's location");
         assert_eq!((source.file.as_str(), source.line, source.column), ("C:/game/scripts/helper.luau", Some(1018), Some(8)));
         assert_eq!(error.facts["issues"].as_array().unwrap().len(), 2);
         assert_eq!(error.suggested_actions[0].command.as_deref(), Some(r#"game api search "is action just pressed""#));
 
-        let other = super::classify_analyzer_result(false, Some(1), "main.luau:2.19-2.32: TypeError: Expected 'number', but got 'string'".to_string(), "tool".to_string(), Vec::new())
-            .expect_err("a reported type error fails");
+        let other = super::classify_analyzer_result(
+            false,
+            Some(1),
+            "main.luau:2.19-2.32: TypeError: Expected 'number', but got 'string'".to_string(),
+            "tool".to_string(),
+            Vec::new(),
+        )
+        .expect_err("a reported type error fails");
         assert_eq!(other.summary, "TypeError: Expected 'number', but got 'string'");
         assert_eq!(other.suggested_actions[0].action, "fix_typecheck", "only a missing API member points at the API search");
 
@@ -513,14 +477,8 @@ mod tests {
         let tool = "luau-analyze".to_string();
         let files = vec!["scripts/main.luau".to_string()];
 
-        let passed = super::classify_analyzer_result(
-            true,
-            Some(0),
-            String::new(),
-            tool.clone(),
-            files.clone(),
-        )
-        .expect("a successful run passes");
+        let passed =
+            super::classify_analyzer_result(true, Some(0), String::new(), tool.clone(), files.clone()).expect("a successful run passes");
         assert!(passed.passed);
 
         let type_error = super::classify_analyzer_result(
@@ -534,19 +492,9 @@ mod tests {
         assert_eq!(type_error.code, "LUAU_TYPECHECK_FAILED");
 
         let tool_failure =
-            super::classify_analyzer_result(false, Some(1), String::new(), tool, files)
-                .expect_err("a silent failure still fails the gate");
-        assert_eq!(
-            tool_failure.code, "LUAU_ANALYZER_FAILED",
-            "a silent analyzer failure must not be blamed on the script"
-        );
-        assert!(
-            !tool_failure.suggested_actions.is_empty(),
-            "a tool failure must say what to do next"
-        );
-        assert!(
-            !tool_failure.likely_causes.is_empty(),
-            "a tool failure must name what tends to cause it"
-        );
+            super::classify_analyzer_result(false, Some(1), String::new(), tool, files).expect_err("a silent failure still fails the gate");
+        assert_eq!(tool_failure.code, "LUAU_ANALYZER_FAILED", "a silent analyzer failure must not be blamed on the script");
+        assert!(!tool_failure.suggested_actions.is_empty(), "a tool failure must say what to do next");
+        assert!(!tool_failure.likely_causes.is_empty(), "a tool failure must name what tends to cause it");
     }
 }

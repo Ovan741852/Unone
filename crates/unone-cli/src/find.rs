@@ -18,9 +18,10 @@ pub const POLICY: &str = "Prefer, in order: an engine API, render pass or system
 
 /// Words that carry no need of their own.
 const FILLER: &[&str] = &[
-    "a", "an", "the", "to", "of", "for", "in", "on", "at", "by", "with", "and", "or", "my", "me", "i", "we", "you", "it", "is", "are", "be",
-    "want", "need", "needs", "make", "add", "adding", "how", "do", "does", "use", "using", "can", "should", "would", "like", "some", "get",
-    "into", "that", "this", "these", "please", "game", "games", "api", "engine", "unone", "support", "supports", "have", "has", "there", "any",
+    "a", "an", "the", "to", "of", "for", "in", "on", "at", "by", "with", "and", "or", "my", "me", "i", "we", "you", "it", "is", "are",
+    "be", "want", "need", "needs", "make", "add", "adding", "how", "do", "does", "use", "using", "can", "should", "would", "like", "some",
+    "get", "into", "that", "this", "these", "please", "game", "games", "api", "engine", "unone", "support", "supports", "have", "has",
+    "there", "any",
 ];
 
 #[derive(Debug, Clone)]
@@ -268,7 +269,8 @@ fn packages(query: &Query, apis: &[Candidate]) -> Vec<Candidate> {
             let name = manifest["name"].as_str()?.to_string();
             let version = manifest["version"].as_str()?.to_string();
             let namespace = manifest["api"].as_str()?.trim_start_matches("api.").to_string();
-            let by_api = apis.iter().filter(|api| api.id.starts_with(&format!("{namespace}."))).map(|api| api.id.clone()).collect::<Vec<_>>();
+            let by_api =
+                apis.iter().filter(|api| api.id.starts_with(&format!("{namespace}."))).map(|api| api.id.clone()).collect::<Vec<_>>();
             let (score, mut matched) = query.score(&[name.as_str(), name.trim_start_matches("@unone/")], &namespace);
             if by_api.is_empty() && score == 0 {
                 return None;
@@ -367,7 +369,9 @@ pub fn find(project: &Path, need: &str, limit: Option<usize>, marketplace: Marke
     let (manifests, plugin_diagnostics) = crate::plugins::discover(project);
     diagnostics.extend(plugin_diagnostics);
     let plugins = plugins(&query, &manifests, limit);
-    for (name, found) in [("engine_api", &apis), ("render_passes", &passes), ("systems", &systems), ("packages", &packages), ("plugins", &plugins)] {
+    for (name, found) in
+        [("engine_api", &apis), ("render_passes", &passes), ("systems", &systems), ("packages", &packages), ("plugins", &plugins)]
+    {
         sources.insert(name, status("ok", found.len(), None));
     }
     let (market, market_status) = search_marketplace(marketplace, need, limit, &mut diagnostics);
@@ -383,7 +387,12 @@ pub fn find(project: &Path, need: &str, limit: Option<usize>, marketplace: Marke
 
 /// The marketplace's candidates and its source status. When it cannot be
 /// reached, a note in `diagnostics` says how to connect or search offline.
-fn search_marketplace(marketplace: Marketplace, need: &str, limit: usize, diagnostics: &mut Vec<Diagnostic>) -> (Vec<Candidate>, SourceStatus) {
+fn search_marketplace(
+    marketplace: Marketplace,
+    need: &str,
+    limit: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Vec<Candidate>, SourceStatus) {
     let file = match marketplace {
         Marketplace::Off(reason) => return (Vec::new(), status(reason, 0, None)),
         Marketplace::Koncrate(file) => file,
@@ -485,11 +494,16 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let plugin = directory.path().join("plugins/studio.crt");
         std::fs::create_dir_all(&plugin).unwrap();
-        std::fs::write(plugin.join("plugin.json"), serde_json::to_string(&json!({
-            "api": "unone.plugin.v1", "id": "studio.crt", "name": "CRT look", "version": "1.0.0",
-            "description": "Retro screen effects.", "entry": {"command": "node", "args": ["main.mjs"]},
-            "keywords": ["crt", "scanlines", "掃描線"]
-        })).unwrap()).unwrap();
+        std::fs::write(
+            plugin.join("plugin.json"),
+            serde_json::to_string(&json!({
+                "api": "unone.plugin.v1", "id": "studio.crt", "name": "CRT look", "version": "1.0.0",
+                "description": "Retro screen effects.", "entry": {"command": "node", "args": ["main.mjs"]},
+                "keywords": ["crt", "scanlines", "掃描線"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         let report = find(directory.path(), "掃描線 effect", None, Marketplace::Off("offline")).value.unwrap();
         assert_eq!(ids(&report, "plugin"), ["studio.crt"]);
         assert_eq!(report.sources["marketplace"].status, "offline");

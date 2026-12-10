@@ -15,12 +15,8 @@ pub(super) fn native_export(
     development: bool,
 ) -> Result<Value> {
     ensure!(!output.exists(), "SDK_OUTPUT_EXISTS");
-    let staging = output.with_extension(format!(
-        "native-staging-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
+    let staging =
+        output.with_extension(format!("native-staging-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
     ensure!(!staging.exists(), "SDK_STAGING_EXISTS");
     let result = native_export_staged(project, &staging, sdk, runtime, host, development);
     match result {
@@ -56,8 +52,7 @@ pub(super) fn native_export_staged(
     let mut presentation = crate::export::append_presentation(project, &mut files)?;
     crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
     let metadata: Value = serde_json::from_slice(&fs::read(runtime.join("runtime.json"))?)?;
-    presentation.windows_gpu_memory =
-        windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
+    presentation.windows_gpu_memory = windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
     // Native players are release players: the declared or release error policy.
     let error_policy = crate::export::resolve_error_policy(&mut presentation, &mut files, false)?;
     native_asset_gate(&assets, &metadata)?;
@@ -89,10 +84,7 @@ fn write_native_export(output: &Path, files: &[(String, Vec<u8>)], report: &Valu
         fs::create_dir_all(p.parent().unwrap())?;
         fs::write(p, bytes)?;
     }
-    fs::write(
-        output.join("export.json"),
-        serde_json::to_vec_pretty(&report)?,
-    )?;
+    fs::write(output.join("export.json"), serde_json::to_vec_pretty(&report)?)?;
     fs::write(
         output.join("native-player.json"),
         // No seed: shipped native play draws one per launch (see the player's resolve_seed).
@@ -127,11 +119,7 @@ fn pack_android(sdk: &Path, output: &Path, runtime: &Path, host: &crate::hosts::
 
 pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> {
     for asset in assets["assets"].as_array().context("ASSETS_INVALID")? {
-        ensure!(
-            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")),
-            "NATIVE_DECODER_UNAVAILABLE: {}",
-            asset["kind"]
-        );
+        ensure!(["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")), "NATIVE_DECODER_UNAVAILABLE: {}", asset["kind"]);
         if asset["kind"] == "texture2d" {
             // This gate admits UI sources. Mesh references are validated by the
             // player separately; SVG here does not imply a mesh texture decoder.
@@ -143,8 +131,10 @@ pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> 
                 "svg" => "svg-static",
                 _ => bail!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; native UI supports PNG, JPEG and static SVG"),
             };
-            ensure!(metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),
-                "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; requires a runtime advertising ui.images={capability}; use a matching runtime or PNG companion");
+            ensure!(
+                metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),
+                "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; requires a runtime advertising ui.images={capability}; use a matching runtime or PNG companion"
+            );
         }
     }
     Ok(())
@@ -164,14 +154,11 @@ pub(super) fn windows_gpu_memory_for_target(
     let key = unone_engine::WindowsGpuMemory::CONFIG_KEY;
     let capability = &metadata[key];
     let default = unone_engine::WindowsGpuMemory::default().as_str();
-    let includes_profiles = capability["profiles"].as_array().is_some_and(|profiles| {
-        profiles.iter().any(|mode| mode == default)
-            && profiles.iter().any(|mode| mode == profile.as_str())
-    });
+    let includes_profiles = capability["profiles"]
+        .as_array()
+        .is_some_and(|profiles| profiles.iter().any(|mode| mode == default) && profiles.iter().any(|mode| mode == profile.as_str()));
     ensure!(
-        capability["config_key"] == key
-            && capability["default"] == default
-            && includes_profiles,
+        capability["config_key"] == key && capability["default"] == default && includes_profiles,
         "HOST_WINDOWS_GPU_MEMORY_UNSUPPORTED: the selected Windows runtime does not advertise windows_gpu_memory={}; rebuild or update the Windows runtime",
         profile.as_str()
     );
@@ -190,10 +177,8 @@ pub(super) fn native_readiness_gate(metadata: &Value) -> Result<()> {
         "NATIVE_READY_DESCRIPTOR_UNAVAILABLE: selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime"
     );
     ensure!(
-        readiness.get("stdout_prefix").and_then(Value::as_str)
-            == Some("UNONE_NATIVE_READY ")
-            && readiness.get("emission").and_then(Value::as_str)
-                == Some("once_after_first_render_ok_true")
+        readiness.get("stdout_prefix").and_then(Value::as_str) == Some("UNONE_NATIVE_READY ")
+            && readiness.get("emission").and_then(Value::as_str) == Some("once_after_first_render_ok_true")
             && readiness.get("requires_surface").and_then(Value::as_bool) == Some(true)
             && readiness.get("headless").and_then(Value::as_str) == Some("never_emits"),
         "NATIVE_READY_DESCRIPTOR_INCOMPATIBLE: Windows runtime readiness declaration is not compatible with unone.native-ready.v1; rebuild or update the native runtime"

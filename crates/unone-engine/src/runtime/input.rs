@@ -2,10 +2,18 @@
 //! input, UI edits, host data, presentation receipts) and the per-frame scope
 //! that consumes it.
 
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use super::EngineRuntime;
-use crate::{diagnostics::Diagnostic, project::InputFrame, world::{Vec2, WorldSnapshot}};
+use crate::{
+    diagnostics::Diagnostic,
+    project::InputFrame,
+    world::{Vec2, WorldSnapshot},
+};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct InputState {
@@ -47,38 +55,46 @@ impl InputState {
     /// event. Repeated frames are idempotent; conflicting replacements
     /// are rejected before admitting any part of the new frame.
     pub(super) fn admit(&mut self, frame: &InputFrame, host_data: Vec<(String, Rc<serde_json::Value>)>) -> Result<(), Box<Diagnostic>> {
-        let conflicts = frame.ui_sliders.iter().any(|(id, event)|
-            self.pending_ui_sliders.get(id).is_some_and(|old| old != event))
-            || frame.ui_text_inputs.iter().any(|(id, event)|
-                self.pending_ui_text_inputs.get(id).is_some_and(|old| old != event));
+        let conflicts = frame.ui_sliders.iter().any(|(id, event)| self.pending_ui_sliders.get(id).is_some_and(|old| old != event))
+            || frame.ui_text_inputs.iter().any(|(id, event)| self.pending_ui_text_inputs.get(id).is_some_and(|old| old != event));
         let presentation_conflict = !self.pending_presentation.is_empty()
             && !frame.presentation_resources.is_empty()
             && self.pending_presentation != frame.presentation_resources;
-        let slider_count = self.pending_ui_sliders.len() + frame.ui_sliders.keys()
-            .filter(|id| !self.pending_ui_sliders.contains_key(*id)).count();
-        let text_count = self.pending_ui_text_inputs.len() + frame.ui_text_inputs.keys()
-            .filter(|id| !self.pending_ui_text_inputs.contains_key(*id)).count();
-        let host_count = self.pending_host_data.len() + frame.host_data.keys()
-            .filter(|channel| !self.pending_host_data.contains_key(*channel)).count();
-        if conflicts || presentation_conflict || slider_count > 256 || text_count > 64
-            || host_count > crate::project::HOST_DATA_MAX_CHANNELS {
+        let slider_count =
+            self.pending_ui_sliders.len() + frame.ui_sliders.keys().filter(|id| !self.pending_ui_sliders.contains_key(*id)).count();
+        let text_count = self.pending_ui_text_inputs.len()
+            + frame.ui_text_inputs.keys().filter(|id| !self.pending_ui_text_inputs.contains_key(*id)).count();
+        let host_count =
+            self.pending_host_data.len() + frame.host_data.keys().filter(|channel| !self.pending_host_data.contains_key(*channel)).count();
+        if conflicts
+            || presentation_conflict
+            || slider_count > 256
+            || text_count > 64
+            || host_count > crate::project::HOST_DATA_MAX_CHANNELS
+        {
             return Err(Box::new(Diagnostic::error(
-                "INPUT_UI_PENDING", "Semantic input is still pending",
+                "INPUT_UI_PENDING",
+                "Semantic input is still pending",
                 "Complete the pending tick with tick() or an unchanged input frame before submitting replacement UI events; no part of this frame was admitted.",
             )));
         }
-        self.physical.stage(frame.physical.clone()).map_err(|e|Box::new(Diagnostic::error("INPUT_PHYSICAL_INVALID","Physical input admission rejected",e)))?;
-        if frame.data_assets.is_some() {self.pending_data_assets=frame.data_assets.clone();}
+        self.physical
+            .stage(frame.physical.clone())
+            .map_err(|e| Box::new(Diagnostic::error("INPUT_PHYSICAL_INVALID", "Physical input admission rejected", e)))?;
+        if frame.data_assets.is_some() {
+            self.pending_data_assets = frame.data_assets.clone();
+        }
         self.down = frame.actions.clone();
         self.gamepads = frame.gamepads.clone();
         self.pending_ui_sliders.extend(frame.ui_sliders.clone());
         self.pending_ui_text_inputs.extend(frame.ui_text_inputs.clone());
         self.pending_host_data.extend(host_data);
-        if !frame.presentation_resources.is_empty() { self.pending_presentation = frame.presentation_resources.clone(); }
+        if !frame.presentation_resources.is_empty() {
+            self.pending_presentation = frame.presentation_resources.clone();
+        }
         Ok(())
     }
 }
-
 
 // Host writes may arrive several times between ticks. Publish one read-only
 // edge snapshot for the tick and advance its held baseline only on success.
@@ -98,19 +114,29 @@ impl InputTick {
     pub(super) fn begin(input: &Rc<RefCell<InputState>>) -> Self {
         let mut state = input.borrow_mut();
         state.physical.begin();
-        let pressed = state.down.iter().filter(|(action, down)| **down && !state.previous_down.get(*action).copied().unwrap_or(false)).map(|(action, _)| action.clone()).collect();
-        let released = state.previous_down.iter().filter(|(action, down)| **down && !state.down.get(*action).copied().unwrap_or(false)).map(|(action, _)| action.clone()).collect();
+        let pressed = state
+            .down
+            .iter()
+            .filter(|(action, down)| **down && !state.previous_down.get(*action).copied().unwrap_or(false))
+            .map(|(action, _)| action.clone())
+            .collect();
+        let released = state
+            .previous_down
+            .iter()
+            .filter(|(action, down)| **down && !state.down.get(*action).copied().unwrap_or(false))
+            .map(|(action, _)| action.clone())
+            .collect();
         let sliders = state.pending_ui_sliders.clone();
-        let text_inputs=state.pending_ui_text_inputs.clone();
-        let host_data=state.pending_host_data.clone();
+        let text_inputs = state.pending_ui_text_inputs.clone();
+        let host_data = state.pending_host_data.clone();
         Self {
             input: Rc::clone(input),
             down: state.down.clone(),
             previous_pressed: std::mem::replace(&mut state.pressed, pressed),
             previous_released: std::mem::replace(&mut state.released, released),
             previous_ui_sliders: std::mem::replace(&mut state.ui_sliders, sliders),
-            previous_ui_text_inputs: std::mem::replace(&mut state.ui_text_inputs,text_inputs),
-            previous_host_data: std::mem::replace(&mut state.host_data,host_data),
+            previous_ui_text_inputs: std::mem::replace(&mut state.ui_text_inputs, text_inputs),
+            previous_host_data: std::mem::replace(&mut state.host_data, host_data),
             committed: false,
         }
     }
@@ -176,10 +202,7 @@ impl EngineRuntime {
     ///
     /// Native, Web, iOS and Android adapters should converge on this method
     /// instead of each maintaining a separate input-to-tick convention.
-    pub fn tick_with_input(
-        &mut self,
-        frame: &InputFrame,
-    ) -> Result<WorldSnapshot, Box<Diagnostic>> {
+    pub fn tick_with_input(&mut self, frame: &InputFrame) -> Result<WorldSnapshot, Box<Diagnostic>> {
         frame.validate()?;
         let data_tick = self.admit_data_receipts(frame)?;
         let host_data = parse_host_data(frame)?;
@@ -192,8 +215,10 @@ impl EngineRuntime {
         } else {
             self.cells.input.borrow_mut().pointer.down = false;
         }
-        self.tick_admitted(data_tick).map_err(|mut diagnostic|{
-            if frame.physical.is_some(){diagnostic.facts["physical_input"]=self.physical_input_report();}
+        self.tick_admitted(data_tick).map_err(|mut diagnostic| {
+            if frame.physical.is_some() {
+                diagnostic.facts["physical_input"] = self.physical_input_report();
+            }
             diagnostic
         })
     }
@@ -201,16 +226,22 @@ impl EngineRuntime {
     /// The frame's data receipts, which must match any still pending, begin
     /// this tick's on-demand data delivery.
     fn admit_data_receipts(&self, frame: &InputFrame) -> Result<Option<crate::data_assets::deferred::Tick>, Box<Diagnostic>> {
-        let input=self.cells.input.borrow();
-        if let (Some(pending),Some(incoming))=(&input.pending_data_assets,&frame.data_assets)
-            && pending!=incoming {
-            return Err(Box::new(Diagnostic::error("INPUT_DATA_ASSETS_PENDING","Data receipts are pending",
-                "Complete the pending tick before replacing its data receipts.")));
+        let input = self.cells.input.borrow();
+        if let (Some(pending), Some(incoming)) = (&input.pending_data_assets, &frame.data_assets)
+            && pending != incoming
+        {
+            return Err(Box::new(Diagnostic::error(
+                "INPUT_DATA_ASSETS_PENDING",
+                "Data receipts are pending",
+                "Complete the pending tick before replacing its data receipts.",
+            )));
         }
         self.begin_data_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))
     }
 
-    pub fn physical_input_report(&self)->serde_json::Value {self.cells.input.borrow().physical.report()}
+    pub fn physical_input_report(&self) -> serde_json::Value {
+        self.cells.input.borrow().physical.report()
+    }
 }
 
 /// Host data is parsed once, here, before any part of the frame is admitted: a channel
@@ -219,10 +250,13 @@ impl EngineRuntime {
 fn parse_host_data(frame: &InputFrame) -> Result<Vec<(String, Rc<serde_json::Value>)>, Box<Diagnostic>> {
     let mut host_data = Vec::with_capacity(frame.host_data.len());
     for (channel, text) in &frame.host_data {
-        let value = serde_json::from_str::<serde_json::Value>(text).map_err(|error| Box::new(Diagnostic::error(
-            "INPUT_HOST_DATA_INVALID", "Host data is not JSON",
-            format!("host_data channel {channel:?} is not one JSON value ({error}); no part of this frame was admitted."),
-        )))?;
+        let value = serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
+            Box::new(Diagnostic::error(
+                "INPUT_HOST_DATA_INVALID",
+                "Host data is not JSON",
+                format!("host_data channel {channel:?} is not one JSON value ({error}); no part of this frame was admitted."),
+            ))
+        })?;
         host_data.push((channel.clone(), Rc::new(value)));
     }
     Ok(host_data)
@@ -233,12 +267,18 @@ mod text_input_tick_tests {
     use super::*;
     #[test]
     fn unsuccessful_input_tick_restores_snapshot_and_keeps_pending_edit() {
-        let state=Rc::new(RefCell::new(InputState::default()));
-        let edit=crate::project::TextInputInteraction{phase:crate::project::TextInputPhase::Change,text:"王重陽".into(),composing:false};
-        state.borrow_mut().pending_ui_text_inputs.insert("name".into(),edit.clone());
-        {let _tick=InputTick::begin(&state);assert_eq!(state.borrow().ui_text_inputs["name"],edit);}
+        let state = Rc::new(RefCell::new(InputState::default()));
+        let edit =
+            crate::project::TextInputInteraction {
+                phase: crate::project::TextInputPhase::Change, text: "王重陽".into(), composing: false
+            };
+        state.borrow_mut().pending_ui_text_inputs.insert("name".into(), edit.clone());
+        {
+            let _tick = InputTick::begin(&state);
+            assert_eq!(state.borrow().ui_text_inputs["name"], edit);
+        }
         assert!(state.borrow().ui_text_inputs.is_empty());
-        assert_eq!(state.borrow().pending_ui_text_inputs["name"],edit);
+        assert_eq!(state.borrow().pending_ui_text_inputs["name"], edit);
         InputTick::begin(&state).commit();
         assert!(state.borrow().pending_ui_text_inputs.is_empty());
         InputTick::begin(&state).commit();

@@ -44,12 +44,7 @@ pub fn serve(project: &Path) -> Result<ExitCode> {
         }
         let response = match serde_json::from_str::<Value>(line) {
             Ok(message) => handle_message(message, project, &mut state),
-            Err(error) => Some(error_response(
-                None,
-                -32700,
-                "Parse error",
-                json!({"error": error.to_string()}),
-            )),
+            Err(error) => Some(error_response(None, -32700, "Parse error", json!({"error": error.to_string()}))),
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut output, &response)?;
@@ -71,36 +66,19 @@ mod tests {
 
     /// Runs one registered tool the way `tools/call` does, on a fresh connection.
     fn call_tool(project: &Path, name: &str, arguments: &Value) -> Value {
-        tools::find(name).expect("registered tool").invoke(
-            project,
-            &mut unone_engine::DeveloperProtocol::default(),
-            arguments.clone(),
-        )
+        tools::find(name).expect("registered tool").invoke(project, &mut unone_engine::DeveloperProtocol::default(), arguments.clone())
     }
 
     fn initialized() -> ProtocolState {
-        ProtocolState {
-            initialize_seen: true,
-            initialized: true,
-            developer: unone_engine::DeveloperProtocol::default(),
-        }
+        ProtocolState { initialize_seen: true, initialized: true, developer: unone_engine::DeveloperProtocol::default() }
     }
 
     #[test]
     fn tools_list_and_tools_call_read_one_registry() {
         let mut state = initialized();
-        let listed = handle_message(
-            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
-            Path::new("."),
-            &mut state,
-        )
-        .unwrap();
-        let names: Vec<String> = listed["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_string())
-            .collect();
+        let listed = handle_message(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), Path::new("."), &mut state).unwrap();
+        let names: Vec<String> =
+            listed["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         let mut unique = names.clone();
         unique.sort();
         unique.dedup();
@@ -116,14 +94,8 @@ mod tests {
             )
             .unwrap();
             assert!(reply.get("error").is_none(), "{name}: {reply}");
-            let result: Value =
-                serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap())
-                    .unwrap();
-            let expected = if name == "unone_session" {
-                "DEVELOPER_REQUEST_INVALID"
-            } else {
-                "MCP_ARGUMENT_UNKNOWN"
-            };
+            let result: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            let expected = if name == "unone_session" { "DEVELOPER_REQUEST_INVALID" } else { "MCP_ARGUMENT_UNKNOWN" };
             assert_eq!(result["diagnostics"][0]["code"], expected, "{name}: {result}");
         }
         // An unknown name lists every tool exactly once. Its order is UNKNOWN_TOOL_ORDER's,
@@ -135,42 +107,39 @@ mod tests {
             &mut state,
         )
         .unwrap();
-        let mut available: Vec<String> = unknown["error"]["data"]["available"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|name| name.as_str().unwrap().to_string())
-            .collect();
+        let mut available: Vec<String> =
+            unknown["error"]["data"]["available"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_string()).collect();
         available.sort();
         assert_eq!(available, unique);
     }
 
     #[test]
     fn ui_preview_fixture_mcp_uses_the_same_save_restore_and_path_contract() {
-        let dir=tempdir().unwrap();
-        fs::write(dir.path().join("project.unone.json"),r#"{"name":"MCP fixture","entry_script":"main.luau"}"#).unwrap();
-        fs::write(dir.path().join("save.json"),r#"{"screen":"saved"}"#).unwrap();
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("project.unone.json"), r#"{"name":"MCP fixture","entry_script":"main.luau"}"#).unwrap();
+        fs::write(dir.path().join("save.json"), r#"{"screen":"saved"}"#).unwrap();
         fs::write(dir.path().join("main.luau"),r#"return {start=function(api)
             local saved=api.save.get();local name=if saved then saved.screen else "fresh"
             api.ui.setRoot({kind="screen",id=name,node="fixture",children={{kind="text",id=name,text=name,rect={x=10,y=70,width=60,height=10}}}})
             end,update=function()end}"#).unwrap();
-        let result=call_tool(dir.path(),"unone_ui_preview",&json!({"save_fixture":"save.json","strict":true}));
-        let body:serde_json::Value=serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(result["isError"],false,"{body}");assert_eq!(body["value"]["screen"],"saved");
-        let result=call_tool(dir.path(),"unone_ui_preview",&json!({"save_fixture":"../save.json"}));
-        let body:serde_json::Value=serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(body["diagnostics"][0]["code"],"UI_SAVE_FIXTURE_PATH_INVALID");
-        let result=call_tool(dir.path(),"unone_ui_preview",&json!({"save_fixture":false}));
-        assert_eq!(result["isError"],true);
+        let result = call_tool(dir.path(), "unone_ui_preview", &json!({"save_fixture":"save.json","strict":true}));
+        let body: serde_json::Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(result["isError"], false, "{body}");
+        assert_eq!(body["value"]["screen"], "saved");
+        let result = call_tool(dir.path(), "unone_ui_preview", &json!({"save_fixture":"../save.json"}));
+        let body: serde_json::Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["diagnostics"][0]["code"], "UI_SAVE_FIXTURE_PATH_INVALID");
+        let result = call_tool(dir.path(), "unone_ui_preview", &json!({"save_fixture":false}));
+        assert_eq!(result["isError"], true);
     }
 
     #[test]
     fn advertised_argument_contract_rejects_typos_including_no_argument_tools() {
         for name in ["unone_run", "unone_systems_list", "unone_project_inspect"] {
             let reply = call_tool(Path::new("."), name, &json!({"typo":true}));
-            assert_eq!(reply["isError"],true,"{reply}");
+            assert_eq!(reply["isError"], true, "{reply}");
             let result: serde_json::Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
-            assert_eq!(result["diagnostics"][0]["code"],"MCP_ARGUMENT_UNKNOWN","{reply}");
+            assert_eq!(result["diagnostics"][0]["code"], "MCP_ARGUMENT_UNKNOWN", "{reply}");
         }
     }
 
@@ -198,7 +167,10 @@ mod tests {
             let diagnostic = first_diagnostic(&reply);
             assert_eq!(diagnostic["code"], "MCP_ARGUMENT_INVALID", "{tool} {arguments}");
             assert_eq!(diagnostic["explanation"], explanation, "{tool} {arguments}");
-            assert_eq!(diagnostic["facts"]["field"], arguments.as_object().unwrap().keys().find(|key| *key != "need" && *key != "offline").unwrap().as_str());
+            assert_eq!(
+                diagnostic["facts"]["field"],
+                arguments.as_object().unwrap().keys().find(|key| *key != "need" && *key != "offline").unwrap().as_str()
+            );
         }
         // Each bound itself is accepted: the call gets past argument checking.
         let at_bounds = [
@@ -241,37 +213,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(initialize["result"]["protocolVersion"], "2025-11-25");
-        assert!(
-            handle_message(
-                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-                Path::new("."),
-                &mut state,
-            )
-            .is_none()
-        );
-        let listed = handle_message(
-            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-            Path::new("."),
-            &mut state,
-        )
-        .unwrap();
+        assert!(handle_message(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), Path::new("."), &mut state,).is_none());
+        let listed = handle_message(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), Path::new("."), &mut state).unwrap();
         assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), tool_definitions().len());
     }
 
     #[test]
     fn platform_snapshot_tool_executes_and_returns_the_snapshot_shape() {
         let dir = tempdir().unwrap();
-        fs::write(
-            dir.path().join("project.unone.json"),
-            r#"{"name":"McpSnapshot","entry_script":"main.luau"}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("project.unone.json"), r#"{"name":"McpSnapshot","entry_script":"main.luau"}"#).unwrap();
         fs::write(dir.path().join("main.luau"), "return {}\n").unwrap();
 
         let reply = call_tool(dir.path(), "unone_platform_snapshot", &json!({}));
         assert_eq!(reply["isError"], false, "{reply}");
-        let result: serde_json::Value =
-            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        let result: serde_json::Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["value"]["schema_version"], 1);
         assert!(result["value"]["renderers"].is_array());
@@ -281,29 +236,18 @@ mod tests {
     #[test]
     fn prepare_inspect_rejects_non_desktop_targets_without_touching_the_project() {
         let dir = tempdir().unwrap();
-        let reply = call_tool(
-            dir.path(),
-            "unone_project_prepare_inspect",
-            &json!({"target": "android-x86_64"}),
-        );
+        let reply = call_tool(dir.path(), "unone_project_prepare_inspect", &json!({"target": "android-x86_64"}));
         assert_eq!(reply["isError"], true, "{reply}");
-        let result: serde_json::Value =
-            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        let result: serde_json::Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(result["value"]["schema"], "unone.project-prepare-preflight.v1");
-        assert_eq!(
-            result["diagnostics"][0]["code"],
-            "PROJECT_PREPARE_TARGET_UNSUPPORTED"
-        );
+        assert_eq!(result["diagnostics"][0]["code"], "PROJECT_PREPARE_TARGET_UNSUPPORTED");
         assert!(!dir.path().join(".unone").exists());
     }
 
     #[test]
     fn tool_definitions_are_deterministic_and_semantic() {
         let tools = tool_definitions();
-        let names: Vec<&str> = tools
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap())
-            .collect();
+        let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
         assert_eq!(names.first(), Some(&"unone_session"));
         assert_eq!(names.last(), Some(&"unone_bundle_install"));
         assert!(names.contains(&"unone_asset_describe"));
@@ -320,61 +264,25 @@ mod tests {
         let asset_init = tools.iter().find(|tool| tool["name"] == "unone_asset_init").unwrap();
         assert_eq!(asset_init["inputSchema"]["type"], "object");
         assert_eq!(
-            asset_init["inputSchema"]["properties"]["kind"]["enum"]
-                .as_array()
-                .unwrap()
-                .len(),
+            asset_init["inputSchema"]["properties"]["kind"]["enum"].as_array().unwrap().len(),
             unone_engine::SUPPORTED_ASSET_KINDS.len()
         );
-        let prepare = tools
-            .iter()
-            .find(|tool| tool["name"] == "unone_project_prepare_inspect")
-            .unwrap();
+        let prepare = tools.iter().find(|tool| tool["name"] == "unone_project_prepare_inspect").unwrap();
         assert_eq!(prepare["annotations"]["readOnlyHint"], true);
-        assert_eq!(
-            prepare["inputSchema"]["properties"]["target"]["enum"],
-            json!(["web", "windows"])
-        );
-        let bundle_install = tools
-            .iter()
-            .find(|tool| tool["name"] == "unone_bundle_install")
-            .unwrap();
-        assert_eq!(
-            bundle_install["inputSchema"]["oneOf"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
+        assert_eq!(prepare["inputSchema"]["properties"]["target"]["enum"], json!(["web", "windows"]));
+        let bundle_install = tools.iter().find(|tool| tool["name"] == "unone_bundle_install").unwrap();
+        assert_eq!(bundle_install["inputSchema"]["oneOf"].as_array().unwrap().len(), 2);
         assert!(bundle_install["inputSchema"].get("required").is_none());
-        assert_eq!(
-            bundle_install["inputSchema"]["oneOf"][0]["properties"]["all"]["const"],
-            false
-        );
-        assert_eq!(
-            bundle_install["inputSchema"]["oneOf"][1]["properties"]["all"]["const"],
-            true
-        );
-        assert_eq!(
-            bundle_install["inputSchema"]["properties"]["all"]["type"],
-            "boolean"
-        );
-        assert!(
-            bundle_install["inputSchema"]["properties"]["all"]
-                .get("const")
-                .is_none()
-        );
+        assert_eq!(bundle_install["inputSchema"]["oneOf"][0]["properties"]["all"]["const"], false);
+        assert_eq!(bundle_install["inputSchema"]["oneOf"][1]["properties"]["all"]["const"], true);
+        assert_eq!(bundle_install["inputSchema"]["properties"]["all"]["type"], "boolean");
+        assert!(bundle_install["inputSchema"]["properties"]["all"].get("const").is_none());
     }
 
     #[test]
     fn unknown_method_returns_json_rpc_error() {
         let mut state = initialized();
-        let response = handle_message(
-            json!({"jsonrpc": "2.0", "id": "x", "method": "unknown"}),
-            Path::new("."),
-            &mut state,
-        )
-        .unwrap();
+        let response = handle_message(json!({"jsonrpc": "2.0", "id": "x", "method": "unknown"}), Path::new("."), &mut state).unwrap();
         assert_eq!(response["error"]["code"], -32601);
     }
 
@@ -389,29 +297,16 @@ mod tests {
             }),
         );
         assert_eq!(result["isError"], true);
-        let payload: serde_json::Value =
-            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(payload["diagnostics"][0]["code"], "MCP_ARGUMENT_CONFLICT");
     }
 
     #[test]
     fn bundle_install_arguments_keep_id_false_and_all_false_meanings() {
-        assert_eq!(
-            bundle_install_arguments(&json!({"id": "content"})).unwrap(),
-            (Some("content".to_string()), false)
-        );
-        assert_eq!(
-            bundle_install_arguments(&json!({"id": "content", "all": false})).unwrap(),
-            (Some("content".to_string()), false)
-        );
-        assert_eq!(
-            bundle_install_arguments(&json!({"all": true})).unwrap(),
-            (None, true)
-        );
-        assert_eq!(
-            bundle_install_arguments(&json!({"all": false})).unwrap(),
-            (None, false)
-        );
+        assert_eq!(bundle_install_arguments(&json!({"id": "content"})).unwrap(), (Some("content".to_string()), false));
+        assert_eq!(bundle_install_arguments(&json!({"id": "content", "all": false})).unwrap(), (Some("content".to_string()), false));
+        assert_eq!(bundle_install_arguments(&json!({"all": true})).unwrap(), (None, true));
+        assert_eq!(bundle_install_arguments(&json!({"all": false})).unwrap(), (None, false));
     }
 
     #[test]

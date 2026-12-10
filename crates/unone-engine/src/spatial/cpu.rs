@@ -24,11 +24,7 @@ fn normal_or_z(delta: [f32; 3]) -> [f32; 3] {
 }
 
 fn surface_point(center: [f32; 3], normal: [f32; 3], radius: f32) -> [f32; 3] {
-    [
-        center[0] + normal[0] * radius,
-        center[1] + normal[1] * radius,
-        center[2] + normal[2] * radius,
-    ]
+    [center[0] + normal[0] * radius, center[1] + normal[1] * radius, center[2] + normal[2] * radius]
 }
 
 pub(super) fn eligible(body: &SpatialBody, mask: u32, exclude_id: Option<u32>) -> bool {
@@ -37,21 +33,10 @@ pub(super) fn eligible(body: &SpatialBody, mask: u32, exclude_id: Option<u32>) -
 
 fn static_hit(body: &SpatialBody, point: [f32; 3], distance: f32) -> SpatialHit {
     let normal = normal_or_z(sub(point, body.position));
-    SpatialHit {
-        id: body.id,
-        distance,
-        fraction: 0.0,
-        point: surface_point(body.position, normal, body.radius),
-        normal,
-    }
+    SpatialHit { id: body.id, distance, fraction: 0.0, point: surface_point(body.position, normal, body.radius), normal }
 }
 
-fn sweep_hit(
-    body: &SpatialBody,
-    from: [f32; 3],
-    to: [f32; 3],
-    radius: f32,
-) -> Option<SpatialHit> {
+fn sweep_hit(body: &SpatialBody, from: [f32; 3], to: [f32; 3], radius: f32) -> Option<SpatialHit> {
     let start = body.previous_position.unwrap_or(body.position);
     let body_travel = sub(body.position, start);
     let query_travel = sub(to, from);
@@ -76,8 +61,7 @@ fn sweep_hit(
             relative_start[1] + relative_travel[1] * closest_fraction,
             relative_start[2] + relative_travel[2] * closest_fraction,
         ];
-        let remaining_radius_squared =
-            expanded_radius * expanded_radius - dot(closest, closest);
+        let remaining_radius_squared = expanded_radius * expanded_radius - dot(closest, closest);
         if remaining_radius_squared < 0.0 {
             return None;
         }
@@ -96,11 +80,7 @@ fn sweep_hit(
             relative_start[2] + relative_travel[2] * fraction,
         ])
     };
-    let center = [
-        start[0] + body_travel[0] * fraction,
-        start[1] + body_travel[1] * fraction,
-        start[2] + body_travel[2] * fraction,
-    ];
+    let center = [start[0] + body_travel[0] * fraction, start[1] + body_travel[1] * fraction, start[2] + body_travel[2] * fraction];
     Some(SpatialHit {
         id: body.id,
         distance: dot(query_travel, query_travel).sqrt() * fraction,
@@ -116,46 +96,25 @@ pub fn execute_cpu(batch: &SpatialBatch) -> Result<SpatialBatchResult, String> {
     validate_batch(batch)?;
     let mut results = Vec::with_capacity(batch.queries.len());
     for (query_index, query) in batch.queries.iter().enumerate() {
-        let candidates = |mask: u32, exclude_id: Option<u32>| {
-            batch.bodies.iter().filter(move |body| eligible(body, mask, exclude_id))
-        };
+        let candidates = |mask: u32, exclude_id: Option<u32>| batch.bodies.iter().filter(move |body| eligible(body, mask, exclude_id));
         let hits = match query {
-            SpatialQuery::Nearest {
-                point,
-                max_distance,
-                mask,
-                exclude_id,
-            } => nearest(candidates(*mask, *exclude_id), *point, *max_distance),
-            SpatialQuery::OverlapSphere {
-                center,
-                radius,
-                mask,
-                exclude_id,
-            } => overlaps(candidates(*mask, *exclude_id), *center, *radius)
+            SpatialQuery::Nearest { point, max_distance, mask, exclude_id } => {
+                nearest(candidates(*mask, *exclude_id), *point, *max_distance)
+            }
+            SpatialQuery::OverlapSphere { center, radius, mask, exclude_id } => overlaps(candidates(*mask, *exclude_id), *center, *radius)
                 .ok_or_else(|| format!("queries[{}] overlap exceeds {MAX_HITS} hits", query_index + 1))?,
-            SpatialQuery::SweepSphere {
-                from,
-                to,
-                radius,
-                mask,
-                exclude_id,
-            } => first_sweep_hit(candidates(*mask, *exclude_id), *from, *to, *radius),
+            SpatialQuery::SweepSphere { from, to, radius, mask, exclude_id } => {
+                first_sweep_hit(candidates(*mask, *exclude_id), *from, *to, *radius)
+            }
         };
         results.push(SpatialQueryResult { hits });
     }
-    Ok(SpatialBatchResult {
-        version: batch.version,
-        results,
-    })
+    Ok(SpatialBatchResult { version: batch.version, results })
 }
 
 /// The body whose centre is closest to `point` within `max_distance`, the
 /// smaller id on a tie.
-fn nearest<'a>(
-    bodies: impl Iterator<Item = &'a SpatialBody>,
-    point: [f32; 3],
-    max_distance: f32,
-) -> Vec<SpatialHit> {
+fn nearest<'a>(bodies: impl Iterator<Item = &'a SpatialBody>, point: [f32; 3], max_distance: f32) -> Vec<SpatialHit> {
     let mut best: Option<(f32, &SpatialBody)> = None;
     for body in bodies {
         let delta = sub(point, body.position);
@@ -166,23 +125,17 @@ fn nearest<'a>(
             continue;
         }
         if best.is_none_or(|(best_distance, best_body)| {
-            distance_squared < best_distance
-                || (distance_squared == best_distance && body.id < best_body.id)
+            distance_squared < best_distance || (distance_squared == best_distance && body.id < best_body.id)
         }) {
             best = Some((distance_squared, body));
         }
     }
-    best.map(|(distance_squared, body)| vec![static_hit(body, point, distance_squared.sqrt())])
-        .unwrap_or_default()
+    best.map(|(distance_squared, body)| vec![static_hit(body, point, distance_squared.sqrt())]).unwrap_or_default()
 }
 
 /// Every body touching the sphere, sorted by id; None when more than
 /// MAX_HITS do.
-fn overlaps<'a>(
-    bodies: impl Iterator<Item = &'a SpatialBody>,
-    center: [f32; 3],
-    radius: f32,
-) -> Option<Vec<SpatialHit>> {
+fn overlaps<'a>(bodies: impl Iterator<Item = &'a SpatialBody>, center: [f32; 3], radius: f32) -> Option<Vec<SpatialHit>> {
     let mut hits = Vec::new();
     for body in bodies {
         let delta = sub(center, body.position);
@@ -200,18 +153,11 @@ fn overlaps<'a>(
 }
 
 /// The earliest contact of the sweep, the smaller id on a tie.
-fn first_sweep_hit<'a>(
-    bodies: impl Iterator<Item = &'a SpatialBody>,
-    from: [f32; 3],
-    to: [f32; 3],
-    radius: f32,
-) -> Vec<SpatialHit> {
+fn first_sweep_hit<'a>(bodies: impl Iterator<Item = &'a SpatialBody>, from: [f32; 3], to: [f32; 3], radius: f32) -> Vec<SpatialHit> {
     let mut best: Option<SpatialHit> = None;
     for hit in bodies.filter_map(|body| sweep_hit(body, from, to, radius)) {
-        if best.as_ref().is_none_or(|current| {
-            hit.fraction < current.fraction
-                || (hit.fraction == current.fraction && hit.id < current.id)
-        }) {
+        if best.as_ref().is_none_or(|current| hit.fraction < current.fraction || (hit.fraction == current.fraction && hit.id < current.id))
+        {
             best = Some(hit);
         }
     }

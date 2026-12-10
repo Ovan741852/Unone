@@ -1,8 +1,8 @@
 //! `api.physics` (2D impulses) and `api.physics3d` (rigid bodies, joints,
 //! queries and sphere sweeps).
-use super::namespace::{Namespace, Whole};
 #[cfg(feature = "physics2d")]
 use super::namespace::Xy;
+use super::namespace::{Namespace, Whole};
 #[cfg(feature = "physics3d")]
 use {
     super::namespace::Arg,
@@ -55,9 +55,7 @@ struct Decoded<T>(T);
 impl<T: serde::de::DeserializeOwned + Send + 'static> Arg for Decoded<T> {
     type Raw = Table;
     fn decode(value: Table) -> mlua::Result<Self> {
-        serde_json::from_value(lua_value_to_json(Value::Table(value)).map_err(request_invalid)?)
-            .map(Decoded)
-            .map_err(request_invalid)
+        serde_json::from_value(lua_value_to_json(Value::Table(value)).map_err(request_invalid)?).map(Decoded).map_err(request_invalid)
     }
 }
 
@@ -95,15 +93,11 @@ fn physics_ref(world: &World) -> mlua::Result<&PhysicsWorld3D> {
 fn bodies(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     // `definition` only looks; the world was borrowed mutably only because
     // the shared helper takes `&mut World`.
-    ns.read("getBody", |sim, id: String| {
-        json(physics_ref(&sim.world())?.definition(&id).map_err(mlua::Error::RuntimeError)?)
-    })?;
+    ns.read("getBody", |sim, id: String| json(physics_ref(&sim.world())?.definition(&id).map_err(mlua::Error::RuntimeError)?))?;
     ns.change("addJoint", |sim, (id, Decoded(joint)): (String, Decoded<Joint3D>)| {
         physics_mut(&mut sim.world_mut())?.add_joint(id, joint).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("removeJoint", |sim, id: String| {
-        physics_mut(&mut sim.world_mut())?.remove_joint(&id).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.change("removeJoint", |sim, id: String| physics_mut(&mut sim.world_mut())?.remove_joint(&id).map_err(mlua::Error::RuntimeError))?;
     ns.change("addBody", |sim, (id, Decoded(config)): (String, Decoded<Body3D>)| {
         let mut world = sim.world_mut();
         let transform = world.get_transform3d(&id).map_err(mlua::Error::RuntimeError)?;
@@ -156,9 +150,7 @@ fn commands(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
 #[cfg(feature = "physics3d")]
 fn queries(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.read("snapshot", |sim, (): ()| json(sim.world().physics3d.as_ref().map(|p| p.snapshot())))?;
-    ns.read("contacts", |sim, (): ()| {
-        json(sim.world().physics3d.as_ref().map(|p| p.contacts.clone()).unwrap_or_default())
-    })?;
+    ns.read("contacts", |sim, (): ()| json(sim.world().physics3d.as_ref().map(|p| p.contacts.clone()).unwrap_or_default()))?;
     ns.change("raycast", |sim, Decoded(request): Decoded<Ray3D>| {
         json(physics_mut(&mut sim.world_mut())?.raycast(request).map_err(mlua::Error::RuntimeError)?)
     })?;

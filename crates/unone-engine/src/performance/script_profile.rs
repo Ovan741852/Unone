@@ -58,7 +58,9 @@ impl ScriptProfile {
     }
 
     fn clear_frame(&mut self) {
-        if !self.frame_touched { return; }
+        if !self.frame_touched {
+            return;
+        }
         for stats in self.spans.values_mut() {
             stats.frame_calls = 0;
             stats.frame_total = Duration::ZERO;
@@ -76,21 +78,37 @@ impl ScriptProfile {
             let mut ran: Vec<(&String, &SpanStats)> = self.spans.iter().filter(|(_, s)| s.frame_calls > 0).collect();
             // Ranked on exact durations: rounding to microseconds could tie two
             // spans at the cut and keep the faster one.
-            ran.sort_by(|(an, a), (bn, b)| b.frame_total.cmp(&a.frame_total).then(a.frame_depth.cmp(&b.frame_depth)).then_with(|| an.cmp(bn)));
+            ran.sort_by(|(an, a), (bn, b)| {
+                b.frame_total.cmp(&a.frame_total).then(a.frame_depth.cmp(&b.frame_depth)).then_with(|| an.cmp(bn))
+            });
             parts.omitted = ran.len().saturating_sub(MAX_FRAME_SPANS);
-            parts.spans = ran.into_iter().take(MAX_FRAME_SPANS).map(|(name, s)| FrameSpan {
-                name: name.clone(), parent: s.frame_parent.clone(), depth: s.frame_depth, calls: s.frame_calls,
-                total_ms: millis(s.frame_total), max_ms: millis(s.frame_max),
-            }).collect();
+            parts.spans = ran
+                .into_iter()
+                .take(MAX_FRAME_SPANS)
+                .map(|(name, s)| FrameSpan {
+                    name: name.clone(),
+                    parent: s.frame_parent.clone(),
+                    depth: s.frame_depth,
+                    calls: s.frame_calls,
+                    total_ms: millis(s.frame_total),
+                    max_ms: millis(s.frame_max),
+                })
+                .collect();
         }
         self.clear_frame();
         parts
     }
 
     fn admits(&mut self, name: &str, known: bool) -> bool {
-        if known { return true; }
-        if self.spans.len() + self.counters.len() < MAX_PROFILE_NAMES { return true; }
-        if self.dropped.len() < 16 { self.dropped.insert(name.to_string()); }
+        if known {
+            return true;
+        }
+        if self.spans.len() + self.counters.len() < MAX_PROFILE_NAMES {
+            return true;
+        }
+        if self.dropped.len() < 16 {
+            self.dropped.insert(name.to_string());
+        }
         false
     }
 
@@ -99,21 +117,29 @@ impl ScriptProfile {
         self.open_len = self.open_len.saturating_sub(1);
         let depth = u32::try_from(self.open_len).unwrap_or(u32::MAX);
         let known = self.spans.contains_key(name);
-        if !self.admits(name, known) { return; }
-        if !known { self.spans.insert(name.to_string(), SpanStats::default()); }
+        if !self.admits(name, known) {
+            return;
+        }
+        if !known {
+            self.spans.insert(name.to_string(), SpanStats::default());
+        }
         let parent = self.open_len.checked_sub(1).map(|at| self.open[at].as_str());
         let stats = self.spans.get_mut(name).expect("admitted above");
         stats.calls += 1;
         stats.total = stats.total.saturating_add(elapsed);
         stats.max = stats.max.max(elapsed);
         stats.heap_growth = stats.heap_growth.saturating_add(heap_growth as u64);
-        if stats.recent.len() == MAX_FRAME_SAMPLES { stats.recent.pop_front(); }
+        if stats.recent.len() == MAX_FRAME_SAMPLES {
+            stats.recent.pop_front();
+        }
         stats.recent.push_back(elapsed);
         // Where its longest call ran: a short call elsewhere must not hide
         // where the time went.
         if stats.frame_calls == 0 || elapsed > stats.frame_max {
             stats.frame_depth = depth;
-            if stats.frame_parent.as_deref() != parent { stats.frame_parent = parent.map(str::to_string); }
+            if stats.frame_parent.as_deref() != parent {
+                stats.frame_parent = parent.map(str::to_string);
+            }
         }
         stats.frame_calls += 1;
         stats.frame_total = stats.frame_total.saturating_add(elapsed);
@@ -123,7 +149,9 @@ impl ScriptProfile {
 
     pub(crate) fn count(&mut self, name: &str, amount: f64) {
         let known = self.counters.contains_key(name);
-        if !self.admits(name, known) { return; }
+        if !self.admits(name, known) {
+            return;
+        }
         let stats = self.counters.entry(name.to_string()).or_default();
         stats.total += amount;
         stats.frame += amount;
@@ -168,30 +196,48 @@ impl ScriptProfile {
     }
 
     pub(crate) fn apply(&self, report: &mut PerformanceReport) {
-        let mut spans: Vec<SpanCost> = self.spans.iter().map(|(name, s)| {
-            let mut recent: Vec<Duration> = s.recent.iter().copied().collect();
-            recent.sort();
-            let p95 = recent.get((recent.len() * 95).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default();
-            SpanCost {
-                name: name.clone(), calls: s.calls, total_ms: millis(s.total),
-                mean_ms: millis(s.total.div_f64(s.calls.max(1) as f64)), p95_ms: millis(p95), max_ms: millis(s.max),
-                heap_growth_bytes: s.heap_growth,
-            }
-        }).collect();
+        let mut spans: Vec<SpanCost> = self
+            .spans
+            .iter()
+            .map(|(name, s)| {
+                let mut recent: Vec<Duration> = s.recent.iter().copied().collect();
+                recent.sort();
+                let p95 = recent.get((recent.len() * 95).div_ceil(100).saturating_sub(1)).copied().unwrap_or_default();
+                SpanCost {
+                    name: name.clone(),
+                    calls: s.calls,
+                    total_ms: millis(s.total),
+                    mean_ms: millis(s.total.div_f64(s.calls.max(1) as f64)),
+                    p95_ms: millis(p95),
+                    max_ms: millis(s.max),
+                    heap_growth_bytes: s.heap_growth,
+                }
+            })
+            .collect();
         spans.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms).then_with(|| a.name.cmp(&b.name)));
         report.spans = spans;
-        report.counters = self.counters.iter().map(|(name, c)| CounterTotal {
-            name: name.clone(), total: c.total,
-            per_frame_mean: if self.frames == 0 { c.frame } else { c.total / self.frames as f64 },
-            per_frame_max: c.frame_max.max(c.frame),
-        }).collect();
+        report.counters = self
+            .counters
+            .iter()
+            .map(|(name, c)| CounterTotal {
+                name: name.clone(),
+                total: c.total,
+                per_frame_mean: if self.frames == 0 { c.frame } else { c.total / self.frames as f64 },
+                per_frame_max: c.frame_max.max(c.frame),
+            })
+            .collect();
         if !self.dropped.is_empty() {
-            report.notes.push(format!("api.profile keeps {MAX_PROFILE_NAMES} names; dropped: {}",
-                self.dropped.iter().cloned().collect::<Vec<_>>().join(", ")));
+            report.notes.push(format!(
+                "api.profile keeps {MAX_PROFILE_NAMES} names; dropped: {}",
+                self.dropped.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
         }
         report.marks = self.marks.clone();
         if self.dropped_marks > 0 {
-            report.notes.push(format!("api.profile.mark keeps {MAX_PROFILE_MARKS} marks; {} later marks were dropped (mark milestones, not every frame)", self.dropped_marks));
+            report.notes.push(format!(
+                "api.profile.mark keeps {MAX_PROFILE_MARKS} marks; {} later marks were dropped (mark milestones, not every frame)",
+                self.dropped_marks
+            ));
         }
     }
 }

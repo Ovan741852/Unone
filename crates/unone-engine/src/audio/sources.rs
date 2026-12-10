@@ -51,14 +51,10 @@ impl AudioBus {
                 source.phase_started_frame = source.phase_started_frame.saturating_add(1);
             }
         }
-        self.loops.retain(|source| {
-            source.phase != AudioPhase::FadingOut
-                || frame < source.phase_started_frame + u64::from(source.phase_frames)
-        });
+        self.loops
+            .retain(|source| source.phase != AudioPhase::FadingOut || frame < source.phase_started_frame + u64::from(source.phase_frames));
         for source in &mut self.loops {
-            if source.phase == AudioPhase::FadingIn
-                && frame >= source.phase_started_frame + u64::from(source.phase_frames)
-            {
+            if source.phase == AudioPhase::FadingIn && frame >= source.phase_started_frame + u64::from(source.phase_frames) {
                 source.phase = AudioPhase::Playing;
                 source.phase_started_frame = frame;
                 source.phase_frames = 0;
@@ -72,12 +68,7 @@ impl AudioBus {
     }
 
     /// Fire a one-shot. It exists for this frame only.
-    pub fn play(
-        &mut self,
-        asset: &str,
-        options: &AudioOptions,
-        frame: u64,
-    ) -> Result<String, String> {
+    pub fn play(&mut self, asset: &str, options: &AudioOptions, frame: u64) -> Result<String, String> {
         let (volume, speed) = self.check(asset, options)?;
         let handle = self.allocate_handle();
         self.events.push(play_event(&handle, asset, options, (volume, speed), (false, false), frame));
@@ -85,24 +76,14 @@ impl AudioBus {
     }
 
     /// Start a loop, applying the category's rules first.
-    pub fn start_loop(
-        &mut self,
-        asset: &str,
-        options: &AudioOptions,
-        frame: u64,
-    ) -> Result<String, String> {
+    pub fn start_loop(&mut self, asset: &str, options: &AudioOptions, frame: u64) -> Result<String, String> {
         self.start_source(asset, options, frame, false)
     }
 
     /// Start a voice: a clip played once that the game keeps hold of, so it can
     /// be changed and stopped while it plays. It counts as a live source until
     /// `stop`, which the game calls when it knows the clip is over.
-    pub fn start_voice(
-        &mut self,
-        asset: &str,
-        options: &AudioOptions,
-        frame: u64,
-    ) -> Result<String, String> {
+    pub fn start_voice(&mut self, asset: &str, options: &AudioOptions, frame: u64) -> Result<String, String> {
         self.start_source(asset, options, frame, true)
     }
 
@@ -140,29 +121,15 @@ impl AudioBus {
         Ok(true)
     }
 
-    fn start_source(
-        &mut self,
-        asset: &str,
-        options: &AudioOptions,
-        frame: u64,
-        once: bool,
-    ) -> Result<String, String> {
+    fn start_source(&mut self, asset: &str, options: &AudioOptions, frame: u64, once: bool) -> Result<String, String> {
         let (volume, speed) = self.check(asset, options)?;
-        let rules = options
-            .category
-            .as_ref()
-            .map(|name| self.config.category(name))
-            .unwrap_or_default();
+        let rules = options.category.as_ref().map(|name| self.config.category(name)).unwrap_or_default();
         if rules.exclusive
             && let Some(category) = &options.category
         {
             self.stop_matching(frame, |source| source.category.as_deref() == Some(category.as_str()));
         }
-        let live = self
-            .loops
-            .iter()
-            .filter(|source| source.phase != AudioPhase::FadingOut)
-            .count();
+        let live = self.loops.iter().filter(|source| source.phase != AudioPhase::FadingOut).count();
         if live >= MAX_LIVE_AUDIO_LOOPS {
             return Err(format!(
                 "No more than {MAX_LIVE_AUDIO_LOOPS} loops may play at once; stop loops that are no longer needed with api.audio.stop first."
@@ -182,11 +149,7 @@ impl AudioBus {
             pan: options.pan.unwrap_or(0.0),
             once,
             started_frame: frame,
-            phase: if fade_in > 0 {
-                AudioPhase::FadingIn
-            } else {
-                AudioPhase::Playing
-            },
+            phase: if fade_in > 0 { AudioPhase::FadingIn } else { AudioPhase::Playing },
             phase_started_frame: frame,
             phase_frames: fade_in,
         });
@@ -199,18 +162,10 @@ impl AudioBus {
     /// Reports whether the handle was playing. With a fade the source stays in
     /// the list while it fades out, so "stopped" does not mean "already silent".
     pub fn stop(&mut self, handle: &str, frame: u64) -> bool {
-        let Some(index) = self
-            .loops
-            .iter()
-            .position(|source| source.handle == handle && source.phase != AudioPhase::FadingOut)
-        else {
+        let Some(index) = self.loops.iter().position(|source| source.handle == handle && source.phase != AudioPhase::FadingOut) else {
             return false;
         };
-        let fade_out = self.loops[index]
-            .category
-            .as_ref()
-            .map(|name| self.config.category(name).fade_out_frames)
-            .unwrap_or(0);
+        let fade_out = self.loops[index].category.as_ref().map(|name| self.config.category(name).fade_out_frames).unwrap_or(0);
         let source = &mut self.loops[index];
         let event = AudioEvent {
             kind: AudioEventKind::Stop,
@@ -299,9 +254,7 @@ impl AudioBus {
             };
             match position_of(&entity) {
                 Some(position) => source.position = Some(position),
-                None if source.phase != AudioPhase::FadingOut => {
-                    orphaned.push(source.handle.clone())
-                }
+                None if source.phase != AudioPhase::FadingOut => orphaned.push(source.handle.clone()),
                 None => {}
             }
         }

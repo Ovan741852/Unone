@@ -2,10 +2,10 @@
 //! face's variation as a simple quadratic glyph, and the bounds, maxima and
 //! metrics that follow from the redrawn glyphs.
 
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use ttf_parser::{GlyphId, OutlineBuilder};
 
-use super::{be16, component_positions, Source};
+use super::{Source, be16, component_positions};
 
 /// A glyph redrawn as a simple TrueType glyph.
 pub(super) struct Drawn {
@@ -25,14 +25,22 @@ struct Contours {
 }
 
 impl OutlineBuilder for Contours {
-    fn move_to(&mut self, x: f32, y: f32) { self.contours.push(vec![(x, y, true)]); }
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.contours.push(vec![(x, y, true)]);
+    }
     fn line_to(&mut self, x: f32, y: f32) {
-        if let Some(contour) = self.contours.last_mut() { contour.push((x, y, true)); }
+        if let Some(contour) = self.contours.last_mut() {
+            contour.push((x, y, true));
+        }
     }
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        if let Some(contour) = self.contours.last_mut() { contour.extend([(x1, y1, false), (x, y, true)]); }
+        if let Some(contour) = self.contours.last_mut() {
+            contour.extend([(x1, y1, false), (x, y, true)]);
+        }
     }
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) { self.cubic = true; }
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {
+        self.cubic = true;
+    }
     fn close(&mut self) {}
 }
 
@@ -40,10 +48,14 @@ impl OutlineBuilder for Contours {
 /// composites expanded in drawing order. `None` when they cannot be read.
 pub(super) fn stored_points(source: &Source, gid: usize, depth: usize) -> Option<Vec<Vec<bool>>> {
     let data = source.glyph(gid).ok()?;
-    if data.is_empty() { return Some(Vec::new()); }
+    if data.is_empty() {
+        return Some(Vec::new());
+    }
     let contours = be16(data, 0).ok()? as i16;
     if contours < 0 {
-        if depth > 8 { return None; }
+        if depth > 8 {
+            return None;
+        }
         let mut all = Vec::new();
         for position in component_positions(data).ok()? {
             all.extend(stored_points(source, be16(data, position).ok()? as usize, depth + 1)?);
@@ -57,12 +69,25 @@ pub(super) fn stored_points(source: &Source, gid: usize, depth: usize) -> Option
     while flags.len() < total {
         let flag = *data.get(at)?;
         at += 1;
-        let repeat = if flag & 0x08 != 0 { at += 1; *data.get(at - 1)? as usize } else { 0 };
+        let repeat = if flag & 0x08 != 0 {
+            at += 1;
+            *data.get(at - 1)? as usize
+        } else {
+            0
+        };
         flags.extend(std::iter::repeat_n(flag & 0x01 != 0, repeat + 1));
     }
     flags.truncate(total);
     let mut start = 0;
-    Some(ends.iter().map(|&end| { let contour = flags.get(start..=end).unwrap_or_default().to_vec(); start = end + 1; contour }).collect())
+    Some(
+        ends.iter()
+            .map(|&end| {
+                let contour = flags.get(start..=end).unwrap_or_default().to_vec();
+                start = end + 1;
+                contour
+            })
+            .collect(),
+    )
 }
 
 /// What ttf-parser emits for a contour of stored points with these flags:
@@ -73,13 +98,26 @@ fn emitted(flags: &[bool]) -> Vec<(Option<usize>, bool)> {
     let (mut first_on, mut first_off, mut last_off): (Option<Option<usize>>, Option<usize>, Option<usize>) = (None, None, None);
     for (index, &on) in flags.iter().enumerate() {
         if first_on.is_none() {
-            if on { first_on = Some(Some(index)); out.push((Some(index), true)); }
-            else if first_off.is_some() { first_on = Some(None); last_off = Some(index); out.push((None, true)); }
-            else { first_off = Some(index); }
+            if on {
+                first_on = Some(Some(index));
+                out.push((Some(index), true));
+            } else if first_off.is_some() {
+                first_on = Some(None);
+                last_off = Some(index);
+                out.push((None, true));
+            } else {
+                first_off = Some(index);
+            }
         } else {
             match (last_off, on) {
-                (Some(control), true) => { last_off = None; out.extend([(Some(control), false), (Some(index), true)]); }
-                (Some(control), false) => { last_off = Some(index); out.extend([(Some(control), false), (None, true)]); }
+                (Some(control), true) => {
+                    last_off = None;
+                    out.extend([(Some(control), false), (Some(index), true)]);
+                }
+                (Some(control), false) => {
+                    last_off = Some(index);
+                    out.extend([(Some(control), false), (None, true)]);
+                }
                 (None, true) => out.push((Some(index), true)),
                 (None, false) => last_off = Some(index),
             }
@@ -104,7 +142,9 @@ fn emitted(flags: &[bool]) -> Vec<(Option<usize>, bool)> {
 /// what was drawn. `None` is an empty glyph (a space).
 pub(super) fn draw(face: &ttf_parser::Face, glyph: GlyphId, stored: Option<Vec<Vec<bool>>>) -> Result<Option<Drawn>> {
     let mut drawing = Contours::default();
-    if face.outline_glyph(glyph, &mut drawing).is_none() { return Ok(None); }
+    if face.outline_glyph(glyph, &mut drawing).is_none() {
+        return Ok(None);
+    }
     ensure!(!drawing.cubic, "UI_FONT_SUBSET_UNSUPPORTED: glyph {} has cubic curves", glyph.0);
     let stored = stored.filter(|stored| stored.len() == drawing.contours.len());
     let mut contours: Vec<Vec<(i16, i16, bool)>> = Vec::new();
@@ -113,9 +153,13 @@ pub(super) fn draw(face: &ttf_parser::Face, glyph: GlyphId, stored: Option<Vec<V
             Some(points) => points,
             None => drawn_contour(contour),
         };
-        if !points.is_empty() { contours.push(points); }
+        if !points.is_empty() {
+            contours.push(points);
+        }
     }
-    if contours.is_empty() { return Ok(None); }
+    if contours.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(encode(&contours)))
 }
 
@@ -127,12 +171,16 @@ fn round((x, y, on): (f32, f32, bool)) -> (i32, i32, bool) {
 /// lines up with what the stored flags emit.
 fn stored_contour(contour: &[(f32, f32, bool)], flags: &[bool]) -> Option<Vec<(i16, i16, bool)>> {
     let template = emitted(flags);
-    if !(template.len() == contour.len() && template.iter().zip(contour).all(|(t, d)| t.1 == d.2)) { return None; }
-    let points: Option<Vec<(i16, i16, bool)>> = (0..flags.len()).map(|point| {
-        let at = template.iter().position(|t| t.0 == Some(point))?;
-        let (x, y, _) = round(contour[at]);
-        Some((x as i16, y as i16, flags[point]))
-    }).collect();
+    if !(template.len() == contour.len() && template.iter().zip(contour).all(|(t, d)| t.1 == d.2)) {
+        return None;
+    }
+    let points: Option<Vec<(i16, i16, bool)>> = (0..flags.len())
+        .map(|point| {
+            let at = template.iter().position(|t| t.0 == Some(point))?;
+            let (x, y, _) = round(contour[at]);
+            Some((x as i16, y as i16, flags[point]))
+        })
+        .collect();
     points.filter(|points| !points.is_empty())
 }
 
@@ -143,28 +191,40 @@ fn drawn_contour(mut contour: Vec<(f32, f32, bool)>) -> Vec<(i16, i16, bool)> {
     // The closing segment ends where the contour began.
     if contour.len() > 1 {
         let (first, last) = (contour[0], contour[contour.len() - 1]);
-        if last.2 && same(first.0, last.0) && same(first.1, last.1) { contour.pop(); }
+        if last.2 && same(first.0, last.0) && same(first.1, last.1) {
+            contour.pop();
+        }
     }
     let rounded: Vec<(i32, i32, bool)> = contour.iter().map(|&point| round(point)).collect();
     // An on-curve point exactly halfway between two control points (after
     // rounding) is implied and need not be written. The first point stays,
     // so the contour starts where it did.
     let count = rounded.len();
-    (0..count).filter(|&index| {
-        let (x, y, on) = rounded[index];
-        let (before, after) = (rounded[(index + count - 1) % count], rounded[(index + 1) % count]);
-        index == 0 || !(on && !before.2 && !after.2 && before.0 + after.0 == 2 * x && before.1 + after.1 == 2 * y)
-    }).map(|index| (rounded[index].0 as i16, rounded[index].1 as i16, rounded[index].2)).collect()
+    (0..count)
+        .filter(|&index| {
+            let (x, y, on) = rounded[index];
+            let (before, after) = (rounded[(index + count - 1) % count], rounded[(index + 1) % count]);
+            index == 0 || !(on && !before.2 && !after.2 && before.0 + after.0 == 2 * x && before.1 + after.1 == 2 * y)
+        })
+        .map(|index| (rounded[index].0 as i16, rounded[index].1 as i16, rounded[index].2))
+        .collect()
 }
 
 /// The glyph bytes of these contours: header, end points, no instructions,
 /// then flags (short and repeated encodings) and x and y deltas.
 fn encode(contours: &[Vec<(i16, i16, bool)>]) -> Drawn {
     let all = || contours.iter().flatten();
-    let bounds = [all().map(|p| p.0).min().unwrap(), all().map(|p| p.1).min().unwrap(), all().map(|p| p.0).max().unwrap(), all().map(|p| p.1).max().unwrap()];
+    let bounds = [
+        all().map(|p| p.0).min().unwrap(),
+        all().map(|p| p.1).min().unwrap(),
+        all().map(|p| p.0).max().unwrap(),
+        all().map(|p| p.1).max().unwrap(),
+    ];
     let mut data = Vec::new();
     data.extend_from_slice(&(contours.len() as i16).to_be_bytes());
-    for value in bounds { data.extend_from_slice(&value.to_be_bytes()); }
+    for value in bounds {
+        data.extend_from_slice(&value.to_be_bytes());
+    }
     let mut end = 0usize;
     for contour in contours {
         end += contour.len();
@@ -177,9 +237,14 @@ fn encode(contours: &[Vec<(i16, i16, bool)>]) -> Drawn {
     for &(px, py, on) in all() {
         let mut flag = u8::from(on);
         for (delta, short, same_or_positive, out) in [(i32::from(px) - x, 0x02, 0x10, &mut xs), (i32::from(py) - y, 0x04, 0x20, &mut ys)] {
-            if delta == 0 { flag |= same_or_positive; }
-            else if delta.abs() <= 255 { flag |= short | if delta > 0 { same_or_positive } else { 0 }; out.push(delta.unsigned_abs() as u8); }
-            else { out.extend_from_slice(&(delta as i16).to_be_bytes()); }
+            if delta == 0 {
+                flag |= same_or_positive;
+            } else if delta.abs() <= 255 {
+                flag |= short | if delta > 0 { same_or_positive } else { 0 };
+                out.push(delta.unsigned_abs() as u8);
+            } else {
+                out.extend_from_slice(&(delta as i16).to_be_bytes());
+            }
         }
         (x, y) = (i32::from(px), i32::from(py));
         flags.push(flag);
@@ -187,7 +252,11 @@ fn encode(contours: &[Vec<(i16, i16, bool)>]) -> Drawn {
     let mut index = 0;
     while index < flags.len() {
         let run = flags[index..].iter().take(256).take_while(|&&flag| flag == flags[index]).count();
-        if run > 1 { data.extend_from_slice(&[flags[index] | 0x08, (run - 1) as u8]); } else { data.push(flags[index]); }
+        if run > 1 {
+            data.extend_from_slice(&[flags[index] | 0x08, (run - 1) as u8]);
+        } else {
+            data.push(flags[index]);
+        }
         index += run;
     }
     data.extend_from_slice(&xs);
@@ -200,7 +269,12 @@ fn encode(contours: &[Vec<(i16, i16, bool)>]) -> Drawn {
 pub(super) fn write_maxima(head: &mut [u8], maxp: &mut [u8], drawn: &[Option<Drawn>]) {
     let boxes: Vec<[i16; 4]> = drawn.iter().flatten().map(|drawn| drawn.bounds).collect();
     if !boxes.is_empty() {
-        let bounds = [boxes.iter().map(|b| b[0]).min(), boxes.iter().map(|b| b[1]).min(), boxes.iter().map(|b| b[2]).max(), boxes.iter().map(|b| b[3]).max()];
+        let bounds = [
+            boxes.iter().map(|b| b[0]).min(),
+            boxes.iter().map(|b| b[1]).min(),
+            boxes.iter().map(|b| b[2]).max(),
+            boxes.iter().map(|b| b[3]).max(),
+        ];
         for (index, value) in bounds.into_iter().flatten().enumerate() {
             head[36 + index * 2..38 + index * 2].copy_from_slice(&value.to_be_bytes());
         }
@@ -231,7 +305,9 @@ pub(super) fn instance_metrics(
             // Keep each glyph's vertical origin (top of its box plus the top bearing).
             let original = source.glyph(old as usize)?;
             let side = match (drawn, original.len() >= 10) {
-                (Some(drawn), true) => ((be16(original, 8)? as i16 as i32 + values[index].1 as i16 as i32) - drawn.bounds[3] as i32) as i16 as u16,
+                (Some(drawn), true) => {
+                    ((be16(original, 8)? as i16 as i32 + values[index].1 as i16 as i32) - drawn.bounds[3] as i32) as i16 as u16
+                }
                 _ => values[index].1,
             };
             values[index] = (face.glyph_ver_advance(GlyphId(old)).unwrap_or(values[index].0), side);

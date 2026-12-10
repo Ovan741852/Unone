@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use super::placement::{RawOffset, RawSize, UiViewport};
 use super::{
-    UiAnchor, UiBackgroundScope, UiBudget, UiFollow, UiImageFit, UiImageQuad, UiImageTransform,
-    UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle,
+    UiAnchor, UiBackgroundScope, UiBudget, UiFollow, UiImageFit, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag,
+    UiStyle,
 };
 
 /// Refuses a field set to null anywhere in the tree. Typed parsing would read
@@ -53,7 +53,11 @@ fn has_null_field(value: &Value) -> bool {
 /// like capacity paths: `root.children[0].style.font_size`. Only runs once one
 /// is known to exist.
 fn null_field_path(root: &Value) -> String {
-    enum Step<'a> { Root, Key(&'a str), Index(usize) }
+    enum Step<'a> {
+        Root,
+        Key(&'a str),
+        Index(usize),
+    }
     // Every value reached, with the entry of the value that holds it.
     let mut steps = vec![(0, Step::Root, root)];
     let mut stack = vec![0];
@@ -63,7 +67,11 @@ fn null_field_path(root: &Value) -> String {
             let mut path = Vec::new();
             let mut entry = at;
             while entry != 0 {
-                path.push(match steps[entry].1 { Step::Key(key) => format!(".{key}"), Step::Index(index) => format!("[{index}]"), Step::Root => String::new() });
+                path.push(match steps[entry].1 {
+                    Step::Key(key) => format!(".{key}"),
+                    Step::Index(index) => format!("[{index}]"),
+                    Step::Root => String::new(),
+                });
                 entry = steps[entry].0;
             }
             path.push("root".into());

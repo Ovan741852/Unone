@@ -8,13 +8,21 @@
 const BLOCK: usize = 4096;
 const MAX_PARTITION_ORDER: u32 = 8;
 
-struct Bits { bytes: Vec<u8>, acc: u64, used: u32 }
+struct Bits {
+    bytes: Vec<u8>,
+    acc: u64,
+    used: u32,
+}
 
 impl Bits {
-    fn new() -> Self { Self { bytes: Vec::new(), acc: 0, used: 0 } }
+    fn new() -> Self {
+        Self { bytes: Vec::new(), acc: 0, used: 0 }
+    }
     fn put(&mut self, value: u64, count: u32) {
         debug_assert!(count <= 32);
-        if count == 0 { return; }
+        if count == 0 {
+            return;
+        }
         self.acc = (self.acc << count) | (value & ((1u64 << count) - 1));
         self.used += count;
         while self.used >= 8 {
@@ -23,20 +31,31 @@ impl Bits {
         }
         self.acc &= (1u64 << self.used) - 1;
     }
-    fn signed(&mut self, value: i64, count: u32) { self.put(value as u64, count); }
+    fn signed(&mut self, value: i64, count: u32) {
+        self.put(value as u64, count);
+    }
     fn unary(&mut self, zeros: u64) {
         let mut left = zeros;
-        while left >= 32 { self.put(0, 32); left -= 32; }
+        while left >= 32 {
+            self.put(0, 32);
+            left -= 32;
+        }
         self.put(1, left as u32 + 1);
     }
-    fn align(&mut self) { if self.used > 0 { self.put(0, 8 - self.used); } }
+    fn align(&mut self) {
+        if self.used > 0 {
+            self.put(0, 8 - self.used);
+        }
+    }
 }
 
 fn crc8(bytes: &[u8]) -> u8 {
     let mut crc = 0u8;
     for &b in bytes {
         crc ^= b;
-        for _ in 0..8 { crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x07 } else { crc << 1 }; }
+        for _ in 0..8 {
+            crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x07 } else { crc << 1 };
+        }
     }
     crc
 }
@@ -45,13 +64,19 @@ fn crc16(bytes: &[u8]) -> u16 {
     let mut crc = 0u16;
     for &b in bytes {
         crc ^= u16::from(b) << 8;
-        for _ in 0..8 { crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x8005 } else { crc << 1 }; }
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x8005 } else { crc << 1 };
+        }
     }
     crc
 }
 
 /// PCM samples of a RIFF WAVE file, as signed integers by channel.
-pub(crate) struct Pcm { pub(crate) rate: u32, pub(crate) bits: u32, pub(crate) channels: Vec<Vec<i32>> }
+pub(crate) struct Pcm {
+    pub(crate) rate: u32,
+    pub(crate) bits: u32,
+    pub(crate) channels: Vec<Vec<i32>>,
+}
 
 pub(crate) fn read_wav(wav: &[u8]) -> Result<Pcm, String> {
     let u16le = |at: usize| u16::from_le_bytes([wav[at], wav[at + 1]]);
@@ -80,7 +105,9 @@ pub(crate) fn read_wav(wav: &[u8]) -> Result<Pcm, String> {
     // 0xFFFE (extensible) is PCM when its subformat GUID starts with 1.
     let pcm = tag == 1 || (tag == 0xFFFE && format + 26 <= wav.len() && u16le(format + 24) == 1);
     if !pcm || !matches!(bits, 8 | 16 | 24) || !(1..=8).contains(&channels) || rate == 0 || rate > 655_350 {
-        return Err(format!("unsupported WAVE format (tag {tag:#x}, {channels} channels, {bits} bits, {rate} Hz): PCM 8, 16 or 24 bits, 1 to 8 channels"));
+        return Err(format!(
+            "unsupported WAVE format (tag {tag:#x}, {channels} channels, {bits} bits, {rate} Hz): PCM 8, 16 or 24 bits, 1 to 8 channels"
+        ));
     }
     let width = bits as usize / 8;
     let frames = data.len() / (width * channels);
@@ -98,27 +125,33 @@ pub(crate) fn read_wav(wav: &[u8]) -> Result<Pcm, String> {
     Ok(Pcm { rate, bits, channels: out })
 }
 
-fn zigzag(r: i64) -> u64 { ((r << 1) ^ (r >> 63)) as u64 }
+fn zigzag(r: i64) -> u64 {
+    ((r << 1) ^ (r >> 63)) as u64
+}
 
 /// Residuals of the fixed predictor of `order` (samples from `order` on).
 fn residuals(x: &[i32], order: usize) -> Vec<i64> {
-    (order..x.len()).map(|n| {
-        let s = |k: usize| i64::from(x[n - k]);
-        match order {
-            0 => s(0),
-            1 => s(0) - s(1),
-            2 => s(0) - 2 * s(1) + s(2),
-            3 => s(0) - 3 * s(1) + 3 * s(2) - s(3),
-            _ => s(0) - 4 * s(1) + 6 * s(2) - 4 * s(3) + s(4),
-        }
-    }).collect()
+    (order..x.len())
+        .map(|n| {
+            let s = |k: usize| i64::from(x[n - k]);
+            match order {
+                0 => s(0),
+                1 => s(0) - s(1),
+                2 => s(0) - 2 * s(1) + s(2),
+                3 => s(0) - 3 * s(1) + 3 * s(2) - s(3),
+                _ => s(0) - 4 * s(1) + 6 * s(2) - 4 * s(3) + s(4),
+            }
+        })
+        .collect()
 }
 
 /// The cheapest partitioning of residuals: (partition order, Rice parameters, bits).
 fn partition(res: &[i64], order: usize, block: usize) -> (u32, Vec<u32>, u64) {
     let mut best: Option<(u32, Vec<u32>, u64)> = None;
     let mut max = 0;
-    while max < MAX_PARTITION_ORDER && block.is_multiple_of(2 << max) && (block >> (max + 1)) > order { max += 1; }
+    while max < MAX_PARTITION_ORDER && block.is_multiple_of(2 << max) && (block >> (max + 1)) > order {
+        max += 1;
+    }
     for p in 0..=max {
         let parts = 1usize << p;
         let size = block >> p;
@@ -135,38 +168,60 @@ fn partition(res: &[i64], order: usize, block: usize) -> (u32, Vec<u32>, u64) {
             let mut chosen = (0u32, u64::MAX);
             for k in guess.saturating_sub(1)..=(guess + 1).min(30) {
                 let cost: u64 = slice.iter().map(|&r| (zigzag(r) >> k) + 1 + u64::from(k)).sum();
-                if cost < chosen.1 { chosen = (k, cost); }
+                if cost < chosen.1 {
+                    chosen = (k, cost);
+                }
             }
             params.push(chosen.0);
             bits += chosen.1 + 5;
         }
-        if best.as_ref().is_none_or(|b| bits < b.2) { best = Some((p, params, bits)); }
+        if best.as_ref().is_none_or(|b| bits < b.2) {
+            best = Some((p, params, bits));
+        }
     }
     best.expect("partition order 0 always fits")
 }
 
 /// One channel's cheapest subframe: (bits, writer).
-enum Subframe { Constant(i32), Verbatim, Fixed { order: usize, res: Vec<i64>, p: u32, params: Vec<u32> } }
+enum Subframe {
+    Constant(i32),
+    Verbatim,
+    Fixed { order: usize, res: Vec<i64>, p: u32, params: Vec<u32> },
+}
 
 fn plan(x: &[i32], bps: u32) -> (u64, Subframe) {
-    if x.iter().all(|&s| s == x[0]) { return (8 + u64::from(bps), Subframe::Constant(x[0])); }
+    if x.iter().all(|&s| s == x[0]) {
+        return (8 + u64::from(bps), Subframe::Constant(x[0]));
+    }
     let mut best = (8 + u64::from(bps) * x.len() as u64, Subframe::Verbatim);
     for order in 0..=4.min(x.len() - 1) {
         let res = residuals(x, order);
         let (p, params, bits) = partition(&res, order, x.len());
         let total = 8 + u64::from(bps) * order as u64 + 6 + bits;
-        if total < best.0 { best = (total, Subframe::Fixed { order, res, p, params }); }
+        if total < best.0 {
+            best = (total, Subframe::Fixed { order, res, p, params });
+        }
     }
     best
 }
 
 fn write_subframe(out: &mut Bits, x: &[i32], bps: u32, sub: &Subframe) {
     match sub {
-        Subframe::Constant(v) => { out.put(0, 8); out.signed(i64::from(*v), bps); }
-        Subframe::Verbatim => { out.put(0b0000_0010, 8); for &s in x { out.signed(i64::from(s), bps); } }
+        Subframe::Constant(v) => {
+            out.put(0, 8);
+            out.signed(i64::from(*v), bps);
+        }
+        Subframe::Verbatim => {
+            out.put(0b0000_0010, 8);
+            for &s in x {
+                out.signed(i64::from(s), bps);
+            }
+        }
         Subframe::Fixed { order, res, p, params } => {
             out.put(0b0001_0000 | (*order as u64) << 1, 8);
-            for &s in &x[..*order] { out.signed(i64::from(s), bps); }
+            for &s in &x[..*order] {
+                out.signed(i64::from(s), bps);
+            }
             let wide = params.iter().any(|&k| k > 14);
             out.put(u64::from(wide), 2);
             out.put(u64::from(*p), 4);
@@ -187,11 +242,18 @@ fn write_subframe(out: &mut Bits, x: &[i32], bps: u32, sub: &Subframe) {
 }
 
 fn utf8_number(out: &mut Vec<u8>, n: u64) {
-    if n < 0x80 { out.push(n as u8); return; }
+    if n < 0x80 {
+        out.push(n as u8);
+        return;
+    }
     let mut extra = 1;
-    while n >= 1u64 << (5 * extra + 6) { extra += 1; }
+    while n >= 1u64 << (5 * extra + 6) {
+        extra += 1;
+    }
     out.push(((0xFF00u32 >> (extra + 1)) as u8) | (n >> (6 * extra)) as u8);
-    for i in (0..extra).rev() { out.push(0x80 | ((n >> (6 * i)) & 0x3F) as u8); }
+    for i in (0..extra).rev() {
+        out.push(0x80 | ((n >> (6 * i)) & 0x3F) as u8);
+    }
 }
 
 /// The FLAC stream of a PCM WAV file's samples.
@@ -199,10 +261,24 @@ pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
     let pcm = read_wav(wav)?;
     let total = pcm.channels[0].len();
     let rate_code: u8 = match pcm.rate {
-        88200 => 1, 176400 => 2, 192000 => 3, 8000 => 4, 16000 => 5, 22050 => 6, 24000 => 7,
-        32000 => 8, 44100 => 9, 48000 => 10, 96000 => 11, _ => 0,
+        88200 => 1,
+        176400 => 2,
+        192000 => 3,
+        8000 => 4,
+        16000 => 5,
+        22050 => 6,
+        24000 => 7,
+        32000 => 8,
+        44100 => 9,
+        48000 => 10,
+        96000 => 11,
+        _ => 0,
     };
-    let size_code: u8 = match pcm.bits { 8 => 1, 16 => 4, _ => 6 };
+    let size_code: u8 = match pcm.bits {
+        8 => 1,
+        16 => 4,
+        _ => 6,
+    };
     let mut frames = Vec::new();
     let (mut min_frame, mut max_frame) = (u32::MAX, 0u32);
     for (number, start) in (0..total).step_by(BLOCK).enumerate() {
@@ -213,7 +289,9 @@ pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
         max_frame = max_frame.max(frame.len() as u32);
         frames.extend_from_slice(&frame);
     }
-    if total == 0 { min_frame = 0; }
+    if total == 0 {
+        min_frame = 0;
+    }
     let mut out = b"fLaC".to_vec();
     // STREAMINFO, the last metadata block; MD5 left zero (not computed).
     out.extend_from_slice(&[0x80, 0, 0, 34]);
@@ -231,11 +309,17 @@ fn encode_frame(block: &[&[i32]], number: u64, bps: u32, (rate_code, size_code):
     header.push(size_bits << 4 | rate_code);
     header.push(assignment << 4 | size_code << 1);
     utf8_number(&mut header, number);
-    if let Some(tail) = size_tail { header.extend_from_slice(&tail.to_be_bytes()); }
+    if let Some(tail) = size_tail {
+        header.extend_from_slice(&tail.to_be_bytes());
+    }
     header.push(crc8(&header));
     let mut bits = Bits::new();
-    for &b in &header { bits.put(u64::from(b), 8); }
-    for (samples, width, sub) in &subframes { write_subframe(&mut bits, samples, *width, sub); }
+    for &b in &header {
+        bits.put(u64::from(b), 8);
+    }
+    for (samples, width, sub) in &subframes {
+        write_subframe(&mut bits, samples, *width, sub);
+    }
     bits.align();
     let mut frame = bits.bytes;
     let crc = crc16(&frame);
@@ -280,7 +364,9 @@ fn stream_info(pcm: &Pcm, (min_frame, max_frame): (u32, u32)) -> Vec<u8> {
     info.put(u64::from(pcm.bits) - 1, 5);
     info.put(total as u64 >> 32, 4);
     info.put(total as u64 & 0xFFFF_FFFF, 32);
-    for _ in 0..4 { info.put(0, 32); }
+    for _ in 0..4 {
+        info.put(0, 32);
+    }
     info.bytes
 }
 
@@ -323,7 +409,10 @@ mod tests {
         out
     }
 
-    struct Reader<'a> { bytes: &'a [u8], bit: usize }
+    struct Reader<'a> {
+        bytes: &'a [u8],
+        bit: usize,
+    }
     impl Reader<'_> {
         fn get(&mut self, n: u32) -> u64 {
             let mut v = 0;
@@ -333,8 +422,17 @@ mod tests {
             }
             v
         }
-        fn signed(&mut self, n: u32) -> i64 { let v = self.get(n); ((v << (64 - n)) as i64) >> (64 - n) }
-        fn unary(&mut self) -> u64 { let mut q = 0; while self.get(1) == 0 { q += 1; } q }
+        fn signed(&mut self, n: u32) -> i64 {
+            let v = self.get(n);
+            ((v << (64 - n)) as i64) >> (64 - n)
+        }
+        fn unary(&mut self) -> u64 {
+            let mut q = 0;
+            while self.get(1) == 0 {
+                q += 1;
+            }
+            q
+        }
     }
 
     /// The samples of a stream this encoder writes, checking every CRC (RFC 9639's decoding, the parts used).
@@ -342,7 +440,10 @@ mod tests {
         assert_eq!(&flac[..4], b"fLaC");
         assert_eq!(flac[4], 0x80);
         let mut r = Reader { bytes: &flac[8..42], bit: 0 };
-        r.get(16); r.get(16); r.get(24); r.get(24);
+        r.get(16);
+        r.get(16);
+        r.get(24);
+        r.get(24);
         let rate = r.get(20) as u32;
         let channels = r.get(3) as usize + 1;
         let bps = r.get(5) as u32 + 1;
@@ -361,12 +462,23 @@ mod tests {
             let first = r.get(8);
             let extra = (first as u8).leading_ones().saturating_sub(1);
             let mut frame = first & (0x7F >> extra);
-            for _ in 0..extra { frame = (frame << 6) | (r.get(8) & 0x3F); }
+            for _ in 0..extra {
+                frame = (frame << 6) | (r.get(8) & 0x3F);
+            }
             assert_eq!(frame, number);
-            let n = match size_code { 0b1100 => 4096, 0b0111 => r.get(16) as usize + 1, other => panic!("block size code {other}") };
+            let n = match size_code {
+                0b1100 => 4096,
+                0b0111 => r.get(16) as usize + 1,
+                other => panic!("block size code {other}"),
+            };
             let header_len = r.bit / 8;
             assert_eq!(r.get(8) as u8, crc8(&flac[at..at + header_len]));
-            let widths: Vec<u32> = (0..channels).map(|c| match (assignment, c) { (8, 1) | (9, 0) | (10, 1) => bps + 1, _ => bps }).collect();
+            let widths: Vec<u32> = (0..channels)
+                .map(|c| match (assignment, c) {
+                    (8, 1) | (9, 0) | (10, 1) => bps + 1,
+                    _ => bps,
+                })
+                .collect();
             let mut subs = Vec::new();
             for &w in &widths {
                 assert_eq!(r.get(1), 0);
@@ -377,11 +489,15 @@ mod tests {
                     let v = r.signed(w);
                     x.resize(n, v);
                 } else if kind == 1 {
-                    for _ in 0..n { x.push(r.signed(w)); }
+                    for _ in 0..n {
+                        x.push(r.signed(w));
+                    }
                 } else {
                     assert_eq!(kind & 0b11_1000, 0b00_1000);
                     let order = (kind & 7) as usize;
-                    for _ in 0..order { x.push(r.signed(w)); }
+                    for _ in 0..order {
+                        x.push(r.signed(w));
+                    }
                     let wide = r.get(2) == 1;
                     let p = r.get(4) as u32;
                     let mut res = Vec::new();
@@ -396,13 +512,21 @@ mod tests {
                     for e in res {
                         let m = x.len();
                         let s = |k: usize| x[m - k];
-                        let p = match order { 0 => 0, 1 => s(1), 2 => 2 * s(1) - s(2), 3 => 3 * s(1) - 3 * s(2) + s(3), _ => 4 * s(1) - 6 * s(2) + 4 * s(3) - s(4) };
+                        let p = match order {
+                            0 => 0,
+                            1 => s(1),
+                            2 => 2 * s(1) - s(2),
+                            3 => 3 * s(1) - 3 * s(2) + s(3),
+                            _ => 4 * s(1) - 6 * s(2) + 4 * s(3) - s(4),
+                        };
                         x.push(p + e);
                     }
                 }
                 subs.push(x);
             }
-            if !r.bit.is_multiple_of(8) { r.get(8 - (r.bit % 8) as u32); }
+            if !r.bit.is_multiple_of(8) {
+                r.get(8 - (r.bit % 8) as u32);
+            }
             let end = r.bit / 8;
             let crc = u16::from_be_bytes([flac[at + end], flac[at + end + 1]]);
             assert_eq!(crc, crc16(&flac[at..at + end]));
@@ -416,7 +540,9 @@ mod tests {
                     }
                     _ => subs.iter().map(|s| s[i]).collect(),
                 };
-                for (c, v) in samples.into_iter().enumerate() { out[c].push(v as i32); }
+                for (c, v) in samples.into_iter().enumerate() {
+                    out[c].push(v as i32);
+                }
             }
             at += end + 2;
             number += 1;

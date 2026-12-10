@@ -8,8 +8,7 @@ pub(crate) fn gestures_source() -> &'static str {
 }
 
 pub(crate) fn gestures_info() -> serde_json::Value {
-    serde_json::from_str(include_str!("../../../packages/unone-gestures/package.unone.json"))
-        .expect("bundled gestures package manifest")
+    serde_json::from_str(include_str!("../../../packages/unone-gestures/package.unone.json")).expect("bundled gestures package manifest")
 }
 
 #[cfg(feature = "ui")]
@@ -19,8 +18,7 @@ pub(crate) fn ui_components_source() -> &'static str {
 
 #[cfg(feature = "ui")]
 pub(crate) fn ui_components_info() -> serde_json::Value {
-    serde_json::from_str(include_str!("../../../packages/unone-ui/package.unone.json"))
-        .expect("bundled UI package manifest")
+    serde_json::from_str(include_str!("../../../packages/unone-ui/package.unone.json")).expect("bundled UI package manifest")
 }
 
 /// Every runtime package this binary bundles (name, version, kind, entry,
@@ -45,20 +43,15 @@ pub fn compiled_runtime_packages(settings: &SystemSettings) -> BTreeMap<String, 
     #[cfg(feature = "ui")]
     if settings.is_enabled("ui") {
         let info = ui_components_info();
-        packages.insert(
-            info["name"].as_str().expect("package name").to_owned(),
-            info["version"].as_str().expect("package version").to_owned(),
-        );
+        packages
+            .insert(info["name"].as_str().expect("package name").to_owned(), info["version"].as_str().expect("package version").to_owned());
     }
     #[cfg(not(feature = "ui"))]
     let _ = settings;
     packages
 }
 
-pub(crate) fn validate_runtime_packages(
-    required: &BTreeMap<String, String>,
-    settings: &SystemSettings,
-) -> Result<(), Box<Diagnostic>> {
+pub(crate) fn validate_runtime_packages(required: &BTreeMap<String, String>, settings: &SystemSettings) -> Result<(), Box<Diagnostic>> {
     let available = compiled_runtime_packages(settings);
     for (name, version) in required {
         if available.get(name) != Some(version) {
@@ -104,8 +97,14 @@ pub fn runtime_package_files() -> Vec<(&'static str, &'static str)> {
         ("docs/decisions/0038-shared-ui-styling.md", include_str!("../../../docs/decisions/0038-shared-ui-styling.md")),
         ("docs/decisions/0039-component-background-intent.md", include_str!("../../../docs/decisions/0039-component-background-intent.md")),
         ("docs/decisions/0040-official-ui-package.md", include_str!("../../../docs/decisions/0040-official-ui-package.md")),
-        ("docs/decisions/0042-official-slider-input-and-scroll-inertia.md", include_str!("../../../docs/decisions/0042-official-slider-input-and-scroll-inertia.md")),
-        ("docs/decisions/0043-explicit-responsive-ui-layout.md", include_str!("../../../docs/decisions/0043-explicit-responsive-ui-layout.md")),
+        (
+            "docs/decisions/0042-official-slider-input-and-scroll-inertia.md",
+            include_str!("../../../docs/decisions/0042-official-slider-input-and-scroll-inertia.md"),
+        ),
+        (
+            "docs/decisions/0043-explicit-responsive-ui-layout.md",
+            include_str!("../../../docs/decisions/0043-explicit-responsive-ui-layout.md"),
+        ),
         ("docs/decisions/0056-world-labels-cross.md", include_str!("../../../docs/decisions/0056-world-labels-cross.md")),
     ]
 }
@@ -121,10 +120,9 @@ mod tests {
         assert_eq!(available.get("@unone/ui").unwrap(), "0.6.0");
         assert_eq!(available.get("@unone/gestures").unwrap(), "0.1.0");
         validate_runtime_packages(&available, &settings).unwrap();
-        for required in [
-            BTreeMap::from([("@unone/ui".into(), "99.0.0".into())]),
-            BTreeMap::from([("@unknown/package".into(), "0.1.0".into())]),
-        ] {
+        for required in
+            [BTreeMap::from([("@unone/ui".into(), "99.0.0".into())]), BTreeMap::from([("@unknown/package".into(), "0.1.0".into())])]
+        {
             let error = validate_runtime_packages(&required, &settings).unwrap_err();
             assert_eq!(error.code, "RUNTIME_PACKAGE_UNAVAILABLE");
             assert_eq!(error.facts["required_packages"], serde_json::to_value(required).unwrap());

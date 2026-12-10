@@ -11,9 +11,7 @@ use serde::Serialize;
 use super::{
     declaration::{AssetManifest, AssetSpec, load_asset_manifest_file},
     project_path_from_path,
-    references::{
-        AssetReference, StaticReferenceScope, read_scene_references, static_reference_scope,
-    },
+    references::{AssetReference, StaticReferenceScope, read_scene_references, static_reference_scope},
 };
 use crate::{
     bundle::BundleManifest,
@@ -64,12 +62,7 @@ pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<AssetInspectRepor
     };
     let manifest_status = manifest_path.as_deref().map(file_status);
     let Some(manifest_path) = manifest_path.as_deref() else {
-        return inspect_without_manifest(
-            config.name,
-            &paths,
-            bundle_manifest_path.as_deref(),
-            references,
-        );
+        return inspect_without_manifest(config.name, &paths, bundle_manifest_path.as_deref(), references);
     };
     if !manifest_path.is_file() {
         return EngineResult::failure(manifest_not_found_diagnostic(manifest_path, &references));
@@ -113,10 +106,7 @@ pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<AssetInspectRepor
 pub fn inspect_strict(project_root: impl AsRef<Path>) -> EngineResult<AssetInspectReport> {
     let mut result = inspect(project_root);
     if result.ok {
-        let has_warning = result
-            .diagnostics
-            .iter()
-            .any(|diagnostic| matches!(diagnostic.severity, DiagnosticSeverity::Warning));
+        let has_warning = result.diagnostics.iter().any(|diagnostic| matches!(diagnostic.severity, DiagnosticSeverity::Warning));
         if has_warning {
             result.ok = false;
             for diagnostic in &mut result.diagnostics {
@@ -131,17 +121,9 @@ pub fn inspect_strict(project_root: impl AsRef<Path>) -> EngineResult<AssetInspe
 
 /// Resolve the asset manifest and bundle manifest paths that
 /// project.unone.json declares, checking them in that order.
-fn declared_manifest_paths(
-    paths: &ProjectPaths,
-) -> Result<(Option<PathBuf>, Option<PathBuf>), Box<Diagnostic>> {
-    let resolve = |path: Option<&Path>, label: &str| {
-        path.map(|path| project_path_from_path(&paths.root, path, label))
-            .transpose()
-    };
-    Ok((
-        resolve(paths.asset_manifest.as_deref(), "asset manifest")?,
-        resolve(paths.bundle_manifest.as_deref(), "bundle manifest")?,
-    ))
+fn declared_manifest_paths(paths: &ProjectPaths) -> Result<(Option<PathBuf>, Option<PathBuf>), Box<Diagnostic>> {
+    let resolve = |path: Option<&Path>, label: &str| path.map(|path| project_path_from_path(&paths.root, path, label)).transpose();
+    Ok((resolve(paths.asset_manifest.as_deref(), "asset manifest")?, resolve(paths.bundle_manifest.as_deref(), "bundle manifest")?))
 }
 
 /// With no asset manifest declared, every scene reference is missing, and
@@ -153,11 +135,7 @@ fn inspect_without_manifest(
     references: Vec<AssetReference>,
 ) -> EngineResult<AssetInspectReport> {
     let reference_ids = sorted_unique(references.iter().map(|reference| reference.id.clone()));
-    let diagnostics = if references.is_empty() {
-        Vec::new()
-    } else {
-        vec![missing_manifest_diagnostic(&references)]
-    };
+    let diagnostics = if references.is_empty() { Vec::new() } else { vec![missing_manifest_diagnostic(&references)] };
     let report = AssetInspectReport {
         project,
         manifest: None,
@@ -173,10 +151,7 @@ fn inspect_without_manifest(
         blockers: if references.is_empty() {
             Vec::new()
         } else {
-            vec![AssetInspectBlocker {
-                code: "ASSET_MANIFEST_MISSING".to_string(),
-                items: reference_ids,
-            }]
+            vec![AssetInspectBlocker { code: "ASSET_MANIFEST_MISSING".to_string(), items: reference_ids }]
         },
         references,
     };
@@ -185,10 +160,7 @@ fn inspect_without_manifest(
     result
 }
 
-fn manifest_not_found_diagnostic(
-    manifest_path: &Path,
-    references: &[AssetReference],
-) -> Diagnostic {
+fn manifest_not_found_diagnostic(manifest_path: &Path, references: &[AssetReference]) -> Diagnostic {
     let mut diagnostic = Diagnostic::error(
         "ASSET_MANIFEST_NOT_FOUND",
         "Project asset manifest not found",
@@ -203,8 +175,7 @@ fn manifest_not_found_diagnostic(
     });
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "create_asset_manifest".to_string(),
-        description: "Create the asset manifest declared by project.unone.json in the project."
-            .to_string(),
+        description: "Create the asset manifest declared by project.unone.json in the project.".to_string(),
         command: Some("game asset inspect --json".to_string()),
     });
     diagnostic
@@ -220,47 +191,22 @@ struct InspectFindings {
 }
 
 impl InspectFindings {
-    fn find(
-        root: &Path,
-        manifest: &AssetManifest,
-        references: &[AssetReference],
-        bundle_ids: &BTreeSet<String>,
-    ) -> Self {
-        let declared_ids = manifest
-            .assets
-            .iter()
-            .map(|asset| asset.id.as_str())
-            .collect::<BTreeSet<_>>();
-        let referenced_ids = references
-            .iter()
-            .map(|reference| reference.id.as_str())
-            .collect::<BTreeSet<_>>();
+    fn find(root: &Path, manifest: &AssetManifest, references: &[AssetReference], bundle_ids: &BTreeSet<String>) -> Self {
+        let declared_ids = manifest.assets.iter().map(|asset| asset.id.as_str()).collect::<BTreeSet<_>>();
+        let referenced_ids = references.iter().map(|reference| reference.id.as_str()).collect::<BTreeSet<_>>();
         Self {
             missing_asset_ids: sorted_unique(
-                references
-                    .iter()
-                    .filter(|reference| !declared_ids.contains(reference.id.as_str()))
-                    .map(|reference| reference.id.clone()),
+                references.iter().filter(|reference| !declared_ids.contains(reference.id.as_str())).map(|reference| reference.id.clone()),
             ),
             missing_sources: sorted_unique(
                 manifest
                     .assets
                     .iter()
-                    .flat_map(|asset| {
-                        std::iter::once(asset.source.clone()).chain(asset.files.iter().cloned())
-                    })
-                    .filter(|source| {
-                        resolve_project_path(root, source)
-                            .map(|path| !path.is_file())
-                            .unwrap_or(true)
-                    }),
+                    .flat_map(|asset| std::iter::once(asset.source.clone()).chain(asset.files.iter().cloned()))
+                    .filter(|source| resolve_project_path(root, source).map(|path| !path.is_file()).unwrap_or(true)),
             ),
             undeclared_bundles: sorted_unique(
-                manifest
-                    .assets
-                    .iter()
-                    .filter(|asset| !bundle_ids.contains(&asset.bundle))
-                    .map(|asset| asset.bundle.clone()),
+                manifest.assets.iter().filter(|asset| !bundle_ids.contains(&asset.bundle)).map(|asset| asset.bundle.clone()),
             ),
             unreferenced_asset_ids: manifest
                 .assets
@@ -272,9 +218,7 @@ impl InspectFindings {
     }
 
     fn ready_for_packaging(&self) -> bool {
-        self.missing_asset_ids.is_empty()
-            && self.missing_sources.is_empty()
-            && self.undeclared_bundles.is_empty()
+        self.missing_asset_ids.is_empty() && self.missing_sources.is_empty() && self.undeclared_bundles.is_empty()
     }
 
     fn blockers(&self) -> Vec<AssetInspectBlocker> {
@@ -285,24 +229,14 @@ impl InspectFindings {
         ]
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
-        .map(|(code, items)| AssetInspectBlocker {
-            code: code.to_string(),
-            items: items.clone(),
-        })
+        .map(|(code, items)| AssetInspectBlocker { code: code.to_string(), items: items.clone() })
         .collect()
     }
 }
 
 /// One warning per kind of packaging blocker in the report, in blocker order.
 fn inspect_warnings(report: &AssetInspectReport) -> Vec<Diagnostic> {
-    [
-        reference_missing_warning(report),
-        source_missing_warning(report),
-        bundle_not_declared_warning(report),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+    [reference_missing_warning(report), source_missing_warning(report), bundle_not_declared_warning(report)].into_iter().flatten().collect()
 }
 
 fn reference_missing_warning(report: &AssetInspectReport) -> Option<Diagnostic> {
@@ -317,12 +251,8 @@ fn reference_missing_warning(report: &AssetInspectReport) -> Option<Diagnostic> 
     diagnostic.facts = serde_json::json!({"missing_asset_ids": report.missing_asset_ids});
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "declare_asset".to_string(),
-        description: "Declare source, kind, and bundle under the same id in the asset manifest."
-            .to_string(),
-        command: Some(
-            "game asset init --id \"<asset-id>\" --source \"<project-relative-source>\" --json"
-                .to_string(),
-        ),
+        description: "Declare source, kind, and bundle under the same id in the asset manifest.".to_string(),
+        command: Some("game asset init --id \"<asset-id>\" --source \"<project-relative-source>\" --json".to_string()),
     });
     Some(diagnostic)
 }
@@ -337,12 +267,10 @@ fn source_missing_warning(report: &AssetInspectReport) -> Option<Diagnostic> {
         "The asset id exists, but the source file does not; packing or host loading will fail here.",
     );
     diagnostic.facts = serde_json::json!({"missing_sources": report.missing_sources});
-    let first_missing = report.assets.iter().find(|asset| {
-        report
-            .missing_sources
-            .iter()
-            .any(|path| path == &asset.source || asset.files.iter().any(|file| file == path))
-    });
+    let first_missing = report
+        .assets
+        .iter()
+        .find(|asset| report.missing_sources.iter().any(|path| path == &asset.source || asset.files.iter().any(|file| file == path)));
     diagnostic.suggested_actions.extend(first_missing.map(|asset| {
         describe_asset_action(
             asset,
@@ -362,12 +290,7 @@ fn bundle_not_declared_warning(report: &AssetInspectReport) -> Option<Diagnostic
         "The asset's bundle id does not appear in the bundle manifest; do not make the host guess which package to download.",
     );
     diagnostic.facts = serde_json::json!({"undeclared_bundles": report.undeclared_bundles});
-    let first_undeclared = report.assets.iter().find(|asset| {
-        report
-            .undeclared_bundles
-            .iter()
-            .any(|bundle| bundle == &asset.bundle)
-    });
+    let first_undeclared = report.assets.iter().find(|asset| report.undeclared_bundles.iter().any(|bundle| bundle == &asset.bundle));
     diagnostic.suggested_actions.extend(first_undeclared.map(|asset| {
         describe_asset_action(
             asset,
@@ -407,26 +330,15 @@ fn read_bundle_ids(paths: &ProjectPaths) -> Result<BTreeSet<String>, Box<Diagnos
             format!("{}: {}", bundle_path.display(), error),
         ))
     })?;
-    Ok(manifest
-        .bundles
-        .into_iter()
-        .map(|bundle| bundle.id)
-        .collect())
+    Ok(manifest.bundles.into_iter().map(|bundle| bundle.id).collect())
 }
 
 fn file_status(path: &Path) -> ProjectFileStatus {
-    ProjectFileStatus {
-        path: path.display().to_string(),
-        exists: path.is_file(),
-    }
+    ProjectFileStatus { path: path.display().to_string(), exists: path.is_file() }
 }
 
 fn sorted_unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
-    values
-        .into_iter()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    values.into_iter().collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 fn missing_manifest_diagnostic(references: &[AssetReference]) -> Diagnostic {
@@ -439,7 +351,8 @@ fn missing_manifest_diagnostic(references: &[AssetReference]) -> Diagnostic {
     diagnostic.facts = serde_json::json!({"asset_ids": ids});
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "declare_asset_manifest".to_string(),
-        description: "Add asset_manifest to project.unone.json and declare source, kind, and bundle for each static asset reference.".to_string(),
+        description: "Add asset_manifest to project.unone.json and declare source, kind, and bundle for each static asset reference."
+            .to_string(),
         command: Some("game asset init --json".to_string()),
     });
     diagnostic
@@ -464,26 +377,11 @@ mod tests {
         );
         let result = inspect(dir.path());
         assert!(result.ok);
-        assert_eq!(
-            result.value.as_ref().unwrap().missing_asset_ids,
-            vec!["asset://bird"]
-        );
+        assert_eq!(result.value.as_ref().unwrap().missing_asset_ids, vec!["asset://bird"]);
         assert!(!result.value.as_ref().unwrap().ready_for_packaging);
-        assert!(
-            !result
-                .value
-                .as_ref()
-                .unwrap()
-                .static_reference_scope
-                .dynamic_luau_assets_included
-        );
+        assert!(!result.value.as_ref().unwrap().static_reference_scope.dynamic_luau_assets_included);
         assert_eq!(result.diagnostics[0].code, "ASSET_MANIFEST_MISSING");
-        assert_eq!(
-            result.diagnostics[0].suggested_actions[0]
-                .command
-                .as_deref(),
-            Some("game asset init --json")
-        );
+        assert_eq!(result.diagnostics[0].suggested_actions[0].command.as_deref(), Some("game asset init --json"));
     }
 
     #[test]
@@ -523,18 +421,11 @@ mod tests {
             r#"{"name":"asset-test","main_scene":"scenes/main.scene.json","asset_manifest":"assets/manifest.json"}"#,
             r#"{"entities":[{"id":"bird","sprite":{"asset":"asset://missing"}}]}"#,
         );
-        fs::write(
-            dir.path().join("assets/manifest.json"),
-            r#"{"version":1,"assets":[]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("assets/manifest.json"), r#"{"version":1,"assets":[]}"#).unwrap();
         let result = inspect_strict(dir.path());
         assert!(!result.ok);
         assert_eq!(result.diagnostics[0].code, "ASSET_REFERENCE_MISSING");
-        assert!(matches!(
-            result.diagnostics[0].severity,
-            crate::diagnostics::DiagnosticSeverity::Error
-        ));
+        assert!(matches!(result.diagnostics[0].severity, crate::diagnostics::DiagnosticSeverity::Error));
     }
 
     #[test]
@@ -546,18 +437,11 @@ mod tests {
             r#"{"name":"asset-test","main_scene":"scenes/main.scene.json","asset_manifest":"assets/manifest.json"}"#,
             r#"{"entities":[],"particle_effects":{"heal":{"version":1,"duration_frames":1,"emitters":[{"id":"hearts","count":1,"interval_frames":1,"lifetime_frames":10,"size_start":1,"size_end":1,"color_start":[1,1,1,1],"color_end":[1,1,1,0],"texture":"asset://missing-heart"}]}}}"#,
         );
-        fs::write(
-            dir.path().join("assets/manifest.json"),
-            r#"{"version":1,"assets":[]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("assets/manifest.json"), r#"{"version":1,"assets":[]}"#).unwrap();
         let result = inspect_strict(dir.path());
         assert!(!result.ok);
         assert_eq!(result.diagnostics[0].code, "ASSET_REFERENCE_MISSING");
-        assert_eq!(
-            result.diagnostics[0].facts["missing_asset_ids"][0],
-            "asset://missing-heart"
-        );
+        assert_eq!(result.diagnostics[0].facts["missing_asset_ids"][0], "asset://missing-heart");
     }
 
     #[test]

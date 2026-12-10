@@ -9,8 +9,7 @@ use mlua::Table;
 type Start = fn(&mut AudioBus, &str, &AudioOptions, u64) -> Result<String, String>;
 
 pub(super) fn bind(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
-    let starts: [(&'static str, Start); 3] =
-        [("play", AudioBus::play), ("loop", AudioBus::start_loop), ("voice", AudioBus::start_voice)];
+    let starts: [(&'static str, Start); 3] = [("play", AudioBus::play), ("loop", AudioBus::start_loop), ("voice", AudioBus::start_voice)];
     for (name, start) in starts {
         ns.change(name, move |sim, (asset, options): (String, Option<Options>)| {
             let options = options.map(|options| options.0).unwrap_or_default();
@@ -36,9 +35,7 @@ pub(super) fn bind(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("resume", |sim, handle: String| Ok(sim.world_mut().audio.set_paused(&handle, false)))?;
     ns.change("pauseAll", |sim, (): ()| Ok(sim.world_mut().audio.set_all_paused(true) as i64))?;
     ns.change("resumeAll", |sim, (): ()| Ok(sim.world_mut().audio.set_all_paused(false) as i64))?;
-    ns.change("setMasterVolume", |sim, volume: f64| {
-        sim.world_mut().audio.set_master_volume(volume).map_err(mlua::Error::RuntimeError)
-    })?;
+    ns.change("setMasterVolume", |sim, volume: f64| sim.world_mut().audio.set_master_volume(volume).map_err(mlua::Error::RuntimeError))?;
     ns.read("getMasterVolume", |sim, (): ()| Ok(sim.world().audio.master_volume()))?;
     ns.change("setCategoryVolume", |sim, (category, volume): (String, f64)| {
         sim.world_mut().audio.set_category_volume(&category, volume).map_err(mlua::Error::RuntimeError)

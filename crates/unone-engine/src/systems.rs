@@ -93,12 +93,7 @@ pub struct SystemSettings {
 
 impl Default for SystemSettings {
     fn default() -> Self {
-        Self {
-            enabled: descriptors()
-                .into_iter()
-                .map(|descriptor| (descriptor.id, descriptor.default_enabled))
-                .collect(),
-        }
+        Self { enabled: descriptors().into_iter().map(|descriptor| (descriptor.id, descriptor.default_enabled)).collect() }
     }
 }
 
@@ -114,9 +109,7 @@ impl SystemSettings {
                 let mut diagnostic = Diagnostic::error(
                     "SYSTEM_UNKNOWN",
                     "project.unone.json declares an unavailable system",
-                    format!(
-                        "The engine does not provide system '{id}'; a typo must not silently disable a system."
-                    ),
+                    format!("The engine does not provide system '{id}'; a typo must not silently disable a system."),
                 );
                 diagnostic.facts = serde_json::json!({
                     "system": id,
@@ -127,8 +120,7 @@ impl SystemSettings {
                 });
                 diagnostic.suggested_actions.push(ActionSuggestion {
                     action: "list_systems".to_string(),
-                    description: "List the systems declared by the engine and their defaults."
-                        .to_string(),
+                    description: "List the systems declared by the engine and their defaults.".to_string(),
                     command: Some("game systems list --json".to_string()),
                 });
                 return Err(Box::new(diagnostic));
@@ -137,10 +129,7 @@ impl SystemSettings {
                 return Err(Box::new(Diagnostic::error(
                     "SYSTEM_NOT_OPTIONAL",
                     "This system cannot be disabled",
-                    format!(
-                        "system '{id}' is required by the runtime: {}",
-                        descriptor.when_disabled
-                    ),
+                    format!("system '{id}' is required by the runtime: {}", descriptor.when_disabled),
                 )));
             }
             if *enabled && descriptor.status == SystemStatus::NotImplemented {
@@ -174,9 +163,12 @@ impl SystemSettings {
                         "System '{id}' is enabled but absent from this binary. Rebuild the player for this project, or explicitly disable it in project.unone.json."
                     ),
                 );
-                diagnostic.facts =
-                    serde_json::json!({"system": id, "compiled_systems": compiled_systems()});
-                diagnostic.suggested_actions.push(ActionSuggestion { action: "rebuild_player".into(), description: "Build the project's selected runtime capabilities.".into(), command: Some("powershell -File scripts/build-web-live.ps1 -Player -Project <project-directory>".into()) });
+                diagnostic.facts = serde_json::json!({"system": id, "compiled_systems": compiled_systems()});
+                diagnostic.suggested_actions.push(ActionSuggestion {
+                    action: "rebuild_player".into(),
+                    description: "Build the project's selected runtime capabilities.".into(),
+                    command: Some("powershell -File scripts/build-web-live.ps1 -Player -Project <project-directory>".into()),
+                });
                 return Err(Box::new(diagnostic));
             }
         }
@@ -188,26 +180,16 @@ impl SystemSettings {
     }
 
     pub fn enabled_ids(&self) -> Vec<String> {
-        self.enabled
-            .iter()
-            .filter(|(_, enabled)| **enabled)
-            .map(|(id, _)| id.clone())
-            .collect()
+        self.enabled.iter().filter(|(_, enabled)| **enabled).map(|(id, _)| id.clone()).collect()
     }
 
     pub fn disabled_ids(&self) -> Vec<String> {
-        self.enabled
-            .iter()
-            .filter(|(_, enabled)| !**enabled)
-            .map(|(id, _)| id.clone())
-            .collect()
+        self.enabled.iter().filter(|(_, enabled)| !**enabled).map(|(id, _)| id.clone()).collect()
     }
 }
 
 pub fn describe(id: &str) -> Option<SystemDescriptor> {
-    descriptors()
-        .into_iter()
-        .find(|descriptor| descriptor.id.eq_ignore_ascii_case(id.trim()))
+    descriptors().into_iter().find(|descriptor| descriptor.id.eq_ignore_ascii_case(id.trim()))
 }
 
 /// Find systems by meaning, the same way `api search` finds capabilities.
@@ -257,19 +239,12 @@ pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<SystemReport> {
             }
         })
         .collect();
-    EngineResult::success(SystemReport {
-        project: config.name,
-        systems,
-    })
+    EngineResult::success(SystemReport { project: config.name, systems })
 }
 
 /// Turn one system on or off in the game's own project config.
 #[cfg(feature = "dev-tools")]
-pub fn set(
-    project_root: impl AsRef<Path>,
-    id: &str,
-    enabled: bool,
-) -> EngineResult<SystemSetReport> {
+pub fn set(project_root: impl AsRef<Path>, id: &str, enabled: bool) -> EngineResult<SystemSetReport> {
     let (config, paths) = match ProjectPaths::discover(project_root) {
         Ok(value) => value,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
@@ -296,11 +271,7 @@ pub fn set(
         changed: previously_enabled != enabled,
         config: paths.config.display().to_string(),
     });
-    result.effects.push(format!(
-        "system '{}' set to {} in project.unone.json",
-        id.trim(),
-        enabled
-    ));
+    result.effects.push(format!("system '{}' set to {} in project.unone.json", id.trim(), enabled));
     result
 }
 
@@ -308,22 +279,12 @@ pub fn set(
 /// everything else in it.
 #[cfg(feature = "dev-tools")]
 fn write_system(config: &Path, id: &str, enabled: bool) -> Result<(), Box<Diagnostic>> {
-    let failed = |code: &str, summary: &str, explanation: String| {
-        Box::new(Diagnostic::error(code, summary, explanation))
-    };
+    let failed = |code: &str, summary: &str, explanation: String| Box::new(Diagnostic::error(code, summary, explanation));
     let text = fs::read_to_string(config).map_err(|error| {
-        failed(
-            "PROJECT_CONFIG_READ_FAILED",
-            "Could not read the project configuration",
-            format!("{}: {}", config.display(), error),
-        )
+        failed("PROJECT_CONFIG_READ_FAILED", "Could not read the project configuration", format!("{}: {}", config.display(), error))
     })?;
     let mut document: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
-        failed(
-            "PROJECT_CONFIG_INVALID",
-            "Project configuration is not valid JSON",
-            format!("{}: {}", config.display(), error),
-        )
+        failed("PROJECT_CONFIG_INVALID", "Project configuration is not valid JSON", format!("{}: {}", config.display(), error))
     })?;
     let Some(object) = document.as_object_mut() else {
         return Err(failed(
@@ -332,9 +293,7 @@ fn write_system(config: &Path, id: &str, enabled: bool) -> Result<(), Box<Diagno
             "systems may only be written in the top-level object of project.unone.json.".to_string(),
         ));
     };
-    let systems = object
-        .entry("systems")
-        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let systems = object.entry("systems").or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
     let Some(systems) = systems.as_object_mut() else {
         return Err(failed(
             "PROJECT_CONFIG_INVALID",
@@ -344,27 +303,15 @@ fn write_system(config: &Path, id: &str, enabled: bool) -> Result<(), Box<Diagno
     };
     systems.insert(id.to_string(), serde_json::Value::Bool(enabled));
 
-    let mut serialized = serde_json::to_string_pretty(&document).map_err(|error| {
-        failed(
-            "PROJECT_CONFIG_WRITE_FAILED",
-            "Could not serialize the project configuration",
-            error.to_string(),
-        )
-    })?;
+    let mut serialized = serde_json::to_string_pretty(&document)
+        .map_err(|error| failed("PROJECT_CONFIG_WRITE_FAILED", "Could not serialize the project configuration", error.to_string()))?;
     serialized.push('\n');
     fs::write(config, serialized).map_err(|error| {
-        failed(
-            "PROJECT_CONFIG_WRITE_FAILED",
-            "Could not write the project configuration",
-            format!("{}: {}", config.display(), error),
-        )
+        failed("PROJECT_CONFIG_WRITE_FAILED", "Could not write the project configuration", format!("{}: {}", config.display(), error))
     })
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one call site per declared system"
-)]
+#[allow(clippy::too_many_arguments, reason = "one call site per declared system")]
 fn descriptor(
     id: &str,
     summary: &str,
@@ -399,13 +346,7 @@ fn descriptors() -> Vec<SystemDescriptor> {
             SystemStatus::Available,
             false,
             true,
-            vec![
-                "api.jobs.register",
-                "api.jobs.submit",
-                "api.jobs.take",
-                "api.jobs.cancel",
-                "api.jobs.reset",
-            ],
+            vec!["api.jobs.register", "api.jobs.submit", "api.jobs.take", "api.jobs.cancel", "api.jobs.reset"],
             vec!["world.jobs"],
             "When disabled, api.jobs reports SYSTEM_DISABLED; no worker pool starts.",
             "Enable for independent coarse batches; Web v1 is synchronous, not a Web Worker or arbitrary WASM module executor.",
@@ -468,11 +409,7 @@ fn descriptors() -> Vec<SystemDescriptor> {
             true,
             true,
             vec!["api.physics.applyImpulse", "api.entity.despawn"],
-            vec![
-                "world.entities[].rigidbody",
-                "world.contacts",
-                "world.ground_contacts",
-            ],
+            vec!["world.entities[].rigidbody", "world.contacts", "world.ground_contacts"],
             "When disabled, the engine advances no rigid bodies and publishes no contacts; RigidBody2D keeps its scene initial values and api.physics reports SYSTEM_DISABLED.",
             "Games without physics simulation, such as board, idle, AVG, and slot games; disabling this removes per-frame integration cost and unnecessary digest changes.",
         ),
@@ -537,14 +474,7 @@ fn descriptors() -> Vec<SystemDescriptor> {
             SystemStatus::HostRequired,
             true,
             true,
-            vec![
-                "api.audio.play",
-                "api.audio.loop",
-                "api.audio.voice",
-                "api.audio.set",
-                "api.audio.stop",
-                "api.audio.stopAll",
-            ],
+            vec!["api.audio.play", "api.audio.loop", "api.audio.voice", "api.audio.set", "api.audio.stop", "api.audio.stopAll"],
             vec!["world.audio_events", "world.audio_loops"],
             "When disabled, api.audio reports SYSTEM_DISABLED and the snapshot contains no audio events or loops.",
             "Silent games or verification projects that only compare visuals. Classification rules (exclusive/fade) are decided by the engine and included in the digest; Web and native player hosts produce the sound when their device report is available.",
@@ -620,13 +550,8 @@ pub fn is_compiled(id: &str) -> bool {
     }
 }
 pub fn compiled_systems() -> &'static [String] {
-    static IDS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        descriptors()
-            .into_iter()
-            .filter(|d| d.compiled)
-            .map(|d| d.id)
-            .collect()
-    });
+    static IDS: std::sync::LazyLock<Vec<String>> =
+        std::sync::LazyLock::new(|| descriptors().into_iter().filter(|d| d.compiled).map(|d| d.id).collect());
     &IDS
 }
 
@@ -643,12 +568,7 @@ mod tests {
         assert!(settings.is_enabled("camera3d"));
         assert!(!settings.is_enabled("spine"));
         for descriptor in descriptors() {
-            assert_eq!(
-                settings.is_enabled(&descriptor.id),
-                descriptor.default_enabled,
-                "{} default",
-                descriptor.id
-            );
+            assert_eq!(settings.is_enabled(&descriptor.id), descriptor.default_enabled, "{} default", descriptor.id);
         }
     }
 
@@ -660,23 +580,13 @@ mod tests {
         assert!(settings.is_enabled("ui"));
 
         let unknown = BTreeMap::from([("physics4d".to_string(), false)]);
-        assert_eq!(
-            SystemSettings::resolve(&unknown).unwrap_err().code,
-            "SYSTEM_UNKNOWN"
-        );
+        assert_eq!(SystemSettings::resolve(&unknown).unwrap_err().code, "SYSTEM_UNKNOWN");
 
         let required = BTreeMap::from([("observation".to_string(), false)]);
-        assert_eq!(
-            SystemSettings::resolve(&required).unwrap_err().code,
-            "SYSTEM_NOT_OPTIONAL"
-        );
+        assert_eq!(SystemSettings::resolve(&required).unwrap_err().code, "SYSTEM_NOT_OPTIONAL");
 
         let host_required = BTreeMap::from([("spine".to_string(), true)]);
-        assert!(
-            SystemSettings::resolve(&host_required)
-                .unwrap()
-                .is_enabled("spine")
-        );
+        assert!(SystemSettings::resolve(&host_required).unwrap().is_enabled("spine"));
     }
 
     #[test]

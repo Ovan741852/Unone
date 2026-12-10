@@ -7,18 +7,28 @@ const MARKDOWN_FRAME_SPANS: usize = 12;
 /// A slow frame's spans as a tree, each under the span open around its
 /// longest call; one whose parent is not listed starts a branch of its own.
 fn push_frame_spans(out: &mut String, frame: &SlowestFrame) {
-    struct Tree<'a> { spans: &'a [FrameSpan], shown: Vec<bool>, lines: usize }
+    struct Tree<'a> {
+        spans: &'a [FrameSpan],
+        shown: Vec<bool>,
+        lines: usize,
+    }
     impl Tree<'_> {
         fn line(&mut self, out: &mut String, at: usize, indent: usize, orphan: bool) {
             let spans = self.spans;
             let span = &spans[at];
             let calls = if span.calls == 1 { String::new() } else { format!(", {} calls, max {:.3}", span.calls, span.max_ms) };
-            let within = match (&span.parent, orphan) { (Some(parent), true) => format!(" (in {parent})"), _ => String::new() };
+            let within = match (&span.parent, orphan) {
+                (Some(parent), true) => format!(" (in {parent})"),
+                _ => String::new(),
+            };
             out.push_str(&format!("{}- {} {:.3}{calls}{within}\n", "  ".repeat(indent), span.name, span.total_ms));
             self.shown[at] = true;
             self.lines += 1;
             for child in 0..self.spans.len() {
-                if !self.shown[child] && self.lines < MARKDOWN_FRAME_SPANS && self.spans[child].parent.as_deref() == Some(span.name.as_str()) {
+                if !self.shown[child]
+                    && self.lines < MARKDOWN_FRAME_SPANS
+                    && self.spans[child].parent.as_deref() == Some(span.name.as_str())
+                {
                     self.line(out, child, indent + 1, false);
                 }
             }
@@ -30,7 +40,11 @@ fn push_frame_spans(out: &mut String, frame: &SlowestFrame) {
     for pass in 0..3 {
         for at in 0..frame.spans.len() {
             let parent = frame.spans[at].parent.as_deref();
-            let starts = match pass { 0 => parent.is_none(), 1 => parent.is_some_and(|p| !listed(p)), _ => true };
+            let starts = match pass {
+                0 => parent.is_none(),
+                1 => parent.is_some_and(|p| !listed(p)),
+                _ => true,
+            };
             if starts && !tree.shown[at] && tree.lines < MARKDOWN_FRAME_SPANS {
                 tree.line(out, at, 1, pass > 0);
             }
@@ -48,11 +62,7 @@ pub fn to_markdown(report: &PerformanceReport) -> String {
     push_summary(&mut out, report);
     out.push_str(&format!(
         "\nPer frame: {} entities ({} with rigidbodies), {} UI nodes, {} effects, {} observations\n",
-        report.counts.entities,
-        report.counts.rigidbodies,
-        report.counts.ui_nodes,
-        report.counts.effects,
-        report.counts.observations
+        report.counts.entities, report.counts.rigidbodies, report.counts.ui_nodes, report.counts.effects, report.counts.observations
     ));
     if let Some(startup) = &report.startup {
         out.push_str(&format!(
@@ -69,10 +79,7 @@ pub fn to_markdown(report: &PerformanceReport) -> String {
 
 /// The headline numbers, the phase table and the slowest frames.
 fn push_summary(out: &mut String, report: &PerformanceReport) {
-    out.push_str(&format!(
-        "## Performance: {} frames in {:.3} ms\n\n",
-        report.frames, report.total_ms
-    ));
+    out.push_str(&format!("## Performance: {} frames in {:.3} ms\n\n", report.frames, report.total_ms));
     out.push_str(&format!(
         "- mean {:.3} ms/frame, median {:.3}, p95 {:.3}\n",
         report.mean_frame_ms, report.median_frame_ms, report.p95_frame_ms
@@ -81,32 +88,16 @@ fn push_summary(out: &mut String, report: &PerformanceReport) {
         "- sustained {:.1} fps against a {:.3} ms fixed timestep budget\n",
         report.sustained_fps, report.frame_budget_ms
     ));
-    out.push_str(&format!(
-        "- {} frame(s) over budget\n",
-        report.frames_over_budget
-    ));
-    out.push_str(&format!(
-        "- Luau heap {} bytes\n\n",
-        report.luau_memory_bytes
-    ));
+    out.push_str(&format!("- {} frame(s) over budget\n", report.frames_over_budget));
+    out.push_str(&format!("- Luau heap {} bytes\n\n", report.luau_memory_bytes));
     out.push_str("| phase | total ms | mean ms | share |\n|---|---|---|---|\n");
     for phase in &report.phases {
-        out.push_str(&format!(
-            "| {} | {:.3} | {:.3} | {:.1}% |\n",
-            phase.name,
-            phase.total_ms,
-            phase.mean_ms,
-            phase.share * 100.0
-        ));
+        out.push_str(&format!("| {} | {:.3} | {:.3} | {:.1}% |\n", phase.name, phase.total_ms, phase.mean_ms, phase.share * 100.0));
     }
     if let Some(slowest) = &report.slowest_frame {
         out.push_str(&format!(
             "\nSlowest frame {}: {:.3} ms (script {:.3}, physics {:.3}, observe {:.3})\n",
-            slowest.frame,
-            slowest.total_ms,
-            slowest.script_ms,
-            slowest.physics_ms,
-            slowest.observe_ms
+            slowest.frame, slowest.total_ms, slowest.script_ms, slowest.physics_ms, slowest.observe_ms
         ));
     }
     if report.slowest_frames.iter().any(|frame| !frame.spans.is_empty()) {
@@ -124,14 +115,19 @@ fn push_script_profile(out: &mut String, report: &PerformanceReport) {
     if !report.spans.is_empty() {
         out.push_str("\n| span | calls | total ms | mean ms | p95 ms | max ms | heap growth |\n|---|---|---|---|---|---|---|\n");
         for span in &report.spans {
-            out.push_str(&format!("| {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} |\n",
-                span.name, span.calls, span.total_ms, span.mean_ms, span.p95_ms, span.max_ms, span.heap_growth_bytes));
+            out.push_str(&format!(
+                "| {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} |\n",
+                span.name, span.calls, span.total_ms, span.mean_ms, span.p95_ms, span.max_ms, span.heap_growth_bytes
+            ));
         }
     }
     if !report.counters.is_empty() {
         out.push_str("\n| counter | total | per frame mean | per frame max |\n|---|---|---|---|\n");
         for counter in &report.counters {
-            out.push_str(&format!("| {} | {} | {:.3} | {} |\n", counter.name, counter.total, counter.per_frame_mean, counter.per_frame_max));
+            out.push_str(&format!(
+                "| {} | {} | {:.3} | {} |\n",
+                counter.name, counter.total, counter.per_frame_mean, counter.per_frame_max
+            ));
         }
     }
     if !report.marks.is_empty() {

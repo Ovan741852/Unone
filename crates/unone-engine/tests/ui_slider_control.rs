@@ -14,16 +14,13 @@ fn load_script(source: &str, declared: bool) -> Result<EngineRuntime, Box<Diagno
         config["runtime_packages"] = json!({"@unone/ui":manifest["version"]});
     }
     let config: ProjectConfig = serde_json::from_value(config).unwrap();
-    EngineRuntime::load_source_project(SourceProject {
-        config,
-        source: source.to_owned(),
-        ..SourceProject::default()
-    })
+    EngineRuntime::load_source_project(SourceProject { config, source: source.to_owned(), ..SourceProject::default() })
 }
 
 #[test]
 fn direct_and_themed_slider_controls_share_the_numeric_contract() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local event=nil
 local input={getSliderInteraction=function(id) assert(id=='gain');return event end}
 local function exercise(ui)
@@ -55,13 +52,17 @@ end
 exercise(api.ui.components)
 exercise(api.ui.components.create())
 api.observation.set('entrypoints',2)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["entrypoints"], 2);
 }
 
 #[test]
 fn programmatic_value_and_cancel_block_the_old_drag_until_a_new_start() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local c=ui.createSlider({id='s',value=0,min=-5,max=5,step=2})
 local e=nil
@@ -85,12 +86,16 @@ local tiny=ui.createSlider({id='tiny',value=0.4,step=1e-300})
 assert(tiny.getValue()==0.4)
 local plain=ui.createSlider({id='plain',value=0.375})
 assert(plain.getValue()==0.375)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn slider_view_is_pure_copied_and_uses_one_shared_hit_and_track_geometry() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components.create({slider={font_size=2,color={0.1,0.2,0.3,1},padding={left=1,right=2}}})
 local c=ui.createSlider({id='s',value=0.4,axis='vertical',reverse=true})
 local rect={x=10,y=30,width=40,height=5}
@@ -115,13 +120,17 @@ assert(c.getValue()==0.4)
 local raw=api.ui.components.createSlider({id='raw',value=0}).view({rect={x=0,y=0,width=1,height=1}})
 assert(raw.style==nil and raw.drag.axis=='horizontal' and not raw.drag.reverse)
 api.observation.set('view',a)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["view"]["drag"]["track_rect"]["x"], 12);
 }
 
 #[test]
 fn slider_controls_are_independent_and_host_reverse_is_not_applied_twice() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local a=ui.createSlider({id='a',value=10,min=0,max=100,axis='vertical',reverse=true})
 local b=ui.createSlider({id='b',value=0.5})
@@ -134,12 +143,16 @@ events={a={phase='drag',ratio=1},b={phase='drag',ratio=0.25}}
 assert(a.update(input).value==25)
 assert(b.update(input).value==0.25)
 assert(a.getValue()==25 and b.getValue()==0.25)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn slider_configuration_and_familiar_misuse_fail_with_actionable_diagnostics() {
-    let runtime = load(r#"
+    let runtime = load(
+        r#"
 local ui=api.ui.components
 local cases={
     {function()ui.createSlider({id='s'})end,'value must be finite'},
@@ -175,20 +188,28 @@ for _,case in ipairs(cases) do
     assert(not ok and string.find(tostring(message),case[2],1,true),tostring(message))
 end
 api.observation.set('diagnostics',#cases)
-"#, true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
     assert_eq!(runtime.semantic_observations()["diagnostics"], 25);
 }
 
 #[test]
 fn undeclared_projects_cannot_construct_slider_controls() {
-    load(r#"
+    load(
+        r#"
 local ok,message=pcall(function()api.ui.components.createSlider({id='s',value=0})end)
 assert(not ok and string.find(message,'UI_PACKAGE_NOT_DECLARED',1,true))
-"#, false).unwrap();
+"#,
+        false,
+    )
+    .unwrap();
 }
 
 fn interactive_runtime() -> EngineRuntime {
-    load_script(r#"
+    load_script(
+        r#"
 local Game={}
 local slider=nil
 function Game.start(api)
@@ -212,7 +233,10 @@ function Game.update(api)
     api.observation.set('slider',slider.update(api.input))
 end
 return Game
-"#, true).unwrap()
+"#,
+        true,
+    )
+    .unwrap()
 }
 
 fn slider_frame(phase: &str, ratio: f64) -> InputFrame {
@@ -221,7 +245,8 @@ fn slider_frame(phase: &str, ratio: f64) -> InputFrame {
 
 #[test]
 fn default_padded_controls_publish_at_stage_and_scroll_origins() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local stage=ui.createSlider({id='stage_gain',value=.5})
 local row=ui.createSlider({id='row_gain',value=.5})
@@ -230,12 +255,16 @@ local localNode=row.view({rect={x=0,y=0,width=20,height=5}})
 assert(stageNode.drag.hit_rect.x<0 and localNode.drag.hit_rect.y<0)
 api.ui.setRoot(ui.screen({id='origin_controls',node='test',children={stageNode,
  ui.scrollView({id='list',viewport={left=40,top=10,width=40,height=30},content={localNode}})}}))
-"#,true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]
 fn accepted_control_ids_fit_the_shared_input_protocol() {
-    load(r#"
+    load(
+        r#"
 local ui=api.ui.components
 local ok,message=pcall(function() ui.createSlider({id=string.rep('x',1025),value=.5}) end)
 assert(not ok and string.find(tostring(message),'UI_SLIDER_ID',1,true))
@@ -245,7 +274,10 @@ local raw=table.clone(max.view({rect={x=0,y=0,width=20,height=5}}))
 raw.id=string.rep('x',1025)
 ok,message=pcall(function() api.ui.setRoot(ui.screen({id='ids',node='test',children={raw}})) end)
 assert(not ok and string.find(tostring(message),'UI_SLIDER_ID',1,true))
-"#,true).unwrap();
+"#,
+        true,
+    )
+    .unwrap();
 }
 
 #[test]

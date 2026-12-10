@@ -2,10 +2,9 @@ use std::{process::ExitCode, slice};
 
 use serde_json::{Value, json};
 use unone_mobile_ffi::{
-    UnoneMobileSession, unone_mobile_init, unone_mobile_load_project, unone_mobile_observation_len,
-    unone_mobile_observation_ptr, unone_mobile_pause, unone_mobile_reload_script,
-    unone_mobile_resize, unone_mobile_resume, unone_mobile_set_input_frame, unone_mobile_shutdown,
-    unone_mobile_surface_lost, unone_mobile_tick,
+    UnoneMobileSession, unone_mobile_init, unone_mobile_load_project, unone_mobile_observation_len, unone_mobile_observation_ptr,
+    unone_mobile_pause, unone_mobile_reload_script, unone_mobile_resize, unone_mobile_resume, unone_mobile_set_input_frame,
+    unone_mobile_shutdown, unone_mobile_surface_lost, unone_mobile_tick,
 };
 
 const SCRIPT: &str = r#"
@@ -88,21 +87,14 @@ fn load(session: *mut UnoneMobileSession) -> Result<(), String> {
         "scene": null,
     }))
     .map_err(|error| error.to_string())?;
-    call("load_project", unsafe {
-        unone_mobile_load_project(session, payload.as_ptr(), payload.len(), 42)
-    })?;
-    call("resize", unsafe {
-        unone_mobile_resize(session, 1280, 720, 2.0, 0.0, 24.0, 0.0, 0.0)
-    })
+    call("load_project", unsafe { unone_mobile_load_project(session, payload.as_ptr(), payload.len(), 42) })?;
+    call("resize", unsafe { unone_mobile_resize(session, 1280, 720, 2.0, 0.0, 24.0, 0.0, 0.0) })
 }
 
 /// One tick with `advance` held reaches Luau; returns that tick's frame.
 fn advance(session: *mut UnoneMobileSession) -> Result<u64, String> {
-    let input = serde_json::to_vec(&json!({"actions":{"advance":true}}))
-        .map_err(|error| error.to_string())?;
-    call("set_input_frame", unsafe {
-        unone_mobile_set_input_frame(session, input.as_ptr(), input.len())
-    })?;
+    let input = serde_json::to_vec(&json!({"actions":{"advance":true}})).map_err(|error| error.to_string())?;
+    call("set_input_frame", unsafe { unone_mobile_set_input_frame(session, input.as_ptr(), input.len()) })?;
     call("tick", unsafe { unone_mobile_tick(session) })?;
     let advanced = observation(session)?;
     if advanced["world"]["observations"]["android_smoke"] != "advanced" {
@@ -121,19 +113,13 @@ fn pause_and_resume(session: *mut UnoneMobileSession, advanced_frame: u64) -> Re
         return Err(format!("paused tick advanced unexpectedly: {paused}"));
     }
 
-    call("surface_lost", unsafe {
-        unone_mobile_surface_lost(session)
-    })?;
-    call("resize_after_surface_loss", unsafe {
-        unone_mobile_resize(session, 720, 1280, 2.0, 0.0, 0.0, 0.0, 24.0)
-    })?;
+    call("surface_lost", unsafe { unone_mobile_surface_lost(session) })?;
+    call("resize_after_surface_loss", unsafe { unone_mobile_resize(session, 720, 1280, 2.0, 0.0, 0.0, 0.0, 24.0) })?;
     call("resume", unsafe { unone_mobile_resume(session) })?;
     call("resumed_tick", unsafe { unone_mobile_tick(session) })?;
     let resumed = observation(session)?;
     if frame(&resumed)? != advanced_frame + 1 {
-        return Err(format!(
-            "resume did not advance exactly one fixed tick: {resumed}"
-        ));
+        return Err(format!("resume did not advance exactly one fixed tick: {resumed}"));
     }
     Ok((paused, resumed))
 }
@@ -141,20 +127,13 @@ fn pause_and_resume(session: *mut UnoneMobileSession, advanced_frame: u64) -> Re
 /// A script reload reports its event, and the new script runs on the next
 /// tick. Returns the reload's observation and that tick's.
 fn reload(session: *mut UnoneMobileSession) -> Result<(Value, Value), String> {
-    call("reload_script", unsafe {
-        unone_mobile_reload_script(session, RELOADED_SCRIPT.as_ptr(), RELOADED_SCRIPT.len())
-    })?;
+    call("reload_script", unsafe { unone_mobile_reload_script(session, RELOADED_SCRIPT.as_ptr(), RELOADED_SCRIPT.len()) })?;
     let reload_event = observation(session)?;
     if reload_event["event"] != "script_reloaded" {
-        return Err(format!(
-            "script reload did not report its lifecycle event: {reload_event}"
-        ));
+        return Err(format!("script reload did not report its lifecycle event: {reload_event}"));
     }
-    let reload_input = serde_json::to_vec(&json!({"actions":{"advance":true}}))
-        .map_err(|error| error.to_string())?;
-    call("set_input_after_reload", unsafe {
-        unone_mobile_set_input_frame(session, reload_input.as_ptr(), reload_input.len())
-    })?;
+    let reload_input = serde_json::to_vec(&json!({"actions":{"advance":true}})).map_err(|error| error.to_string())?;
+    call("set_input_after_reload", unsafe { unone_mobile_set_input_frame(session, reload_input.as_ptr(), reload_input.len()) })?;
     call("tick_after_reload", unsafe { unone_mobile_tick(session) })?;
     let reloaded = observation(session)?;
     if reloaded["world"]["observations"]["android_smoke"] != "reloaded_advanced" {
@@ -164,32 +143,20 @@ fn reload(session: *mut UnoneMobileSession) -> Result<(Value, Value), String> {
 }
 
 fn call(name: &str, result: i32) -> Result<(), String> {
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(format!("{name} returned {result}"))
-    }
+    if result == 0 { Ok(()) } else { Err(format!("{name} returned {result}")) }
 }
 
 fn observation(session: *const UnoneMobileSession) -> Result<Value, String> {
     // SAFETY: the session is live and the returned pointer is valid until the
     // next mutating call, which does not occur during this read.
-    let (pointer, length) = unsafe {
-        (
-            unone_mobile_observation_ptr(session),
-            unone_mobile_observation_len(session),
-        )
-    };
+    let (pointer, length) = unsafe { (unone_mobile_observation_ptr(session), unone_mobile_observation_len(session)) };
     if pointer.is_null() {
         return Err("observation pointer is null".to_string());
     }
     // SAFETY: the FFI contract guarantees a readable observation byte range.
-    serde_json::from_slice(unsafe { slice::from_raw_parts(pointer, length) })
-        .map_err(|error| format!("invalid observation JSON: {error}"))
+    serde_json::from_slice(unsafe { slice::from_raw_parts(pointer, length) }).map_err(|error| format!("invalid observation JSON: {error}"))
 }
 
 fn frame(observation: &Value) -> Result<u64, String> {
-    observation["world"]["frame"]
-        .as_u64()
-        .ok_or_else(|| format!("observation has no world.frame: {observation}"))
+    observation["world"]["frame"].as_u64().ok_or_else(|| format!("observation has no world.frame: {observation}"))
 }

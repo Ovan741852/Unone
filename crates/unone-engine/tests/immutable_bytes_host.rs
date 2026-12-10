@@ -1,7 +1,7 @@
 //! Safe Rust hosts must honor the same frozen-buffer ownership as guest Luau.
 //! The exported C function below is the exact VM entry bound as api.bytes.freeze.
-use std::io::{self, Read, Seek, SeekFrom, Write};
 use mlua::{Buffer, Lua, ffi};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 unsafe extern "C-unwind" {
     fn unone_buffer_freeze(state: *mut ffi::lua_State) -> std::ffi::c_int;
@@ -26,7 +26,8 @@ fn data_address(lua: &Lua, buffer: &Buffer) -> usize {
             let mut len = 0;
             address = ffi::lua_tobuffer(state, -1, &mut len) as usize;
             assert_eq!(len, expected_len);
-        }).unwrap();
+        })
+        .unwrap();
     }
     address
 }
@@ -139,35 +140,46 @@ fn nested_views_pin_only_the_root_and_release_it_after_the_last_view() {
     lua.gc_collect().unwrap();
     let before = lua.used_memory();
     let mut views = Vec::new();
-    for _ in 0..16 { views.push(span(&lua, &root, 0, root.len())); }
-    assert!(lua.used_memory().saturating_sub(before) < 128 * 1024,
-        "span metadata allocation must not copy16MiB of logical payload");
+    for _ in 0..16 {
+        views.push(span(&lua, &root, 0, root.len()));
+    }
+    assert!(lua.used_memory().saturating_sub(before) < 128 * 1024, "span metadata allocation must not copy16MiB of logical payload");
     drop(views);
     drop(root);
     drop(parent);
-    for _ in 0..3 { lua.gc_collect().unwrap(); }
+    for _ in 0..3 {
+        lua.gc_collect().unwrap();
+    }
     assert!(weak.get::<Option<Buffer>>("root").unwrap().is_some());
-    assert!(weak.get::<Option<Buffer>>("parent").unwrap().is_none(),
-        "nested views must flatten their owner instead of retaining parent chains");
+    assert!(
+        weak.get::<Option<Buffer>>("parent").unwrap().is_none(),
+        "nested views must flatten their owner instead of retaining parent chains"
+    );
     assert_eq!(child.to_vec(), [37; 10]);
     drop(child);
-    for _ in 0..3 { lua.gc_collect().unwrap(); }
+    for _ in 0..3 {
+        lua.gc_collect().unwrap();
+    }
     assert!(weak.get::<Option<Buffer>>("root").unwrap().is_none());
-    assert!(lua.used_memory() < before,
-        "last view retirement must release the large root allocation");
+    assert!(lua.used_memory() < before, "last view retirement must release the large root allocation");
 }
 
 #[cfg(all(feature = "native-codegen", not(feature = "preview-tools")))]
 #[test]
 fn actual_native_writer_compiled_before_freeze_and_native_view_reads_keep_vm_guards() {
     assert!(unone_engine::execution_mode().native_codegen_requested);
-    assert_ne!(unsafe { ffi::luau_codegen_supported() }, 0,
-        "this gate requires actual supported native codegen, not a compiled-feature fallback");
+    assert_ne!(
+        unsafe { ffi::luau_codegen_supported() },
+        0,
+        "this gate requires actual supported native codegen, not a compiled-feature fallback"
+    );
     let lua = Lua::new();
     lua.set_compiler(mlua::Compiler::new().set_optimization_level(2).set_type_info_level(1));
     lua.enable_jit(true);
     lua.sandbox(true).unwrap();
-    let functions: mlua::Table = lua.load(r#"
+    let functions: mlua::Table = lua
+        .load(
+            r#"
 local function writer(data: buffer)
     buffer.writeu32(data, 0, 0xDEADBEEF)
 end
@@ -178,7 +190,10 @@ local function literalReader(data: buffer): number
     return buffer.readu32(data, 0 / 0)
 end
 return {writer=writer,reader=reader,literalReader=literalReader}
-"#).eval().unwrap();
+"#,
+        )
+        .eval()
+        .unwrap();
     let writer: mlua::Function = functions.get("writer").unwrap();
     let reader: mlua::Function = functions.get("reader").unwrap();
     let literal_reader: mlua::Function = functions.get("literalReader").unwrap();
@@ -189,7 +204,8 @@ return {writer=writer,reader=reader,literalReader=literalReader}
             lua.exec_raw::<()>(function.clone(), |state| {
                 ffi::luau_codegen_compile(state, -1);
                 assert_eq!(unone_bytes_nativecompiled(state, -1), 1);
-            }).unwrap();
+            })
+            .unwrap();
         }
     }
     let root = lua.create_buffer(b"\x78\x56\x34\x12\xab\xcd\xef\0").unwrap();
@@ -213,6 +229,7 @@ return {writer=writer,reader=reader,literalReader=literalReader}
     unsafe {
         lua.exec_raw::<()>(writer, |state| {
             assert_eq!(unone_bytes_nativecompiled(state, -1), 1);
-        }).unwrap();
+        })
+        .unwrap();
     }
 }

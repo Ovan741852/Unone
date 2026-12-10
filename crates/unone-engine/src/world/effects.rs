@@ -2,7 +2,10 @@
 
 use serde::Serialize;
 
-use super::{Vec2, World, math::{quantize_observation, quantize_vec2}};
+use super::{
+    Vec2, World,
+    math::{quantize_observation, quantize_vec2},
+};
 
 /// A game that leaks effect handles should fail loudly, not grow forever.
 const MAX_LIVE_EFFECTS: usize = 256;

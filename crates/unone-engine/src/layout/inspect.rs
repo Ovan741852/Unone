@@ -54,8 +54,11 @@ fn layout_node(leaf: &InspectionLeaf<'_>, aspect: f64) -> LayoutNode {
         id: id.to_string(),
         kind: kind.to_string(),
         rect: *rect,
-        paint_rect: if kind=="input_region" {None} else {Some(node.style()
-            .and_then(|s|s.text_shadow).map_or(*rect,|s|s.paint_rect(*rect,aspect)))},
+        paint_rect: if kind == "input_region" {
+            None
+        } else {
+            Some(node.style().and_then(|s| s.text_shadow).map_or(*rect, |s| s.paint_rect(*rect, aspect)))
+        },
         text: text.to_string(),
         action: action.map(str::to_string),
         asset: asset.map(str::to_string),
@@ -94,7 +97,9 @@ impl Overlaps {
                     self.stop();
                     return;
                 }
-                let Some((left_bounds,right_bounds))=collision_bounds(left.node,right.node,aspect) else {continue;};
+                let Some((left_bounds, right_bounds)) = collision_bounds(left.node, right.node, aspect) else {
+                    continue;
+                };
                 if let Some((x, y)) = overlap(&left_bounds, &right_bounds)
                     && self.record((index, left), (right_index, right), x, y).is_break()
                 {
@@ -118,8 +123,13 @@ impl Overlaps {
         // The author explicitly permits transient image-only artwork to
         // cross ordinary UI and a later transition curtain. It never
         // exempts interactive/text pairs, reorders paint or captures input.
-        let overlay = if right.node.decorative_overlay() {Some((right_index,right.node,left_id))}
-            else if left.node.decorative_overlay() {Some((index,left.node,right_id))} else {None};
+        let overlay = if right.node.decorative_overlay() {
+            Some((right_index, right.node, left_id))
+        } else if left.node.decorative_overlay() {
+            Some((index, left.node, right_id))
+        } else {
+            None
+        };
         if let Some((ordinal, node, other)) = overlay {
             return self.add_overlay(ordinal, node, other);
         }
@@ -162,7 +172,9 @@ impl Overlaps {
         };
         let evidence = &mut self.overlays[group];
         evidence.pair_count += 1;
-        if evidence.examples.len() < 2 { evidence.examples.push(other.to_string()); }
+        if evidence.examples.len() < 2 {
+            evidence.examples.push(other.to_string());
+        }
         ControlFlow::Continue(())
     }
 
@@ -185,15 +197,20 @@ impl Overlaps {
             }
             let group_index = self.backgrounds.len();
             self.backgrounds.push(LayoutBackgroundEvidence {
-                background: background.to_string(), background_node_index: index,
-                scope: scope.clone(), pair_count: 0, examples: Vec::new(),
+                background: background.to_string(),
+                background_node_index: index,
+                scope: scope.clone(),
+                pair_count: 0,
+                examples: Vec::new(),
             });
             self.background_groups.insert(key, group_index);
             group_index
         };
         let group = &mut self.backgrounds[group_index];
         group.pair_count += 1;
-        if group.examples.len() < 2 { group.examples.push(front.to_string()); }
+        if group.examples.len() < 2 {
+            group.examples.push(front.to_string());
+        }
         ControlFlow::Continue(())
     }
 
@@ -218,7 +235,9 @@ impl Overlaps {
         };
         let group = &mut self.world_labels[group_index];
         group.pair_count += 1;
-        if group.examples.len() < 2 { group.examples.push([left_id.to_string(), right_id.to_string()]); }
+        if group.examples.len() < 2 {
+            group.examples.push([left_id.to_string(), right_id.to_string()]);
+        }
         ControlFlow::Continue(())
     }
 
@@ -258,20 +277,12 @@ fn overlap_finding((left_id, left_rect): (&str, &UiRect), (right_id, right_rect)
         let mover = if left_rect.x <= right_rect.x { right_id } else { left_id };
         format!("Increase '{mover}' x by {x:.1} (to the right), or reduce one of the widths.")
     } else {
-        let mover = if left_rect.y <= right_rect.y {
-            right_id
-        } else {
-            left_id
-        };
-        format!(
-            "Increase '{mover}' y by {y:.1} (upward; the design-space y axis points upward), or reduce one of the heights."
-        )
+        let mover = if left_rect.y <= right_rect.y { right_id } else { left_id };
+        format!("Increase '{mover}' y by {y:.1} (upward; the design-space y axis points upward), or reduce one of the heights.")
     };
     LayoutFinding {
         code: "UI_NODES_OVERLAP".to_string(),
-        detail: format!(
-            "'{left_id}' and '{right_id}' overlap by {x:.1} x {y:.1} (design-space units)."
-        ),
+        detail: format!("'{left_id}' and '{right_id}' overlap by {x:.1} x {y:.1} (design-space units)."),
         nodes: vec![left_id.to_string(), right_id.to_string()],
         resolution,
     }
@@ -287,11 +298,7 @@ struct InspectionLeaf<'a> {
     components: Vec<&'a UiNode>,
 }
 
-fn inspection_leaves<'a>(
-    children: &'a [UiNode],
-    components: &mut Vec<&'a UiNode>,
-    output: &mut Vec<InspectionLeaf<'a>>,
-) {
+fn inspection_leaves<'a>(children: &'a [UiNode], components: &mut Vec<&'a UiNode>, output: &mut Vec<InspectionLeaf<'a>>) {
     for node in children {
         if let UiNode::Component { children, .. } = node {
             components.push(node);
@@ -300,10 +307,7 @@ fn inspection_leaves<'a>(
         } else {
             // A scroll viewport is a stage leaf. Its local content belongs to
             // the clipped host projection, just as in UiNode::leaf_nodes.
-            output.push(InspectionLeaf {
-                node,
-                components: components.clone(),
-            });
+            output.push(InspectionLeaf { node, components: components.clone() });
         }
     }
 }
@@ -324,11 +328,7 @@ fn followed_entity(node: &UiNode) -> &str {
 fn contains_rect(outer: &UiRect, inner: &UiRect) -> bool {
     const EPSILON: f64 = 1e-8;
     [outer, inner].iter().all(|rect| {
-        [rect.x, rect.y, rect.width, rect.height]
-            .iter()
-            .all(|value| value.is_finite())
-            && rect.width > 0.0
-            && rect.height > 0.0
+        [rect.x, rect.y, rect.width, rect.height].iter().all(|value| value.is_finite()) && rect.width > 0.0 && rect.height > 0.0
     }) && inner.x >= outer.x - EPSILON
         && inner.y >= outer.y - EPSILON
         && inner.x + inner.width <= outer.x + outer.width + EPSILON
@@ -357,9 +357,7 @@ fn declared_background_scope<'a>(
         }
         UiBackgroundScope::Component { component } => {
             let owner = behind.components.iter().rev().find(|node| node.id() == component.as_str())?;
-            if !contains_rect(owner.rect(), behind.node.rect())
-                || !front.components.iter().any(|node| std::ptr::eq(*node, *owner))
-            {
+            if !contains_rect(owner.rect(), behind.node.rect()) || !front.components.iter().any(|node| std::ptr::eq(*node, *owner)) {
                 return None;
             }
             Some(*owner)
@@ -369,7 +367,14 @@ fn declared_background_scope<'a>(
     Some((background, owner))
 }
 
-fn work_limit_finding(comparisons: usize, findings: usize, background_groups: usize, overlay_groups: usize, world_label_groups: usize, allowed_overlaps: usize) -> LayoutFinding {
+fn work_limit_finding(
+    comparisons: usize,
+    findings: usize,
+    background_groups: usize,
+    overlay_groups: usize,
+    world_label_groups: usize,
+    allowed_overlaps: usize,
+) -> LayoutFinding {
     LayoutFinding {
         code: "UI_LAYOUT_WORK_LIMIT".into(),
         detail: format!("Inspection incomplete: comparisons={comparisons}, findings={findings}, declared_backgrounds={background_groups}, declared_overlays={overlay_groups}, world_label_overlaps={world_label_groups}, allowed_overlaps={allowed_overlaps}; the full UI tree is retained"),

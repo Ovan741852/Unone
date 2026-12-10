@@ -5,60 +5,48 @@ use super::{descriptor, parameter};
 use crate::api::ApiDescriptor;
 
 pub(super) fn sweep_sphere() -> Vec<ApiDescriptor> {
-    vec![
-        descriptor(
-            "physics3d.sweepSphere",
-            "physics3d",
-            "Query the earliest continuous sphere contact along a 3D segment against moving sphere targets.",
-            "For fast objects that must not tunnel through colliders between frames.",
-            "Velocity, integration, gravity, damage, lifetime and collision response belong to Luau; this query does not move entities.",
-            vec![parameter(
-                "request",
-                "table",
-                "Exactly {from:Vec3,to:Vec3,radius:number,targets:{id:string,radius:number,previous_position:Vec3}[]}; target current centers come from their Transform3D. At most 1024 unique targets.",
-            )],
-            "nil or {id:string,fraction:number,point:Vec3,normal:Vec3}; fraction in [0,1]; lexical id breaks equal-time ties.",
-            vec!["Read 3D transforms; no mutation"],
-            "Sweeps relative linear motion over the supplied endpoints; initial overlap returns fraction zero. Radii are explicit world units, not inferred from meshes.",
-            vec![
-                "PHYSICS3D_REQUEST_INVALID for invalid or unknown request fields",
-                "Target missing Transform3D",
-                "Disabled physics3d system",
-            ],
-            "local hit=api.physics3d.sweepSphere({from=p,to=q,radius=0.1,targets={{id=\"target\",radius=0.5,previous_position=old}}})",
-            vec!["entity.getTransform3D", "entity.setTransform3D"],
-        ),
-    ]
+    vec![descriptor(
+        "physics3d.sweepSphere",
+        "physics3d",
+        "Query the earliest continuous sphere contact along a 3D segment against moving sphere targets.",
+        "For fast objects that must not tunnel through colliders between frames.",
+        "Velocity, integration, gravity, damage, lifetime and collision response belong to Luau; this query does not move entities.",
+        vec![parameter(
+            "request",
+            "table",
+            "Exactly {from:Vec3,to:Vec3,radius:number,targets:{id:string,radius:number,previous_position:Vec3}[]}; target current centers come from their Transform3D. At most 1024 unique targets.",
+        )],
+        "nil or {id:string,fraction:number,point:Vec3,normal:Vec3}; fraction in [0,1]; lexical id breaks equal-time ties.",
+        vec!["Read 3D transforms; no mutation"],
+        "Sweeps relative linear motion over the supplied endpoints; initial overlap returns fraction zero. Radii are explicit world units, not inferred from meshes.",
+        vec!["PHYSICS3D_REQUEST_INVALID for invalid or unknown request fields", "Target missing Transform3D", "Disabled physics3d system"],
+        "local hit=api.physics3d.sweepSphere({from=p,to=q,radius=0.1,targets={{id=\"target\",radius=0.5,previous_position=old}}})",
+        vec!["entity.getTransform3D", "entity.setTransform3D"],
+    )]
 }
 
 pub(super) fn physics2d() -> Vec<ApiDescriptor> {
-    vec![
-        descriptor(
-            "physics.applyImpulse",
-            "physics",
-            "Apply one instantaneous impulse to a dynamic RigidBody2D.",
-            "When a launch, collision reaction, or one-time momentum change is needed.",
-            "For continuous per-frame acceleration, do not disguise force as impulse; that would make it timestep-dependent.",
-            vec![
-                parameter("id", "string", "An Entity id with a dynamic RigidBody2D."),
-                parameter(
-                    "impulse",
-                    "Vec2",
-                    "The x and y impulse as a mass-independent change in momentum.",
-                ),
-            ],
-            "(): no additional data on success.",
-            vec!["Modify Rust-owned physics velocity"],
-            "Changes velocity immediately during the current script update; gravity, position integration, and collisions run in the fixed physics step after this update.",
-            vec![
-                "The Entity does not exist or has no RigidBody2D",
-                "A static body cannot receive an impulse",
-                "UI_PURE_VIEW inside renderItem",
-            ],
-            "api.physics.applyImpulse(\"bird\", { x = 12, y = 8 })",
-            vec!["entity.getVelocity", "entity.setVelocity"],
-        ),
-    ]
+    vec![descriptor(
+        "physics.applyImpulse",
+        "physics",
+        "Apply one instantaneous impulse to a dynamic RigidBody2D.",
+        "When a launch, collision reaction, or one-time momentum change is needed.",
+        "For continuous per-frame acceleration, do not disguise force as impulse; that would make it timestep-dependent.",
+        vec![
+            parameter("id", "string", "An Entity id with a dynamic RigidBody2D."),
+            parameter("impulse", "Vec2", "The x and y impulse as a mass-independent change in momentum."),
+        ],
+        "(): no additional data on success.",
+        vec!["Modify Rust-owned physics velocity"],
+        "Changes velocity immediately during the current script update; gravity, position integration, and collisions run in the fixed physics step after this update.",
+        vec![
+            "The Entity does not exist or has no RigidBody2D",
+            "A static body cannot receive an impulse",
+            "UI_PURE_VIEW inside renderItem",
+        ],
+        "api.physics.applyImpulse(\"bird\", { x = 12, y = 8 })",
+        vec!["entity.getVelocity", "entity.setVelocity"],
+    )]
 }
 
 pub(super) fn physics3d() -> Vec<ApiDescriptor> {

@@ -18,7 +18,9 @@ fn env(name: &str, default: usize) -> usize {
 }
 
 fn stats(values: &mut [f64]) -> String {
-    if values.is_empty() { return "n/a".into(); }
+    if values.is_empty() {
+        return "n/a".into();
+    }
     values.sort_by(f64::total_cmp);
     let n = values.len();
     format!("median {:.3} p95 {:.3} max {:.3}", values[n / 2], values[(n * 95 / 100).min(n - 1)], values[n - 1])
@@ -29,17 +31,22 @@ fn stats(values: &mut [f64]) -> String {
 fn memory_soak() {
     let Some(dir) = std::env::var_os("UNONE_SOAK_PROJECT") else { return };
     let mut runtime = EngineRuntime::load_with_seed(std::path::PathBuf::from(dir), 42).unwrap();
-    let inputs: Vec<InputFrame> = std::env::var_os("UNONE_SOAK_INPUT").map(|path| {
-        let test: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let sequence = if test.is_array() { test } else { test["input_sequence"].clone() };
-        serde_json::from_value(sequence).unwrap()
-    }).unwrap_or_default();
+    let inputs: Vec<InputFrame> = std::env::var_os("UNONE_SOAK_INPUT")
+        .map(|path| {
+            let test: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let sequence = if test.is_array() { test } else { test["input_sequence"].clone() };
+            serde_json::from_value(sequence).unwrap()
+        })
+        .unwrap_or_default();
     let idle = inputs.last().cloned().unwrap_or_default();
     let (ticks, every, warmup) = (env("UNONE_SOAK_TICKS", 6000), env("UNONE_SOAK_EVERY", 600).max(1), env("UNONE_SOAK_WARMUP", 600));
     let label = std::env::var("UNONE_SOAK_LABEL").unwrap_or_else(|_| "idle".into());
     // (wall ms, allocation growth bytes, incremental GC ms, GC steps, longest GC step ms) per tick
     let mut rows: Vec<(f64, f64, f64, f64, f64)> = Vec::with_capacity(ticks);
-    println!("{:>6} {:>10} {:>10} {:>10} {:>9} {:>11} {:>9}", "tick", "used MB", "retained", "reclaimed", "full GC", "alloc MB", "inc GC ms");
+    println!(
+        "{:>6} {:>10} {:>10} {:>10} {:>9} {:>11} {:>9}",
+        "tick", "used MB", "retained", "reclaimed", "full GC", "alloc MB", "inc GC ms"
+    );
     let mut tick = 0;
     while tick < ticks {
         runtime.preview_request(PreviewRequest::ProfileStart { sampling: false }).unwrap();
@@ -57,17 +64,29 @@ fn memory_soak() {
         let offset = rows.len() - frames.len().min(rows.len() - start);
         for (row, frame) in rows[offset..].iter_mut().zip(&frames) {
             let number = |key: &str| frame[key].as_f64().unwrap_or(0.);
-            *row = (row.0, number("allocation_growth_bytes"), number("incremental_gc_ms"), number("incremental_gc_steps"), number("incremental_gc_max_step_ms"));
+            *row = (
+                row.0,
+                number("allocation_growth_bytes"),
+                number("incremental_gc_ms"),
+                number("incremental_gc_steps"),
+                number("incremental_gc_max_step_ms"),
+            );
         }
-        let sample = runtime.preview_request(PreviewRequest::MemorySample { label: label.clone(), collect: true, warmup: tick <= warmup }).unwrap();
+        let sample =
+            runtime.preview_request(PreviewRequest::MemorySample { label: label.clone(), collect: true, warmup: tick <= warmup }).unwrap();
         let sample = &sample["samples"].as_array().and_then(|s| s.last().cloned()).unwrap_or(sample);
         let bytes = |key: &str| sample[key].as_f64().unwrap_or(f64::NAN) / MB;
         let chunk = &rows[start..];
-        println!("{tick:>6} {:>10.2} {:>10.2} {:>10.2} {:>7.1}ms {:>11.1} {:>9.1}{}",
-            bytes("lua_used_before_bytes"), bytes("lua_used_after_bytes"), bytes("reclaimed_bytes"),
+        println!(
+            "{tick:>6} {:>10.2} {:>10.2} {:>10.2} {:>7.1}ms {:>11.1} {:>9.1}{}",
+            bytes("lua_used_before_bytes"),
+            bytes("lua_used_after_bytes"),
+            bytes("reclaimed_bytes"),
             sample["full_gc_wall_ms"].as_f64().unwrap_or(f64::NAN),
-            chunk.iter().map(|r| r.1).sum::<f64>() / MB, chunk.iter().map(|r| r.2).sum::<f64>(),
-            if tick <= warmup { "  (warmup)" } else { "" });
+            chunk.iter().map(|r| r.1).sum::<f64>() / MB,
+            chunk.iter().map(|r| r.2).sum::<f64>(),
+            if tick <= warmup { "  (warmup)" } else { "" }
+        );
     }
     let report = runtime.preview_request(PreviewRequest::MemoryReport {}).unwrap();
     println!("trends: {}", report["trends"]);

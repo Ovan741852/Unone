@@ -75,12 +75,7 @@ fn read_header(socket: &mut TcpStream, bytes: &mut Vec<u8>) -> std::io::Result<O
     let mut chunk = [0u8; 4096];
     loop {
         if bytes.len() > 16384 {
-            respond(
-                socket,
-                "413 Payload Too Large",
-                "text/plain",
-                b"Header limit",
-            )?;
+            respond(socket, "413 Payload Too Large", "text/plain", b"Header limit")?;
             return Ok(None);
         }
         let n = socket.read(&mut chunk)?;
@@ -122,12 +117,7 @@ impl Head {
         let mut parts = request.split_whitespace();
         let method = parts.next().unwrap_or("").to_string();
         let path = parts.next().unwrap_or("").to_string();
-        let headers = lines
-            .filter_map(|line| {
-                line.split_once(':')
-                    .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string()))
-            })
-            .collect();
+        let headers = lines.filter_map(|line| line.split_once(':').map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string()))).collect();
         Self { method, path, headers }
     }
 
@@ -140,69 +130,34 @@ impl Head {
     fn is_json_post(&self) -> bool {
         self.method == "POST"
             && self.path == "/request"
-            && self
-                .headers
-                .get("content-type")
-                .is_some_and(|v| v.starts_with("application/json"))
+            && self.headers.get("content-type").is_some_and(|v| v.starts_with("application/json"))
             && !self.headers.contains_key("transfer-encoding")
     }
 
     fn content_length(&self) -> usize {
-        self.headers
-            .get("content-length")
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0)
+        self.headers.get("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0)
     }
 }
 
 /// The panel's page and scripts, built into the CLI.
 fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
     match path {
-        "/" => Some((
-            "text/html; charset=utf-8",
-            include_bytes!("../../../../../web/developer/native.html"),
-        )),
-        "/native.js" => Some((
-            "text/javascript",
-            include_bytes!("../../../../../web/developer/native.js"),
-        )),
-        "/api.js" => Some((
-            "text/javascript",
-            include_bytes!("../../../../../web/developer/api.js"),
-        )),
-        "/asset-usages.js" => Some((
-            "text/javascript",
-            include_bytes!("../../../../../web/developer/asset-usages.js"),
-        )),
-        "/panel.js" => Some((
-            "text/javascript",
-            include_bytes!("../../../../../web/developer/panel.js"),
-        )),
-        "/panel.css" => Some((
-            "text/css",
-            include_bytes!("../../../../../web/developer/panel.css"),
-        )),
+        "/" => Some(("text/html; charset=utf-8", include_bytes!("../../../../../web/developer/native.html"))),
+        "/native.js" => Some(("text/javascript", include_bytes!("../../../../../web/developer/native.js"))),
+        "/api.js" => Some(("text/javascript", include_bytes!("../../../../../web/developer/api.js"))),
+        "/asset-usages.js" => Some(("text/javascript", include_bytes!("../../../../../web/developer/asset-usages.js"))),
+        "/panel.js" => Some(("text/javascript", include_bytes!("../../../../../web/developer/panel.js"))),
+        "/panel.css" => Some(("text/css", include_bytes!("../../../../../web/developer/panel.css"))),
         _ => None,
     }
 }
 
 /// Queue the request for the event loop and wake it; then wait for the
 /// reply. None when the queue is full.
-fn forward(
-    tx: &mpsc::SyncSender<Pending>,
-    proxy: &winit::event_loop::EventLoopProxy<()>,
-    request: Value,
-) -> Option<Value> {
+fn forward(tx: &mpsc::SyncSender<Pending>, proxy: &winit::event_loop::EventLoopProxy<()>, request: Value) -> Option<Value> {
     let (reply, result) = mpsc::sync_channel(1);
     let deadline = Instant::now() + Duration::from_secs(3);
-    if tx
-        .try_send(Pending {
-            request,
-            reply,
-            deadline,
-        })
-        .is_err()
-    {
+    if tx.try_send(Pending { request, reply, deadline }).is_err() {
         return None;
     }
     let _ = proxy.send_event(());

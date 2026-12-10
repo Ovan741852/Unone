@@ -14,23 +14,17 @@ pub enum UiBackgroundScope {
         #[cfg_attr(feature = "dev-tools", schemars(schema_with = "background_screen_schema"))]
         screen: bool,
     },
-    Component { component: String },
+    Component {
+        component: String,
+    },
 }
 
 fn background_screen_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    if bool::deserialize(d)? {
-        Ok(true)
-    } else {
-        Err(serde::de::Error::custom("background_for.screen must be true"))
-    }
+    if bool::deserialize(d)? { Ok(true) } else { Err(serde::de::Error::custom("background_for.screen must be true")) }
 }
 
 fn serialize_background_screen<S: serde::Serializer>(value: &bool, serializer: S) -> Result<S::Ok, S::Error> {
-    if *value {
-        serializer.serialize_bool(true)
-    } else {
-        Err(serde::ser::Error::custom("background_for.screen must be true"))
-    }
+    if *value { serializer.serialize_bool(true) } else { Err(serde::ser::Error::custom("background_for.screen must be true")) }
 }
 
 #[cfg(feature = "dev-tools")]
@@ -69,13 +63,8 @@ pub(super) fn validate_background_scopes<'a>(
             let dy = rect.y - bounds.y;
             // Differences avoid overflowing right/bottom sums in local scroll
             // coordinates, which deliberately have no stage-size ceiling.
-            if dx < -epsilon || dy < -epsilon
-                || rect.width > bounds.width + epsilon - dx
-                || rect.height > bounds.height + epsilon - dy {
-                return Err(format!(
-                    "UI_BACKGROUND_BOUNDS: node '{}' must fit inside its declared background_for scope",
-                    node.id()
-                ));
+            if dx < -epsilon || dy < -epsilon || rect.width > bounds.width + epsilon - dx || rect.height > bounds.height + epsilon - dy {
+                return Err(format!("UI_BACKGROUND_BOUNDS: node '{}' must fit inside its declared background_for scope", node.id()));
             }
         }
         match node {

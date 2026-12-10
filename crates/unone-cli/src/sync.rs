@@ -2,9 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
-use unone_engine::{
-    BundleManager, BundlePackReport, BundleReport, EngineResult, VerifyReport, pack_project, verify,
-};
+use unone_engine::{BundleManager, BundlePackReport, BundleReport, EngineResult, VerifyReport, pack_project, verify};
 
 /// The single AI-facing authoring-to-runtime synchronization operation.
 ///
@@ -27,11 +25,7 @@ fn active_matches(pack: &BundlePackReport, active: &BundleReport) -> bool {
         return false;
     }
 
-    let expected = pack
-        .bundles
-        .iter()
-        .map(|bundle| (bundle.id.clone(), bundle.sha256.clone()))
-        .collect::<BTreeMap<_, _>>();
+    let expected = pack.bundles.iter().map(|bundle| (bundle.id.clone(), bundle.sha256.clone())).collect::<BTreeMap<_, _>>();
     expected == active.active_bundles
 }
 
@@ -47,12 +41,7 @@ pub fn sync_project(project_root: &Path) -> EngineResult<ProjectSyncReport> {
     let packed = pack_project(project_root, None);
     let Some(pack_report) = packed.value else {
         report.status = "pack_failed".to_string();
-        return EngineResult {
-            ok: false,
-            value: Some(report),
-            diagnostics: packed.diagnostics,
-            effects: packed.effects,
-        };
+        return EngineResult { ok: false, value: Some(report), diagnostics: packed.diagnostics, effects: packed.effects };
     };
     report.pack = Some(pack_report);
 
@@ -86,10 +75,7 @@ pub fn sync_project(project_root: &Path) -> EngineResult<ProjectSyncReport> {
 
 /// Activate the verified bundles, or keep the active generation when it
 /// already holds exactly these bundles.
-fn activate(
-    mut result: EngineResult<ProjectSyncReport>,
-    manager: &BundleManager,
-) -> EngineResult<ProjectSyncReport> {
+fn activate(mut result: EngineResult<ProjectSyncReport>, manager: &BundleManager) -> EngineResult<ProjectSyncReport> {
     // Re-running an unchanged project is intentionally idempotent. The
     // active generation is already the verified result, so avoid creating a
     // new generation merely because an AI repeated the same sync request.
@@ -97,11 +83,7 @@ fn activate(
     result.diagnostics.extend(inspected.diagnostics.clone());
     result.effects.extend(inspected.effects.clone());
     if let Some(active) = inspected.value {
-        let unchanged = result
-            .value
-            .as_ref()
-            .and_then(|report| report.pack.as_ref())
-            .is_some_and(|pack| active_matches(pack, &active));
+        let unchanged = result.value.as_ref().and_then(|report| report.pack.as_ref()).is_some_and(|pack| active_matches(pack, &active));
         if unchanged {
             if let Some(report) = result.value.as_mut() {
                 report.status = "synced".to_string();
@@ -192,10 +174,7 @@ mod tests {
         assert!(report.pack.is_none());
         assert!(report.verify.is_none());
         assert!(report.activation.is_none());
-        assert!(result
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "PROJECT_ROOT_NOT_FOUND"));
+        assert!(result.diagnostics.iter().any(|diagnostic| diagnostic.code == "PROJECT_ROOT_NOT_FOUND"));
     }
 
     #[test]
@@ -212,10 +191,7 @@ mod tests {
         assert!(report.verify.is_some());
         assert!(report.activation.is_none());
         assert!(!dir.path().join(".unone/active/bundles").exists());
-        assert!(result
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "VERIFY_FAILED"));
+        assert!(result.diagnostics.iter().any(|diagnostic| diagnostic.code == "VERIFY_FAILED"));
     }
 
     #[test]
@@ -225,25 +201,16 @@ mod tests {
 
         let first = sync_project(dir.path());
         assert!(first.ok, "first sync should pass: {:?}", first.diagnostics);
-        let first_generation = first
-            .value
-            .as_ref()
-            .and_then(|report| report.activation.as_ref())
-            .and_then(|activation| activation.active_generation);
+        let first_generation =
+            first.value.as_ref().and_then(|report| report.activation.as_ref()).and_then(|activation| activation.active_generation);
 
         let second = sync_project(dir.path());
         assert!(second.ok, "second sync should pass: {:?}", second.diagnostics);
         let second_report = second.value.unwrap();
-        let second_generation = second_report
-            .activation
-            .as_ref()
-            .and_then(|activation| activation.active_generation);
+        let second_generation = second_report.activation.as_ref().and_then(|activation| activation.active_generation);
         assert_eq!(first_generation, Some(1));
         assert_eq!(second_generation, first_generation);
-        assert!(second
-            .effects
-            .iter()
-            .any(|effect| effect.contains("reused active generation")));
+        assert!(second.effects.iter().any(|effect| effect.contains("reused active generation")));
     }
 
     #[test]
@@ -253,15 +220,7 @@ mod tests {
 
         let first = sync_project(dir.path());
         assert!(first.ok, "first sync should pass: {:?}", first.diagnostics);
-        assert_eq!(
-            BundleManager::from_project(dir.path())
-                .unwrap()
-                .inspect()
-                .value
-                .unwrap()
-                .active_generation,
-            Some(1)
-        );
+        assert_eq!(BundleManager::from_project(dir.path()).unwrap().inspect().value.unwrap().active_generation, Some(1));
 
         fs::write(
             dir.path().join("tests/smoke.test.json"),
@@ -274,21 +233,18 @@ mod tests {
         let report = failure.value.unwrap();
         assert_eq!(report.status, "verify_failed");
         assert!(report.activation.is_none());
-        assert!(report
-            .verify
-            .as_ref()
-            .unwrap()
-            .steps
-            .iter()
-            .flat_map(|step| step.diagnostics.iter())
-            .any(|diagnostic| diagnostic.code == "TEST_ASSERTIONS_FAILED"));
+        assert!(
+            report
+                .verify
+                .as_ref()
+                .unwrap()
+                .steps
+                .iter()
+                .flat_map(|step| step.diagnostics.iter())
+                .any(|diagnostic| diagnostic.code == "TEST_ASSERTIONS_FAILED")
+        );
         assert_eq!(
-            BundleManager::from_project(dir.path())
-                .unwrap()
-                .inspect()
-                .value
-                .unwrap()
-                .active_generation,
+            BundleManager::from_project(dir.path()).unwrap().inspect().value.unwrap().active_generation,
             Some(1),
             "a failed sync must retain the previous active generation"
         );
@@ -311,9 +267,6 @@ mod tests {
         let report = changed.value.unwrap();
         assert_eq!(report.status, "synced");
         assert_eq!(report.activation.unwrap().active_generation, Some(2));
-        assert!(changed
-            .effects
-            .iter()
-            .any(|effect| effect.contains("active bundle generation 2 created")));
+        assert!(changed.effects.iter().any(|effect| effect.contains("active bundle generation 2 created")));
     }
 }

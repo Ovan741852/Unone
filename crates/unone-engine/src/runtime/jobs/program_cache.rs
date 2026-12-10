@@ -15,9 +15,7 @@ pub(super) struct Profile {
 }
 impl Profile {
     pub fn valid(&self) -> bool {
-        [self.vm_ms, self.compile_ms, self.load_ms, self.call_copy_ms]
-            .iter()
-            .all(|v| v.is_finite() && *v >= 0.)
+        [self.vm_ms, self.compile_ms, self.load_ms, self.call_copy_ms].iter().all(|v| v.is_finite() && *v >= 0.)
             && self.cache_bytes <= LIMIT
     }
 }
@@ -52,9 +50,7 @@ pub(super) fn get(source: &Arc<str>) -> Result<(Arc<[u8]>, bool, usize), String>
                 cache.bytes -= s.len() + c.len();
             }
             cache.bytes += size;
-            cache
-                .entries
-                .push_back((Arc::clone(source), Arc::clone(&code)));
+            cache.entries.push_back((Arc::clone(source), Arc::clone(&code)));
         }
         Ok((code, false, cache.bytes))
     })

@@ -25,33 +25,19 @@ pub struct SweepHit {
     pub normal: Vec3,
 }
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3 {
-        x: a.x - b.x,
-        y: a.y - b.y,
-        z: a.z - b.z,
-    }
+    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
 }
 fn add(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3 {
-        x: a.x + b.x,
-        y: a.y + b.y,
-        z: a.z + b.z,
-    }
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 fn scale(a: Vec3, t: f64) -> Vec3 {
-    Vec3 {
-        x: a.x * t,
-        y: a.y * t,
-        z: a.z * t,
-    }
+    Vec3 { x: a.x * t, y: a.y * t, z: a.z * t }
 }
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 fn valid(v: Vec3) -> bool {
-    [v.x, v.y, v.z]
-        .iter()
-        .all(|v| v.is_finite() && v.abs() <= 1e9)
+    [v.x, v.y, v.z].iter().all(|v| v.is_finite() && v.abs() <= 1e9)
 }
 
 fn sweep(relative: Vec3, delta: Vec3, radius: f64) -> Option<f64> {
@@ -89,42 +75,23 @@ pub fn sweep_sphere(world: &World, request: SphereSweep) -> Result<Option<SweepH
         let current = target_position(world, &target, &mut ids)?;
         let relative = sub(request.from, target.previous_position);
         let target_delta = sub(current, target.previous_position);
-        let Some(t) = sweep(
-            relative,
-            sub(delta, target_delta),
-            request.radius + target.radius,
-        ) else {
+        let Some(t) = sweep(relative, sub(delta, target_delta), request.radius + target.radius) else {
             continue;
         };
-        if hit
-            .as_ref()
-            .is_some_and(|h| h.fraction < t || (h.fraction == t && h.id <= target.id))
-        {
+        if hit.as_ref().is_some_and(|h| h.fraction < t || (h.fraction == t && h.id <= target.id)) {
             continue;
         }
         let center = add(request.from, scale(delta, t));
-        let normal = sub(
-            center,
-            add(target.previous_position, scale(target_delta, t)),
-        );
+        let normal = sub(center, add(target.previous_position, scale(target_delta, t)));
         let normal = unit_or_z(normal);
-        hit = Some(SweepHit {
-            id: target.id,
-            fraction: t,
-            point: sub(center, scale(normal, request.radius)),
-            normal,
-        });
+        hit = Some(SweepHit { id: target.id, fraction: t, point: sub(center, scale(normal, request.radius)), normal });
     }
     Ok(hit)
 }
 
 /// Where a target stands now, once its id is unique and its previous
 /// position and radius are sound.
-fn target_position(
-    world: &World,
-    target: &Target,
-    ids: &mut std::collections::BTreeSet<String>,
-) -> Result<Vec3, String> {
+fn target_position(world: &World, target: &Target, ids: &mut std::collections::BTreeSet<String>) -> Result<Vec3, String> {
     if !ids.insert(target.id.clone())
         || !valid(target.previous_position)
         || !target.radius.is_finite()
@@ -140,10 +107,7 @@ fn target_position(
         .ok_or_else(|| format!("SWEEP_TARGET_MISSING: {} requires Transform3D", target.id))?
         .position;
     if !valid(current) {
-        return Err(format!(
-            "SWEEP_INVALID: target {} exceeds coordinate bounds",
-            target.id
-        ));
+        return Err(format!("SWEEP_INVALID: target {} exceeds coordinate bounds", target.id));
     }
     Ok(current)
 }
@@ -151,15 +115,7 @@ fn target_position(
 /// `vector` scaled to length one, or +z when it has no length.
 fn unit_or_z(vector: Vec3) -> Vec3 {
     let length = dot(vector, vector).sqrt();
-    if length > 0.0 {
-        scale(vector, 1.0 / length)
-    } else {
-        Vec3 {
-            x: 0.0,
-            y: 0.0,
-            z: 1.0,
-        }
-    }
+    if length > 0.0 { scale(vector, 1.0 / length) } else { Vec3 { x: 0.0, y: 0.0, z: 1.0 } }
 }
 
 #[cfg(test)]
@@ -167,48 +123,11 @@ mod tests {
     use super::*;
     #[test]
     fn sweep_catches_fast_projectile_and_moving_target() {
-        let origin = Vec3 {
-            x: -10.0,
-            y: 0.0,
-            z: 0.0,
-        };
-        assert_eq!(
-            sweep(
-                origin,
-                Vec3 {
-                    x: 20.0,
-                    y: 0.0,
-                    z: 0.0
-                },
-                1.0
-            ),
-            Some(0.45)
-        );
-        assert_eq!(
-            sweep(
-                origin,
-                Vec3 {
-                    x: 5.0,
-                    y: 0.0,
-                    z: 0.0
-                },
-                1.0
-            ),
-            None
-        );
+        let origin = Vec3 { x: -10.0, y: 0.0, z: 0.0 };
+        assert_eq!(sweep(origin, Vec3 { x: 20.0, y: 0.0, z: 0.0 }, 1.0), Some(0.45));
+        assert_eq!(sweep(origin, Vec3 { x: 5.0, y: 0.0, z: 0.0 }, 1.0), None);
         // Relative target motion can hit a stationary projectile.
-        assert_eq!(
-            sweep(
-                origin,
-                Vec3 {
-                    x: 40.0,
-                    y: 0.0,
-                    z: 0.0
-                },
-                1.0
-            ),
-            Some(0.225)
-        );
+        assert_eq!(sweep(origin, Vec3 { x: 40.0, y: 0.0, z: 0.0 }, 1.0), Some(0.225));
         assert_eq!(sweep(Vec3::default(), Vec3::default(), 1.0), Some(0.0));
     }
     #[test]
@@ -222,37 +141,21 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let target = |id: &str| Target {
-            id: id.into(),
-            radius: 0.5,
-            previous_position: Vec3::default(),
-        };
-        let request = |targets| SphereSweep {
-            from: Vec3 {
-                x: -10.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            to: Vec3 {
-                x: 10.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            radius: 0.5,
-            targets,
-        };
-        let hit = sweep_sphere(&world, request(vec![target("b"), target("a")]))
-            .unwrap()
-            .unwrap();
+        let target = |id: &str| Target { id: id.into(), radius: 0.5, previous_position: Vec3::default() };
+        let request =
+            |targets| SphereSweep { from: Vec3 { x: -10.0, y: 0.0, z: 0.0 }, to: Vec3 { x: 10.0, y: 0.0, z: 0.0 }, radius: 0.5, targets };
+        let hit = sweep_sphere(&world, request(vec![target("b"), target("a")])).unwrap().unwrap();
         assert_eq!(hit.id, "a");
         assert_eq!(hit.fraction, 0.45);
-        assert_eq!(
-            world.entities["a"].transform3d.as_ref().unwrap().position,
-            Vec3::default()
-        );
+        assert_eq!(world.entities["a"].transform3d.as_ref().unwrap().position, Vec3::default());
         assert!(sweep_sphere(&world, request(vec![target("missing")])).is_err());
         assert!(sweep_sphere(&world, request(vec![target("a"), target("a")])).is_err());
         assert!(sweep_sphere(&world, request(vec![])).unwrap().is_none());
-        assert!(serde_json::from_value::<SphereSweep>(serde_json::json!({"from":{"x":0,"y":0,"z":0},"to":{"x":1,"y":0,"z":0},"radius":1,"targets":[],"speed":10})).is_err());
+        assert!(
+            serde_json::from_value::<SphereSweep>(
+                serde_json::json!({"from":{"x":0,"y":0,"z":0},"to":{"x":1,"y":0,"z":0},"radius":1,"targets":[],"speed":10})
+            )
+            .is_err()
+        );
     }
 }

@@ -24,7 +24,9 @@ end}"#;
 
 fn load(script: &str, policy: Option<Value>) -> Result<EngineRuntime, Box<unone_engine::Diagnostic>> {
     let mut payload = json!({"config":{"name":"error-policy","entry_script":"main.luau"},"script":script});
-    if let Some(policy) = policy { payload["error_policy"] = policy; }
+    if let Some(policy) = policy {
+        payload["error_policy"] = policy;
+    }
     HostProject::parse(&serde_json::to_vec(&payload).unwrap())?.into_runtime(42)
 }
 
@@ -57,7 +59,9 @@ fn an_over_budget_publish_keeps_the_previous_screen_and_the_game_keeps_running()
     assert_eq!(recovered["last_ui_rejection"]["code"], "UI_NODE_LIMIT");
     assert_eq!(recovered["script_errors"], 0);
     // Rejections repeat while the data stays too large; the game is not stopped.
-    for frame in 3..=5 { assert_eq!(game.tick().unwrap().frame, frame); }
+    for frame in 3..=5 {
+        assert_eq!(game.tick().unwrap().frame, frame);
+    }
     assert_eq!(game.recovered_errors().unwrap().ui_rejections, 4);
     game.set_input("Grow", false);
     game.tick().unwrap();
@@ -83,14 +87,19 @@ fn the_strict_default_still_fails_on_an_over_budget_publish() {
         }
         let error = result.unwrap_err();
         assert_eq!(error.code, "LUAU_RUNTIME_ERROR", "{policy:?}");
-        assert!(error.explanation.contains("UI_NODE_LIMIT: path=root.children[3], node=\"panel-4\", used=4, limit=3"), "{}", error.explanation);
+        assert!(
+            error.explanation.contains("UI_NODE_LIMIT: path=root.children[3], node=\"panel-4\", used=4, limit=3"),
+            "{}",
+            error.explanation
+        );
         assert!(!error.explanation.contains("anchor+size"), "placement guidance is for malformed trees only");
     }
 }
 
 #[test]
 fn a_strict_game_that_catches_the_rejection_reads_it_and_snapshots_stay_unchanged() {
-    let script = GROWING_SCREEN.replace("local published=api.ui.setRoot(", "local ok,published=pcall(api.ui.setRoot,")
+    let script = GROWING_SCREEN
+        .replace("local published=api.ui.setRoot(", "local ok,published=pcall(api.ui.setRoot,")
         .replace("api.observation.set('published',published)", "api.observation.set('published',ok and published)");
     let mut caught = load(&script, None).unwrap();
     let mut plain = load(&script, None).unwrap();
@@ -154,8 +163,12 @@ fn the_strict_default_fails_the_tick_on_an_update_error() {
 
 #[test]
 fn errors_in_game_start_stay_fatal_under_any_policy() {
-    let error = load("return {start=function(api) error('broken start') end,update=function(api) end}",
-        Some(json!({"ui_capacity":"keep_previous","script_errors":"continue"}))).err().unwrap();
+    let error = load(
+        "return {start=function(api) error('broken start') end,update=function(api) end}",
+        Some(json!({"ui_capacity":"keep_previous","script_errors":"continue"})),
+    )
+    .err()
+    .unwrap();
     assert!(error.explanation.contains("broken start"), "{}", error.explanation);
 }
 
@@ -182,7 +195,10 @@ fn a_host_can_change_the_policy_and_the_consecutive_run_starts_over() {
     game.set_error_policy(unone_engine::ErrorPolicy { max_consecutive_script_errors: 2, ..unone_engine::ErrorPolicy::release() }).unwrap();
     game.tick().unwrap();
     assert_eq!(game.tick().unwrap_err().code, "SCRIPT_ERROR_LIMIT");
-    assert!(game.set_error_policy(unone_engine::ErrorPolicy { max_consecutive_script_errors: 0, ..unone_engine::ErrorPolicy::strict() }).is_err());
+    assert!(
+        game.set_error_policy(unone_engine::ErrorPolicy { max_consecutive_script_errors: 0, ..unone_engine::ErrorPolicy::strict() })
+            .is_err()
+    );
 }
 
 #[test]

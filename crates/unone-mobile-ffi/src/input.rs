@@ -9,11 +9,7 @@ use unone_engine::{Vec2, parse_input_frame};
 /// `pointer` must reference `length` readable UTF-8 JSON bytes containing an
 /// engine `InputFrame`. The frame is consumed by the next tick.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_input_frame(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_set_input_frame(session: *mut UnoneMobileSession, pointer: *const u8, length: usize) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -25,8 +21,12 @@ pub unsafe extern "C" fn unone_mobile_set_input_frame(
         Ok(frame) => frame,
         Err(diagnostic) => return session.write_diagnostic(*diagnostic),
     };
-    if frame.physical.is_some() {return session.write_error("INPUT_PHYSICAL_UNSUPPORTED: mobile live ordered ingress is not implemented");}
-    if let Err(error)=session.pending_input.queue_frame(frame){return session.write_error(error);}
+    if frame.physical.is_some() {
+        return session.write_error("INPUT_PHYSICAL_UNSUPPORTED: mobile live ordered ingress is not implemented");
+    }
+    if let Err(error) = session.pending_input.queue_frame(frame) {
+        return session.write_error(error);
+    }
     session.write_observation("input_frame_set", None);
     0
 }
@@ -37,12 +37,7 @@ pub unsafe extern "C" fn unone_mobile_set_input_frame(
 /// # Safety
 ///
 /// `session` must be a live pointer returned by `unone_mobile_init`.
-pub unsafe extern "C" fn unone_mobile_set_pointer(
-    session: *mut UnoneMobileSession,
-    x: f64,
-    y: f64,
-    down: i32,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_set_pointer(session: *mut UnoneMobileSession, x: f64, y: f64, down: i32) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -50,7 +45,8 @@ pub unsafe extern "C" fn unone_mobile_set_pointer(
         return session.write_error("pointer coordinates must be finite");
     }
     match session.pending_input.set_pointer(Vec2 { x, y }, down != 0) {
-        Ok(()) => 0, Err(diagnostic) => session.write_diagnostic(*diagnostic),
+        Ok(()) => 0,
+        Err(diagnostic) => session.write_diagnostic(*diagnostic),
     }
 }
 
@@ -65,11 +61,7 @@ pub unsafe extern "C" fn unone_mobile_set_pointer(
 ///
 /// `session` must be a live pointer returned by `unone_mobile_init`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_screen_pointer(
-    session: *mut UnoneMobileSession,
-    x: f64,
-    y: f64,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_set_screen_pointer(session: *mut UnoneMobileSession, x: f64, y: f64) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };
@@ -77,7 +69,8 @@ pub unsafe extern "C" fn unone_mobile_set_screen_pointer(
         return session.write_error("screen pointer coordinates must be finite");
     }
     match session.pending_input.set_screen_pointer(Vec2 { x, y }) {
-        Ok(()) => 0, Err(diagnostic) => session.write_diagnostic(*diagnostic),
+        Ok(()) => 0,
+        Err(diagnostic) => session.write_diagnostic(*diagnostic),
     }
 }
 
@@ -89,12 +82,7 @@ pub unsafe extern "C" fn unone_mobile_set_screen_pointer(
 /// `session` must be live. `pointer` must reference `length` readable UTF-8
 /// bytes for this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_action(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-    is_down: i32,
-) -> i32 {
+pub unsafe extern "C" fn unone_mobile_set_action(session: *mut UnoneMobileSession, pointer: *const u8, length: usize, is_down: i32) -> i32 {
     let Some(session) = (unsafe { session.as_mut() }) else {
         return -1;
     };

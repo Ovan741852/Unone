@@ -142,20 +142,13 @@ impl TestAssertion {
         .count();
         if target_count != 1 {
             return Err(
-                "An assertion must provide exactly one target: observation, ui, animation, effects, audio, or entity/field."
-                .to_string(),
+                "An assertion must provide exactly one target: observation, ui, animation, effects, audio, or entity/field.".to_string()
             );
         }
-        if (self.ui.is_some()
-            || self.animation.is_some()
-            || self.effects.is_some()
-            || self.audio.is_some())
+        if (self.ui.is_some() || self.animation.is_some() || self.effects.is_some() || self.audio.is_some())
             && self.has_numeric_comparator()
         {
-            return Err(
-                "Non-entity assertions cannot provide equals, greater_than, or less_than numeric comparators."
-                    .to_string(),
-            );
+            return Err("Non-entity assertions cannot provide equals, greater_than, or less_than numeric comparators.".to_string());
         }
         if let Some(observation) = &self.observation {
             self.validate_observation(observation)?;
@@ -169,10 +162,7 @@ impl TestAssertion {
             && audio.events.is_none()
             && audio.loops.is_none()
         {
-            return Err(
-                "An audio assertion must provide at least one of events or loops; otherwise it checks nothing."
-                    .to_string(),
-            );
+            return Err("An audio assertion must provide at least one of events or loops; otherwise it checks nothing.".to_string());
         }
         if self.entity.is_some() || self.field.is_some() {
             self.validate_entity()?;
@@ -187,12 +177,12 @@ impl TestAssertion {
             return Err("Observation assertion key cannot be empty.".to_string());
         }
         if observation.equals.is_some() == observation.includes.is_some() {
-            return Err("An observation assertion gives exactly one of equals (the whole value) or includes (only the keys given).".to_string());
+            return Err(
+                "An observation assertion gives exactly one of equals (the whole value) or includes (only the keys given).".to_string()
+            );
         }
         if self.has_numeric_comparator() {
-            return Err(
-                "Observation assertions cannot provide numeric comparators.".to_string()
-            );
+            return Err("Observation assertions cannot provide numeric comparators.".to_string());
         }
         Ok(())
     }
@@ -200,25 +190,15 @@ impl TestAssertion {
     /// An entity assertion names an entity, a supported field and exactly one
     /// numeric comparator.
     fn validate_entity(&self) -> Result<(), String> {
-        if self
-            .entity
-            .as_deref()
-            .is_none_or(|entity| entity.trim().is_empty())
-        {
+        if self.entity.as_deref().is_none_or(|entity| entity.trim().is_empty()) {
             return Err("An entity assertion must provide a non-empty entity.".to_string());
         }
-        let field = self
-            .field
-            .as_deref()
-            .ok_or_else(|| "An entity assertion must provide a field.".to_string())?;
+        let field = self.field.as_deref().ok_or_else(|| "An entity assertion must provide a field.".to_string())?;
         if !matches!(field, "transform.x" | "transform.y") {
             return Err(format!("Unsupported assertion field '{field}'."));
         }
         if self.numeric_comparator_count() != 1 {
-            return Err(
-                "An entity assertion must provide exactly one of equals, greater_than, or less_than."
-                    .to_string(),
-            );
+            return Err("An entity assertion must provide exactly one of equals, greater_than, or less_than.".to_string());
         }
         Ok(())
     }
@@ -228,14 +208,7 @@ impl TestAssertion {
     }
 
     fn numeric_comparator_count(&self) -> usize {
-        [
-            self.equals.is_some(),
-            self.greater_than.is_some(),
-            self.less_than.is_some(),
-        ]
-        .into_iter()
-        .filter(|present| *present)
-        .count()
+        [self.equals.is_some(), self.greater_than.is_some(), self.less_than.is_some()].into_iter().filter(|present| *present).count()
     }
 }
 

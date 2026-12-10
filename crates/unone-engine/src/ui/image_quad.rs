@@ -70,11 +70,9 @@ impl UiImageQuad {
         ensure_asset_id(&self.asset)?;
         image_batch::validate_local_rect(self.rect)?;
         let r = self.rect;
-        let dx=r.x-bounds.x;
-        let dy=r.y-bounds.y;
-        if dx < -1e-8 || dy < -1e-8
-            || r.width > bounds.width + 1e-8 - dx
-            || r.height > bounds.height + 1e-8 - dy {
+        let dx = r.x - bounds.x;
+        let dy = r.y - bounds.y;
+        if dx < -1e-8 || dy < -1e-8 || r.width > bounds.width + 1e-8 - dx || r.height > bounds.height + 1e-8 - dy {
             return Err("UI_IMAGE_BATCH_BOUNDS: every quad must fit inside its batch rectangle".into());
         }
         if self.opacity.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
@@ -84,8 +82,12 @@ impl UiImageQuad {
             return Err(IMAGE_QUAD_TINT_ERROR.into());
         }
         if let Some(s) = self.source
-            && ([s.x, s.y, s.width, s.height, s.x+s.width, s.y+s.height].iter().any(|v| !v.is_finite())
-                || s.x < 0.0 || s.y < 0.0 || s.width <= 0.0 || s.height <= 0.0) {
+            && ([s.x, s.y, s.width, s.height, s.x + s.width, s.y + s.height].iter().any(|v| !v.is_finite())
+                || s.x < 0.0
+                || s.y < 0.0
+                || s.width <= 0.0
+                || s.height <= 0.0)
+        {
             return Err("UI_IMAGE_BATCH_SOURCE: source must have finite non-negative x/y and positive pixel dimensions".into());
         }
         Ok(())
@@ -99,8 +101,13 @@ impl UiImageQuad {
         }
         let s = self.source.unwrap_or(UiRect { x: 0.0, y: 0.0, width, height });
         if [s.x, s.y, s.width, s.height].iter().any(|v| !v.is_finite())
-            || s.x < 0.0 || s.y < 0.0 || s.width <= 0.0 || s.height <= 0.0
-            || s.x + s.width > width || s.y + s.height > height {
+            || s.x < 0.0
+            || s.y < 0.0
+            || s.width <= 0.0
+            || s.height <= 0.0
+            || s.x + s.width > width
+            || s.y + s.height > height
+        {
             return Err(format!("UI_IMAGE_BATCH_SOURCE_BOUNDS: crop exceeds decoded image {width}x{height}"));
         }
         Ok(s)

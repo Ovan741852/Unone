@@ -11,14 +11,8 @@ use std::{
 use super::{File, Manifest, NAME, Runtime, descriptor_packages, hash, host, inspect, runtime_files, safe, template_files};
 
 pub fn pack(source: &Path, runtimes: &[PathBuf], output: &Path) -> Result<Value> {
-    ensure!(
-        !cfg!(debug_assertions),
-        "SDK_CLI_NOT_RELEASE: build cargo build --release -p unone-cli first"
-    );
-    ensure!(
-        !output.exists(),
-        "SDK_OUTPUT_EXISTS: choose a new directory"
-    );
+    ensure!(!cfg!(debug_assertions), "SDK_CLI_NOT_RELEASE: build cargo build --release -p unone-cli first");
+    ensure!(!output.exists(), "SDK_OUTPUT_EXISTS: choose a new directory");
     ensure!(!runtimes.is_empty(), "SDK_RUNTIME_REQUIRED");
     let cli = format!("bin/game{}", std::env::consts::EXE_SUFFIX);
     let mut files = sdk_files(source, &cli)?;
@@ -35,14 +29,7 @@ pub fn pack(source: &Path, runtimes: &[PathBuf], output: &Path) -> Result<Value>
         cli,
         templates: "templates".into(),
         runtimes: entries,
-        files: files
-            .iter()
-            .map(|(p, b)| File {
-                path: p.clone(),
-                bytes: b.len() as u64,
-                sha256: hash(b),
-            })
-            .collect(),
+        files: files.iter().map(|(p, b)| File { path: p.clone(), bytes: b.len() as u64, sha256: hash(b) }).collect(),
     };
     write_sdk(output, files, &manifest)
 }
@@ -62,8 +49,7 @@ fn sdk_files(source: &Path, cli: &str) -> Result<Vec<(String, Vec<u8>)>> {
         // canonical types compiled into this CLI without a hand-maintained copy.
         let bytes = if path == "examples/spatial-diagnostics/main.luau" {
             let begin = source.find("-- BEGIN UNONE API TYPES").unwrap();
-            let end = source.find("-- END UNONE API TYPES").unwrap()
-                + "-- END UNONE API TYPES".len();
+            let end = source.find("-- END UNONE API TYPES").unwrap() + "-- END UNONE API TYPES".len();
             format!("{}{}{}", &source[..begin], unone_engine::api_typings_block(), &source[end..]).into_bytes()
         } else {
             source.as_bytes().to_vec()
@@ -73,15 +59,9 @@ fn sdk_files(source: &Path, cli: &str) -> Result<Vec<(String, Vec<u8>)>> {
     // An index for AI agents, generated from the guides above.
     files.push(("llms.txt".into(), llms_txt().into_bytes()));
     for name in template_files() {
-        files.push((
-            format!("templates/web/{name}"),
-            fs::read(safe(source, &format!("web/{name}"))?)?,
-        ));
+        files.push((format!("templates/web/{name}"), fs::read(safe(source, &format!("web/{name}"))?)?));
     }
-    files.push((
-        "scripts/pack-native-android.ps1".into(),
-        fs::read(safe(source, "scripts/pack-native-android.ps1")?)?,
-    ));
+    files.push(("scripts/pack-native-android.ps1".into(), fs::read(safe(source, "scripts/pack-native-android.ps1")?)?));
     Ok(files)
 }
 
@@ -91,15 +71,8 @@ fn packed_runtimes(runtimes: &[PathBuf], files: &mut Vec<(String, Vec<u8>)>) -> 
     for (i, dir) in runtimes.iter().enumerate() {
         let bytes = fs::read(dir.join("runtime.json"))?;
         let r: Value = serde_json::from_slice(&bytes)?;
-        ensure!(
-            r["profile"] == "release" && r["dev_tools"] == false && r["preview_tools"].is_boolean(),
-            "SDK_RUNTIME_NOT_RELEASE_PLAYER"
-        );
-        let variant = if r["preview_tools"] == true {
-            "development"
-        } else {
-            "production"
-        };
+        ensure!(r["profile"] == "release" && r["dev_tools"] == false && r["preview_tools"].is_boolean(), "SDK_RUNTIME_NOT_RELEASE_PLAYER");
+        let variant = if r["preview_tools"] == true { "development" } else { "production" };
         let target = r.get("target").and_then(Value::as_str).unwrap_or("web");
         let id = format!("{target}-{variant}-{i}");
         let path = format!("runtimes/{id}");
@@ -152,12 +125,12 @@ fn write_sdk(output: &Path, files: Vec<(String, Vec<u8>)>, manifest: &Manifest) 
 /// canonical Luau types. Embedded authoring docs may be stale after a type edit;
 /// a different checkout must not replace or roll back the packaged contract.
 fn runtime_package_payload(path: &str, source: &str) -> Result<Vec<u8>> {
-    let Some(name)=path.strip_prefix("docs/").and_then(|p|p.strip_suffix(".schema.json")) else {
+    let Some(name) = path.strip_prefix("docs/").and_then(|p| p.strip_suffix(".schema.json")) else {
         return Ok(source.as_bytes().to_vec());
     };
-    let schema=unone_engine::contract_schema(name)
-        .with_context(||format!("SDK_SCHEMA_UNKNOWN: {name}; package schemas require a compiled contract"))?;
-    Ok(format!("{}\n",serde_json::to_string_pretty(&schema)?).into_bytes())
+    let schema = unone_engine::contract_schema(name)
+        .with_context(|| format!("SDK_SCHEMA_UNKNOWN: {name}; package schemas require a compiled contract"))?;
+    Ok(format!("{}\n", serde_json::to_string_pretty(&schema)?).into_bytes())
 }
 
 #[cfg(test)]
@@ -166,28 +139,28 @@ mod schema_pack_tests {
 
     #[test]
     fn ui_doc_comes_from_compiled_contract_even_if_embedded_doc_is_stale() {
-        let bytes=runtime_package_payload("docs/ui.schema.json",r#"{"stale":true}"#).unwrap();
-        let value:Value=serde_json::from_slice(&bytes).unwrap();
+        let bytes = runtime_package_payload("docs/ui.schema.json", r#"{"stale":true}"#).unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
         assert!(value["$defs"]["UiStyle"]["properties"].get("text_shadow").is_some());
         assert!(value["$defs"].get("UiTextShadow").is_some());
-        assert_eq!(value,unone_engine::contract_schema("ui").unwrap());
+        assert_eq!(value, unone_engine::contract_schema("ui").unwrap());
     }
 
     #[test]
     fn project_doc_uses_its_current_compiled_contract() {
-        let bytes=runtime_package_payload("docs/project.schema.json",r#"{"stale":true}"#).unwrap();
-        let value:Value=serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(value.get("$id"),unone_engine::contract_schema("project").unwrap().get("$id"));
+        let bytes = runtime_package_payload("docs/project.schema.json", r#"{"stale":true}"#).unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value.get("$id"), unone_engine::contract_schema("project").unwrap().get("$id"));
     }
 
     #[test]
     fn unrecognized_schema_cannot_silently_publish_stale_data() {
-        assert!(runtime_package_payload("docs/not_a_contract.schema.json","{}").is_err());
+        assert!(runtime_package_payload("docs/not_a_contract.schema.json", "{}").is_err());
     }
 
     #[test]
     fn ordinary_package_bytes_remain_exact() {
-        assert_eq!(runtime_package_payload("docs/ui-components.md","exact\n").unwrap(),b"exact\n");
+        assert_eq!(runtime_package_payload("docs/ui-components.md", "exact\n").unwrap(), b"exact\n");
     }
 }
 
@@ -306,10 +279,10 @@ fn authoring_files() -> [(&'static str, &'static str); 51] {
 mod llms_tests {
     #[test]
     fn text_atlas_readme_link_has_a_bundled_guide() {
-        let files=super::authoring_files();
-        let readme=files.iter().find(|(path,_)|*path=="README.md").unwrap().1;
+        let files = super::authoring_files();
+        let readme = files.iter().find(|(path, _)| *path == "README.md").unwrap().1;
         assert!(readme.contains("](docs/ui-text-atlas.md)"));
-        let guide=files.iter().find(|(path,_)|*path=="docs/ui-text-atlas.md").unwrap().1;
+        let guide = files.iter().find(|(path, _)| *path == "docs/ui-text-atlas.md").unwrap().1;
         assert!(guide.contains("ui_text_atlas_size") && guide.contains("dedicated_text_bytes_estimate"));
         assert!(super::llms_txt().contains("](docs/ui-text-atlas.md)"));
     }

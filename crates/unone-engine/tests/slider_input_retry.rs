@@ -13,7 +13,8 @@ end}
 "#;
     let config: ProjectConfig = serde_json::from_value(json!({"name":"slider-retry"})).unwrap();
     let mut runtime = EngineRuntime::load_source_project(SourceProject { config, source: source.into(), ..Default::default() }).unwrap();
-    let input: InputFrame = serde_json::from_value(json!({"actions":{"Fail":true},"ui_sliders":{"gain":{"phase":"start","ratio":0.75}}})).unwrap();
+    let input: InputFrame =
+        serde_json::from_value(json!({"actions":{"Fail":true},"ui_sliders":{"gain":{"phase":"start","ratio":0.75}}})).unwrap();
     assert!(runtime.tick_with_input(&input).is_err());
     assert_eq!(runtime.observe().frame, 0);
     runtime.set_input("Fail", false);

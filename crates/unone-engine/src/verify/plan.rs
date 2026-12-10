@@ -6,14 +6,9 @@ use super::*;
 /// The default order is the engine's opinion, not a law. What the engine does
 /// keep is that a skipped gate has to be a written decision: an empty list, an
 /// unknown id and a duplicate are all errors, so no gate goes missing quietly.
-pub(super) fn resolve_plan(
-    declared: Option<&crate::project::VerifyConfig>,
-) -> Result<Vec<(String, bool)>, Box<Diagnostic>> {
+pub(super) fn resolve_plan(declared: Option<&crate::project::VerifyConfig>) -> Result<Vec<(String, bool)>, Box<Diagnostic>> {
     let Some(declared) = declared else {
-        return Ok(DEFAULT_VERIFY_STEPS
-            .iter()
-            .map(|name| ((*name).to_string(), true))
-            .collect());
+        return Ok(DEFAULT_VERIFY_STEPS.iter().map(|name| ((*name).to_string(), true)).collect());
     };
     if declared.steps.is_empty() {
         let mut diagnostic = Diagnostic::error(
@@ -40,9 +35,7 @@ pub(super) fn resolve_plan(
             let mut diagnostic = Diagnostic::error(
                 "VERIFY_STEP_UNKNOWN",
                 "verify declared an unavailable gate",
-                format!(
-                    "The engine does not provide gate '{name}'; a typo must not silently disable a gate."
-                ),
+                format!("The engine does not provide gate '{name}'; a typo must not silently disable a gate."),
             );
             diagnostic.facts = serde_json::json!({
                 "step": name,

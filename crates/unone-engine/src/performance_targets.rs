@@ -88,7 +88,9 @@ pub fn validate(targets: Option<&PerformanceTargets>) -> Result<(), Box<Diagnost
     for (name, value) in &targets.span_p95_ms {
         milliseconds(format!("span_p95_ms.{name}"), Some(*value));
     }
-    for (name, value) in [("luau_heap_bytes", targets.luau_heap_bytes), ("heap_growth_bytes_per_frame", targets.heap_growth_bytes_per_frame)] {
+    for (name, value) in
+        [("luau_heap_bytes", targets.luau_heap_bytes), ("heap_growth_bytes_per_frame", targets.heap_growth_bytes_per_frame)]
+    {
         if value == Some(0) {
             bad.push(json!({"target": name, "value": 0}));
         }
@@ -220,11 +222,16 @@ fn frame_over(report: &PerformanceReport, target: f64) -> Diagnostic {
     let dominant = report.phases.iter().max_by(|a, b| a.share.total_cmp(&b.share));
     let spans = top_spans(report, |span| span.total_ms);
     let mut explanation = match dominant {
-        Some(phase) => format!("{} takes {:.0}% of the measured frame time ({:.3} ms a frame).", phase.name, phase.share * 100.0, phase.mean_ms),
+        Some(phase) => {
+            format!("{} takes {:.0}% of the measured frame time ({:.3} ms a frame).", phase.name, phase.share * 100.0, phase.mean_ms)
+        }
         None => String::new(),
     };
     if let Some(span) = spans.first() {
-        explanation.push_str(&format!(" The game's costliest span is '{}': {:.3} ms a call over {} calls ({:.1} ms in all).", span.name, span.mean_ms, span.calls, span.total_ms));
+        explanation.push_str(&format!(
+            " The game's costliest span is '{}': {:.3} ms a call over {} calls ({:.1} ms in all).",
+            span.name, span.mean_ms, span.calls, span.total_ms
+        ));
     }
     let mut diagnostic = warning(
         "PERF_FRAME_OVER_TARGET",
@@ -245,12 +252,33 @@ fn frame_over(report: &PerformanceReport, target: f64) -> Diagnostic {
     let counts = &report.counts;
     let action = match dominant.map(|phase| phase.name.as_str()) {
         Some("script") => match spans.first() {
-            Some(span) => suggestion("optimise_span", format!("Start with span '{}' ({:.3} ms a call, {} calls), then measure again.", span.name, span.mean_ms, span.calls)),
-            None => suggestion("profile_script", "Wrap the game's systems in api.profile.span and measure again to see which one costs most.".to_string()),
+            Some(span) => suggestion(
+                "optimise_span",
+                format!("Start with span '{}' ({:.3} ms a call, {} calls), then measure again.", span.name, span.mean_ms, span.calls),
+            ),
+            None => suggestion(
+                "profile_script",
+                "Wrap the game's systems in api.profile.span and measure again to see which one costs most.".to_string(),
+            ),
         },
-        Some("physics") => suggestion("reduce_physics", format!("Physics costs most with {} rigid bodies; fewer, sleeping or simpler bodies cost less.", counts.rigidbodies)),
-        Some("observe") => suggestion("reduce_observation", format!("Publishing the frame costs most: {} entities, {} instances, {} UI nodes and {} observations a frame; publish less, or only what changed.", counts.entities, counts.instances, counts.ui_nodes, counts.observations)),
-        Some("serialize") => suggestion("shrink_observation", format!("Handing the observation to the host costs most ({} bytes a frame); a smaller observation costs less.", report.observation_bytes.unwrap_or(0))),
+        Some("physics") => suggestion(
+            "reduce_physics",
+            format!("Physics costs most with {} rigid bodies; fewer, sleeping or simpler bodies cost less.", counts.rigidbodies),
+        ),
+        Some("observe") => suggestion(
+            "reduce_observation",
+            format!(
+                "Publishing the frame costs most: {} entities, {} instances, {} UI nodes and {} observations a frame; publish less, or only what changed.",
+                counts.entities, counts.instances, counts.ui_nodes, counts.observations
+            ),
+        ),
+        Some("serialize") => suggestion(
+            "shrink_observation",
+            format!(
+                "Handing the observation to the host costs most ({} bytes a frame); a smaller observation costs less.",
+                report.observation_bytes.unwrap_or(0)
+            ),
+        ),
         _ => suggestion("measure_again", "Measure again with more frames to see which phase costs most.".to_string()),
     };
     diagnostic.suggested_actions.push(action);
@@ -259,7 +287,8 @@ fn frame_over(report: &PerformanceReport, target: f64) -> Diagnostic {
 
 fn startup_over(report: &PerformanceReport, total: f64, target: f64) -> Diagnostic {
     let startup = report.startup.unwrap_or_default();
-    let phases = [("imports", startup.imports_ms), ("project", startup.project_ms), ("script", startup.script_ms), ("start", startup.start_ms)];
+    let phases =
+        [("imports", startup.imports_ms), ("project", startup.project_ms), ("script", startup.script_ms), ("start", startup.start_ms)];
     let (name, ms) = phases.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or(("start", 0.0));
     let mut diagnostic = warning(
         "PERF_STARTUP_OVER_TARGET",
@@ -268,7 +297,9 @@ fn startup_over(report: &PerformanceReport, total: f64, target: f64) -> Diagnost
         json!({"startup_ms": total, "target_ms": target, "phases": startup, "profile": report.profile}),
     );
     let description = match name {
-        "imports" => "Bringing imported assets up to date takes most: keep .unone/import-stamp.json and make importers skip unchanged files.",
+        "imports" => {
+            "Bringing imported assets up to date takes most: keep .unone/import-stamp.json and make importers skip unchanged files."
+        }
         "project" => "Reading the project, scene, data assets and sprite catalog takes most: large scene or data files load slowly.",
         "script" => "Compiling the entry script and running its top level takes most: move work out of the top level.",
         _ => "Game.start takes most: spread its work over the first frames or build less up front.",
@@ -284,7 +315,10 @@ fn span_over(span: &SpanCost, target: f64) -> Diagnostic {
         format!("'{}' ran {} times, {:.3} ms a call on average and {:.3} ms at most.", span.name, span.calls, span.mean_ms, span.max_ms),
         json!({"span": span, "target_ms": target}),
     );
-    diagnostic.suggested_actions.push(suggestion("optimise_span", format!("Make '{}' cheaper, or split it into nested spans to see which part costs most.", span.name)));
+    diagnostic.suggested_actions.push(suggestion(
+        "optimise_span",
+        format!("Make '{}' cheaper, or split it into nested spans to see which part costs most.", span.name),
+    ));
     diagnostic
 }
 
@@ -308,15 +342,20 @@ fn heap_over(report: &PerformanceReport, target: u64) -> Diagnostic {
         "The script holds more memory than the project allows at the end of the measured run.".to_string(),
         json!({"luau_heap_bytes": report.luau_memory_bytes, "target_bytes": target, "top_spans_by_heap_growth": spans, "counts": report.counts}),
     );
-    diagnostic.suggested_actions.push(suggestion("hold_less", "Keep fewer or smaller tables alive, and drop references to what the game no longer uses.".to_string()));
+    diagnostic.suggested_actions.push(suggestion(
+        "hold_less",
+        "Keep fewer or smaller tables alive, and drop references to what the game no longer uses.".to_string(),
+    ));
     diagnostic
 }
 
 fn growth_over(report: &PerformanceReport, target: u64) -> Diagnostic {
     let spans = top_spans(report, |span| span.heap_growth_bytes as f64);
-    let mut explanation = "Every frame leaves more garbage than the project allows; the collector pays for it later, in frames it chooses.".to_string();
+    let mut explanation =
+        "Every frame leaves more garbage than the project allows; the collector pays for it later, in frames it chooses.".to_string();
     if let Some(span) = spans.first().filter(|span| span.heap_growth_bytes > 0) {
-        explanation.push_str(&format!(" Span '{}' grows the heap most ({} bytes over {} calls).", span.name, span.heap_growth_bytes, span.calls));
+        explanation
+            .push_str(&format!(" Span '{}' grows the heap most ({} bytes over {} calls).", span.name, span.heap_growth_bytes, span.calls));
     }
     let mut diagnostic = warning(
         "PERF_HEAP_GROWTH_OVER_TARGET",
@@ -324,7 +363,9 @@ fn growth_over(report: &PerformanceReport, target: u64) -> Diagnostic {
         explanation,
         json!({"heap_growth_bytes_per_frame": report.luau_positive_heap_delta_bytes_per_frame, "target_bytes": target, "top_spans_by_heap_growth": spans}),
     );
-    diagnostic.suggested_actions.push(suggestion("allocate_less", "Reuse tables and strings each frame instead of building new ones.".to_string()));
+    diagnostic
+        .suggested_actions
+        .push(suggestion("allocate_less", "Reuse tables and strings each frame instead of building new ones.".to_string()));
     diagnostic
 }
 
@@ -353,8 +394,22 @@ mod tests {
             observation_bytes: None,
             profile,
             notes: Vec::new(),
-            startup: Some(StartupCost { imports_ms: 10.0, project_ms: 20.0, script_ms: 30.0, start_ms: 400.0, luau_heap_after_start_bytes: 0 }),
-            spans: vec![SpanCost { name: "ai".to_string(), calls: 600, total_ms: 900.0, mean_ms: 1.5, p95_ms: 2.5, max_ms: 4.0, heap_growth_bytes: 9000 }],
+            startup: Some(StartupCost {
+                imports_ms: 10.0,
+                project_ms: 20.0,
+                script_ms: 30.0,
+                start_ms: 400.0,
+                luau_heap_after_start_bytes: 0,
+            }),
+            spans: vec![SpanCost {
+                name: "ai".to_string(),
+                calls: 600,
+                total_ms: 900.0,
+                mean_ms: 1.5,
+                p95_ms: 2.5,
+                max_ms: 4.0,
+                heap_growth_bytes: 9000,
+            }],
             counters: Vec::new(),
             marks: Vec::new(),
         }
@@ -375,8 +430,17 @@ mod tests {
             ..Default::default()
         };
         let found = review(&report(600, 12.0, "release"), Some(&targets), Review::Measure);
-        assert_eq!(codes(&found), vec!["PERF_STARTUP_OVER_TARGET", "PERF_FRAME_OVER_TARGET", "PERF_SPAN_OVER_TARGET", "PERF_SPAN_UNMEASURED",
-            "PERF_HEAP_OVER_TARGET", "PERF_HEAP_GROWTH_OVER_TARGET"]);
+        assert_eq!(
+            codes(&found),
+            vec![
+                "PERF_STARTUP_OVER_TARGET",
+                "PERF_FRAME_OVER_TARGET",
+                "PERF_SPAN_OVER_TARGET",
+                "PERF_SPAN_UNMEASURED",
+                "PERF_HEAP_OVER_TARGET",
+                "PERF_HEAP_GROWTH_OVER_TARGET"
+            ]
+        );
         assert!(missed(&found));
         let frame = &found[1];
         assert!(frame.explanation.starts_with("script takes 70%"), "{}", frame.explanation);
@@ -390,7 +454,8 @@ mod tests {
 
     #[test]
     fn met_targets_are_silent() {
-        let targets = PerformanceTargets { p95_frame_ms: Some(16.0), startup_ms: Some(1000.0), luau_heap_bytes: Some(2000), ..Default::default() };
+        let targets =
+            PerformanceTargets { p95_frame_ms: Some(16.0), startup_ms: Some(1000.0), luau_heap_bytes: Some(2000), ..Default::default() };
         let found = review(&report(600, 12.0, "release"), Some(&targets), Review::Measure);
         assert!(found.is_empty(), "{found:?}");
         assert!(!missed(&found));

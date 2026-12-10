@@ -26,17 +26,7 @@ const MAX_FILES: usize = 512;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REFERENCES: usize = 20_000;
-const EXCLUDED: &[&str] = &[
-    ".git",
-    ".agents",
-    "dist",
-    "target",
-    "node_modules",
-    "tests",
-    "test",
-    "bundles",
-    "assets",
-];
+const EXCLUDED: &[&str] = &[".git", ".agents", "dist", "target", "node_modules", "tests", "test", "bundles", "assets"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AssetUsageIndex {
@@ -94,12 +84,9 @@ impl AssetUsageIndex {
         }
         self.assets.retain(|_, source| sources.contains(source));
         for reference in &mut self.references {
-            reference
-                .asset_ids
-                .retain(|id| self.assets.contains_key(id));
+            reference.asset_ids.retain(|id| self.assets.contains_key(id));
         }
-        self.references
-            .retain(|reference| !reference.asset_ids.is_empty());
+        self.references.retain(|reference| !reference.asset_ids.is_empty());
         EngineResult::success(self)
     }
 }
@@ -116,11 +103,7 @@ pub fn asset_usages(root: impl AsRef<Path>, query: Option<&str>) -> EngineResult
     let root = match fs::canonicalize(&paths.root) {
         Ok(value) => value,
         Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PROJECT_ROOT_INVALID",
-                "Cannot resolve project",
-                error.to_string(),
-            ));
+            return EngineResult::failure(Diagnostic::error("PROJECT_ROOT_INVALID", "Cannot resolve project", error.to_string()));
         }
     };
     let assets = manifest.assets.into_iter().map(|asset| (asset.id, asset.source)).collect();
@@ -136,12 +119,7 @@ pub fn asset_usages(root: impl AsRef<Path>, query: Option<&str>) -> EngineResult
         };
         total += text.len();
         index.source_files.push(AssetUsageFile {
-            role: if path == config.entry_script {
-                "entry"
-            } else {
-                "authoring_candidate"
-            }
-            .into(),
+            role: if path == config.entry_script { "entry" } else { "authoring_candidate" }.into(),
             path: path.clone(),
             sha256: digest_bytes(text.as_bytes()),
         });
@@ -154,11 +132,7 @@ pub fn asset_usages(root: impl AsRef<Path>, query: Option<&str>) -> EngineResult
             scan_luau(&text, &path, &mut index);
         }
     }
-    if let Some(query) = query {
-        index.select(query)
-    } else {
-        EngineResult::success(index)
-    }
+    if let Some(query) = query { index.select(query) } else { EngineResult::success(index) }
 }
 
 /// An index of the declared assets with no evidence yet, saying what the scan
@@ -216,13 +190,7 @@ fn scan_json(value: &serde_json::Value, pointer: &str, path: &str, index: &mut A
                             line: 0,
                             column: 0,
                             kind: "asset_field".into(),
-                            evidence: format!(
-                                "{}: {id}",
-                                object
-                                    .get("id")
-                                    .and_then(|value| value.as_str())
-                                    .unwrap_or("asset")
-                            ),
+                            evidence: format!("{}: {id}", object.get("id").and_then(|value| value.as_str()).unwrap_or("asset")),
                             via: None,
                             json_pointer: Some(next.clone()),
                         },
@@ -248,77 +216,42 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("ui")).unwrap();
         fs::create_dir(dir.path().join("dist")).unwrap();
-        fs::write(dir.path().join("project.unone.json"), r#"{"name":"fixture","entry_script":"main.luau","asset_manifest":"assets.json","main_scene":"scene.json"}"#).unwrap();
+        fs::write(
+            dir.path().join("project.unone.json"),
+            r#"{"name":"fixture","entry_script":"main.luau","asset_manifest":"assets.json","main_scene":"scene.json"}"#,
+        )
+        .unwrap();
         fs::write(dir.path().join("assets.json"), r#"{"version":1,"assets":[{"id":"texture://ui_button-v3","source":"button.png","kind":"texture2d","bundle":"content"},{"id":"texture://alias","source":"button.png","kind":"texture2d","bundle":"content"},{"id":"texture://ui_button-v3-tl","source":"tl.png","kind":"texture2d","bundle":"content"}]}"#).unwrap();
         let script = "-- 'texture://alias'\n--[=[ asset='texture://alias' ]=]\nlocal n={asset=\"texture://ui_button-v3\"}\nlocal other=[=[texture://alias]=]\nlocal a={asset=choose()}\nlocal b='button-v3'\nlocal c=\"texture://\\097lias\"\nlocal d=`texture://{name}`";
         fs::write(dir.path().join("main.luau"), script).unwrap();
         fs::write(dir.path().join("ui/other.luau"), "img('node', 'button-v3', 0)\nlocal function button(id)\nif id then\nreturn {asset='texture://ui_button-v3'}\nend\nend\nbutton('choice_start')").unwrap();
         fs::write(dir.path().join("dist/old.luau"), "'texture://alias'").unwrap();
-        fs::write(
-            dir.path().join("scene.json"),
-            r#"{"entities":[{"id":"sprite","sprite":{"asset":"texture://alias"}}]}"#,
-        )
-        .unwrap();
+        fs::write(dir.path().join("scene.json"), r#"{"entities":[{"id":"sprite","sprite":{"asset":"texture://alias"}}]}"#).unwrap();
         let report = asset_usages(dir.path(), Some("button.png")).value.unwrap();
         assert!(report.scope.scan_complete, "{:?}", report.scope.issues);
         assert!(!report.scope.runtime_complete);
         assert_eq!(report.assets.len(), 2);
+        assert!(report.references.iter().any(|r| r.path == "ui/other.luau" && r.line == 1 && r.kind == "template_prefix"));
         assert!(
             report
                 .references
                 .iter()
-                .any(|r| r.path == "ui/other.luau" && r.line == 1 && r.kind == "template_prefix")
+                .any(|r| r.path == "ui/other.luau" && r.line == 7 && r.kind == "template_call" && r.via.as_deref() == Some("button"))
         );
-        assert!(report.references.iter().any(|r| r.path == "ui/other.luau"
-            && r.line == 7
-            && r.kind == "template_call"
-            && r.via.as_deref() == Some("button")));
-        assert!(
-            report
-                .references
-                .iter()
-                .any(|r| r.json_pointer.as_deref() == Some("/entities/0/sprite/asset"))
-        );
-        assert!(
-            !report
-                .references
-                .iter()
-                .any(|r| r.line == 1 && r.path == "main.luau")
-        );
+        assert!(report.references.iter().any(|r| r.json_pointer.as_deref() == Some("/entities/0/sprite/asset")));
+        assert!(!report.references.iter().any(|r| r.line == 1 && r.path == "main.luau"));
         assert!(report.unresolved.iter().any(|r| r.line == 5));
         assert!(report.unresolved.iter().any(|r| r.line == 8));
-        assert!(
-            !report
-                .source_files
-                .iter()
-                .any(|r| r.path.starts_with("dist/"))
-        );
-        assert_eq!(
-            fs::read_to_string(dir.path().join("main.luau")).unwrap(),
-            script
-        );
+        assert!(!report.source_files.iter().any(|r| r.path.starts_with("dist/")));
+        assert_eq!(fs::read_to_string(dir.path().join("main.luau")).unwrap(), script);
         assert!(!asset_usages(dir.path(), Some("missing")).ok);
         fs::write(dir.path().join("ui/broken.luau"), "--[=[unclosed").unwrap();
-        assert!(
-            !asset_usages(dir.path(), None)
-                .value
-                .unwrap()
-                .scope
-                .scan_complete
-        );
+        assert!(!asset_usages(dir.path(), None).value.unwrap().scope.scan_complete);
     }
     #[test]
     fn lexer_handles_comments_strings_and_escape_boundaries() {
-        let values =
-            tokens("--\"ignored\"\n[==[a\nb]==] '\\x61\\u{62}\\099' --[[ignored]]\n '中文'")
-                .unwrap();
-        assert_eq!(
-            values
-                .iter()
-                .map(|token| token.value.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a\nb", "abc", "中文"]
-        );
+        let values = tokens("--\"ignored\"\n[==[a\nb]==] '\\x61\\u{62}\\099' --[[ignored]]\n '中文'").unwrap();
+        assert_eq!(values.iter().map(|token| token.value.as_str()).collect::<Vec<_>>(), vec!["a\nb", "abc", "中文"]);
         assert!(tokens("'unclosed").is_err());
         assert!(tokens("`unclosed").is_err());
         assert_eq!(decode_string("\\xE4\\184\\173").unwrap(), "中");

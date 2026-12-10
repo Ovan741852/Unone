@@ -29,7 +29,9 @@ pub struct UiSliderDrag {
     pub hit_rect: UiRect,
 }
 
-fn slider_enabled() -> bool { true }
+fn slider_enabled() -> bool {
+    true
+}
 
 impl UiSliderDrag {
     pub(super) fn validate(&self, local: bool) -> Result<(), String> {
@@ -42,7 +44,10 @@ impl UiSliderDrag {
                 && (name == "hit_rect" || (rect.x >= 0.0 && rect.y >= 0.0
                     && (local || (rect.x + rect.width <= UI_DESIGN_WIDTH && rect.y + rect.height <= UI_DESIGN_HEIGHT))));
             if !valid {
-                return Err(format!("UI_SLIDER_DRAG_INVALID: {name} needs finite bounds and positive width/height; track_rect must have non-negative x/y{}", if local { " in scroll-local coordinates" } else { " inside stage 0..100" }));
+                return Err(format!(
+                    "UI_SLIDER_DRAG_INVALID: {name} needs finite bounds and positive width/height; track_rect must have non-negative x/y{}",
+                    if local { " in scroll-local coordinates" } else { " inside stage 0..100" }
+                ));
             }
         }
         Ok(())

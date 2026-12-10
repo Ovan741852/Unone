@@ -94,27 +94,29 @@ fn preview(globals: &Globals, options: PreviewOptions) -> Result<ExitCode> {
         return print_result(run, globals.json);
     }
     let Some(tree) = runtime.observe().presented_ui() else {
-        return print_failure(unone_engine::Diagnostic::error(
-            "UI_TREE_NOT_PUBLISHED",
-            "The game has not published a UI tree",
-            format!(
-                "After {frames} frames the observation still has no ui; the game must call api.ui.setRoot first."
+        return print_failure(
+            unone_engine::Diagnostic::error(
+                "UI_TREE_NOT_PUBLISHED",
+                "The game has not published a UI tree",
+                format!("After {frames} frames the observation still has no ui; the game must call api.ui.setRoot first."),
             ),
-        ), globals.json);
+            globals.json,
+        );
     };
     let mut report = unone_engine::inspect_layout(&tree, cols, rows);
-    if let Some(path)=overlap_policy {
-        let policy:serde_json::Value=serde_json::from_slice(&fs::read(path)?)?;
-        if let Err(error)=unone_engine::apply_overlap_policy(&mut report,&policy) {
-            return print_failure(unone_engine::Diagnostic::error("UI_OVERLAP_POLICY_INVALID","Unsafe or stale overlap policy",error), globals.json);
+    if let Some(path) = overlap_policy {
+        let policy: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+        if let Err(error) = unone_engine::apply_overlap_policy(&mut report, &policy) {
+            return print_failure(
+                unone_engine::Diagnostic::error("UI_OVERLAP_POLICY_INVALID", "Unsafe or stale overlap policy", error),
+                globals.json,
+            );
         }
     }
     let findings = report.findings.clone();
     let markdown = unone_engine::layout_markdown(&report);
     let mut result = EngineResult::success(report);
-    result
-        .diagnostics
-        .extend(findings.iter().map(|finding| finding_diagnostic(finding, strict)));
+    result.diagnostics.extend(findings.iter().map(|finding| finding_diagnostic(finding, strict)));
     if strict && !findings.is_empty() {
         result.ok = false;
     }
@@ -122,35 +124,21 @@ fn preview(globals: &Globals, options: PreviewOptions) -> Result<ExitCode> {
         return print_result(result, true);
     }
     println!("{markdown}");
-    Ok(if result.ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    })
+    Ok(if result.ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
 /// A layout finding as a diagnostic: an error under --strict, else a warning.
 fn finding_diagnostic(finding: &unone_engine::LayoutFinding, strict: bool) -> unone_engine::Diagnostic {
     let mut diagnostic = if strict {
-        unone_engine::Diagnostic::error(
-            finding.code.clone(),
-            "The UI layout has structural findings",
-            finding.detail.clone(),
-        )
+        unone_engine::Diagnostic::error(finding.code.clone(), "The UI layout has structural findings", finding.detail.clone())
     } else {
-        unone_engine::Diagnostic::warning(
-            finding.code.clone(),
-            "The UI layout has structural findings",
-            finding.detail.clone(),
-        )
+        unone_engine::Diagnostic::warning(finding.code.clone(), "The UI layout has structural findings", finding.detail.clone())
     };
     diagnostic.facts = serde_json::json!({"nodes": finding.nodes});
-    diagnostic
-        .suggested_actions
-        .push(unone_engine::ActionSuggestion {
-            action: "resolve_layout_finding".to_string(),
-            description: finding.resolution.clone(),
-            command: Some("game ui preview --strict".to_string()),
-        });
+    diagnostic.suggested_actions.push(unone_engine::ActionSuggestion {
+        action: "resolve_layout_finding".to_string(),
+        description: finding.resolution.clone(),
+        command: Some("game ui preview --strict".to_string()),
+    });
     diagnostic
 }

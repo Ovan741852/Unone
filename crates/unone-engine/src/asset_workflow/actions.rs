@@ -17,13 +17,8 @@ pub(super) fn required_next_actions(
 ) -> Vec<AssetWorkflowAction> {
     let project = root.display().to_string();
     let mut actions = Vec::new();
-    let authoring_ready = authoring_files
-        .iter()
-        .all(|file| file.exists && file.sha256.is_some() && file.size_bytes.is_some());
-    let active_corrupt = active
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
+    let authoring_ready = authoring_files.iter().all(|file| file.exists && file.sha256.is_some() && file.size_bytes.is_some());
+    let active_corrupt = active.diagnostics.iter().any(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
     if !authoring_ready {
         actions.push(manual_action(
             "authoring_files_ready",
@@ -133,11 +128,7 @@ fn read_action(
     prerequisites: Vec<String>,
     ready: bool,
 ) -> AssetWorkflowAction {
-    let action = if file.role == "primary" {
-        "asset_read_primary"
-    } else {
-        "asset_read_companion"
-    };
+    let action = if file.role == "primary" { "asset_read_primary" } else { "asset_read_companion" };
     let mut argv = vec!["--project", project, "asset", "read", "--id", selected.id.as_str()];
     if file.role != "primary" {
         argv.push("--file");
@@ -155,22 +146,12 @@ fn manual_action(action: &str, reason: &str, prerequisites: Vec<String>) -> Asse
         executable: None,
         argv: Vec::new(),
         ready: prerequisites.is_empty(),
-        status: if prerequisites.is_empty() {
-            "manual_required".to_string()
-        } else {
-            "blocked".to_string()
-        },
+        status: if prerequisites.is_empty() { "manual_required".to_string() } else { "blocked".to_string() },
         prerequisites,
     }
 }
 
-fn command_action(
-    action: &str,
-    reason: &str,
-    argv: Vec<&str>,
-    prerequisites: Vec<String>,
-    ready: bool,
-) -> AssetWorkflowAction {
+fn command_action(action: &str, reason: &str, argv: Vec<&str>, prerequisites: Vec<String>, ready: bool) -> AssetWorkflowAction {
     let ready = ready && prerequisites.is_empty();
     AssetWorkflowAction {
         action: action.to_string(),
@@ -179,11 +160,7 @@ fn command_action(
         executable: Some("game".to_string()),
         argv: argv.into_iter().map(str::to_string).collect(),
         ready,
-        status: if ready {
-            "ready".to_string()
-        } else {
-            "blocked".to_string()
-        },
+        status: if ready { "ready".to_string() } else { "blocked".to_string() },
         prerequisites,
     }
 }

@@ -1,0 +1,6 @@
+# Wide layout. Functions stay within 60 lines and files within 600, so a line
+# may run to 140 columns, small items stay on one line, and lists of short
+# words (search vocabularies, keys) pack several to a line.
+max_width = 140
+use_small_heuristics = "Max"
+short_array_element_width_threshold = 24

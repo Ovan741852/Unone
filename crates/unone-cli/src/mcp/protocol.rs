@@ -13,11 +13,7 @@ const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025
 
 const INSTRUCTIONS: &str = "Use the unone_* tools to inspect, run, test, and diagnose the current game project. Results contain structured EngineResult JSON; prefer diagnostics, facts, likely_causes, suggested_actions, world state, and observation_digest over screenshots.";
 
-pub(super) fn handle_message(
-    message: Value,
-    project: &Path,
-    state: &mut ProtocolState,
-) -> Option<Value> {
+pub(super) fn handle_message(message: Value, project: &Path, state: &mut ProtocolState) -> Option<Value> {
     let request = match Request::parse(&message) {
         Ok(request) => request,
         Err(response) => return Some(response),
@@ -34,12 +30,7 @@ pub(super) fn handle_message(
         "ping" => Some(success_response(id?, json!({}))),
         "tools/list" => Some(tools_list(id?, state)),
         "tools/call" => Some(tools_call(id?, request.params, project, state)),
-        method => Some(error_response(
-            Some(id?),
-            -32601,
-            "Method not found",
-            json!({"method": method}),
-        )),
+        method => Some(error_response(Some(id?), -32601, "Method not found", json!({"method": method}))),
     }
 }
 
@@ -54,28 +45,18 @@ impl<'a> Request<'a> {
     /// The envelope checks run in this order; each failure is the response to send.
     fn parse(message: &'a Value) -> Result<Self, Value> {
         let Some(object) = message.as_object() else {
-            return Err(invalid_request(
-                None,
-                "MCP stdio message must be a JSON object",
-            ));
+            return Err(invalid_request(None, "MCP stdio message must be a JSON object"));
         };
         let id = object.get("id").cloned();
         if let Some(request_id) = &id
             && !(request_id.is_string() || request_id.is_number())
         {
-            return Err(invalid_request(
-                None,
-                "request id must be a string or number",
-            ));
+            return Err(invalid_request(None, "request id must be a string or number"));
         }
         let Some(method) = object.get("method").and_then(Value::as_str) else {
             return Err(invalid_request(id.as_ref(), "request method is required"));
         };
-        Ok(Self {
-            id,
-            method,
-            params: object.get("params").and_then(Value::as_object),
-        })
+        Ok(Self { id, method, params: object.get("params").and_then(Value::as_object) })
     }
 }
 
@@ -86,11 +67,8 @@ fn initialize(id: &Value, params: Option<&Map<String, Value>>, state: &mut Proto
     let Some(requested_version) = params.get("protocolVersion").and_then(Value::as_str) else {
         return invalid_params(id, "initialize.params.protocolVersion is required");
     };
-    let negotiated_version = if SUPPORTED_PROTOCOL_VERSIONS.contains(&requested_version) {
-        requested_version
-    } else {
-        LATEST_PROTOCOL_VERSION
-    };
+    let negotiated_version =
+        if SUPPORTED_PROTOCOL_VERSIONS.contains(&requested_version) { requested_version } else { LATEST_PROTOCOL_VERSION };
     // Nothing after initialize depends on the negotiated version: every supported
     // version gets the same tools, and only the HTTP transport (not this stdio one)
     // must echo it on later messages, so it is answered here and not kept.
@@ -118,12 +96,7 @@ fn tools_list(id: &Value, state: &ProtocolState) -> Value {
     success_response(id, json!({"tools": tools::definitions()}))
 }
 
-fn tools_call(
-    id: &Value,
-    params: Option<&Map<String, Value>>,
-    project: &Path,
-    state: &mut ProtocolState,
-) -> Value {
+fn tools_call(id: &Value, params: Option<&Map<String, Value>>, project: &Path, state: &mut ProtocolState) -> Value {
     if !state.initialized {
         return not_initialized(id);
     }
@@ -133,31 +106,18 @@ fn tools_call(
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return invalid_params(id, "tools/call.params.name is required");
     };
-    let arguments = params
-        .get("arguments")
-        .cloned()
-        .unwrap_or_else(|| Value::Object(Map::new()));
+    let arguments = params.get("arguments").cloned().unwrap_or_else(|| Value::Object(Map::new()));
     if !arguments.is_object() {
         return invalid_params(id, "tools/call.params.arguments must be an object");
     }
     let Some(tool) = tools::find(name) else {
-        return error_response(
-            Some(id),
-            -32602,
-            "Unknown tool",
-            json!({"tool": name, "available": tools::available_names()}),
-        );
+        return error_response(Some(id), -32602, "Unknown tool", json!({"tool": name, "available": tools::available_names()}));
     };
     success_response(id, tool.invoke(project, &mut state.developer, arguments))
 }
 
 fn not_initialized(id: &Value) -> Value {
-    error_response(
-        Some(id),
-        -32002,
-        "Server not initialized",
-        json!({"next": "send notifications/initialized after initialize"}),
-    )
+    error_response(Some(id), -32002, "Server not initialized", json!({"next": "send notifications/initialized after initialize"}))
 }
 
 fn invalid_request(id: Option<&Value>, reason: &str) -> Value {
@@ -165,12 +125,7 @@ fn invalid_request(id: Option<&Value>, reason: &str) -> Value {
 }
 
 fn invalid_params(id: &Value, reason: &str) -> Value {
-    error_response(
-        Some(id),
-        -32602,
-        "Invalid params",
-        json!({"reason": reason}),
-    )
+    error_response(Some(id), -32602, "Invalid params", json!({"reason": reason}))
 }
 
 fn success_response(id: &Value, result: Value) -> Value {
@@ -183,9 +138,6 @@ pub(super) fn error_response(id: Option<&Value>, code: i64, message: &str, data:
     if let Some(id) = id {
         response.insert("id".to_string(), id.clone());
     }
-    response.insert(
-        "error".to_string(),
-        json!({"code": code, "message": message, "data": data}),
-    );
+    response.insert("error".to_string(), json!({"code": code, "message": message, "data": data}));
     Value::Object(response)
 }

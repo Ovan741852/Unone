@@ -2,10 +2,11 @@ use serde_json::{Value, json};
 use unone_engine::{EngineRuntime, HostProject, InputFrame};
 
 fn runtime() -> EngineRuntime {
-    HostProject::parse(&serde_json::to_vec(&json!({
-        "config":{"name":"input-admission","entry_script":"main.luau",
-            "systems":{"physics2d":false,"physics3d":false,"jobs":false}},
-        "script":r#"
+    HostProject::parse(
+        &serde_json::to_vec(&json!({
+            "config":{"name":"input-admission","entry_script":"main.luau",
+                "systems":{"physics2d":false,"physics3d":false,"jobs":false}},
+            "script":r#"
 local index, ticket
 local phase = 0
 return {start=function(api) index=api.spatial.create({}) end,update=function(api)
@@ -19,8 +20,13 @@ return {start=function(api) index=api.spatial.create({}) end,update=function(api
     end
 end}
 "#,
-        "scene":{"entities":[]}
-    })).unwrap()).unwrap().into_runtime(42).unwrap()
+            "scene":{"entities":[]}
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+    .into_runtime(42)
+    .unwrap()
 }
 
 fn pending_frame() -> InputFrame {
@@ -31,7 +37,8 @@ fn pending_frame() -> InputFrame {
                 "kind":"reset","scope":"all","reason":"load"}]},
         "ui_sliders":{"gain":{"phase":"end","ratio":0.75}},
         "ui_text_inputs":{"name":{"phase":"submit","text":"王重陽","composing":false}}
-    })).unwrap()
+    }))
+    .unwrap()
 }
 
 #[test]
@@ -64,13 +71,19 @@ fn retryable_spatial_barrier_preserves_physical_and_ui_input_until_success() {
 
 #[test]
 fn generic_script_failure_retains_semantic_events_for_an_empty_frame_retry() {
-    let mut runtime = EngineRuntime::load_source("semantic-retry", "main.luau", r#"
+    let mut runtime = EngineRuntime::load_source(
+        "semantic-retry",
+        "main.luau",
+        r#"
 return {start=function()end,update=function(api)
     if api.input.isDown('Fail') then error('retry this input') end
     api.observation.set('text',api.input.getTextInputInteraction('name'))
     api.observation.set('slider',api.input.getSliderInteraction('gain'))
 end}
-"#, None).unwrap();
+"#,
+        None,
+    )
+    .unwrap();
     let mut frame = pending_frame();
     frame.physical = None;
     frame.actions.insert("Fail".into(), true);

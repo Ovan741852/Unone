@@ -1,7 +1,7 @@
 //! Portable presentation feedback. Resource ownership itself stays outside World.
-use std::collections::{BTreeMap, BTreeSet};
-use serde::{Deserialize, Serialize};
 use crate::{ShaderMaterialDefinition, ShaderUniform, SpriteSheet, Transform2DData, Vec2};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_SPRITE_RESOURCES: usize = 4096;
 pub(crate) const MAX_TEXTURE_ID_BYTES: usize = 2048;
@@ -12,7 +12,10 @@ pub const MAX_PRESENTATION_INTEGER: u64 = (1u64 << 53) - 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct AssetCatalogEntry { pub id: String, pub kind: String }
+pub struct AssetCatalogEntry {
+    pub id: String,
+    pub kind: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SpriteResourcePlan {
@@ -34,13 +37,20 @@ pub struct SpriteResourcePlanUpdate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum SpriteResourceState { Loading, Ready, Error }
+pub enum SpriteResourceState {
+    Loading,
+    Ready,
+    Error,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SpriteResourceReceipt {
-    pub id: String, pub state: SpriteResourceState, pub epoch: u64, pub bytes: u64,
+    pub id: String,
+    pub state: SpriteResourceState,
+    pub epoch: u64,
+    pub bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -48,13 +58,19 @@ pub struct SpriteResourceReceipt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
-pub enum SpriteSubmissionState { Submitted, Error }
+pub enum SpriteSubmissionState {
+    Submitted,
+    Error,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SpriteAppearanceReceipt {
-    pub entity: String, pub revision: u64, pub state: SpriteSubmissionState, pub epoch: u64,
+    pub entity: String,
+    pub revision: u64,
+    pub state: SpriteSubmissionState,
+    pub epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -73,7 +89,9 @@ pub struct PresentationResourceInput {
 }
 
 impl PresentationResourceInput {
-    pub fn is_empty(&self) -> bool { self.resources.is_empty() && self.appearances.is_empty() && self.image_groups.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.resources.is_empty() && self.appearances.is_empty() && self.image_groups.is_empty()
+    }
     pub fn validate(&self) -> Result<(), String> {
         crate::image_groups::validate_receipts(&self.image_groups)?;
         if self.resources.len() > MAX_PRESENTATION_RECEIPTS || self.appearances.len() > MAX_PRESENTATION_RECEIPTS {
@@ -81,16 +99,22 @@ impl PresentationResourceInput {
         }
         let mut ids = BTreeSet::new();
         for r in &self.resources {
-            validate_key(&r.id)?; validate_epoch(r.epoch)?; validate_error(&r.error)?;
+            validate_key(&r.id)?;
+            validate_epoch(r.epoch)?;
+            validate_error(&r.error)?;
             if r.bytes > MAX_SPRITE_RESOURCE_BYTES || !ids.insert(&r.id) {
                 return Err("INPUT_PRESENTATION_INVALID: duplicate resource or decoded bytes exceed 1 GiB".into());
             }
         }
         let mut entities = BTreeSet::new();
         for a in &self.appearances {
-            validate_key(&a.entity)?; validate_epoch(a.epoch)?; validate_epoch(a.revision)?;
+            validate_key(&a.entity)?;
+            validate_epoch(a.epoch)?;
+            validate_epoch(a.revision)?;
             validate_error(&a.error)?;
-            if !entities.insert(&a.entity) { return Err("INPUT_PRESENTATION_INVALID: duplicate appearance entity".into()); }
+            if !entities.insert(&a.entity) {
+                return Err("INPUT_PRESENTATION_INVALID: duplicate appearance entity".into());
+            }
         }
         Ok(())
     }
@@ -141,16 +165,31 @@ pub struct SpriteAppearance {
     #[serde(default)]
     pub uniforms: BTreeMap<String, ShaderUniform>,
 }
-fn default_size() -> Vec2 { Vec2 { x: 1., y: 1. } }
-fn opaque() -> f64 { 1. }
-fn visible() -> bool { true }
+fn default_size() -> Vec2 {
+    Vec2 { x: 1., y: 1. }
+}
+fn opaque() -> f64 {
+    1.
+}
+fn visible() -> bool {
+    true
+}
 
 #[cfg(feature = "dev-tools")]
 pub(crate) fn read_catalog(paths: &crate::ProjectPaths) -> Result<Vec<AssetCatalogEntry>, Box<crate::Diagnostic>> {
-    if paths.asset_manifest.is_none() { return Ok(Vec::new()); }
-    Ok(crate::asset::load_declared_manifest(paths)?.assets.into_iter()
-        .filter(|asset| asset.kind == "texture2d").map(|asset| AssetCatalogEntry { id: asset.id, kind: asset.kind }).collect())
+    if paths.asset_manifest.is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(crate::asset::load_declared_manifest(paths)?
+        .assets
+        .into_iter()
+        .filter(|asset| asset.kind == "texture2d")
+        .map(|asset| AssetCatalogEntry { id: asset.id, kind: asset.kind })
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct SpriteAppearanceMetadata { pub resource: String, pub revision: u64 }
+pub struct SpriteAppearanceMetadata {
+    pub resource: String,
+    pub revision: u64,
+}
