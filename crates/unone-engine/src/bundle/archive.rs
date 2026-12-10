@@ -85,6 +85,55 @@ pub fn read_asset_from_archive(
     archive: &[u8],
     asset: &AssetSpec,
 ) -> Result<Vec<u8>, Box<Diagnostic>> {
+    let (header, payload_offset) = read_archive_header(archive, asset)?;
+    let source = normalize_source_path(&asset.source);
+    let Some(entry) = header.files.iter().find(|entry| entry.path == source) else {
+        let mut diagnostic = Diagnostic::error(
+            "ASSET_NOT_IN_BUNDLE",
+            "Asset is not in the specified bundle",
+            format!(
+                "Asset '{}' source '{}' is not in bundle '{}' archive.",
+                asset.id, source, asset.bundle
+            ),
+        );
+        diagnostic.facts = serde_json::json!({
+            "asset_id": asset.id,
+            "source": source,
+            "bundle": asset.bundle,
+            "archive_files": header
+                .files
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect::<Vec<_>>(),
+        });
+        return Err(Box::new(diagnostic));
+    };
+    let range = entry_range(archive, payload_offset, entry, asset)?;
+    let bytes = archive[range].to_vec();
+    let digest = digest_bytes(&bytes);
+    if digest != entry.sha256 {
+        let mut diagnostic = Diagnostic::error(
+            "ASSET_CONTENT_CORRUPT",
+            "Asset content digest does not match the archive declaration",
+            format!(
+                "Asset '{}' content in bundle '{}' has a mismatched digest; the host must not use it.",
+                asset.id, asset.bundle
+            ),
+        );
+        diagnostic.facts = serde_json::json!({
+            "asset_id": asset.id,
+            "bundle": asset.bundle,
+            "expected_sha256": entry.sha256,
+            "actual_sha256": digest,
+        });
+        return Err(Box::new(diagnostic));
+    }
+    Ok(bytes)
+}
+
+/// The archive's header and where its payload starts; the magic, length,
+/// JSON and version must all be right.
+fn read_archive_header(archive: &[u8], asset: &AssetSpec) -> Result<(BundleArchiveHeader, usize), Box<Diagnostic>> {
     let header_len_offset = BUNDLE_ARCHIVE_MAGIC.len();
     let header_offset = header_len_offset + 4;
     if archive.len() < header_offset || !archive.starts_with(BUNDLE_ARCHIVE_MAGIC) {
@@ -132,31 +181,19 @@ pub fn read_asset_from_archive(
             ),
         )));
     }
-    let source = normalize_source_path(&asset.source);
-    let Some(entry) = header.files.iter().find(|entry| entry.path == source) else {
-        let mut diagnostic = Diagnostic::error(
-            "ASSET_NOT_IN_BUNDLE",
-            "Asset is not in the specified bundle",
-            format!(
-                "Asset '{}' source '{}' is not in bundle '{}' archive.",
-                asset.id, source, asset.bundle
-            ),
-        );
-        diagnostic.facts = serde_json::json!({
-            "asset_id": asset.id,
-            "source": source,
-            "bundle": asset.bundle,
-            "archive_files": header
-                .files
-                .iter()
-                .map(|entry| entry.path.clone())
-                .collect::<Vec<_>>(),
-        });
-        return Err(Box::new(diagnostic));
-    };
+    Ok((header, payload_offset))
+}
+
+/// The bytes of `entry` in the archive, which must lie inside it.
+fn entry_range(
+    archive: &[u8],
+    payload_offset: usize,
+    entry: &AssetArchiveEntry,
+    asset: &AssetSpec,
+) -> Result<std::ops::Range<usize>, Box<Diagnostic>> {
     let start = usize::try_from(entry.offset).ok();
     let size = usize::try_from(entry.size_bytes).ok();
-    let range = start
+    start
         .zip(size)
         .and_then(|(start, size)| {
             let start = payload_offset.checked_add(start)?;
@@ -172,25 +209,5 @@ pub fn read_asset_from_archive(
                     asset.id, asset.bundle
                 ),
             ))
-        })?;
-    let bytes = archive[range].to_vec();
-    let digest = digest_bytes(&bytes);
-    if digest != entry.sha256 {
-        let mut diagnostic = Diagnostic::error(
-            "ASSET_CONTENT_CORRUPT",
-            "Asset content digest does not match the archive declaration",
-            format!(
-                "Asset '{}' content in bundle '{}' has a mismatched digest; the host must not use it.",
-                asset.id, asset.bundle
-            ),
-        );
-        diagnostic.facts = serde_json::json!({
-            "asset_id": asset.id,
-            "bundle": asset.bundle,
-            "expected_sha256": entry.sha256,
-            "actual_sha256": digest,
-        });
-        return Err(Box::new(diagnostic));
-    }
-    Ok(bytes)
+        })
 }

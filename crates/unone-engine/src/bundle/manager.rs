@@ -14,7 +14,7 @@ use super::*;
 mod generation;
 mod install;
 
-use generation::{ActiveGeneration, active_generation_error};
+use generation::{ActiveGeneration, LoadedActiveGeneration, active_generation_error};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct BundleEntryReport {
@@ -74,41 +74,7 @@ impl BundleManager {
                 format!("{}: {}", root.as_ref().display(), error),
             ))
         })?;
-        let manifest_path = if manifest_path.as_ref().is_absolute() {
-            let relative = manifest_path.as_ref().strip_prefix(&root).map_err(|_| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
-                    "Bundle manifest is outside the project root",
-                    format!(
-                        "{} must be inside the project root.",
-                        manifest_path.as_ref().display()
-                    ),
-                ))
-            })?;
-            resolve_project_path(&root, &normalize_relative_path(relative)).map_err(|_| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
-                    "Bundle manifest is outside the project root",
-                    format!(
-                        "{} must be a safe project-relative path.",
-                        manifest_path.as_ref().display()
-                    ),
-                ))
-            })?
-        } else {
-            resolve_project_path(&root, &manifest_path.as_ref().to_string_lossy()).map_err(
-                |_| {
-                    Box::new(Diagnostic::error(
-                        "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
-                        "Bundle manifest is outside the project root",
-                        format!(
-                            "{} must be a safe project-relative path.",
-                            manifest_path.as_ref().display()
-                        ),
-                    ))
-                },
-            )?
-        };
+        let manifest_path = project_manifest_path(&root, manifest_path.as_ref())?;
         let manager = Self {
             root,
             manifest_path,
@@ -138,6 +104,50 @@ impl BundleManager {
             active_dir,
             ..manager
         })
+    }
+
+    /// `spec` (bundle `bundle_id`) belongs to the active generation.
+    fn check_active(&self, bundle_id: &str, spec: &BundleSpec) -> Result<(), Box<Diagnostic>> {
+        let active = self
+            .latest_active()
+            .map_err(|error| Box::new(active_generation_error(error)))?;
+        let Some(active) = active else {
+            let mut diagnostic = Diagnostic::error(
+                "BUNDLE_GENERATION_MISMATCH",
+                "No bundle generation is active",
+                format!("Install and activate a generation before reading bundle '{bundle_id}'."),
+            );
+            diagnostic.suggested_actions.push(ActionSuggestion {
+                action: "install_bundle".to_string(),
+                description: format!("Install and activate bundle '{bundle_id}'."),
+                command: Some(format!("game bundle install {bundle_id}")),
+            });
+            return Err(Box::new(diagnostic));
+        };
+        if active.record.bundles.get(bundle_id) != Some(&spec.sha256) {
+            let mut diagnostic = Diagnostic::error(
+                "BUNDLE_GENERATION_MISMATCH",
+                "Bundle does not belong to the active generation",
+                format!(
+                    "Bundle '{bundle_id}' manifest digest does not match the active generation; inactive content will not be read."
+                ),
+            );
+            diagnostic.facts = serde_json::json!({
+                "bundle_id": bundle_id,
+                "generation": active.record.generation,
+                "manifest_sha256": spec.sha256,
+                "active_sha256": active.record.bundles.get(bundle_id),
+            });
+            diagnostic.suggested_actions.push(ActionSuggestion {
+                action: "install_bundle".to_string(),
+                description: format!(
+                    "Reinstall bundle '{bundle_id}' to activate the current manifest."
+                ),
+                command: Some(format!("game bundle install {bundle_id}")),
+            });
+            return Err(Box::new(diagnostic));
+        }
+        Ok(())
     }
 
     pub fn inspect(&self) -> EngineResult<BundleReport> {
@@ -260,20 +270,9 @@ impl BundleManager {
                 return EngineResult::failure(*diagnostic);
             }
         }
-        let generation = match previous
-            .as_ref()
-            .map(|active| active.record.generation)
-            .unwrap_or(0)
-            .checked_add(1)
-        {
-            Some(generation) => generation,
-            None => {
-                return EngineResult::failure(Diagnostic::error(
-                    "BUNDLE_ACTIVATE_FAILED",
-                    "Could not allocate the next bundle generation",
-                    "The active generation number reached the u64 limit; the current active generation will not be overwritten.",
-                ));
-            }
+        let generation = match next_generation(previous.as_ref()) {
+            Ok(generation) => generation,
+            Err(diagnostic) => return EngineResult::failure(*diagnostic),
         };
         let active = ActiveGeneration {
             generation,
@@ -361,45 +360,7 @@ impl BundleManager {
             });
             return Err(Box::new(diagnostic));
         };
-        let active = self
-            .latest_active()
-            .map_err(|error| Box::new(active_generation_error(error)))?;
-        let Some(active) = active else {
-            let mut diagnostic = Diagnostic::error(
-                "BUNDLE_GENERATION_MISMATCH",
-                "No bundle generation is active",
-                format!("Install and activate a generation before reading bundle '{bundle_id}'."),
-            );
-            diagnostic.suggested_actions.push(ActionSuggestion {
-                action: "install_bundle".to_string(),
-                description: format!("Install and activate bundle '{bundle_id}'."),
-                command: Some(format!("game bundle install {bundle_id}")),
-            });
-            return Err(Box::new(diagnostic));
-        };
-        if active.record.bundles.get(bundle_id) != Some(&spec.sha256) {
-            let mut diagnostic = Diagnostic::error(
-                "BUNDLE_GENERATION_MISMATCH",
-                "Bundle does not belong to the active generation",
-                format!(
-                    "Bundle '{bundle_id}' manifest digest does not match the active generation; inactive content will not be read."
-                ),
-            );
-            diagnostic.facts = serde_json::json!({
-                "bundle_id": bundle_id,
-                "generation": active.record.generation,
-                "manifest_sha256": spec.sha256,
-                "active_sha256": active.record.bundles.get(bundle_id),
-            });
-            diagnostic.suggested_actions.push(ActionSuggestion {
-                action: "install_bundle".to_string(),
-                description: format!(
-                    "Reinstall bundle '{bundle_id}' to activate the current manifest."
-                ),
-                command: Some(format!("game bundle install {bundle_id}")),
-            });
-            return Err(Box::new(diagnostic));
-        }
+        self.check_active(bundle_id, spec)?;
         let cache_path = self.cache_path(spec)?;
         let bytes = fs::read(&cache_path).map_err(|error| {
             Box::new(Diagnostic::error(
@@ -479,4 +440,59 @@ impl BundleManager {
             .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))
     }
 
+}
+
+/// The manifest path inside `root`: a relative path, or an absolute one
+/// under the root, either of which must be a safe project path.
+fn project_manifest_path(root: &Path, manifest_path: &Path) -> Result<PathBuf, Box<Diagnostic>> {
+    Ok(if manifest_path.is_absolute() {
+        let relative = manifest_path.strip_prefix(root).map_err(|_| {
+            Box::new(Diagnostic::error(
+                "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
+                "Bundle manifest is outside the project root",
+                format!(
+                    "{} must be inside the project root.",
+                    manifest_path.display()
+                ),
+            ))
+        })?;
+        resolve_project_path(root, &normalize_relative_path(relative)).map_err(|_| {
+            Box::new(Diagnostic::error(
+                "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
+                "Bundle manifest is outside the project root",
+                format!(
+                    "{} must be a safe project-relative path.",
+                    manifest_path.display()
+                ),
+            ))
+        })?
+    } else {
+        resolve_project_path(root, &manifest_path.to_string_lossy()).map_err(
+            |_| {
+                Box::new(Diagnostic::error(
+                    "BUNDLE_MANIFEST_OUTSIDE_PROJECT",
+                    "Bundle manifest is outside the project root",
+                    format!(
+                        "{} must be a safe project-relative path.",
+                        manifest_path.display()
+                    ),
+                ))
+            },
+        )?
+    })
+}
+
+/// The number after the previous active generation's.
+fn next_generation(previous: Option<&LoadedActiveGeneration>) -> Result<u64, Box<Diagnostic>> {
+    previous
+        .map(|active| active.record.generation)
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| {
+            Box::new(Diagnostic::error(
+                "BUNDLE_ACTIVATE_FAILED",
+                "Could not allocate the next bundle generation",
+                "The active generation number reached the u64 limit; the current active generation will not be overwritten.",
+            ))
+        })
 }

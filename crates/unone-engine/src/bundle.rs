@@ -55,56 +55,7 @@ fn validate_bundle_manifest(manifest: &BundleManifest) -> Result<(), Box<Diagnos
     }
     let mut ids = BTreeSet::new();
     for spec in &manifest.bundles {
-        if spec.id.trim().is_empty() {
-            return Err(Box::new(Diagnostic::error(
-                "BUNDLE_MANIFEST_INVALID",
-                "Bundle id cannot be empty",
-                "Every id in the bundle manifest must be a non-empty string.",
-            )));
-        }
-        if !ids.insert(spec.id.clone()) {
-            let mut diagnostic = Diagnostic::error(
-                "BUNDLE_MANIFEST_DUPLICATE_ID",
-                "Bundle manifest contains a duplicate bundle id",
-                format!("Bundle id '{}' may be declared only once.", spec.id),
-            );
-            diagnostic.facts = serde_json::json!({"bundle_id": spec.id});
-            return Err(Box::new(diagnostic));
-        }
-        if spec.source.trim().is_empty() {
-            return Err(Box::new(Diagnostic::error(
-                "BUNDLE_MANIFEST_INVALID",
-                "Bundle source cannot be empty",
-                format!("Bundle '{}' must declare a source.", spec.id),
-            )));
-        }
-        if spec.size_bytes > MAX_SAFE_BUNDLE_SIZE || !is_valid_sha256(&spec.sha256) {
-            let mut diagnostic = Diagnostic::error(
-                "BUNDLE_MANIFEST_INVALID",
-                "Bundle integrity fields are invalid",
-                format!(
-                    "Bundle '{}' size_bytes must be a safe non-negative integer and sha256 must be a lowercase 64-character SHA-256.",
-                    spec.id
-                ),
-            );
-            diagnostic.facts = serde_json::json!({
-                "bundle_id": spec.id,
-                "size_bytes": spec.size_bytes,
-                "sha256": spec.sha256,
-            });
-            return Err(Box::new(diagnostic));
-        }
-        if spec
-            .dependencies
-            .iter()
-            .any(|dependency| dependency.trim().is_empty())
-        {
-            return Err(Box::new(Diagnostic::error(
-                "BUNDLE_MANIFEST_INVALID",
-                "Bundle dependency id cannot be empty",
-                format!("Bundle '{}' dependencies contain an empty id.", spec.id),
-            )));
-        }
+        validate_spec(spec, &mut ids)?;
     }
     let specs = manifest
         .bundles
@@ -115,6 +66,62 @@ fn validate_bundle_manifest(manifest: &BundleManifest) -> Result<(), Box<Diagnos
     let mut visited = BTreeSet::new();
     for spec in &manifest.bundles {
         validate_dependency_graph(&spec.id, &specs, &mut visiting, &mut visited)?;
+    }
+    Ok(())
+}
+
+/// One manifest entry: a new non-empty id, a source, valid integrity
+/// fields and no empty dependency id.
+fn validate_spec(spec: &BundleSpec, ids: &mut BTreeSet<String>) -> Result<(), Box<Diagnostic>> {
+    if spec.id.trim().is_empty() {
+        return Err(Box::new(Diagnostic::error(
+            "BUNDLE_MANIFEST_INVALID",
+            "Bundle id cannot be empty",
+            "Every id in the bundle manifest must be a non-empty string.",
+        )));
+    }
+    if !ids.insert(spec.id.clone()) {
+        let mut diagnostic = Diagnostic::error(
+            "BUNDLE_MANIFEST_DUPLICATE_ID",
+            "Bundle manifest contains a duplicate bundle id",
+            format!("Bundle id '{}' may be declared only once.", spec.id),
+        );
+        diagnostic.facts = serde_json::json!({"bundle_id": spec.id});
+        return Err(Box::new(diagnostic));
+    }
+    if spec.source.trim().is_empty() {
+        return Err(Box::new(Diagnostic::error(
+            "BUNDLE_MANIFEST_INVALID",
+            "Bundle source cannot be empty",
+            format!("Bundle '{}' must declare a source.", spec.id),
+        )));
+    }
+    if spec.size_bytes > MAX_SAFE_BUNDLE_SIZE || !is_valid_sha256(&spec.sha256) {
+        let mut diagnostic = Diagnostic::error(
+            "BUNDLE_MANIFEST_INVALID",
+            "Bundle integrity fields are invalid",
+            format!(
+                "Bundle '{}' size_bytes must be a safe non-negative integer and sha256 must be a lowercase 64-character SHA-256.",
+                spec.id
+            ),
+        );
+        diagnostic.facts = serde_json::json!({
+            "bundle_id": spec.id,
+            "size_bytes": spec.size_bytes,
+            "sha256": spec.sha256,
+        });
+        return Err(Box::new(diagnostic));
+    }
+    if spec
+        .dependencies
+        .iter()
+        .any(|dependency| dependency.trim().is_empty())
+    {
+        return Err(Box::new(Diagnostic::error(
+            "BUNDLE_MANIFEST_INVALID",
+            "Bundle dependency id cannot be empty",
+            format!("Bundle '{}' dependencies contain an empty id.", spec.id),
+        )));
     }
     Ok(())
 }

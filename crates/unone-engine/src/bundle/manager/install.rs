@@ -57,6 +57,15 @@ impl BundleManager {
             };
             self.install_recursive(manifest, dependency_spec, visiting, installed, fetcher)?;
         }
+        self.cache_bundle(spec, fetcher)?;
+        installed.insert(spec.id.clone(), spec.sha256.clone());
+        visiting.remove(&spec.id);
+        Ok(())
+    }
+
+    /// Puts `spec`'s verified bytes in the cache unless a good copy is there,
+    /// replacing a corrupt one.
+    fn cache_bundle(&self, spec: &BundleSpec, fetcher: &mut dyn BundleFetcher) -> Result<(), Box<Diagnostic>> {
         let staging_dir = self.checked_project_path(
             &self.staging_dir,
             "bundle staging",
@@ -110,8 +119,6 @@ impl BundleManager {
                 ))
             })?;
         }
-        installed.insert(spec.id.clone(), spec.sha256.clone());
-        visiting.remove(&spec.id);
         Ok(())
     }
 

@@ -14,74 +14,7 @@ pub(super) fn resolve_pack_output_path(
     let relative = match output_path {
         None => "bundles/manifest.json".to_string(),
         Some(path) if !path.is_absolute() => normalize_relative_path(path),
-        Some(path) => {
-            let mut existing = path;
-            let canonical_existing = loop {
-                match fs::symlink_metadata(existing) {
-                    Ok(_) => break fs::canonicalize(existing),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        existing = existing.parent().ok_or_else(|| {
-                            Box::new(Diagnostic::error(
-                                "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                                "Could not resolve the bundle manifest output path",
-                                format!(
-                                    "{} has no existing parent directory to inspect.",
-                                    path.display()
-                                ),
-                            ))
-                        })?;
-                    }
-                    Err(error) => {
-                        return Err(Box::new(Diagnostic::error(
-                            "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                            "Could not resolve the bundle manifest output path",
-                            format!("{}: {}", existing.display(), error),
-                        )));
-                    }
-                }
-            }
-            .map_err(|error| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                    "Could not resolve the bundle manifest output path",
-                    format!("{}: {}", existing.display(), error),
-                ))
-            })?;
-            if !canonical_existing.starts_with(root) {
-                return Err(Box::new(Diagnostic::error(
-                    "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                    "Bundle manifest output path is outside the project root",
-                    format!(
-                        "{} is outside project root {}.",
-                        path.display(),
-                        root.display()
-                    ),
-                )));
-            }
-            let suffix = path.strip_prefix(existing).map_err(|_| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                    "Could not resolve the bundle manifest output path",
-                    format!(
-                        "The parent path of {} could not be reconstructed.",
-                        path.display()
-                    ),
-                ))
-            })?;
-            let mut canonical_candidate = canonical_existing;
-            canonical_candidate.push(suffix);
-            normalize_relative_path(canonical_candidate.strip_prefix(root).map_err(|_| {
-                Box::new(Diagnostic::error(
-                    "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
-                    "Bundle manifest output path is outside the project root",
-                    format!(
-                        "{} is outside project root {}.",
-                        path.display(),
-                        root.display()
-                    ),
-                ))
-            })?)
-        }
+        Some(path) => absolute_output_path(root, path)?,
     };
     let manifest_path = resolve_project_path(root, &relative).map_err(|diagnostic| {
         let mut diagnostic = *diagnostic;
@@ -184,4 +117,82 @@ fn pack_collision_path(root: &Path, path: &Path) -> Result<PathBuf, Box<Diagnost
     #[cfg(windows)]
     let identity = PathBuf::from(identity.as_os_str().to_ascii_lowercase());
     Ok(identity)
+}
+
+/// An absolute output path as a project-relative one: its nearest existing
+/// ancestor, canonicalized, must lie in the project root.
+fn absolute_output_path(root: &Path, path: &Path) -> Result<String, Box<Diagnostic>> {
+    let (canonical_existing, existing) = existing_ancestor(path)?;
+    if !canonical_existing.starts_with(root) {
+        return Err(Box::new(Diagnostic::error(
+            "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+            "Bundle manifest output path is outside the project root",
+            format!(
+                "{} is outside project root {}.",
+                path.display(),
+                root.display()
+            ),
+        )));
+    }
+    let suffix = path.strip_prefix(existing).map_err(|_| {
+        Box::new(Diagnostic::error(
+            "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+            "Could not resolve the bundle manifest output path",
+            format!(
+                "The parent path of {} could not be reconstructed.",
+                path.display()
+            ),
+        ))
+    })?;
+    let mut canonical_candidate = canonical_existing;
+    canonical_candidate.push(suffix);
+    Ok(normalize_relative_path(canonical_candidate.strip_prefix(root).map_err(|_| {
+        Box::new(Diagnostic::error(
+            "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+            "Bundle manifest output path is outside the project root",
+            format!(
+                "{} is outside project root {}.",
+                path.display(),
+                root.display()
+            ),
+        ))
+    })?))
+}
+
+/// The nearest ancestor of `path` that exists (it may be `path`), and its
+/// canonical form.
+fn existing_ancestor(path: &Path) -> Result<(PathBuf, &Path), Box<Diagnostic>> {
+    let mut existing = path;
+    let canonical = loop {
+        match fs::symlink_metadata(existing) {
+            Ok(_) => break fs::canonicalize(existing),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                existing = existing.parent().ok_or_else(|| {
+                    Box::new(Diagnostic::error(
+                        "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+                        "Could not resolve the bundle manifest output path",
+                        format!(
+                            "{} has no existing parent directory to inspect.",
+                            path.display()
+                        ),
+                    ))
+                })?;
+            }
+            Err(error) => {
+                return Err(Box::new(Diagnostic::error(
+                    "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+                    "Could not resolve the bundle manifest output path",
+                    format!("{}: {}", existing.display(), error),
+                )));
+            }
+        }
+    }
+    .map_err(|error| {
+        Box::new(Diagnostic::error(
+            "BUNDLE_OUTPUT_OUTSIDE_PROJECT",
+            "Could not resolve the bundle manifest output path",
+            format!("{}: {}", existing.display(), error),
+        ))
+    })?;
+    Ok((canonical, existing))
 }
