@@ -91,49 +91,58 @@ pub(crate) fn for_each_literal<'a>(source: &'a str, mut visit: impl FnMut(Litera
                 line += count_lines(start, i);
             }
             quote @ (b'"' | b'\'' | b'`') => {
-                let (start, mut bytes, mut plain) = (i, 0, true);
-                i += 1;
-                while i < src.len() && src[i] != quote {
-                    if src[i] == b'\\' {
-                        plain = false;
-                        i += 1;
-                        match src.get(i) {
-                            Some(c) if c.is_ascii_digit() => {
-                                let digits = src[i..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
-                                i += digits;
-                            }
-                            Some(b'x') => i += 3,
-                            Some(b'z') => {
-                                i += 1;
-                                while i < src.len() && src[i].is_ascii_whitespace() {
-                                    i += 1;
-                                }
-                                continue;
-                            }
-                            Some(b'u') => {
-                                while i < src.len() && src[i] != b'}' {
-                                    i += 1;
-                                }
-                                i += 1;
-                            }
-                            _ => i += 1,
-                        }
-                    } else if src[i] == b'\n' && quote != b'`' {
-                        break; // unterminated; the parser reports it
-                    } else {
-                        i += 1;
-                    }
-                    bytes += 1;
-                }
-                let closed = src.get(i) == Some(&quote);
-                let text = (plain && closed).then(|| &source[start + 1..i]).filter(|text| quote != b'`' || !text.contains('{'));
-                i += 1;
+                let start = i;
+                let (after, bytes, text) = quoted_literal(source, start, quote);
+                i = after;
                 visit(Literal { start, end: i.min(src.len()), line, bytes, text });
                 line += count_lines(start, i.min(src.len()));
             }
             _ => i += 1,
         }
     }
+}
+
+/// Scans the quoted literal whose `quote` opens at `start`. Returns the index
+/// just past its closing quote (past the end when it is unterminated), its
+/// decoded length, and its text when that is the source as written.
+fn quoted_literal(source: &str, start: usize, quote: u8) -> (usize, usize, Option<&str>) {
+    let src = source.as_bytes();
+    let (mut i, mut bytes, mut plain) = (start + 1, 0, true);
+    while i < src.len() && src[i] != quote {
+        if src[i] == b'\\' {
+            plain = false;
+            i += 1;
+            match src.get(i) {
+                Some(c) if c.is_ascii_digit() => {
+                    let digits = src[i..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
+                    i += digits;
+                }
+                Some(b'x') => i += 3,
+                Some(b'z') => {
+                    i += 1;
+                    while i < src.len() && src[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                Some(b'u') => {
+                    while i < src.len() && src[i] != b'}' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        } else if src[i] == b'\n' && quote != b'`' {
+            break; // unterminated; the parser reports it
+        } else {
+            i += 1;
+        }
+        bytes += 1;
+    }
+    let closed = src.get(i) == Some(&quote);
+    let text = (plain && closed).then(|| &source[start + 1..i]).filter(|text| quote != b'`' || !text.contains('{'));
+    (i + 1, bytes, text)
 }
 
 /// The decoded text of every string literal in a Luau source, with the line
@@ -208,39 +217,30 @@ fn decode_quoted(body: &str, interpolated: bool, mut expression: impl FnMut(usiz
     decoded.utf8_chunks().map(|chunk| chunk.valid()).collect()
 }
 
+/// The byte a one-letter control escape (`\a` `\b` `\f` `\n` `\r` `\t` `\v`)
+/// stands for.
+fn control_escape(c: u8) -> Option<u8> {
+    Some(match c {
+        b'a' => 7,
+        b'b' => 8,
+        b'f' => 12,
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b't' => b'\t',
+        b'v' => 11,
+        _ => return None,
+    })
+}
+
 /// Decodes the escape whose character `c` sits at `i`, just after the
 /// backslash, and returns where the body continues.
 fn decode_escape(body: &str, mut i: usize, c: u8, decoded: &mut Vec<u8>) -> usize {
     let src = body.as_bytes();
+    if let Some(byte) = control_escape(c) {
+        decoded.push(byte);
+        return i + 1;
+    }
     match c {
-        b'a' => {
-            decoded.push(7);
-            i += 1;
-        }
-        b'b' => {
-            decoded.push(8);
-            i += 1;
-        }
-        b'f' => {
-            decoded.push(12);
-            i += 1;
-        }
-        b'n' => {
-            decoded.push(b'\n');
-            i += 1;
-        }
-        b'r' => {
-            decoded.push(b'\r');
-            i += 1;
-        }
-        b't' => {
-            decoded.push(b'\t');
-            i += 1;
-        }
-        b'v' => {
-            decoded.push(11);
-            i += 1;
-        }
         b'z' => {
             i += 1;
             while i < src.len() && src[i].is_ascii_whitespace() {
