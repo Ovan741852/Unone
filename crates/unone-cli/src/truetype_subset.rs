@@ -22,7 +22,13 @@
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use ttf_parser::{GlyphId, OutlineBuilder};
+use ttf_parser::GlyphId;
+
+mod instance;
+mod write;
+
+use instance::{draw, instance_metrics, stored_points, write_maxima, Drawn};
+use write::{assemble, cmap};
 
 pub(crate) struct Subset {
     pub bytes: Vec<u8>,
@@ -65,39 +71,88 @@ pub(crate) fn is_variable(font: &[u8]) -> bool {
 /// Cuts the font down to `wanted`. A variable font becomes a static instance
 /// at `weight`; a static font ignores it.
 pub(crate) fn subset(font: &[u8], wanted: &BTreeSet<char>, weight: u16) -> Result<Subset> {
-    let tables = directory(font)?;
-    let get = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, data)| *data);
-    let need = |tag: &[u8; 4]| get(tag).with_context(|| format!("UI_FONT_INVALID: the font has no {} table", tag_name(tag)));
-    for (tag, what) in [(b"CFF ", "CFF outlines"), (b"CFF2", "CFF2 outlines"), (b"COLR", "color glyphs"), (b"sbix", "color bitmap glyphs"),
-        (b"CBDT", "color bitmap glyphs"), (b"SVG ", "SVG glyphs")] {
-        ensure!(get(tag).is_none(), "UI_FONT_SUBSET_UNSUPPORTED: the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face");
-    }
-    let variable = get(b"fvar").is_some();
-    if let Some(os2) = get(b"OS/2") {
-        let fs_type = be16(os2, 8)?;
-        ensure!(fs_type & 0x0100 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face");
-        ensure!(fs_type & 0x0200 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face");
-    }
-    let head = need(b"head")?;
-    ensure!(head.len() >= 54, "UI_FONT_INVALID: head table is truncated");
-    let maxp = need(b"maxp")?;
-    let num_glyphs = be16(maxp, 4)? as usize;
-    ensure!(num_glyphs > 0, "UI_FONT_INVALID: the font has no glyphs");
-    let hhea = need(b"hhea")?;
-    let hmtx = need(b"hmtx")?;
-    let loca = need(b"loca")?;
-    let glyf = need(b"glyf")?;
-    let long_loca = be16(head, 50)? != 0;
-    let glyph = |gid: usize| -> Result<&[u8]> {
-        let (start, end) = if long_loca {
-            (be32(loca, gid * 4)? as usize, be32(loca, gid * 4 + 4)? as usize)
-        } else {
-            (be16(loca, gid * 2)? as usize * 2, be16(loca, gid * 2 + 2)? as usize * 2)
-        };
-        ensure!(start <= end && end <= glyf.len(), "UI_FONT_INVALID: loca points outside glyf for glyph {gid}");
-        Ok(&glyf[start..end])
+    let source = Source::read(font)?;
+    let face = drawing_face(font, source.variable, weight)?;
+    let selection = Selection::new(&source, &face, wanted)?;
+    let drawn: Vec<Option<Drawn>> = if source.variable {
+        selection.order.iter().map(|&old| draw(&face, GlyphId(old), stored_points(&source, old as usize, 0))).collect::<Result<_>>()?
+    } else {
+        Vec::new()
     };
+    let outlines = Outlines::write(&source, &selection, &drawn)?;
+    let mut out = metric_tables(&source, &face, &selection, &drawn, outlines.short_loca)?;
+    out.push((*b"loca", outlines.loca));
+    out.push((*b"glyf", outlines.glyf));
+    out.push((*b"cmap", cmap(&selection.mapping)?));
+    out.extend(carried_tables(&source, &selection.mapping, weight)?);
+    let written: BTreeSet<[u8; 4]> = out.iter().map(|(tag, _)| *tag).collect();
+    let dropped_tables = source.tables.iter().filter(|(tag, _)| !written.contains(tag)).map(|(tag, _)| tag_name(tag)).collect();
+    let bytes = assemble(out);
+    verify(&bytes, &selection)?;
+    Ok(Subset { bytes, glyphs: selection.order.len(), original_glyphs: source.num_glyphs, characters: selection.mapping.len(), dropped_tables })
+}
 
+/// The font being cut: its tables, checked to be ones subsetting supports.
+struct Source<'a> {
+    tables: Vec<([u8; 4], &'a [u8])>,
+    head: &'a [u8],
+    maxp: &'a [u8],
+    hhea: &'a [u8],
+    hmtx: &'a [u8],
+    loca: &'a [u8],
+    glyf: &'a [u8],
+    long_loca: bool,
+    num_glyphs: usize,
+    variable: bool,
+}
+
+impl<'a> Source<'a> {
+    fn read(font: &'a [u8]) -> Result<Self> {
+        let tables = directory(font)?;
+        let get = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, data)| *data);
+        let need = |tag: &[u8; 4]| get(tag).with_context(|| format!("UI_FONT_INVALID: the font has no {} table", tag_name(tag)));
+        for (tag, what) in [(b"CFF ", "CFF outlines"), (b"CFF2", "CFF2 outlines"), (b"COLR", "color glyphs"), (b"sbix", "color bitmap glyphs"),
+            (b"CBDT", "color bitmap glyphs"), (b"SVG ", "SVG glyphs")] {
+            ensure!(get(tag).is_none(), "UI_FONT_SUBSET_UNSUPPORTED: the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face");
+        }
+        let variable = get(b"fvar").is_some();
+        if let Some(os2) = get(b"OS/2") {
+            let fs_type = be16(os2, 8)?;
+            ensure!(fs_type & 0x0100 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face");
+            ensure!(fs_type & 0x0200 == 0, "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face");
+        }
+        let head = need(b"head")?;
+        ensure!(head.len() >= 54, "UI_FONT_INVALID: head table is truncated");
+        let maxp = need(b"maxp")?;
+        let num_glyphs = be16(maxp, 4)? as usize;
+        ensure!(num_glyphs > 0, "UI_FONT_INVALID: the font has no glyphs");
+        let hhea = need(b"hhea")?;
+        let hmtx = need(b"hmtx")?;
+        let loca = need(b"loca")?;
+        let glyf = need(b"glyf")?;
+        let long_loca = be16(head, 50)? != 0;
+        Ok(Self { tables, head, maxp, hhea, hmtx, loca, glyf, long_loca, num_glyphs, variable })
+    }
+
+    fn table(&self, tag: &[u8; 4]) -> Option<&'a [u8]> {
+        self.tables.iter().find(|(t, _)| t == tag).map(|(_, data)| *data)
+    }
+
+    /// Glyph `gid`'s bytes in glyf.
+    fn glyph(&self, gid: usize) -> Result<&'a [u8]> {
+        let (start, end) = if self.long_loca {
+            (be32(self.loca, gid * 4)? as usize, be32(self.loca, gid * 4 + 4)? as usize)
+        } else {
+            (be16(self.loca, gid * 2)? as usize * 2, be16(self.loca, gid * 2 + 2)? as usize * 2)
+        };
+        ensure!(start <= end && end <= self.glyf.len(), "UI_FONT_INVALID: loca points outside glyf for glyph {gid}");
+        Ok(&self.glyf[start..end])
+    }
+}
+
+/// The face the glyphs are drawn from: a variable font set to `weight` on
+/// its wght axis.
+fn drawing_face(font: &[u8], variable: bool, weight: u16) -> Result<ttf_parser::Face<'_>> {
     let mut face = ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!("UI_FONT_INVALID: the font cannot be parsed: {error}"))?;
     if variable {
         let wght = ttf_parser::Tag::from_bytes(b"wght");
@@ -109,112 +164,118 @@ pub(crate) fn subset(font: &[u8], wanted: &BTreeSet<char>, weight: u16) -> Resul
             face.set_variation(wght, value).context("UI_FONT_INVALID: the variation axes cannot be set")?;
         }
     }
-    let mut new_id = vec![u16::MAX; num_glyphs];
-    let mut order: Vec<u16> = Vec::new();
-    let mut add = |gid: u16, order: &mut Vec<u16>| -> Result<u16> {
-        ensure!((gid as usize) < num_glyphs, "UI_FONT_INVALID: glyph {gid} is out of range");
-        if new_id[gid as usize] == u16::MAX {
-            new_id[gid as usize] = order.len() as u16;
-            order.push(gid);
-        }
-        Ok(new_id[gid as usize])
-    };
-    add(0, &mut order)?;
-    let mut mapping = Vec::new();
-    for &ch in wanted {
-        // U+FFFF ends every format 4 table and is a noncharacter.
-        if ch as u32 == 0xFFFF { continue; }
-        if let Some(glyph) = face.glyph_index(ch).filter(|glyph| glyph.0 != 0) {
-            mapping.push((ch as u32, glyph.0));
-        }
-    }
-    let mut mapping: Vec<(u32, u16)> = mapping.into_iter().map(|(cp, old)| add(old, &mut order).map(|new| (cp, new))).collect::<Result<_>>()?;
-    // Composite glyphs pull in their components, transitively. An instance
-    // draws composites flattened, so it needs no components.
-    let mut next = 0;
-    while next < order.len() && !variable {
-        let data = glyph(order[next] as usize)?;
-        for position in component_positions(data)? {
-            add(be16(data, position)?, &mut order)?;
-        }
-        next += 1;
-    }
-    mapping.sort_unstable();
+    Ok(face)
+}
 
-    let drawn: Vec<Option<Drawn>> = if variable {
-        order.iter().map(|&old| draw(&face, GlyphId(old), stored_points(&glyph, old as usize, 0))).collect::<Result<_>>()?
-    } else {
-        Vec::new()
-    };
-    let mut glyf_out = Vec::new();
-    let mut offsets = Vec::with_capacity(order.len() + 1);
-    for (index, &old) in order.iter().enumerate() {
+/// The glyphs a subset keeps, renumbered, and the characters it maps.
+struct Selection {
+    /// Each old glyph's new number; u16::MAX for one not kept.
+    new_id: Vec<u16>,
+    /// The kept glyphs' old numbers, in new order.
+    order: Vec<u16>,
+    /// (character, new glyph), sorted.
+    mapping: Vec<(u32, u16)>,
+}
+
+impl Selection {
+    /// .notdef, then the glyphs of `wanted` in character order, then (for a
+    /// static font) the parts of composites.
+    fn new(source: &Source, face: &ttf_parser::Face, wanted: &BTreeSet<char>) -> Result<Self> {
+        let mut selection = Self { new_id: vec![u16::MAX; source.num_glyphs], order: Vec::new(), mapping: Vec::new() };
+        selection.add(0)?;
+        let mut mapping = Vec::new();
+        for &ch in wanted {
+            // U+FFFF ends every format 4 table and is a noncharacter.
+            if ch as u32 == 0xFFFF { continue; }
+            if let Some(glyph) = face.glyph_index(ch).filter(|glyph| glyph.0 != 0) {
+                mapping.push((ch as u32, glyph.0));
+            }
+        }
+        let mapping: Vec<(u32, u16)> = mapping.into_iter().map(|(cp, old)| selection.add(old).map(|new| (cp, new))).collect::<Result<_>>()?;
+        selection.mapping = mapping;
+        // Composite glyphs pull in their components, transitively. An instance
+        // draws composites flattened, so it needs no components.
+        let mut next = 0;
+        while next < selection.order.len() && !source.variable {
+            let data = source.glyph(selection.order[next] as usize)?;
+            for position in component_positions(data)? {
+                selection.add(be16(data, position)?)?;
+            }
+            next += 1;
+        }
+        selection.mapping.sort_unstable();
+        Ok(selection)
+    }
+
+    /// Keeps glyph `gid`, numbering it next if it is new; returns its number.
+    fn add(&mut self, gid: u16) -> Result<u16> {
+        ensure!((gid as usize) < self.new_id.len(), "UI_FONT_INVALID: glyph {gid} is out of range");
+        if self.new_id[gid as usize] == u16::MAX {
+            self.new_id[gid as usize] = self.order.len() as u16;
+            self.order.push(gid);
+        }
+        Ok(self.new_id[gid as usize])
+    }
+}
+
+/// The kept glyphs' glyf and loca tables.
+struct Outlines {
+    glyf: Vec<u8>,
+    loca: Vec<u8>,
+    short_loca: bool,
+}
+
+impl Outlines {
+    /// Each kept glyph (an instance's redrawn one) with its composite parts
+    /// renumbered, 4-byte aligned.
+    fn write(source: &Source, selection: &Selection, drawn: &[Option<Drawn>]) -> Result<Self> {
+        let mut glyf_out = Vec::new();
+        let mut offsets = Vec::with_capacity(selection.order.len() + 1);
+        for (index, &old) in selection.order.iter().enumerate() {
+            offsets.push(glyf_out.len());
+            let data: Cow<[u8]> = if source.variable {
+                drawn[index].as_ref().map_or(Cow::Borrowed(&[][..]), |drawn| Cow::Borrowed(drawn.data.as_slice()))
+            } else {
+                Cow::Borrowed(source.glyph(old as usize)?)
+            };
+            let start = glyf_out.len();
+            glyf_out.extend_from_slice(&data);
+            for position in component_positions(&data)? {
+                let renumbered = selection.new_id[be16(&data, position)? as usize];
+                glyf_out[start + position..start + position + 2].copy_from_slice(&renumbered.to_be_bytes());
+            }
+            while glyf_out.len() % 4 != 0 { glyf_out.push(0); }
+        }
         offsets.push(glyf_out.len());
-        let data: Cow<[u8]> = if variable {
-            drawn[index].as_ref().map_or(Cow::Borrowed(&[][..]), |drawn| Cow::Borrowed(drawn.data.as_slice()))
-        } else {
-            Cow::Borrowed(glyph(old as usize)?)
-        };
-        let start = glyf_out.len();
-        glyf_out.extend_from_slice(&data);
-        for position in component_positions(&data)? {
-            let renumbered = new_id[be16(&data, position)? as usize];
-            glyf_out[start + position..start + position + 2].copy_from_slice(&renumbered.to_be_bytes());
+        let short_loca = glyf_out.len() / 2 <= 0xFFFF;
+        let mut loca_out = Vec::with_capacity(offsets.len() * if short_loca { 2 } else { 4 });
+        for offset in offsets {
+            if short_loca { loca_out.extend_from_slice(&((offset / 2) as u16).to_be_bytes()); }
+            else { loca_out.extend_from_slice(&(offset as u32).to_be_bytes()); }
         }
-        while glyf_out.len() % 4 != 0 { glyf_out.push(0); }
+        Ok(Self { glyf: glyf_out, loca: loca_out, short_loca })
     }
-    offsets.push(glyf_out.len());
-    let short_loca = glyf_out.len() / 2 <= 0xFFFF;
-    let mut loca_out = Vec::with_capacity(offsets.len() * if short_loca { 2 } else { 4 });
-    for offset in offsets {
-        if short_loca { loca_out.extend_from_slice(&((offset / 2) as u16).to_be_bytes()); }
-        else { loca_out.extend_from_slice(&(offset as u32).to_be_bytes()); }
-    }
+}
 
-    let mut out: Vec<([u8; 4], Vec<u8>)> = Vec::new();
-    let mut head_out = head.to_vec();
+/// head, maxp and the metrics tables for the kept glyphs. An instance takes
+/// its bounds, maxima and metrics from the redrawn glyphs.
+fn metric_tables(source: &Source, face: &ttf_parser::Face, selection: &Selection, drawn: &[Option<Drawn>], short_loca: bool) -> Result<Vec<([u8; 4], Vec<u8>)>> {
+    let mut head_out = source.head.to_vec();
     head_out[8..12].copy_from_slice(&[0; 4]);
     head_out[50..52].copy_from_slice(&(u16::from(!short_loca)).to_be_bytes());
-    let mut maxp_out = maxp.to_vec();
-    maxp_out[4..6].copy_from_slice(&(order.len() as u16).to_be_bytes());
-    let mut horizontal = read_metrics(hhea, hmtx, num_glyphs, &order).context("UI_FONT_INVALID: horizontal metrics")?;
-    let mut vertical = match (get(b"vhea"), get(b"vmtx")) {
-        (Some(vhea), Some(vmtx)) => Some((vhea, read_metrics(vhea, vmtx, num_glyphs, &order).context("UI_FONT_INVALID: vertical metrics")?)),
+    let mut maxp_out = source.maxp.to_vec();
+    maxp_out[4..6].copy_from_slice(&(selection.order.len() as u16).to_be_bytes());
+    let mut horizontal = read_metrics(source.hhea, source.hmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: horizontal metrics")?;
+    let mut vertical = match (source.table(b"vhea"), source.table(b"vmtx")) {
+        (Some(vhea), Some(vmtx)) => Some((vhea, read_metrics(vhea, vmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: vertical metrics")?)),
         _ => None,
     };
-    if variable {
-        // Bounds, metrics and maxima of the redrawn glyphs.
-        let boxes: Vec<[i16; 4]> = drawn.iter().flatten().map(|drawn| drawn.bounds).collect();
-        if !boxes.is_empty() {
-            let bounds = [boxes.iter().map(|b| b[0]).min(), boxes.iter().map(|b| b[1]).min(), boxes.iter().map(|b| b[2]).max(), boxes.iter().map(|b| b[3]).max()];
-            for (index, value) in bounds.into_iter().flatten().enumerate() {
-                head_out[36 + index * 2..38 + index * 2].copy_from_slice(&value.to_be_bytes());
-            }
-        }
-        if maxp_out.len() >= 32 {
-            let points = drawn.iter().flatten().map(|drawn| drawn.points).max().unwrap_or(0);
-            let contours = drawn.iter().flatten().map(|drawn| drawn.contours).max().unwrap_or(0);
-            for (at, value) in [(6, points), (8, contours), (10, 0), (12, 0), (28, 0), (30, 0)] {
-                maxp_out[at..at + 2].copy_from_slice(&(value.min(0xFFFF) as u16).to_be_bytes());
-            }
-        }
-        for (index, (&old, drawn)) in order.iter().zip(&drawn).enumerate() {
-            let advance = face.glyph_hor_advance(GlyphId(old)).unwrap_or(horizontal[index].0);
-            horizontal[index] = (advance, drawn.as_ref().map_or(0, |drawn| drawn.bounds[0] as u16));
-            if let Some((_, values)) = vertical.as_mut() {
-                // Keep each glyph's vertical origin (top of its box plus the top bearing).
-                let original = glyph(old as usize)?;
-                let side = match (drawn, original.len() >= 10) {
-                    (Some(drawn), true) => ((be16(original, 8)? as i16 as i32 + values[index].1 as i16 as i32) - drawn.bounds[3] as i32) as i16 as u16,
-                    _ => values[index].1,
-                };
-                values[index] = (face.glyph_ver_advance(GlyphId(old)).unwrap_or(values[index].0), side);
-            }
-        }
+    if source.variable {
+        write_maxima(&mut head_out, &mut maxp_out, drawn);
+        instance_metrics(source, face, &selection.order, drawn, &mut horizontal, vertical.as_mut().map(|(_, values)| values.as_mut_slice()))?;
     }
-    out.push((*b"head", head_out));
-    out.push((*b"maxp", maxp_out));
-    let (hhea_out, hmtx_out) = write_metrics(hhea, &horizontal);
+    let mut out = vec![(*b"head", head_out), (*b"maxp", maxp_out)];
+    let (hhea_out, hmtx_out) = write_metrics(source.hhea, &horizontal);
     out.push((*b"hhea", hhea_out));
     out.push((*b"hmtx", hmtx_out));
     if let Some((vhea, values)) = vertical {
@@ -222,16 +283,20 @@ pub(crate) fn subset(font: &[u8], wanted: &BTreeSet<char>, weight: u16) -> Resul
         out.push((*b"vhea", vhea_out));
         out.push((*b"vmtx", vmtx_out));
     }
-    out.push((*b"loca", loca_out));
-    out.push((*b"glyf", glyf_out));
-    out.push((*b"cmap", cmap(&mapping)?));
-    if let Some(post) = get(b"post") {
+    Ok(out)
+}
+
+/// post without glyph names, OS/2 with the new character range (and an
+/// instance's weight), and the tables kept unchanged.
+fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Result<Vec<([u8; 4], Vec<u8>)>> {
+    let mut out = Vec::new();
+    if let Some(post) = source.table(b"post") {
         ensure!(post.len() >= 32, "UI_FONT_INVALID: post table is truncated");
         let mut post_out = post[..32].to_vec();
         post_out[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
         out.push((*b"post", post_out));
     }
-    if let Some(os2) = get(b"OS/2") {
+    if let Some(os2) = source.table(b"OS/2") {
         let mut os2_out = os2.to_vec();
         if os2_out.len() >= 68 {
             if let (Some(first), Some(last)) = (mapping.first(), mapping.last()) {
@@ -239,26 +304,26 @@ pub(crate) fn subset(font: &[u8], wanted: &BTreeSet<char>, weight: u16) -> Resul
                 os2_out[66..68].copy_from_slice(&(last.0.min(0xFFFF) as u16).to_be_bytes());
             }
         }
-        if variable && os2_out.len() >= 6 { os2_out[4..6].copy_from_slice(&weight.to_be_bytes()); }
+        if source.variable && os2_out.len() >= 6 { os2_out[4..6].copy_from_slice(&weight.to_be_bytes()); }
         out.push((*b"OS/2", os2_out));
     }
     for tag in KEPT {
         // STAT describes the axes an instance no longer has.
-        if variable && tag == b"STAT" { continue; }
-        if let Some(data) = get(tag) { out.push((*tag, data.to_vec())); }
+        if source.variable && tag == b"STAT" { continue; }
+        if let Some(data) = source.table(tag) { out.push((*tag, data.to_vec())); }
     }
-    let written: BTreeSet<[u8; 4]> = out.iter().map(|(tag, _)| *tag).collect();
-    let dropped_tables = tables.iter().filter(|(tag, _)| !written.contains(tag)).map(|(tag, _)| tag_name(tag)).collect();
-    let bytes = assemble(out);
+    Ok(out)
+}
 
-    // The result must parse and map every kept character to its new glyph.
-    let check = ttf_parser::Face::parse(&bytes, 0).map_err(|error| anyhow!("UI_FONT_SUBSET_FAILED: the subset does not parse: {error}"))?;
-    ensure!(check.number_of_glyphs() as usize == order.len(), "UI_FONT_SUBSET_FAILED: glyph count mismatch");
-    for &(codepoint, glyph) in &mapping {
+/// The subset must parse and map every kept character to its new glyph.
+fn verify(bytes: &[u8], selection: &Selection) -> Result<()> {
+    let check = ttf_parser::Face::parse(bytes, 0).map_err(|error| anyhow!("UI_FONT_SUBSET_FAILED: the subset does not parse: {error}"))?;
+    ensure!(check.number_of_glyphs() as usize == selection.order.len(), "UI_FONT_SUBSET_FAILED: glyph count mismatch");
+    for &(codepoint, glyph) in &selection.mapping {
         let ch = char::from_u32(codepoint).expect("mapped from a char");
         ensure!(check.glyph_index(ch).map(|g| g.0) == Some(glyph), "UI_FONT_SUBSET_FAILED: U+{codepoint:04X} lost its glyph");
     }
-    Ok(Subset { bytes, glyphs: order.len(), original_glyphs: num_glyphs, characters: mapping.len(), dropped_tables })
+    Ok(())
 }
 
 fn tag_name(tag: &[u8; 4]) -> String {
@@ -338,328 +403,6 @@ fn write_metrics(header: &[u8], values: &[(u16, u16)]) -> (Vec<u8>, Vec<u8>) {
         table_out.extend_from_slice(&side.to_be_bytes());
     }
     (header_out, table_out)
-}
-
-/// A glyph redrawn as a simple TrueType glyph.
-struct Drawn {
-    data: Vec<u8>,
-    /// xMin, yMin, xMax, yMax.
-    bounds: [i16; 4],
-    points: usize,
-    contours: usize,
-}
-
-/// Contours as ttf-parser draws them: each on-curve point, each quadratic
-/// control point, and the implied on-curve midpoints between two controls.
-#[derive(Default)]
-struct Contours {
-    contours: Vec<Vec<(f32, f32, bool)>>,
-    cubic: bool,
-}
-
-impl OutlineBuilder for Contours {
-    fn move_to(&mut self, x: f32, y: f32) { self.contours.push(vec![(x, y, true)]); }
-    fn line_to(&mut self, x: f32, y: f32) {
-        if let Some(contour) = self.contours.last_mut() { contour.push((x, y, true)); }
-    }
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        if let Some(contour) = self.contours.last_mut() { contour.extend([(x1, y1, false), (x, y, true)]); }
-    }
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) { self.cubic = true; }
-    fn close(&mut self) {}
-}
-
-/// The on-curve flags of a glyph's stored points, contour by contour, with
-/// composites expanded in drawing order. `None` when they cannot be read.
-fn stored_points<'a>(glyph: &dyn Fn(usize) -> Result<&'a [u8]>, gid: usize, depth: usize) -> Option<Vec<Vec<bool>>> {
-    let data = glyph(gid).ok()?;
-    if data.is_empty() { return Some(Vec::new()); }
-    let contours = be16(data, 0).ok()? as i16;
-    if contours < 0 {
-        if depth > 8 { return None; }
-        let mut all = Vec::new();
-        for position in component_positions(data).ok()? {
-            all.extend(stored_points(glyph, be16(data, position).ok()? as usize, depth + 1)?);
-        }
-        return Some(all);
-    }
-    let ends: Vec<usize> = (0..contours as usize).map(|index| be16(data, 10 + index * 2).map(usize::from)).collect::<Result<_>>().ok()?;
-    let total = ends.last().map_or(0, |end| end + 1);
-    let mut at = 12 + contours as usize * 2 + be16(data, 10 + contours as usize * 2).ok()? as usize;
-    let mut flags = Vec::with_capacity(total);
-    while flags.len() < total {
-        let flag = *data.get(at)?;
-        at += 1;
-        let repeat = if flag & 0x08 != 0 { at += 1; *data.get(at - 1)? as usize } else { 0 };
-        flags.extend(std::iter::repeat_n(flag & 0x01 != 0, repeat + 1));
-    }
-    flags.truncate(total);
-    let mut start = 0;
-    Some(ends.iter().map(|&end| { let contour = flags.get(start..=end).unwrap_or_default().to_vec(); start = end + 1; contour }).collect())
-}
-
-/// What ttf-parser emits for a contour of stored points with these flags:
-/// each entry is a stored point's index (`None` for an implied midpoint) and
-/// whether it is on the curve. Mirrors its glyf outline builder.
-fn emitted(flags: &[bool]) -> Vec<(Option<usize>, bool)> {
-    let mut out = Vec::new();
-    let (mut first_on, mut first_off, mut last_off): (Option<Option<usize>>, Option<usize>, Option<usize>) = (None, None, None);
-    for (index, &on) in flags.iter().enumerate() {
-        if first_on.is_none() {
-            if on { first_on = Some(Some(index)); out.push((Some(index), true)); }
-            else if first_off.is_some() { first_on = Some(None); last_off = Some(index); out.push((None, true)); }
-            else { first_off = Some(index); }
-        } else {
-            match (last_off, on) {
-                (Some(control), true) => { last_off = None; out.extend([(Some(control), false), (Some(index), true)]); }
-                (Some(control), false) => { last_off = Some(index); out.extend([(Some(control), false), (None, true)]); }
-                (None, true) => out.push((Some(index), true)),
-                (None, false) => last_off = Some(index),
-            }
-        }
-    }
-    if let (Some(_), Some(last)) = (first_off, last_off) {
-        last_off = None;
-        out.extend([(Some(last), false), (None, true)]);
-    }
-    match (first_on, first_off, last_off) {
-        (Some(start), Some(control), _) | (Some(start), None, Some(control)) => out.extend([(Some(control), false), (start, true)]),
-        (Some(start), None, None) => out.push((start, true)),
-        _ => {}
-    }
-    out
-}
-
-/// Redraws a glyph at the face's current variation as a simple glyph without
-/// instructions. Given the stored points of the glyph, it writes exactly
-/// those points (varied and rounded), so implied midpoints stay implied as
-/// the font had them; a contour that does not line up falls back to writing
-/// what was drawn. `None` is an empty glyph (a space).
-fn draw(face: &ttf_parser::Face, glyph: GlyphId, stored: Option<Vec<Vec<bool>>>) -> Result<Option<Drawn>> {
-    let mut drawing = Contours::default();
-    if face.outline_glyph(glyph, &mut drawing).is_none() { return Ok(None); }
-    ensure!(!drawing.cubic, "UI_FONT_SUBSET_UNSUPPORTED: glyph {} has cubic curves", glyph.0);
-    let round = |(x, y, on): (f32, f32, bool)| (x.round().clamp(-32768.0, 32767.0) as i32, y.round().clamp(-32768.0, 32767.0) as i32, on);
-    let stored = stored.filter(|stored| stored.len() == drawing.contours.len());
-    let same = |a: f32, b: f32| (a - b).abs() < 1e-3;
-    let mut contours: Vec<Vec<(i16, i16, bool)>> = Vec::new();
-    for (index, mut contour) in drawing.contours.into_iter().enumerate() {
-        if let Some(flags) = stored.as_ref().map(|stored| &stored[index]) {
-            let template = emitted(flags);
-            if template.len() == contour.len() && template.iter().zip(&contour).all(|(t, d)| t.1 == d.2) {
-                let points: Option<Vec<(i16, i16, bool)>> = (0..flags.len()).map(|point| {
-                    let at = template.iter().position(|t| t.0 == Some(point))?;
-                    let (x, y, _) = round(contour[at]);
-                    Some((x as i16, y as i16, flags[point]))
-                }).collect();
-                if let Some(points) = points.filter(|points| !points.is_empty()) {
-                    contours.push(points);
-                    continue;
-                }
-            }
-        }
-        // The closing segment ends where the contour began.
-        if contour.len() > 1 {
-            let (first, last) = (contour[0], contour[contour.len() - 1]);
-            if last.2 && same(first.0, last.0) && same(first.1, last.1) { contour.pop(); }
-        }
-        let rounded: Vec<(i32, i32, bool)> = contour.iter().map(|&point| round(point)).collect();
-        // An on-curve point exactly halfway between two control points (after
-        // rounding) is implied and need not be written. The first point stays,
-        // so the contour starts where it did.
-        let count = rounded.len();
-        let points: Vec<(i16, i16, bool)> = (0..count).filter(|&index| {
-            let (x, y, on) = rounded[index];
-            let (before, after) = (rounded[(index + count - 1) % count], rounded[(index + 1) % count]);
-            index == 0 || !(on && !before.2 && !after.2 && before.0 + after.0 == 2 * x && before.1 + after.1 == 2 * y)
-        }).map(|index| (rounded[index].0 as i16, rounded[index].1 as i16, rounded[index].2)).collect();
-        if !points.is_empty() { contours.push(points); }
-    }
-    if contours.is_empty() { return Ok(None); }
-    let all = || contours.iter().flatten();
-    let bounds = [all().map(|p| p.0).min().unwrap(), all().map(|p| p.1).min().unwrap(), all().map(|p| p.0).max().unwrap(), all().map(|p| p.1).max().unwrap()];
-    let mut data = Vec::new();
-    data.extend_from_slice(&(contours.len() as i16).to_be_bytes());
-    for value in bounds { data.extend_from_slice(&value.to_be_bytes()); }
-    let mut end = 0usize;
-    for contour in &contours {
-        end += contour.len();
-        data.extend_from_slice(&((end - 1) as u16).to_be_bytes());
-    }
-    data.extend_from_slice(&0u16.to_be_bytes());
-    // Flags with short and repeated encodings, then x and y deltas.
-    let (mut flags, mut xs, mut ys) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut x, mut y) = (0i32, 0i32);
-    for &(px, py, on) in all() {
-        let mut flag = u8::from(on);
-        for (delta, short, same_or_positive, out) in [(i32::from(px) - x, 0x02, 0x10, &mut xs), (i32::from(py) - y, 0x04, 0x20, &mut ys)] {
-            if delta == 0 { flag |= same_or_positive; }
-            else if delta.abs() <= 255 { flag |= short | if delta > 0 { same_or_positive } else { 0 }; out.push(delta.unsigned_abs() as u8); }
-            else { out.extend_from_slice(&(delta as i16).to_be_bytes()); }
-        }
-        (x, y) = (i32::from(px), i32::from(py));
-        flags.push(flag);
-    }
-    let mut index = 0;
-    while index < flags.len() {
-        let run = flags[index..].iter().take(256).take_while(|&&flag| flag == flags[index]).count();
-        if run > 1 { data.extend_from_slice(&[flags[index] | 0x08, (run - 1) as u8]); } else { data.push(flags[index]); }
-        index += run;
-    }
-    data.extend_from_slice(&xs);
-    data.extend_from_slice(&ys);
-    Ok(Some(Drawn { data, bounds, points: end, contours: contours.len() }))
-}
-
-/// A cmap with a format 4 subtable for the BMP and, when a character lies
-/// beyond it, a format 12 subtable for all characters.
-fn cmap(mapping: &[(u32, u16)]) -> Result<Vec<u8>> {
-    let bmp: Vec<(u32, u16)> = mapping.iter().copied().filter(|(codepoint, _)| *codepoint < 0xFFFF).collect();
-    let mut subtables = vec![format4(&bmp)?];
-    let full = mapping.iter().any(|(codepoint, _)| *codepoint > 0xFFFF);
-    if full { subtables.push(format12(mapping)); }
-    let records: &[(u16, u16, usize)] = if full { &[(0, 3, 0), (0, 4, 1), (3, 1, 0), (3, 10, 1)] } else { &[(0, 3, 0), (3, 1, 0)] };
-    let mut offsets = Vec::new();
-    let mut offset = 4 + 8 * records.len();
-    for subtable in &subtables { offsets.push(offset); offset += subtable.len(); }
-    let mut table = Vec::with_capacity(offset);
-    table.extend_from_slice(&0u16.to_be_bytes());
-    table.extend_from_slice(&(records.len() as u16).to_be_bytes());
-    for &(platform, encoding, index) in records {
-        table.extend_from_slice(&platform.to_be_bytes());
-        table.extend_from_slice(&encoding.to_be_bytes());
-        table.extend_from_slice(&(offsets[index] as u32).to_be_bytes());
-    }
-    for subtable in subtables { table.extend_from_slice(&subtable); }
-    Ok(table)
-}
-
-/// Format 4: one delta segment per run of consecutive characters with
-/// consecutive glyphs. If that exceeds the 64 KiB subtable limit, nearby runs
-/// merge into glyph-array segments with growing gaps until it fits.
-fn format4(map: &[(u32, u16)]) -> Result<Vec<u8>> {
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    for index in 0..map.len() {
-        let continues = index > 0 && map[index].0 == map[index - 1].0 + 1
-            && map[index].1.wrapping_sub(map[index - 1].1) == 1;
-        if continues { runs.last_mut().expect("run").1 = index; } else { runs.push((index, index)); }
-    }
-    for gap in std::iter::once(None).chain((0..17).map(|bits| Some((1u32 << bits) - 1))) {
-        let mut segments: Vec<Vec<(usize, usize)>> = Vec::new();
-        for &run in &runs {
-            match (segments.last_mut(), gap) {
-                (Some(segment), Some(gap)) if map[run.0].0 - map[segment.last().expect("run").1].0 - 1 <= gap => segment.push(run),
-                _ => segments.push(vec![run]),
-            }
-        }
-        let array: usize = segments.iter().filter(|s| s.len() > 1)
-            .map(|s| (map[s.last().expect("run").1].0 - map[s[0].0].0 + 1) as usize).sum();
-        let count = segments.len() + 1;
-        let length = 16 + count * 8 + array * 2;
-        if length > 0xFFFF { continue; }
-        let mut ends = Vec::with_capacity(count);
-        let mut starts = Vec::with_capacity(count);
-        let mut deltas = Vec::with_capacity(count);
-        let mut range_offsets = Vec::with_capacity(count);
-        let mut glyphs: Vec<u16> = Vec::with_capacity(array);
-        for (index, segment) in segments.iter().enumerate() {
-            let (first, last) = (map[segment[0].0], map[segment.last().expect("run").1]);
-            starts.push(first.0 as u16);
-            ends.push(last.0 as u16);
-            if segment.len() == 1 {
-                deltas.push(first.1.wrapping_sub(first.0 as u16));
-                range_offsets.push(0u16);
-            } else {
-                deltas.push(0);
-                range_offsets.push((2 * (count - index + glyphs.len())) as u16);
-                let mut codepoint = first.0;
-                for &(from, to) in segment {
-                    while codepoint < map[from].0 { glyphs.push(0); codepoint += 1; }
-                    for &(_, glyph) in &map[from..=to] { glyphs.push(glyph); codepoint += 1; }
-                }
-            }
-        }
-        starts.push(0xFFFF);
-        ends.push(0xFFFF);
-        deltas.push(1);
-        range_offsets.push(0);
-        let selector = (usize::BITS - 1 - count.leading_zeros()) as u16;
-        let search = 2u16 << selector;
-        let mut table = Vec::with_capacity(length);
-        for value in [4u16, length as u16, 0, (count * 2) as u16, search, selector, (count * 2) as u16 - search] {
-            table.extend_from_slice(&value.to_be_bytes());
-        }
-        for value in ends { table.extend_from_slice(&value.to_be_bytes()); }
-        table.extend_from_slice(&0u16.to_be_bytes());
-        for column in [starts, deltas, range_offsets, glyphs] {
-            for value in column { table.extend_from_slice(&value.to_be_bytes()); }
-        }
-        debug_assert_eq!(table.len(), length);
-        return Ok(table);
-    }
-    bail!("UI_FONT_SUBSET_CMAP_OVERFLOW: too many characters for a format 4 cmap; set \"subset\": false for this face")
-}
-
-/// Format 12: one group per run of consecutive characters and glyphs.
-fn format12(map: &[(u32, u16)]) -> Vec<u8> {
-    let mut groups: Vec<(u32, u32, u32)> = Vec::new();
-    for &(codepoint, glyph) in map {
-        match groups.last_mut() {
-            Some(group) if codepoint == group.1 + 1 && u32::from(glyph) == group.2 + (codepoint - group.0) => group.1 = codepoint,
-            _ => groups.push((codepoint, codepoint, u32::from(glyph))),
-        }
-    }
-    let mut table = Vec::with_capacity(16 + groups.len() * 12);
-    table.extend_from_slice(&12u16.to_be_bytes());
-    table.extend_from_slice(&0u16.to_be_bytes());
-    table.extend_from_slice(&((16 + groups.len() * 12) as u32).to_be_bytes());
-    table.extend_from_slice(&0u32.to_be_bytes());
-    table.extend_from_slice(&(groups.len() as u32).to_be_bytes());
-    for (start, end, glyph) in groups {
-        for value in [start, end, glyph] { table.extend_from_slice(&value.to_be_bytes()); }
-    }
-    table
-}
-
-fn checksum(data: &[u8]) -> u32 {
-    data.chunks(4).fold(0u32, |sum, chunk| {
-        let mut word = [0u8; 4];
-        word[..chunk.len()].copy_from_slice(chunk);
-        sum.wrapping_add(u32::from_be_bytes(word))
-    })
-}
-
-/// Writes a TrueType file: sorted table directory, 4-byte aligned tables and
-/// the head checksum adjustment.
-fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
-    let count = tables.len();
-    let selector = usize::BITS - 1 - count.leading_zeros();
-    let search = 16usize << selector;
-    let mut font = Vec::new();
-    font.extend_from_slice(&0x0001_0000u32.to_be_bytes());
-    for value in [count as u16, search as u16, selector as u16, (count * 16 - search) as u16] {
-        font.extend_from_slice(&value.to_be_bytes());
-    }
-    let mut offset = 12 + count * 16;
-    let mut head_offset = None;
-    for (tag, data) in &tables {
-        font.extend_from_slice(tag);
-        font.extend_from_slice(&checksum(data).to_be_bytes());
-        font.extend_from_slice(&(offset as u32).to_be_bytes());
-        font.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        if tag == b"head" { head_offset = Some(offset); }
-        offset += data.len().div_ceil(4) * 4;
-    }
-    for (_, data) in &tables {
-        font.extend_from_slice(data);
-        font.resize(font.len().div_ceil(4) * 4, 0);
-    }
-    if let Some(at) = head_offset {
-        let adjustment = 0xB1B0_AFBAu32.wrapping_sub(checksum(&font));
-        font[at + 8..at + 12].copy_from_slice(&adjustment.to_be_bytes());
-    }
-    font
 }
 
 /// A small TrueType font built in code for tests: simple and composite
