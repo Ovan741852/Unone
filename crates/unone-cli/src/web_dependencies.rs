@@ -41,6 +41,29 @@ fn regex_start(tokens: &[Token]) -> bool {
         _ => false,
     }
 }
+/// Moves `i` past the regex literal that starts there, flags included.
+fn skip_regex(bytes: &[u8], i: &mut usize) {
+    *i += 1;
+    let mut class = false;
+    while *i < bytes.len() {
+        let c = bytes[*i];
+        *i += 1;
+        if c == b'\\' {
+            *i = (*i + 1).min(bytes.len());
+            continue;
+        }
+        if c == b'[' {
+            class = true;
+        } else if c == b']' {
+            class = false;
+        } else if c == b'/' && !class {
+            break;
+        }
+    }
+    while *i < bytes.len() && bytes[*i].is_ascii_alphabetic() {
+        *i += 1;
+    }
+}
 fn tokens(source: &str) -> Vec<Token> {
     let b = source.as_bytes();
     let mut i = 0;
@@ -74,26 +97,7 @@ fn tokens(source: &str) -> Vec<Token> {
             continue;
         }
         if c == b'/' && regex_start(&out) {
-            i += 1;
-            let mut class = false;
-            while i < b.len() {
-                let c = b[i];
-                i += 1;
-                if c == b'\\' {
-                    i = (i + 1).min(b.len());
-                    continue;
-                }
-                if c == b'[' {
-                    class = true;
-                } else if c == b']' {
-                    class = false;
-                } else if c == b'/' && !class {
-                    break;
-                }
-            }
-            while i < b.len() && b[i].is_ascii_alphabetic() {
-                i += 1;
-            }
+            skip_regex(b, &mut i);
             out.push(Token::Punct(b'/'));
             continue;
         }
