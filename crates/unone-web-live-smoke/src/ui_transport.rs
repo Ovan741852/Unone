@@ -269,7 +269,7 @@ fn finish_ui_publication(ui_tree:super::ui_tree_transport::Prepared,oversized:bo
         else{false}});
     if released_ui||shrunk{CANONICAL_HASHER.with(|v|*v.borrow_mut()=unone_engine::CanonicalHasher::default());}
 }
-fn envelope<W:Serialize+?Sized>(project:&str,world:&W,digest:Option<&str>,save:&super::save_transport::Prepared<'_>,resources:BTreeMap<String,Resource>,ui_tree:&super::ui_tree_transport::Prepared,world_fields:&super::world_transport::Prepared,entity_poses:Option<&super::entity_pose_transport::Prepared>)->Result<(),String>{
+fn envelope<W:Serialize+?Sized>(project:&str,world:&W,digest:Option<&str>,save:&super::save_transport::Prepared<'_>,(resources,ui_tree):(BTreeMap<String,Resource>,&super::ui_tree_transport::Prepared),world_fields:&super::world_transport::Prepared,entity_poses:Option<&super::entity_pose_transport::Prepared>)->Result<(),String>{
     let observation=Observation{compiled_systems:unone_engine::compiled_systems(),project,world,
         observation_digest:digest,save,
         instance_transport:INSTANCE_MEMORY.with(|m|m.get().then_some("wasm-memory-v1")),
@@ -306,7 +306,7 @@ pub(super) fn write(project:&str,snapshot:&WorldSnapshot,save:&super::save_trans
     let instances=instance_leases(snapshot);
     let presentation_ms=elapsed_ms(presentation_started);
     let envelope_started=measuring.then(std::time::Instant::now);
-    envelope(project,&Presentation(snapshot,ui_tree.has_lease(),&world_fields,pack_entities),digest.as_deref(),save,resources,&ui_tree,&world_fields,entity_poses.as_ref())?;
+    envelope(project,&Presentation(snapshot,ui_tree.has_lease(),&world_fields,pack_entities),digest.as_deref(),save,(resources,&ui_tree),&world_fields,entity_poses.as_ref())?;
     let envelope_ms=elapsed_ms(envelope_started);
     // Retire previous leases only after the complete envelope was written.
     INSTANCE_BUFFERS.with(|out|*out.borrow_mut()=instances);
@@ -622,7 +622,7 @@ mod tests{
   struct Fails;impl Serialize for Fails{fn serialize<S:serde::Serializer>(&self,_:S)->Result<S::Ok,S::Error>{Err(serde::ser::Error::custom("injected envelope failure"))}}
   let save=super::super::save_transport::prepare(None,true,epoch).unwrap();
   let fields=super::super::world_transport::prepare(std::iter::empty(),epoch).unwrap();
-  assert!(envelope("failed",&Fails,Some("digest"),&save,BTreeMap::new(),&candidate,&fields,None).is_err());drop(candidate);
+  assert!(envelope("failed",&Fails,Some("digest"),&save,(BTreeMap::new(),&candidate),&fields,None).is_err());drop(candidate);
   assert_eq!(ui(&first),old);
   let snapshot=RUNTIME.with(|r|r.borrow().as_ref().unwrap().observe());write("transaction",&snapshot,None).unwrap();let retry=output();assert_eq!(retry["ui_tree_transport"]["memory"]["offset"],old_pointer);assert_eq!(retry["ui_tree_transport"]["revision"],first["ui_tree_transport"]["revision"]);
   let revision=first["ui_tree_transport"]["revision"].as_str().unwrap().parse::<u64>().unwrap();

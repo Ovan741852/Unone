@@ -19,12 +19,15 @@ const MAX_ENTITIES: usize = 16_384;
 const POSE_VALUES: usize = 8;
 const MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
 
+/// The pack counter, and for each hidden sprite the pack that last saw it and its pose.
+type HiddenPoses = (u64, HashMap<String, (u64, [f64; POSE_VALUES])>);
+
 thread_local! {
     static ENABLED:Cell<bool>=const{Cell::new(false)};
     static LIVE:RefCell<Option<Prepared>>=const{RefCell::new(None)};
     // The last pose of every hidden sprite and the pack that saw it, to tell a still
     // hidden sprite from a moving one.
-    static HIDDEN:RefCell<(u64,HashMap<String,(u64,[f64;POSE_VALUES])>)>=RefCell::new((0,HashMap::new()));
+    static HIDDEN:RefCell<HiddenPoses>=RefCell::new((0,HashMap::new()));
     // Never reset, so a revision is never reused within one module instance,
     // across project reloads included.
     static REVISION:Cell<u64>=const{Cell::new(0)};

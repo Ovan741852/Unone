@@ -249,7 +249,7 @@ mod direct_publication_tests {
                 escaped='繁中\\\"\n',array=api.observation.array()})
             end,update=function()end}"#,None).unwrap();
         let mut snapshot=runtime.tick().unwrap();
-        snapshot.physical_input_receipt=Some(unone_engine::PhysicalReceipt {profile:"ordered_physical_v1".into(),epoch:2,through_sequence:1});
+        snapshot.physical_input_receipt=Some(unone_engine::PhysicalReceipt {profile:"ordered_physical_v1",epoch:2,through_sequence:1});
         let project="project \"繁中\"\n\\";
         for save in [None,Some(serde_json::Value::Null),Some(serde_json::json!({"large":"x".repeat(112*1024),"escaped":"\n\"繁中\\","array":[],"fraction":1e-220}))] {
             runtime.set_save_payload(save.clone());

@@ -213,7 +213,7 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
         Configure { backend: String },
         Drain,
         Complete { id: u64, result: unone_engine::spatial::SpatialBatchResult,
-            #[serde(default)] profile: Option<unone_engine::spatial::SpatialExecutionProfile> },
+            #[serde(default)] profile: Option<Box<unone_engine::spatial::SpatialExecutionProfile>> },
         Report,
         Profile,
         Diagnostic,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
                 },
                 Request::Drain => serde_json::to_value(runtime.drain_spatial_tasks()).map_err(|e| e.to_string()),
                 Request::Complete { id, result, profile } => {
-                    runtime.complete_spatial_task_with_profile(id, result, profile)?;
+                    runtime.complete_spatial_task_with_profile(id, result, profile.map(|profile| *profile))?;
                     Ok(serde_json::Value::Null)
                 },
                 Request::Report => Ok(runtime.spatial_report()),
