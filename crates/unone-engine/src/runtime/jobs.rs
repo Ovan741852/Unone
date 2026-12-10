@@ -6,14 +6,12 @@ mod schedule;
 mod worker;
 
 pub(super) use schedule::{ScheduleOptions, pump_schedules};
-pub(super) use worker::execute_host;
+pub(super) use binary::execute_binary;
+pub(super) use host::execute_host;
 use schedule::Schedule;
 use worker::{Reply, Work, execute};
 #[cfg(not(target_arch = "wasm32"))]
 use worker::Pool;
-pub(super) fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    binary::execute_binary(bytes)
-}
 use mlua::{Buffer, Function};
 use serde::Serialize;
 use std::{

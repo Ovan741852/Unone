@@ -62,7 +62,7 @@ fn decode(bytes: &[u8]) -> Result<(Request, &[u8]), String> {
     Ok((request, payload))
 }
 
-pub(super) fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub(in crate::runtime) fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let (request, input) = decode(bytes)?;
     let Request::Execute { id, path, source } = request else {
         return Err(err("JOB_BINARY_EXECUTE_REQUIRED"));

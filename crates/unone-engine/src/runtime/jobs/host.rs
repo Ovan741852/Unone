@@ -1,5 +1,6 @@
 //! The external executor protocol: a host such as a Web worker pool
-//! configures the executor, drains submitted work and completes jobs.
+//! configures the executor, drains submitted work and completes jobs, and
+//! asks a worker to run one job with `execute_host`.
 use super::*;
 
 #[derive(serde::Deserialize)]
@@ -82,4 +83,42 @@ impl Jobs {
         self.accept(reply);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExecuteRequest {
+    id: String,
+    path: String,
+    source: String,
+    input: Vec<u8>,
+}
+
+/// A worker's request to run one job, without a loaded game.
+pub(in crate::runtime) fn execute_host(request: serde_json::Value) -> Result<serde_json::Value, String> {
+    let r: ExecuteRequest =
+        serde_json::from_value(request).map_err(|e| format!("JOB_EXECUTE_INVALID: {e}"))?;
+    if r.id.len() > 64
+        || r.path.len() > 256
+        || r.source.is_empty()
+        || r.source.len() > MAX_SOURCE
+        || r.input.len() > MAX_BYTES
+    {
+        return Err(err("JOB_EXECUTE_LIMIT"));
+    }
+    let reply = execute(Work {
+        id: r.id,
+        path: r.path,
+        source: r.source.into(),
+        input: r.input,
+        cancelled: Arc::new(AtomicBool::new(false)),
+    });
+    Ok(match reply.output {
+        Ok(output) => {
+            serde_json::json!({"kind":"complete","id":reply.id,"output":output,"error":null,"run_ms":reply.run_ms,"profile":reply.profile})
+        }
+        Err(error) => {
+            serde_json::json!({"kind":"complete","id":reply.id,"output":null,"error":error,"run_ms":reply.run_ms,"profile":reply.profile})
+        }
+    })
 }
