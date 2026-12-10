@@ -125,13 +125,14 @@ impl Textures {
 }
 
 /// Which textures stay resident: the sprite resource plan's, visible sprites',
-/// projected geometry's, particles' and the pinned mesh atlases. Only the
+/// projected geometry's, heightfields', particles' and the pinned mesh atlases. Only the
 /// plan's managed sprites count against its budget.
 pub(super) struct TextureResidency {
     resources: Resources,
     plan_revision: Option<u64>,
     plan: Vec<SpriteResourcePlan>,
-    /// Images particles have used; they stay resident like scene-declared art.
+    /// Images particles have used; they stay resident like scene-declared art
+    /// while the particle registry still names them (see `note_particles`).
     particle: BTreeSet<String>,
 }
 
@@ -149,12 +150,27 @@ impl TextureResidency {
     pub(super) fn sync(&mut self, gpu: &Gpu, textures: &mut Textures, s: &WorldSnapshot, update: SpriteResourcePlanUpdate, package: &Package) -> R<()> {
         if let Some(plan) = update.resources {self.plan = plan;}
         self.plan_revision = Some(update.revision);
-        self.particle.extend(s.particles.iter().filter_map(|p| p.texture.clone()));
+        self.note_particles(s);
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
         let needed = self.needed(&textures.pinned, s);
         for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
         textures.retain(&needed);
         Ok(())
+    }
+
+    /// Add the images live particles draw with. An image used before stays
+    /// between bursts while an effect of the particle registry names it; once
+    /// the registry no longer does (a scene load or patch replaced it) it goes
+    /// with its last live particle.
+    fn note_particles(&mut self, s: &WorldSnapshot) {
+        if !self.particle.is_empty() {
+            let declared: BTreeSet<&str> = s.particle_effects.values()
+                .flat_map(|effect| &effect.emitters)
+                .filter_map(|emitter| emitter.texture.as_deref())
+                .collect();
+            self.particle.retain(|id| declared.contains(id.as_str()));
+        }
+        self.particle.extend(s.particles.iter().filter_map(|p| p.texture.clone()));
     }
 
     /// The textures resident after this sync: the plan's ready ones, the
@@ -276,5 +292,30 @@ mod tests {
         assert!(residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
         s.heightfields.clear();
         assert!(!residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
+    }
+
+    #[test]
+    fn particle_images_stay_between_bursts_until_the_registry_drops_their_effect() {
+        let effect: unone_engine::ParticleDefinition = serde_json::from_value(serde_json::json!({"version": 1, "duration_frames": 1,
+            "emitters": [{"id": "sparks", "count": 1, "interval_frames": 1, "lifetime_frames": 10, "size_start": 1, "size_end": 1,
+                "color_start": [1, 1, 1, 1], "color_end": [1, 1, 1, 0], "texture": "texture://spark"}]})).unwrap();
+        let spark = unone_engine::ParticleSnapshot {
+            id: "p".into(), instance: "i".into(), emitter: "sparks".into(), position: unone_engine::Vec3 { x: 0., y: 0., z: 0. },
+            size: 1., color: [1.; 4], rotation: 0., sprite_shape: unone_engine::ParticleSpriteShape::Diamond,
+            texture: Some("texture://spark".into()), uv: None, uv_next: None, frame_blend: 0., erosion: None, additive: false,
+        };
+        let mut residency = TextureResidency::new(Budget::default());
+        let mut resident = |s: &unone_engine::WorldSnapshot| {
+            residency.note_particles(s);
+            residency.needed(&BTreeSet::new(), s).contains("texture://spark")
+        };
+        let mut s = snapshot();
+        s.particle_effects = unone_engine::Shared::new(std::collections::BTreeMap::from([("burst".to_owned(), effect)]));
+        s.particles = vec![spark];
+        assert!(resident(&s));
+        s.particles.clear();
+        assert!(resident(&s), "kept between bursts while the registry declares the effect");
+        s.particle_effects = Default::default();
+        assert!(!resident(&s), "a registry without the effect releases its image");
     }
 }
