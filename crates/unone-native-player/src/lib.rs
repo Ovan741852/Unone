@@ -1811,7 +1811,7 @@ mod telemetry_tests {
         let runtime=unone_engine::EngineRuntime::load_source("shader-admission","main.luau",
             "return {start=function()end,update=function()end}",Some(scene)).unwrap();
         let mut snapshot=runtime.observe();
-        snapshot.shader_materials.insert("custom".into(),serde_json::from_value(serde_json::json!({
+        unone_engine::Shared::make_mut(&mut snapshot.shader_materials).insert("custom".into(),serde_json::from_value(serde_json::json!({
             "fragment":"vec4 unoneShade(vec2 uv,vec4 color){return color;}","uniforms":{}})).unwrap());
         snapshot.entities.get_mut("actor").unwrap().shader_material=Some("custom".into());
         assert!(super::ensure_shader_backend(&snapshot).is_ok(),"unused materials must reach resource status admission");
