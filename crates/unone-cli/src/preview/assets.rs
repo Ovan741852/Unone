@@ -44,55 +44,47 @@ pub fn load_textures(project_root: &Path) -> HostAssets {
         }
         return assets;
     };
-    for asset in &manifest.assets {
-        if asset.kind != "texture2d" {
-            continue;
-        }
-        // The decoder must use metadata verified in the same observation as bytes.
-        let resolved = match resolve_asset_bytes(project_root, &asset.id, None) {
-            Ok(resolved) => resolved,
-            Err(diagnostic) => {
-                assets
-                    .notes
-                    .push(format!("{}: {}", asset.id, note(&diagnostic)));
-                continue;
+    for asset in manifest.assets.iter().filter(|asset| asset.kind == "texture2d") {
+        match load_texture(project_root, &asset.id) {
+            Ok(Some(texture)) => {
+                assets.textures.insert(texture.id.clone(), texture);
             }
-        };
-        let asset = &resolved.asset;
-        if asset.kind != "texture2d" {
-            continue;
-        }
-        let bytes = resolved.bytes;
-        let sha256 = sha256_hex(&bytes);
-        let source = if let Some(encoding) = &asset.encoding {
-            if encoding.decoder != "image" || encoding.format != "svg"
-                || encoding.mime != "image/svg+xml" || encoding.format_version.is_some() {
-                assets.notes.push(format!("{}: HOST_ASSET_ENCODING_UNSUPPORTED native preview accepts unversioned image/svg", asset.id));
-                continue;
-            }
-            "declared.svg"
-        } else { &asset.source };
-        match decode_texture(source, &bytes) {
-            Ok((width, height, rgba)) => {
-                assets.textures.insert(
-                    asset.id.clone(),
-                    HostTexture {
-                        id: asset.id.clone(),
-                        width,
-                        height,
-                        rgba,
-                        size_bytes: bytes.len() as u64,
-                        sha256,
-                    },
-                );
-            }
-            Err(error) => assets.notes.push(format!(
-                "{}: HOST_ASSET_DECODE_FAILED sha256={sha256} {error}",
-                asset.id
-            )),
+            Ok(None) => {}
+            Err(note) => assets.notes.push(note),
         }
     }
     assets
+}
+
+/// One texture2d, decoded with the metadata verified alongside its bytes.
+/// None when the resolved asset is not a texture2d; Err is the note to show.
+fn load_texture(project_root: &Path, id: &str) -> Result<Option<HostTexture>, String> {
+    // The decoder must use metadata verified in the same observation as bytes.
+    let resolved = resolve_asset_bytes(project_root, id, None)
+        .map_err(|diagnostic| format!("{id}: {}", note(&diagnostic)))?;
+    let asset = &resolved.asset;
+    if asset.kind != "texture2d" {
+        return Ok(None);
+    }
+    let bytes = resolved.bytes;
+    let sha256 = sha256_hex(&bytes);
+    let source = if let Some(encoding) = &asset.encoding {
+        if encoding.decoder != "image" || encoding.format != "svg"
+            || encoding.mime != "image/svg+xml" || encoding.format_version.is_some() {
+            return Err(format!("{}: HOST_ASSET_ENCODING_UNSUPPORTED native preview accepts unversioned image/svg", asset.id));
+        }
+        "declared.svg"
+    } else { &asset.source };
+    let (width, height, rgba) = decode_texture(source, &bytes)
+        .map_err(|error| format!("{}: HOST_ASSET_DECODE_FAILED sha256={sha256} {error}", asset.id))?;
+    Ok(Some(HostTexture {
+        id: asset.id.clone(),
+        width,
+        height,
+        rgba,
+        size_bytes: bytes.len() as u64,
+        sha256,
+    }))
 }
 
 /// Longest edge of a rasterized preview texture, in pixels.
