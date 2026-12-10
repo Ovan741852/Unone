@@ -229,7 +229,7 @@ mod input;
 
 pub use checks::{
     AnimationAssertion, AudioAssertion, EffectsAssertion, ObservationAssertion, TestAssertion,
-    TestSpec, UiAssertion, UiPreviewSpec, VerifyConfig, VerifyStepDetail, VerifyStepSpec,
+    TestSpec, UiAssertion, UiPreviewSpec, VerifyConfig,
 };
 pub use input::{
     GAMEPAD_BUTTONS, GAMEPAD_SLOTS, GamepadInput, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS,
