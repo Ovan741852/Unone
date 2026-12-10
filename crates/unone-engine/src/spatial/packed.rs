@@ -52,6 +52,18 @@ pub fn unpack_bodies(bytes: &[u8]) -> Result<Vec<SpatialBody>, String> {
 }
 
 pub(crate) fn unpack_bodies_detailed(bytes: &[u8]) -> Result<Vec<SpatialBody>, crate::diagnostics::InputDiagnostic> {
+    let count = packed_body_count(bytes)?;
+    let mut bodies = Vec::with_capacity(count);
+    for (index, record) in bytes[PACKED_HEADER_BYTES..].chunks_exact(PACKED_BODY_BYTES).enumerate() {
+        bodies.push(unpack_body(index + 1, record)?);
+    }
+    validate_bodies_detailed(&bodies)?;
+    Ok(bodies)
+}
+
+/// The body count from a USB1 header, once the magic, the count limit and the
+/// exact byte length check out.
+fn packed_body_count(bytes: &[u8]) -> Result<usize, crate::diagnostics::InputDiagnostic> {
     use crate::diagnostics::InputDiagnostic;
     if bytes.len() < PACKED_HEADER_BYTES || &bytes[..4] != PACKED_MAGIC {
         return Err(InputDiagnostic::new(
@@ -86,33 +98,27 @@ pub(crate) fn unpack_bodies_detailed(bytes: &[u8]) -> Result<Vec<SpatialBody>, c
             serde_json::json!(expected),
         ));
     }
-    let mut bodies = Vec::with_capacity(count);
-    for (index, record) in bytes[PACKED_HEADER_BYTES..].chunks_exact(PACKED_BODY_BYTES).enumerate() {
-        let uint = |offset| u32::from_le_bytes(record[offset..offset + 4].try_into().unwrap());
-        let float = |offset| f32::from_bits(uint(offset));
-        let previous = [float(24), float(28), float(32)];
-        let n = index + 1;
-        point_detailed(previous, || (format!("packed bodies[{n}].previous_position"), format!("bodies[{n}].previous_position")))?;
-        let previous_position = match uint(36) {
-            0 => None,
-            1 => Some(previous),
-            other => {
-                return Err(InputDiagnostic::new(
-                    format!("packed bodies[{n}].has_previous must be 0 or 1"),
-                    format!("bodies[{n}].has_previous"),
-                    serde_json::json!(other),
-                    serde_json::json!([0, 1]),
-                ));
-            }
-        };
-        bodies.push(SpatialBody {
-            id: uint(0),
-            category: uint(4),
-            position: [float(8), float(12), float(16)],
-            radius: float(20),
-            previous_position,
-        });
-    }
-    validate_bodies_detailed(&bodies)?;
-    Ok(bodies)
+    Ok(count)
+}
+
+/// Decode one 40-byte record; `n` is its one-based position. The previous
+/// position is checked even when `has_previous` is 0.
+fn unpack_body(n: usize, record: &[u8]) -> Result<SpatialBody, crate::diagnostics::InputDiagnostic> {
+    let uint = |offset| u32::from_le_bytes(record[offset..offset + 4].try_into().unwrap());
+    let float = |offset| f32::from_bits(uint(offset));
+    let previous = [float(24), float(28), float(32)];
+    point_detailed(previous, || (format!("packed bodies[{n}].previous_position"), format!("bodies[{n}].previous_position")))?;
+    let previous_position = match uint(36) {
+        0 => None,
+        1 => Some(previous),
+        other => {
+            return Err(crate::diagnostics::InputDiagnostic::new(
+                format!("packed bodies[{n}].has_previous must be 0 or 1"),
+                format!("bodies[{n}].has_previous"),
+                serde_json::json!(other),
+                serde_json::json!([0, 1]),
+            ));
+        }
+    };
+    Ok(SpatialBody { id: uint(0), category: uint(4), position: [float(8), float(12), float(16)], radius: float(20), previous_position })
 }
