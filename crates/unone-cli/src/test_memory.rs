@@ -319,48 +319,19 @@ impl Ledger {
     pub fn try_start<T>(&mut self, need: u64, test: &str, start: impl FnOnce() -> (u32, T)) -> Result<(u64, T), Wait> {
         let mut start = Some(start);
         let id = self.next_id;
-        let (owner, project) = (self.owner.clone(), self.project.clone());
+        // The entry the test runs under; `pid` is filled in when it starts.
+        let running = Entry {
+            owner: self.owner.clone(),
+            state: State::Running,
+            id,
+            need,
+            pid: 0,
+            since_ms: now_ms(),
+            project: self.project.clone(),
+            test: test.to_string(),
+        };
         let probe = &self.probe;
-        let now = now_ms();
-        let outcome = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
-            let mine = entries.iter().position(|entry| entry.owner == owner && entry.state == State::Waiting);
-            let since = mine.map_or(now, |at| entries[at].since_ms);
-            let standing = Standing::read(entries, &owner, since, probe);
-            if standing.allows(probe, need) {
-                if let Some(at) = mine {
-                    entries.remove(at);
-                }
-                let (pid, value) = (start.take().expect("started once"))();
-                entries.push(Entry {
-                    owner: owner.clone(),
-                    state: State::Running,
-                    id,
-                    need,
-                    pid,
-                    since_ms: now,
-                    project: project.clone(),
-                    test: test.to_string(),
-                });
-                return Ok(value);
-            }
-            let others: BTreeSet<String> = entries.iter().filter(|entry| entry.owner != owner).map(|entry| entry.project.clone()).collect();
-            let wait = standing.wait(probe, need, others);
-            let entry = Entry {
-                owner: owner.clone(),
-                state: State::Waiting,
-                id: 0,
-                need,
-                pid: 0,
-                since_ms: since,
-                project: project.clone(),
-                test: test.to_string(),
-            };
-            match mine {
-                Some(at) => entries[at] = entry,
-                None => entries.push(entry),
-            }
-            Err(wait)
-        });
+        let outcome = transact(self.dir.as_deref(), &self.owner, &mut self.local, |entries| admit(entries, &running, probe, &mut start));
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(Unshared { error, ran }) => {
@@ -370,16 +341,7 @@ impl Ledger {
                     (Some(outcome), _) => outcome,
                     (None, Some(start)) => {
                         let (pid, value) = start();
-                        self.local.push(Entry {
-                            owner,
-                            state: State::Running,
-                            id,
-                            need,
-                            pid,
-                            since_ms: now,
-                            project,
-                            test: test.to_string(),
-                        });
+                        self.local.push(Entry { pid, ..running });
                         Ok(value)
                     }
                     (None, None) => unreachable!("a test starts only in a transaction that ran"),
@@ -438,6 +400,31 @@ impl Drop for Ledger {
             let _ = fs::remove_file(dir.join(format!("{}{ALIVE}", self.owner)));
         }
     }
+}
+
+/// Under the ledger's lock: starts the test as `running` if the run's standing
+/// allows it, else lists the run as waiting, from when it first waited, and says why.
+fn admit<T>(entries: &mut Vec<Entry>, running: &Entry, probe: &Probe, start: &mut Option<impl FnOnce() -> (u32, T)>) -> Result<T, Wait> {
+    let owner = running.owner.as_str();
+    let mine = entries.iter().position(|entry| entry.owner == owner && entry.state == State::Waiting);
+    let since = mine.map_or(running.since_ms, |at| entries[at].since_ms);
+    let standing = Standing::read(entries, owner, since, probe);
+    if standing.allows(probe, running.need) {
+        if let Some(at) = mine {
+            entries.remove(at);
+        }
+        let (pid, value) = (start.take().expect("started once"))();
+        entries.push(Entry { pid, ..running.clone() });
+        return Ok(value);
+    }
+    let others: BTreeSet<String> = entries.iter().filter(|entry| entry.owner != owner).map(|entry| entry.project.clone()).collect();
+    let wait = standing.wait(probe, running.need, others);
+    let entry = Entry { state: State::Waiting, id: 0, pid: 0, since_ms: since, ..running.clone() };
+    match mine {
+        Some(at) => entries[at] = entry,
+        None => entries.push(entry),
+    }
+    Err(wait)
 }
 
 /// Where a run stands in the ledger when it asks to start a test.
