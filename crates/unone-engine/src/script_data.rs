@@ -167,55 +167,11 @@ fn decode_quoted(body: &str, interpolated: bool, mut expression: impl FnMut(usiz
             b'\\' => {
                 i += 1;
                 let Some(&c) = src.get(i) else { break };
-                match c {
-                    b'a' => { decoded.push(7); i += 1; }
-                    b'b' => { decoded.push(8); i += 1; }
-                    b'f' => { decoded.push(12); i += 1; }
-                    b'n' => { decoded.push(b'\n'); i += 1; }
-                    b'r' => { decoded.push(b'\r'); i += 1; }
-                    b't' => { decoded.push(b'\t'); i += 1; }
-                    b'v' => { decoded.push(11); i += 1; }
-                    b'z' => { i += 1; while i < src.len() && src[i].is_ascii_whitespace() { i += 1; } }
-                    b'x' => {
-                        let hex = body.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
-                        if let Some(byte) = hex { decoded.push(byte); i += 3; } else { i += 1; }
-                    }
-                    b'u' if src.get(i + 1) == Some(&b'{') => {
-                        let close = src[i..].iter().position(|&c| c == b'}').map(|p| i + p);
-                        let value = close.and_then(|close| u32::from_str_radix(&body[i + 2..close], 16).ok()).and_then(char::from_u32);
-                        if let Some(ch) = value { decoded.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes()); }
-                        i = close.map_or(src.len(), |close| close + 1);
-                    }
-                    b'0'..=b'9' => {
-                        let digits = src[i..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
-                        if let Ok(byte) = body[i..i + digits].parse::<u8>() { decoded.push(byte); }
-                        i += digits;
-                    }
-                    b'\r' => { decoded.push(b'\n'); i += if src.get(i + 1) == Some(&b'\n') { 2 } else { 1 }; }
-                    _ => {
-                        // \\ \" \' \` \{ and a backslash-newline stand for themselves.
-                        let width = body[i..].chars().next().map_or(1, char::len_utf8);
-                        decoded.extend_from_slice(&src[i..i + width]);
-                        i += width;
-                    }
-                }
+                i = decode_escape(body, i, c, &mut decoded);
             }
             b'{' if interpolated => {
                 let start = i + 1;
-                let (mut depth, mut j) = (1usize, start);
-                while j < src.len() {
-                    match src[j] {
-                        b'{' => depth += 1,
-                        b'}' => { depth -= 1; if depth == 0 { break; } }
-                        quote @ (b'"' | b'\'') => {
-                            j += 1;
-                            while j < src.len() && src[j] != quote { j += if src[j] == b'\\' { 2 } else { 1 }; }
-                        }
-                        _ => {}
-                    }
-                    j += 1;
-                }
-                let end = j.min(src.len());
+                let end = expression_end(src, start);
                 expression(start, &body[start..end]);
                 i = end + 1;
             }
@@ -227,6 +183,64 @@ fn decode_quoted(body: &str, interpolated: bool, mut expression: impl FnMut(usiz
         }
     }
     decoded.utf8_chunks().map(|chunk| chunk.valid()).collect()
+}
+
+/// Decodes the escape whose character `c` sits at `i`, just after the
+/// backslash, and returns where the body continues.
+fn decode_escape(body: &str, mut i: usize, c: u8, decoded: &mut Vec<u8>) -> usize {
+    let src = body.as_bytes();
+    match c {
+        b'a' => { decoded.push(7); i += 1; }
+        b'b' => { decoded.push(8); i += 1; }
+        b'f' => { decoded.push(12); i += 1; }
+        b'n' => { decoded.push(b'\n'); i += 1; }
+        b'r' => { decoded.push(b'\r'); i += 1; }
+        b't' => { decoded.push(b'\t'); i += 1; }
+        b'v' => { decoded.push(11); i += 1; }
+        b'z' => { i += 1; while i < src.len() && src[i].is_ascii_whitespace() { i += 1; } }
+        b'x' => {
+            let hex = body.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
+            if let Some(byte) = hex { decoded.push(byte); i += 3; } else { i += 1; }
+        }
+        b'u' if src.get(i + 1) == Some(&b'{') => {
+            let close = src[i..].iter().position(|&c| c == b'}').map(|p| i + p);
+            let value = close.and_then(|close| u32::from_str_radix(&body[i + 2..close], 16).ok()).and_then(char::from_u32);
+            if let Some(ch) = value { decoded.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes()); }
+            i = close.map_or(src.len(), |close| close + 1);
+        }
+        b'0'..=b'9' => {
+            let digits = src[i..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
+            if let Ok(byte) = body[i..i + digits].parse::<u8>() { decoded.push(byte); }
+            i += digits;
+        }
+        b'\r' => { decoded.push(b'\n'); i += if src.get(i + 1) == Some(&b'\n') { 2 } else { 1 }; }
+        _ => {
+            // \\ \" \' \` \{ and a backslash-newline stand for themselves.
+            let width = body[i..].chars().next().map_or(1, char::len_utf8);
+            decoded.extend_from_slice(&src[i..i + width]);
+            i += width;
+        }
+    }
+    i
+}
+
+/// Where an interpolated `{expression}` whose body starts at `start` ends:
+/// its matching `}` (skipping quoted strings), or the end of the body.
+fn expression_end(src: &[u8], start: usize) -> usize {
+    let (mut depth, mut j) = (1usize, start);
+    while j < src.len() {
+        match src[j] {
+            b'{' => depth += 1,
+            b'}' => { depth -= 1; if depth == 0 { break; } }
+            quote @ (b'"' | b'\'') => {
+                j += 1;
+                while j < src.len() && src[j] != quote { j += if src[j] == b'\\' { 2 } else { 1 }; }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    j.min(src.len())
 }
 
 /// One error per script file that embeds data, naming the literals.
