@@ -223,54 +223,63 @@ fn run_case(root: &Path, case: Case, diagnostics: &mut Vec<Diagnostic>) -> TestC
             report.failures.push(describe(&diagnostic));
             diagnostics.push(*diagnostic);
         }
-        Ok(mut runtime) => {
-            for (action, is_down) in &spec.input {
-                runtime.set_input(action.clone(), *is_down);
-            }
-            let run = if spec.input_sequence.is_empty() {
-                runtime.run(spec.frames, spec.seed)
-            } else {
-                runtime.run_with_input_sequence(spec.frames, spec.seed, &spec.input_sequence)
-            };
-            let ran = run.value.is_some();
-            for diagnostic in run.diagnostics {
-                if crate::input_actions::is_error(&diagnostic) {
-                    report.failures.push(describe(&diagnostic));
-                    // A run that ended in it: why the case could not run.
-                    if !ran {
-                        diagnostics.push(diagnostic);
-                    }
-                } else if ran {
-                    diagnostics.push(diagnostic);
-                } else {
-                    report.failures.push(describe(&diagnostic));
-                }
-            }
-            match run.value {
-                None => {
-                    if report.failures.is_empty() {
-                        report.failures.push("TEST_RUN_FAILED: the test runtime produced no result.".to_string());
-                    }
-                }
-                Some(run) => {
-                    if let Err(error) = runtime.host_time_replay_complete() {
-                        report.failures.push(error);
-                    }
-                    for assertion in &spec.assertions {
-                        if let Err(failure) = evaluate_assertion(&run.world, assertion) {
-                            report.failures.push(failure);
-                        }
-                    }
-                    report.frames = run.frames;
-                    report.observation_digest = Some(run.observation_digest);
-                    report.save_payload = run.save_payload;
-                }
-            }
-        }
+        Ok(runtime) => run_loaded_case(runtime, &spec, &mut report, diagnostics),
     }
     report.passed = report.failures.is_empty();
     report.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     report
+}
+
+/// Runs a loaded case and checks its assertions. Each diagnostic is a
+/// failure of the case, the suite's, or both when it ended the run.
+fn run_loaded_case(
+    mut runtime: EngineRuntime,
+    spec: &TestSpec,
+    report: &mut TestCaseReport,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for (action, is_down) in &spec.input {
+        runtime.set_input(action.clone(), *is_down);
+    }
+    let run = if spec.input_sequence.is_empty() {
+        runtime.run(spec.frames, spec.seed)
+    } else {
+        runtime.run_with_input_sequence(spec.frames, spec.seed, &spec.input_sequence)
+    };
+    let ran = run.value.is_some();
+    for diagnostic in run.diagnostics {
+        if crate::input_actions::is_error(&diagnostic) {
+            report.failures.push(describe(&diagnostic));
+            // A run that ended in it: why the case could not run.
+            if !ran {
+                diagnostics.push(diagnostic);
+            }
+        } else if ran {
+            diagnostics.push(diagnostic);
+        } else {
+            report.failures.push(describe(&diagnostic));
+        }
+    }
+    match run.value {
+        None => {
+            if report.failures.is_empty() {
+                report.failures.push("TEST_RUN_FAILED: the test runtime produced no result.".to_string());
+            }
+        }
+        Some(run) => {
+            if let Err(error) = runtime.host_time_replay_complete() {
+                report.failures.push(error);
+            }
+            for assertion in &spec.assertions {
+                if let Err(failure) = evaluate_assertion(&run.world, assertion) {
+                    report.failures.push(failure);
+                }
+            }
+            report.frames = run.frames;
+            report.observation_digest = Some(run.observation_digest);
+            report.save_payload = run.save_payload;
+        }
+    }
 }
 
 /// One case run twice in step (docs/rollback.md): straight, and rolled back

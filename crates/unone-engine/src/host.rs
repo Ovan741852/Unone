@@ -68,6 +68,11 @@ pub struct HostProject {
     pub image_group_host: bool,
 }
 
+/// The host payload is not a project this engine can start.
+fn invalid(message: String) -> Box<Diagnostic> {
+    Box::new(Diagnostic::error("HOST_PROJECT_INVALID", "Invalid host project payload", message))
+}
+
 impl HostProject {
     pub fn parse(bytes: &[u8]) -> Result<Self, Box<Diagnostic>> {
         serde_json::from_slice(bytes).map_err(|error| {
@@ -104,34 +109,8 @@ impl HostProject {
         seed: u64,
         mut data: BTreeMap<String, Vec<u8>>,
     ) -> Result<EngineRuntime, Box<Diagnostic>> {
-        let invalid = |message: String| Box::new(Diagnostic::error("HOST_PROJECT_INVALID", "Invalid host project payload", message));
-        let script_bytecode = match &self.script_bytecode {
-            Some(decl) => {
-                if !self.script.is_empty() {
-                    return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script or script_bytecode".into()));
-                }
-                let bytes = data.remove(crate::SCRIPT_BYTECODE_DATA_ID)
-                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_BYTECODE_DATA_ID)))?;
-                crate::script_bytecode::admit(decl, &bytes).map_err(invalid)?;
-                Some(bytes)
-            }
-            None if data.contains_key(crate::SCRIPT_BYTECODE_DATA_ID) =>
-                return Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged bytecode needs a script_bytecode declaration".into())),
-            None => None,
-        };
-        let script_module_bytecode = match &self.script_module_bytecode {
-            Some(decl) => {
-                if !self.script_modules.is_empty() {
-                    return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script_modules or script_module_bytecode".into()));
-                }
-                let bytes = data.remove(crate::SCRIPT_MODULE_BYTECODE_DATA_ID)
-                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_MODULE_BYTECODE_DATA_ID)))?;
-                crate::script_bytecode::admit_modules(decl, &bytes).map_err(invalid)?
-            }
-            None if data.contains_key(crate::SCRIPT_MODULE_BYTECODE_DATA_ID) =>
-                return Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged module bytecode needs a script_module_bytecode declaration".into())),
-            None => BTreeMap::new(),
-        };
+        let script_bytecode = self.staged_script_bytecode(&mut data)?;
+        let script_module_bytecode = self.staged_module_bytecode(&mut data)?;
         let error_policy = self.error_policy.unwrap_or_default();
         error_policy.validate().map_err(invalid)?;
         let scene = self
@@ -160,6 +139,43 @@ impl HostProject {
             image_streams: self.image_streams,
             image_group_host: self.image_group_host,
         })
+    }
+
+    /// The main script's bytecode, taken from the staged data when declared
+    /// (instead of source); staged bytecode without a declaration is refused.
+    fn staged_script_bytecode(&self, data: &mut BTreeMap<String, Vec<u8>>) -> Result<Option<Vec<u8>>, Box<Diagnostic>> {
+        match &self.script_bytecode {
+            Some(decl) => {
+                if !self.script.is_empty() {
+                    return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script or script_bytecode".into()));
+                }
+                let bytes = data.remove(crate::SCRIPT_BYTECODE_DATA_ID)
+                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_BYTECODE_DATA_ID)))?;
+                crate::script_bytecode::admit(decl, &bytes).map_err(invalid)?;
+                Ok(Some(bytes))
+            }
+            None if data.contains_key(crate::SCRIPT_BYTECODE_DATA_ID) =>
+                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged bytecode needs a script_bytecode declaration".into())),
+            None => Ok(None),
+        }
+    }
+
+    /// The modules' bytecode, the same way: declared instead of module
+    /// sources, and never staged without a declaration.
+    fn staged_module_bytecode(&self, data: &mut BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, Vec<u8>>, Box<Diagnostic>> {
+        match &self.script_module_bytecode {
+            Some(decl) => {
+                if !self.script_modules.is_empty() {
+                    return Err(invalid("SCRIPT_BYTECODE_INVALID: declare either script_modules or script_module_bytecode".into()));
+                }
+                let bytes = data.remove(crate::SCRIPT_MODULE_BYTECODE_DATA_ID)
+                    .ok_or_else(|| invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_MODULE_BYTECODE_DATA_ID)))?;
+                crate::script_bytecode::admit_modules(decl, &bytes).map_err(invalid)
+            }
+            None if data.contains_key(crate::SCRIPT_MODULE_BYTECODE_DATA_ID) =>
+                Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged module bytecode needs a script_module_bytecode declaration".into())),
+            None => Ok(BTreeMap::new()),
+        }
     }
 }
 
