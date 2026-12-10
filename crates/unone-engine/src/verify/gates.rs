@@ -243,25 +243,10 @@ pub(super) fn performance_step(
     };
     runtime.measure_serialization(true);
     let run = match &targets.input_sequence {
-        Some(path) => {
-            let file = paths.root.join(path);
-            let sequence = fs::read_to_string(&file)
-                .map_err(|error| error.to_string())
-                .and_then(|text| serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string()));
-            match sequence {
-                Ok(sequence) => runtime.run_with_input_sequence(frames, 42, &sequence),
-                Err(error) => {
-                    return failed(
-                        "the measured input sequence could not be read",
-                        vec![Diagnostic::error(
-                            "INPUT_SEQUENCE_INVALID",
-                            "performance.input_sequence is not a readable JSON array of input frames",
-                            format!("{}: {error}", file.display()),
-                        )],
-                    );
-                }
-            }
-        }
+        Some(path) => match read_measured_input_sequence(paths, path) {
+            Ok(sequence) => runtime.run_with_input_sequence(frames, 42, &sequence),
+            Err(diagnostic) => return failed("the measured input sequence could not be read", vec![*diagnostic]),
+        },
         None => runtime.run(frames, 42),
     };
     let Some(report) = run.value.as_ref() else {
@@ -279,4 +264,19 @@ pub(super) fn performance_step(
         performance.profile
     );
     step("performance", &command, resolve_status(!missed, required), summary, review)
+}
+
+/// The input frames at `performance.input_sequence`, or why they cannot be read.
+fn read_measured_input_sequence(paths: &ProjectPaths, path: &str) -> Result<Vec<InputFrame>, Box<Diagnostic>> {
+    let file = paths.root.join(path);
+    fs::read_to_string(&file)
+        .map_err(|error| error.to_string())
+        .and_then(|text| serde_json::from_str::<Vec<InputFrame>>(&text).map_err(|error| error.to_string()))
+        .map_err(|error| {
+            Box::new(Diagnostic::error(
+                "INPUT_SEQUENCE_INVALID",
+                "performance.input_sequence is not a readable JSON array of input frames",
+                format!("{}: {error}", file.display()),
+            ))
+        })
 }
