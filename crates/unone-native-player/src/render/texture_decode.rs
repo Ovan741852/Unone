@@ -31,9 +31,9 @@ pub(super) fn decode_texture_bounded(bytes:&[u8],max_bytes:u64,max_dimension:u32
     }
     // Keep the native route aligned with the Web texture contract for common
     // raster assets as well. `image` is only reached after the fast PNG path,
-    // so the verified SVG policy below remains explicit and bounded.
+    // so the shared static-SVG policy below remains explicit and bounded.
     match std::str::from_utf8(bytes) {
-        Ok(source) if source.trim_start().starts_with('<') => decode_svg(source, bytes, max_bytes, max_dimension),
+        Ok(source) if source.trim_start().starts_with('<') => decode_svg(bytes, max_bytes, max_dimension),
         _ => decode_raster(bytes, max_bytes, max_dimension),
     }
 }
@@ -71,11 +71,9 @@ fn decode_raster(bytes: &[u8], max_bytes: u64, max_dimension: u32) -> R<Decoded>
     Ok((width, height, Some(decoded.into_raw())))
 }
 
-fn decode_svg(source: &str, bytes: &[u8], max_bytes: u64, max_dimension: u32) -> R<Decoded> {
-    check_svg_document(source)?;
-    let options = resvg::usvg::Options::default();
-    let tree = resvg::usvg::Tree::from_data(bytes, &options)
-        .map_err(|e| format!("NATIVE_TEXTURE_SVG_INVALID: {e}"))?;
+/// Static SVG under the same rules as UI images (`crate::ui::parse_static_svg`).
+fn decode_svg(bytes: &[u8], max_bytes: u64, max_dimension: u32) -> R<Decoded> {
+    let tree = crate::ui::parse_static_svg(bytes, &resvg::usvg::Options::default(), "NATIVE_TEXTURE_SVG")?;
     let size = tree.size().to_int_size();
     if !texture_admitted(size.width(),size.height(),max_bytes,max_dimension)? {
         return Ok((size.width(),size.height(),None));
@@ -84,53 +82,6 @@ fn decode_svg(source: &str, bytes: &[u8], max_bytes: u64, max_dimension: u32) ->
         .ok_or("NATIVE_TEXTURE_SVG_TOO_LARGE")?;
     resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
     Ok((size.width(), size.height(), Some(pixmap.take())))
-}
-
-/// A static, self-contained SVG: no scripts, animation, embedded images,
-/// styles, event attributes or references outside the document.
-fn check_svg_document(source: &str) -> R<()> {
-    let document = roxmltree::Document::parse(source)
-        .map_err(|e| format!("NATIVE_TEXTURE_SVG_INVALID: {e}"))?;
-    if document.root_element().tag_name().name() != "svg" {
-        return Err("NATIVE_TEXTURE_SVG_INVALID: expected svg root".into());
-    }
-    if document.descendants().count() > 10_000 {
-        return Err("NATIVE_TEXTURE_SVG_TOO_LARGE: maximum 10000 XML nodes".into());
-    }
-    for node in document.descendants().filter(|node| node.is_element()) {
-        if matches!(node.tag_name().name(), "script" | "foreignObject" | "animate" | "animateMotion" | "animateTransform" | "set" | "image" | "style") {
-            return Err(format!("NATIVE_TEXTURE_SVG_UNSUPPORTED: <{}>", node.tag_name().name()));
-        }
-        for attribute in node.attributes() {
-            check_svg_attribute(attribute.name(), attribute.value())?;
-        }
-    }
-    Ok(())
-}
-
-fn check_svg_attribute(name: &str, value: &str) -> R<()> {
-    if name.starts_with("on") {
-        return Err("NATIVE_TEXTURE_SVG_UNSUPPORTED: event attributes are not allowed".into());
-    }
-    if name == "href" && !value.starts_with('#') {
-        return Err("NATIVE_TEXTURE_SVG_EXTERNAL_RESOURCE: href must reference an internal id".into());
-    }
-    if value.contains('\\') || value.to_ascii_lowercase().contains("@import") {
-        return Err("NATIVE_TEXTURE_SVG_EXTERNAL_RESOURCE: CSS escapes/imports are not allowed".into());
-    }
-    let mut rest = value;
-    while let Some(index) = rest.to_ascii_lowercase().find("url(") {
-        rest = &rest[index + 4..];
-        let end = rest
-            .find(')')
-            .ok_or("NATIVE_TEXTURE_SVG_INVALID: unterminated url()")?;
-        let url = rest[..end].trim().trim_matches(['\'', '"']);
-        if !url.starts_with('#') {
-            return Err("NATIVE_TEXTURE_SVG_EXTERNAL_RESOURCE: url() must reference an internal id".into());
-        }
-        rest = &rest[end + 1..];
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -151,6 +102,28 @@ mod tests {
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.invalid/x.png"/></svg>"#;
         let error = decode_texture(svg).expect_err("external SVG must not be loaded");
         assert!(error.contains("NATIVE_TEXTURE_SVG_UNSUPPORTED"));
+    }
+
+    #[test]
+    fn texture_and_ui_svg_routes_share_one_static_policy() {
+        let options = resvg::usvg::Options::default();
+        let open = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'>";
+        let huge = format!("{open}{}</svg>", " ".repeat(8 * 1024 * 1024));
+        let accepted = format!("{open}<rect width='1' height='1' fill='url(#g)'/></svg>");
+        assert!(decode_texture(accepted.as_bytes()).is_ok());
+        assert!(crate::ui::validate_svg(accepted.as_bytes(), &options).is_ok());
+        for body in ["<script/>", "<rect onclick='x'/>", "<use href='file.svg#x'/>",
+            "<rect fill='url(file:///secret)'/>", r"<rect fill='\75rl(x)'/>", "<rect fill='url(#g'/>"] {
+            let source = format!("{open}{body}</svg>");
+            let texture = decode_texture(source.as_bytes()).expect_err(body);
+            let ui = crate::ui::validate_svg(source.as_bytes(), &options).expect_err(body);
+            assert_eq!(texture.strip_prefix("NATIVE_TEXTURE_"), ui.strip_prefix("UI_"), "{body}");
+        }
+        for source in [huge.as_str(), "<svg>", "<html/>"] {
+            let texture = decode_texture(source.as_bytes()).expect_err("rejected by both routes");
+            let ui = crate::ui::validate_svg(source.as_bytes(), &options).unwrap_err();
+            assert_eq!(texture.strip_prefix("NATIVE_TEXTURE_"), ui.strip_prefix("UI_"));
+        }
     }
     #[test]
     fn texture_admission_checks_budget_and_device_limits_before_pixel_materialization() {

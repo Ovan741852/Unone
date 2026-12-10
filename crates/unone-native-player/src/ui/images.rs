@@ -1,72 +1,13 @@
-//! UI images: the package's image catalog as data URIs, static SVG
-//! validation, and the markup of image leaves and image batches.
+//! UI images: the package's image catalog as data URIs and the markup of
+//! image leaves and image batches.
 use std::collections::BTreeMap;
 
 use base64::Engine;
 use unone_engine::{UiImageFit, UiImageQuad, UiSlice};
 
 use super::raster::{LeafBox, Rasterizer};
+use super::svg::parse_static_svg;
 use crate::{Package, R};
-
-// Deliberately static, self-contained SVG. Reject features that would otherwise
-// disappear silently or resolve outside the hash-verified content package.
-pub(crate) fn validate_svg(bytes: &[u8], options: &resvg::usvg::Options<'_>) -> R<()> {
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err("UI_SVG_LIMIT: maximum 8 MiB".into());
-    }
-    let source = std::str::from_utf8(bytes).map_err(|e| format!("UI_SVG_INVALID: {e}"))?;
-    let doc = roxmltree::Document::parse(source).map_err(|e| format!("UI_SVG_INVALID: {e}"))?;
-    if doc.root_element().tag_name().name() != "svg" {
-        return Err("UI_SVG_INVALID: expected svg root".into());
-    }
-    if doc.descendants().count() > 10000 {
-        return Err("UI_SVG_LIMIT: maximum 10000 XML nodes".into());
-    }
-    for node in doc.descendants().filter(|n| n.is_element()) {
-        let name = node.tag_name().name();
-        if matches!(
-            name,
-            "script"
-                | "foreignObject"
-                | "animate"
-                | "animateMotion"
-                | "animateTransform"
-                | "set"
-                | "image"
-                | "style"
-        ) {
-            return Err(format!(
-                "UI_SVG_UNSUPPORTED: <{name}>; use static shapes/inline presentation attributes or a PNG companion"
-            ));
-        }
-        for a in node.attributes() {
-            if a.name().starts_with("on") {
-                return Err(format!("UI_SVG_UNSUPPORTED: event attribute {}", a.name()));
-            }
-            if a.name() == "href" && !a.value().starts_with('#') {
-                return Err("UI_SVG_EXTERNAL_RESOURCE: href must be an internal #id".into());
-            }
-            let value = a.value();
-            if value.contains('\\') || value.to_ascii_lowercase().contains("@import") {
-                return Err("UI_SVG_UNSUPPORTED: CSS escapes/imports".into());
-            }
-            let mut rest = value;
-            while let Some(at) = rest.to_ascii_lowercase().find("url(") {
-                rest = &rest[at + 4..];
-                let end = rest.find(')').ok_or("UI_SVG_INVALID: unterminated url()")?;
-                let url = rest[..end].trim().trim_matches(['\'', '"']);
-                if !url.starts_with('#') {
-                    return Err(
-                        "UI_SVG_EXTERNAL_RESOURCE: url() must reference an internal #id".into(),
-                    );
-                }
-                rest = &rest[end + 1..];
-            }
-        }
-    }
-    resvg::usvg::Tree::from_data(bytes, options).map_err(|e| format!("UI_SVG_INVALID: {e}"))?;
-    Ok(())
-}
 
 impl Rasterizer {
     /// Load an image catalog entry left for first use (on-demand packages).
@@ -99,10 +40,8 @@ impl Rasterizer {
             self.image_sizes.insert(id.into(), (f64::from(width), f64::from(height)));
             "image/jpeg"
         } else if source.to_ascii_lowercase().ends_with(".svg") {
-            validate_svg(bytes, &self.options)
+            let tree = parse_static_svg(bytes, &self.options, "UI_SVG")
                 .map_err(|e| format!("{e}; asset={id}; source={source}"))?;
-            let tree =
-                resvg::usvg::Tree::from_data(bytes, &self.options).map_err(|e| e.to_string())?;
             self.image_sizes.insert(
                 id.to_string(),
                 (tree.size().width() as f64, tree.size().height() as f64),
