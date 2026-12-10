@@ -193,7 +193,7 @@ impl Renderer {
     }
 
     pub fn render(&mut self, s: &WorldSnapshot, package: &Package) -> R<bool> {
-        crate::ensure_shader_backend(s)?;
+        crate::ensure_native_supported(s)?;
         self.render_pipeline = s.render_pipeline.as_ref().map(PipelineFrame::from_snapshot);
         let started = std::time::Instant::now();
         self.prepare(s)?;

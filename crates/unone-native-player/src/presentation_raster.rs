@@ -46,6 +46,6 @@ mod tests {
             let e=package(json!({"projected_material_profile":value}),false).err().unwrap();assert!(e.contains("HOST_PROJECTED_FRAME_UNSUPPORTED"));
         }
         let r=unone_engine::EngineRuntime::load_source("frame","main.luau","return {start=function(api) api.projected.setFrame({profile='rgb8_encoded_rebuild_v1',initial={rgb8={20,40,60},depth=1},draws={}}) end,update=function()end}",None).unwrap();
-        assert!(crate::ensure_shader_backend(&r.observe()).unwrap_err().contains("HOST_PROJECTED_FRAME_UNSUPPORTED"));
+        assert!(crate::ensure_native_supported(&r.observe()).unwrap_err().contains("HOST_PROJECTED_FRAME_UNSUPPORTED"));
     }
 }

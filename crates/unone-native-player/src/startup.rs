@@ -140,7 +140,7 @@ impl Look {
         let startup = &presentation["startup"];
         let theme = StartupTheme::for_background(startup["background"].as_str())?;
         let Some(path) = startup["logo"].as_str() else { return Ok(Self::default_logo(theme)) };
-        if !crate::safe(path) { return Err(format!("STARTUP_LOGO_PATH_INVALID: {path}")); }
+        if !crate::safe_package_path(path) { return Err(format!("STARTUP_LOGO_PATH_INVALID: {path}")); }
         let bytes = file(&format!("content/{path}"))?;
         let extension = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
         let (logo, size) = if extension == "svg" {
@@ -437,7 +437,7 @@ pub(crate) struct Launcher {
     window: Option<SharedWindow>,
     gpu: Option<Gpu>,
     painter: Painter,
-    package: Option<super::LoadedPackage>,
+    package: Option<crate::package::LoadedPackage>,
     app: Option<App>,
     renderer: Option<Renderer>,
     error: Option<String>,

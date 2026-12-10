@@ -108,7 +108,7 @@ mod tests {
         for asset in assets {
             if asset["kind"] != "mesh3d" { continue; }
             let path = asset["source"].as_str().expect("mesh source");
-            assert!(crate::safe(path), "external fixture mesh source must stay within content");
+            assert!(crate::safe_package_path(path), "external fixture mesh source must stay within content");
             let mesh: serde_json::Value = serde_json::from_slice(
                 &std::fs::read(root.join("content").join(path)).expect("read external mesh")
             ).expect("external mesh JSON");

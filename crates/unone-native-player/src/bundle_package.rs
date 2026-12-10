@@ -1,5 +1,5 @@
 //! Index and read individual files in an installed Unone bundle generation.
-use crate::{R, safe};
+use crate::{R, safe_package_path};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap, fs::{self, File}, io::{Read, Seek, SeekFrom}, path::{Path, PathBuf},
@@ -45,7 +45,7 @@ impl BundlePackage {
                 return Err("NATIVE_BUNDLE_INDEX_INVALID".into());
             }
         }
-        if index.paths.iter().any(|(path, id)| !path.starts_with("content/") || !safe(path) || !specs.contains_key(id))
+        if index.paths.iter().any(|(path, id)| !path.starts_with("content/") || !safe_package_path(path) || !specs.contains_key(id))
             || index.startup.iter().any(|path| !index.paths.contains_key(path)) {
             return Err("NATIVE_BUNDLE_INDEX_INVALID".into());
         }
@@ -108,7 +108,7 @@ impl Archive {
             let offset = payload.checked_add(entry.offset).ok_or_else(&invalid)?;
             let end = offset.checked_add(entry.size_bytes).ok_or_else(&invalid)?;
             let len = usize::try_from(entry.size_bytes).map_err(|_| invalid())?;
-            if !safe(&entry.path) || end > expected_bytes || entries.insert(entry.path, (offset, len)).is_some() {
+            if !safe_package_path(&entry.path) || end > expected_bytes || entries.insert(entry.path, (offset, len)).is_some() {
                 return Err(invalid());
             }
         }

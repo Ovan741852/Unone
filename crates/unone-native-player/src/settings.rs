@@ -6,10 +6,39 @@ use serde::Deserialize;
 use serde_json::Value;
 use unone_engine::WindowsGpuMemory;
 
-use crate::{R, Settings};
+use crate::R;
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Settings {
+    pub(crate) spatial_backend: Option<String>,
+    pub(crate) input_sequence: Option<PathBuf>,
+    pub(crate) width: Option<u32>,
+    pub(crate) height: Option<u32>,
+    pub(crate) frames: u64,
+    pub(crate) warmup: u64,
+    /// Explicit RNG seed; see `resolve_seed` for the default.
+    pub(crate) seed: Option<u64>,
+    pub(crate) headless: bool,
+    pub(crate) fixed_tick: bool,
+    pub(crate) prewarm_ticks: u64,
+    pub(crate) capture_dir: Option<PathBuf>,
+    pub(crate) freeze_simulation: bool,
+    pub(crate) disable_lod: bool,
+    pub(crate) measure_seconds: f64,
+    /// `--error-policy package|strict`; see `recovery::resolve` for the default.
+    pub(crate) error_policy: Option<String>,
+    /// Explicit `--save` file; packaged Android settings cannot redirect saves.
+    #[serde(skip)]
+    pub(crate) save: Option<PathBuf>,
+    /// Set by the native host before the first script starts, in stage percentages (L/T/R/B).
+    #[serde(skip)]
+    pub(crate) host_safe_area: Option<[f64; 4]>,
+}
 
 /// Replay, headless, frame- or time-limited measurement and capture runs. They
-/// keep a fixed seed and the strict error policy, and never touch the save.
+/// keep a fixed seed and the strict error policy, and leave the save alone
+/// unless `--save` names one (save::SaveFile::open).
 pub(crate) fn tool_run(settings: &Settings) -> bool {
     settings.input_sequence.is_some() || settings.headless || settings.frames > 0
         || settings.measure_seconds > 0. || settings.capture_dir.is_some()

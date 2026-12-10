@@ -58,7 +58,7 @@ impl App {
         self.renderer = None;
         self.window = None;
         self.last = None;
-        self.units = 0;
+        self.tick_backlog = 0;
         self.paused = true;
         self.audio.pause();
     }
@@ -268,12 +268,13 @@ impl App {
             std::process::exit(0);
         }
     }
-    /// Ticks due for `elapsed` at 60 Hz, at most five (the rest count as
-    /// dropped); none while frozen, quitting or retrying a replay frame.
+    /// Ticks due for `elapsed` at 60 Hz: one per frame with --fixed-tick,
+    /// otherwise at most five (the rest count as dropped); none while frozen,
+    /// quitting or retrying a replay frame.
     fn due_steps(&mut self, elapsed: Duration) -> usize {
-        self.units += elapsed.as_nanos() * 60;
-        let due = self.units / 1_000_000_000;
-        self.units %= 1_000_000_000;
+        self.tick_backlog += elapsed.as_nanos() * 60;
+        let due = self.tick_backlog / 1_000_000_000;
+        self.tick_backlog %= 1_000_000_000;
         if self.settings.freeze_simulation || self.snapshot.application.quit_requested {
             0
         } else if self.input_replay.is_some() && self.replay_pending_presentation {
@@ -315,6 +316,28 @@ impl App {
                 ));
             }
         }
+    }
+    /// Save this frame to --capture-dir, at most every 0.1 s of wall time.
+    fn capture_frame(&mut self) -> R<()> {
+        let Some(dir) = &self.settings.capture_dir else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let start = *self.capture_start.get_or_insert(now);
+        let time = now.duration_since(start).as_secs_f64();
+        if self.captures.last().is_some_and(|(_, t)| time - *t < 0.1) {
+            return Ok(());
+        }
+        if self.captures.is_empty() {
+            std::fs::create_dir(dir).map_err(|e| format!("CAPTURE_DIRECTORY: {e}"))?;
+        }
+        let name = format!("frame-{:06}.png", self.captures.len());
+        self.renderer
+            .as_mut()
+            .ok_or("CAPTURE_REQUIRES_RENDERER")?
+            .capture(&dir.join(&name))?;
+        self.captures.push((name, time));
+        Ok(())
     }
     /// Draw the frame. Break when the run stopped (failed or finished).
     fn present(&mut self, event_loop: &dyn HostLoop, elapsed: Duration, measuring: bool) -> ControlFlow<()> {

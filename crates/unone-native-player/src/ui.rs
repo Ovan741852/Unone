@@ -232,7 +232,7 @@ fn load_font(
     path: &str,
     alias: Option<(&str, u16)>,
 ) -> R<()> {
-    if !crate::safe(path) {
+    if !crate::safe_package_path(path) {
         return Err("UI_FONT_PATH_INVALID".into());
     }
     let bytes = package.get(&format!("content/{path}"))?;

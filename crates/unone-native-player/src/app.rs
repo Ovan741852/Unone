@@ -6,12 +6,67 @@ use serde_json::{Value, json};
 use unone_engine::{EngineRuntime, WindowsGpuMemory, WorldSnapshot};
 
 use crate::{
-    App, LoadedPackage, Package, R, Settings, audio, gamepad,
+    R, Settings, audio, gamepad,
     host::{HostLoop, SharedWindow},
-    mouse, recovery, render, replay, save,
+    keyboard, mouse,
+    package::{LoadedPackage, Package, start_runtime},
+    recovery, render, replay,
+    report::Samples,
+    save,
     settings::{resolve_seed, tool_run, windows_gpu_memory},
-    startup,
+    startup, ui,
 };
+
+pub(crate) struct App {
+    pub(crate) gpu_memory: WindowsGpuMemory,
+    pub(crate) input_replay: Option<replay::InputSequence>,
+    pub(crate) save: save::SaveFile,
+    pub(crate) replay_pending_presentation: bool,
+    pub(crate) host_input: unone_engine::InputFrame,
+    pub(crate) pending_host_data: std::collections::BTreeMap<String, String>,
+    #[cfg(target_os="ios")]
+    pub(crate) embedded_pads: gamepad::EmbeddedPads,
+    /// Live controllers, created on the first interactive tick.
+    pub(crate) gamepads: Option<gamepad::Gamepads>,
+    pub(crate) keyboard_input: keyboard::ActionQueue,
+    pub(crate) mouse_right_input: mouse::ScreenButtonQueue,
+    pub(crate) mouse_middle_input: mouse::ScreenButtonQueue,
+    pub(crate) pointer_edges: std::collections::VecDeque<unone_engine::PointerInput>,
+    pub(crate) world_pointer_owner: Option<u64>,
+    pub(crate) ui_input: ui::PointerRouter,
+    pub(crate) cursor: [f64; 2],
+    pub(crate) package: Rc<Package>,
+    pub(crate) runtime: EngineRuntime,
+    pub(crate) snapshot: WorldSnapshot,
+    pub(crate) settings: Settings,
+    pub(crate) report: Option<PathBuf>,
+    pub(crate) window: Option<SharedWindow>,
+    pub(crate) renderer: Option<render::Renderer>,
+    pub(crate) ready_emitted: bool,
+    pub(crate) audio: audio::NativeAudio,
+    pub(crate) last: Option<Instant>,
+    /// Elapsed nanoseconds times 60 not yet run as ticks; a tick is 10^9.
+    pub(crate) tick_backlog: u128,
+    pub(crate) dropped: u64,
+    pub(crate) drawn: u64,
+    pub(crate) samples: Samples,
+    pub(crate) boot: Instant,
+    pub(crate) boot_ms: f64,
+    pub(crate) error: Option<String>,
+    pub(crate) paused: bool,
+    pub(crate) capture_start: Option<Instant>,
+    pub(crate) measured_ms: f64,
+    pub(crate) measured_initial_frame: Option<u64>,
+    pub(crate) captures: Vec<(String, f64)>,
+    pub(crate) presentation_warnings: std::collections::BTreeSet<String>,
+    pub(crate) quit_request_presented: bool,
+    /// The policy this run sent to the runtime (None is strict) and why.
+    pub(crate) error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
+    pub(crate) recovery: recovery::RecoveryLog,
+    /// Interactive play that fails once its renderer exists shows the error
+    /// until the window closes (startup::Stopped).
+    pub(crate) stopped: Option<startup::Stopped>,
+}
 
 impl App {
     pub(crate) fn sync_sprite_resources(&mut self)->R<()> {
@@ -159,7 +214,7 @@ impl App {
             ready_emitted: false,
             audio,
             last: None,
-            units: 0,
+            tick_backlog: 0,
             dropped: 0,
             drawn: 0,
             samples: Default::default(),
@@ -199,27 +254,6 @@ impl App {
         {
             eprintln!("{error}");
         }
-    }
-    pub(crate) fn capture_frame(&mut self) -> R<()> {
-        let Some(dir) = &self.settings.capture_dir else {
-            return Ok(());
-        };
-        let now = Instant::now();
-        let start = *self.capture_start.get_or_insert(now);
-        let time = now.duration_since(start).as_secs_f64();
-        if self.captures.last().is_some_and(|(_, t)| time - *t < 0.1) {
-            return Ok(());
-        }
-        if self.captures.is_empty() {
-            std::fs::create_dir(dir).map_err(|e| format!("CAPTURE_DIRECTORY: {e}"))?;
-        }
-        let name = format!("frame-{:06}.png", self.captures.len());
-        self.renderer
-            .as_mut()
-            .ok_or("CAPTURE_REQUIRES_RENDERER")?
-            .capture(&dir.join(&name))?;
-        self.captures.push((name, time));
-        Ok(())
     }
     pub(crate) fn fail(&mut self, e: String, event_loop: &dyn HostLoop) {
         // Interactive play keeps the window open on the error, like the Web
@@ -286,7 +320,7 @@ impl Booted {
             settings.width = Some(display.width.get());
             settings.height = Some(display.height.get());
         }
-        let mut runtime = Package::start(project,seed,Some([settings.width.unwrap_or(1280),settings.height.unwrap_or(720)]),data)?;
+        let mut runtime = start_runtime(project,seed,Some([settings.width.unwrap_or(1280),settings.height.unwrap_or(720)]),data)?;
         if let Some(mut read) = lazy {
             let shared = Rc::clone(&package);
             runtime.set_data_asset_reader(move |source| match shared.files.get(&format!("content/{source}")) {

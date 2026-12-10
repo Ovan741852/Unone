@@ -29,26 +29,24 @@ mod settings;
 mod bundle_package;
 #[cfg(target_os = "ios")]
 pub mod embed;
-use serde::Deserialize;
 use serde_json::Value;
 #[cfg(any(target_os = "ios", target_os = "android", test))]
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    cell::{OnceCell, RefCell},
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    rc::Rc,
+    path::Path,
     time::Instant,
 };
-use unone_engine::{EngineRuntime, WindowsGpuMemory, WorldSnapshot};
-use host::SharedWindow;
+use unone_engine::WorldSnapshot;
+use app::App;
+pub use package::Package;
 use package::PackageLoader;
-use report::Samples;
-use settings::{parse_args, tool_run, windows_gpu_memory};
+use settings::{Settings, parse_args, tool_run, windows_gpu_memory};
 use winit::event_loop::EventLoop;
 type R<T> = Result<T, String>;
-pub(crate) fn ensure_shader_backend(snapshot: &WorldSnapshot) -> R<()> {
+/// Fail on what this host cannot present: Web-only UI, geometry, textures,
+/// camera projections, blending and render pass extensions.
+pub(crate) fn ensure_native_supported(snapshot: &WorldSnapshot) -> R<()> {
     if let Some(tree)=&snapshot.ui {ui::ensure_retained_images_supported(tree)?;}
     if snapshot.projected_frame.is_some(){return Err("HOST_PROJECTED_FRAME_UNSUPPORTED: encoded reference Frame requires official WebGL2 profile".into());}
     // Retained meshes and camera curvature/rect are drawn by the official Web player only so far.
@@ -105,59 +103,13 @@ fn check_gui_executable_path() -> R<()> {
     ensure_gui_executable_path(&executable)
 }
 
-fn safe(s: &str) -> bool {
+/// A relative package path with no drive, backslash, `.` or `..` part.
+fn safe_package_path(s: &str) -> bool {
     !s.is_empty()
         && !s.contains(':')
         && !s.contains('\\')
         && !s.starts_with('/')
         && !s.split('/').any(|p| p == ".." || p == "." || p.is_empty())
-}
-pub struct Package {
-    files: BTreeMap<String, Vec<u8>>,
-    digest: String,
-    on_demand: Option<OnDemandFiles>,
-}
-type DataReader = Box<dyn FnMut(&str) -> R<Vec<u8>>>;
-struct LoadedPackage(Package, Option<DataReader>);
-
-struct OnDemandFiles {
-    entries: BTreeMap<String, (Value, Value, OnceCell<Vec<u8>>)>,
-    read: DataReaderCell,
-}
-type DataReaderCell = Rc<RefCell<DataReader>>;
-
-#[cfg(test)]
-impl From<Package> for LoadedPackage {
-    fn from(package: Package) -> Self {
-        Self(package, None)
-    }
-}
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct Settings {
-    spatial_backend: Option<String>,
-    input_sequence: Option<PathBuf>,
-    width: Option<u32>,
-    height: Option<u32>,
-    frames: u64,
-    warmup: u64,
-    /// Explicit RNG seed; see `resolve_seed` for the default.
-    seed: Option<u64>,
-    headless: bool,
-    fixed_tick: bool,
-    prewarm_ticks: u64,
-    capture_dir: Option<PathBuf>,
-    freeze_simulation: bool,
-    disable_lod: bool,
-    measure_seconds: f64,
-    /// `--error-policy package|strict`; see `recovery::resolve` for the default.
-    error_policy: Option<String>,
-    /// Explicit `--save` file; packaged Android settings cannot redirect saves.
-    #[serde(skip)]
-    save: Option<PathBuf>,
-    /// Set by the native host before the first script starts, in stage percentages (L/T/R/B).
-    #[serde(skip)]
-    host_safe_area: Option<[f64; 4]>,
 }
 
 fn emit(v: &Value) {
@@ -183,55 +135,6 @@ fn emit(v: &Value) {
     }
 }
 
-struct App {
-    gpu_memory: WindowsGpuMemory,
-    input_replay: Option<replay::InputSequence>,
-    save: save::SaveFile,
-    replay_pending_presentation: bool,
-    host_input: unone_engine::InputFrame,
-    pending_host_data: std::collections::BTreeMap<String, String>,
-    #[cfg(target_os="ios")]
-    embedded_pads: gamepad::EmbeddedPads,
-    /// Live controllers, created on the first interactive tick.
-    gamepads: Option<gamepad::Gamepads>,
-    keyboard_input: keyboard::ActionQueue,
-    mouse_right_input: mouse::ScreenButtonQueue,
-    mouse_middle_input: mouse::ScreenButtonQueue,
-    pointer_edges: std::collections::VecDeque<unone_engine::PointerInput>,
-    world_pointer_owner: Option<u64>,
-    ui_input: ui::PointerRouter,
-    cursor: [f64; 2],
-    package: Rc<Package>,
-    runtime: EngineRuntime,
-    snapshot: WorldSnapshot,
-    settings: Settings,
-    report: Option<PathBuf>,
-    window: Option<SharedWindow>,
-    renderer: Option<render::Renderer>,
-    ready_emitted: bool,
-    audio: audio::NativeAudio,
-    last: Option<Instant>,
-    units: u128,
-    dropped: u64,
-    drawn: u64,
-    samples: Samples,
-    boot: Instant,
-    boot_ms: f64,
-    error: Option<String>,
-    paused: bool,
-    capture_start: Option<Instant>,
-    measured_ms: f64,
-    measured_initial_frame: Option<u64>,
-    captures: Vec<(String, f64)>,
-    presentation_warnings: std::collections::BTreeSet<String>,
-    quit_request_presented: bool,
-    /// The policy this run sent to the runtime (None is strict) and why.
-    error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
-    recovery: recovery::RecoveryLog,
-    /// Interactive play that failed after its first frame shows the error
-    /// until the window closes (startup::Stopped).
-    stopped: Option<startup::Stopped>,
-}
 pub fn desktop() -> R<()> {
     if std::env::args().nth(1).as_deref() == Some("--describe") {
         let descriptor = describe::descriptor();
@@ -406,7 +309,7 @@ mod telemetry_tests {
     #[test]
     fn deferred_native_package_reads_and_verifies_each_requested_payload() {
         use super::*;
-        use std::cell::Cell;
+        use std::{cell::Cell, rc::Rc};
         for (shared, payload, state) in [
             (false, b"abc", "ready"), (false, b"bad", "failed"), (true, b"abc", "ready"),
         ] {
@@ -542,9 +445,9 @@ mod telemetry_tests {
         let indices=[0u32,1,2].into_iter().flat_map(u32::to_le_bytes).collect();
         let batch=unone_engine::ProjectedBatch::new("missing-on-purpose".into(),vertices,indices,0,false,false).unwrap();
         snapshot.projected_geometry.insert("alpha".into(),batch.clone());
-        assert!(super::ensure_shader_backend(&snapshot).is_ok(),"opaque retains existing admission");
+        assert!(super::ensure_native_supported(&snapshot).is_ok(),"opaque retains existing admission");
         snapshot.projected_geometry.insert("alpha".into(),batch.with_blend(unone_engine::ProjectedBlend::SourceOver).unwrap());
-        assert!(super::ensure_shader_backend(&snapshot).unwrap_err().starts_with("PROJECTED_BLEND_UNSUPPORTED:"));
+        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("PROJECTED_BLEND_UNSUPPORTED:"));
     }
 
     #[test]
@@ -556,11 +459,11 @@ mod telemetry_tests {
         unone_engine::Shared::make_mut(&mut snapshot.shader_materials).insert("custom".into(),serde_json::from_value(serde_json::json!({
             "fragment":"vec4 unoneShade(vec2 uv,vec4 color){return color;}","uniforms":{}})).unwrap());
         snapshot.entities.get_mut("actor").unwrap().shader_material=Some("custom".into());
-        assert!(super::ensure_shader_backend(&snapshot).is_ok(),"unused materials must reach resource status admission");
+        assert!(super::ensure_native_supported(&snapshot).is_ok(),"unused materials must reach resource status admission");
         snapshot.entities.get_mut("actor").unwrap().sprite.as_mut().unwrap().visible=true;
-        assert!(super::ensure_shader_backend(&snapshot).unwrap_err().starts_with("SHADER_BACKEND_UNSUPPORTED:"));
+        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("SHADER_BACKEND_UNSUPPORTED:"));
         snapshot.entities.get_mut("actor").unwrap().sprite_appearance=Some(unone_engine::SpriteAppearanceMetadata {resource:"1".into(),revision:1});
-        assert!(super::ensure_shader_backend(&snapshot).is_ok(),"managed unsupported appearances are filtered and receive explicit error receipts");
+        assert!(super::ensure_native_supported(&snapshot).is_ok(),"managed unsupported appearances are filtered and receive explicit error receipts");
     }
 
     #[test]
@@ -585,9 +488,9 @@ mod telemetry_tests {
             end,update=function()end}"#;
         let runtime=unone_engine::EngineRuntime::load_source("retained-ui","main.luau",source,None).unwrap();
         let mut snapshot=runtime.observe();
-        assert!(super::ensure_shader_backend(&snapshot).unwrap_err().starts_with("UI_HOST_CAPABILITY_UNSUPPORTED: retained image_batch"));
+        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("UI_HOST_CAPABILITY_UNSUPPORTED: retained image_batch"));
         snapshot.ui=None;
-        assert!(super::ensure_shader_backend(&snapshot).is_ok(),"unused definitions require no host rendering");
+        assert!(super::ensure_native_supported(&snapshot).is_ok(),"unused definitions require no host rendering");
     }
 
     #[test]
@@ -597,7 +500,7 @@ mod telemetry_tests {
                 api.ui.setRoot({kind='screen',id='s',node='s',children={{kind='component',id='nested',component='group',rect={x=0,y=0,width=10,height=10},children={{kind='image_batch',id='art',rect={x=0,y=0,width=10,height=10},pixel_snap=SNAP,quads={{asset='texture://missing',rect={x=0,y=0,width=10,height=10}}}}}}}})
                 end,update=function()end}"#.replace("SNAP",if snap {"true"}else{"false"});
             let runtime=unone_engine::EngineRuntime::load_source("snapped-ui","main.luau",source,None).unwrap();
-            let result=super::ensure_shader_backend(&runtime.observe());
+            let result=super::ensure_native_supported(&runtime.observe());
             if snap {assert!(result.unwrap_err().starts_with("UI_HOST_CAPABILITY_UNSUPPORTED: image_batch pixel_snap"));}
             else {assert!(result.is_ok(),"unsnapped inline batches retain existing admission");}
         }

@@ -11,7 +11,33 @@ use serde::Deserialize;
 use serde_json::Value;
 use unone_engine::{EngineRuntime, HostProject};
 
-use crate::{DataReader, DataReaderCell, LoadedPackage, OnDemandFiles, Package, R, ensure_shader_backend, hash, presentation_raster, safe};
+use crate::{R, ensure_native_supported, hash, presentation_raster, safe_package_path};
+
+/// A game package's verified content files, by path under content/.
+pub struct Package {
+    pub(crate) files: BTreeMap<String, Vec<u8>>,
+    /// sha256 of export.json.
+    pub(crate) digest: String,
+    /// Files left unread at startup (startup-screen mode), read and verified
+    /// on first `get`.
+    pub(crate) on_demand: Option<OnDemandFiles>,
+}
+pub(crate) type DataReader = Box<dyn FnMut(&str) -> R<Vec<u8>>>;
+/// A loaded package and the reader for its on-demand data assets.
+pub(crate) struct LoadedPackage(pub(crate) Package, pub(crate) Option<DataReader>);
+
+pub(crate) struct OnDemandFiles {
+    entries: BTreeMap<String, (Value, Value, OnceCell<Vec<u8>>)>,
+    read: DataReaderCell,
+}
+type DataReaderCell = Rc<RefCell<DataReader>>;
+
+#[cfg(test)]
+impl From<Package> for LoadedPackage {
+    fn from(package: Package) -> Self {
+        Self(package, None)
+    }
+}
 
 /// Reads and verifies a package's content files against its manifest, a few
 /// at a time, so the startup screen can show how far it has got.
@@ -31,6 +57,9 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
     pub(crate) fn open(read: F) -> R<Self> {
         Self::open_with_startup(read, None)
     }
+    /// `startup`: the files the first screen needs. Some selects startup-screen
+    /// mode, where only those and the core metadata load before boot and the
+    /// rest load on first use.
     pub(crate) fn open_with_startup(mut read: F, startup: Option<Vec<String>>) -> R<Self> {
         let manifest = read("export.json")?;
         let value: Value = serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
@@ -38,7 +67,7 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         let mut seen = std::collections::BTreeSet::new();
         for file in value["files"].as_array().ok_or("NATIVE_PACKAGE_INVALID")? {
             let path = file["path"].as_str().ok_or("NATIVE_PATH_MISSING")?;
-            if !safe(path) {
+            if !safe_package_path(path) {
                 return Err("NATIVE_PATH_INVALID".into());
             }
             if !path.starts_with("content/") {
@@ -219,7 +248,7 @@ impl Package {
     pub(crate) fn runtime(&self, seed: u64) -> R<EngineRuntime> {
         let project=self.host_project()?;
         let data=self.data_assets(&project)?;
-        Self::start(project,seed,None,data)
+        start_runtime(project,seed,None,data)
     }
     pub(crate) fn host_project(&self) -> R<HostProject> {
         let mut project=HostProject::parse(self.get("content/project.json")?).map_err(|e|e.explanation)?;
@@ -241,13 +270,16 @@ impl Package {
             .map(|(id, source)| Ok((id.to_string(), self.get(&format!("content/{source}"))?.to_vec())))
             .collect()
     }
-    pub(crate) fn start(mut project:HostProject, seed:u64, viewport:Option<[u32;2]>, data:BTreeMap<String,Vec<u8>>)->R<EngineRuntime> {
-        if let Some(size)=viewport {project.viewport_size=Some(size);}
-        let runtime=project.into_runtime_with_data(seed, data)
-            .map_err(|e| e.explanation)?;
-        ensure_shader_backend(&runtime.observe())?;
-        Ok(runtime)
-    }
+}
+
+/// Start the engine runtime on a parsed project and check that this host can
+/// present its first snapshot.
+pub(crate) fn start_runtime(mut project:HostProject, seed:u64, viewport:Option<[u32;2]>, data:BTreeMap<String,Vec<u8>>)->R<EngineRuntime> {
+    if let Some(size)=viewport {project.viewport_size=Some(size);}
+    let runtime=project.into_runtime_with_data(seed, data)
+        .map_err(|e| e.explanation)?;
+    ensure_native_supported(&runtime.observe())?;
+    Ok(runtime)
 }
 
 /// The data sources project.json declares on demand that no eager
@@ -308,8 +340,8 @@ mod tests {
 
     use serde_json::json;
 
-    use super::PackageLoader;
-    use crate::{LoadedPackage, hash};
+    use super::{LoadedPackage, PackageLoader};
+    use crate::hash;
 
     #[test]
     fn installed_package_checks_later_files_on_first_use() {

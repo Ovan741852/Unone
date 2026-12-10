@@ -1,5 +1,5 @@
-//! Measurement samples, the readiness line, and the report a run writes
-//! when it ends.
+//! Measurement samples, printing the readiness line, and the report a run
+//! writes when it ends.
 use std::{collections::BTreeMap, io::Write};
 
 use serde::Serialize;
@@ -86,7 +86,7 @@ impl App {
             }
         }
         let r = self.renderer.as_ref();
-        let mut value = json!({"host":std::env::consts::OS,"renderer":if self.settings.headless{"none"}else{"wgpu-native-instanced"},"native_codegen_compiled":cfg!(feature="native-codegen"),"profile":if cfg!(debug_assertions){"debug"}else{"release"},"adapter":r.map(|r|r.adapter()),"resolution":r.map(|r|r.resolution()),"bloom_enabled":r.map(|r|r.bloom_enabled()),"simulation_hz_measured":self.measured_initial_frame.map(|f|(self.snapshot.frame-f) as f64*1000./self.measured_ms.max(0.001)),"measured_seconds":self.measured_ms/1000.,"package_sha256":self.package.digest,"boot_ms":self.boot_ms,"frame":self.snapshot.frame,"observation_digest":unone_engine::observation_digest(&self.snapshot).ok(),"battle":self.snapshot.observations.get("battle"),"fx":self.snapshot.observations.get("fx"),"particle_count":self.snapshot.particles.len(),"camera3d":self.snapshot.camera3d,"observations":self.snapshot.observations,"heightfield_revisions":self.snapshot.heightfields.iter().map(|(id,field)|(id,field.revision())).collect::<BTreeMap<_,_>>(),"drawn":self.drawn,"dropped_ticks":self.dropped,"submitted_instances_last_frame":r.map(|r|r.stats.submitted),"draw_calls_last_frame":r.map(|r|r.stats.draws),"upload_bytes_last_frame":r.map(|r|r.stats.uploaded),"mesh_triangles_last_frame":r.map(|r|r.stats.triangles),"lod_instances_last_frame":r.map(|r|r.stats.lod_counts),"presentation_batches":r.map(|r|r.presentation_report(&self.snapshot)),"projected_buffer_bytes_last_frame":r.map(|r|r.projected_buffer_bytes()),"instance_prepare_ms_last_frame":r.map(|r|r.stats.lod_ms),"presentation_warnings":self.presentation_warnings,"interval":stats(&self.samples.interval_ms),"tick":stats(&self.samples.tick_ms),"render_submit":stats(&self.samples.render_submit_ms),"renderer_cpu_phases":self.samples.renderer_phases.iter().map(|(k,v)|(*k,stats(v))).collect::<BTreeMap<_,_>>(),"fps":if self.samples.interval_ms.is_empty(){0.}else{1000.*self.samples.interval_ms.len() as f64/self.samples.interval_ms.iter().sum::<f64>()},"error":self.error,"measurement":{"timing_window_capacity":16384,"seed":self.settings.seed,"warmup_presentations":self.settings.warmup,"prewarm_ticks":self.settings.prewarm_ticks,"fixed_tick":self.settings.fixed_tick,"gpu_time_available":false,"submitted_is_not_visible_count":true,"render_submit_includes_driver_wait":true,"digest_outside_timing":true,"capture_enabled":self.settings.capture_dir.is_some(),"freeze_simulation":self.settings.freeze_simulation,"lod_enabled":!self.settings.disable_lod}});
+        let mut value = self.run_report();
         value["audio"] = self.audio.report();
         value["application"] = json!(self.snapshot.application);
         value["quit_request_presented"] = json!(self.quit_request_presented);
@@ -112,6 +112,88 @@ impl App {
             }
         }
         emit(&value);
+    }
+
+    /// The run, the world it ended on, the renderer's last frame and the
+    /// timing samples. Keys serialize sorted, so the parts merge freely.
+    fn run_report(&self) -> Value {
+        let mut value = json!({
+            "host": std::env::consts::OS,
+            "renderer": if self.settings.headless { "none" } else { NATIVE_RENDERER },
+            "native_codegen_compiled": cfg!(feature = "native-codegen"),
+            "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+            "package_sha256": self.package.digest,
+            "boot_ms": self.boot_ms,
+            "error": self.error,
+            "measurement": self.measurement_settings(),
+        });
+        for part in [self.world_report(), self.frame_report(), self.timing_report()] {
+            let Value::Object(part) = part else { unreachable!("report parts are objects") };
+            value.as_object_mut().expect("report is an object").extend(part);
+        }
+        value
+    }
+    fn world_report(&self) -> Value {
+        json!({
+            "frame": self.snapshot.frame,
+            "observation_digest": unone_engine::observation_digest(&self.snapshot).ok(),
+            "battle": self.snapshot.observations.get("battle"),
+            "fx": self.snapshot.observations.get("fx"),
+            "particle_count": self.snapshot.particles.len(),
+            "camera3d": self.snapshot.camera3d,
+            "observations": self.snapshot.observations,
+            "heightfield_revisions": self.snapshot.heightfields.iter().map(|(id, field)| (id, field.revision())).collect::<BTreeMap<_, _>>(),
+            "presentation_warnings": self.presentation_warnings,
+        })
+    }
+    /// The renderer and what it drew in the last frame.
+    fn frame_report(&self) -> Value {
+        let r = self.renderer.as_ref();
+        json!({
+            "adapter": r.map(|r| r.adapter()),
+            "resolution": r.map(|r| r.resolution()),
+            "bloom_enabled": r.map(|r| r.bloom_enabled()),
+            "drawn": self.drawn,
+            "dropped_ticks": self.dropped,
+            "submitted_instances_last_frame": r.map(|r| r.stats.submitted),
+            "draw_calls_last_frame": r.map(|r| r.stats.draws),
+            "upload_bytes_last_frame": r.map(|r| r.stats.uploaded),
+            "mesh_triangles_last_frame": r.map(|r| r.stats.triangles),
+            "lod_instances_last_frame": r.map(|r| r.stats.lod_counts),
+            "presentation_batches": r.map(|r| r.presentation_report(&self.snapshot)),
+            "projected_buffer_bytes_last_frame": r.map(|r| r.projected_buffer_bytes()),
+            "instance_prepare_ms_last_frame": r.map(|r| r.stats.lod_ms),
+        })
+    }
+    fn timing_report(&self) -> Value {
+        let samples = &self.samples;
+        json!({
+            "simulation_hz_measured": self.measured_initial_frame.map(|f| (self.snapshot.frame - f) as f64 * 1000. / self.measured_ms.max(0.001)),
+            "measured_seconds": self.measured_ms / 1000.,
+            "interval": stats(&samples.interval_ms),
+            "tick": stats(&samples.tick_ms),
+            "render_submit": stats(&samples.render_submit_ms),
+            "renderer_cpu_phases": samples.renderer_phases.iter().map(|(k, v)| (*k, stats(v))).collect::<BTreeMap<_, _>>(),
+            "fps": if samples.interval_ms.is_empty() { 0. } else { 1000. * samples.interval_ms.len() as f64 / samples.interval_ms.iter().sum::<f64>() },
+        })
+    }
+    /// How this run was measured, so reports from different runs compare.
+    fn measurement_settings(&self) -> Value {
+        let settings = &self.settings;
+        json!({
+            "timing_window_capacity": 16384,
+            "seed": settings.seed,
+            "warmup_presentations": settings.warmup,
+            "prewarm_ticks": settings.prewarm_ticks,
+            "fixed_tick": settings.fixed_tick,
+            "gpu_time_available": false,
+            "submitted_is_not_visible_count": true,
+            "render_submit_includes_driver_wait": true,
+            "digest_outside_timing": true,
+            "capture_enabled": settings.capture_dir.is_some(),
+            "freeze_simulation": settings.freeze_simulation,
+            "lod_enabled": !settings.disable_lod,
+        })
     }
 }
 
