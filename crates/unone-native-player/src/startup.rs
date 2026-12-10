@@ -139,7 +139,11 @@ impl Launcher {
         let Some(window) = &self.window else { return };
         if self.gpu.is_none() && self.renderer.is_none() {
             // A renderer that failed to build took the context with it; open another for the error.
-            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) { Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); } Err(_) => return }
+            // Without one the window stays blank, so say why.
+            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) {
+                Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
+                Err(error) => { eprintln!("NATIVE_STARTUP_SCREEN_FAILED: no GPU context for the error screen: {error}"); return }
+            }
         }
         let target = match (&self.renderer, &self.gpu) { (Some(renderer), _) => renderer.target(), (None, Some(gpu)) => gpu.target(), _ => return };
         if let Err(error) = self.painter.draw(target, window.scale_factor(), &self.screen, &self.look, &mut self.fonts) {
