@@ -219,39 +219,47 @@ impl PresentationSettings {
                 self.renderer_module.is_none() && self.renderer_files.is_empty(),
                 "RENDERER_REPLACEMENT_NOT_DECLARED: renderer_module/renderer_files require explicit renderer_mode: custom; use engine particle and shader APIs with the official renderer by default"
             ),
-            RendererMode::Custom => {
-                ensure!(
-                    self.render_extensions.is_empty(),
-                    "RENDER_EXTENSIONS_OFFICIAL_ONLY: render_extensions add passes to the official renderer; a custom renderer owns its own passes"
-                );
-                ensure!(
-                    self.antialias.is_none(),
-                    "ANTIALIAS_OFFICIAL_ONLY: antialias is an official renderer construction option; omit it for a custom renderer"
-                );
-                ensure!(
-                    self.webgl_desynchronized.is_none(),
-                    "WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY: omit this WebGL option for a custom renderer"
-                );
-                let module = self
-                    .renderer_module
-                    .as_deref()
-                    .filter(|v| !v.trim().is_empty())
-                    .context("RENDERER_MODULE_REQUIRED: renderer_mode custom requires a project-relative .js/.mjs renderer_module")?;
-                ensure!(
-                    module.ends_with(".js") || module.ends_with(".mjs"),
-                    "RENDERER_MODULE_INVALID: renderer_module must be a .js/.mjs ES module exporting createRenderer"
-                );
-                ensure!(
-                    self.renderer_files.iter().any(|path| path == module),
-                    "RENDERER_FILES_INCOMPLETE: renderer_files must explicitly include renderer_module and all its local imports/assets"
-                );
-                let unique: std::collections::BTreeSet<_> = self.renderer_files.iter().collect();
-                ensure!(
-                    unique.len() == self.renderer_files.len(),
-                    "RENDERER_FILES_DUPLICATE: renderer_files must contain unique project-relative paths"
-                );
-            }
+            RendererMode::Custom => self.validate_custom_renderer()?,
         }
+        self.validate_render_extensions()
+    }
+
+    /// A custom renderer declares no official-only option and names its
+    /// module among its unique renderer files.
+    fn validate_custom_renderer(&self) -> Result<()> {
+        ensure!(
+            self.render_extensions.is_empty(),
+            "RENDER_EXTENSIONS_OFFICIAL_ONLY: render_extensions add passes to the official renderer; a custom renderer owns its own passes"
+        );
+        ensure!(
+            self.antialias.is_none(),
+            "ANTIALIAS_OFFICIAL_ONLY: antialias is an official renderer construction option; omit it for a custom renderer"
+        );
+        ensure!(self.webgl_desynchronized.is_none(), "WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY: omit this WebGL option for a custom renderer");
+        let module = self
+            .renderer_module
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+            .context("RENDERER_MODULE_REQUIRED: renderer_mode custom requires a project-relative .js/.mjs renderer_module")?;
+        ensure!(
+            module.ends_with(".js") || module.ends_with(".mjs"),
+            "RENDERER_MODULE_INVALID: renderer_module must be a .js/.mjs ES module exporting createRenderer"
+        );
+        ensure!(
+            self.renderer_files.iter().any(|path| path == module),
+            "RENDERER_FILES_INCOMPLETE: renderer_files must explicitly include renderer_module and all its local imports/assets"
+        );
+        let unique: std::collections::BTreeSet<_> = self.renderer_files.iter().collect();
+        ensure!(
+            unique.len() == self.renderer_files.len(),
+            "RENDERER_FILES_DUPLICATE: renderer_files must contain unique project-relative paths"
+        );
+        Ok(())
+    }
+
+    /// Each render extension has a namespaced kind of its own, not a built-in
+    /// pass, and an ES module.
+    fn validate_render_extensions(&self) -> Result<()> {
         let mut kinds = std::collections::BTreeSet::new();
         for extension in &self.render_extensions {
             let kind_ok = (1..=64).contains(&extension.kind.len())
