@@ -86,63 +86,80 @@ pub fn sweep_sphere(world: &World, request: SphereSweep) -> Result<Option<SweepH
     let mut hit: Option<SweepHit> = None;
     let mut ids = std::collections::BTreeSet::new();
     for target in request.targets {
-        if !ids.insert(target.id.clone())
-            || !valid(target.previous_position)
-            || !target.radius.is_finite()
-            || target.radius <= 0.0
-            || target.radius > 1e6
-        {
-            return Err("SWEEP_INVALID: unique target ids, finite previous positions and positive bounded radii required".into());
-        }
-        let current = world
-            .entities
-            .get(&target.id)
-            .and_then(|e| e.transform3d.as_ref())
-            .ok_or_else(|| format!("SWEEP_TARGET_MISSING: {} requires Transform3D", target.id))?
-            .position;
-        if !valid(current) {
-            return Err(format!(
-                "SWEEP_INVALID: target {} exceeds coordinate bounds",
-                target.id
-            ));
-        }
+        let current = target_position(world, &target, &mut ids)?;
         let relative = sub(request.from, target.previous_position);
         let target_delta = sub(current, target.previous_position);
-        if let Some(t) = sweep(
+        let Some(t) = sweep(
             relative,
             sub(delta, target_delta),
             request.radius + target.radius,
-        ) {
-            if hit
-                .as_ref()
-                .is_some_and(|h| h.fraction < t || (h.fraction == t && h.id <= target.id))
-            {
-                continue;
-            }
-            let center = add(request.from, scale(delta, t));
-            let normal = sub(
-                center,
-                add(target.previous_position, scale(target_delta, t)),
-            );
-            let length = dot(normal, normal).sqrt();
-            let normal = if length > 0.0 {
-                scale(normal, 1.0 / length)
-            } else {
-                Vec3 {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 1.0,
-                }
-            };
-            hit = Some(SweepHit {
-                id: target.id,
-                fraction: t,
-                point: sub(center, scale(normal, request.radius)),
-                normal,
-            });
+        ) else {
+            continue;
+        };
+        if hit
+            .as_ref()
+            .is_some_and(|h| h.fraction < t || (h.fraction == t && h.id <= target.id))
+        {
+            continue;
         }
+        let center = add(request.from, scale(delta, t));
+        let normal = sub(
+            center,
+            add(target.previous_position, scale(target_delta, t)),
+        );
+        let normal = unit_or_z(normal);
+        hit = Some(SweepHit {
+            id: target.id,
+            fraction: t,
+            point: sub(center, scale(normal, request.radius)),
+            normal,
+        });
     }
     Ok(hit)
+}
+
+/// Where a target stands now, once its id is unique and its previous
+/// position and radius are sound.
+fn target_position(
+    world: &World,
+    target: &Target,
+    ids: &mut std::collections::BTreeSet<String>,
+) -> Result<Vec3, String> {
+    if !ids.insert(target.id.clone())
+        || !valid(target.previous_position)
+        || !target.radius.is_finite()
+        || target.radius <= 0.0
+        || target.radius > 1e6
+    {
+        return Err("SWEEP_INVALID: unique target ids, finite previous positions and positive bounded radii required".into());
+    }
+    let current = world
+        .entities
+        .get(&target.id)
+        .and_then(|e| e.transform3d.as_ref())
+        .ok_or_else(|| format!("SWEEP_TARGET_MISSING: {} requires Transform3D", target.id))?
+        .position;
+    if !valid(current) {
+        return Err(format!(
+            "SWEEP_INVALID: target {} exceeds coordinate bounds",
+            target.id
+        ));
+    }
+    Ok(current)
+}
+
+/// `vector` scaled to length one, or +z when it has no length.
+fn unit_or_z(vector: Vec3) -> Vec3 {
+    let length = dot(vector, vector).sqrt();
+    if length > 0.0 {
+        scale(vector, 1.0 / length)
+    } else {
+        Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        }
+    }
 }
 
 #[cfg(test)]
