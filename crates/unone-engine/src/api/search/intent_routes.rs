@@ -1,14 +1,16 @@
-//! Intent routes: common UI authoring questions resolve to callable entry
-//! points, each intent tried in order. Every term must belong to the
-//! intent's vocabulary, so an unknown word cannot widen a route.
+//! Intent routes: common authoring questions (safe areas, image batches,
+//! responsive layout, sliders, scroll inertia, button input, fonts, control
+//! constructors) resolve to callable entry points. Every term must belong to
+//! the route's vocabulary, so an unknown word cannot widen a route.
 
 use super::{fully_segment_ui_terms, is_ui_components_query};
 use crate::api::{ApiDescriptor, describe};
 
 /// Resolve common authoring questions to callable entrypoints, not imaginary
-/// callbacks or the transport schema. Every term must belong to this intent;
-/// adding an unknown word cannot turn a query into a broad OR search.
-pub(super) fn ui_authoring_search(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
+/// callbacks or the transport schema. The routes are tried in this order and
+/// the first answer is final, so order matters: an empty answer ([`veto`])
+/// also skips the ranked search. None lets the ranked search run.
+pub(super) fn route(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
     safe_area(terms)
         .or_else(|| artwork(terms))
         .or_else(|| responsive(terms))
@@ -20,6 +22,12 @@ pub(super) fn ui_authoring_search(terms: &[&str]) -> Option<Vec<ApiDescriptor>> 
         .or_else(|| constructor(terms))
         .or_else(|| relative_coordinates(terms))
         .or_else(|| typings(terms))
+}
+
+/// A route recognized its words but not a complete question: answer nothing,
+/// rather than let the ranked search turn the words into an unrelated match.
+fn veto() -> Option<Vec<ApiDescriptor>> {
+    Some(Vec::new())
 }
 
 /// Whether any term is one of `aliases`.
@@ -68,7 +76,7 @@ fn responsive(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
     }
     if has(terms, &["responsive", "adaptive", "breakpoint", "breakpoints", "createresponsivelayout"])
         || terms.iter().any(|term| ["自適應", "自适应", "響應式", "响应式", "斷點", "断点"].iter().any(|alias| term.contains(alias))) {
-        return Some(Vec::new());
+        return veto();
     }
     None
 }
@@ -125,7 +133,7 @@ fn action(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
         else { None };
     if let Some((name, aliases)) = action_intent {
         if !action_terms.iter().all(|term| aliases.contains(term) || context.contains(term)) {
-            return Some(Vec::new());
+            return veto();
         }
         return Some([name, "ui.components.button"].into_iter().filter_map(describe).collect());
     }
@@ -207,4 +215,34 @@ fn typings(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
         return Some(["ui.components.create", "ui.setRoot"].into_iter().filter_map(describe).collect());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    /// A route drops a name the catalogue lacks without a word, so check every
+    /// name the routes list, the constructor table's included.
+    #[test]
+    fn every_name_a_route_lists_is_in_the_catalogue() {
+        let source = include_str!("intent_routes.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        // Comments quote words too; only code counts.
+        let source: String = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let literals: Vec<&str> = source.split('"').skip(1).step_by(2).collect();
+        let listed = literals.iter().filter(|text| {
+            (text.starts_with("ui.") || text.starts_with("input.")) && !text.contains('{')
+        });
+        let constructors = source.split("(\"").skip(1).filter_map(|rest| {
+            let (method, after) = rest.split_once('"')?;
+            after.starts_with(", &[").then(|| format!("ui.components.{method}"))
+        });
+        let names: Vec<String> = listed.map(|name| name.to_string()).chain(constructors).collect();
+        assert!(names.len() > 30, "{names:?}");
+        for name in names {
+            assert!(super::describe(&name).is_some(), "{name} is not in the catalogue");
+        }
+    }
 }

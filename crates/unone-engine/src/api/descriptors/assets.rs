@@ -180,3 +180,17 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
         ),
     ]
 }
+
+/// `assets.imagePreloads` is the `assets.imageGroups` table under a neutral
+/// name: every imageGroups entry in `catalogue` again, renamed. Both Luau
+/// names expose the same table, so their descriptions and examples stay in
+/// sync.
+pub(super) fn image_preload_aliases(catalogue: &[ApiDescriptor]) -> Vec<ApiDescriptor> {
+    catalogue.iter().filter(|entry| entry.name.starts_with("assets.imageGroups."))
+        .cloned().map(|mut entry| {
+            entry.name = entry.name.replace("imageGroups.", "imagePreloads.");
+            entry.example = entry.example.replace("imageGroups.", "imagePreloads.");
+            for name in &mut entry.related_apis { *name = name.replace("imageGroups.", "imagePreloads."); }
+            entry
+        }).collect()
+}

@@ -42,7 +42,8 @@
 //! Adding a function: register it at the end of its namespace's bind
 //! function (members' insertion order decides the order Luau `pairs` sees,
 //! which the bindings golden records), give it a typing in `engine.d.luau`
-//! and an entry in the API catalogue (`api.rs`), and regenerate the bindings
+//! and an entry in the API catalogue (api/descriptors/<namespace>.rs, see
+//! api/descriptors.rs for where in it), and regenerate the bindings
 //! golden, since the API's behaviour changes on purpose. A function in a file
 //! that is still unmigrated (`UNMIGRATED`) moves its whole file first, or
 //! sits in a new migrated file the old bind function calls.

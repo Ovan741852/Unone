@@ -1,7 +1,10 @@
 //! The API catalogue: one file per binding namespace, named like its
-//! bindings in runtime/bindings/. A new function's descriptor goes in its
-//! namespace's file, inside the function that `descriptors` lists for that
-//! part of the catalogue; that list fixes the order.
+//! bindings in runtime/bindings/. `descriptors` fixes the catalogue order,
+//! which an empty `game api search` lists and search breaks ties by. Some
+//! namespaces come in several parts only to keep that order. A new function
+//! goes at the end of its namespace's last part (for `api.input`,
+//! `input::actions_and_devices`), and a new namespace in a new file whose
+//! part is appended at the end.
 
 use super::{ApiDescriptor, ApiParameter};
 
@@ -37,8 +40,6 @@ mod ui;
 
 /// Every API function the runtime binds, in catalogue order.
 pub(super) fn descriptors() -> Vec<ApiDescriptor> {
-    // The catalogue order: an empty `game api search` lists it, and search
-    // breaks ties by it.
     let mut result: Vec<ApiDescriptor> = [
         input::host_and_text(),
         render::set_pass(),
@@ -74,15 +75,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     .into_iter()
     .flatten()
     .collect();
-    // Both Luau names expose the same table. Keep their descriptions and examples in sync.
-    let neutral_preloads: Vec<_> = result.iter().filter(|entry| entry.name.starts_with("assets.imageGroups."))
-        .cloned().map(|mut entry| {
-            entry.name = entry.name.replace("imageGroups.", "imagePreloads.");
-            entry.example = entry.example.replace("imageGroups.", "imagePreloads.");
-            for name in &mut entry.related_apis { *name = name.replace("imageGroups.", "imagePreloads."); }
-            entry
-        }).collect();
-    result.extend(neutral_preloads);
+    let image_preloads = assets::image_preload_aliases(&result);
+    result.extend(image_preloads);
     result.extend(ui::components());
     result.extend(bytes::views());
     result.extend(sprite::descriptors());

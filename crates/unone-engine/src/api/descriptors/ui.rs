@@ -299,6 +299,10 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     ]
 }
 
+/// The component leaves (`ui.components.button` and the rest), generated from
+/// one table. The package's entry points (`ui.components.create`, `info`, the
+/// responsive layout and slider constructors) sit in `descriptors`, in
+/// catalogue order. The package itself is Luau, in packages/unone-ui.
 pub(super) fn components() -> Vec<ApiDescriptor> {
     let mut result = Vec::new();
     for (method, props, returns, purpose, example) in [

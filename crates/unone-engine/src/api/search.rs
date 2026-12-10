@@ -1,10 +1,11 @@
-//! Searching the API catalogue: an exact name, then the intent routes for
-//! common UI authoring questions, then every term ranked against each entry.
+//! Searching the API catalogue, in three layers: an exact name; then the
+//! intent routes in search/intent_routes.rs, whose answer, even an empty
+//! one, is final; then every term scored against each entry, where an
+//! entry must match all terms.
 
 use super::{ApiDescriptor, descriptors};
 
-mod ui_intents;
-use ui_intents::ui_authoring_search;
+mod intent_routes;
 
 /// The catalogue entries a query asks for, best first. An empty query lists
 /// them all.
@@ -36,7 +37,7 @@ pub fn search(query: &str) -> Vec<ApiDescriptor> {
         .filter(|word| !is_search_filler(word))
         .collect();
     let terms = if terms.is_empty() { &words } else { &terms };
-    if let Some(matches) = ui_authoring_search(terms) {
+    if let Some(matches) = intent_routes::route(terms) {
         return matches;
     }
     let components_intent = is_ui_components_query(terms);
@@ -179,7 +180,7 @@ fn search_term_score(
         }
         // Shared visual terms may also describe world APIs. Keep those normal
         // matches available: e.g. "entity size" must not become UI-only.
-        if !SHARED_VISUAL_TERMS.contains(&term) {
+        if !SHARED_STYLE_TERMS.contains(&term) {
             return None;
         }
     }
@@ -190,7 +191,7 @@ fn search_term_score(
             _ => None,
         };
     }
-    if VISUAL_TERMS.contains(&term) {
+    if VISUAL_EFFECT_TERMS.contains(&term) {
         return visual_score(descriptor, term);
     }
     if term == "effekseer" {
@@ -321,7 +322,7 @@ const UI_STYLE_FILLERS: &[&str] = &[
 ];
 
 /// Style words that also describe world APIs, so they still match by text.
-const SHARED_VISUAL_TERMS: &[&str] = &[
+const SHARED_STYLE_TERMS: &[&str] = &[
     "color", "colour", "background", "opacity", "radius", "weight", "size", "line", "height",
     "overlap", "overlaps",
 ];
@@ -331,8 +332,8 @@ const RESPONSIVE_TERMS: &[&str] = &[
     "responsive", "viewport", "aspect", "portrait", "landscape", "螢幕比例", "直向", "橫向",
 ];
 
-/// Words about visual effects.
-const VISUAL_TERMS: &[&str] = &[
+/// Words about visual effects: particles first, then effects and shaders.
+const VISUAL_EFFECT_TERMS: &[&str] = &[
     "vfx", "effect", "effects", "particle", "particles", "explosion", "explosions", "thruster",
     "thrusters", "exhaust", "fire", "flame", "flames", "spark", "sparks", "smoke", "trail",
     "trails", "aura", "auras", "粒子", "特效", "粒子特效", "爆炸", "尾焰", "火焰", "火花", "煙霧", "烟雾", "軌跡",
