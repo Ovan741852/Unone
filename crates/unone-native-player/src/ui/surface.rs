@@ -43,8 +43,9 @@ pub struct Surface {
     /// Atlas rows, top to bottom; the next row starts at `top`.
     shelves: Vec<Shelf>,
     top: u32,
-    /// Atlas space was freed or outgrown since it was last packed.
-    wasted: bool,
+    /// Atlas pixels freed or outgrown since it was last packed. Packing
+    /// again waits until they could hold the leaves that found no room.
+    wasted: u64,
     tiles: BTreeMap<String, Tile>,
     instances: Option<wgpu::Buffer>,
     instance_bytes: u64,
@@ -91,7 +92,7 @@ impl Surface {
             atlas: None,
             shelves: Vec::new(),
             top: 0,
-            wasted: false,
+            wasted: 0,
             tiles: BTreeMap::new(),
             instances: None,
             instance_bytes: 0,
@@ -152,7 +153,11 @@ impl Surface {
     /// Give every live leaf a tile; return the leaves whose tile is stale
     /// (new, moved, or rastered from another fingerprint).
     fn place(&mut self, device: &wgpu::Device, live: &[Live]) -> Vec<usize> {
-        if self.reuse_or_allocate(live) && self.wasted {
+        // Packing again rasters every atlas leaf anew, so it waits until the
+        // space it frees could hold what found no room; a full atlas would
+        // otherwise pack again on every change.
+        let overflow = self.reuse_or_allocate(live);
+        if overflow > 0 && self.wasted >= overflow {
             self.repack(live);
         }
         self.place_misfits(device, live);
@@ -164,23 +169,25 @@ impl Surface {
     }
     /// An unchanged leaf keeps its tile, and a changed atlas leaf keeps its
     /// window while it fits; the rest get a new atlas window. A changed leaf
-    /// leaving the atlas window it had marks the atlas wasted. Returns
-    /// whether any leaf found no room.
-    fn reuse_or_allocate(&mut self, live: &[Live]) -> bool {
-        let mut overflow = false;
+    /// leaving the atlas window it had wastes that window. Returns the pixels
+    /// of the leaves that found no room but would fit an empty atlas.
+    fn reuse_or_allocate(&mut self, live: &[Live]) -> u64 {
+        let side = self.atlas.as_ref().map_or(0, |atlas| atlas.side);
+        let mut overflow = 0;
         for item in live {
             if let Some(tile) = self.tiles.get(&item.slot) {
                 let fits = tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1];
                 if tile.fingerprint == item.fingerprint || (tile.own.is_none() && fits) {
                     continue;
                 }
-                self.wasted |= tile.own.is_none();
+                if tile.own.is_none() { self.wasted += area(tile.capacity); }
             }
             match self.allocate(item.size) {
                 Some(at) => {
                     self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, fingerprint: Vec::new() });
                 }
-                None => overflow = true,
+                None if item.size[0] <= side && item.size[1] <= side => overflow += area(item.size),
+                None => {}
             }
         }
         overflow
@@ -190,7 +197,7 @@ impl Surface {
     fn repack(&mut self, live: &[Live]) {
         self.shelves.clear();
         self.top = 0;
-        self.wasted = false;
+        self.wasted = 0;
         self.tiles.retain(|_, tile| tile.own.is_some());
         for item in live {
             if !self.tiles.contains_key(&item.slot) {
@@ -246,9 +253,9 @@ impl Surface {
         self.ensure_atlas(device, side);
         let live = live_leaves(leaves, width, height)?;
         let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
-        let before = self.tiles.len();
+        let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
+        self.wasted += gone.map(|(_, tile)| area(tile.capacity)).sum::<u64>();
         self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
-        self.wasted |= self.tiles.len() != before;
         let stale = self.place(device, &live);
         self.raster_tiles(queue, &live, &stale, [width, height], package)?;
         let data = self.instances_and_runs(&live, side, [width, height]);
@@ -264,7 +271,7 @@ impl Surface {
             self.atlas = Some(Atlas { texture: self.texture(device, [side, side]), side });
             self.shelves.clear();
             self.top = 0;
-            self.wasted = false;
+            self.wasted = 0;
             self.tiles.clear();
         }
     }
@@ -481,4 +488,39 @@ fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>
         live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], fingerprint });
     }
     Ok(live)
+}
+
+/// The pixels of a window.
+fn area([width, height]: [u32; 2]) -> u64 {
+    u64::from(width) * u64::from(height)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_full_atlas_packs_again_only_once_freed_space_could_help() {
+        pollster::block_on(async {
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let package = crate::Package { on_demand: None, digest: String::new(), files: std::collections::BTreeMap::from([
+                ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
+            let mut surface = super::Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            // A 1000x500 surface packs into a 1024 atlas: "back" and "fill"
+            // take all but 42 rows, "mover" (100x50) gets a texture of its own
+            // and "label" (100x20, then 120x20) a window in the last rows.
+            let tree = |mover: [f64; 4], label_width: u32| unone_engine::UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
+                {"kind": "panel", "id": "back", "rect": {"x": 0, "y": 0, "width": 100, "height": 100}, "style": {"background": [0.1, 0.1, 0.1, 1]}},
+                {"kind": "panel", "id": "fill", "rect": {"x": 0, "y": 0, "width": 100, "height": 96}, "style": {"background": [0.2, 0.2, 0.2, 1]}},
+                {"kind": "panel", "id": "mover", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "style": {"background": mover}},
+                {"kind": "panel", "id": "label", "rect": {"x": 0, "y": 0, "width": label_width, "height": 4}, "style": {"background": [1, 1, 1, 1]}}]})).unwrap();
+            surface.prepare(&device, &queue, Some(&tree([1., 0., 0., 1.], 10)), 1000, 500, &package).unwrap();
+            assert!(surface.tiles["mover"].own.is_some() && surface.tiles["label"].own.is_none());
+            // The label outgrows its window (2000 pixels wasted) while the
+            // mover changes and still finds no atlas room (5000 pixels).
+            surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), 1000, 500, &package).unwrap();
+            assert!(surface.upload_bytes < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes);
+            assert_eq!(surface.wasted, 2000);
+        });
+    }
 }
