@@ -1,0 +1,64 @@
+//! The `api.geometry3d` descriptors. Their bindings are in
+//! runtime/bindings/geometry3d.rs.
+
+use super::{descriptor, parameter};
+use crate::api::ApiDescriptor;
+
+pub(super) fn descriptors() -> Vec<ApiDescriptor> {
+    vec![
+        descriptor(
+            "geometry3d.set", "presentation",
+            "Create or replace a retained world-space mesh drawn by the camera on the GPU.",
+            "Submit terrain, buildings or other generated geometry once, then move the camera or the mesh without rebuilding vertices in Luau.",
+            "Unlit: texture times vertex RGBA, unless material.shader names a scene shader material, whose optional vertex stage replaces the camera placement and whose declared attributes extend each vertex. The engine owns transport and GPU resources, not the meaning or generation of the mesh.",
+            vec![parameter("id", "string", "1..128 UTF-8 bytes"), parameter("geometry", "Geometry3D", "{vertices,indices,texture?,transform?,material?,visible?}; 36-byte f32LE vertices position.xyz, uv, RGBA, then the shader material's declared attribute floats (44-byte anchor, pixel offset, uv, RGBA for screen billboards); u32LE triangle indices")],
+            "nil", vec!["Replace validated presentation geometry"],
+            "Identical mesh content keeps its revision and resends no vertices; transform and visible are placement. Content changes allocate a deterministic world-monotonic revision. Canonical observations identify the mesh by format, counts, material and revision without its bytes; official hosts receive memory views. Applying a new scene clears runtime meshes.",
+            vec!["GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT: 1024 meshes / 2097152 vertices per world; 262144 vertices and 1572864 indices per mesh", "SHADER_MATERIAL_UNKNOWN", "Unsupported render hosts must reject geometry3d explicitly", "UI_PURE_VIEW inside renderItem"],
+            "api.geometry3d.set('ground',{vertices=vertices,indices=indices,texture='texture://ground'})",
+            vec!["geometry3d.setTransform", "geometry3d.setVisible", "geometry3d.remove", "camera.setTransform"],
+        ),
+        descriptor(
+            "geometry3d.setTransform", "presentation",
+            "Move, rotate or scale an existing retained mesh.",
+            "Animate a placed object every tick without resending its vertices.",
+            "Euler rotation in radians, like entity transform3d. The engine does not interpret the motion.",
+            vec![parameter("id", "string", "Existing mesh ID"), parameter("transform", "Transform3D", "Finite position/rotation within +/-1000000, nonnegative scale")],
+            "nil", vec!["Change mesh placement"],
+            "Keeps the mesh revision; hosts update only the object transform.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "UI_PURE_VIEW inside renderItem"],
+            "api.geometry3d.setTransform('ship',{position={x=1,y=0,z=2},rotation={x=0,y=math.pi,z=0},scale={x=1,y=1,z=1}})",
+            vec!["geometry3d.set", "geometry3d.setTransforms"],
+        ),
+        descriptor(
+            "geometry3d.setTransforms", "presentation",
+            "Draw one retained mesh at several transforms as GPU instances.",
+            "Repeat a mesh, such as wrapping terrain tiles or identical props, without duplicating its vertices.",
+            "Replaces every placement of the mesh; an empty list draws nothing. The engine does not choose the placements.",
+            vec![parameter("id", "string", "Existing mesh ID"), parameter("transforms", "{Transform3D}", "Dense array of at most 4096 transforms")],
+            "nil", vec!["Change mesh placements"],
+            "Keeps the mesh revision; hosts update only instance matrices.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
+            "api.geometry3d.setTransforms('terrain',{{position={x=-128,y=0,z=0}},{position={x=0,y=0,z=0}},{position={x=128,y=0,z=0}}})",
+            vec!["geometry3d.set", "geometry3d.setTransform"],
+        ),
+        descriptor(
+            "geometry3d.setVisible", "presentation",
+            "Show or hide an existing retained mesh without releasing it.",
+            "Toggle a prepared mesh cheaply instead of removing and recreating it.",
+            "Hidden meshes keep their GPU resources.",
+            vec![parameter("id", "string", "Existing mesh ID"), parameter("visible", "boolean", "Whether it draws")],
+            "nil", vec!["Change mesh visibility"], "Keeps the mesh revision.",
+            vec!["GEOMETRY3D_MISSING", "UI_PURE_VIEW inside renderItem"], "api.geometry3d.setVisible('ship',false)", vec!["geometry3d.set"],
+        ),
+        descriptor(
+            "geometry3d.remove", "presentation",
+            "Release a retained mesh.",
+            "Free a mesh at a lifecycle boundary.",
+            "Does not affect entities or other meshes.",
+            vec![parameter("id", "string", "Existing mesh ID")], "nil", vec!["Remove presentation mesh"],
+            "Missing IDs fail. Recreating a removed ID receives a fresh revision.",
+            vec!["GEOMETRY3D_MISSING", "UI_PURE_VIEW inside renderItem"], "api.geometry3d.remove('ship')", vec!["geometry3d.set"],
+        ),
+    ]
+}
