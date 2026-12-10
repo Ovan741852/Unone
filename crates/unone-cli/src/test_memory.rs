@@ -305,7 +305,8 @@ impl Ledger {
     /// caller keeps; `Ok` gives the test's id for [`Ledger::finish`] with that.
     /// Otherwise the run is listed as waiting and learns why. If the shared
     /// ledger cannot be opened or locked, the run counts only its own tests
-    /// from then on, and this test starts.
+    /// from then on, and this test starts; if it cannot be written, the run
+    /// keeps what it decided and counts only its own tests from then on.
     pub fn try_start<T>(&mut self, need: u64, test: &str, start: impl FnOnce() -> (u32, T)) -> Result<(u64, T), Wait> {
         let mut start = Some(start);
         let id = self.next_id;
@@ -335,17 +336,17 @@ impl Ledger {
         });
         let outcome = match outcome {
             Ok(outcome) => outcome,
-            Err(error) => {
-                // The shared ledger failed: this run goes on counting only its own tests.
-                self.problem = Some(format!("{}: {error}", self.dir.as_ref().map_or_else(String::new, |dir| dir.display().to_string())));
-                self.dir = None;
-                match start.take() {
-                    Some(start) => {
+            Err(Unshared { error, ran }) => {
+                self.unshare(&error);
+                // Decided on the shared ledger and kept in `local`; else decided here.
+                match (ran, start.take()) {
+                    (Some(outcome), _) => outcome,
+                    (None, Some(start)) => {
                         let (pid, value) = start();
                         self.local.push(Entry { owner, state: State::Running, id, need, pid, since_ms: now, project, test: test.to_string() });
                         Ok(value)
                     }
-                    None => unreachable!("a started test is recorded before the ledger is written"),
+                    (None, None) => unreachable!("a test starts only in a transaction that ran"),
                 }
             }
         };
@@ -362,9 +363,11 @@ impl Ledger {
     /// The test `id` (from [`Ledger::try_start`]) ended: its memory is free.
     pub fn finish(&mut self, id: u64) {
         let owner = self.owner.clone();
-        let _ = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
+        if let Err(unshared) = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
             entries.retain(|entry| !(entry.owner == owner && entry.state == State::Running && entry.id == id));
-        });
+        }) {
+            self.unshare(&unshared.error);
+        }
     }
 
     /// The run no longer waits (it has all the tests it may run going, or none
@@ -375,9 +378,18 @@ impl Ledger {
         }
         self.waiting = false;
         let owner = self.owner.clone();
-        let _ = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
+        if let Err(unshared) = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
             entries.retain(|entry| !(entry.owner == owner && entry.state == State::Waiting));
-        });
+        }) {
+            self.unshare(&unshared.error);
+        }
+    }
+
+    /// The shared ledger failed with `error`: [`Ledger::problem`] says so, and
+    /// the run counts only its own tests from then on.
+    fn unshare(&mut self, error: &io::Error) {
+        self.problem = Some(format!("{}: {error}", self.dir.as_ref().map_or_else(String::new, |dir| dir.display().to_string())));
+        self.dir = None;
     }
 }
 
@@ -451,33 +463,52 @@ impl Standing {
     }
 }
 
+/// Why a transaction is not in the shared ledger.
+struct Unshared<R> {
+    error: io::Error,
+    /// What `change` returned when it ran but the ledger could not be written;
+    /// `None` when the ledger could not be opened or locked and `change` did not run.
+    ran: Option<R>,
+}
+
 /// Reads the ledger in `dir` (or `local`) under its lock, drops what dead runs
-/// held, applies `change` and writes it back if it changed. An error means
-/// `change` did not run. `Ok` does not promise the change was saved: a write
-/// that fails is ignored, and the next transaction reads the file as it is.
-fn transact<R>(dir: Option<&Path>, owner: &str, local: &mut Vec<Entry>, change: impl FnOnce(&mut Vec<Entry>) -> R) -> io::Result<R> {
+/// held, applies `change` and writes it back if it changed. When the write
+/// fails, `local` takes this run's entries as `change` left them.
+fn transact<R>(dir: Option<&Path>, owner: &str, local: &mut Vec<Entry>, change: impl FnOnce(&mut Vec<Entry>) -> R) -> Result<R, Unshared<R>> {
     let Some(dir) = dir else { return Ok(change(local)) };
-    let lock = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK))?;
-    lock.lock()?;
+    let unread = |error| Unshared { error, ran: None };
+    let lock = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK)).map_err(unread)?;
+    lock.lock().map_err(unread)?;
     let path = dir.join(LEDGER);
     let mut book: LedgerFile = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let alive = live_owners(dir, owner);
     let read = book.entries.clone();
     book.entries.retain(|entry| entry.owner == owner || alive.contains(&entry.owner));
     let result = change(&mut book.entries);
-    if book.entries != read {
-        book.version = 1;
-        let bytes = serde_json::to_vec_pretty(&book).unwrap_or_default();
-        let temporary = dir.join(format!("{LEDGER}.{owner}.tmp"));
-        // A scanner holding the ledger open can refuse the rename; then write it in place.
-        if fs::write(&temporary, &bytes).and_then(|()| fs::rename(&temporary, &path)).is_err() {
-            let _ = fs::remove_file(&temporary);
-            let _ = fs::write(&path, &bytes);
-        }
-    }
+    let written = if book.entries == read { Ok(()) } else { write_ledger(dir, owner, &mut book) };
     // Closing the file releases the lock too; errors here come after the change.
     let _ = lock.unlock();
-    Ok(result)
+    match written {
+        Ok(()) => Ok(result),
+        Err(error) => {
+            *local = book.entries.into_iter().filter(|entry| entry.owner == owner).collect();
+            Err(Unshared { error, ran: Some(result) })
+        }
+    }
+}
+
+/// Writes `book` as the ledger in `dir`.
+fn write_ledger(dir: &Path, owner: &str, book: &mut LedgerFile) -> io::Result<()> {
+    book.version = 1;
+    let bytes = serde_json::to_vec_pretty(book)?;
+    let path = dir.join(LEDGER);
+    let temporary = dir.join(format!("{LEDGER}.{owner}.tmp"));
+    // A scanner holding the ledger open can refuse the rename; then write it in place.
+    if fs::write(&temporary, &bytes).and_then(|()| fs::rename(&temporary, &path)).is_err() {
+        let _ = fs::remove_file(&temporary);
+        return fs::write(&path, &bytes);
+    }
+    Ok(())
 }
 
 /// The runs whose `.alive` lock is held. The files of dead runs are removed.
@@ -645,6 +676,25 @@ mod tests {
             ledger.try_start(8 * GIB, "a", || (0, ())).unwrap();
         }
         assert_eq!(ledger.try_start(8 * GIB, "a", || (0, ())).unwrap_err().running_here, 3);
+    }
+
+    #[test]
+    fn a_ledger_that_cannot_be_written_is_reported_and_no_longer_shared() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ledger = Ledger::open_in(Some(dir.path().to_path_buf()), "p", fixed(40 * GIB, 64 * GIB, 16 * GIB));
+        assert!(ledger.problem.is_none());
+        // A directory where the ledger file goes: it reads as empty and cannot be written.
+        fs::create_dir(dir.path().join(LEDGER)).unwrap();
+        let (first, ()) = ledger.try_start(8 * GIB, "a", || (0, ())).unwrap();
+        assert!(ledger.problem.as_deref().is_some_and(|problem| problem.contains(&dir.path().display().to_string())), "{:?}", ledger.problem);
+        assert!(ledger.dir().is_none());
+        // The test that started when the write failed still counts.
+        for _ in 0..2 {
+            ledger.try_start(8 * GIB, "a", || (0, ())).unwrap();
+        }
+        assert_eq!(ledger.try_start(8 * GIB, "a", || (0, ())).unwrap_err().running_here, 3);
+        ledger.finish(first);
+        assert!(ledger.try_start(8 * GIB, "a", || (0, ())).is_ok());
     }
 
     #[test]
