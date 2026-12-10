@@ -140,8 +140,17 @@ pub(in crate::runtime) fn ui_value_to_json(value: Value, cache: &mut UiConversio
 }
 
 pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
-    let arrays = array_registry(lua).map_err(|error| error.to_string())?;
-    lua_value_to_json_at(value, 0, false, Some(&arrays), &mut ConversionBudget::new(), None)
+    let arrays = arrays_for(lua, &value)?;
+    lua_value_to_json_at(value, 0, false, arrays.as_ref(), &mut ConversionBudget::new(), None)
+}
+
+/// The array registry when `value` is a table: only a table consults it, so
+/// a scalar costs no registry lookup.
+fn arrays_for(lua: &Lua, value: &Value) -> Result<Option<Table>, String> {
+    match value {
+        Value::Table(_) => array_registry(lua).map(Some).map_err(|error| error.to_string()),
+        _ => Ok(None),
+    }
 }
 
 // Luau numbers are binary64 on both hosts, but mlua extracts integral numbers
@@ -149,8 +158,8 @@ pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_js
 // boundary while allowing observations to expose all finite Luau numbers.
 // Canonicalize wide integral values to JSON floats, matching WASM's Number path.
 pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
-    let arrays = array_registry(lua).map_err(|error| error.to_string())?;
-    lua_value_to_json_at(value, 0, true, Some(&arrays), &mut ConversionBudget::new(), None)
+    let arrays = arrays_for(lua, &value)?;
+    lua_value_to_json_at(value, 0, true, arrays.as_ref(), &mut ConversionBudget::new(), None)
 }
 
 fn lua_value_to_json_at(value: Value, depth: usize, observation: bool, arrays: Option<&Table>, budget: &mut ConversionBudget, ui: Option<&mut UiConversionFrame>) -> Result<serde_json::Value, String> {
