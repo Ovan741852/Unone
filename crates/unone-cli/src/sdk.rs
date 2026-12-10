@@ -427,9 +427,10 @@ pub fn inspect(explicit: Option<&Path>) -> Result<Value> {
 }
 
 /// Resolve the same trusted SDK/runtime selection used by an export without
-/// creating output.  Project content is parsed here as a read-only host gate,
-/// so `project prepare` can reject an incompatible presentation before sync or
-/// export changes any state.
+/// creating export output, so `project prepare` can reject an incompatible
+/// presentation before sync or export runs. It reads the project the way an
+/// export does, so out-of-date declared imports are brought up to date first
+/// (docs/import-pipeline.md); that is the only thing it writes.
 pub(crate) fn preflight(
     project: &Path,
     explicit: Option<&Path>,
@@ -444,7 +445,7 @@ pub(crate) fn preflight(
     );
     let (_, settings, assets, mut files) = crate::export::content(project)?;
     // Validate the same presentation payload and packaged font paths that the
-    // exporters append, while still keeping preflight read-only.
+    // exporters append, without writing export output.
     let presentation = crate::export::append_presentation(project, &mut files)?;
     if selection.host.family == "native-wgpu" {
         crate::export::native_shader_gate(&files)?;

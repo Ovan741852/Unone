@@ -69,8 +69,10 @@ impl ProjectPrepareReport {
     }
 }
 
-/// Read-only target/runtime/presentation discovery for a host that needs to
-/// show availability before asking for a new output generation.
+/// Target/runtime/presentation discovery for a host that needs to show
+/// availability before asking for a new output generation. It creates no
+/// output; like every project reader it first refreshes out-of-date declared
+/// imports.
 pub(crate) fn project_preflight(
     project: &Path,
     sdk_root: Option<&Path>,

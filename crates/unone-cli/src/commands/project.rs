@@ -14,7 +14,7 @@ pub(crate) enum ProjectCommand {
     Inspect,
     /// Pack, verify, and activate every project bundle in the required order.
     Sync,
-    /// Read-only target/runtime/system/presentation compatibility check for prepare.
+    /// Target/runtime/system/presentation compatibility check for prepare. Creates no output; only out-of-date declared imports are refreshed.
     Preflight {
         #[arg(long, value_parser = ["web", "windows"])]
         target: String,

@@ -16,8 +16,10 @@ diagnostic with the stage, cause, and recovery action; it never reports a ready
 launch descriptor. No mtime-only cache hit is used.
 
 Hosts that need to display availability before creating a generation can use
-the read-only CLI preflight or MCP discovery tool. Both reuse the same
-SDK/runtime and presentation checks and never create output:
+the CLI preflight or MCP discovery tool. Both reuse the same SDK/runtime and
+presentation checks and never create export output. Like every reader of a
+project with declared imports, preflight first brings out-of-date imported
+assets up to date (see import-pipeline.md); it writes nothing else:
 
 ```powershell
 game --sdk <trusted-sdk> --project <project> --json project preflight --target windows

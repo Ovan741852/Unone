@@ -155,7 +155,8 @@ declared systems. The starter uses `scripts/main.luau`; use the entry path in
 your project's configuration when editing an existing game. Strict analysis
 fails explicitly if the analyzer is missing; plain `check` is not type checking.
 
-Preflight is read-only. Prepare verifies, synchronizes bundles and exports to a
+Preflight creates no export output; it only brings out-of-date declared imports
+up to date, as every project reader does. Prepare verifies, synchronizes bundles and exports to a
 new output directory, returning a launch descriptor. Use its paths to serve or
 launch the exported **official player** and inspect real input and screenshots.
 For Windows, use `--target windows` with a matching installed pack. Inspect

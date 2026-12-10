@@ -33,7 +33,7 @@ pub(super) static SYNC: ToolSpec = ToolSpec {
 pub(super) static PREPARE_INSPECT: ToolSpec = ToolSpec {
     name: "unone_project_prepare_inspect",
     title: "Inspect preview target readiness",
-    description: "Read-only target/runtime/system/presentation preflight for the Web or Windows project-prepare handoff. It never packs, activates, exports, or creates an output directory; use project prepare after this check when a new generation is authorized.",
+    description: "Target/runtime/system/presentation preflight for the Web or Windows project-prepare handoff. It never packs, activates, exports, or creates an output directory; like every project reader it only refreshes out-of-date declared imports. Use project prepare after this check when a new generation is authorized.",
     input_schema: || {
         object_schema(json!({
             "properties": {
