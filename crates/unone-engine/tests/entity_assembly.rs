@@ -54,7 +54,7 @@ fn spawn_rejects_typos_reserved_fields_and_invalid_values_without_creating() {
     assert!(failure(r#"api.entity.spawn("fish", {sprite={asset="a", size={x=0,y=1}}})"#).contains("SCENE_SPRITE_INVALID"));
     assert!(failure(r#"api.entity.spawn("fish", {rigidbody={mass=-1}})"#).contains("SCENE_PHYSICS_INVALID"));
     assert!(failure(r#"api.entity.spawn("fish", {sprite={asset="a"}, shader_material="glow"})"#).contains("SHADER_MATERIAL_REFERENCE_INVALID"));
-    assert!(failure(r#"api.entity.spawn("fish", {transform={x=0/0,y=0}})"#).len() > 0);
+    assert!(!failure(r#"api.entity.spawn("fish", {transform={x=0/0,y=0}})"#).is_empty());
 }
 
 #[test]

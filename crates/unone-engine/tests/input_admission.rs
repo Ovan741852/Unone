@@ -95,8 +95,7 @@ fn conflicting_pending_input_is_rejected_without_replacing_any_accepted_event() 
     let mut replacement = frame.clone();
     replacement.ui_text_inputs.get_mut("name").unwrap().text = "replacement".into();
     assert_eq!(runtime.tick_with_input(&replacement).unwrap_err().code, "INPUT_UI_PENDING");
-    let mut replacement = InputFrame::default();
-    replacement.physical = frame.physical.clone();
+    let mut replacement = InputFrame { physical: frame.physical.clone(), ..Default::default() };
     replacement.physical.as_mut().unwrap().epoch = 7;
     assert!(runtime.tick_with_input(&replacement).unwrap_err().explanation.contains("ALREADY_QUEUED"));
     runtime.complete_spatial_task(task.id, unone_engine::spatial::execute_cpu(&task.batch).unwrap()).unwrap();

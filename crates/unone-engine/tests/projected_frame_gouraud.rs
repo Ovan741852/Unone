@@ -12,7 +12,7 @@ depth={test=true,write=true,compare='less_equal'},sampler={min='nearest',mag='ne
 local f={profile='rgb8_encoded_rebuild_v1',initial={rgb8={17,24,39},depth=1},draws={{id='gradient',texture='texture://test',vertices=v,indices=ix,clip_policy='clip',material=m}}}
 "#;
 fn load(body:&str)->EngineRuntime {
-    EngineRuntime::load_source("gouraud-profile","main.luau",&format!("{FIXTURE}\n{body}"),None).unwrap()
+    EngineRuntime::load_source("gouraud-profile","main.luau",format!("{FIXTURE}\n{body}"),None).unwrap()
 }
 #[test]
 fn old_profile_still_rejects_varying_rgba_new_profile_preserves_every_vertex() {

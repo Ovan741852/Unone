@@ -93,7 +93,9 @@ fn misuse_fails_with_a_named_reason() {
         .unwrap();
         runtime.semantic_observations()["error"].as_str().unwrap().to_string()
     };
-    let cases: Vec<(&str, serde_json::Value, Vec<(&str, &[u8])>, &str)> = vec![
+    // A call, its declarations and data, and the reason its failure must name.
+    type Case = (&'static str, serde_json::Value, Vec<(&'static str, &'static [u8])>, &'static str);
+    let cases: Vec<Case> = vec![
         (r#"api.assets.load("data://missing")"#, serde_json::json!([]), vec![], "ASSET_ID_NOT_DECLARED"),
         (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "zip")]), vec![("data://a", b"x")], "ASSET_LOADER_UNKNOWN"),
         (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "json")]), vec![("data://a", b"{\"a\":")], "ASSET_JSON_INVALID"),

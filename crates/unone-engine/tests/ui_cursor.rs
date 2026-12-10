@@ -2,7 +2,7 @@ use unone_engine::EngineRuntime;
 use serde_json::json;
 
 fn runtime(body:&str)->EngineRuntime {
-    EngineRuntime::load_source("cursor","main.luau",&format!(
+    EngineRuntime::load_source("cursor","main.luau",format!(
         "return {{start=function(api) {body} end,update=function()end}}"),None).unwrap()
 }
 

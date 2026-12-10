@@ -24,7 +24,7 @@ fn staged(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> { BTreeMap::from([(SCRIPT_B
 #[test]
 fn a_leading_tab_is_source_text_not_bytecode() {
     // Chunk auto-detection used to read any first byte below '\n' as bytecode.
-    load("\treturn {start=function()end,update=function()end}", None, BTreeMap::new()).ok().expect("load");
+    load("\treturn {start=function()end,update=function()end}", None, BTreeMap::new()).expect("load");
 }
 
 #[test]

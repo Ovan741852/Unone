@@ -18,7 +18,7 @@ local f={profile='rgb8_encoded_rebuild_v1',initial={rgb8={17,24,39},depth=1},dra
 "#;
 
 fn load(body:&str)->EngineRuntime {
-    EngineRuntime::load_source("frame-test","main.luau",&format!("{FIXTURE}\n{body}"),None).unwrap()
+    EngineRuntime::load_source("frame-test","main.luau",format!("{FIXTURE}\n{body}"),None).unwrap()
 }
 fn snapshot(r:&EngineRuntime)->Value {serde_json::to_value(r.observe()).unwrap()}
 
