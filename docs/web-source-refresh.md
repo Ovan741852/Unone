@@ -28,7 +28,11 @@ node scripts/refresh-official-web.mjs --project <game-project> `
 ```
 
 The host fingerprint covers the authoritative Rust `WEB_FILES` inventory and its
-relevant source contracts. A commit argument is a caller-supplied label; the
+relevant source contracts: the files it lists, the Effekseer vendor files when
+they are present, `web/player/index.html`, the
+exporter module (`crates/unone-cli/src/export.rs` and everything under
+`export/`), the hosts module (`hosts.rs` and `hosts/`) and the engine's
+`systems.rs`. A commit argument is a caller-supplied label; the
 exact relevant file hashes independently pin what was read. The selected
 runtime must be production, clean-source, opt2, contain the actual sprite
 resource ABI, and omit developer exports. Metadata and actual JS/WASM bytes are
