@@ -108,7 +108,7 @@ impl NativeTools {
         runtime: &mut EngineRuntime,
         mut capture: impl FnMut(
             &WorldSnapshot,
-            crate::native_capture::CaptureRequest,
+            super::renderer::CaptureRequest,
         ) -> Result<Value, String>,
     ) {
         for _ in 0..16 {
@@ -118,7 +118,7 @@ impl NativeTools {
             let result = if Instant::now() > pending.deadline {
                 failure("REQUEST_EXPIRED", "Native request expired before execution")
             } else if pending.request["method"] == "screenshot" {
-                match serde_json::from_value::<crate::native_capture::CaptureRequest>(
+                match serde_json::from_value::<super::renderer::CaptureRequest>(
                     pending.request,
                 )
                 .map_err(|e| e.to_string())
@@ -198,27 +198,27 @@ fn serve(
         let file: Option<(&str, &[u8])> = match path {
             "/" => Some((
                 "text/html; charset=utf-8",
-                include_bytes!("../../../web/developer/native.html"),
+                include_bytes!("../../../../web/developer/native.html"),
             )),
             "/native.js" => Some((
                 "text/javascript",
-                include_bytes!("../../../web/developer/native.js"),
+                include_bytes!("../../../../web/developer/native.js"),
             )),
             "/api.js" => Some((
                 "text/javascript",
-                include_bytes!("../../../web/developer/api.js"),
+                include_bytes!("../../../../web/developer/api.js"),
             )),
             "/asset-usages.js" => Some((
                 "text/javascript",
-                include_bytes!("../../../web/developer/asset-usages.js"),
+                include_bytes!("../../../../web/developer/asset-usages.js"),
             )),
             "/panel.js" => Some((
                 "text/javascript",
-                include_bytes!("../../../web/developer/panel.js"),
+                include_bytes!("../../../../web/developer/panel.js"),
             )),
             "/panel.css" => Some((
                 "text/css",
-                include_bytes!("../../../web/developer/panel.css"),
+                include_bytes!("../../../../web/developer/panel.css"),
             )),
             _ => None,
         };
@@ -534,13 +534,13 @@ mod tests {
     use super::*;
     #[test]
     fn native_panel_api_invokes_the_same_lua_registry_and_steps_exactly() {
-        let source = include_str!("../../../tests/host-parity-project/main.luau");
+        let source = include_str!("../../../../tests/host-parity-project/main.luau");
         let project: Value = serde_json::from_str(include_str!(
-            "../../../tests/host-parity-project/project.unone.json"
+            "../../../../tests/host-parity-project/project.unone.json"
         ))
         .unwrap();
         let scene: Value = serde_json::from_str(include_str!(
-            "../../../tests/host-parity-project/scene.json"
+            "../../../../tests/host-parity-project/scene.json"
         ))
         .unwrap();
         let payload = json!({"config":project,"script":source,"scene":scene});

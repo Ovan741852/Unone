@@ -38,8 +38,9 @@ impl CaptureRequest {
         ))
     }
 }
-impl crate::Renderer {
-    pub fn capture(
+impl super::Renderer {
+    /// A fresh render of `snapshot` at the request's size, as a PNG data URL.
+    pub(in crate::preview) fn capture(
         &mut self,
         snapshot: &WorldSnapshot,
         request: CaptureRequest,
@@ -53,12 +54,21 @@ impl crate::Renderer {
             wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
             _ => return Err("CAPTURE_UNSUPPORTED: native surface is not RGBA/BGRA8".into()),
         };
-        let vertices = self.vertices(snapshot);
-        self.ensure_vertex_buffer(vertices.len());
-        if !vertices.is_empty() {
-            self.queue
-                .write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+        let vertex_count = self.upload_vertices(snapshot);
+        let mut pixels = self.render_offscreen(vertex_count, width, height)?;
+        if bgra {
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
         }
+        let png_bytes = encode_png(&pixels, width, height)?;
+        Ok(
+            json!({"host":"native","mime_type":"image/png","width":width,"height":height,"frame":snapshot.frame,"observation_digest":unone_engine::observation_digest(snapshot).map_err(|e|e.to_string())?,"data_url":format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png_bytes)),"scope":"game_viewport","includes_ui":false,"source":"native_renderer","note":"Fresh render of this simulation frame using the same native draw path; no tick, desktop chrome or developer panel. Native renderer capabilities may differ from Web."}),
+        )
+    }
+    /// Draw into an offscreen texture of the surface format and read it back
+    /// as tightly packed rows.
+    fn render_offscreen(&self, vertex_count: u32, width: u32, height: u32) -> Result<Vec<u8>, String> {
         let size = wgpu::Extent3d {
             width,
             height,
@@ -88,7 +98,7 @@ impl crate::Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("unone-capture-encoder"),
             });
-        self.draw_pass(&mut encoder, &view, vertices.len() as u32);
+        self.draw_pass(&mut encoder, &view, vertex_count);
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -102,6 +112,16 @@ impl crate::Renderer {
             size,
         );
         let submission = self.queue.submit([encoder.finish()]);
+        self.read_rows(&buffer, submission, width * 4, stride)
+    }
+    /// Wait for the readback, then drop each row's alignment padding.
+    fn read_rows(
+        &self,
+        buffer: &wgpu::Buffer,
+        submission: wgpu::SubmissionIndex,
+        row_bytes: u32,
+        stride: u32,
+    ) -> Result<Vec<u8>, String> {
         let (send, receive) = std::sync::mpsc::sync_channel(1);
         buffer
             .slice(..)
@@ -122,33 +142,29 @@ impl crate::Renderer {
             .slice(..)
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        let mut pixels = Vec::with_capacity(mapped.len() / stride as usize * row_bytes as usize);
         for row in mapped.chunks_exact(stride as usize) {
-            pixels.extend_from_slice(&row[..width as usize * 4]);
+            pixels.extend_from_slice(&row[..row_bytes as usize]);
         }
         drop(mapped);
         buffer.unmap();
-        if bgra {
-            for pixel in pixels.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-        }
-        let mut png_bytes = vec![];
-        {
-            let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder.set_compression(png::Compression::Fast);
-            encoder
-                .write_header()
-                .map_err(|e| e.to_string())?
-                .write_image_data(&pixels)
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(
-            json!({"host":"native","mime_type":"image/png","width":width,"height":height,"frame":snapshot.frame,"observation_digest":unone_engine::observation_digest(snapshot).map_err(|e|e.to_string())?,"data_url":format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png_bytes)),"scope":"game_viewport","includes_ui":false,"source":"native_renderer","note":"Fresh render of this simulation frame using the same native draw path; no tick, desktop chrome or developer panel. Native renderer capabilities may differ from Web."}),
-        )
+        Ok(pixels)
     }
+}
+fn encode_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut png_bytes = vec![];
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        encoder
+            .write_header()
+            .map_err(|e| e.to_string())?
+            .write_image_data(pixels)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(png_bytes)
 }
 #[cfg(test)]
 mod tests {
