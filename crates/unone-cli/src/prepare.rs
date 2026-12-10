@@ -13,9 +13,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use unone_engine::{ActionSuggestion, Diagnostic, EngineResult};
+use unone_engine::{Diagnostic, EngineResult};
 
 use crate::{sdk, sync};
+
+mod diagnostics;
+use diagnostics::{preflight_action, preflight_diagnostic, prepare_diagnostic};
 
 pub(crate) const SCHEMA: &str = "unone.project-prepare.v1";
 pub(crate) const PREFLIGHT_SCHEMA: &str = "unone.project-prepare-preflight.v1";
@@ -159,33 +162,9 @@ pub(crate) fn project_prepare(
     };
     let mut report = ProjectPrepareReport::new(target, project, &output);
 
-    if !matches!(target, "web" | "windows") {
-        report.status = "preflight_failed".to_string();
-        return failed(
-            report,
-            Diagnostic::error(
-                "PROJECT_PREPARE_TARGET_UNSUPPORTED",
-                "Project prepare target is unsupported",
-                format!(
-                    "project prepare supports only web and windows, not {target}. Choose --target web or --target windows; Android packaging and iOS remain separate workflows."
-                ),
-            ),
-        );
-    }
-
-    if path_exists_including_link(&output) {
-        report.status = "output_rejected".to_string();
-        return failed(
-            report,
-            Diagnostic::error(
-                "PROJECT_PREPARE_OUTPUT_EXISTS",
-                "Preparation output already exists",
-                format!(
-                    "{} is an existing file, directory, or link. Preparation only writes a new output generation; choose a new directory so an existing generation cannot be overwritten.",
-                    output.display()
-                ),
-            ),
-        );
+    if let Some((status, diagnostic)) = rejected_request(target, &output) {
+        report.status = status.to_string();
+        return failed(report, diagnostic);
     }
 
     let selection = match sdk::preflight(project, sdk_root, target, runtime_id, development) {
@@ -207,6 +186,49 @@ pub(crate) fn project_prepare(
     };
     report.runtime = Some(selection.report());
 
+    prepare_generation(report, project, &output, &selection, request)
+}
+
+/// A target prepare does not support, or an output that already exists:
+/// the status the report takes, and why.
+fn rejected_request(target: &str, output: &Path) -> Option<(&'static str, Diagnostic)> {
+    if !matches!(target, "web" | "windows") {
+        return Some((
+            "preflight_failed",
+            Diagnostic::error(
+                "PROJECT_PREPARE_TARGET_UNSUPPORTED",
+                "Project prepare target is unsupported",
+                format!(
+                    "project prepare supports only web and windows, not {target}. Choose --target web or --target windows; Android packaging and iOS remain separate workflows."
+                ),
+            ),
+        ));
+    }
+    if path_exists_including_link(output) {
+        return Some((
+            "output_rejected",
+            Diagnostic::error(
+                "PROJECT_PREPARE_OUTPUT_EXISTS",
+                "Preparation output already exists",
+                format!(
+                    "{} is an existing file, directory, or link. Preparation only writes a new output generation; choose a new directory so an existing generation cannot be overwritten.",
+                    output.display()
+                ),
+            ),
+        ));
+    }
+    None
+}
+
+/// Sync the project, export a complete generation into the new output, then
+/// verify what a host may launch from it.
+fn prepare_generation(
+    mut report: ProjectPrepareReport,
+    project: &Path,
+    output: &Path,
+    selection: &sdk::SdkSelection,
+    request: RuntimeRequest<'_>,
+) -> EngineResult<ProjectPrepareReport> {
     let synchronized = sync::sync_project(project);
     report.sync = synchronized.value;
     let mut result = EngineResult::success(report);
@@ -216,22 +238,18 @@ pub(crate) fn project_prepare(
         return sync_failed(result);
     }
 
-    let exported = match sdk::export(project, &output, sdk_root, target, runtime_id, development) {
+    let exported = match sdk::export(project, output, request.sdk_root, request.target, request.id, request.development) {
         Ok(value) => value,
         Err(error) => {
-            if let Some(report) = result.value.as_mut() {
-                report.status = "export_failed".to_string();
-            }
-            result.ok = false;
-            result.diagnostics.push(prepare_diagnostic(
+            let diagnostic = prepare_diagnostic(
                 "export",
                 &error,
                 project,
-                &output,
+                output,
                 request,
                 "Fix the reported export input or runtime issue and retry with a new output directory.",
-            ));
-            return result;
+            );
+            return stopped(result, "export_failed", diagnostic);
         }
     };
     result.diagnostics.extend(crate::font_subset::diagnostics(&exported));
@@ -244,24 +262,26 @@ pub(crate) fn project_prepare(
         }
     }
 
-    let launch = match launch_descriptor(&selection, &output, &exported, development) {
+    let launch = match launch_descriptor(selection, output, &exported, request.development) {
         Ok(launch) => launch,
         Err(error) => {
-            if let Some(report) = result.value.as_mut() {
-                report.status = "launch_failed".to_string();
-            }
-            result.ok = false;
-            result.diagnostics.push(prepare_diagnostic(
+            let diagnostic = prepare_diagnostic(
                 "launch",
                 &error,
                 project,
-                &output,
+                output,
                 request,
                 "Keep the generated output for inspection, or remove it and retry after repairing the verified runtime/export manifest.",
-            ));
-            return result;
+            );
+            return stopped(result, "launch_failed", diagnostic);
         }
     };
+    mark_ready(&mut result, launch, output, request.target);
+    result
+}
+
+/// The prepared output is ready: the report takes the launch and its root.
+fn mark_ready(result: &mut EngineResult<ProjectPrepareReport>, launch: Value, output: &Path, target: &str) {
     let launch_root = launch
         .get("root")
         .or_else(|| launch.get("cwd"))
@@ -282,6 +302,19 @@ pub(crate) fn project_prepare(
         target,
         output.display()
     ));
+}
+
+/// Stop at a failed stage, the report taking that status.
+fn stopped(
+    mut result: EngineResult<ProjectPrepareReport>,
+    status: &str,
+    diagnostic: Diagnostic,
+) -> EngineResult<ProjectPrepareReport> {
+    if let Some(report) = result.value.as_mut() {
+        report.status = status.to_string();
+    }
+    result.ok = false;
+    result.diagnostics.push(diagnostic);
     result
 }
 
@@ -316,61 +349,72 @@ fn launch_descriptor(
         }
         "windows" => {
             ensure!(!development, "NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE");
-            let export_manifest = read_export_manifest(&output)?;
-            ensure!(
-                export_manifest["target"] == "windows"
-                    && export_manifest["profile"] == "release"
-                    && export_manifest["dev_tools"] == false
-                    && export_manifest["preview_tools"] == false,
-                "PREPARE_EXPORT_MANIFEST_INVALID: Windows export manifest is not a release native package"
-            );
-            let verified = sdk::verified_windows_executable(selection)?;
-            sdk::ensure_windows_runtime_executable_path(&verified.path)?;
-            let relative = verified.relative;
-            let expected_hash = verified.sha256;
-            let relative_text = relative.to_string_lossy().replace('\\', "/");
-            let entry = export_manifest["files"]
-                .as_array()
-                .and_then(|files| {
-                    files.iter().find(|file| {
-                        file["path"].as_str() == Some(relative_text.as_str())
-                    })
-                })
-                .context("PREPARE_EXPORT_MANIFEST_INVALID: verified executable is absent from export.json")?;
-            ensure!(
-                entry["sha256"].as_str().is_some_and(|hash| hash.eq_ignore_ascii_case(&expected_hash)),
-                "PREPARE_EXPORT_MANIFEST_INVALID: export.json executable hash does not match runtime.json"
-            );
-            let exported_executable = output.join(&relative);
-            let bytes = fs::read(&exported_executable).with_context(|| {
-                format!(
-                    "PREPARE_EXECUTABLE_MISSING: {}",
-                    exported_executable.display()
-                )
-            })?;
-            ensure!(
-                digest(&bytes).eq_ignore_ascii_case(&expected_hash),
-                "PREPARE_EXECUTABLE_HASH_MISMATCH: exported executable is not the verified runtime"
-            );
-            let exported_executable = exported_executable
-                .canonicalize()
-                .context("PREPARE_EXECUTABLE_MISSING: executable cannot be resolved")?;
-            ensure!(
-                exported_executable.starts_with(&output),
-                "PREPARE_EXECUTABLE_PATH_INVALID: executable escapes the output directory"
-            );
-            let root = output.display().to_string();
-            let executable = verified.path.display().to_string();
-            Ok(json!({
-                "kind": "native",
-                "executable": executable,
-                "executable_source": "sdk-runtime",
-                "args": ["--root", root],
-                "cwd": root,
-            }))
+            native_launch(selection, &output)
         }
         other => bail!("PREPARE_TARGET_UNSUPPORTED: {other}"),
     }
+}
+
+/// The verified runtime executable a host launches for a Windows export,
+/// once export.json and the exported copy both match it.
+fn native_launch(selection: &sdk::SdkSelection, output: &Path) -> Result<Value> {
+    let export_manifest = read_export_manifest(output)?;
+    ensure!(
+        export_manifest["target"] == "windows"
+            && export_manifest["profile"] == "release"
+            && export_manifest["dev_tools"] == false
+            && export_manifest["preview_tools"] == false,
+        "PREPARE_EXPORT_MANIFEST_INVALID: Windows export manifest is not a release native package"
+    );
+    let verified = sdk::verified_windows_executable(selection)?;
+    sdk::ensure_windows_runtime_executable_path(&verified.path)?;
+    check_exported_executable(output, &export_manifest, &verified.relative, &verified.sha256)?;
+    let root = output.display().to_string();
+    let executable = verified.path.display().to_string();
+    Ok(json!({
+        "kind": "native",
+        "executable": executable,
+        "executable_source": "sdk-runtime",
+        "args": ["--root", root],
+        "cwd": root,
+    }))
+}
+
+/// export.json lists the verified executable with its hash, and the exported
+/// copy has those bytes and stays inside the output.
+fn check_exported_executable(output: &Path, export_manifest: &Value, relative: &Path, expected_hash: &str) -> Result<()> {
+    let relative_text = relative.to_string_lossy().replace('\\', "/");
+    let entry = export_manifest["files"]
+        .as_array()
+        .and_then(|files| {
+            files.iter().find(|file| {
+                file["path"].as_str() == Some(relative_text.as_str())
+            })
+        })
+        .context("PREPARE_EXPORT_MANIFEST_INVALID: verified executable is absent from export.json")?;
+    ensure!(
+        entry["sha256"].as_str().is_some_and(|hash| hash.eq_ignore_ascii_case(expected_hash)),
+        "PREPARE_EXPORT_MANIFEST_INVALID: export.json executable hash does not match runtime.json"
+    );
+    let exported_executable = output.join(relative);
+    let bytes = fs::read(&exported_executable).with_context(|| {
+        format!(
+            "PREPARE_EXECUTABLE_MISSING: {}",
+            exported_executable.display()
+        )
+    })?;
+    ensure!(
+        digest(&bytes).eq_ignore_ascii_case(expected_hash),
+        "PREPARE_EXECUTABLE_HASH_MISMATCH: exported executable is not the verified runtime"
+    );
+    let exported_executable = exported_executable
+        .canonicalize()
+        .context("PREPARE_EXECUTABLE_MISSING: executable cannot be resolved")?;
+    ensure!(
+        exported_executable.starts_with(output),
+        "PREPARE_EXECUTABLE_PATH_INVALID: executable escapes the output directory"
+    );
+    Ok(())
 }
 
 fn read_export_manifest(output: &Path) -> Result<Value> {
@@ -419,141 +463,10 @@ fn sync_failed(
     result
 }
 
-fn preflight_diagnostic(
-    stage: &str,
-    error: &anyhow::Error,
-    project: &Path,
-    request: RuntimeRequest<'_>,
-    recovery: &str,
-) -> Diagnostic {
-    preflight_action(
-        prepare_diagnostic(stage, error, project, Path::new("<not-created>"), request, recovery),
-        project,
-        request,
-    )
-}
-
-fn preflight_action(mut diagnostic: Diagnostic, project: &Path, request: RuntimeRequest<'_>) -> Diagnostic {
-    diagnostic.facts["requested_sdk_root"] = json!(request.sdk_root);
-    // Preserve useful read-only discovery actions; only the mutating retry
-    // belongs to prepare and must never leak into preflight with a fake output.
-    diagnostic.suggested_actions.retain(|action| action.action != "retry_project_prepare");
-    let project_path = project.to_string_lossy();
-    let command = {
-        let mut args = selected_sdk_args(&diagnostic);
-        args.extend(["--project", &project_path, "--json", "project", "preflight"]);
-        args.extend(request.args());
-        diagnostic_command(&args)
-    };
-    diagnostic.suggested_actions.push(ActionSuggestion {
-        action: "retry_project_preflight".to_string(),
-        description: format!(
-            "Re-run the read-only project preflight for the concrete {} target; it never creates an output directory.", request.target
-        ),
-        command: Some(command),
-    });
-    diagnostic
-}
-
-fn selected_sdk_args(diagnostic: &Diagnostic) -> Vec<&str> {
-    diagnostic.facts["runtime_selection"]["sdk_root"].as_str()
-        .or_else(|| diagnostic.facts["requested_sdk_root"].as_str())
-        .map(|root| vec!["--sdk", root])
-        .unwrap_or_default()
-}
-
-/// Recovery commands must work when a portable SDK's CLI is not on PATH.
-/// Values are shell literals, never interpolated PowerShell or POSIX source.
-fn diagnostic_command(args: &[&str]) -> String {
-    fn quote(value: &str) -> String {
-        let escaped = if cfg!(windows) { value.replace('\'', "''") } else { value.replace('\'', "'\\''") };
-        format!("'{escaped}'")
-    }
-    let mut command = match std::env::current_exe() {
-        Ok(path) => format!("{}{}", if cfg!(windows) { "& " } else { "" }, quote(&path.to_string_lossy())),
-        Err(_) => "game".to_string(),
-    };
-    for arg in args {
-        command.push(' ');
-        if !arg.is_empty() && arg.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte)) {
-            command.push_str(arg);
-        } else { command.push_str(&quote(arg)); }
-    }
-    command
-}
-
-fn prepare_diagnostic(
-    stage: &str,
-    error: &anyhow::Error,
-    project: &Path,
-    output: &Path,
-    request: RuntimeRequest<'_>,
-    recovery: &str,
-) -> Diagnostic {
-    let raw = format!("{error:#}");
-    let cause_code = if error.is::<sdk::RuntimeUnavailable>() {
-        "SDK_RUNTIME_UNAVAILABLE"
-    } else { raw
-        .split(|character: char| character == ':' || character.is_whitespace())
-        .next()
-        .filter(|code| {
-            !code.is_empty()
-                && code.chars().all(|character| {
-                    character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit()
-                })
-        })
-        .unwrap_or("PROJECT_PREPARE_FAILED") };
-    let mut diagnostic = Diagnostic::error(
-        cause_code,
-        format!("Project prepare {stage} failed"),
-        format!("{raw}. Recovery: {recovery}"),
-    );
-    diagnostic.facts = json!({
-        "schema": SCHEMA,
-        "stage": stage,
-        "project": project,
-        "output": output,
-        "cause": raw,
-        "target": request.target,
-        "variant": if request.development { "development" } else { "production" },
-        "requested_runtime_id": request.id,
-        "requested_sdk_root": request.sdk_root,
-    });
-    if let Some(mismatch) = error.downcast_ref::<sdk::RuntimeUnavailable>() {
-        diagnostic.facts["runtime_selection"] = json!(mismatch);
-        diagnostic.suggested_actions.extend([
-            ActionSuggestion {
-                action: "inspect_sdk_runtimes".to_string(),
-                description: "Inspect the installed target, variant, compiled systems and exact runtime package versions before choosing a compatible runtime pack.".to_string(),
-                command: Some(diagnostic_command(&["--sdk", &mismatch.sdk_root.to_string_lossy(), "sdk", "inspect", "--json"])),
-            },
-            ActionSuggestion {
-                action: "inspect_project_systems".to_string(),
-                description: "Review enabled project systems. Explicitly disable only systems the game does not use, or install a runtime supporting all required systems and package versions. Keep required package declarations intact.".to_string(),
-                command: Some(diagnostic_command(&["--project", &project.to_string_lossy(), "--json", "systems", "list"])),
-            },
-        ]);
-    }
-    let project_path = project.to_string_lossy();
-    let output_path = output.to_string_lossy();
-    let command = {
-        let mut args = selected_sdk_args(&diagnostic);
-        args.extend(["--project", &project_path, "--json", "project", "prepare"]);
-        args.extend(request.args());
-        args.extend(["--output", &output_path]);
-        diagnostic_command(&args)
-    };
-    diagnostic.suggested_actions.push(ActionSuggestion {
-        action: "retry_project_prepare".to_string(),
-        description: recovery.to_string(),
-        command: Some(command),
-    });
-    diagnostic
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::diagnostics::diagnostic_command;
     use std::io::Write;
     use tempfile::tempdir;
 
