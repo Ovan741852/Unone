@@ -27,6 +27,16 @@ pub struct SpatialGpuExecutor {
     last_profile: Option<SpatialExecutionProfile>,
 }
 
+/// One batch's GPU buffers.
+struct Buffers {
+    bodies: wgpu::Buffer,
+    queries: wgpu::Buffer,
+    params: wgpu::Buffer,
+    output: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    result_size: u64,
+}
+
 impl SpatialGpuExecutor {
     pub fn new() -> Result<Self, String> {
         pollster::block_on(Self::new_async())
@@ -93,18 +103,56 @@ impl SpatialGpuExecutor {
         }
         let memory_scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation_scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let result = (|| {
+        let result = self.dispatch(batch, profile);
+        let validation_error = pollster::block_on(validation_scope.pop());
+        let memory_error = pollster::block_on(memory_scope.pop());
+        if let Some(error) = validation_error.or(memory_error) {
+            return Err(format!("spatial GPU execution: {error}"));
+        }
+        result
+    }
+
+    /// Packs and uploads the batch, runs the query kernel and reads its results
+    /// back, timing each phase.
+    fn dispatch(&self, batch: &SpatialBatch, profile: &mut SpatialExecutionProfile) -> Result<SpatialBatchResult, String> {
         let started = Instant::now();
         let body_data = pack_bodies(batch);
         let query_data = pack_queries(batch);
         profile.phases_ms.packing = Some(ms(started));
         profile.upload_bytes = ((body_data.len() + query_data.len() + 4) * 4) as u64;
         let started = Instant::now();
+        let buffers = self.upload(batch, &body_data, &query_data);
+        profile.phases_ms.upload = Some(ms(started));
+        profile.readback_bytes = buffers.result_size;
+        let started = Instant::now();
+        let submission = self.submit(batch, &buffers);
+        profile.phases_ms.encode_submit = Some(ms(started));
+        let started = Instant::now();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        buffers.readback.slice(..).map_async(wgpu::MapMode::Read, move |value| { let _ = sender.send(value); });
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission), timeout: Some(Duration::from_secs(30)),
+        }).map_err(|error| format!("spatial GPU wait: {error}"))?;
+        receiver.recv_timeout(Duration::from_secs(1))
+            .map_err(|error| format!("spatial GPU readback: {error}"))?
+            .map_err(|error| format!("spatial GPU map: {error}"))?;
+        profile.phases_ms.readback_wait = Some(ms(started));
+        let started = Instant::now();
+        let mapped = buffers.readback.slice(..).get_mapped_range().map_err(|error| error.to_string())?;
+        let decoded = decode_results(batch.version, batch.queries.len(), bytemuck::cast_slice(&mapped));
+        drop(mapped);
+        buffers.readback.unmap();
+        profile.phases_ms.decode = Some(ms(started));
+        decoded
+    }
+
+    /// The batch's input buffers, its result buffer and the readback copy.
+    fn upload(&self, batch: &SpatialBatch, body_data: &[u32], query_data: &[u32]) -> Buffers {
         let input = |label, words: &[u32]| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label), contents: bytemuck::cast_slice(words), usage: wgpu::BufferUsages::STORAGE,
         });
-        let bodies = input("Spatial bodies", &body_data);
-        let queries = input("Spatial queries", &query_data);
+        let bodies = input("Spatial bodies", body_data);
+        let queries = input("Spatial queries", query_data);
         let params = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Spatial counts"),
             contents: bytemuck::cast_slice(&[batch.bodies.len() as u32, batch.queries.len() as u32, 0, 0]),
@@ -119,16 +167,18 @@ impl SpatialGpuExecutor {
             label: Some("Spatial readback"), size: result_size,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false,
         });
-        profile.phases_ms.upload = Some(ms(started));
-        profile.readback_bytes = result_size;
-        let started = Instant::now();
+        Buffers { bodies, queries, params, output, readback, result_size }
+    }
+
+    /// Encodes the query dispatch and the copy into the readback buffer, and submits them.
+    fn submit(&self, batch: &SpatialBatch, buffers: &Buffers) -> wgpu::SubmissionIndex {
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Spatial batch buffers"), layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: bodies.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: queries.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: output.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: buffers.bodies.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: buffers.queries.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: buffers.output.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: buffers.params.as_entire_binding() },
             ],
         });
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Spatial dispatch") });
@@ -138,33 +188,8 @@ impl SpatialGpuExecutor {
             pass.set_bind_group(0, &bind_group, &[]);
             pass.dispatch_workgroups((batch.queries.len() as u32).div_ceil(64), 1, 1);
         }
-        encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, result_size);
-        let submission = self.queue.submit([encoder.finish()]);
-        profile.phases_ms.encode_submit = Some(ms(started));
-        let started = Instant::now();
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |value| { let _ = sender.send(value); });
-        self.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(submission), timeout: Some(Duration::from_secs(30)),
-        }).map_err(|error| format!("spatial GPU wait: {error}"))?;
-        receiver.recv_timeout(Duration::from_secs(1))
-            .map_err(|error| format!("spatial GPU readback: {error}"))?
-            .map_err(|error| format!("spatial GPU map: {error}"))?;
-        profile.phases_ms.readback_wait = Some(ms(started));
-        let started = Instant::now();
-        let mapped = readback.slice(..).get_mapped_range().map_err(|error| error.to_string())?;
-        let decoded = decode_results(batch.version, batch.queries.len(), bytemuck::cast_slice(&mapped));
-        drop(mapped);
-        readback.unmap();
-        profile.phases_ms.decode = Some(ms(started));
-        decoded
-        })();
-        let validation_error = pollster::block_on(validation_scope.pop());
-        let memory_error = pollster::block_on(memory_scope.pop());
-        if let Some(error) = validation_error.or(memory_error) {
-            return Err(format!("spatial GPU execution: {error}"));
-        }
-        result
+        encoder.copy_buffer_to_buffer(&buffers.output, 0, &buffers.readback, 0, buffers.result_size);
+        self.queue.submit([encoder.finish()])
     }
 }
 
