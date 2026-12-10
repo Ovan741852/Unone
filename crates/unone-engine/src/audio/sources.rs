@@ -80,7 +80,7 @@ impl AudioBus {
     ) -> Result<String, String> {
         let (volume, speed) = self.check(asset, options)?;
         let handle = self.allocate_handle();
-        self.events.push(play_event(&handle, asset, options, (volume, speed), false, frame));
+        self.events.push(play_event(&handle, asset, options, (volume, speed), (false, false), frame));
         Ok(handle)
     }
 
@@ -190,7 +190,7 @@ impl AudioBus {
             phase_started_frame: frame,
             phase_frames: fade_in,
         });
-        self.events.push(play_event(&handle, asset, options, (volume, speed), true, frame));
+        self.events.push(play_event(&handle, asset, options, (volume, speed), (true, once), frame));
         Ok(handle)
     }
 
@@ -223,6 +223,7 @@ impl AudioBus {
             entity: source.entity.clone(),
             pan: source.pan,
             looping: true,
+            once: source.once,
             frame,
         };
         if fade_out == 0 {
@@ -334,7 +335,7 @@ fn play_event(
     asset: &str,
     options: &AudioOptions,
     (volume, speed): (f64, f64),
-    looping: bool,
+    (looping, once): (bool, bool),
     frame: u64,
 ) -> AudioEvent {
     AudioEvent {
@@ -348,6 +349,7 @@ fn play_event(
         entity: options.entity.clone(),
         pan: options.pan.unwrap_or(0.0),
         looping,
+        once,
         frame,
     }
 }

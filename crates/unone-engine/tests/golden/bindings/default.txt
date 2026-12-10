@@ -4580,10 +4580,10 @@ off audio:stopAll() -> err error "runtime error: SYSTEM_DISABLED: system 'audio'
 off audio.stopAll(extra) -> err error "runtime error: SYSTEM_DISABLED: system 'audio' is disabled in project.unone.json, so api.audio.stopAll is unavailable. To use it, run game systems set --id audio --enabled true." tb#9278abd5
 update audio.voice() -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
 update audio.voice(nil) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
-update audio.voice(int) -> ok ("audio-1") | state 17b3509d14ac
-update audio.voice(float) -> ok ("audio-1") | state 27aa0f245d9b
-update audio.voice(numstr) -> ok ("audio-1") | state 7341f215af88
-update audio.voice(id) -> ok ("audio-1") | state 08b1e6f38bdf
+update audio.voice(int) -> ok ("audio-1") | state a01af45f450e
+update audio.voice(float) -> ok ("audio-1") | state e72be892ae39
+update audio.voice(numstr) -> ok ("audio-1") | state 2d633cbd655d
+update audio.voice(id) -> ok ("audio-1") | state bb7f006d98fc
 update audio.voice(true) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got boolean" tb#9278abd5
 update audio.voice(empty) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(proxy) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
@@ -4611,16 +4611,16 @@ update audio.voice(id, int) -> err error "runtime error: api.audio.voice: argume
 update audio.voice(id, float) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got number" tb#9278abd5
 update audio.voice(id, numstr) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, true) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got boolean" tb#9278abd5
-update audio.voice(id, empty) -> ok ("audio-1") | state 08b1e6f38bdf
-update audio.voice(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 08b1e6f38bdf
+update audio.voice(id, empty) -> ok ("audio-1") | state bb7f006d98fc
+update audio.voice(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state bb7f006d98fc
 update audio.voice(id, fn) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got function" tb#9278abd5
 update audio.voice(id, buf) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got buffer" tb#9278abd5
-update audio.voice(id3) -> ok ("audio-1") | state 26329d8f7bdf
-update audio.voice(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 26329d8f7bdf
+update audio.voice(id3) -> ok ("audio-1") | state 3c8a4ec5c7d7
+update audio.voice(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 3c8a4ec5c7d7
 update audio.voice(id, numstr, proxy) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, id, proxy) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, int, int) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got number" tb#9278abd5
-update audio.voice(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 08b1e6f38bdf
+update audio.voice(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state bb7f006d98fc
 update audio.voice(proxy, fn) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(empty, fn) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(nil, id) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
@@ -4630,7 +4630,7 @@ update audio.voice(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at
 update audio.voice(boom, boom) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio:voice() -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio:voice(id) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
-update audio.voice(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state 17b3509d14ac
+update audio.voice(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state a01af45f450e
 view audio.voice() -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#d8a86abb
 view audio.voice(nil) -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#d8a86abb
 view audio.voice(int) -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#d8a86abb
@@ -24605,9 +24605,9 @@ case update audio.setMasterVolume/negative -> err error "runtime error: The volu
 case update audio.stop/loop -> ok (true, false) | state f52385ec76ad
 case update audio.stop/unknown -> ok (false)
 case update audio.stopAll/none -> ok (0)
-case update audio.stopAll/two -> ok (2) | state 1c01d92d8c80
-case update audio.voice/defaults -> ok ("audio-1") | state cbb28117d4e7
-case update audio.voice/options -> ok ("audio-1") | state 185c7fd5b22b
+case update audio.stopAll/two -> ok (2) | state 5bb3bd878684
+case update audio.voice/defaults -> ok ("audio-1") | state f383b721e9e1
+case update audio.voice/options -> ok ("audio-1") | state d2c948839632
 case update camera.getPosition/default -> ok ({y=0, x=0})
 case update camera.getProjection/default -> ok ("orthographic")
 case update camera.getTransform/default -> ok ({target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})

@@ -158,8 +158,14 @@ pub struct AudioEvent {
     /// Left (-1) to right (1). Centre is left out of the observation.
     #[serde(skip_serializing_if = "is_centre")]
     pub pan: f64,
+    /// The source is live in `audio_loops` (a loop or a voice) rather than a
+    /// one-shot. A host plays a one-shot from its event and a live source from
+    /// `audio_loops`, so it skips the Play event of a source with `loop` set.
     #[serde(rename = "loop")]
     pub looping: bool,
+    /// The source's clip plays once (a voice), as its `audio_loops` record says.
+    #[serde(skip_serializing_if = "is_false")]
+    pub once: bool,
     pub frame: u64,
 }
 
@@ -361,7 +367,22 @@ mod voice_tests {
         let value = serde_json::to_value(&audio.loops[0]).unwrap();
         assert!(value.get("pan").is_none() && value.get("once").is_none());
         let event = serde_json::to_value(&audio.events[0]).unwrap();
-        assert!(event.get("pan").is_none());
+        assert!(event.get("pan").is_none() && event.get("once").is_none());
+    }
+
+    #[test]
+    fn a_voice_says_once_on_its_play_and_stop_events_like_its_record() {
+        let mut audio = bus();
+        let handle = audio.start_voice("sfx://hit", &AudioOptions::default(), 3).unwrap();
+        assert!(audio.stop(&handle, 3));
+        let events: Vec<_> = audio.events.iter().map(|event| serde_json::to_value(event).unwrap()).collect();
+        assert_eq!(events.len(), 2);
+        for event in events {
+            assert_eq!((&event["loop"], &event["once"]), (&serde_json::json!(true), &serde_json::json!(true)), "{event}");
+        }
+        audio.play("sfx://hit", &AudioOptions::default(), 3).unwrap();
+        let one_shot = serde_json::to_value(audio.events.last().unwrap()).unwrap();
+        assert!(one_shot["loop"] == false && one_shot.get("once").is_none(), "{one_shot}");
     }
 }
 

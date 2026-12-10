@@ -13,6 +13,8 @@ api.audio.stop(voice)
 - A voice plays its clip **once**. It stays live in `world.audio_loops` (with
   `once = true`) until `audio.stop`, even after the clip has ended: the engine never
   learns when a clip ends, so the game stops the handle when it knows the length.
+- Its play and stop events in `world.audio_events` say `loop = true` (a live source,
+  not a one-shot) and `once = true`, like its record.
 - It counts toward the 64 live sources, like a loop.
 - `audio.set` also works on a loop. It answers whether the handle is live.
 - `pan` is left (-1) to right (1) on `audio.play`, `audio.loop` and `audio.voice`.
