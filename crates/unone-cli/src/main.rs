@@ -3,6 +3,18 @@ use std::{path::PathBuf, process::ExitCode};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+/// An error `project prepare` reports under its code: `coded!("CODE")` reads
+/// `CODE`, and `coded!("CODE", "detail {x}", ...)` reads `CODE: detail ...`.
+/// Use it with `bail!`, `ensure!` and `with_context` as a message.
+macro_rules! coded {
+    ($code:literal $(,)?) => {
+        unone_engine::CodedError::bare($code)
+    };
+    ($code:literal, $($detail:tt)+) => {
+        unone_engine::CodedError::new($code, format_args!($($detail)+))
+    };
+}
+
 mod capabilities;
 mod commands;
 mod diagnostics_replay;

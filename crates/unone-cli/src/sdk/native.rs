@@ -14,10 +14,10 @@ pub(super) fn native_export(
     host: &crate::hosts::Host,
     development: bool,
 ) -> Result<Value> {
-    ensure!(!output.exists(), "SDK_OUTPUT_EXISTS");
+    ensure!(!output.exists(), coded!("SDK_OUTPUT_EXISTS"));
     let staging =
         output.with_extension(format!("native-staging-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
-    ensure!(!staging.exists(), "SDK_STAGING_EXISTS");
+    ensure!(!staging.exists(), coded!("SDK_STAGING_EXISTS"));
     let result = native_export_staged(project, &staging, sdk, runtime, host, development);
     match result {
         Ok(value) => {
@@ -42,11 +42,10 @@ pub(super) fn native_export_staged(
 ) -> Result<Value> {
     ensure!(
         host.family == "native-wgpu" && host.exportable,
-        "SDK_TARGET_UNSUPPORTED: {} is not an exportable native-wgpu packager",
-        host.id
+        coded!("SDK_TARGET_UNSUPPORTED", "{} is not an exportable native-wgpu packager", host.id)
     );
-    ensure!(!development, "NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE");
-    ensure!(!output.exists(), "SDK_OUTPUT_EXISTS");
+    ensure!(!development, coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE"));
+    ensure!(!output.exists(), coded!("SDK_OUTPUT_EXISTS"));
     let (config, settings, assets, mut files) = crate::export::content(project)?;
     crate::export::native_shader_gate(&files)?;
     let mut presentation = crate::export::append_presentation(project, &mut files)?;
@@ -110,16 +109,17 @@ fn pack_android(sdk: &Path, output: &Path, runtime: &Path, host: &crate::hosts::
         .output()?;
     ensure!(
         status.status.success(),
-        "ANDROID_PACKAGING_FAILED: {} {}",
-        String::from_utf8_lossy(&status.stdout),
-        String::from_utf8_lossy(&status.stderr)
+        coded!("ANDROID_PACKAGING_FAILED", "{} {}", String::from_utf8_lossy(&status.stdout), String::from_utf8_lossy(&status.stderr))
     );
     Ok(())
 }
 
 pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> {
-    for asset in assets["assets"].as_array().context("ASSETS_INVALID")? {
-        ensure!(["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")), "NATIVE_DECODER_UNAVAILABLE: {}", asset["kind"]);
+    for asset in assets["assets"].as_array().with_context(|| coded!("ASSETS_INVALID"))? {
+        ensure!(
+            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")),
+            coded!("NATIVE_DECODER_UNAVAILABLE", "{}", asset["kind"])
+        );
         if asset["kind"] == "texture2d" {
             // This gate admits UI sources. Mesh references are validated by the
             // player separately; SVG here does not imply a mesh texture decoder.
@@ -129,11 +129,14 @@ pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> 
                 "png" => continue,
                 "jpg" | "jpeg" => "jpeg",
                 "svg" => "svg-static",
-                _ => bail!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; native UI supports PNG, JPEG and static SVG"),
+                _ => bail!(coded!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED", "{source}; native UI supports PNG, JPEG and static SVG")),
             };
             ensure!(
                 metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),
-                "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; requires a runtime advertising ui.images={capability}; use a matching runtime or PNG companion"
+                coded!(
+                    "NATIVE_TEXTURE_FORMAT_UNSUPPORTED",
+                    "{source}; requires a runtime advertising ui.images={capability}; use a matching runtime or PNG companion"
+                )
             );
         }
     }
@@ -159,29 +162,38 @@ pub(super) fn windows_gpu_memory_for_target(
         .is_some_and(|profiles| profiles.iter().any(|mode| mode == default) && profiles.iter().any(|mode| mode == profile.as_str()));
     ensure!(
         capability["config_key"] == key && capability["default"] == default && includes_profiles,
-        "HOST_WINDOWS_GPU_MEMORY_UNSUPPORTED: the selected Windows runtime does not advertise windows_gpu_memory={}; rebuild or update the Windows runtime",
-        profile.as_str()
+        coded!(
+            "HOST_WINDOWS_GPU_MEMORY_UNSUPPORTED",
+            "the selected Windows runtime does not advertise windows_gpu_memory={}; rebuild or update the Windows runtime",
+            profile.as_str()
+        )
     );
     Ok(Some(profile))
 }
 
 pub(super) fn native_readiness_gate(metadata: &Value) -> Result<()> {
-    let readiness = metadata
-        .get("readiness")
-        .and_then(Value::as_object)
-        .context(
-            "NATIVE_READY_DESCRIPTOR_UNAVAILABLE: selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime",
-        )?;
+    let readiness = metadata.get("readiness").and_then(Value::as_object).with_context(|| {
+        coded!(
+            "NATIVE_READY_DESCRIPTOR_UNAVAILABLE",
+            "selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime"
+        )
+    })?;
     ensure!(
         readiness.get("contract").and_then(Value::as_str) == Some("unone.native-ready.v1"),
-        "NATIVE_READY_DESCRIPTOR_UNAVAILABLE: selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime"
+        coded!(
+            "NATIVE_READY_DESCRIPTOR_UNAVAILABLE",
+            "selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime"
+        )
     );
     ensure!(
         readiness.get("stdout_prefix").and_then(Value::as_str) == Some("UNONE_NATIVE_READY ")
             && readiness.get("emission").and_then(Value::as_str) == Some("once_after_first_render_ok_true")
             && readiness.get("requires_surface").and_then(Value::as_bool) == Some(true)
             && readiness.get("headless").and_then(Value::as_str) == Some("never_emits"),
-        "NATIVE_READY_DESCRIPTOR_INCOMPATIBLE: Windows runtime readiness declaration is not compatible with unone.native-ready.v1; rebuild or update the native runtime"
+        coded!(
+            "NATIVE_READY_DESCRIPTOR_INCOMPATIBLE",
+            "Windows runtime readiness declaration is not compatible with unone.native-ready.v1; rebuild or update the native runtime"
+        )
     );
     Ok(())
 }

@@ -299,16 +299,16 @@ fn stopped(mut result: EngineResult<ProjectPrepareReport>, status: &str, diagnos
 fn launch_descriptor(selection: &sdk::SdkSelection, output: &Path, exported: &Value, development: bool) -> Result<Value> {
     ensure!(
         exported.get("sdk_selection") == Some(&selection.report()),
-        "PREPARE_SELECTION_CHANGED: export did not retain the verified runtime selection"
+        coded!("PREPARE_SELECTION_CHANGED", "export did not retain the verified runtime selection")
     );
-    let output = output.canonicalize().context("PREPARE_OUTPUT_MISSING: exporter did not create its output directory")?;
+    let output = output.canonicalize().with_context(|| coded!("PREPARE_OUTPUT_MISSING", "exporter did not create its output directory"))?;
     match selection.host.id {
         "web" => {
             ensure!(
                 exported["variant"] == if development { "development" } else { "production" },
-                "PREPARE_EXPORT_MANIFEST_INVALID: web export variant does not match the selected runtime"
+                coded!("PREPARE_EXPORT_MANIFEST_INVALID", "web export variant does not match the selected runtime")
             );
-            ensure!(output.join("index.html").is_file(), "PREPARE_EXPORT_MANIFEST_INVALID: web export is missing index.html");
+            ensure!(output.join("index.html").is_file(), coded!("PREPARE_EXPORT_MANIFEST_INVALID", "web export is missing index.html"));
             Ok(json!({
                 "kind": "static",
                 "root": output,
@@ -316,10 +316,10 @@ fn launch_descriptor(selection: &sdk::SdkSelection, output: &Path, exported: &Va
             }))
         }
         "windows" => {
-            ensure!(!development, "NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE");
+            ensure!(!development, coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE"));
             native_launch(selection, &output)
         }
-        other => bail!("PREPARE_TARGET_UNSUPPORTED: {other}"),
+        other => bail!(coded!("PREPARE_TARGET_UNSUPPORTED", "{other}")),
     }
 }
 
@@ -332,7 +332,7 @@ fn native_launch(selection: &sdk::SdkSelection, output: &Path) -> Result<Value> 
             && export_manifest["profile"] == "release"
             && export_manifest["dev_tools"] == false
             && export_manifest["preview_tools"] == false,
-        "PREPARE_EXPORT_MANIFEST_INVALID: Windows export manifest is not a release native package"
+        coded!("PREPARE_EXPORT_MANIFEST_INVALID", "Windows export manifest is not a release native package")
     );
     let verified = sdk::verified_windows_executable(selection)?;
     sdk::ensure_windows_runtime_executable_path(&verified.path)?;
@@ -355,27 +355,30 @@ fn check_exported_executable(output: &Path, export_manifest: &Value, relative: &
     let entry = export_manifest["files"]
         .as_array()
         .and_then(|files| files.iter().find(|file| file["path"].as_str() == Some(relative_text.as_str())))
-        .context("PREPARE_EXPORT_MANIFEST_INVALID: verified executable is absent from export.json")?;
+        .with_context(|| coded!("PREPARE_EXPORT_MANIFEST_INVALID", "verified executable is absent from export.json"))?;
     ensure!(
         entry["sha256"].as_str().is_some_and(|hash| hash.eq_ignore_ascii_case(expected_hash)),
-        "PREPARE_EXPORT_MANIFEST_INVALID: export.json executable hash does not match runtime.json"
+        coded!("PREPARE_EXPORT_MANIFEST_INVALID", "export.json executable hash does not match runtime.json")
     );
     let exported_executable = output.join(relative);
-    let bytes = fs::read(&exported_executable).with_context(|| format!("PREPARE_EXECUTABLE_MISSING: {}", exported_executable.display()))?;
+    let bytes =
+        fs::read(&exported_executable).with_context(|| coded!("PREPARE_EXECUTABLE_MISSING", "{}", exported_executable.display()))?;
     ensure!(
         digest(&bytes).eq_ignore_ascii_case(expected_hash),
-        "PREPARE_EXECUTABLE_HASH_MISMATCH: exported executable is not the verified runtime"
+        coded!("PREPARE_EXECUTABLE_HASH_MISMATCH", "exported executable is not the verified runtime")
     );
-    let exported_executable = exported_executable.canonicalize().context("PREPARE_EXECUTABLE_MISSING: executable cannot be resolved")?;
-    ensure!(exported_executable.starts_with(output), "PREPARE_EXECUTABLE_PATH_INVALID: executable escapes the output directory");
+    let exported_executable =
+        exported_executable.canonicalize().with_context(|| coded!("PREPARE_EXECUTABLE_MISSING", "executable cannot be resolved"))?;
+    ensure!(exported_executable.starts_with(output), coded!("PREPARE_EXECUTABLE_PATH_INVALID", "executable escapes the output directory"));
     Ok(())
 }
 
 fn read_export_manifest(output: &Path) -> Result<Value> {
     serde_json::from_slice(
-        &fs::read(output.join("export.json")).context("PREPARE_EXPORT_MANIFEST_MISSING: exporter did not write export.json")?,
+        &fs::read(output.join("export.json"))
+            .with_context(|| coded!("PREPARE_EXPORT_MANIFEST_MISSING", "exporter did not write export.json"))?,
     )
-    .context("PREPARE_EXPORT_MANIFEST_INVALID: export.json is not valid JSON")
+    .with_context(|| coded!("PREPARE_EXPORT_MANIFEST_INVALID", "export.json is not valid JSON"))
 }
 
 fn absolute_path(path: &Path) -> Result<PathBuf> {

@@ -212,28 +212,29 @@ fn runtime_files(r: &Value) -> Result<Vec<(String, String)>> {
             .into_iter()
             .map(|key| {
                 Ok((
-                    r[key].as_str().context("SDK_RUNTIME_FILE_INVALID")?.into(),
-                    r[format!("{key}_sha256")].as_str().context("SDK_RUNTIME_HASH_INVALID")?.into(),
+                    r[key].as_str().with_context(|| coded!("SDK_RUNTIME_FILE_INVALID"))?.into(),
+                    r[format!("{key}_sha256")].as_str().with_context(|| coded!("SDK_RUNTIME_HASH_INVALID"))?.into(),
                 ))
             })
             .collect();
     }
     r["files"]
         .as_array()
-        .context("SDK_RUNTIME_FILES_REQUIRED")?
+        .with_context(|| coded!("SDK_RUNTIME_FILES_REQUIRED"))?
         .iter()
         .map(|f| {
             Ok((
-                f["path"].as_str().context("SDK_RUNTIME_PATH_REQUIRED")?.into(),
-                f["sha256"].as_str().context("SDK_RUNTIME_HASH_REQUIRED")?.into(),
+                f["path"].as_str().with_context(|| coded!("SDK_RUNTIME_PATH_REQUIRED"))?.into(),
+                f["sha256"].as_str().with_context(|| coded!("SDK_RUNTIME_HASH_REQUIRED"))?.into(),
             ))
         })
         .collect()
 }
 pub(crate) fn descriptor_packages(descriptor: &Value) -> Result<BTreeMap<String, String>> {
-    descriptor
-        .get("runtime_packages")
-        .map_or_else(|| Ok(BTreeMap::new()), |packages| serde_json::from_value(packages.clone()).context("SDK_RUNTIME_PACKAGES_INVALID"))
+    descriptor.get("runtime_packages").map_or_else(
+        || Ok(BTreeMap::new()),
+        |packages| serde_json::from_value(packages.clone()).with_context(|| coded!("SDK_RUNTIME_PACKAGES_INVALID")),
+    )
 }
 
 /// Shared exact-version policy for SDK selection and direct runtime export.
@@ -252,8 +253,7 @@ pub(crate) fn package_version_gaps(
 fn validate_runtime_package_metadata(runtime: &Runtime, descriptor: &Value) -> Result<()> {
     ensure!(
         runtime.runtime_packages == descriptor_packages(descriptor)?,
-        "SDK_RUNTIME_PACKAGES_MISMATCH: {} sdk.json and runtime.json must advertise the same package versions",
-        runtime.id
+        coded!("SDK_RUNTIME_PACKAGES_MISMATCH", "{} sdk.json and runtime.json must advertise the same package versions", runtime.id)
     );
     Ok(())
 }
@@ -271,10 +271,10 @@ fn safe(root: &Path, name: &str) -> Result<PathBuf> {
             && !name.contains(':')
             && !name.split('/').any(|p| p.is_empty() || p == "." || p == "..")
             && !Path::new(name).is_absolute(),
-        "SDK_PATH_INVALID: {name}"
+        coded!("SDK_PATH_INVALID", "{name}")
     );
-    let path = root.join(name).canonicalize().with_context(|| format!("SDK_FILE_MISSING: {name}"))?;
-    ensure!(path.starts_with(root.canonicalize()?), "SDK_PATH_ESCAPE: {name}");
+    let path = root.join(name).canonicalize().with_context(|| coded!("SDK_FILE_MISSING", "{name}"))?;
+    ensure!(path.starts_with(root.canonicalize()?), coded!("SDK_PATH_ESCAPE", "{name}"));
     Ok(path)
 }
 pub fn root(explicit: Option<&Path>) -> Result<PathBuf> {
@@ -290,29 +290,32 @@ pub fn root(explicit: Option<&Path>) -> Result<PathBuf> {
             return Ok(path.canonicalize()?);
         }
     }
-    bail!("SDK_NOT_FOUND: pass --sdk <directory> or set UNONE_SDK_ROOT; install the published Core SDK")
+    bail!(coded!("SDK_NOT_FOUND", "pass --sdk <directory> or set UNONE_SDK_ROOT; install the published Core SDK"))
 }
 fn load(root: &Path) -> Result<Manifest> {
-    let m: Manifest = serde_json::from_slice(&fs::read(root.join(NAME))?).context("SDK_MANIFEST_INVALID")?;
-    ensure!(m.version == 1, "SDK_VERSION_UNSUPPORTED: use a CLI matching this SDK");
-    ensure!(m.engine_version == env!("CARGO_PKG_VERSION"), "SDK_ENGINE_VERSION_MISMATCH: use the CLI supplied with this SDK");
-    ensure!(m.host == host(), "SDK_HOST_MISMATCH: install SDK for {}", host());
+    let m: Manifest = serde_json::from_slice(&fs::read(root.join(NAME))?).with_context(|| coded!("SDK_MANIFEST_INVALID"))?;
+    ensure!(m.version == 1, coded!("SDK_VERSION_UNSUPPORTED", "use a CLI matching this SDK"));
+    ensure!(m.engine_version == env!("CARGO_PKG_VERSION"), coded!("SDK_ENGINE_VERSION_MISMATCH", "use the CLI supplied with this SDK"));
+    ensure!(m.host == host(), coded!("SDK_HOST_MISMATCH", "install SDK for {}", host()));
     let mut paths = BTreeSet::new();
     for file in &m.files {
-        ensure!(paths.insert(file.path.to_lowercase()), "SDK_DUPLICATE_PATH");
+        ensure!(paths.insert(file.path.to_lowercase()), coded!("SDK_DUPLICATE_PATH"));
         let bytes = fs::read(safe(root, &file.path)?)?;
-        ensure!(bytes.len() as u64 == file.bytes && hash(&bytes) == file.sha256, "SDK_HASH_MISMATCH: {}; reinstall SDK", file.path);
+        ensure!(
+            bytes.len() as u64 == file.bytes && hash(&bytes) == file.sha256,
+            coded!("SDK_HASH_MISMATCH", "{}; reinstall SDK", file.path)
+        );
     }
-    ensure!(paths.contains(&m.cli.to_lowercase()), "SDK_CLI_UNLISTED");
+    ensure!(paths.contains(&m.cli.to_lowercase()), coded!("SDK_CLI_UNLISTED"));
     ensure!(
         hash(&fs::read(std::env::current_exe()?)?) == hash(&fs::read(safe(root, &m.cli)?)?),
-        "SDK_CLI_MISMATCH: use the CLI supplied with this SDK"
+        coded!("SDK_CLI_MISMATCH", "use the CLI supplied with this SDK")
     );
-    ensure!(paths.contains("scripts/pack-native-android.ps1"), "SDK_PACKAGER_UNLISTED");
+    ensure!(paths.contains("scripts/pack-native-android.ps1"), coded!("SDK_PACKAGER_UNLISTED"));
     verify_runtimes(root, &m, &paths)?;
     for file in template_files() {
         let path = format!("{}/web/{file}", m.templates);
-        ensure!(paths.contains(&path.to_lowercase()), "SDK_TEMPLATE_UNLISTED: {file}");
+        ensure!(paths.contains(&path.to_lowercase()), coded!("SDK_TEMPLATE_UNLISTED", "{file}"));
         safe(root, &path)?;
     }
     Ok(m)
@@ -322,26 +325,26 @@ fn load(root: &Path) -> Result<Manifest> {
 fn verify_runtimes(root: &Path, m: &Manifest, paths: &BTreeSet<String>) -> Result<()> {
     let mut ids = BTreeSet::new();
     for runtime in &m.runtimes {
-        ensure!(ids.insert(&runtime.id), "SDK_RUNTIME_DUPLICATE");
+        ensure!(ids.insert(&runtime.id), coded!("SDK_RUNTIME_DUPLICATE"));
         ensure!(
             ["web", "windows", "android-arm64", "android-x86_64"].contains(&runtime.target.as_str())
                 && ["production", "development"].contains(&runtime.variant.as_str()),
-            "SDK_RUNTIME_UNSUPPORTED"
+            coded!("SDK_RUNTIME_UNSUPPORTED")
         );
         let path = format!("{}/runtime.json", runtime.path);
-        ensure!(paths.contains(&path.to_lowercase()), "SDK_RUNTIME_UNLISTED");
+        ensure!(paths.contains(&path.to_lowercase()), coded!("SDK_RUNTIME_UNLISTED"));
         let r: Value = serde_json::from_slice(&fs::read(safe(root, &path)?)?)?;
         ensure!(
             r["profile"] == "release" && r["dev_tools"] == false && r["preview_tools"] == (runtime.variant == "development"),
-            "SDK_RUNTIME_VARIANT_MISMATCH"
+            coded!("SDK_RUNTIME_VARIANT_MISMATCH")
         );
-        ensure!(serde_json::to_value(&runtime.compiled_systems)? == r["compiled_systems"], "SDK_CAPABILITIES_MISMATCH");
+        ensure!(serde_json::to_value(&runtime.compiled_systems)? == r["compiled_systems"], coded!("SDK_CAPABILITIES_MISMATCH"));
         validate_runtime_package_metadata(runtime, &r)?;
-        ensure!(r.get("target").and_then(Value::as_str).unwrap_or("web") == runtime.target, "SDK_RUNTIME_TARGET_MISMATCH");
+        ensure!(r.get("target").and_then(Value::as_str).unwrap_or("web") == runtime.target, coded!("SDK_RUNTIME_TARGET_MISMATCH"));
         for (name, expected) in runtime_files(&r)? {
             let path = format!("{}/{name}", runtime.path);
-            ensure!(paths.contains(&path.to_lowercase()), "SDK_RUNTIME_FILE_UNLISTED");
-            ensure!(hash(&fs::read(safe(root, &path)?)?) == expected, "SDK_RUNTIME_HASH_MISMATCH");
+            ensure!(paths.contains(&path.to_lowercase()), coded!("SDK_RUNTIME_FILE_UNLISTED"));
+            ensure!(hash(&fs::read(safe(root, &path)?)?) == expected, coded!("SDK_RUNTIME_HASH_MISMATCH"));
         }
     }
     Ok(())
@@ -356,7 +359,7 @@ pub fn template_root(explicit: Option<&Path>) -> Result<PathBuf> {
     let cwd = std::env::current_dir()?;
     ensure!(
         cwd.join("Cargo.toml").is_file() && cwd.join("web/player/index.html").is_file(),
-        "SDK_NOT_FOUND: pass --sdk <directory>; source development must run from the checkout root"
+        coded!("SDK_NOT_FOUND", "pass --sdk <directory>; source development must run from the checkout root")
     );
     Ok(cwd)
 }
@@ -416,7 +419,7 @@ pub(crate) fn preflight(
     let selection = select_runtime(project, explicit, target, id, development)?;
     ensure!(
         !(selection.host.family == "native-wgpu" && development),
-        "NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE: native player exports use the release runtime"
+        coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE", "native player exports use the release runtime")
     );
     let (_, settings, assets, mut files) = crate::export::content(project)?;
     // Validate the same presentation payload and packaged font paths that the
@@ -443,9 +446,9 @@ fn select_runtime(project: &Path, explicit: Option<&Path>, target: &str, id: Opt
     let host = crate::hosts::require_exportable(target)?;
     let sdk_root = root(explicit)?;
     let manifest = load(&sdk_root)?;
-    let (config, _) = unone_engine::ProjectPaths::discover(project).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?;
+    let (config, _) = unone_engine::ProjectPaths::discover(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
     let systems =
-        unone_engine::SystemSettings::from_config(&config).map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.explanation))?.enabled_ids();
+        unone_engine::SystemSettings::from_config(&config).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?.enabled_ids();
     let variant = if development { "development" } else { "production" };
     let selected = matching_runtime(&manifest.runtimes, &sdk_root, host.id, variant, id, &systems, &config.runtime_packages)?;
     let runtime_root = safe(&sdk_root, &selected.path)?;
@@ -472,7 +475,7 @@ pub fn export(project: &Path, output: &Path, explicit: Option<&Path>, target: &s
         "native-directory" | "native-activity-apk" => {
             native_export(project, output, &selection.sdk_root, &selection.runtime_root, selection.host, development)?
         }
-        _ => bail!("SDK_TARGET_UNSUPPORTED: {}; {}", selection.host.id, selection.host.note),
+        _ => bail!(coded!("SDK_TARGET_UNSUPPORTED", "{}; {}", selection.host.id, selection.host.note)),
     };
     result["sdk_selection"] = selection.report();
     Ok(result)
