@@ -1,3 +1,8 @@
+//! Deferred data assets: the ones a game asks for with `api.assets.request`
+//! instead of receiving them before start. Each request gets a u32 token.
+//! At the start of a tick, `Tick::begin` admits the host's receipts, or lets
+//! the native reader complete every pending request; the rows roll back
+//! unless the tick commits.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
