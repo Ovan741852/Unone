@@ -63,21 +63,7 @@ fn player_payload(
         payload["image_streams"] = json!(preloads.streams);
     }
     // Data assets travel as content files; the payload only declares them.
-    let mut asset_catalog = Vec::new();
-    let data_assets: Vec<unone_engine::DataAssetDecl> = match &config.asset_manifest {
-        Some(path) => {
-            let manifest: unone_engine::AssetManifest = serde_json::from_slice(&fs::read(inside(project, path)?)?)?;
-            // Only textures can back sprite resources.
-            asset_catalog = manifest
-                .assets
-                .iter()
-                .filter(|asset| asset.kind == "texture2d")
-                .map(|asset| json!({"id":asset.id,"kind":asset.kind}))
-                .collect();
-            manifest.assets.iter().filter(|asset| asset.kind == "data").map(unone_engine::data_asset_decl).collect()
-        }
-        None => Vec::new(),
-    };
+    let (data_assets, asset_catalog) = manifest_declarations(project, config)?;
     let data = data_assets
         .iter()
         .filter(|asset| !asset.on_demand)
@@ -100,6 +86,18 @@ fn player_payload(
         payload.remove("asset_catalog");
     }
     Ok((payload, data_assets))
+}
+
+/// The data assets the asset manifest declares, and the catalog of the assets
+/// that can back sprite resources; both empty without a manifest.
+fn manifest_declarations(project: &Path, config: &unone_engine::ProjectConfig) -> Result<(Vec<unone_engine::DataAssetDecl>, Vec<Value>)> {
+    let Some(path) = &config.asset_manifest else { return Ok((Vec::new(), Vec::new())) };
+    let manifest: unone_engine::AssetManifest = serde_json::from_slice(&fs::read(inside(project, path)?)?)?;
+    // Only textures can back sprite resources.
+    let asset_catalog =
+        manifest.assets.iter().filter(|asset| asset.kind == "texture2d").map(|asset| json!({"id":asset.id,"kind":asset.kind})).collect();
+    let data_assets = manifest.assets.iter().filter(|asset| asset.kind == "data").map(unone_engine::data_asset_decl).collect();
+    Ok((data_assets, asset_catalog))
 }
 
 /// The asset manifest, with each asset's files packaged once it is one the
