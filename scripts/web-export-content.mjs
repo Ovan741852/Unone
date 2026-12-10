@@ -65,7 +65,7 @@ export function resolveErrorPolicy(declared){
  requireThat(['fail','keep_previous'].includes(policy.ui_capacity)&&['fail','continue'].includes(policy.script_errors)&&Number.isInteger(policy.max_consecutive_script_errors)&&policy.max_consecutive_script_errors>=1&&policy.max_consecutive_script_errors<=3600,'ERROR_POLICY_INVALID');
  return policy;
 }
-// Same contract as crates/unone-cli/src/hosts.rs StartupScreen: a checked logo the export copies,
+// Same contract as crates/unone-cli/src/hosts/presentation.rs StartupScreen: a checked logo the export copies,
 // and a #rrggbb background. The host writes both into index.html (web-export-host.mjs).
 const STARTUP_LOGO_MAX_BYTES=1024*1024;
 const STARTUP_LOGO_FORMATS={png:'png',jpg:'jpeg',jpeg:'jpeg',webp:'webp',svg:'svg'};

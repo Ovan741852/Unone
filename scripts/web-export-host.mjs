@@ -1,14 +1,22 @@
 import fs from 'node:fs';
 import {sourceFile,fileRecord,text,sha,order,requireThat,dataRecord,put} from './web-export-files.mjs';
 
+// A Rust module's file and every file under its directory, so the pin covers the
+// whole module however its code is split across files.
+function moduleFiles(root,module){
+ const found=[module+'.rs'],pending=[module];
+ while(pending.length){const dir=pending.pop();if(!fs.existsSync(root+'/'+dir))continue;for(const item of fs.readdirSync(root+'/'+dir,{withFileTypes:true})){const name=dir+'/'+item.name;if(item.isDirectory())pending.push(name);else if(name.endsWith('.rs'))found.push(name);}}
+ return found;
+}
 export function inspectHostSnapshot(root){
- const exporter=text(sourceFile(root,'crates/unone-cli/src/export.rs'));
+ const exporter=text(sourceFile(root,'crates/unone-cli/src/export/templates.rs'));
  const list=exporter.match(/pub\(crate\) const WEB_FILES: &\[&str\] = &\[([\s\S]*?)\];/);
  requireThat(list,'WEB_REFRESH_HOST_CONTRACT','Rust WEB_FILES not found');
  const names=[...list[1].matchAll(/"([^"\r\n]+)"/g)].map(m=>'web/'+m[1]);
  requireThat(names.length>80&&new Set(names).size===names.length,'WEB_REFRESH_HOST_CONTRACT','WEB_FILES inventory');
  const optional=['effekseer.js','effekseer.wasm','LICENSE'].map(name=>'web/vendor/effekseer/'+name).filter(name=>fs.existsSync(root+'/'+name));
- const all=[...names,...optional,'web/player/index.html','crates/unone-cli/src/export.rs','crates/unone-engine/src/systems.rs','crates/unone-cli/src/hosts.rs'].sort(order);
+ // The exporter and the host contract are pinned whole: export.rs with export/, hosts.rs with hosts/.
+ const all=[...names,...optional,'web/player/index.html',...moduleFiles(root,'crates/unone-cli/src/export'),'crates/unone-engine/src/systems.rs',...moduleFiles(root,'crates/unone-cli/src/hosts')].sort(order);
  const files=all.map(name=>fileRecord(sourceFile(root,name),name));
  return{sha256:sha(Buffer.from(JSON.stringify(files.map(f=>[f.path,f.sha256])))),files,web_files:names};
 }
@@ -53,7 +61,7 @@ export function assembleHost(root,inspection,enabled,runtime,assets){
  return{files,html};
 }
 
-// Writes the project's startup screen into the player page, exactly as crates/unone-cli/src/export.rs
+// Writes the project's startup screen into the player page, exactly as crates/unone-cli/src/export/presentation.rs
 // apply_startup_screen does: the logo replaces the Unone logo region, the background themes the screen.
 const STARTUP_DARK_TEXT='#111827',STARTUP_LIGHT_TEXT='#f3f4f6',STARTUP_LIGHT_THEME_COLORS=';--startup-accent:#0369a1;--startup-error:#b91c1c';
 const htmlAttribute=value=>value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll("'",'&#39;').replaceAll('<','&lt;').replaceAll('>','&gt;');
