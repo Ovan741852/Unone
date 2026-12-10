@@ -1,5 +1,6 @@
 //! Optional official-player wire. Full canonical snapshots/digests are unchanged.
 use super::*;
+use super::publication::{elapsed_ms, measuring, record};
 use std::{cell::Cell, collections::BTreeMap};
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
@@ -277,20 +278,17 @@ fn envelope<W:Serialize+?Sized>(project:&str,world:&W,digest:Option<&str>,save:&
         serde_json::to_writer(&mut *bytes,&observation).map_err(|error|error.to_string())})
 }
 pub(super) fn write(project:&str,snapshot:&WorldSnapshot,save:&super::save_transport::Prepared<'_>)->Result<(),String>{
-    #[cfg(any(feature="dev-tools",feature="preview-tools"))]
-    let measuring=PUBLICATION_PROFILE.with(|p|p.borrow().active);
-    #[cfg(not(any(feature="dev-tools",feature="preview-tools")))]
-    let measuring=false;
+    let measuring=measuring();
     let entity_poses=super::entity_pose_transport::Prepared::prepare(snapshot)?;
     let pack_entities=entity_poses.is_some();
-    let (digest,_work,_encode_ms,_hash_ms,spans,oversized)=CANONICAL.with(|cache|{
+    let (digest,work,encode_ms,hash_ms,spans,oversized)=CANONICAL.with(|cache|{
         let started=measuring.then(std::time::Instant::now);
         let mut bytes=cache.borrow_mut();let spans=canonical(&mut bytes,snapshot,pack_entities)?;
-        let encode_ms=started.map_or(0.,|t|t.elapsed().as_secs_f64()*1000.);
+        let encode_ms=elapsed_ms(started);
         let started=measuring.then(std::time::Instant::now);
         let (digest,work)=if observation_digest_enabled(){let (digest,work)=CANONICAL_HASHER.with(|h|h.borrow_mut().hash(&bytes));(Some(digest),work)}
             else{(None,unone_engine::CanonicalHashWork::default())};
-        let hash_ms=started.map_or(0.,|t|t.elapsed().as_secs_f64()*1000.);
+        let hash_ms=elapsed_ms(started);
         let oversized=span(&spans,"ui").is_some_and(|(start,end)|end-start>super::ui_tree_transport::MAX_ENCODED_BYTES);
         Ok::<_,String>((digest,work,encode_ms,hash_ms,spans,oversized))
     })?;
@@ -306,10 +304,10 @@ pub(super) fn write(project:&str,snapshot:&WorldSnapshot,save:&super::save_trans
         leases.push(resource.clone());
     }
     let instances=instance_leases(snapshot);
-    let _presentation_ms=presentation_started.map_or(0.,|t|t.elapsed().as_secs_f64()*1000.);
+    let presentation_ms=elapsed_ms(presentation_started);
     let envelope_started=measuring.then(std::time::Instant::now);
     envelope(project,&Presentation(snapshot,ui_tree.has_lease(),&world_fields,pack_entities),digest.as_deref(),save,resources,&ui_tree,&world_fields,entity_poses.as_ref())?;
-    let _envelope_ms=envelope_started.map_or(0.,|t|t.elapsed().as_secs_f64()*1000.);
+    let envelope_ms=elapsed_ms(envelope_started);
     // Retire previous leases only after the complete envelope was written.
     INSTANCE_BUFFERS.with(|out|*out.borrow_mut()=instances);
     LEASES.with(|out|*out.borrow_mut()=leases);
@@ -319,8 +317,7 @@ pub(super) fn write(project:&str,snapshot:&WorldSnapshot,save:&super::save_trans
     // or hash-prefix contents reachable indefinitely. Keep normal reuse while
     // the current complete canonical world still needs that capacity.
     finish_ui_publication(ui_tree,oversized);
-    #[cfg(any(feature="dev-tools",feature="preview-tools"))]
-    if measuring{PUBLICATION_PROFILE.with(|p|p.borrow_mut().record([_encode_ms,_hash_ms,_presentation_ms,_envelope_ms],_work,snapshot.frame,if snapshot.instances3d.is_empty(){"retained"}else{"retained-instances"}));}
+    if measuring{record([encode_ms,hash_ms,presentation_ms,envelope_ms],work,snapshot.frame,if snapshot.instances3d.is_empty(){"retained"}else{"retained-instances"});}
     Ok(())
 }
 /// Enable the optional immutable-resource memory wire; 0 restores complete JSON.

@@ -1,5 +1,8 @@
-//! Requests beside the tick: jobs, resource and image-group plans, profile
-//! marks, host time, spatial work and developer tools. None advances the world.
+//! Requests beside the tick: developer tools, jobs, resource and image-group
+//! plans, profile marks, host time, spatial work and UI window requests.
+//! None advances the world. Deferred data asset requests are in
+//! deferred_data.rs. A request read from the `unone_web_alloc` buffer uses
+//! `owned_request` and answers through `reply`.
 
 use super::*;
 
@@ -90,10 +93,7 @@ pub unsafe extern "C" fn unone_web_jobs_request(pointer: *const u8, length: usiz
             RUNTIME.with(|r|r.borrow_mut().as_mut().ok_or_else(||"RUNTIME_NOT_LOADED".to_string())?.jobs_host_request(value))
         }
     })();
-    match result {
-        Ok(value)=>{OUTPUT.with(|o|*o.borrow_mut()=serde_json::to_vec(&value).unwrap());0},
-        Err(e)=>{write_error(e);-1}
-    }
+    reply(result)
 }
 
 /// Presentation-only resource intent transport. Feedback enters recorded input,
@@ -106,16 +106,8 @@ pub unsafe extern "C" fn unone_web_sprite_resources_request(pointer: *const u8, 
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     enum Request { Plan { after: Option<u64> } }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request = INPUT_BUFFER.with(|input| {
-            let input = input.borrow();
-            if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > 1024 {
-                return Err("SPRITE_RESOURCE_REQUEST_INVALID: use current owned allocation, 1..1024 bytes".to_string());
-            }
-            serde_json::from_slice::<Request>(&input).map_err(|e| format!("SPRITE_RESOURCE_REQUEST_INVALID: {e}"))
-        })?;
-        RUNTIME.with(|runtime| {
-            let runtime = runtime.borrow();
-            let runtime = runtime.as_ref().ok_or("RUNTIME_NOT_LOADED")?;
+        let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("SPRITE_RESOURCE_REQUEST_INVALID", error))?;
+        with_runtime(|runtime| {
             match request {
                 Request::Plan { after } => {
                     if after.is_some_and(|revision| revision > 9_007_199_254_740_991) {
@@ -126,12 +118,7 @@ pub unsafe extern "C" fn unone_web_sprite_resources_request(pointer: *const u8, 
             }
         })
     })();
-    match result {
-        // Reuse the publication buffer's capacity instead of replacing it per tick.
-        Ok(value) => { OUTPUT.with(|output| { let mut output = output.borrow_mut(); output.clear();
-            serde_json::to_writer(&mut *output, &value).expect("plain resource plan"); }); 0 },
-        Err(error) => { write_error(error); -1 },
-    }
+    reply(result)
 }
 
 /// The image groups the game wants held (api.assets.imageGroups), outside World.
@@ -144,16 +131,8 @@ pub unsafe extern "C" fn unone_web_image_groups_request(pointer: *const u8, leng
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     enum Request { Plan { after: Option<u64> } }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request = INPUT_BUFFER.with(|input| {
-            let input = input.borrow();
-            if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > 1024 {
-                return Err("IMAGE_GROUP_REQUEST_INVALID: use current owned allocation, 1..1024 bytes".to_string());
-            }
-            serde_json::from_slice::<Request>(&input).map_err(|e| format!("IMAGE_GROUP_REQUEST_INVALID: {e}"))
-        })?;
-        RUNTIME.with(|runtime| {
-            let runtime = runtime.borrow();
-            let runtime = runtime.as_ref().ok_or("RUNTIME_NOT_LOADED")?;
+        let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("IMAGE_GROUP_REQUEST_INVALID", error))?;
+        with_runtime(|runtime| {
             let Request::Plan { after } = request;
             if after.is_some_and(|revision| revision > 9_007_199_254_740_991) {
                 return Err("IMAGE_GROUP_REQUEST_INVALID: after must be a safe integer".into());
@@ -161,11 +140,7 @@ pub unsafe extern "C" fn unone_web_image_groups_request(pointer: *const u8, leng
             serde_json::to_value(runtime.image_group_plan_since(after)).map_err(|e| e.to_string())
         })
     })();
-    match result {
-        Ok(value) => { OUTPUT.with(|output| { let mut output = output.borrow_mut(); output.clear();
-            serde_json::to_writer(&mut *output, &value).expect("plain image group plan"); }); 0 },
-        Err(error) => { write_error(error); -1 },
-    }
+    reply(result)
 }
 
 /// Changes only when the game records an `api.profile.mark` (0 before any or
@@ -194,16 +169,8 @@ pub unsafe extern "C" fn unone_web_profile_marks_request(pointer: *const u8, len
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     enum Request { Marks { after: u64 } }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request = INPUT_BUFFER.with(|input| {
-            let input = input.borrow();
-            if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > 1024 {
-                return Err("PROFILE_MARKS_REQUEST_INVALID: use current owned allocation, 1..1024 bytes".to_string());
-            }
-            serde_json::from_slice::<Request>(&input).map_err(|e| format!("PROFILE_MARKS_REQUEST_INVALID: {e}"))
-        })?;
-        RUNTIME.with(|runtime| {
-            let runtime = runtime.borrow();
-            let runtime = runtime.as_ref().ok_or("RUNTIME_NOT_LOADED")?;
+        let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("PROFILE_MARKS_REQUEST_INVALID", error))?;
+        with_runtime(|runtime| {
             let Request::Marks { after } = request;
             if after > 9_007_199_254_740_991 {
                 return Err("PROFILE_MARKS_REQUEST_INVALID: after must be a safe integer".into());
@@ -211,11 +178,7 @@ pub unsafe extern "C" fn unone_web_profile_marks_request(pointer: *const u8, len
             serde_json::to_value(runtime.profile_marks_since(after)).map_err(|e| e.to_string())
         })
     })();
-    match result {
-        Ok(value) => { OUTPUT.with(|output| { let mut output = output.borrow_mut(); output.clear();
-            serde_json::to_writer(&mut *output, &value).expect("plain profile marks"); }); 0 },
-        Err(error) => { write_error(error); -1 },
-    }
+    reply(result)
 }
 
 /// Detached host-time report/tape transport. It never samples or advances World.
@@ -227,16 +190,8 @@ pub unsafe extern "C" fn unone_web_host_time_request(pointer: *const u8, length:
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     enum Request { Report, Tape, Complete }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request = INPUT_BUFFER.with(|input| {
-            let input = input.borrow();
-            if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > 1024 {
-                return Err("HOST_TIME_REQUEST_INVALID: use current owned allocation, 1..1024 bytes".to_string());
-            }
-            serde_json::from_slice::<Request>(&input).map_err(|e| format!("HOST_TIME_REQUEST_INVALID: {e}"))
-        })?;
-        RUNTIME.with(|runtime| {
-            let runtime = runtime.borrow();
-            let runtime = runtime.as_ref().ok_or("RUNTIME_NOT_LOADED")?;
+        let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("HOST_TIME_REQUEST_INVALID", error))?;
+        with_runtime(|runtime| {
             match request {
                 Request::Report => Ok(runtime.host_time_report()),
                 Request::Tape => serde_json::to_value(runtime.host_time_tape()).map_err(|e| e.to_string()),
@@ -244,10 +199,7 @@ pub unsafe extern "C" fn unone_web_host_time_request(pointer: *const u8, length:
             }
         })
     })();
-    match result {
-        Ok(value) => { OUTPUT.with(|o| *o.borrow_mut() = serde_json::to_vec(&value).expect("plain host-time report")); 0 },
-        Err(error) => { write_error(error); -1 },
-    }
+    reply(result)
 }
 
 /// Official host spatial transport. GPU work is completed between fixed ticks.
@@ -268,13 +220,8 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
         Fault { message: String },
     }
     let result = (|| -> Result<serde_json::Value, String> {
-        let request = INPUT_BUFFER.with(|input| {
-            let input = input.borrow();
-            if pointer.is_null() || pointer != input.as_ptr() || length != input.len()
-                || length == 0 || length > 16 * 1024 * 1024 {
-                return Err("SPATIAL_HOST_PAYLOAD_INVALID".to_string());
-            }
-            serde_json::from_slice::<Request>(&input).map_err(|e| e.to_string())
+        let request: Request = owned_request(pointer, length, 16 * 1024 * 1024).map_err(|error| {
+            error.map_or_else(|| "SPATIAL_HOST_PAYLOAD_INVALID".to_string(), |error| error.to_string())
         })?;
         RUNTIME.with(|runtime| {
             let mut runtime = runtime.borrow_mut();
@@ -300,11 +247,73 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
             }
         })
     })();
+    reply(result)
+}
+
+/// UI-only virtual window request; never ticks the simulation.
+/// # Safety
+/// pointer must reference length readable JSON bytes during this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn unone_web_ui_request(pointer: *const u8, length: usize) -> i32 {
+    if pointer.is_null() || length > 4096 { write_error("UI_REQUEST_INVALID"); return -1; }
+    let request = match serde_json::from_slice(unsafe { std::slice::from_raw_parts(pointer, length) }) {
+        Ok(value) => value, Err(e) => { write_error(e.to_string()); return -1; }
+    };
+    RUNTIME.with(|r| match r.borrow_mut().as_mut() {
+        Some(runtime) => match runtime.ui_request(request) {
+            Ok(()) => write_runtime_snapshot(runtime),
+            Err(e) => { write_error(e); -1 }
+        },
+        None => { write_error("RUNTIME_NOT_LOADED"); -1 }
+    })
+}
+
+/// The JSON request in the current `unone_web_alloc` buffer: `pointer` and
+/// `length` must name exactly that buffer, 1..=`max` bytes. Err(None) when
+/// they do not; the parse error when the JSON is not a `T`.
+fn owned_request<T: serde::de::DeserializeOwned>(
+    pointer: *const u8,
+    length: usize,
+    max: usize,
+) -> Result<T, Option<serde_json::Error>> {
+    INPUT_BUFFER.with(|input| {
+        let input = input.borrow();
+        if pointer.is_null() || pointer != input.as_ptr() || length != input.len() || length == 0 || length > max {
+            return Err(None);
+        }
+        serde_json::from_slice::<T>(&input).map_err(Some)
+    })
+}
+
+/// The message for a bad 1..1024-byte owned request: its code, then what was
+/// wrong.
+fn invalid(code: &str, error: Option<serde_json::Error>) -> String {
+    match error {
+        None => format!("{code}: use current owned allocation, 1..1024 bytes"),
+        Some(error) => format!("{code}: {error}"),
+    }
+}
+
+/// Reads the loaded runtime, or fails with RUNTIME_NOT_LOADED.
+fn with_runtime<T>(read: impl FnOnce(&EngineRuntime) -> Result<T, String>) -> Result<T, String> {
+    RUNTIME.with(|runtime| read(runtime.borrow().as_ref().ok_or("RUNTIME_NOT_LOADED")?))
+}
+
+/// Writes a request's JSON answer, or its error, and returns 0 or -1.
+fn reply(result: Result<serde_json::Value, String>) -> i32 {
     match result {
         Ok(value) => {
-            OUTPUT.with(|output| *output.borrow_mut() = serde_json::to_vec(&value).unwrap());
+            // Reuse the output buffer's capacity instead of replacing it.
+            OUTPUT.with(|output| {
+                let mut output = output.borrow_mut();
+                output.clear();
+                serde_json::to_writer(&mut *output, &value).expect("a JSON value serializes");
+            });
             0
-        },
-        Err(error) => { write_error(error); -1 },
+        }
+        Err(error) => {
+            write_error(error);
+            -1
+        }
     }
 }

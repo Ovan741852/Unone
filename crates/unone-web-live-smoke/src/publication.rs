@@ -111,27 +111,29 @@ fn write_snapshot_prepared(project:&str,snapshot:&WorldSnapshot,save:&save_trans
 
 /// Whether a publication profile window is open.
 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
-fn measuring() -> bool {
+pub(crate) fn measuring() -> bool {
     PUBLICATION_PROFILE.with(|p| p.borrow().active)
 }
 
 /// Builds without the profile never measure.
 #[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
-fn measuring() -> bool {
+pub(crate) fn measuring() -> bool {
     false
 }
 
-/// Adds one publication's phases to the open profile window.
+/// Adds one publication's phases to the open profile window. Every
+/// publication path, the retained UI one in ui_transport.rs included,
+/// records here.
 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
-fn record(phases: [f64; 4], work: unone_engine::CanonicalHashWork, frame: u64, path: &'static str) {
+pub(crate) fn record(phases: [f64; 4], work: unone_engine::CanonicalHashWork, frame: u64, path: &'static str) {
     PUBLICATION_PROFILE.with(|p| p.borrow_mut().record(phases, work, frame, path));
 }
 
 #[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
-fn record(_phases: [f64; 4], _work: unone_engine::CanonicalHashWork, _frame: u64, _path: &'static str) {}
+pub(crate) fn record(_phases: [f64; 4], _work: unone_engine::CanonicalHashWork, _frame: u64, _path: &'static str) {}
 
 /// Milliseconds since `started`; 0 when not measuring.
-fn elapsed_ms(started: Option<std::time::Instant>) -> f64 {
+pub(crate) fn elapsed_ms(started: Option<std::time::Instant>) -> f64 {
     started.map_or(0., |s| s.elapsed().as_secs_f64() * 1000.)
 }
 
