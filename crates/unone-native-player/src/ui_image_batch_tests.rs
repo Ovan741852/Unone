@@ -1,4 +1,7 @@
 use super::*;
+use super::raster::Rasterizer;
+use crate::Package;
+use std::collections::BTreeMap;
 use serde_json::json;
 
 fn png_bytes(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {

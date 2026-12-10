@@ -1,0 +1,444 @@
+//! The native UI surface: each leaf rasterizes into its own tile of a GPU atlas,
+//! only when that leaf's content or the surface size changes, and the tiles
+//! draw in leaf order with one instanced call per texture. A changing label
+//! re-rasterizes and uploads its own small tile, not the whole screen.
+use std::collections::BTreeMap;
+
+use unone_engine::{UiNode, UiTree};
+
+use super::{ensure_retained_images_supported, leaves, raster::Rasterizer};
+use crate::{Package, R};
+
+struct Texture {
+    texture: wgpu::Texture,
+    group: wgpu::BindGroup,
+}
+struct Tile {
+    // None: a window of the shared atlas at `at`; Some: a texture of its own,
+    // for a leaf too large for the atlas.
+    own: Option<Texture>,
+    at: [u32; 2],
+    capacity: [u32; 2],
+    content: Vec<u8>,
+}
+struct Live<'a> {
+    slot: String,
+    index: usize,
+    node: &'a UiNode,
+    origin: [u32; 2],
+    size: [u32; 2],
+    content: Vec<u8>,
+}
+pub struct Surface {
+    raster: Rasterizer,
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    atlas: Option<(Texture, u32)>,
+    shelves: Vec<[u32; 3]>,
+    top: u32,
+    wasted: bool,
+    tiles: BTreeMap<String, Tile>,
+    instances: Option<wgpu::Buffer>,
+    instance_bytes: u64,
+    // (slot of an own-texture tile, or None for the atlas; first instance; count)
+    runs: Vec<(Option<String>, u32, u32)>,
+    key: Vec<u8>,
+    size: [u32; 2],
+    visible: bool,
+    pub raster_ms: f64,
+    pub upload_bytes: u64,
+}
+const INSTANCE_BYTES: u64 = 32;
+impl Surface {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
+        let layout = tile_layout(device);
+        let pipeline = tile_pipeline(device, format, &layout);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Ok(Self {
+            raster: Rasterizer::new(package)?,
+            pipeline,
+            layout,
+            sampler,
+            atlas: None,
+            shelves: Vec::new(),
+            top: 0,
+            wasted: false,
+            tiles: BTreeMap::new(),
+            instances: None,
+            instance_bytes: 0,
+            runs: Vec::new(),
+            key: Vec::new(),
+            size: [0, 0],
+            visible: false,
+            raster_ms: 0.,
+            upload_bytes: 0,
+        })
+    }
+    fn texture(&self, device: &wgpu::Device, size: [u32; 2]) -> Texture {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ui tiles"),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui tiles"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        Texture { texture, group }
+    }
+    // Shelf packing with a one-pixel gutter; None when the atlas is full.
+    fn allocate(&mut self, size: [u32; 2]) -> Option<[u32; 2]> {
+        let side = self.atlas.as_ref()?.1;
+        if size[0] > side || size[1] > side {
+            return None;
+        }
+        for shelf in &mut self.shelves {
+            if size[1] <= shelf[1] && shelf[1] <= size[1] * 3 / 2 + 8 && shelf[2] + size[0] <= side {
+                let at = [shelf[2], shelf[0]];
+                shelf[2] += size[0] + 1;
+                return Some(at);
+            }
+        }
+        let height = size[1].div_ceil(4) * 4;
+        if self.top + height > side {
+            return None;
+        }
+        self.shelves.push([self.top, height, size[0] + 1]);
+        let at = [0, self.top];
+        self.top += height + 1;
+        Some(at)
+    }
+    // Every live leaf gets a tile window. Unchanged leaves keep theirs and a
+    // changed leaf reuses its window when large enough. A full atlas is
+    // repacked with only the live leaves; what still does not fit, or is larger
+    // than the atlas, gets a texture of its own. Returns the leaves to raster.
+    fn place(&mut self, device: &wgpu::Device, live: &[Live]) -> Vec<usize> {
+        let mut overflow = false;
+        for item in live {
+            if let Some(tile) = self.tiles.get(&item.slot) {
+                let fits = tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1];
+                if tile.content == item.content || (tile.own.is_none() && fits) {
+                    continue;
+                }
+                self.wasted |= tile.own.is_none();
+            }
+            match self.allocate(item.size) {
+                Some(at) => {
+                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, content: Vec::new() });
+                }
+                None => overflow = true,
+            }
+        }
+        if overflow && self.wasted {
+            self.shelves.clear();
+            self.top = 0;
+            self.wasted = false;
+            self.tiles.retain(|_, tile| tile.own.is_some());
+            for item in live {
+                if !self.tiles.contains_key(&item.slot) {
+                    if let Some(at) = self.allocate(item.size) {
+                        self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, content: Vec::new() });
+                    }
+                }
+            }
+        }
+        let mut dirty = Vec::new();
+        for (i, item) in live.iter().enumerate() {
+            let usable = self.tiles.get(&item.slot).is_some_and(|tile| match tile.own {
+                Some(_) => tile.capacity == item.size,
+                None => tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1],
+            });
+            if !usable {
+                let own = self.texture(device, item.size);
+                self.tiles.insert(item.slot.clone(), Tile { own: Some(own), at: [0, 0], capacity: item.size, content: Vec::new() });
+            }
+            if self.tiles[&item.slot].content != item.content {
+                dirty.push(i);
+            }
+        }
+        dirty
+    }
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tree: Option<&UiTree>,
+        width: u32,
+        height: u32,
+        package: &Package,
+    ) -> R<()> {
+        self.raster_ms = 0.;
+        self.upload_bytes = 0;
+        self.visible = tree.is_some();
+        let Some(tree) = tree else {
+            return Ok(());
+        };
+        ensure_retained_images_supported(tree)?;
+        let leaves = leaves(tree);
+        if leaves.iter().any(|n| matches!(n, UiNode::ScrollView { .. })) {
+            return Err("UI_HOST_CAPABILITY_UNSUPPORTED: scroll_view currently requires the Web scroll host; native scrolling is not implemented".into());
+        }
+        let limit = 8192.min(device.limits().max_texture_dimension_2d);
+        let width = width.clamp(1, limit);
+        let height = height.clamp(1, limit);
+        let key = serde_json::to_vec(tree).map_err(|e| e.to_string())?;
+        if key == self.key && self.size == [width, height] {
+            return Ok(());
+        }
+        let start = std::time::Instant::now();
+        let side = width.max(height).next_power_of_two().clamp(1024, 4096.min(limit));
+        self.ensure_atlas(device, side);
+        let live = live_leaves(leaves, width, height)?;
+        let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
+        let before = self.tiles.len();
+        self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
+        self.wasted |= self.tiles.len() != before;
+        self.raster_tiles(device, queue, &live, [width, height], package)?;
+        let data = self.instances_in_leaf_order(&live, side, [width, height]);
+        self.upload_instances(device, queue, &data);
+        self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
+        self.key = key;
+        self.size = [width, height];
+        Ok(())
+    }
+    /// A new atlas side starts the atlas and every tile over.
+    fn ensure_atlas(&mut self, device: &wgpu::Device, side: u32) {
+        if self.atlas.as_ref().is_none_or(|atlas| atlas.1 != side) {
+            self.atlas = Some((self.texture(device, [side, side]), side));
+            self.shelves.clear();
+            self.top = 0;
+            self.wasted = false;
+            self.tiles.clear();
+        }
+    }
+    /// Raster the leaves `place` marked and upload each into its tile.
+    fn raster_tiles(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, live: &[Live], size: [u32; 2], package: &Package) -> R<()> {
+        let [width, height] = size;
+        for i in self.place(device, live) {
+            let item = &live[i];
+            match item.node {
+                UiNode::Image { asset, .. } => self.raster.ensure_image(package, asset)?,
+                UiNode::ImageBatch { quads, .. } => {
+                    for quad in quads { self.raster.ensure_image(package, &quad.asset)?; }
+                }
+                _ => {}
+            }
+            let markup = self.raster.node_markup(item.index, item.node, width, height)?;
+            let pixels = self.raster.rasterize(&markup, item.origin, item.size)?;
+            let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
+            let target = tile.own.as_ref().map_or(&self.atlas.as_ref().expect("atlas").0.texture, |own| &own.texture);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: target,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: tile.at[0], y: tile.at[1], z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(item.size[0] * 4), rows_per_image: Some(item.size[1]) },
+                wgpu::Extent3d { width: item.size[0], height: item.size[1], depth_or_array_layers: 1 },
+            );
+            self.upload_bytes += pixels.len() as u64;
+            tile.content = item.content.clone();
+        }
+        Ok(())
+    }
+    /// Instances in leaf order: clip-space rectangle, then texture window.
+    /// Consecutive atlas tiles share one draw run.
+    fn instances_in_leaf_order(&mut self, live: &[Live], side: u32, size: [u32; 2]) -> Vec<f32> {
+        let (fw, fh) = (f64::from(size[0]), f64::from(size[1]));
+        let mut data: Vec<f32> = Vec::with_capacity(live.len() * 8);
+        self.runs.clear();
+        for item in live {
+            let tile = &self.tiles[&item.slot];
+            let (texture_size, at) = match &tile.own {
+                Some(_) => (tile.capacity, [0, 0]),
+                None => ([side, side], tile.at),
+            };
+            let key = tile.own.as_ref().map(|_| item.slot.clone());
+            match self.runs.last_mut() {
+                Some(run) if run.0.is_none() && key.is_none() => run.2 += 1,
+                _ => self.runs.push((key, (data.len() / 8) as u32, 1)),
+            }
+            let [x, y] = item.origin.map(|v| v as f32);
+            let [w, h] = item.size.map(|v| v as f32);
+            let [tw, th] = texture_size.map(|v| v as f32);
+            let [u, v] = at.map(|v| v as f32);
+            data.extend_from_slice(&[
+                x / fw as f32 * 2. - 1., 1. - y / fh as f32 * 2., (x + w) / fw as f32 * 2. - 1., 1. - (y + h) / fh as f32 * 2.,
+                u / tw, v / th, (u + w) / tw, (v + h) / th,
+            ]);
+        }
+        data
+    }
+    fn upload_instances(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[f32]) {
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        if !bytes.is_empty() {
+            if self.instances.is_none() || self.instance_bytes < bytes.len() as u64 {
+                self.instance_bytes = (bytes.len() as u64).next_power_of_two().max(INSTANCE_BYTES * 64);
+                self.instances = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ui tile instances"),
+                    size: self.instance_bytes,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+            }
+            queue.write_buffer(self.instances.as_ref().unwrap(), 0, bytes);
+            self.upload_bytes += bytes.len() as u64;
+        }
+    }
+    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> bool {
+        if !self.visible || self.runs.is_empty() {
+            return false;
+        }
+        let (Some(buffer), Some((atlas, _))) = (&self.instances, &self.atlas) else {
+            return false;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ui"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        for (slot, first, count) in &self.runs {
+            let group = match slot {
+                Some(slot) => match self.tiles.get(slot).and_then(|tile| tile.own.as_ref()) {
+                    Some(own) => &own.group,
+                    None => continue,
+                },
+                None => &atlas.group,
+            };
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..6, *first..*first + *count);
+        }
+        true
+    }
+}
+
+/// One tile texture and its sampler, read by the fragment shader.
+fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ui"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// Instanced tiles: each instance a clip-space rectangle and a texture
+/// window, alpha-blended over the frame.
+fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ui"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../ui.wgsl").into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("ui tiles"),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: INSTANCE_BYTES,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+            })],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The leaves that cover pixels, in leaf order, with their windows in the
+/// surface. A slot names a leaf's tile: its id, counted when ids repeat. The
+/// content key is the leaf and the surface size, so either change re-rasters.
+fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>> {
+    let (fw, fh) = (f64::from(width), f64::from(height));
+    let mut live = Vec::with_capacity(leaves.len());
+    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
+    for (index, node) in leaves.into_iter().enumerate() {
+        if matches!(node, UiNode::InputRegion { .. }) {
+            continue;
+        }
+        let r = node.rect();
+        let x0 = (r.x * fw / 100.).floor().clamp(0., fw) as u32;
+        let y0 = ((100. - r.y - r.height) * fh / 100.).floor().clamp(0., fh) as u32;
+        let x1 = ((r.x + r.width) * fw / 100.).ceil().clamp(0., fw) as u32;
+        let y1 = ((100. - r.y) * fh / 100.).ceil().clamp(0., fh) as u32;
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let n = seen.entry(node.id()).or_insert(0);
+        *n += 1;
+        let slot = if *n == 1 { node.id().to_string() } else { format!("{}\u{0}{n}", node.id()) };
+        let mut content = serde_json::to_vec(node).map_err(|e| e.to_string())?;
+        content.extend_from_slice(&width.to_le_bytes());
+        content.extend_from_slice(&height.to_le_bytes());
+        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], content });
+    }
+    Ok(live)
+}
