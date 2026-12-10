@@ -170,16 +170,7 @@ pub fn desktop() -> R<()> {
     let package = Package::load(read)?;
     let mut app = App::new(package, settings, report, boot, save::Store::desktop())?;
     if app.settings.headless {
-        app.boot_ms = boot.elapsed().as_secs_f64() * 1000.;
-        for i in 0..app.settings.frames + app.settings.warmup {
-            let t = Instant::now();
-            app.advance_tick()?;
-            if i >= app.settings.warmup {
-                app.samples.tick_ms.push(t.elapsed().as_secs_f64() * 1000.);
-            }
-        }
-        app.finish();
-        return Ok(());
+        return run_headless(&mut app, boot);
     }
     #[cfg(target_os = "windows")]
     check_gui_executable_path()?;
@@ -189,6 +180,24 @@ pub fn desktop() -> R<()> {
         return Err(e);
     }
     Ok(())
+}
+/// A --headless run: the warmup and measured ticks without a window, then
+/// the report. It ends like a GUI tool run: a failed tick stops it, and
+/// that error, or one writing the report, is in the report and the result.
+fn run_headless(app: &mut App, boot: Instant) -> R<()> {
+    app.boot_ms = boot.elapsed().as_secs_f64() * 1000.;
+    for i in 0..app.settings.frames + app.settings.warmup {
+        let t = Instant::now();
+        if let Err(error) = app.advance_tick() {
+            app.error = Some(error);
+            break;
+        }
+        if i >= app.settings.warmup {
+            app.samples.tick_ms.push(t.elapsed().as_secs_f64() * 1000.);
+        }
+    }
+    app.finish();
+    app.error.clone().map_or(Ok(()), Err)
 }
 /// Mobile players keep the screen on while a game is open (Unone's default): a game
 /// played without touching the screen, or watched, must not dim and lock. Called on
@@ -632,6 +641,27 @@ end}"#})).unwrap())])};
         let (restored,report)=boot(Default::default(),super::save::Store::PerProject(dir.join("Unone")));
         assert_eq!((restored,&report["source"]),(serde_json::json!(4),&serde_json::json!("platform_default")),"{report}");
         assert_eq!(std::fs::read_to_string(&default_file).unwrap(),r#"{"count":6}"#);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_headless_run_still_writes_its_report() {
+        let dir=std::env::temp_dir().join(format!("unone-native-headless-fail-{}",std::process::id()));
+        let _=std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let package=super::Package {on_demand: None, digest:"fixture".into(),files:std::collections::BTreeMap::from([("content/project.json".into(),serde_json::to_vec(&serde_json::json!({
+            "config":{"name":"native-headless-fail","entry_script":"main.luau","systems":{"save":false,"physics2d":false,"physics3d":false}},
+            "script":"local frame=0\nreturn {start=function(api) end,update=function(api) frame+=1 if frame==2 then error('headless boom') end end}"})).unwrap())])};
+        let report=dir.join("report.json");
+        let settings=super::Settings {headless:true,frames:3,..Default::default()};
+        let mut app=super::App::new(package,settings,Some(report.clone()),std::time::Instant::now(),
+            super::save::Store::Unavailable("save disabled".into())).unwrap();
+        let error=super::run_headless(&mut app,std::time::Instant::now()).unwrap_err();
+        assert!(error.contains("headless boom"),"{error}");
+        // Like a failed GUI tool run: the report is written and names the error.
+        let written:serde_json::Value=serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert!(written["error"].as_str().unwrap().contains("headless boom"),"{written}");
+        assert_eq!(written["frame"],1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
