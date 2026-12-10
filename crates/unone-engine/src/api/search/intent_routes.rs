@@ -238,25 +238,30 @@ fn font(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
     None
 }
 
+/// Each `ui.components` constructor the `constructor` route finds, with the
+/// words that name its control.
+const CONSTRUCTORS: &[(&str, &[&str])] = &[
+    ("button", &["button", "buttons", "createbutton", "建立按鈕", "建立按钮", "按鈕元件", "按钮组件", "按鈕", "按钮"]),
+    ("slider", &["slider", "sliders", "slidercomponent", "滑桿", "滑杆", "滑塊", "滑块"]),
+    ("combobox", &["combobox", "comboboxcomponent", "dropdown", "下拉選單", "下拉选单", "下拉框"]),
+    ("scrollView", &["scrollview", "scroll_view", "scrollable", "捲動", "滾動", "滚动", "捲動容器", "滚动容器"]),
+    ("virtualList", &["virtuallist", "virtual_list", "虛擬清單", "虚拟清单", "虛擬列表", "虚拟列表"]),
+    ("virtualGrid", &["virtualgrid", "virtual_grid", "虛擬網格", "虚拟网格"]),
+    ("screen", &["screen", "screens", "螢幕根節點", "屏幕根节点", "畫面", "画面", "界面"]),
+    ("panel", &["panel", "panels", "建立面板"]),
+    ("image", &["image", "images", "建立圖片", "建立图片"]),
+    ("text", &["text", "建立文字"]),
+];
+
+/// Words any constructor question may add around a control name.
+const CONSTRUCTOR_MODIFIERS: &[&str] = &[
+    "create", "build", "constructor", "constructors", "component", "components", "control", "controls", "widget", "widgets", "ui",
+    "shared", "reusable", "official", "package", "kit", "建立", "元件", "組件", "组件",
+];
+
 /// A control name finds its package constructor.
 fn constructor(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
-    let constructors: &[(&str, &[&str])] = &[
-        ("button", &["button", "buttons", "createbutton", "建立按鈕", "建立按钮", "按鈕元件", "按钮组件", "按鈕", "按钮"]),
-        ("slider", &["slider", "sliders", "slidercomponent", "滑桿", "滑杆", "滑塊", "滑块"]),
-        ("combobox", &["combobox", "comboboxcomponent", "dropdown", "下拉選單", "下拉选单", "下拉框"]),
-        ("scrollView", &["scrollview", "scroll_view", "scrollable", "捲動", "滾動", "滚动", "捲動容器", "滚动容器"]),
-        ("virtualList", &["virtuallist", "virtual_list", "虛擬清單", "虚拟清单", "虛擬列表", "虚拟列表"]),
-        ("virtualGrid", &["virtualgrid", "virtual_grid", "虛擬網格", "虚拟网格"]),
-        ("screen", &["screen", "screens", "螢幕根節點", "屏幕根节点", "畫面", "画面", "界面"]),
-        ("panel", &["panel", "panels", "建立面板"]),
-        ("image", &["image", "images", "建立圖片", "建立图片"]),
-        ("text", &["text", "建立文字"]),
-    ];
-    let modifiers = [
-        "create", "build", "constructor", "constructors", "component", "components", "control", "controls", "widget", "widgets", "ui",
-        "shared", "reusable", "official", "package", "kit", "建立", "元件", "組件", "组件",
-    ];
-    for (method, aliases) in constructors {
+    for (method, aliases) in CONSTRUCTORS {
         let words = match *method {
             "scrollView" => &["scroll", "view", "list", "lists", "content", "可", "清單", "清单", "列表", "容器", "內容", "内容"][..],
             "virtualList" => &["virtual", "list", "虛擬", "虚拟", "清單", "清单", "列表"][..],
@@ -264,7 +269,7 @@ fn constructor(terms: &[&str]) -> Option<Vec<ApiDescriptor>> {
             "screen" => &["settings", "preferences", "設定", "设定", "設置", "设置", "偏好"][..],
             _ => &[],
         };
-        let vocabulary = [*aliases, &modifiers[..], words].concat();
+        let vocabulary = [*aliases, CONSTRUCTOR_MODIFIERS, words].concat();
         let Some(tokens) = fully_segment_ui_terms(terms, &vocabulary) else {
             continue;
         };
