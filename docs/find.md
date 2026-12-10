@@ -10,7 +10,10 @@ game find "crt scanlines" --offline --limit 3
 ```
 
 MCP: `unone_find` with `need`, optional `offline` (default false) and `limit`
-(candidates per source, 1 to 20, default 5).
+(candidates per source, 1 to 20, default 5). MCP refuses a `limit` outside 1 to
+20 with `MCP_ARGUMENT_INVALID`; the CLI's `--limit` clamps it into that range.
+The tool declares `openWorldHint: true`, because without `offline` the need
+leaves this machine for the marketplace.
 
 ## What it searches
 

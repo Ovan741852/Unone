@@ -558,6 +558,30 @@ fn reopening_invalidates_old_session_identity_and_preserves_no_transient_edits()
 }
 
 #[test]
+fn a_session_refuses_protocol_commands_and_names_a_pointer_without_its_slash() {
+    let dir = fixture();
+    let mut protocol = DeveloperProtocol::default();
+    let opened = open(&mut protocol, dir.path());
+    // A host that wraps a session directly and forwards open or replay to it.
+    let session = protocol.session.as_mut().unwrap();
+    for request in [json!({"command":"open"}), json!({"command":"replay","recording":{}})] {
+        let refused = session.execute(serde_json::from_value(request).unwrap());
+        assert_eq!(refused.diagnostics[0].code, "SESSION_COMMAND_UNSUPPORTED");
+        assert!(refused.diagnostics[0].explanation.contains("DeveloperProtocol::execute"));
+    }
+    let relative = protocol.execute_json(
+        dir.path(),
+        json!({"command":"snapshot","session":opened["session"],"paths":["transform"]}),
+    );
+    assert_eq!(relative.diagnostics[0].code, "SELECTOR_INVALID");
+    assert!(
+        relative.diagnostics[0].explanation.contains("'transform' does not start with '/'"),
+        "{:?}",
+        relative.diagnostics[0]
+    );
+}
+
+#[test]
 fn invalid_requests_and_recording_limits_reject_before_mutation() {
     let dir = fixture();
     let mut protocol = DeveloperProtocol::default();

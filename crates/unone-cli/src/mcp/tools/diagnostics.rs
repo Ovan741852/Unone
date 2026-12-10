@@ -1,14 +1,20 @@
 //! Gates and evidence about a game: every gate at once, frame cost, recorded-run
 //! differences, versioned replay scenarios and the UI drawn as text.
-use std::path::Path;
+use std::{ops::RangeInclusive, path::Path};
 
 use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineResult, EngineRuntime, LayoutReport};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
 use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, optional_u64, required_string, tool_result,
+    ToolReply, optional_bool, optional_string, optional_u64, optional_u64_in, required_string,
+    tool_result,
 };
+
+/// The bounds the schemas below advertise and the handlers enforce.
+const PERF_FRAMES: RangeInclusive<u64> = 1..=u64::MAX;
+const PREVIEW_COLS: RangeInclusive<u64> = 16..=400;
+const PREVIEW_ROWS: RangeInclusive<u64> = 8..=200;
 
 pub(super) static VERIFY: ToolSpec = ToolSpec {
     name: "unone_verify",
@@ -26,7 +32,7 @@ pub(super) static PERF: ToolSpec = ToolSpec {
     input_schema: || {
         object_schema(json!({
             "properties": {
-                "frames": {"type": "integer", "minimum": 1, "default": 600, "description": "Frames to measure; more frames make the percentiles meaningful."},
+                "frames": {"type": "integer", "minimum": PERF_FRAMES.start(), "default": 600, "description": "Frames to measure; more frames make the percentiles meaningful."},
                 "seed": {"type": "integer", "minimum": 0, "default": 42}
             }
         }))
@@ -60,8 +66,8 @@ pub(super) static UI_PREVIEW: ToolSpec = ToolSpec {
             "properties": {
                 "frames": {"type": "integer", "minimum": 0, "default": 1, "description": "Frames to run before drawing."},
                 "seed": {"type": "integer", "minimum": 0, "default": 42},
-                "cols": {"type": "integer", "minimum": 16, "maximum": 400, "description": "Grid columns; defaults to 96."},
-                "rows": {"type": "integer", "minimum": 8, "maximum": 200, "description": "Grid rows; defaults to 48."},
+                "cols": {"type": "integer", "minimum": PREVIEW_COLS.start(), "maximum": PREVIEW_COLS.end(), "description": "Grid columns; defaults to 96."},
+                "rows": {"type": "integer", "minimum": PREVIEW_ROWS.start(), "maximum": PREVIEW_ROWS.end(), "description": "Grid rows; defaults to 48."},
                 "strict": {"type": "boolean", "default": false, "description": "Turn layout findings into ok=false."},
                 "save_fixture": {"type":"string","description":"Tool-only project-relative JSON save restored before Game.start; never exported."}
                 ,"overlap_policy":{"type":"object","description":"version:1, screens:{screen:[{behind,front,reason}]}; only earlier background images or panels may be exempted."}
@@ -108,7 +114,7 @@ fn verify(project: &Path, _arguments: &Value) -> ToolReply {
 }
 
 fn perf(project: &Path, arguments: &Value) -> ToolReply {
-    let frames = optional_u64(arguments, "frames", 600)?;
+    let frames = optional_u64_in(arguments, "frames", 600, PERF_FRAMES)?;
     let seed = optional_u64(arguments, "seed", 42)?;
     let mut runtime = match EngineRuntime::load_with_seed(project, seed) {
         Ok(runtime) => runtime,
@@ -181,8 +187,8 @@ fn ui_preview_tool(project: &Path, arguments: &Value) -> ToolReply {
     let request = UiPreviewRequest {
         frames: optional_u64(arguments, "frames", 1)?,
         seed: optional_u64(arguments, "seed", 42)?,
-        cols: optional_u64(arguments, "cols", unone_engine::DEFAULT_LAYOUT_COLS as u64)? as usize,
-        rows: optional_u64(arguments, "rows", unone_engine::DEFAULT_LAYOUT_ROWS as u64)? as usize,
+        cols: optional_u64_in(arguments, "cols", unone_engine::DEFAULT_LAYOUT_COLS as u64, PREVIEW_COLS)? as usize,
+        rows: optional_u64_in(arguments, "rows", unone_engine::DEFAULT_LAYOUT_ROWS as u64, PREVIEW_ROWS)? as usize,
         strict: optional_bool(arguments, "strict", false)?,
         save_fixture: optional_string(arguments, "save_fixture")?,
         overlap_policy: arguments.get("overlap_policy"),

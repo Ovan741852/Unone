@@ -20,7 +20,7 @@ pub(super) fn validate_paths(paths: &[String]) -> Result<(), Box<Diagnostic>> {
         if !path.is_empty() && !path.starts_with('/') {
             return Err(error(
                 "SELECTOR_INVALID",
-                "A JSON pointer is empty or starts with '/'",
+                format!("JSON pointer '{path}' does not start with '/'; use \"\" for the whole selection or \"/field\" for a part of it"),
             ));
         }
         let mut chars = path.chars();

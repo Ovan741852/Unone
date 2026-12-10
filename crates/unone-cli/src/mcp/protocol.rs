@@ -91,9 +91,11 @@ fn initialize(id: &Value, params: Option<&Map<String, Value>>, state: &mut Proto
     } else {
         LATEST_PROTOCOL_VERSION
     };
+    // Nothing after initialize depends on the negotiated version: every supported
+    // version gets the same tools, and only the HTTP transport (not this stdio one)
+    // must echo it on later messages, so it is answered here and not kept.
     state.initialize_seen = true;
     state.initialized = false;
-    state.protocol_version = Some(negotiated_version.to_string());
     success_response(
         id,
         json!({

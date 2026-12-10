@@ -87,10 +87,11 @@ impl DeveloperSession {
     }
 
     fn execute_inner(&mut self, request: DeveloperRequest) -> Result<Value, Box<Diagnostic>> {
+        // Open and replay carry no session: they belong to `DeveloperProtocol`.
         let Some(session) = request.session() else {
             return Err(error(
-                "SESSION_EXISTS",
-                "Use the protocol dispatcher to open or replay a session",
+                "SESSION_COMMAND_UNSUPPORTED",
+                "open and replay are not session commands; send them to DeveloperProtocol::execute",
             ));
         };
         if session != self.id {

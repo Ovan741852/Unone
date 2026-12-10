@@ -22,7 +22,6 @@ use protocol::{error_response, handle_message};
 struct ProtocolState {
     initialize_seen: bool,
     initialized: bool,
-    protocol_version: Option<String>,
     developer: unone_engine::DeveloperProtocol,
 }
 
@@ -83,7 +82,6 @@ mod tests {
         ProtocolState {
             initialize_seen: true,
             initialized: true,
-            protocol_version: Some("2025-11-25".to_string()),
             developer: unone_engine::DeveloperProtocol::default(),
         }
     }
@@ -173,6 +171,54 @@ mod tests {
             assert_eq!(reply["isError"],true,"{reply}");
             let result: serde_json::Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
             assert_eq!(result["diagnostics"][0]["code"],"MCP_ARGUMENT_UNKNOWN","{reply}");
+        }
+    }
+
+    fn first_diagnostic(reply: &Value) -> Value {
+        let result: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        result["diagnostics"][0].clone()
+    }
+
+    #[test]
+    fn advertised_integer_bounds_are_enforced_and_name_the_field_and_range() {
+        let out_of_range = [
+            ("unone_ui_preview", json!({"cols": 15}), "arguments.cols must be between 16 and 400; got 15."),
+            ("unone_ui_preview", json!({"cols": 401}), "arguments.cols must be between 16 and 400; got 401."),
+            ("unone_ui_preview", json!({"rows": 7}), "arguments.rows must be between 8 and 200; got 7."),
+            ("unone_ui_preview", json!({"rows": 201}), "arguments.rows must be between 8 and 200; got 201."),
+            ("unone_find", json!({"need": "fog", "offline": true, "limit": 0}), "arguments.limit must be between 1 and 20; got 0."),
+            ("unone_find", json!({"need": "fog", "offline": true, "limit": 21}), "arguments.limit must be between 1 and 20; got 21."),
+            ("unone_perf", json!({"frames": 0}), "arguments.frames must be at least 1; got 0."),
+            ("unone_test", json!({"rollback": 0}), "arguments.rollback must be between 1 and 64; got 0."),
+            ("unone_test", json!({"rollback": 65}), "arguments.rollback must be between 1 and 64; got 65."),
+        ];
+        for (tool, arguments, explanation) in out_of_range {
+            let reply = call_tool(Path::new("."), tool, &arguments);
+            assert_eq!(reply["isError"], true, "{tool} {arguments}: {reply}");
+            let diagnostic = first_diagnostic(&reply);
+            assert_eq!(diagnostic["code"], "MCP_ARGUMENT_INVALID", "{tool} {arguments}");
+            assert_eq!(diagnostic["explanation"], explanation, "{tool} {arguments}");
+            assert_eq!(diagnostic["facts"]["field"], arguments.as_object().unwrap().keys().find(|key| *key != "need" && *key != "offline").unwrap().as_str());
+        }
+        // Each bound itself is accepted: the call gets past argument checking.
+        let at_bounds = [
+            ("unone_ui_preview", json!({"cols": 16, "rows": 8})),
+            ("unone_ui_preview", json!({"cols": 400, "rows": 200})),
+            ("unone_find", json!({"need": "fog", "offline": true, "limit": 1})),
+            ("unone_find", json!({"need": "fog", "offline": true, "limit": 20})),
+            ("unone_perf", json!({"frames": 1})),
+        ];
+        for (tool, arguments) in at_bounds {
+            let reply = call_tool(Path::new("."), tool, &arguments);
+            assert_ne!(first_diagnostic(&reply)["code"], "MCP_ARGUMENT_INVALID", "{tool} {arguments}: {reply}");
+        }
+    }
+
+    #[test]
+    fn only_tools_that_can_reach_beyond_the_project_declare_an_open_world() {
+        for tool in tool_definitions() {
+            let open = matches!(tool["name"].as_str().unwrap(), "unone_find" | "unone_plugin_call");
+            assert_eq!(tool["annotations"]["openWorldHint"], open, "{}", tool["name"]);
         }
     }
 

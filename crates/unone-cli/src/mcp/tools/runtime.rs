@@ -1,14 +1,19 @@
 //! Running the game: the persistent developer session, the contract check, headless
 //! frames, the deterministic tests and the initial observation.
-use std::path::Path;
+use std::{ops::RangeInclusive, path::Path};
 
 use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineResult, EngineRuntime, InputFrame};
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
 use crate::mcp::arguments::{
-    ToolReply, optional_bool, optional_string, optional_string_array, optional_u64, tool_result,
+    ToolReply, optional_bool, optional_string, optional_string_array, optional_u64,
+    optional_u64_in, tool_result,
 };
+
+/// Rollback ticks, as the test schema advertises, its handler enforces and
+/// `game test --rollback` accepts.
+const TEST_ROLLBACK: RangeInclusive<u64> = 1..=64;
 
 pub(super) static SESSION: ToolSpec = ToolSpec {
     name: "unone_session",
@@ -70,8 +75,8 @@ pub(super) static TEST: ToolSpec = ToolSpec {
                 },
                 "rollback": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 64,
+                    "minimum": TEST_ROLLBACK.start(),
+                    "maximum": TEST_ROLLBACK.end(),
                     "description": "Roll each test back this many ticks before every tick (checkpoint, predicted input, restore) and fail where it differs from the straight run; see docs/rollback.md."
                 }
             }
@@ -141,16 +146,10 @@ fn run(project: &Path, arguments: &Value) -> ToolReply {
 
 fn test(project: &Path, arguments: &Value) -> ToolReply {
     let filters = optional_string_array(arguments, "filter")?;
-    let rollback = match optional_u64(arguments, "rollback", 0)? {
-        0 => None,
-        ticks @ 1..=64 => Some(ticks as u32),
-        _ => {
-            return Err(Box::new(Diagnostic::error(
-                "MCP_ARGUMENT_INVALID",
-                "Tool argument is out of range",
-                "arguments.rollback must be between 1 and 64 ticks.",
-            )));
-        }
+    // Omitted means no rollback; 0 is out of range, as it is for the CLI.
+    let rollback = match arguments.get("rollback") {
+        None => None,
+        Some(_) => Some(optional_u64_in(arguments, "rollback", 1, TEST_ROLLBACK)? as u32),
     };
     Ok(tool_result(EngineRuntime::run_tests_with(
         project,

@@ -27,7 +27,9 @@ IDs (validated against the registry), observations and game-owned save data.
 `unone_session` advertises the generated request schema and uses the same core
 parser as JSONL. Legacy MCP command argument schemas are still constructed in
 the adapter; their advertised property names now also gate accepted arguments.
-Unknown keys return `MCP_ARGUMENT_UNKNOWN` before command execution. This is a
+Unknown keys return `MCP_ARGUMENT_UNKNOWN` before command execution. Integer
+bounds those schemas advertise (`minimum`/`maximum`) are enforced too: a value
+outside them returns `MCP_ARGUMENT_INVALID` naming the field and its range. This is a
 remaining migration boundary, not a claim that every legacy command is generated.
 Engine API documentation/type generation is a separate registry; adding an API
 still requires its implementation and contract tests.

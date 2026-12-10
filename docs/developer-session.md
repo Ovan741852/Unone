@@ -18,6 +18,11 @@ Build `cargo build -p unone-cli`. Both transports use the same core dispatcher:
   MCP advertises the same schema in `tools/list`. It is generated from Rust
   request DTOs, including recording types; `game schema developer` exports it.
 
+A host embedding the engine sends every request to `DeveloperProtocol::execute`.
+A `DeveloperSession` it holds directly refuses `open` and `replay` with
+`SESSION_COMMAND_UNSUPPORTED`: they create a session, so they belong to the
+protocol.
+
 One connection owns one headless runtime. This does **not** attach to a separately
 running native preview or Web page. Existing `observe`, `run`, `preview --watch`
 and replay commands retain their behavior. In particular, `preview --watch`
@@ -84,7 +89,9 @@ diagnostic history, not an event-sourced replacement for world state.
 Watch is incremental **polling**, with no background ticks or push subscription.
 The client chooses its cadence. Each reply includes a journal page plus the
 latest selected snapshot, which may be newer than the last event in that page.
-State deltas are filtered by selector and relative JSON pointers. Semantic events
+State deltas are filtered by selector and relative JSON pointers: `""` is the
+whole selection and every other pointer starts with `/` (`SELECTOR_INVALID`
+otherwise). Semantic events
 are retained. UI/effect arrays use parent deltas because numeric array indices
 are not stable identities. Removed selections return `selection_exists=false`
 while retaining the removal delta.

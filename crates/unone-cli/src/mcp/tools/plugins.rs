@@ -45,7 +45,8 @@ pub(super) static CALL: ToolSpec = ToolSpec {
             "required": ["id", "tool"]
         }))
     },
-    hints: Hints::WRITES,
+    // The plugin is someone else's process: the engine cannot bound what it reaches.
+    hints: Hints::WRITES.open_world(),
     handler: ToolHandler::Project(call),
 };
 

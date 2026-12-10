@@ -32,22 +32,34 @@ pub(super) struct ToolSpec {
     handler: ToolHandler,
 }
 
-/// MCP behaviour annotations. Every tool advertises `openWorldHint: false`.
+/// MCP behaviour annotations.
 #[derive(Clone, Copy)]
 struct Hints {
     read_only: bool,
     idempotent: bool,
+    /// `openWorldHint`: the tool may reach something beyond this machine's project and
+    /// engine, such as the plugin marketplace or a plugin's own process.
+    open_world: bool,
 }
 
 impl Hints {
     const READ_ONLY: Self = Self {
         read_only: true,
         idempotent: true,
+        open_world: false,
     };
     const WRITES: Self = Self {
         read_only: false,
         idempotent: false,
+        open_world: false,
     };
+
+    const fn open_world(self) -> Self {
+        Self {
+            open_world: true,
+            ..self
+        }
+    }
 }
 
 enum ToolHandler {
@@ -162,7 +174,7 @@ impl ToolSpec {
             "annotations": {
                 "readOnlyHint": self.hints.read_only,
                 "idempotentHint": self.hints.idempotent,
-                "openWorldHint": false
+                "openWorldHint": self.hints.open_world
             }
         })
     }

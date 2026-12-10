@@ -2,6 +2,8 @@
 //!
 //! A reader's `Err` is a caller mistake. Tool handlers propagate it with `?`, and the
 //! registry reports it as a failed tool result (`isError: true`), never as a JSON-RPC error.
+use std::ops::RangeInclusive;
+
 use serde_json::{Value, json};
 use unone_engine::{Diagnostic, EngineResult};
 
@@ -61,6 +63,34 @@ pub(super) fn optional_u64(
         Some(Value::Number(value)) => value.as_u64().ok_or_else(not_unsigned),
         Some(_) => Err(not_unsigned()),
     }
+}
+
+/// `optional_u64` held to the bounds its schema advertises. An end of `u64::MAX`
+/// stands for a schema with only a minimum.
+pub(super) fn optional_u64_in(
+    arguments: &Value,
+    name: &str,
+    default: u64,
+    bounds: RangeInclusive<u64>,
+) -> Result<u64, Box<Diagnostic>> {
+    let value = optional_u64(arguments, name, default)?;
+    if bounds.contains(&value) {
+        return Ok(value);
+    }
+    let (minimum, maximum) = (*bounds.start(), *bounds.end());
+    let allowed = if maximum == u64::MAX {
+        format!("at least {minimum}")
+    } else {
+        format!("between {minimum} and {maximum}")
+    };
+    let mut diagnostic = Diagnostic::error(
+        "MCP_ARGUMENT_INVALID",
+        "Tool argument is out of range",
+        format!("arguments.{name} must be {allowed}; got {value}."),
+    );
+    diagnostic.facts = json!({"field": name, "value": value, "minimum": minimum,
+        "maximum": (maximum != u64::MAX).then_some(maximum)});
+    Err(Box::new(diagnostic))
 }
 
 pub(super) fn optional_string_array(

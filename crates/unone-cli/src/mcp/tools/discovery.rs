@@ -1,6 +1,6 @@
 //! Finding what already exists before building it: platform capabilities, the find
 //! search and the public engine API index.
-use std::path::Path;
+use std::{ops::RangeInclusive, path::Path};
 
 use serde_json::{Value, json};
 use unone_engine::{
@@ -8,7 +8,10 @@ use unone_engine::{
 };
 
 use super::{Hints, ToolHandler, ToolSpec, object_schema};
-use crate::mcp::arguments::{ToolReply, optional_bool, optional_u64, required_string, tool_result};
+use crate::mcp::arguments::{ToolReply, optional_bool, optional_u64_in, required_string, tool_result};
+
+/// Candidates per source, as the find schema advertises and its handler enforces.
+const FIND_LIMIT: RangeInclusive<u64> = 1..=20;
 
 pub(super) static PLATFORM_CAPABILITIES: ToolSpec = ToolSpec {
     name: "unone_platform_capabilities",
@@ -37,12 +40,13 @@ pub(super) static FIND: ToolSpec = ToolSpec {
             "properties": {
                 "need": {"type": "string", "description": "What you need in plain words, such as distance fog, pinch zoom or 掃描線."},
                 "offline": {"type": "boolean", "description": "Skip the marketplace; default false."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Candidates per source; default 5."}
+                "limit": {"type": "integer", "minimum": FIND_LIMIT.start(), "maximum": FIND_LIMIT.end(), "description": "Candidates per source; default 5."}
             },
             "required": ["need"]
         }))
     },
-    hints: Hints::READ_ONLY,
+    // Unless offline, the search text leaves this machine for the marketplace.
+    hints: Hints::READ_ONLY.open_world(),
     handler: ToolHandler::Project(find),
 };
 
@@ -89,11 +93,11 @@ fn snapshot(project: &Path, _arguments: &Value) -> ToolReply {
 fn find(project: &Path, arguments: &Value) -> ToolReply {
     let need = required_string(arguments, "need")?;
     let offline = optional_bool(arguments, "offline", false)?;
-    let limit = optional_u64(arguments, "limit", 5)?;
+    let limit = optional_u64_in(arguments, "limit", 5, FIND_LIMIT)?;
     Ok(tool_result(crate::find::find(
         project,
         &need,
-        Some(limit.min(20) as usize),
+        Some(limit as usize),
         crate::find::Marketplace::from_env(offline),
     )))
 }
