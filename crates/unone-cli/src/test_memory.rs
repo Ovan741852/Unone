@@ -27,6 +27,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+mod os;
+
 pub const GIB: u64 = 1 << 30;
 /// What a test is taken to need when no test of the project was measured yet.
 pub const DEFAULT_NEED: u64 = 2 * GIB;
@@ -310,22 +312,8 @@ impl Ledger {
         let outcome = transact(self.dir.as_deref(), &owner, &mut self.local, |entries| {
             let mine = entries.iter().position(|entry| entry.owner == owner && entry.state == State::Waiting);
             let since = mine.map_or(now, |at| entries[at].since_ms);
-            let ahead = entries
-                .iter()
-                .filter(|entry| entry.state == State::Waiting && entry.owner != owner && (entry.since_ms, &entry.owner) < (since, &owner))
-                .count();
-            let running: Vec<&Entry> = entries.iter().filter(|entry| entry.state == State::Running).collect();
-            let holdings: Vec<Holding> = running
-                .iter()
-                .map(|entry| Holding { need: entry.need, using: if entry.pid == 0 { 0 } else { (probe.using)(entry.pid).unwrap_or(0) } })
-                .collect();
-            let memory = (probe.memory)();
-            let go = match memory {
-                // Memory that cannot be read does not hold tests back.
-                None => true,
-                Some(memory) => ahead == 0 && may_start(memory, (probe.reserve)(memory.total), &holdings, need),
-            };
-            if go {
+            let standing = Standing::read(entries, &owner, since, probe);
+            if standing.allows(probe, need) {
                 if let Some(at) = mine {
                     entries.remove(at);
                 }
@@ -333,20 +321,8 @@ impl Ledger {
                 entries.push(Entry { owner: owner.clone(), state: State::Running, id, need, pid, since_ms: now, project: project.clone(), test: test.to_string() });
                 return Ok(value);
             }
-            let memory = memory.expect("memory read");
-            let reserve = (probe.reserve)(memory.total);
             let others: BTreeSet<String> = entries.iter().filter(|entry| entry.owner != owner).map(|entry| entry.project.clone()).collect();
-            let wait = Wait {
-                need,
-                memory,
-                reserve,
-                growth: growth(&holdings),
-                room: room(memory, reserve, &holdings),
-                ahead,
-                running_here: running.iter().filter(|entry| entry.owner == owner).count(),
-                running_elsewhere: running.iter().filter(|entry| entry.owner != owner).count(),
-                others: others.into_iter().collect(),
-            };
+            let wait = standing.wait(probe, need, others);
             let entry = Entry { owner: owner.clone(), state: State::Waiting, id: 0, need, pid: 0, since_ms: since, project: project.clone(), test: test.to_string() };
             match mine {
                 Some(at) => entries[at] = entry,
@@ -413,6 +389,65 @@ impl Drop for Ledger {
     }
 }
 
+/// Where a run stands in the ledger when it asks to start a test.
+struct Standing {
+    /// Other runs that began waiting before it.
+    ahead: usize,
+    /// The running tests: what each was taken to need and uses now.
+    holdings: Vec<Holding>,
+    running_here: usize,
+    running_elsewhere: usize,
+    memory: Option<Memory>,
+}
+
+impl Standing {
+    /// `since` is when `owner` began waiting, or now.
+    fn read(entries: &[Entry], owner: &str, since: u64, probe: &Probe) -> Self {
+        let ahead = entries
+            .iter()
+            .filter(|entry| entry.state == State::Waiting && entry.owner != owner && (entry.since_ms, entry.owner.as_str()) < (since, owner))
+            .count();
+        let running: Vec<&Entry> = entries.iter().filter(|entry| entry.state == State::Running).collect();
+        let holdings: Vec<Holding> = running
+            .iter()
+            .map(|entry| Holding { need: entry.need, using: if entry.pid == 0 { 0 } else { (probe.using)(entry.pid).unwrap_or(0) } })
+            .collect();
+        Self {
+            ahead,
+            holdings,
+            running_here: running.iter().filter(|entry| entry.owner == owner).count(),
+            running_elsewhere: running.iter().filter(|entry| entry.owner != owner).count(),
+            memory: (probe.memory)(),
+        }
+    }
+
+    /// Whether a test needing `need` bytes may start now.
+    fn allows(&self, probe: &Probe, need: u64) -> bool {
+        match self.memory {
+            // Memory that cannot be read does not hold tests back.
+            None => true,
+            Some(memory) => self.ahead == 0 && may_start(memory, (probe.reserve)(memory.total), &self.holdings, need),
+        }
+    }
+
+    /// Why the test cannot start yet; `others` are the other runs' projects.
+    fn wait(self, probe: &Probe, need: u64, others: BTreeSet<String>) -> Wait {
+        let memory = self.memory.expect("memory read");
+        let reserve = (probe.reserve)(memory.total);
+        Wait {
+            need,
+            memory,
+            reserve,
+            growth: growth(&self.holdings),
+            room: room(memory, reserve, &self.holdings),
+            ahead: self.ahead,
+            running_here: self.running_here,
+            running_elsewhere: self.running_elsewhere,
+            others: others.into_iter().collect(),
+        }
+    }
+}
+
 /// Reads the ledger in `dir` (or `local`) under its lock, drops what dead runs
 /// held, applies `change` and writes it back if it changed. An error means
 /// `change` did not run.
@@ -472,156 +507,6 @@ fn live_owners(dir: &Path, me: &str) -> BTreeSet<String> {
 /// Waits for `child` and reads the peak of its working set (bytes).
 pub fn wait_with_peak(child: &mut Child) -> io::Result<(ExitStatus, Option<u64>)> {
     os::wait_with_peak(child)
-}
-
-#[cfg(windows)]
-mod os {
-    use super::Memory;
-    use std::{
-        io,
-        os::windows::io::AsRawHandle,
-        process::{Child, ExitStatus},
-    };
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        System::{
-            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-            SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ},
-        },
-    };
-
-    pub fn memory() -> Option<Memory> {
-        // SAFETY: MEMORYSTATUSEX is plain data; dwLength is set as the call requires.
-        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-        (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(Memory { total: status.ullTotalPhys, available: status.ullAvailPhys })
-    }
-
-    fn counters(process: HANDLE) -> Option<PROCESS_MEMORY_COUNTERS> {
-        // SAFETY: plain data, with cb set to its size; the handle is valid for the call.
-        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-        counters.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        (unsafe { GetProcessMemoryInfo(process, &mut counters, counters.cb) } != 0).then_some(counters)
-    }
-
-    pub fn using(pid: u32) -> Option<u64> {
-        // SAFETY: the handle is checked and closed here.
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid) };
-        if process.is_null() {
-            return None;
-        }
-        let read = counters(process);
-        unsafe { CloseHandle(process) };
-        read.map(|counters| counters.WorkingSetSize as u64)
-    }
-
-    pub fn wait_with_peak(child: &mut Child) -> io::Result<(ExitStatus, Option<u64>)> {
-        let status = child.wait()?;
-        // The ended process keeps its counters while its handle is open.
-        Ok((status, counters(child.as_raw_handle() as HANDLE).map(|counters| counters.PeakWorkingSetSize as u64)))
-    }
-}
-
-#[cfg(unix)]
-mod os {
-    use super::Memory;
-    use std::{
-        io,
-        os::unix::process::ExitStatusExt,
-        process::{Child, ExitStatus},
-    };
-
-    pub fn wait_with_peak(child: &mut Child) -> io::Result<(ExitStatus, Option<u64>)> {
-        let pid = child.id() as libc::pid_t;
-        let mut status: libc::c_int = 0;
-        // SAFETY: rusage is plain data that wait4 fills.
-        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-        loop {
-            if unsafe { libc::wait4(pid, &mut status, 0, &mut usage) } == pid {
-                break;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        }
-        // Linux counts the peak in KiB, macOS in bytes.
-        let scale = if cfg!(target_vendor = "apple") { 1 } else { 1024 };
-        Ok((ExitStatus::from_raw(status), u64::try_from(usage.ru_maxrss).ok().map(|peak| peak * scale)))
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    fn kib(text: &str, key: &str) -> Option<u64> {
-        let line = text.lines().find(|line| line.starts_with(key))?;
-        line[key.len()..].trim().trim_end_matches("kB").trim().parse::<u64>().ok().map(|kib| kib * 1024)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub fn memory() -> Option<Memory> {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        Some(Memory { total: kib(&text, "MemTotal:")?, available: kib(&text, "MemAvailable:")? })
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub fn using(pid: u32) -> Option<u64> {
-        kib(&std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?, "VmRSS:")
-    }
-
-    #[cfg(target_vendor = "apple")]
-    fn sysctl<T: Copy>(name: &str) -> Option<T> {
-        let name = std::ffi::CString::new(name).ok()?;
-        let mut value = std::mem::MaybeUninit::<T>::uninit();
-        let mut size = size_of::<T>();
-        // SAFETY: the buffer holds size bytes; the call writes at most that.
-        let read = unsafe { libc::sysctlbyname(name.as_ptr(), value.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
-        (read == 0 && size == size_of::<T>()).then(|| unsafe { value.assume_init() })
-    }
-
-    #[cfg(target_vendor = "apple")]
-    pub fn memory() -> Option<Memory> {
-        let total: u64 = sysctl("hw.memsize")?;
-        // The share of memory the kernel counts as available, in percent.
-        let level: libc::c_int = sysctl("kern.memorystatus_level")?;
-        Some(Memory { total, available: total / 100 * u64::try_from(level.clamp(0, 100)).ok()? })
-    }
-
-    #[cfg(target_vendor = "apple")]
-    pub fn using(pid: u32) -> Option<u64> {
-        // SAFETY: proc_taskinfo is plain data and the call writes at most its size.
-        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
-        let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
-        let read = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
-        (read == size).then_some(info.pti_resident_size)
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-    pub fn memory() -> Option<Memory> {
-        None
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-    pub fn using(_pid: u32) -> Option<u64> {
-        None
-    }
-}
-
-#[cfg(not(any(windows, unix)))]
-mod os {
-    use super::Memory;
-    use std::{
-        io,
-        process::{Child, ExitStatus},
-    };
-    pub fn memory() -> Option<Memory> {
-        None
-    }
-    pub fn using(_pid: u32) -> Option<u64> {
-        None
-    }
-    pub fn wait_with_peak(child: &mut Child) -> io::Result<(ExitStatus, Option<u64>)> {
-        Ok((child.wait()?, None))
-    }
 }
 
 #[cfg(test)]
