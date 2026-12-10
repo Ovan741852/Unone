@@ -557,7 +557,7 @@ impl Launcher {
             Stage::Renderer => {
                 let gpu = self.gpu.take().ok_or("NATIVE_STARTUP_STATE")?;
                 let mut renderer = Renderer::with_gpu(gpu, &self.app.as_ref().ok_or("NATIVE_STARTUP_STATE")?.package)?;
-                renderer.lod_enabled = !self.disable_lod;
+                renderer.set_lod_enabled(!self.disable_lod);
                 self.renderer = Some(renderer);
                 self.screen.complete("renderer");
                 self.screen.start("present");

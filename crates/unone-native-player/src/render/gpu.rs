@@ -1,0 +1,287 @@
+//! The window's GPU context and the targets the world and sprite passes draw
+//! through: depth and, with antialias, 4x MSAA.
+use unone_engine::WindowsGpuMemory;
+
+use crate::host::SharedWindow;
+use super::{R, pipeline::srgb_to_linear};
+
+/// 4x MSAA targets for the world and sprite passes (presentation
+/// `"antialias": true`), and the pass that copies sample 0 of the multisampled
+/// depth into the single-sample depth AO, fog and projected geometry read.
+pub(super) struct Msaa {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    resolve_layout: wgpu::BindGroupLayout,
+    resolve_group: wgpu::BindGroup,
+    resolve_pipeline: wgpu::RenderPipeline,
+}
+
+impl Msaa {
+    const SAMPLES: u32 = 4;
+
+    fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> (wgpu::TextureView, wgpu::TextureView) {
+        let target = |label, format, usage| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: Self::SAMPLES,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        (
+            target("native-msaa-color", config.format, wgpu::TextureUsages::RENDER_ATTACHMENT),
+            target("native-msaa-depth", wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING),
+        )
+    }
+
+    fn resolve_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("native-msaa-depth-resolve"),
+            layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) }],
+        })
+    }
+
+    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Self {
+        let (color, depth) = Self::targets(device, config);
+        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("native-msaa-depth-resolve"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: true,
+                },
+                count: None,
+            }],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("native-msaa-depth-resolve"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../depth_resolve.wgsl").into()),
+        });
+        let resolve_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("native-msaa-depth-resolve"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("native-msaa-depth-resolve"),
+                bind_group_layouts: &[Some(&resolve_layout)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), targets: &[], compilation_options: Default::default() }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let resolve_group = Self::resolve_group(device, &resolve_layout, &depth);
+        Self { color, depth, resolve_layout, resolve_group, resolve_pipeline }
+    }
+
+    fn resize(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
+        (self.color, self.depth) = Self::targets(device, config);
+        self.resolve_group = Self::resolve_group(device, &self.resolve_layout, &self.depth);
+    }
+
+    fn resolve_depth(&self, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("native-msaa-depth-resolve"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.resolve_pipeline);
+        pass.set_bind_group(0, &self.resolve_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// The window's GPU context: created first, so the startup screen can draw
+/// while the package loads, then handed to the renderer.
+pub struct Gpu {
+    pub(super) surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
+    pub(super) device: wgpu::Device,
+    pub(super) queue: wgpu::Queue,
+    pub(super) config: wgpu::SurfaceConfiguration,
+    pub(super) format: wgpu::TextureFormat,
+    /// The adapter's description, for reports.
+    pub(super) name: String,
+    pub(super) memory_profile: WindowsGpuMemory,
+}
+impl Gpu {
+    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
+        let instance = wgpu::Instance::default();
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+                apply_limit_buckets: false,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let name = format!("{:?}", adapter.get_info());
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("Unone native player"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::downlevel_defaults()
+                    .using_resolution(adapter.limits()),
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                memory_hints: match memory_profile {
+                    WindowsGpuMemory::Performance => wgpu::MemoryHints::Performance,
+                    WindowsGpuMemory::MemoryUsage => wgpu::MemoryHints::MemoryUsage,
+                },
+                trace: wgpu::Trace::Off,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let size = window.inner_size();
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(wgpu::TextureFormat::is_srgb)
+            .unwrap_or(caps.formats[0]);
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        surface.configure(&device, &config);
+        Ok(Self { surface, adapter, device, queue, config, format, name, memory_profile })
+    }
+    pub fn target(&self) -> Target<'_> {
+        Target { device: &self.device, queue: &self.queue, surface: &self.surface, config: &self.config }
+    }
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 { return; }
+        self.config.width = width;
+        self.config.height = height;
+        self.surface.configure(&self.device, &self.config);
+    }
+    /// 4x when the presentation asks for antialias and this adapter can
+    /// multisample the surface and depth formats; otherwise 1. Fixed until
+    /// relaunch like the Web context option.
+    pub(super) fn samples(&self, antialias: bool) -> u32 {
+        let supports = |format: wgpu::TextureFormat| self.adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
+        if antialias && supports(self.format) && supports(wgpu::TextureFormat::Depth32Float) { Msaa::SAMPLES } else { 1 }
+    }
+    /// Width over height of the surface.
+    pub(super) fn aspect(&self) -> f32 {
+        self.config.width as f32 / self.config.height as f32
+    }
+}
+/// What the startup screen draws through.
+pub struct Target<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub surface: &'a wgpu::Surface<'static>,
+    pub config: &'a wgpu::SurfaceConfiguration,
+}
+fn depth(device: &wgpu::Device, c: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("depth"),
+            size: wgpu::Extent3d {
+                width: c.width,
+                height: c.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            // TEXTURE_BINDING: AO and fog read the scene depth after the world pass.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+/// The Web renderer's #111827 sRGB clear colour. wgpu clear values are linear
+/// and an sRGB target encodes them, so convert first; writing the sRGB bytes
+/// as linear made native backgrounds visibly lighter than Web.
+pub(super) fn clear_color(format: wgpu::TextureFormat) -> wgpu::Color {
+    let channel = |byte: u8| {
+        let value = byte as f32 / 255.;
+        (if format.is_srgb() { srgb_to_linear(value) } else { value }) as f64
+    };
+    wgpu::Color { r: channel(0x11), g: channel(0x18), b: channel(0x27), a: 1. }
+}
+
+/// The depth the world pass writes and, with antialias, the multisampled
+/// targets the world and sprite passes draw into first.
+pub(super) struct FrameTargets {
+    /// Single-sample depth: AO, fog and projected geometry read it after the
+    /// world pass (resolved from the multisampled depth with antialias).
+    pub(super) depth: wgpu::TextureView,
+    /// Present when presentation "antialias": true selected 4x MSAA.
+    msaa: Option<Msaa>,
+}
+
+impl FrameTargets {
+    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, msaa: Option<Msaa>) -> Self {
+        Self { depth: depth(device, config), msaa }
+    }
+
+    pub(super) fn resize(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
+        self.depth = depth(device, config);
+        if let Some(msaa) = &mut self.msaa {
+            msaa.resize(device, config);
+        }
+    }
+
+    /// A colour attachment that ends in `view`. MSAA draws into its
+    /// multisampled target and resolves to view.
+    pub(super) fn color<'a>(&'a self, view: &'a wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPassColorAttachment<'a> {
+        wgpu::RenderPassColorAttachment {
+            view: self.msaa.as_ref().map_or(view, |msaa| &msaa.color),
+            depth_slice: None,
+            resolve_target: self.msaa.as_ref().map(|_| view),
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+        }
+    }
+
+    /// The depth the world pass tests and writes.
+    pub(super) fn pass_depth(&self) -> &wgpu::TextureView {
+        self.msaa.as_ref().map_or(&self.depth, |msaa| &msaa.depth)
+    }
+
+    /// After the world pass: copy the multisampled depth into `depth`.
+    pub(super) fn resolve_depth(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(msaa) = &self.msaa {
+            msaa.resolve_depth(encoder, &self.depth);
+        }
+    }
+}

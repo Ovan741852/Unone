@@ -652,7 +652,7 @@ fn emit_ready(package_sha256: &str, renderer: &render::Renderer) {
         "package_sha256": package_sha256,
         "host": std::env::consts::OS,
         "renderer": NATIVE_RENDERER,
-        "adapter": &renderer.adapter,
+        "adapter": renderer.adapter(),
         "resolution": renderer.resolution(),
         "process_id": std::process::id()
     });
@@ -929,10 +929,10 @@ impl App {
     }
     /// Takes over the window and renderer that a startup screen or `resumed` opened.
     fn adopt(&mut self, window: SharedWindow, mut renderer: render::Renderer) -> R<()> {
-        if renderer.memory_profile != self.gpu_memory {
+        if renderer.memory_profile() != self.gpu_memory {
             return Err("WINDOWS_GPU_MEMORY_MISMATCH: startup and game device settings differ".into());
         }
-        renderer.lod_enabled = !self.settings.disable_lod;
+        renderer.set_lod_enabled(!self.settings.disable_lod);
         let size = window.inner_size();
         replay::update_runtime_viewport(&mut self.runtime, self.input_replay.is_some(), size.width, size.height)?;
         self.snapshot = self.runtime.observe();
@@ -996,7 +996,7 @@ impl App {
             }
         }
         let r = self.renderer.as_ref();
-        let mut value = json!({"host":std::env::consts::OS,"renderer":if self.settings.headless{"none"}else{"wgpu-native-instanced"},"native_codegen_compiled":cfg!(feature="native-codegen"),"profile":if cfg!(debug_assertions){"debug"}else{"release"},"adapter":r.map(|r|&r.adapter),"resolution":r.map(|r|r.resolution()),"bloom_enabled":r.map(|r|r.bloom_enabled()),"simulation_hz_measured":self.measured_initial_frame.map(|f|(self.snapshot.frame-f) as f64*1000./self.measured_ms.max(0.001)),"measured_seconds":self.measured_ms/1000.,"package_sha256":self.package.digest,"boot_ms":self.boot_ms,"frame":self.snapshot.frame,"observation_digest":unone_engine::observation_digest(&self.snapshot).ok(),"battle":self.snapshot.observations.get("battle"),"fx":self.snapshot.observations.get("fx"),"particle_count":self.snapshot.particles.len(),"camera3d":self.snapshot.camera3d,"observations":self.snapshot.observations,"heightfield_revisions":self.snapshot.heightfields.iter().map(|(id,field)|(id,field.revision())).collect::<BTreeMap<_,_>>(),"drawn":self.drawn,"dropped_ticks":self.dropped,"submitted_instances_last_frame":r.map(|r|r.submitted),"draw_calls_last_frame":r.map(|r|r.draws),"upload_bytes_last_frame":r.map(|r|r.uploaded),"mesh_triangles_last_frame":r.map(|r|r.triangles),"lod_instances_last_frame":r.map(|r|r.lod_counts),"presentation_batches":r.map(|r|r.presentation_report(&self.snapshot)),"projected_buffer_bytes_last_frame":r.map(|r|r.projected_buffer_bytes()),"instance_prepare_ms_last_frame":r.map(|r|r.lod_ms),"presentation_warnings":self.presentation_warnings,"interval":stats(&self.samples.interval_ms),"tick":stats(&self.samples.tick_ms),"render_submit":stats(&self.samples.render_submit_ms),"renderer_cpu_phases":self.samples.renderer_phases.iter().map(|(k,v)|(*k,stats(v))).collect::<BTreeMap<_,_>>(),"fps":if self.samples.interval_ms.is_empty(){0.}else{1000.*self.samples.interval_ms.len() as f64/self.samples.interval_ms.iter().sum::<f64>()},"error":self.error,"measurement":{"timing_window_capacity":16384,"seed":self.settings.seed,"warmup_presentations":self.settings.warmup,"prewarm_ticks":self.settings.prewarm_ticks,"fixed_tick":self.settings.fixed_tick,"gpu_time_available":false,"submitted_is_not_visible_count":true,"render_submit_includes_driver_wait":true,"digest_outside_timing":true,"capture_enabled":self.settings.capture_dir.is_some(),"freeze_simulation":self.settings.freeze_simulation,"lod_enabled":!self.settings.disable_lod}});
+        let mut value = json!({"host":std::env::consts::OS,"renderer":if self.settings.headless{"none"}else{"wgpu-native-instanced"},"native_codegen_compiled":cfg!(feature="native-codegen"),"profile":if cfg!(debug_assertions){"debug"}else{"release"},"adapter":r.map(|r|r.adapter()),"resolution":r.map(|r|r.resolution()),"bloom_enabled":r.map(|r|r.bloom_enabled()),"simulation_hz_measured":self.measured_initial_frame.map(|f|(self.snapshot.frame-f) as f64*1000./self.measured_ms.max(0.001)),"measured_seconds":self.measured_ms/1000.,"package_sha256":self.package.digest,"boot_ms":self.boot_ms,"frame":self.snapshot.frame,"observation_digest":unone_engine::observation_digest(&self.snapshot).ok(),"battle":self.snapshot.observations.get("battle"),"fx":self.snapshot.observations.get("fx"),"particle_count":self.snapshot.particles.len(),"camera3d":self.snapshot.camera3d,"observations":self.snapshot.observations,"heightfield_revisions":self.snapshot.heightfields.iter().map(|(id,field)|(id,field.revision())).collect::<BTreeMap<_,_>>(),"drawn":self.drawn,"dropped_ticks":self.dropped,"submitted_instances_last_frame":r.map(|r|r.stats.submitted),"draw_calls_last_frame":r.map(|r|r.stats.draws),"upload_bytes_last_frame":r.map(|r|r.stats.uploaded),"mesh_triangles_last_frame":r.map(|r|r.stats.triangles),"lod_instances_last_frame":r.map(|r|r.stats.lod_counts),"presentation_batches":r.map(|r|r.presentation_report(&self.snapshot)),"projected_buffer_bytes_last_frame":r.map(|r|r.projected_buffer_bytes()),"instance_prepare_ms_last_frame":r.map(|r|r.stats.lod_ms),"presentation_warnings":self.presentation_warnings,"interval":stats(&self.samples.interval_ms),"tick":stats(&self.samples.tick_ms),"render_submit":stats(&self.samples.render_submit_ms),"renderer_cpu_phases":self.samples.renderer_phases.iter().map(|(k,v)|(*k,stats(v))).collect::<BTreeMap<_,_>>(),"fps":if self.samples.interval_ms.is_empty(){0.}else{1000.*self.samples.interval_ms.len() as f64/self.samples.interval_ms.iter().sum::<f64>()},"error":self.error,"measurement":{"timing_window_capacity":16384,"seed":self.settings.seed,"warmup_presentations":self.settings.warmup,"prewarm_ticks":self.settings.prewarm_ticks,"fixed_tick":self.settings.fixed_tick,"gpu_time_available":false,"submitted_is_not_visible_count":true,"render_submit_includes_driver_wait":true,"digest_outside_timing":true,"capture_enabled":self.settings.capture_dir.is_some(),"freeze_simulation":self.settings.freeze_simulation,"lod_enabled":!self.settings.disable_lod}});
         value["audio"] = self.audio.report();
         value["application"] = json!(self.snapshot.application);
         value["quit_request_presented"] = json!(self.quit_request_presented);
@@ -1005,7 +1005,7 @@ impl App {
         value["error_policy"] = recovery::report(self.error_policy.0.as_ref(), self.error_policy.1, self.snapshot.recovered_errors.as_ref());
         value["sprite_resources"] = r.map(|r|r.sprite_resource_report()).unwrap_or(Value::Null);
         value["windows_gpu_memory"] = if cfg!(target_os = "windows") {
-            json!(r.map(|r| r.memory_profile))
+            json!(r.map(|r| r.memory_profile()))
         } else {
             Value::Null
         };

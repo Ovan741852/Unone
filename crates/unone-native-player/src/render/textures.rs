@@ -1,0 +1,241 @@
+//! The world's GPU textures by asset id, and which of them stay resident.
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
+
+use unone_engine::{PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
+
+use crate::{Package, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
+use super::{Gpu, R, assets::indexed_texture, texture_decode::{decode_texture, decode_texture_bounded}};
+
+/// Uploaded textures by asset id, with what each costs.
+pub(super) struct Textures {
+    /// The texture and sampler pair every textured pipeline binds.
+    pub(super) layout: wgpu::BindGroupLayout,
+    catalog: TextureCatalog,
+    /// Bind groups of the resident textures.
+    bound: BTreeMap<String, Arc<wgpu::BindGroup>>,
+    /// RGBA bytes of each resident texture.
+    bytes: BTreeMap<String, u64>,
+    /// RGBA bytes of every texture whose size is known, resident or not.
+    estimates: BTreeMap<String, u64>,
+    /// Width and height of every texture whose size is known (image particles
+    /// size by the image's aspect ratio).
+    dims: BTreeMap<String, (u32, u32)>,
+    /// Mesh atlases. Meshes hold their own bind groups, so these stay resident.
+    pinned: BTreeSet<String>,
+}
+
+impl Textures {
+    /// The bind group layout of a texture and its sampler.
+    pub(super) fn create_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        })
+    }
+
+    pub(super) fn new(layout: wgpu::BindGroupLayout, catalog: TextureCatalog) -> Self {
+        Self {
+            layout,
+            catalog,
+            bound: BTreeMap::new(),
+            bytes: BTreeMap::new(),
+            estimates: BTreeMap::new(),
+            dims: BTreeMap::new(),
+            pinned: BTreeSet::new(),
+        }
+    }
+
+    /// The bind group of resident texture `id`.
+    pub(super) fn bind_group(&self, id: &str) -> Option<&Arc<wgpu::BindGroup>> {
+        self.bound.get(id)
+    }
+
+    /// Every resident texture's bind group by id.
+    pub(super) fn bind_groups(&self) -> &BTreeMap<String, Arc<wgpu::BindGroup>> {
+        &self.bound
+    }
+
+    /// Width and height of every texture whose size is known.
+    pub(super) fn dims(&self) -> &BTreeMap<String, (u32, u32)> {
+        &self.dims
+    }
+
+    /// The atlas `texture_id` of a mesh loading from the package, uploaded and
+    /// pinned the first time a mesh names it. Many frame meshes may share one
+    /// atlas, so each declared texture has a single bind group.
+    pub(super) fn mesh_atlas(&mut self, gpu: &Gpu, index: &HashMap<&str, &serde_json::Value>, texture_id: &str, package: &Package) -> R<Arc<wgpu::BindGroup>> {
+        if let Some(shared) = self.bound.get(texture_id) {
+            return Ok(shared.clone());
+        }
+        let texture = indexed_texture(index, texture_id)?;
+        let bytes = package.get(&format!(
+            "content/{}",
+            texture["source"].as_str().ok_or("TEXTURE_SOURCE_MISSING")?
+        ))?;
+        let (width, height, rgba) = decode_texture(bytes)
+            .map_err(|error| format!("{error}; asset={}", texture["id"]))?;
+        let group = upload_rgba(&gpu.device, &gpu.queue, &self.layout, (width, height), &rgba, [None, None]);
+        let bytes = u64::from(width) * u64::from(height) * 4;
+        self.bound.insert(texture_id.to_owned(), group.clone());
+        self.bytes.insert(texture_id.to_owned(), bytes);
+        self.estimates.insert(texture_id.to_owned(), bytes);
+        self.dims.insert(texture_id.to_owned(), (width, height));
+        self.pinned.insert(texture_id.to_owned());
+        Ok(group)
+    }
+
+    /// Upload texture `id` unless it is resident. Some(bytes) when it is
+    /// resident within `max_bytes`; None while it is over them.
+    fn ensure(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Option<u64>> {
+        // Always validate kind/id, including an asset already owned by a mesh.
+        let source = self.catalog.texture_source(id)?;
+        if self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) {return Ok(None);}
+        if self.bound.contains_key(id) {return Ok(self.bytes.get(id).copied().filter(|bytes| *bytes <= max_bytes));}
+        let (texture, bytes, size) = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&format!("content/{source}"))?, max_bytes)?;
+        self.estimates.insert(id.into(), bytes);
+        self.dims.insert(id.into(), size);
+        let Some(texture) = texture else {return Ok(None);};
+        self.bound.insert(id.into(), texture);
+        self.bytes.insert(id.into(), bytes);
+        Ok(Some(bytes))
+    }
+
+    /// Drop every texture not in `needed`.
+    fn retain(&mut self, needed: &BTreeSet<String>) {
+        self.bound.retain(|id, _| needed.contains(id));
+        self.bytes.retain(|id, _| needed.contains(id));
+    }
+}
+
+/// Which textures stay resident: the sprite resource plan's, visible sprites',
+/// projected geometry's, particles' and the pinned mesh atlases. Only the
+/// plan's managed sprites count against its budget.
+pub(super) struct TextureResidency {
+    resources: Resources,
+    plan_revision: Option<u64>,
+    plan: Vec<SpriteResourcePlan>,
+    /// Images particles have used; they stay resident like scene-declared art.
+    particle: BTreeSet<String>,
+}
+
+impl TextureResidency {
+    pub(super) fn new(budget: Budget) -> Self {
+        Self { resources: Resources::new(next_epoch(), budget), plan_revision: None, plan: Vec::new(), particle: BTreeSet::new() }
+    }
+
+    pub(super) fn plan_revision(&self) -> Option<u64> {
+        self.plan_revision
+    }
+
+    /// Upload incoming demand before retiring outgoing owners. No idle sprite
+    /// cache is retained: Game chooses its live/prefetch demand through plans.
+    pub(super) fn sync(&mut self, gpu: &Gpu, textures: &mut Textures, s: &WorldSnapshot, update: SpriteResourcePlanUpdate, package: &Package) -> R<()> {
+        if let Some(plan) = update.resources {self.plan = plan;}
+        self.plan_revision = Some(update.revision);
+        self.particle.extend(s.particles.iter().filter_map(|p| p.texture.clone()));
+        self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
+        let mut needed = self.resources.ready_assets();
+        needed.extend(textures.pinned.iter().cloned());
+        for entity in s.entities.values().filter(|e| self.resources.drawable(e)) {
+            if let Some(sprite) = &entity.sprite && sprite.visible {needed.insert(sprite.asset.clone());}
+        }
+        needed.extend(s.projected_geometry.values().map(|batch| batch.texture.clone()));
+        needed.extend(self.particle.iter().cloned());
+        for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
+        textures.retain(&needed);
+        Ok(())
+    }
+
+    /// Whether the entity's sprite may draw: managed appearances only once ready.
+    pub(super) fn drawable(&self, entity: &unone_engine::EntitySnapshot) -> bool {
+        self.resources.drawable(entity)
+    }
+
+    pub(super) fn submitted(&mut self, s: &WorldSnapshot, scene_drawn: bool) {
+        self.resources.submitted(s, scene_drawn);
+    }
+
+    pub(super) fn feedback(&mut self, s: &WorldSnapshot) -> PresentationResourceInput {
+        self.resources.feedback(s)
+    }
+
+    pub(super) fn report(&self, textures: &Textures) -> serde_json::Value {
+        serde_json::json!({"resident_textures":textures.bound.len(),"resident_rgba_bytes_estimate":textures.bytes.values().sum::<u64>(),
+            "mesh_pinned_textures":textures.pinned.len(),"unused_sprite_cache_entries":0,
+            "prepared":self.resources.report(),"known_image_size_entries":textures.estimates.len(),
+            "managed_sprite_budget":{"max_bytes":self.resources.budget.max_bytes,"max_entries":self.resources.budget.max_entries},
+            "managed_budget_excludes":"ordinary unprepared sprites, mesh/projected/UI owners and temporary incoming/outgoing overlap",
+            "scope":"native world texture owners; excludes UI encoded images, render targets and driver/in-flight allocations",
+            "readiness":"texture upload commands queued in current renderer epoch; submitted appearance requires successful surface draw submission"})
+    }
+}
+
+/// Upload RGBA8 pixels as an sRGB texture sampled nearest. `labels` name the
+/// texture and its bind group for graphics debuggers.
+pub(super) fn upload_rgba(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    (width, height): (u32, u32),
+    rgba: &[u8],
+    labels: [Option<&str>; 2],
+) -> Arc<wgpu::BindGroup> {
+    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: labels[0], size, mip_level_count: 1, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
+    });
+    queue.write_texture(texture.as_image_copy(), rgba, wgpu::TexelCopyBufferLayout {
+        offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height),
+    }, size);
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Nearest, min_filter: wgpu::FilterMode::Nearest, ..Default::default()
+    });
+    let view = texture.create_view(&Default::default());
+    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: labels[1], layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+        ],
+    }))
+}
+
+/// A 1x1 texture of one colour.
+pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8; 4]) -> Arc<wgpu::BindGroup> {
+    upload_rgba(&gpu.device, &gpu.queue, layout, (1, 1), &rgba, [Some("native-solid-texture"), Some("native-solid-texture-bind-group")])
+}
+
+/// Decode and upload a texture within `max_bytes`: its bind group (None while
+/// over budget), RGBA byte length and size.
+fn load_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    bytes: &[u8],
+    max_bytes:u64,
+) -> R<(Option<Arc<wgpu::BindGroup>>,u64,(u32,u32))> {
+    let (width,height,rgba)=decode_texture_bounded(bytes,max_bytes,device.limits().max_texture_dimension_2d)?;
+    let byte_length=u64::from(width)*u64::from(height)*4;
+    let Some(rgba)=rgba else {return Ok((None,byte_length,(width,height)));};
+    let texture = upload_rgba(device, queue, layout, (width, height), &rgba, [Some("native-texture"), Some("native-texture-bind-group")]);
+    Ok((Some(texture),byte_length,(width,height)))
+}
