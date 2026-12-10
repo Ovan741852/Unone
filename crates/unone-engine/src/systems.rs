@@ -284,63 +284,8 @@ pub fn set(
         return EngineResult::failure(*diagnostic);
     }
     let previously_enabled = previous.is_enabled(id.trim());
-
-    let text = match fs::read_to_string(&paths.config) {
-        Ok(text) => text,
-        Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PROJECT_CONFIG_READ_FAILED",
-                "Could not read the project configuration",
-                format!("{}: {}", paths.config.display(), error),
-            ));
-        }
-    };
-    let mut document: serde_json::Value = match serde_json::from_str(&text) {
-        Ok(document) => document,
-        Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PROJECT_CONFIG_INVALID",
-                "Project configuration is not valid JSON",
-                format!("{}: {}", paths.config.display(), error),
-            ));
-        }
-    };
-    let Some(object) = document.as_object_mut() else {
-        return EngineResult::failure(Diagnostic::error(
-            "PROJECT_CONFIG_INVALID",
-            "Project configuration must be a JSON object",
-            "systems may only be written in the top-level object of project.unone.json.",
-        ));
-    };
-    let systems = object
-        .entry("systems")
-        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-    let Some(systems) = systems.as_object_mut() else {
-        return EngineResult::failure(Diagnostic::error(
-            "PROJECT_CONFIG_INVALID",
-            "systems must be a JSON object",
-            "systems maps each system id to true or false.",
-        ));
-    };
-    systems.insert(id.trim().to_string(), serde_json::Value::Bool(enabled));
-
-    let mut serialized = match serde_json::to_string_pretty(&document) {
-        Ok(text) => text,
-        Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PROJECT_CONFIG_WRITE_FAILED",
-                "Could not serialize the project configuration",
-                error.to_string(),
-            ));
-        }
-    };
-    serialized.push('\n');
-    if let Err(error) = fs::write(&paths.config, serialized) {
-        return EngineResult::failure(Diagnostic::error(
-            "PROJECT_CONFIG_WRITE_FAILED",
-            "Could not write the project configuration",
-            format!("{}: {}", paths.config.display(), error),
-        ));
+    if let Err(diagnostic) = write_system(&paths.config, id.trim(), enabled) {
+        return EngineResult::failure(*diagnostic);
     }
 
     let mut result = EngineResult::success(SystemSetReport {
@@ -357,6 +302,63 @@ pub fn set(
         enabled
     ));
     result
+}
+
+/// Writes `id`'s switch into the systems object of the project file, keeping
+/// everything else in it.
+#[cfg(feature = "dev-tools")]
+fn write_system(config: &Path, id: &str, enabled: bool) -> Result<(), Box<Diagnostic>> {
+    let failed = |code: &str, summary: &str, explanation: String| {
+        Box::new(Diagnostic::error(code, summary, explanation))
+    };
+    let text = fs::read_to_string(config).map_err(|error| {
+        failed(
+            "PROJECT_CONFIG_READ_FAILED",
+            "Could not read the project configuration",
+            format!("{}: {}", config.display(), error),
+        )
+    })?;
+    let mut document: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+        failed(
+            "PROJECT_CONFIG_INVALID",
+            "Project configuration is not valid JSON",
+            format!("{}: {}", config.display(), error),
+        )
+    })?;
+    let Some(object) = document.as_object_mut() else {
+        return Err(failed(
+            "PROJECT_CONFIG_INVALID",
+            "Project configuration must be a JSON object",
+            "systems may only be written in the top-level object of project.unone.json.".to_string(),
+        ));
+    };
+    let systems = object
+        .entry("systems")
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let Some(systems) = systems.as_object_mut() else {
+        return Err(failed(
+            "PROJECT_CONFIG_INVALID",
+            "systems must be a JSON object",
+            "systems maps each system id to true or false.".to_string(),
+        ));
+    };
+    systems.insert(id.to_string(), serde_json::Value::Bool(enabled));
+
+    let mut serialized = serde_json::to_string_pretty(&document).map_err(|error| {
+        failed(
+            "PROJECT_CONFIG_WRITE_FAILED",
+            "Could not serialize the project configuration",
+            error.to_string(),
+        )
+    })?;
+    serialized.push('\n');
+    fs::write(config, serialized).map_err(|error| {
+        failed(
+            "PROJECT_CONFIG_WRITE_FAILED",
+            "Could not write the project configuration",
+            format!("{}: {}", config.display(), error),
+        )
+    })
 }
 
 #[allow(
