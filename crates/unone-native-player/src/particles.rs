@@ -71,70 +71,10 @@ impl Particles {
             label: Some("native-particles"),
             source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
         });
-        let pipelines = std::array::from_fn(|i| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("native-particle-batch"),
-                layout: Some(
-                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: None,
-                        bind_group_layouts: &[Some(camera), Some(texture_layout)],
-                        immediate_size: 0,
-                    }),
-                ),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: (STRIDE * 4) as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4],
-                    })],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(if i == 0 {
-                            wgpu::BlendState::ALPHA_BLENDING
-                        } else {
-                            wgpu::BlendState {
-                                color: wgpu::BlendComponent {
-                                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                                    dst_factor: wgpu::BlendFactor::One,
-                                    operation: wgpu::BlendOperation::Add,
-                                },
-                                alpha: wgpu::BlendComponent::OVER,
-                            }
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
-                multiview_mask: None,
-                cache: None,
-            })
-        });
+        let pipelines = std::array::from_fn(|i| particle_pipeline(device, &shader, [camera, texture_layout], format, i == 1, samples));
         Self {
             pipelines,
-            buffers: std::array::from_fn(|_| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: None,
-                    size: (STRIDE * 4) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                })
-            }),
+            buffers: std::array::from_fn(|_| instance_buffer(device, (STRIDE * 4) as u64)),
             slot: 0,
             capacity: STRIDE * 4,
             batches: Vec::new(),
@@ -166,52 +106,12 @@ impl Particles {
         self.batches = batches;
         let mut data = Vec::with_capacity(samples.len() * STRIDE);
         for (p, textured) in ordered {
-            let cell = p.uv.unwrap_or([0.0, 0.0, 1.0, 1.0]);
-            let aspect = if textured {
-                let (w, h) = p.texture.as_ref().and_then(|id| dims.get(id)).copied().unwrap_or((1, 1));
-                (f64::from(w) * cell[2]) / (f64::from(h.max(1)) * cell[3]).max(f64::EPSILON)
-            } else {
-                1.0
-            };
-            data.extend([
-                p.position.x as f32,
-                p.position.y as f32,
-                p.position.z as f32,
-                p.size as f32,
-            ]);
-            data.extend(p.color.map(|v| v as f32));
-            data.extend([
-                p.rotation as f32,
-                match p.sprite_shape {
-                    ParticleSpriteShape::SoftCircle => 0.0,
-                    ParticleSpriteShape::Diamond => 1.0,
-                    ParticleSpriteShape::Ring => 2.0,
-                    ParticleSpriteShape::Streak => 3.0,
-                },
-                aspect as f32,
-                if textured { 1.0 } else { 0.0 },
-            ]);
-            data.extend(cell.map(|v| v as f32));
-            let erosion = p.erosion.unwrap_or([0.0, 1.0]);
-            data.extend([
-                p.frame_blend as f32,
-                erosion[0] as f32,
-                erosion[1] as f32,
-                if p.erosion.is_some() { 1.0 } else { 0.0 },
-            ]);
-            data.extend(p.uv_next.unwrap_or(cell).map(|v| v as f32));
+            write_instance(&mut data, p, textured, dims);
         }
         self.uploaded = data.len() * 4;
         if self.uploaded > self.capacity {
             self.capacity = self.uploaded.next_power_of_two();
-            self.buffers = std::array::from_fn(|_| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: None,
-                    size: self.capacity as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                })
-            });
+            self.buffers = std::array::from_fn(|_| instance_buffer(device, self.capacity as u64));
         }
         self.slot = (self.slot + 1) % 3;
         if !data.is_empty() {
@@ -230,6 +130,112 @@ impl Particles {
             pass.draw(0..6, b.start..b.start + b.count);
         }
     }
+}
+
+/// The particle pipeline: alpha-blended, or additive (`additive`), testing
+/// depth without writing it.
+fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat, additive: bool, samples: u32) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("native-particle-batch"),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(layouts[0]), Some(layouts[1])],
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: (STRIDE * 4) as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4],
+            })],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(if !additive {
+                    wgpu::BlendState::ALPHA_BLENDING
+                } else {
+                    wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::SrcAlpha,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::OVER,
+                    }
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// One particle's instance (STRIDE floats): position and size, colour,
+/// rotation, shape, aspect and textured flag, flipbook cell, effects, and the
+/// next flipbook cell.
+fn write_instance(data: &mut Vec<f32>, p: &ParticleSnapshot, textured: bool, dims: &BTreeMap<String, (u32, u32)>) {
+    let cell = p.uv.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let aspect = if textured {
+        let (w, h) = p.texture.as_ref().and_then(|id| dims.get(id)).copied().unwrap_or((1, 1));
+        (f64::from(w) * cell[2]) / (f64::from(h.max(1)) * cell[3]).max(f64::EPSILON)
+    } else {
+        1.0
+    };
+    data.extend([
+        p.position.x as f32,
+        p.position.y as f32,
+        p.position.z as f32,
+        p.size as f32,
+    ]);
+    data.extend(p.color.map(|v| v as f32));
+    data.extend([
+        p.rotation as f32,
+        match p.sprite_shape {
+            ParticleSpriteShape::SoftCircle => 0.0,
+            ParticleSpriteShape::Diamond => 1.0,
+            ParticleSpriteShape::Ring => 2.0,
+            ParticleSpriteShape::Streak => 3.0,
+        },
+        aspect as f32,
+        if textured { 1.0 } else { 0.0 },
+    ]);
+    data.extend(cell.map(|v| v as f32));
+    let erosion = p.erosion.unwrap_or([0.0, 1.0]);
+    data.extend([
+        p.frame_blend as f32,
+        erosion[0] as f32,
+        erosion[1] as f32,
+        if p.erosion.is_some() { 1.0 } else { 0.0 },
+    ]);
+    data.extend(p.uv_next.unwrap_or(cell).map(|v| v as f32));
 }
 
 #[cfg(test)]

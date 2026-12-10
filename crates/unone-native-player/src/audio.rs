@@ -365,6 +365,40 @@ impl NativeAudio {
         }
     }
 
+    fn stop_loop(&mut self, handle: &str) {
+        if let Some(sink) = self.loops.remove(handle) {
+            sink.stop();
+        }
+        self.pans.remove(handle);
+    }
+
+    fn play_one_shot(&mut self, event: &unone_engine::AudioEvent, snapshot: &WorldSnapshot) {
+        let Some(sink) = self.sink() else {
+            return;
+        };
+        match self.decode(&event.asset, false) {
+            Ok(decoded) => {
+                sink.append(PannedSource {
+                    input: decoded,
+                    pan: SharedPan::new(event.pan),
+                    right: None,
+                });
+                sink.set_volume(
+                    (event.volume as f32
+                        * Self::bus_gain(
+                            snapshot,
+                            event.category.as_deref(),
+                            &self.declared_levels,
+                        ))
+                    .clamp(0.0, 1.0),
+                );
+                sink.set_speed(event.speed as f32);
+                self.one_shots.push(sink);
+            }
+            Err(error) => self.failures.push(error),
+        }
+    }
+
     pub fn sync(&mut self, snapshot: &WorldSnapshot) {
         self.one_shots.retain(|sink| !sink.empty());
         if self.stream.is_none() {
@@ -372,38 +406,8 @@ impl NativeAudio {
         }
         for event in &snapshot.audio_events {
             match event.kind {
-                unone_engine::AudioEventKind::Stop => {
-                    if let Some(sink) = self.loops.remove(&event.handle) {
-                        sink.stop();
-                    }
-                    self.pans.remove(&event.handle);
-                }
-                unone_engine::AudioEventKind::Play if !event.looping => {
-                    let Some(sink) = self.sink() else {
-                        continue;
-                    };
-                    match self.decode(&event.asset, false) {
-                        Ok(decoded) => {
-                            sink.append(PannedSource {
-                                input: decoded,
-                                pan: SharedPan::new(event.pan),
-                                right: None,
-                            });
-                            sink.set_volume(
-                                (event.volume as f32
-                                    * Self::bus_gain(
-                                        snapshot,
-                                        event.category.as_deref(),
-                                        &self.declared_levels,
-                                    ))
-                                .clamp(0.0, 1.0),
-                            );
-                            sink.set_speed(event.speed as f32);
-                            self.one_shots.push(sink);
-                        }
-                        Err(error) => self.failures.push(error),
-                    }
-                }
+                unone_engine::AudioEventKind::Stop => self.stop_loop(&event.handle),
+                unone_engine::AudioEventKind::Play if !event.looping => self.play_one_shot(event, snapshot),
                 unone_engine::AudioEventKind::Play => {}
             }
         }
@@ -419,10 +423,7 @@ impl NativeAudio {
             .cloned()
             .collect();
         for handle in old {
-            if let Some(sink) = self.loops.remove(&handle) {
-                sink.stop();
-            }
-            self.pans.remove(&handle);
+            self.stop_loop(&handle);
         }
         for source in &snapshot.audio_loops {
             self.start_loop(source, snapshot);

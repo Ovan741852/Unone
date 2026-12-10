@@ -6,7 +6,28 @@
 
 /// Radiance RGBE to linear RGB floats, rows top first.
 pub fn decode_hdr(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
-    let fail = |message: &str| format!("NATIVE_ENVIRONMENT_MAP_INVALID: {message}");
+    let (width, height, mut at) = hdr_header(bytes)?;
+    let (w, h) = (width as usize, height as usize);
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    let mut row = vec![0u8; w * 4];
+    for _ in 0..h {
+        read_scanline(bytes, &mut at, &mut row)?;
+        for pixel in row.chunks_exact(4) {
+            let scale = if pixel[3] == 0 { 0. } else { 2f32.powi(pixel[3] as i32 - 136) };
+            rgb.extend_from_slice(&[pixel[0] as f32 * scale, pixel[1] as f32 * scale, pixel[2] as f32 * scale]);
+        }
+    }
+    Ok((width, height, rgb))
+}
+
+fn hdr_fail(message: &str) -> String {
+    format!("NATIVE_ENVIRONMENT_MAP_INVALID: {message}")
+}
+
+/// The header: the "#?" signature, an RGBE format, then a "-Y height +X
+/// width" size line. Returns the size and where the pixel data starts.
+fn hdr_header(bytes: &[u8]) -> Result<(u32, u32, usize), String> {
+    let fail = hdr_fail;
     let mut at = 0usize;
     let mut line = || -> Result<String, String> {
         let start = at;
@@ -40,54 +61,53 @@ pub fn decode_hdr(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
     if width == 0 || height == 0 || width > 16384 || height > 16384 {
         return Err(fail("size is outside 1..16384"));
     }
-    let (w, h) = (width as usize, height as usize);
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    let mut row = vec![0u8; w * 4];
+    Ok((width, height, at))
+}
+
+/// One scanline of RGBE bytes into `row`: run-length encoded per channel
+/// when the line starts with the 2 2 width marker, otherwise flat.
+fn read_scanline(bytes: &[u8], at: &mut usize, row: &mut [u8]) -> Result<(), String> {
+    let fail = hdr_fail;
+    let w = row.len() / 4;
     let next = |at: &mut usize| -> Result<u8, String> {
         let value = *bytes.get(*at).ok_or_else(|| fail("pixel data ends early"))?;
         *at += 1;
         Ok(value)
     };
-    for _ in 0..h {
-        let rle = (8..32768).contains(&w) && bytes.get(at..at + 4).is_some_and(|head| head[0] == 2 && head[1] == 2 && ((head[2] as usize) << 8 | head[3] as usize) == w);
-        if rle {
-            at += 4;
-            for channel in 0..4 {
-                let mut x = 0;
-                while x < w {
-                    let mut count = next(&mut at)? as usize;
-                    let run = count > 128;
-                    if run {
-                        count -= 128;
+    let rle = (8..32768).contains(&w) && bytes.get(*at..*at + 4).is_some_and(|head| head[0] == 2 && head[1] == 2 && ((head[2] as usize) << 8 | head[3] as usize) == w);
+    if rle {
+        *at += 4;
+        for channel in 0..4 {
+            let mut x = 0;
+            while x < w {
+                let mut count = next(at)? as usize;
+                let run = count > 128;
+                if run {
+                    count -= 128;
+                }
+                if count == 0 || x + count > w {
+                    return Err(fail("a run overflows its scanline"));
+                }
+                if run {
+                    let value = next(at)?;
+                    for _ in 0..count {
+                        row[x * 4 + channel] = value;
+                        x += 1;
                     }
-                    if count == 0 || x + count > w {
-                        return Err(fail("a run overflows its scanline"));
-                    }
-                    if run {
-                        let value = next(&mut at)?;
-                        for _ in 0..count {
-                            row[x * 4 + channel] = value;
-                            x += 1;
-                        }
-                    } else {
-                        for _ in 0..count {
-                            row[x * 4 + channel] = next(&mut at)?;
-                            x += 1;
-                        }
+                } else {
+                    for _ in 0..count {
+                        row[x * 4 + channel] = next(at)?;
+                        x += 1;
                     }
                 }
             }
-        } else {
-            let data = bytes.get(at..at + w * 4).ok_or_else(|| fail("pixel data ends early"))?;
-            row.copy_from_slice(data);
-            at += w * 4;
         }
-        for pixel in row.chunks_exact(4) {
-            let scale = if pixel[3] == 0 { 0. } else { 2f32.powi(pixel[3] as i32 - 136) };
-            rgb.extend_from_slice(&[pixel[0] as f32 * scale, pixel[1] as f32 * scale, pixel[2] as f32 * scale]);
-        }
+    } else {
+        let data = bytes.get(*at..*at + w * 4).ok_or_else(|| fail("pixel data ends early"))?;
+        row.copy_from_slice(data);
+        *at += w * 4;
     }
-    Ok((width, height, rgb))
+    Ok(())
 }
 
 /// The panorama's GPU-ready form: RGB mip levels (largest first) and the nine
