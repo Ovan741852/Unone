@@ -383,10 +383,12 @@ fn find_record(project: &Path, id: &str) -> Result<PluginRecord, Box<Diagnostic>
     Err(Box::new(diagnostic))
 }
 
+/// The project's plugin folders, then `UNONE_PLUGIN_PATHS` (relative entries
+/// under the project), the current directory's and the executable's.
 fn search_roots(project: &Path) -> Vec<PathBuf> {
     let mut roots = vec![project.join(".unone/plugins"), project.join("plugins")];
     if let Some(paths) = env::var_os("UNONE_PLUGIN_PATHS") {
-        roots.extend(env::split_paths(&paths));
+        roots.extend(env::split_paths(&paths).map(|path| project.join(path)));
     }
     if let Ok(current_dir) = env::current_dir() {
         roots.push(current_dir.join("plugins"));
@@ -395,17 +397,12 @@ fn search_roots(project: &Path) -> Vec<PathBuf> {
         && let Some(bin) = exe.parent() { roots.push(bin.join("../plugins")); }
     let mut unique = Vec::new();
     for root in roots {
-        let absolute = if root.is_absolute() {
-            root
-        } else {
-            project.join(root)
-        };
-        let absolute = fs::canonicalize(&absolute).unwrap_or(absolute);
+        let resolved = fs::canonicalize(&root).unwrap_or(root);
         if !unique
             .iter()
-            .any(|existing: &PathBuf| existing == &absolute)
+            .any(|existing: &PathBuf| existing == &resolved)
         {
-            unique.push(absolute);
+            unique.push(resolved);
         }
     }
     unique
@@ -480,4 +477,17 @@ fn validate_manifest(manifest: &PluginManifest) -> Result<(), Box<Diagnostic>> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_project_roots_its_plugin_folders_once() {
+        let project = Path::new("relative-game");
+        let roots = search_roots(project);
+        assert_eq!(roots[..2], [project.join(".unone/plugins"), project.join("plugins")]);
+        assert!(!roots.iter().any(|root| root.starts_with(project.join(project))), "{roots:?}");
+    }
 }
