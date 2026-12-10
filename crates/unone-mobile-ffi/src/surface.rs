@@ -3,7 +3,7 @@
 
 use crate::UnoneMobileSession;
 use serde::Serialize;
-use unone_engine::Diagnostic;
+use unone_engine::{Diagnostic, HostProject};
 
 #[derive(Debug, Clone, Serialize)]
 struct SafeArea {
@@ -22,13 +22,22 @@ pub(crate) struct SurfaceState {
 }
 
 impl SurfaceState {
+    /// A project loaded onto an existing surface takes its aspect, unless the
+    /// project names one, and its safe-area insets.
+    pub(crate) fn apply_to(&self, project: &mut HostProject) {
+        if project.viewport_aspect.is_none() {
+            project.viewport_aspect = Some(self.aspect());
+        }
+        project.viewport_safe_area = Some(self.normalized_insets());
+    }
+
     /// Width over height.
-    pub(crate) fn aspect(&self) -> f64 {
+    fn aspect(&self) -> f64 {
         f64::from(self.width_px) / f64::from(self.height_px)
     }
 
     /// The safe-area insets in percent of the surface, left, top, right, bottom.
-    pub(crate) fn normalized_insets(&self) -> [f64; 4] {
+    fn normalized_insets(&self) -> [f64; 4] {
         let w = f64::from(self.width_px);
         let h = f64::from(self.height_px);
         let safe = &self.safe_area;

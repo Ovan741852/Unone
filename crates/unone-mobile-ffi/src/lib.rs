@@ -161,11 +161,8 @@ pub unsafe extern "C" fn unone_mobile_load_project(
         Ok(payload) => payload,
         Err(diagnostic) => return session.write_diagnostic(*diagnostic),
     };
-    if payload.viewport_aspect.is_none() {
-        payload.viewport_aspect = session.surface.as_ref().map(SurfaceState::aspect);
-    }
     if let Some(surface) = &session.surface {
-        payload.viewport_safe_area = Some(surface.normalized_insets());
+        surface.apply_to(&mut payload);
     }
     let project_name = payload.config.name.clone();
     let runtime = match payload.into_runtime(seed) {
