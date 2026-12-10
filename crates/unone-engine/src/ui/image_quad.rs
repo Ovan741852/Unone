@@ -1,5 +1,5 @@
 //! One stretch-painted image of an image batch.
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::UiRect;
 use super::image_batch;
@@ -14,9 +14,11 @@ use super::placement::validate_rect;
 pub struct UiImageQuad {
     pub asset: String,
     pub rect: UiRect,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present_source")]
+    #[cfg_attr(feature = "dev-tools", schemars(with = "Option<UiRect>"))]
     pub source: Option<UiRect>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present_opacity")]
+    #[cfg_attr(feature = "dev-tools", schemars(with = "Option<f64>"))]
     pub opacity: Option<f64>,
     /// Red, green and blue multipliers in 0..1 for the sampled texture; alpha is unchanged.
     /// Absent means white: the texture's own colours.
@@ -27,17 +29,34 @@ pub struct UiImageQuad {
 
 const IMAGE_QUAD_TINT_ERROR: &str = "UI_IMAGE_BATCH_TINT: tint must be an array of three finite numbers between 0 and 1";
 
+/// Reads a present optional quad key, refusing null, which `#[serde(default)]`
+/// alone reads as absent. A tree refuses a null field before this
+/// (`refuse_null_fields`); a content definition is not a tree, so its quads
+/// refuse null here, with the same code.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D, field: &str) -> Result<T, D::Error> {
+    Option::<T>::deserialize(deserializer)?
+        .ok_or_else(|| D::Error::custom(format!("UI_FIELD_NULL: quad {field} is null; omit the field to leave it unset")))
+}
+
+fn present_source<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<UiRect>, D::Error> {
+    present(deserializer, "source").map(Some)
+}
+
+fn present_opacity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    present(deserializer, "opacity").map(Some)
+}
+
 /// Name the tint rule for any malformed value, not serde's generic
 /// "invalid length" or "invalid type". Range is checked by validation, so a
 /// quad built in Rust is held to the same rule.
-fn image_quad_tint<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<[f64; 3]>, D::Error> {
-    let Some(value) = Option::<serde_json::Value>::deserialize(deserializer)? else { return Ok(None) };
+fn image_quad_tint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<[f64; 3]>, D::Error> {
+    let value: serde_json::Value = present(deserializer, "tint")?;
     match value.as_array().map(Vec::as_slice) {
         Some([r, g, b]) => match (r.as_f64(), g.as_f64(), b.as_f64()) {
             (Some(r), Some(g), Some(b)) => Ok(Some([r, g, b])),
-            _ => Err(serde::de::Error::custom(IMAGE_QUAD_TINT_ERROR)),
+            _ => Err(D::Error::custom(IMAGE_QUAD_TINT_ERROR)),
         },
-        _ => Err(serde::de::Error::custom(IMAGE_QUAD_TINT_ERROR)),
+        _ => Err(D::Error::custom(IMAGE_QUAD_TINT_ERROR)),
     }
 }
 

@@ -111,6 +111,13 @@ the actual official player. Missing/mixed placement and unknown props are
 rejected by the shared constructor/runtime validation. Do not cast to `any` to
 bypass a diagnostic or treat a successful type check as a runnable UI proof.
 
+A field set to JSON null is refused everywhere in the tree with
+`UI_FIELD_NULL`, which names its path; leave the field out to leave it unset.
+Retained image batch content refuses a null quad field the same way. Luau
+tables cannot hold `nil`, so this only reaches UI written as JSON, such as a
+test's expected `ui.equals`. A key a node's kind does not read is refused
+with an error that lists exactly what that kind accepts.
+
 ## Keep the official types when upgrading
 
 Use `EngineApi` for `Game.start`/`Game.update`, `UiApi` for the publication API,
@@ -627,7 +634,8 @@ interactive nodes (buttons, input regions, sliders, comboboxes, text inputs or
 scroll views) or another following component: hit testing places nothing in it,
 so a clickable mark stays an ordinary node. `game ui preview`, strict checks and
 verification inspect a following component where it is drawn that frame
-(`WorldSnapshot::presented_ui`), so its overlaps with windows, the HUD, buttons
+(`WorldSnapshot::presented_ui`, at the viewport shape the tree was laid out
+for: the host's, else the project's `display`), so its overlaps with windows, the HUD, buttons
 and every other ordinary node are found and approved like any other node's.
 Following components are world labels, a layer of their own: two different ones
 may cross each other freely, as the sprites of two people standing together do,

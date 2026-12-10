@@ -1,9 +1,11 @@
-//! The wire shape of a UI tree as scripts write it. Serde refuses unknown keys
-//! and the `ui` schema is generated from these types, so their names, fields
-//! and doc comments are part of the contract.
+//! The wire shape of a UI tree as scripts write it. Serde refuses unknown keys,
+//! `refuse_null_fields` refuses null, and the `ui` schema is generated from
+//! these types, so their names, fields and doc comments are part of the
+//! contract.
 use std::ops::{BitAnd, BitOr};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::placement::{RawOffset, RawSize, UiViewport};
 use super::{
@@ -11,10 +13,72 @@ use super::{
     UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle,
 };
 
-/// Reads a bool key so that an explicit JSON null is refused: with
-/// `#[serde(default)]` alone, an `Option` reads null as an absent key.
-fn present_bool<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<bool>,D::Error> {
-    bool::deserialize(deserializer).map(Some)
+/// Refuses a field set to null anywhere in the tree. Typed parsing would read
+/// null as absent for an `Option` field and refuse it for any other, so this
+/// runs first and treats every field alike: a field left out is unset. Nothing
+/// legitimately writes a null field: a Luau table cannot hold nil, and the
+/// engine serializes none. A null array item is left to the typed parse, which
+/// refuses it.
+pub(super) fn refuse_null_fields(value: &Value) -> Result<(), String> {
+    if !has_null_field(value) {
+        return Ok(());
+    }
+    Err(format!("UI_FIELD_NULL: {} is null; omit the field to leave it unset", null_field_path(value)))
+}
+
+/// Whether any object member, at any depth, is null. It keeps an explicit
+/// stack because the tree's depth is only checked after it.
+fn has_null_field(value: &Value) -> bool {
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Object(fields) => {
+                for field in fields.values() {
+                    if field.is_null() {
+                        return true;
+                    }
+                    if field.is_object() || field.is_array() {
+                        stack.push(field);
+                    }
+                }
+            }
+            Value::Array(items) => stack.extend(items.iter().filter(|item| item.is_object() || item.is_array())),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The first null field, depth first in the value's own key order, written
+/// like capacity paths: `root.children[0].style.font_size`. Only runs once one
+/// is known to exist.
+fn null_field_path(root: &Value) -> String {
+    enum Step<'a> { Root, Key(&'a str), Index(usize) }
+    // Every value reached, with the entry of the value that holds it.
+    let mut steps = vec![(0, Step::Root, root)];
+    let mut stack = vec![0];
+    while let Some(at) = stack.pop() {
+        let value = steps[at].2;
+        if value.is_null() && matches!(steps[at].1, Step::Key(_)) {
+            let mut path = Vec::new();
+            let mut entry = at;
+            while entry != 0 {
+                path.push(match steps[entry].1 { Step::Key(key) => format!(".{key}"), Step::Index(index) => format!("[{index}]"), Step::Root => String::new() });
+                entry = steps[entry].0;
+            }
+            path.push("root".into());
+            path.reverse();
+            return path.concat();
+        }
+        let first = steps.len();
+        match value {
+            Value::Object(fields) => steps.extend(fields.iter().map(|(key, field)| (at, Step::Key(key), field))),
+            Value::Array(items) => steps.extend(items.iter().enumerate().map(|(index, item)| (at, Step::Index(index), item))),
+            _ => {}
+        }
+        stack.extend((first..steps.len()).rev());
+    }
+    "root".into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,8 +137,7 @@ pub(super) struct RawUiNode {
     pub(super) content: Option<String>,
     #[serde(default)]
     pub(super) transform: Option<UiImageTransform>,
-    #[serde(default,deserialize_with="present_bool")]
-    #[cfg_attr(feature = "dev-tools", schemars(with = "bool"))]
+    #[serde(default)]
     pub(super) pixel_snap: Option<bool>,
     #[serde(default)]
     pub(super) fit: Option<UiImageFit>,
@@ -96,8 +159,7 @@ pub(super) struct RawUiNode {
     pub(super) style: Option<UiStyle>,
     #[serde(default)]
     pub(super) background_for: Option<UiBackgroundScope>,
-    #[serde(default, deserialize_with = "present_bool")]
-    #[cfg_attr(feature="dev-tools", schemars(with="bool"))]
+    #[serde(default)]
     pub(super) decorative_overlay: Option<bool>,
 }
 
@@ -128,6 +190,9 @@ macro_rules! kind_specific_keys {
 
         impl Fields {
             $(pub(super) const $name: Self = Self(1 << Bit::$name as u32);)+
+
+            /// Every member and its key, in the order of the list.
+            pub(super) const KEYS: &'static [(Self, &'static str)] = &[$((Self::$name, stringify!($field))),+];
         }
 
         impl RawUiNode {
@@ -140,7 +205,10 @@ macro_rules! kind_specific_keys {
     };
 }
 
+// The order is the order a kind's catch-all error lists the keys it accepts.
 kind_specific_keys! {
+    component: COMPONENT,
+    children: CHILDREN,
     follow: FOLLOW,
     text: TEXT,
     placeholder: PLACEHOLDER,
@@ -148,18 +216,16 @@ kind_specific_keys! {
     focused: FOCUSED,
     enabled: ENABLED,
     action: ACTION,
+    expanded: EXPANDED,
+    drag: DRAG,
     asset: ASSET,
+    fit: FIT,
+    slice: SLICE,
+    alt: ALT,
     quads: QUADS,
     content: CONTENT,
     transform: TRANSFORM,
     pixel_snap: PIXEL_SNAP,
-    fit: FIT,
-    slice: SLICE,
-    alt: ALT,
-    component: COMPONENT,
-    children: CHILDREN,
-    expanded: EXPANDED,
-    drag: DRAG,
     scroll: SCROLL,
     style: STYLE,
     background_for: BACKGROUND_FOR,
@@ -181,6 +247,11 @@ impl Fields {
     pub(super) const fn is_empty(self) -> bool {
         self.0 == 0
     }
+
+    /// The keys of the members of `self`, in the order of the list.
+    pub(super) fn names(self) -> Vec<&'static str> {
+        Self::KEYS.iter().filter(|(field, _)| !(*field & self).is_empty()).map(|(_, key)| *key).collect()
+    }
 }
 
 impl BitOr for Fields {
@@ -194,5 +265,55 @@ impl BitAnd for Fields {
     type Output = Self;
     fn bitand(self, other: Self) -> Self {
         Self(self.0 & other.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::refuse_null_fields;
+    use crate::ui::UiTree;
+
+    fn screen(children: serde_json::Value) -> serde_json::Value {
+        json!({"kind": "screen", "id": "s", "node": "s", "children": children})
+    }
+
+    fn text(id: &str) -> serde_json::Value {
+        json!({"kind": "text", "id": id, "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "text": id})
+    }
+
+    #[test]
+    fn a_null_field_is_refused_at_any_depth_and_named_by_its_path() {
+        let refusal = |path: &str| format!("UI_FIELD_NULL: {path} is null; omit the field to leave it unset");
+        let mut tree = screen(json!([text("a"), text("b")]));
+        tree["children"][1]["style"] = json!(null);
+        assert_eq!(UiTree::from_json(tree.clone()).unwrap_err(), refusal("root.children[1].style"));
+        tree["children"][0]["style"] = json!({"font_size": null});
+        assert_eq!(UiTree::from_json(tree).unwrap_err(), refusal("root.children[0].style.font_size"), "the first one is named");
+        let mut tree = screen(json!([text("a")]));
+        tree["budget"] = json!(null);
+        assert_eq!(UiTree::from_json(tree).unwrap_err(), refusal("root.budget"));
+        let quad = json!({"asset": "texture://a", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "opacity": null});
+        let batch = json!({"kind": "image_batch", "id": "art", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "quads": [quad]});
+        assert_eq!(UiTree::from_json(screen(json!([batch]))).unwrap_err(), refusal("root.children[0].quads[0].opacity"));
+        // Every kind-specific key is refused the same way, those that once read null as absent included.
+        for key in ["text", "action", "pixel_snap", "decorative_overlay", "children", "follow"] {
+            let mut tree = screen(json!([text("a")]));
+            tree["children"][0][key] = json!(null);
+            assert_eq!(UiTree::from_json(tree).unwrap_err(), refusal(&format!("root.children[0].{key}")));
+        }
+    }
+
+    #[test]
+    fn null_items_are_left_to_their_field_and_paths_cross_arrays() {
+        assert_eq!(refuse_null_fields(&json!({"tint": [1, null, 1], "keys": [null]})), Ok(()));
+        let mut deep = json!({"a": null});
+        // Parsed JSON nests at most 128 deep; dropping a deeper `Value` recurses.
+        for _ in 0..100 {
+            deep = json!({"a": [deep]});
+        }
+        let error = refuse_null_fields(&json!({"a": deep})).unwrap_err();
+        assert!(error.starts_with("UI_FIELD_NULL: root.a.a[0].a[0]") && error.ends_with(".a is null; omit the field to leave it unset"));
     }
 }

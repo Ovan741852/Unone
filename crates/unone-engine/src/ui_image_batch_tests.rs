@@ -169,9 +169,10 @@ fn image_batch_tint_is_an_optional_rgb_multiplier_in_unit_range() {
     assert_eq!(serialized["children"][0]["quads"][1]["tint"], json!([1.0, 0.5, 0.0]));
     assert!(serialized["children"][0]["quads"][0].get("tint").is_none(), "absent tint is not serialized");
     assert_eq!(UiTree::from_json(serialized).unwrap(), tree);
-    let mut absent = screen(batch());
-    absent["children"][0]["quads"][1]["tint"] = Value::Null;
-    assert_eq!(UiTree::from_json(absent).unwrap(), UiTree::from_json(screen(batch())).unwrap());
+    let mut null = screen(batch());
+    null["children"][0]["quads"][1]["tint"] = Value::Null;
+    assert_eq!(UiTree::from_json(null).unwrap_err(),
+        "UI_FIELD_NULL: root.children[0].quads[1].tint is null; omit the field to leave it unset");
     for bad in [json!([1, 1]), json!([1, 1, 1, 1]), json!([]), json!([1, "1", 1]), json!([1, null, 1]),
         json!("white"), json!(1), json!({"r":1,"g":1,"b":1}), json!(true),
         json!([-0.01, 0, 0]), json!([0, 1.01, 0]), json!([0, 0, 2])] {
@@ -190,6 +191,13 @@ fn image_batch_tint_is_an_optional_rgb_multiplier_in_unit_range() {
     let error = serde_json::from_value::<super::UiImageBatchDefinition>(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},
         "quads":[{"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10},"tint":[0.25,0.5]}]})).unwrap_err();
     assert!(error.to_string().contains("UI_IMAGE_BATCH_TINT"), "{error}");
+    // Content definitions are not trees, but their quads refuse null the same way.
+    for field in ["source", "opacity", "tint"] {
+        let mut quad = json!({"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10}});
+        quad[field] = Value::Null;
+        let error = serde_json::from_value::<super::UiImageBatchDefinition>(json!({"bounds":{"x":0,"y":0,"width":10,"height":10},"quads":[quad]})).unwrap_err();
+        assert_eq!(error.to_string(), format!("UI_FIELD_NULL: quad {field} is null; omit the field to leave it unset"));
+    }
 }
 
 #[cfg(feature="dev-tools")]

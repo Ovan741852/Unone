@@ -1,6 +1,6 @@
 //! The published tree, and its construction from a script's JSON value: the
-//! capacity guard, typed deserialization, then node parsing and the checks
-//! that span the whole tree.
+//! null and capacity guards, typed deserialization, then node parsing and the
+//! checks that span the whole tree.
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::background::validate_background_scopes;
 use super::capacity::{check_capacity, requested_node_limit};
 use super::parse::{Parser, Scope, ensure_non_empty};
-use super::raw::RawUiTree;
+use super::raw::{RawUiTree, refuse_null_fields};
 use super::{UI_REFERENCE_ASPECT, UiBudget, UiImageBatchResource, UiNode, UiPublishError};
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +78,7 @@ impl UiTree {
     ) -> Result<Self, UiPublishError> {
         let aspect = checked_aspect(viewport_aspect)?;
         refuse_empty_screen(&value)?;
+        refuse_null_fields(&value)?;
         let limit = requested_node_limit(&value)?;
         let bytes = check_capacity(&value, limit)?;
         let raw: RawUiTree = serde_json::from_value(value)

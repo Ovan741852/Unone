@@ -40,129 +40,54 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "alt": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "anchor": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiAnchor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
+          "$ref": "#/$defs/UiAnchor",
           "description": "Edge-relative placement, resolved by the engine against the host's real\nviewport shape so a screen keeps its proportions on any aspect."
         },
         "asset": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "background_for": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiBackgroundScope"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiBackgroundScope"
         },
         "children": {
           "items": {
             "$ref": "#/$defs/RawUiNode"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "component": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "content": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "decorative_overlay": {
           "default": false,
           "type": "boolean"
         },
         "drag": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiSliderDrag"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiSliderDrag"
         },
         "enabled": {
-          "default": null,
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": "boolean"
         },
         "expanded": {
-          "default": null,
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": "boolean"
         },
         "fit": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiImageFit"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiImageFit"
         },
         "focused": {
-          "default": null,
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": "boolean"
         },
         "follow": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiFollow"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiFollow"
         },
         "id": {
           "type": "string"
@@ -171,140 +96,55 @@
           "type": "string"
         },
         "max_length": {
-          "default": null,
           "format": "uint32",
           "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         },
         "offset": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RawOffset"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/RawOffset"
         },
         "pivot": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiAnchor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiAnchor"
         },
         "pixel_snap": {
           "default": false,
           "type": "boolean"
         },
         "placeholder": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "quads": {
-          "default": null,
           "items": {
             "$ref": "#/$defs/UiImageQuad"
           },
           "maxItems": 16383,
           "minItems": 1,
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "rect": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiRect"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
+          "$ref": "#/$defs/UiRect",
           "description": "Absolute placement in the design space. Use it when the layout is not\nedge relative, such as a ring laid out with trigonometry."
         },
         "scroll": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiScroll"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiScroll"
         },
         "size": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RawSize"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/RawSize"
         },
         "slice": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiSlice"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiSlice"
         },
         "style": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiStyle"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiStyle"
         },
         "text": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "transform": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiImageTransform"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/UiImageTransform"
         },
         "viewport": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiViewport"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiViewport"
         }
       },
       "required": [
@@ -416,23 +256,13 @@
           "format": "double",
           "maximum": 1,
           "minimum": 0,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "rect": {
           "$ref": "#/$defs/UiRect"
         },
         "source": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiRect"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiRect"
         },
         "tint": {
           "description": "Red, green and blue multipliers in 0..1 for the sampled texture; alpha is unchanged.\nAbsent means white: the texture's own colours.",
@@ -444,10 +274,7 @@
           },
           "maxItems": 3,
           "minItems": 3,
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         }
       },
       "required": [
@@ -587,24 +414,10 @@
           "type": "string"
         },
         "virtual_items": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiVirtualItems"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiVirtualItems"
         },
         "wheel_rect": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiRect"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiRect"
         }
       },
       "type": "object"
@@ -630,14 +443,7 @@
           "type": "number"
         },
         "source": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiRect"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiRect"
         },
         "top": {
           "format": "double",
@@ -702,10 +508,7 @@
           },
           "maxItems": 4,
           "minItems": 4,
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "border_color": {
           "items": {
@@ -716,28 +519,19 @@
           },
           "maxItems": 4,
           "minItems": 4,
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "border_radius": {
           "format": "double",
           "maximum": 100,
           "minimum": 0,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "border_width": {
           "format": "double",
           "maximum": 100,
           "minimum": 0,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "color": {
           "items": {
@@ -748,123 +542,60 @@
           },
           "maxItems": 4,
           "minItems": 4,
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "font_family": {
           "maxLength": 256,
           "minLength": 1,
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "font_size": {
           "exclusiveMinimum": 0,
           "format": "double",
           "maximum": 100,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "font_weight": {
           "format": "uint16",
           "maximum": 900.0,
           "minimum": 100.0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         },
         "letter_spacing": {
           "format": "double",
           "maximum": 10.0,
           "minimum": -10.0,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "line_height": {
           "format": "double",
           "maximum": 4.0,
           "minimum": 0.5,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "opacity": {
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.0,
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "overflow": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiTextOverflow"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiTextOverflow"
         },
         "padding": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiInsets"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiInsets"
         },
         "text_align": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiTextAlign"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiTextAlign"
         },
         "text_shadow": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiTextShadow"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiTextShadow"
         },
         "vertical_align": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiVerticalAlign"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiVerticalAlign"
         },
         "wrap": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UiTextWrap"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/UiTextWrap"
         }
       },
       "type": "object"
@@ -1028,15 +759,7 @@
   "additionalProperties": false,
   "properties": {
     "budget": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/UiBudget"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
+      "$ref": "#/$defs/UiBudget"
     },
     "children": {
       "items": {

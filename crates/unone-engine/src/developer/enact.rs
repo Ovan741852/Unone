@@ -269,7 +269,9 @@ fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Resu
         (node, Change::SetRect { rect: value }) => *node.rect_mut() = *value,
         _ => unreachable!("UI change arm is guarded above"),
     }
-    *tree = UiTree::from_json(serde_json::to_value(&*tree).map_err(|e| e.to_string())?)?;
+    // Keep the viewport the tree was laid out for; `from_json` would assume 16:9.
+    let aspect = tree.viewport_aspect;
+    *tree = UiTree::from_json_for_viewport(serde_json::to_value(&*tree).map_err(|e| e.to_string())?, aspect)?;
     Ok(())
 }
 

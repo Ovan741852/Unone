@@ -104,7 +104,8 @@ fn inapplicable_style_fields_and_implicit_inheritance_are_rejected() {
         if kind == "image" { node["asset"] = "asset://image".into(); }
         else if kind != "text" { node["action"] = "Select".into(); }
         let error = UiTree::from_json(screen(node)).unwrap_err();
-        assert!(error.contains("optional style"), "{kind} diagnostic must keep valid styling discoverable: {error}");
+        let accepted = error.split_once(" only accepts ").map(|(_, list)| list).unwrap_or_default();
+        assert!(accepted.contains("style"), "{kind} diagnostic must keep valid styling discoverable: {error}");
     }
 }
 

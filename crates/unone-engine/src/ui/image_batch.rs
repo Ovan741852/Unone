@@ -152,17 +152,19 @@ impl UiTree {
         visit(&self.children,id)
     }
 
+    /// Counts saturate like the capacity guard's: every instance adds its
+    /// content's quads and bytes again, which can exceed `usize` on 32-bit hosts.
     pub(crate) fn validate_image_batch_resources(&self,resources:&Resources)->Result<(),UiPublishError> {
         fn visit(nodes:&[UiNode],resources:&Resources,count:&mut usize,bytes:&mut usize)->Result<(),String> {
             for node in nodes {
-                *count+=1;
+                *count=count.saturating_add(1);
                 if let UiNode::ImageBatch{quads,content,transform,..}=node {
                     if let Some(id)=content {
                         let resource=resources.get(id).ok_or_else(||format!("UI_IMAGE_BATCH_CONTENT: unknown content '{id}'"))?;
                         transform.unwrap_or_default().validate(resource.bounds())?;
-                        *count+=resource.quads().len();
-                        *bytes+=resource.asset_string_bytes();
-                    } else { *count+=quads.len(); }
+                        *count=count.saturating_add(resource.quads().len());
+                        *bytes=bytes.saturating_add(resource.asset_string_bytes());
+                    } else { *count=count.saturating_add(quads.len()); }
                 }
                 visit(node.children(),resources,count,bytes)?;
             }

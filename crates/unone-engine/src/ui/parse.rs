@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 
 use super::image_batch::Resources;
-use super::kinds::{Kind, KindSpec, StyleRule};
+use super::kinds::{Kind, KindSpec, StyleRule, listed};
 use super::placement::node_rect;
 use super::raw::{Fields, RawUiNode};
 use super::{UiNode, ui_contract};
@@ -79,16 +79,13 @@ impl<'a> Parser<'a> {
         rules.before_placement(scope.local)?;
         let rect = node_rect(&raw, kind == Some(Kind::ScrollView), self.aspect, scope.local)?;
         rules.after_placement(scope.local)?;
-        let Some(KindSpec { accepts, refuse, parse, .. }) = spec else {
-            return Err(format!(
-                "ui.setRoot node '{}' has unsupported kind '{}'; use text, button, slider, combobox, image, image_batch, panel, component or scroll_view",
-                raw.id, raw.kind
-            ));
+        let (Some(kind), Some(spec)) = (kind, spec) else {
+            return Err(Kind::unsupported(&raw.id, &raw.kind));
         };
-        if !present.without(accepts).is_empty() {
-            return Err(refuse(&raw.id));
+        if !present.without(spec.accepts).is_empty() {
+            return Err(kind.refusal(&spec, &raw.id));
         }
-        parse(raw, rect, self, scope)
+        (spec.parse)(raw, rect, self, scope)
     }
 
     /// A component within the nesting limit, and an id that is non-empty and
@@ -131,8 +128,9 @@ impl SharedRules<'_> {
     fn before_placement(&self, local: bool) -> Result<(), String> {
         let raw = self.raw;
         let id = &raw.id;
-        self.only_where_accepted(Fields::QUADS | Fields::CONTENT | Fields::TRANSFORM | Fields::PIXEL_SNAP, || {
-            format!("UI_IMAGE_BATCH_KIND: '{id}' only accepts quads, content, transform and pixel_snap on image_batch")
+        let batch_keys = Fields::QUADS | Fields::CONTENT | Fields::TRANSFORM | Fields::PIXEL_SNAP;
+        self.only_where_accepted(batch_keys, || {
+            format!("UI_IMAGE_BATCH_KIND: '{id}' has kind '{}'; only image_batch nodes accept {}", raw.kind, listed(&batch_keys.names(), "and"))
         })?;
         if let Some(stage_only) = self.spec.and_then(|spec| spec.stage_only.as_ref())
             && raw.uses_anchor_placement() {

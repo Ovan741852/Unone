@@ -119,12 +119,20 @@ pub(super) fn check_capacity(value: &Value, limit: usize) -> Result<usize, UiRej
     Ok(walk.bytes)
 }
 
+/// Node and byte counts only grow by saturating adds: a count that would
+/// overflow stays at `usize::MAX`, above every limit, so the tree is refused
+/// instead of the count wrapping or panicking.
 struct CapacityWalk {
     limit: usize,
     /// Child indices from the root to the current node.
     indices: Vec<usize>,
     count: usize,
     bytes: usize,
+}
+
+/// The UTF-8 bytes of `strings`, added the way `CapacityWalk` adds.
+fn string_bytes<'a>(strings: impl Iterator<Item = &'a str>) -> usize {
+    strings.fold(0, |total, string| total.saturating_add(string.len()))
 }
 
 impl CapacityWalk {
@@ -137,11 +145,11 @@ impl CapacityWalk {
 
     fn count_node(&mut self, n: &Value, depth: usize) -> Result<(), UiRejection> {
         if depth > 0 {
-            self.count += 1;
+            self.count = self.count.saturating_add(1);
             if n["kind"] == "image_batch" {
                 if let Some(quads) = n["quads"].as_array() {
                     self.count = self.count.saturating_add(quads.len());
-                    self.bytes = self.bytes.saturating_add(quads.iter().filter_map(|q| q["asset"].as_str()).map(str::len).sum::<usize>());
+                    self.add_bytes(string_bytes(quads.iter().filter_map(|q| q["asset"].as_str())));
                 }
             }
         }
@@ -169,16 +177,12 @@ impl CapacityWalk {
 
     fn count_strings(&mut self, n: &Value) -> Result<(), UiRejection> {
         if let Some(obj) = n.as_object() {
-            for v in obj.values() {
-                if let Some(s) = v.as_str() {
-                    self.bytes += s.len();
-                }
-            }
+            self.add_bytes(string_bytes(obj.values().filter_map(Value::as_str)));
             if let Some(family) = n["style"]["font_family"].as_str() {
-                self.bytes += family.len();
+                self.add_bytes(family.len());
             }
             if let Some(component) = n["background_for"]["component"].as_str() {
-                self.bytes += component.len();
+                self.add_bytes(component.len());
             }
             if let Some(keys) = n["scroll"]["virtual_items"]["keys"].as_array() {
                 if keys.len() > 100_000 {
@@ -186,7 +190,7 @@ impl CapacityWalk {
                         format!("UI_VIRTUAL_ITEM_LIMIT: {path}; maximum 100000 keys")
                     }));
                 }
-                self.bytes += keys.iter().filter_map(|k| k.as_str()).map(str::len).sum::<usize>();
+                self.add_bytes(string_bytes(keys.iter().filter_map(Value::as_str)));
             }
         }
         let (bytes, limit) = (self.bytes, ui_contract().max_string_bytes);
@@ -196,6 +200,10 @@ impl CapacityWalk {
             )));
         }
         Ok(())
+    }
+
+    fn add_bytes(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_add(bytes);
     }
 
     /// The rejection for the current node; `message` receives its path.
@@ -216,4 +224,24 @@ fn validation_path(indices: &[usize]) -> String {
         write!(&mut path, ".children[{index}]").expect("writing into a String cannot fail");
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn counts_that_would_overflow_saturate_into_a_rejection() {
+        let batch = json!({"kind": "image_batch", "id": "art", "quads": [{"asset": "texture://a"}, {"asset": "texture://b"}]});
+        let limit = ui_contract().host_max_nodes;
+        let mut walk = CapacityWalk { limit, indices: vec![0], count: usize::MAX, bytes: 0 };
+        let rejection = walk.count_node(&batch, 1).unwrap_err();
+        assert_eq!((rejection.code, rejection.used, rejection.limit), ("UI_NODE_LIMIT", Some(usize::MAX), Some(limit)));
+        let mut walk = CapacityWalk { limit, indices: vec![0], count: 0, bytes: usize::MAX - 1 };
+        let rejection = walk.count_strings(&batch).unwrap_err();
+        assert_eq!((rejection.code, rejection.used), ("UI_STRING_LIMIT", Some(usize::MAX)));
+        assert_eq!(string_bytes(["ab", "c"].into_iter()), 3);
+    }
 }

@@ -716,3 +716,51 @@ return Game"#).unwrap();
     );
     assert_eq!(replayed["identical"], true);
 }
+
+#[test]
+fn a_ui_edit_keeps_the_viewport_the_tree_was_laid_out_for() {
+    let dir = fixture();
+    fs::write(
+        dir.path().join("project.unone.json"),
+        r#"{"name":"Portrait", "entry_script":"main.luau", "main_scene":"scene.json",
+        "display":{"width":1080,"height":1920}}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.luau"),
+        r#"--!strict
+local Game = {}
+function Game.start(api: any)
+    api.ui.setRoot({ kind = "screen", id = "screen", node = "Screen", children = {
+        { kind = "component", id = "plate", component = "plate", follow = { entity = "player" },
+          rect = { x = 45, y = 48, width = 10, height = 4 }, children = {
+            { kind = "text", id = "name", text = "Player", rect = { x = 45, y = 48, width = 10, height = 4 } }
+        } }
+    } })
+end
+function Game.update(api: any, dt: number) end
+return Game
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("scene.json"),
+        r#"{"entities":[{"id":"player", "name":"Player", "transform":{"x":2,"y":1}}]}"#,
+    )
+    .unwrap();
+    let mut protocol = DeveloperProtocol::default();
+    let opened = open(&mut protocol, dir.path());
+    let presented = |protocol: &DeveloperProtocol| protocol.session.as_ref().unwrap().runtime.observe().presented_ui().unwrap();
+    let before = presented(&protocol);
+    assert_eq!(before.viewport_aspect, 1080.0 / 1920.0);
+    ok(
+        &mut protocol,
+        dir.path(),
+        json!({"command":"enact","session":opened["session"],"expected_revision":0,
+            "operations":[{"selector":{"kind":"ui","id":"name"},"change":{"op":"set_text","text":"Hero"}}]}),
+    );
+    let after = presented(&protocol);
+    assert_eq!(after.viewport_aspect, before.viewport_aspect);
+    assert_eq!(after.children[0].rect(), before.children[0].rect(), "the plate is drawn where it was");
+    assert_eq!(serde_json::to_value(&after).unwrap()["children"][0]["children"][0]["text"], "Hero");
+}

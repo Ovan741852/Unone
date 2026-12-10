@@ -38,12 +38,15 @@ impl crate::world::WorldSnapshot {
     /// The published UI as the hosts draw it this frame: every following component
     /// where its entity projects through the 2D camera at the UI's viewport aspect.
     /// Previews, strict checks and verification inspect this tree.
+    ///
+    /// That aspect is the tree's own: the runtime's viewport when the tree was
+    /// validated, which is the host-reported shape, else the project's `display`,
+    /// else 16:9. Every `UiTree` is built with a positive finite one.
     pub fn presented_ui(&self) -> Option<UiTree> {
         let tree = self.ui.as_deref()?;
         if !tree.has_follow() { return Some(tree.clone()); }
         let height = (self.camera.view_height / self.camera.zoom).max(0.0001);
-        let aspect = if tree.viewport_aspect.is_finite() && tree.viewport_aspect > 0.0 { tree.viewport_aspect } else { 16.0 / 9.0 };
-        let width = height * aspect;
+        let width = height * tree.viewport_aspect;
         Some(tree.resolve_follow(|follow| self.entities.get(&follow.entity).map(|entity| (
             UI_DESIGN_WIDTH / 2.0 + (entity.transform.x + follow.x - self.camera.position.x) / width * UI_DESIGN_WIDTH,
             UI_DESIGN_HEIGHT / 2.0 + (entity.transform.y + follow.y - self.camera.position.y) / height * UI_DESIGN_HEIGHT))))
