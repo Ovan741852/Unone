@@ -94,6 +94,51 @@ fn archive(
     Ok(())
 }
 
+/// Each content file in its delivery group. Bootstrap files and fonts join
+/// the startup set, and startup art and audio get groups of their own.
+fn bundle_groups(
+    content_files: BTreeMap<String, PathBuf>,
+    startup: &mut BTreeSet<String>,
+) -> BTreeMap<&'static str, Vec<(String, PathBuf)>> {
+    let mut groups: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for (name, path) in content_files {
+        let class = category(&path);
+        if class == "bootstrap" || class == "fonts" {
+            startup.insert(name.clone());
+        }
+        let group = match (class, startup.contains(&name)) {
+            ("art", true) => "startup-art",
+            ("audio", true) => "startup-audio",
+            _ => class,
+        };
+        groups.entry(group).or_default().push((name, path));
+    }
+    groups
+}
+
+/// One group's files as archives of about TARGET_BYTES each.
+fn archive_group(root: &Path, group: &str, members: Vec<(String, PathBuf)>, delivery: &mut Delivery) -> Result<()> {
+    let (mut part, mut size, mut entries) = (0, 0, Vec::new());
+    for (name, path) in members {
+        let bytes = fs::read(&path).with_context(|| format!("Reading {name}"))?;
+        let len = bytes.len() as u64;
+        if !entries.is_empty() && size + len > TARGET_BYTES {
+            archive(
+                root,
+                group,
+                part,
+                std::mem::take(&mut entries),
+                delivery,
+            )?;
+            part += 1;
+            size = 0;
+        }
+        size += len;
+        entries.push((name, bytes));
+    }
+    archive(root, group, part, entries, delivery)
+}
+
 pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json::Value> {
     let content = package.join("content");
     ensure!(
@@ -113,19 +158,7 @@ pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json
             "Startup file is absent from this export: {name}"
         );
     }
-    let mut groups: BTreeMap<&str, Vec<_>> = BTreeMap::new();
-    for (name, path) in content_files {
-        let class = category(&path);
-        if class == "bootstrap" || class == "fonts" {
-            startup.insert(name.clone());
-        }
-        let group = match (class, startup.contains(&name)) {
-            ("art", true) => "startup-art",
-            ("audio", true) => "startup-audio",
-            _ => class,
-        };
-        groups.entry(group).or_default().push((name, path));
-    }
+    let groups = bundle_groups(content_files, &mut startup);
     let root = package.join("unone-bundles");
     fs::create_dir_all(&root)?;
     ensure!(
@@ -141,25 +174,7 @@ pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json
         startup: startup.into_iter().collect(),
     };
     for (group, members) in groups {
-        let (mut part, mut size, mut entries) = (0, 0, Vec::new());
-        for (name, path) in members {
-            let bytes = fs::read(&path).with_context(|| format!("Reading {name}"))?;
-            let len = bytes.len() as u64;
-            if !entries.is_empty() && size + len > TARGET_BYTES {
-                archive(
-                    &root,
-                    group,
-                    part,
-                    std::mem::take(&mut entries),
-                    &mut delivery,
-                )?;
-                part += 1;
-                size = 0;
-            }
-            size += len;
-            entries.push((name, bytes));
-        }
-        archive(&root, group, part, entries, &mut delivery)?;
+        archive_group(&root, group, members, &mut delivery)?;
     }
     // Commit the manifest last. Every archive referenced by either generation is immutable.
     let mut manifest = tempfile::NamedTempFile::new_in(&root)?;
