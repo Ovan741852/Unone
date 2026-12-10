@@ -88,8 +88,30 @@ use ui_viewport::UiViewportState;
 /// digest still includes batch identity (`asset`, `count`, `format`) plus the
 /// rest of `WorldSnapshot`. Encoding is read-only relative to runtime state.
 pub fn observation_digest(snapshot: &WorldSnapshot) -> Result<String, serde_json::Error> {
-    let bytes = serde_json::to_vec(snapshot)?;
-    Ok(format!("sha256:{}", hex_digest(&bytes)))
+    // The canonical bytes reach the hash in chunks as they are written: the
+    // same digest, without first growing a world-sized buffer to hold them.
+    let mut writer = std::io::BufWriter::with_capacity(DIGEST_CHUNK_BYTES, HashWriter(Sha256::new()));
+    serde_json::to_writer(&mut writer, snapshot)?;
+    let HashWriter(hash) = writer
+        .into_inner()
+        .map_err(|error| <serde_json::Error as serde::ser::Error>::custom(error.into_error()))?;
+    Ok(format!("sha256:{}", hex(&hash.finalize())))
+}
+
+const DIGEST_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Feeds every byte written to a SHA-256 hash.
+struct HashWriter(Sha256);
+
+impl std::io::Write for HashWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Serialize the canonical world (no instance pose payloads) and its digest.
@@ -519,7 +541,10 @@ fn script_diagnostic(paths: &ProjectPaths, message: String) -> Diagnostic {
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -955,6 +980,17 @@ return Game
             digest,
             "different snapshot state must produce a different digest"
         );
+    }
+
+    #[test]
+    fn observation_digest_of_a_world_many_chunks_long_matches_its_bytes() {
+        let script = "return {start=function(api) local many={} for i=1,20000 do many[i]=i*0.5 end \
+            api.observation.set('many', many) api.observation.set('long', string.rep('x', 200000)) end, update=function() end}";
+        let runtime = EngineRuntime::load_source("DigestChunks", "main.luau", script, None).unwrap();
+        let snapshot = runtime.observe();
+        let bytes = serde_json::to_vec(&snapshot).unwrap();
+        assert!(bytes.len() > 4 * super::DIGEST_CHUNK_BYTES);
+        assert_eq!(observation_digest(&snapshot).unwrap(), format!("sha256:{}", hex_digest(&bytes)));
     }
 
     #[test]
