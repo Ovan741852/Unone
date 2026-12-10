@@ -359,7 +359,8 @@ mod tests {
                 "reverse" => node["drag"]["reverse"] = true.into(),
                 "enabled" => node["drag"]["enabled"] = false.into(),
                 "rect" => node["rect"]["width"] = 51.into(),
-                "remove" => value["children"] = serde_json::json!([]),
+                // A screen keeps at least one child (UI_SCREEN_EMPTY); drop only the captured slider.
+                "remove" => { value["children"].as_array_mut().unwrap().remove(0); }
                 _ => unreachable!(),
             }
             let changed = UiTree::from_json(value).unwrap();
