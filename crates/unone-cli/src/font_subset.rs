@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path};
 use unone_engine::Diagnostic;
 
-use crate::hosts::{MissingGlyphPolicy, PresentationUi};
+use crate::hosts::{FontSubsetSettings, MissingGlyphPolicy, PresentationUi};
 use crate::truetype_subset;
 
 pub(crate) const SCHEMA: &str = "unone.font-subset.v1";
@@ -123,6 +123,26 @@ struct FontSource {
     subset: bool,
 }
 
+impl FontSource {
+    /// Variable fonts have a distinct static instance per declared weight.
+    fn instance_weights(&self, variable: bool) -> Vec<Option<u16>> {
+        if variable {
+            self.faces.iter().map(|(_, weight)| *weight).collect::<BTreeSet<_>>().into_iter().map(Some).collect()
+        } else {
+            vec![None]
+        }
+    }
+}
+
+/// A subset's sizes and what it dropped, on its face's report row.
+fn record_subset(face: &mut Value, result: &truetype_subset::Subset) {
+    face["bytes"] = json!(result.bytes.len());
+    face["original_glyphs"] = json!(result.original_glyphs);
+    face["glyphs"] = json!(result.glyphs);
+    face["characters"] = json!(result.characters);
+    face["dropped_tables"] = json!(result.dropped_tables);
+}
+
 fn suffixed_path(path: &str, suffix: &str) -> String {
     match path.rsplit_once('.') {
         Some((stem, extension)) if !extension.contains('/') => format!("{stem}.{suffix}.{extension}"),
@@ -149,29 +169,11 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
     if !ui.subset_enabled() { return Ok(None); }
     let default_settings = Default::default();
     let settings = ui.font_subset.as_ref().unwrap_or(&default_settings);
-    let mut runtime: BTreeSet<char> = settings.runtime_text.chars().collect();
-    text.add(&settings.runtime_text, &|| "player.presentation.json ui.font_subset.runtime_text".to_string());
-    for path in &settings.runtime_text_files {
-        let bytes = fs::read(project.join(path)).with_context(|| format!("UI_FONT_SUBSET_TEXT_MISSING: cannot read runtime_text_files entry {path}"))?;
-        let file = String::from_utf8(bytes).map_err(|_| anyhow!("UI_FONT_SUBSET_TEXT_INVALID: runtime_text_files entry {path} is not UTF-8 text"))?;
-        runtime.extend(file.chars());
-        text.add_lines(&file, path);
-    }
-
-    let mut sources: Vec<FontSource> = Vec::new();
-    let legacy = ui.font_source.iter().map(|path| (path, ui.font_family.clone().unwrap_or_default(), 400, false));
-    for (path, family, weight, subset) in legacy.chain(ui.fonts.iter().map(|face| (&face.source, face.family.clone(), face.weight, face.subset))) {
-        let face = (format!("{family} {weight}"), weight);
-        match sources.iter_mut().find(|source| &source.path == path) {
-            Some(source) => source.faces.push(face),
-            None => sources.push(FontSource { path: path.clone(), faces: vec![face], subset }),
-        }
-    }
-    let index_of = |files: &[(String, Vec<u8>)], path: &str| files.iter().position(|(p, _)| p == &format!("content/{path}"))
-        .with_context(|| format!("font {path} was not packaged"));
+    let runtime = add_runtime_text(project, settings, &mut text)?;
+    let sources = font_sources(ui);
     let mut coverage = Vec::with_capacity(sources.len());
     for source in &sources {
-        let bytes = &files[index_of(files, &source.path)?].1;
+        let bytes = &files[packaged_index(files, &source.path)?].1;
         coverage.push(truetype_subset::coverage(bytes).map_err(|error| anyhow!("{error:#} (font {})", source.path))?);
     }
     let covered: BTreeSet<char> = coverage.iter().flatten().copied().collect();
@@ -185,66 +187,110 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
     let data_sources: BTreeSet<_> = assets["assets"].as_array().into_iter().flatten()
         .filter(|asset| asset["kind"] == "data")
         .filter_map(|asset| asset["source"].as_str().map(str::to_ascii_lowercase)).collect();
+    let plan = SubsetPlan { required: &required, keep: &keep, data_sources: &data_sources, development };
     let mut font_outputs: Vec<(String, Option<u16>, String)> = Vec::new();
     for (source, coverage) in sources.iter().zip(&coverage) {
-        let index = index_of(files, &source.path)?;
+        plan.subset_source(source, coverage, files, &mut faces, &mut font_outputs)?;
+    }
+    if !font_outputs.is_empty() {
+        name_subset_files(files, &font_outputs)?;
+    }
+    let missing: Vec<char> = required.difference(&covered).copied().collect();
+    if settings.missing == MissingGlyphPolicy::Error && !missing.is_empty() {
+        let places = missing.iter().take(20)
+            .map(|ch| format!("{} [{}]", character(*ch)["code"].as_str().unwrap_or_default(), text.chars[ch].join(", ")))
+            .collect::<Vec<_>>().join("; ");
+        bail!("UI_FONT_GLYPHS_MISSING: {} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
+               list characters that are never shown in ui.font_subset.ignore_missing, or set ui.font_subset.missing to \"warn\"", missing.len());
+    }
+    Ok(Some(report(settings, &text, &runtime, faces, &missing, development)))
+}
+
+/// The runtime text the presentation declares, inline and in files, added
+/// to the game's text; returns its characters.
+fn add_runtime_text(project: &Path, settings: &FontSubsetSettings, text: &mut GameText) -> Result<BTreeSet<char>> {
+    let mut runtime: BTreeSet<char> = settings.runtime_text.chars().collect();
+    text.add(&settings.runtime_text, &|| "player.presentation.json ui.font_subset.runtime_text".to_string());
+    for path in &settings.runtime_text_files {
+        let bytes = fs::read(project.join(path)).with_context(|| format!("UI_FONT_SUBSET_TEXT_MISSING: cannot read runtime_text_files entry {path}"))?;
+        let file = String::from_utf8(bytes).map_err(|_| anyhow!("UI_FONT_SUBSET_TEXT_INVALID: runtime_text_files entry {path} is not UTF-8 text"))?;
+        runtime.extend(file.chars());
+        text.add_lines(&file, path);
+    }
+    Ok(runtime)
+}
+
+/// Each packaged font file once, with every face that names it.
+fn font_sources(ui: &PresentationUi) -> Vec<FontSource> {
+    let mut sources: Vec<FontSource> = Vec::new();
+    let legacy = ui.font_source.iter().map(|path| (path, ui.font_family.clone().unwrap_or_default(), 400, false));
+    for (path, family, weight, subset) in legacy.chain(ui.fonts.iter().map(|face| (&face.source, face.family.clone(), face.weight, face.subset))) {
+        let face = (format!("{family} {weight}"), weight);
+        match sources.iter_mut().find(|source| &source.path == path) {
+            Some(source) => source.faces.push(face),
+            None => sources.push(FontSource { path: path.clone(), faces: vec![face], subset }),
+        }
+    }
+    sources
+}
+
+fn packaged_index(files: &[(String, Vec<u8>)], path: &str) -> Result<usize> {
+    files.iter().position(|(p, _)| p == &format!("content/{path}"))
+        .with_context(|| format!("font {path} was not packaged"))
+}
+
+/// What every face's subset keeps and checks against.
+struct SubsetPlan<'a> {
+    required: &'a BTreeSet<char>,
+    keep: &'a BTreeSet<char>,
+    data_sources: &'a BTreeSet<String>,
+    development: bool,
+}
+
+impl SubsetPlan<'_> {
+    /// One packaged font: a report row per face, and the subset bytes in
+    /// `files`, in place or as new files named in `font_outputs`.
+    fn subset_source(
+        &self,
+        source: &FontSource,
+        coverage: &BTreeSet<char>,
+        files: &mut Vec<(String, Vec<u8>)>,
+        faces: &mut Vec<Value>,
+        font_outputs: &mut Vec<(String, Option<u16>, String)>,
+    ) -> Result<()> {
+        let index = packaged_index(files, &source.path)?;
         let original = files[index].1.len();
-        let missing: Vec<char> = required.difference(coverage).copied().collect();
+        let missing: Vec<char> = self.required.difference(coverage).copied().collect();
         let row = |names: Vec<&String>| json!({
             "source": source.path,
             "output": source.path,
             "faces": names,
-            "subset": source.subset && !development,
+            "subset": source.subset && !self.development,
             "original_bytes": original,
             "bytes": original,
             "characters": coverage.len(),
-            "covered": required.len() - missing.len(),
+            "covered": self.required.len() - missing.len(),
             "missing_count": missing.len(),
             "missing": missing.iter().take(LISTED_PER_FACE).map(|ch| character(*ch)).collect::<Vec<_>>(),
         });
-        if !source.subset || development {
+        if !source.subset || self.development {
             faces.push(row(source.faces.iter().map(|(name, _)| name).collect()));
-            continue;
+            return Ok(());
         }
         let bytes = files[index].1.clone();
-        let layout = [b"GSUB", b"GPOS"].into_iter().filter(|tag| truetype_subset::has_table(&bytes, tag)).count() > 0;
-        let shaped: Vec<char> = keep.intersection(coverage).copied().filter(|ch| needs_layout(*ch)).collect();
-        if layout && !shaped.is_empty() {
-            bail!("UI_FONT_SUBSET_SHAPING_UNSUPPORTED: {} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
-                source.path, list(&shaped, 10));
-        }
-        let keep_whole = data_sources.contains(&source.path.to_ascii_lowercase());
-        // Variable fonts have a distinct static instance per declared weight.
+        check_shaping(&bytes, self.keep, coverage, &source.path)?;
+        let keep_whole = self.data_sources.contains(&source.path.to_ascii_lowercase());
         let variable = truetype_subset::is_variable(&bytes);
-        let weights: Vec<Option<u16>> = if variable {
-            source.faces.iter().map(|(_, weight)| *weight).collect::<BTreeSet<_>>().into_iter().map(Some).collect()
-        } else {
-            vec![None]
-        };
+        let weights = source.instance_weights(variable);
         for weight in weights {
-            let result = truetype_subset::subset(&bytes, &keep, weight.unwrap_or(400))
+            let result = truetype_subset::subset(&bytes, self.keep, weight.unwrap_or(400))
                 .map_err(|error| anyhow!("{error:#} (font {}{})", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}"))))?;
             let mut face = row(source.faces.iter().filter(|(_, w)| weight.is_none_or(|weight| *w == weight)).map(|(name, _)| name).collect());
-            face["bytes"] = json!(result.bytes.len());
-            face["original_glyphs"] = json!(result.original_glyphs);
-            face["glyphs"] = json!(result.glyphs);
-            face["characters"] = json!(result.characters);
-            face["dropped_tables"] = json!(result.dropped_tables);
-            let output = if let Some(weight) = weight {
-                let suffix = format!("w{weight}");
-                let mut path = suffixed_path(&source.path, &suffix);
-                if data_sources.contains(&path.to_ascii_lowercase()) {
-                    path = available_font_output(files, &source.path, &suffix);
-                } else {
-                    ensure!(index_of(files, &path).is_err(), "UI_FONT_SUBSET_PATH_CONFLICT: the instance of {} at weight {weight} would replace the packaged file {path}", source.path);
-                }
+            record_subset(&mut face, &result);
+            let output = self.instance_output(files, &source.path, weight, keep_whole)?;
+            if let Some(weight) = weight {
                 face["instance"] = json!({"wght": weight});
-                Some(path)
-            } else if keep_whole {
-                Some(available_font_output(files, &source.path, "subset"))
-            } else {
-                None
-            };
+            }
             if let Some(output) = output {
                 face["output"] = json!(output);
                 files.push((format!("content/{output}"), result.bytes));
@@ -258,25 +304,63 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
             let whole = format!("content/{}", source.path);
             files.retain(|(path, _)| path != &whole);
         }
+        Ok(())
     }
-    if !font_outputs.is_empty() {
-        let at = index_of(files, "presentation.json")?;
-        let mut presentation: Value = serde_json::from_slice(&files[at].1)?;
-        for face in presentation["ui"]["fonts"].as_array_mut().into_iter().flatten() {
-            let named = |(source, weight, _): &&(String, Option<u16>, String)| face["source"] == json!(source) && weight.is_none_or(|w| face["weight"] == w);
-            if let Some((_, _, output)) = font_outputs.iter().find(named) { face["source"] = json!(output); }
-        }
-        files[at].1 = serde_json::to_vec(&presentation)?;
+
+    /// Where one instance goes: a weight-suffixed file for a variable font's
+    /// weight, a new file when the source is also a data asset, or None to
+    /// replace the source in place.
+    fn instance_output(&self, files: &[(String, Vec<u8>)], source: &str, weight: Option<u16>, keep_whole: bool) -> Result<Option<String>> {
+        Ok(if let Some(weight) = weight {
+            let suffix = format!("w{weight}");
+            let mut path = suffixed_path(source, &suffix);
+            if self.data_sources.contains(&path.to_ascii_lowercase()) {
+                path = available_font_output(files, source, &suffix);
+            } else {
+                ensure!(packaged_index(files, &path).is_err(), "UI_FONT_SUBSET_PATH_CONFLICT: the instance of {} at weight {weight} would replace the packaged file {path}", source);
+            }
+            Some(path)
+        } else if keep_whole {
+            Some(available_font_output(files, source, "subset"))
+        } else {
+            None
+        })
     }
-    let missing: Vec<char> = required.difference(&covered).copied().collect();
-    if settings.missing == MissingGlyphPolicy::Error && !missing.is_empty() {
-        let places = missing.iter().take(20)
-            .map(|ch| format!("{} [{}]", character(*ch)["code"].as_str().unwrap_or_default(), text.chars[ch].join(", ")))
-            .collect::<Vec<_>>().join("; ");
-        bail!("UI_FONT_GLYPHS_MISSING: {} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
-               list characters that are never shown in ui.font_subset.ignore_missing, or set ui.font_subset.missing to \"warn\"", missing.len());
+}
+
+/// Subsetting drops OpenType layout, so a face whose kept characters need
+/// shaping cannot be subset.
+fn check_shaping(bytes: &[u8], keep: &BTreeSet<char>, coverage: &BTreeSet<char>, path: &str) -> Result<()> {
+    let layout = [b"GSUB", b"GPOS"].into_iter().filter(|tag| truetype_subset::has_table(bytes, tag)).count() > 0;
+    let shaped: Vec<char> = keep.intersection(coverage).copied().filter(|ch| needs_layout(*ch)).collect();
+    if layout && !shaped.is_empty() {
+        bail!("UI_FONT_SUBSET_SHAPING_UNSUPPORTED: {} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
+            path, list(&shaped, 10));
     }
-    Ok(Some(json!({
+    Ok(())
+}
+
+/// Point the presentation's faces at their subset files.
+fn name_subset_files(files: &mut [(String, Vec<u8>)], font_outputs: &[(String, Option<u16>, String)]) -> Result<()> {
+    let at = packaged_index(files, "presentation.json")?;
+    let mut presentation: Value = serde_json::from_slice(&files[at].1)?;
+    for face in presentation["ui"]["fonts"].as_array_mut().into_iter().flatten() {
+        let named = |(source, weight, _): &&(String, Option<u16>, String)| face["source"] == json!(source) && weight.is_none_or(|w| face["weight"] == w);
+        if let Some((_, _, output)) = font_outputs.iter().find(named) { face["source"] = json!(output); }
+    }
+    files[at].1 = serde_json::to_vec(&presentation)?;
+    Ok(())
+}
+
+fn report(
+    settings: &FontSubsetSettings,
+    text: &GameText,
+    runtime: &BTreeSet<char>,
+    faces: Vec<Value>,
+    missing: &[char],
+    development: bool,
+) -> Value {
+    json!({
         "schema": SCHEMA,
         "applied": !development,
         "note": if development { "Development exports keep whole faces so reloaded scripts can show new text; coverage is still checked." } else { "Faces marked subset keep only the glyphs for the collected text and printable ASCII. OpenType layout tables (kerning, ligatures) are dropped from them; a variable face becomes one static instance per declared weight." },
@@ -295,7 +379,7 @@ pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut tex
             entry["sources"] = json!(text.chars[ch]);
             entry
         }).collect::<Vec<_>>(),
-    })))
+    })
 }
 
 /// A warning for each export report that lists characters no face has (the
