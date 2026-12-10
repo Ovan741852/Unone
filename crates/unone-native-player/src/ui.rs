@@ -94,6 +94,25 @@ mod tests {
     }
 
     #[test]
+    fn empty_text_input_draws_its_placeholder_at_half_opacity() {
+        let Some(raster) = installed_font_raster() else { return };
+        for style in [None, Some(serde_json::json!({"font_size":12,"color":[1,1,1,1]}))] {
+            let pixels = |text: &str, placeholder: &str| {
+                let mut node = serde_json::json!({"kind":"text_input","id":"name","text":text,"placeholder":placeholder,
+                    "rect":{"x":0,"y":0,"width":100,"height":20}});
+                if let Some(style) = &style { node["style"] = style.clone(); }
+                leaf_pixels(&raster, node)
+            };
+            let max_alpha = |pixels: Vec<u8>| pixels.chunks_exact(4).map(|p| p[3]).max().unwrap();
+            assert_eq!(max_alpha(pixels("", "")), 0, "{style:?}");
+            let dimmed = max_alpha(pixels("", "Name"));
+            assert!((120..=136).contains(&dimmed), "placeholder alpha {dimmed}; {style:?}");
+            assert!(max_alpha(pixels("Name", "")) > 250, "{style:?}");
+            assert!(pixels("Name", "Other") == pixels("Name", ""), "text hides the placeholder; {style:?}");
+        }
+    }
+
+    #[test]
     fn styled_panel_opacity_border_radius_and_noninteractive_input() {
         let raster = Rasterizer::new(&empty_package(serde_json::json!({}))).unwrap();
         let tree = UiTree::from_json(serde_json::json!({"kind":"screen","id":"settings","node":"settings","children":[

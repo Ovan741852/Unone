@@ -176,6 +176,16 @@ impl Rasterizer {
                 id,
                 ..
             } => self.image_markup(svg, id, asset, *fit, slice.as_ref(), leaf)?,
+            // An empty field shows its placeholder where its text would be, at
+            // half opacity as on Web.
+            UiNode::TextInput { text, placeholder, .. } if text.is_empty() && !placeholder.is_empty() => {
+                *svg += "<g opacity='0.5'>";
+                match style {
+                    Some(style) => self.styled_text_markup(svg, placeholder, style, leaf)?,
+                    None => self.plain_text_markup(svg, placeholder, leaf)?,
+                }
+                *svg += "</g>";
+            }
             UiNode::TextInput { text, .. } | UiNode::Text { text, .. } | UiNode::Button { text, .. } => {
                 if let Some(style) = style {
                     self.styled_text_markup(svg, text, style, leaf)?;
