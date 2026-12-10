@@ -93,9 +93,8 @@ fn record_issue(value: &serde_json::Value, root: &str, allowed: &[&str], require
     }
     for (field, value) in object {
         let path = format!("{root}.{field}");
-        if ["id","category","mask","exclude_id"].contains(&field.as_str()) && !(field == "exclude_id" && value.is_null()) {
-            if !value.as_u64().is_some_and(|n| n <= u32::MAX as u64) { return Some((path, value.clone(), serde_json::json!({"type":"integer","min":0,"max":u32::MAX}))); }
-        }
+        if ["id","category","mask","exclude_id"].contains(&field.as_str()) && !(field == "exclude_id" && value.is_null())
+            && value.as_u64().is_none_or(|n| n > u32::MAX as u64) { return Some((path, value.clone(), serde_json::json!({"type":"integer","min":0,"max":u32::MAX}))); }
         if ["position","previous_position","point","center","from","to"].contains(&field.as_str()) && !(field == "previous_position" && value.is_null()) {
             let Some(array) = value.as_array().filter(|array| array.len() == 3) else { return Some((path, value.clone(), serde_json::json!({"type":"number_array","count":3}))); };
             for (index, coordinate) in array.iter().enumerate() {

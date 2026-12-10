@@ -149,7 +149,7 @@ impl Serialize for ProjectedBatch {
 
 fn invalid(message:&str)->String { format!("PROJECTED_INVALID: {message}") }
 fn validate_vertices(bytes:&[u8])->Result<(),String> {
-    if bytes.len()<120 || bytes.len()%40!=0 || bytes.len()/40>MAX_PROJECTED_VERTICES {
+    if bytes.len()<120 || !bytes.len().is_multiple_of(40) || bytes.len()/40>MAX_PROJECTED_VERTICES {
         return Err(invalid("3..262144 packed40B vertices required"));
     }
     for vertex in bytes.chunks_exact(40) {
@@ -168,7 +168,7 @@ impl ProjectedBatch {
             return Err(invalid("texture1..256B and integer order-32768..32767 required"));
         }
         validate_vertices(&vertices)?;
-        if indices.is_empty() || indices.len()%12!=0 || indices.len()/4>MAX_PROJECTED_INDICES {
+        if indices.is_empty() || !indices.len().is_multiple_of(12) || indices.len()/4>MAX_PROJECTED_INDICES {
             return Err(invalid("nonempty u32 triangle-list indices required; max1572864"));
         }
         if indices.chunks_exact(4).any(|b|u32::from_le_bytes(b.try_into().unwrap()) as usize>=vertices.len()/40) {

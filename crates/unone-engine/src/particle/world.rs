@@ -75,8 +75,7 @@ impl ParticleWorld {
         frame: u64,
         position: Vec3,
         origins: Option<Vec<Vec3>>,
-        scale: f64,
-        rotation: f64,
+        (scale, rotation): (f64, f64),
     ) -> String {
         self.next += 1;
         let handle = format!("particle-{}", self.next);
@@ -133,7 +132,7 @@ impl ParticleWorld {
         if self.live.len() >= 64 || self.reserved_particles() + definition.capacity() > 4096 {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, position, None, scale, rotation))
+        Ok(self.insert(definition, seed, frame, position, None, (scale, rotation)))
     }
     pub fn play_batch(
         &mut self,
@@ -163,7 +162,7 @@ impl ParticleWorld {
         {
             return Err("PARTICLE_CAPACITY: world budget exceeded; stop existing effects".into());
         }
-        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), scale, rotation))
+        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), (scale, rotation)))
     }
     /// Move the emission origin. Existing particles keep their birth positions, except those of
     /// `"space": "local"` emitters, which move with it.
@@ -233,8 +232,7 @@ impl ParticleWorld {
                                 instance.seed.wrapping_add(index as u64),
                                 age,
                                 instance.emission_frames(),
-                                instance.scale,
-                                instance.rotation,
+                                (instance.scale, instance.rotation),
                                 |_| origin,
                                 &format!("{handle}:{index}"),
                             );
@@ -250,8 +248,7 @@ impl ParticleWorld {
                         instance.seed,
                         age,
                         instance.emission_frames(),
-                        instance.scale,
-                        instance.rotation,
+                        (instance.scale, instance.rotation),
                         |born| instance.position_at(instance.started + born),
                         handle,
                     )

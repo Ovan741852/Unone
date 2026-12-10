@@ -32,8 +32,8 @@ impl SpatialBatches {
         *self.last_diagnostic.borrow_mut() = Some(diagnostic);
     }
 
-    pub(super) fn reject(&self, operation: &str, code: &str, message: &str, retry: &str,
-        action: &str, index: Option<u64>, ticket: Option<u64>) -> String {
+    pub(super) fn reject(&self, operation: &str, code: &str, message: &str,
+        (retry, action): (&str, &str), index: Option<u64>, ticket: Option<u64>) -> String {
         let mut diagnostic = EngineDiagnostic::new(code, operation, message, retry, action);
         if code == "SPATIAL_INDEX_UNKNOWN" || code == "SPATIAL_TICKET_UNKNOWN" {
             diagnostic.path = Some(if index.is_some() { "index" } else { "ticket" }.into());
@@ -47,7 +47,7 @@ impl SpatialBatches {
     pub(super) fn alive(&self, operation: &str, index: Option<u64>, ticket: Option<u64>) -> Result<(), String> {
         match &self.fault {
             Some(error) => Err(self.reject(operation, "SPATIAL_FAILED", &format!("SPATIAL_FAILED: {error}"),
-                "new_session", "Create a new runtime or successfully reload before issuing spatial work.", index, ticket)),
+                ("new_session", "Create a new runtime or successfully reload before issuing spatial work."), index, ticket)),
             None => Ok(()),
         }
     }
@@ -56,7 +56,7 @@ impl SpatialBatches {
         self.alive(operation, index, None)?;
         if !self.startup && !self.active {
             return Err(self.reject(operation, "SPATIAL_WRITE_OUTSIDE_START_OR_UPDATE", "SPATIAL_WRITE_OUTSIDE_START_OR_UPDATE",
-                "next_tick", "Call this operation in start/onReload or a later update callback.", index, None));
+                ("next_tick", "Call this operation in start/onReload or a later update callback."), index, None));
         }
         Ok(())
     }
@@ -65,7 +65,7 @@ impl SpatialBatches {
         self.alive(operation, None, ticket)?;
         if !self.active {
             return Err(self.reject(operation, "SPATIAL_OUTSIDE_UPDATE", "SPATIAL_OUTSIDE_UPDATE",
-                "next_tick", "Call this operation from a later update callback.", None, ticket));
+                ("next_tick", "Call this operation from a later update callback."), None, ticket));
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ impl SpatialBatches {
     pub(super) fn allocate(&self, operation: &str) -> Result<u64, String> {
         let next = self.sequence.get().checked_add(1)
             .filter(|id| *id <= MAX_SAFE_INTEGER)
-            .ok_or_else(|| self.reject(operation, "SPATIAL_HANDLE_EXHAUSTED", "SPATIAL_HANDLE_EXHAUSTED", "new_session", "Create a new runtime; handle identifiers cannot wrap or be reused.", None, None))?;
+            .ok_or_else(|| self.reject(operation, "SPATIAL_HANDLE_EXHAUSTED", "SPATIAL_HANDLE_EXHAUSTED", ("new_session", "Create a new runtime; handle identifiers cannot wrap or be reused."), None, None))?;
         self.sequence.set(next);
         Ok(next)
     }

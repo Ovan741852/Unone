@@ -10,7 +10,7 @@ fn dimension(t: &Table, key: &str, minimum: u32) -> mlua::Result<u32> {
     match t.get::<Value>(key)? {
         Value::Nil if minimum == 0 => Ok(0),
         // Luau integers are i32 on wasm32 and i64 elsewhere.
-        Value::Integer(n) if i64::from(n) >= i64::from(minimum) && i64::from(n) <= i64::from(u32::MAX) => Ok(i64::from(n) as u32),
+        Value::Integer(n) if u32::try_from(n).is_ok_and(|n| n >= minimum) => Ok(n as u32),
         Value::Number(n) if n.fract() == 0. && n >= f64::from(minimum) && n <= f64::from(u32::MAX) => Ok(n as u32),
         _ => Err(error(format!("{key} must be an integer of at least {minimum}"))),
     }

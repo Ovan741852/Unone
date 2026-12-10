@@ -5,10 +5,10 @@ impl SpatialBatches {
     pub fn begin(&mut self, frame: u64) -> Result<(), String> {
         self.alive("spatial.begin", None, None)?;
         if self.active || (self.begun && frame <= self.frame) {
-            return Err(self.reject("spatial.begin", "SPATIAL_FRAME_INVALID", "SPATIAL_FRAME_INVALID", "after_correction", "Complete the active tick and provide a strictly increasing frame number.", None, None));
+            return Err(self.reject("spatial.begin", "SPATIAL_FRAME_INVALID", "SPATIAL_FRAME_INVALID", ("after_correction", "Complete the active tick and provide a strictly increasing frame number."), None, None));
         }
         if self.tickets.values().any(|entry| entry.result.is_none()) {
-            return Err(self.reject("spatial.begin", "SPATIAL_PENDING", "SPATIAL_PENDING: host must complete all previous batches before the next tick", "after_correction", "The host must complete all previous batches before advancing the fixed tick.", None, None));
+            return Err(self.reject("spatial.begin", "SPATIAL_PENDING", "SPATIAL_PENDING: host must complete all previous batches before the next tick", ("after_correction", "The host must complete all previous batches before advancing the fixed tick."), None, None));
         }
         for entry in self.tickets.values_mut() {
             if entry.submitted < frame {
@@ -52,7 +52,7 @@ impl SpatialBatches {
                     let execution = executor.execute(batch);
                     let executor_ms = elapsed_ms(started);
                     let measured = executor.take_profile();
-                    let result = execution.map_err(|message| self.reject("spatial.finish", "SPATIAL_EXECUTOR_FAILED", &message, "new_session", "Inspect the executor failure and create a new runtime or successfully reload.", None, Some(*id)))?;
+                    let result = execution.map_err(|message| self.reject("spatial.finish", "SPATIAL_EXECUTOR_FAILED", &message, ("new_session", "Inspect the executor failure and create a new runtime or successfully reload."), None, Some(*id)))?;
                     let measured = measured.or_else(|| (executor.name() == "cpu").then(|| SpatialExecutionProfile {
                         clock: "host_monotonic".into(), total_ms: executor_ms,
                         phases_ms: SpatialExecutionPhases { cpu_execute: Some(executor_ms), ..Default::default() },

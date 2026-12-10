@@ -91,7 +91,7 @@ mod tests {
             snapshot.frame=frame;
             snapshot.time_seconds=frame as f64/60.;
             snapshot.physical_input_receipt=Some(crate::PhysicalReceipt{
-                profile:"ordered_physical_v1".into(),epoch:7,through_sequence:frame*3,
+                profile:"ordered_physical_v1",epoch:7,through_sequence:frame*3,
             });
             snapshot.application.escape_behavior=if frame%2==0 {crate::EscapeBehavior::Action}else{crate::EscapeBehavior::Quit};
             let bytes=serde_json::to_vec(&snapshot).unwrap();

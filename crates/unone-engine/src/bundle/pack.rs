@@ -16,6 +16,11 @@ mod outputs;
 
 use outputs::{preflight_pack_outputs, resolve_pack_output_path};
 
+/// Bundle id, project-relative source and dependency ids.
+type PackSource = (String, String, Vec<String>);
+/// Archive entries (path inside the archive, bytes) per asset bundle id.
+type AssetArchiveEntries = BTreeMap<String, Vec<(String, Vec<u8>)>>;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct BundlePackReport {
     pub project_root: String,
@@ -145,7 +150,7 @@ fn serialize_pack_config(config_json: &serde_json::Value) -> Result<Vec<u8>, Box
 /// Everything one pack publishes, gathered in memory before any file is written.
 struct PackPlan {
     /// Bundle id, project-relative source and dependency ids, in manifest order.
-    sources: Vec<(String, String, Vec<String>)>,
+    sources: Vec<PackSource>,
     /// Asset archives built in memory, keyed by their `bundles/<id>.bundle` source.
     generated_archives: BTreeMap<String, Vec<u8>>,
     /// Files the pack reads; no pack output may land on or around them.
@@ -209,8 +214,8 @@ impl PackPlan {
         &mut self,
         root: &Path,
         assets: Vec<AssetSpec>,
-    ) -> Result<BTreeMap<String, Vec<(String, Vec<u8>)>>, Box<Diagnostic>> {
-        let mut grouped = BTreeMap::<String, Vec<(String, Vec<u8>)>>::new();
+    ) -> Result<AssetArchiveEntries, Box<Diagnostic>> {
+        let mut grouped = AssetArchiveEntries::new();
         for asset in assets {
             // A Spine skeleton without its atlas, or an effect without its
             // textures, is not usable content: companion files ship in the
@@ -237,7 +242,7 @@ impl PackPlan {
 
     fn add_asset_archives(
         &mut self,
-        grouped: BTreeMap<String, Vec<(String, Vec<u8>)>>,
+        grouped: AssetArchiveEntries,
     ) -> Result<(), Box<Diagnostic>> {
         for (bundle_id, entries) in grouped {
             let archive = build_bundle_archive(entries).map_err(|error| {
@@ -334,7 +339,7 @@ impl PackPlan {
 fn project_sources(
     root: &Path,
     config: &ProjectConfig,
-) -> Result<Vec<(String, String, Vec<String>)>, Box<Diagnostic>> {
+) -> Result<Vec<PackSource>, Box<Diagnostic>> {
     validate_pack_source(root, "project config", "project.unone.json")?;
     let mut sources = vec![(
         "project".to_string(),
@@ -418,7 +423,7 @@ impl ManifestUpdate {
 
 fn validate_generated_asset_bundle_ids(
     manifest: &AssetManifest,
-    sources: &[(String, String, Vec<String>)],
+    sources: &[PackSource],
 ) -> Result<(), Box<Diagnostic>> {
     for asset in &manifest.assets {
         if sources.iter().any(|(id, _, _)| id == &asset.bundle) || asset.bundle == "asset-manifest"

@@ -237,7 +237,8 @@ impl RenderPipeline {
                 return Err(format!("pass id '{}' is declared twice", pass.id));
             }
             let builtin = BUILTIN_RENDER_PASSES.contains(&pass.kind.as_str());
-            if !builtin && !(valid_name(&pass.kind) && pass.kind.contains('.')) {
+            let extension = valid_name(&pass.kind) && pass.kind.contains('.');
+            if !(builtin || extension) {
                 return Err(format!(
                     "pass '{}' kind '{}' is neither built in ({}) nor a namespaced extension such as 'studio.crt'",
                     pass.id, pass.kind, BUILTIN_RENDER_PASSES.join(", ")

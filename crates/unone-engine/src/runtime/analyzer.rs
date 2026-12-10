@@ -157,9 +157,8 @@ pub(super) fn project_scripts(paths: &ProjectPaths, entry_source: &str) -> Vec<(
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
                 if !name.starts_with('.') && !SKIP.contains(&name.as_str()) { pending.push(path); }
-            } else if path.extension().is_some_and(|ext| ext == "luau") && path != paths.entry_script {
-                if let Ok(text) = fs::read_to_string(&path) { scripts.push((path, text)); }
-            }
+            } else if path.extension().is_some_and(|ext| ext == "luau") && path != paths.entry_script
+                && let Ok(text) = fs::read_to_string(&path) { scripts.push((path, text)); }
         }
     }
     scripts
@@ -363,7 +362,7 @@ struct AnalyzerIssue {
 fn parse_analyzer_issue(text: &str) -> Option<AnalyzerIssue> {
     // A Windows path has a colon of its own, so find the one before the position.
     for (colon, _) in text.match_indices(':') {
-        let Some((span, detail)) = text[colon + 1..].split_once(": ") else { return None };
+        let (span, detail) = text[colon + 1..].split_once(": ")?;
         let start = span.split_once('-').map_or(span, |(start, _)| start);
         let Some((line, column)) = start.split_once('.') else { continue };
         let (Ok(line), Ok(column)) = (line.parse(), column.parse()) else { continue };

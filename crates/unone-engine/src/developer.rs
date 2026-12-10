@@ -90,7 +90,7 @@ pub enum DeveloperRequest {
         #[serde(default = "default_frames")]
         frames: u64,
         #[serde(default)]
-        input: InputFrame,
+        input: Box<InputFrame>,
     },
     /// Apply a temporary debug patch to Rust-owned runtime state. This is not a
     /// gameplay command: no Lua callback runs, and the game may overwrite it next tick.

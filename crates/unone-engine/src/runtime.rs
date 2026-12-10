@@ -1259,6 +1259,8 @@ return Game
         assert!(super::recoverable_update_error(&ordinary, &super::script_diagnostic(&paths, ordinary.to_string())));
         let memory = mlua::Error::MemoryError("not enough memory".into());
         assert!(!super::recoverable_update_error(&memory, &super::script_diagnostic(&paths, memory.to_string())));
+        // mlua's CallbackError holds its cause in an Arc, whatever the error's thread safety.
+        #[allow(clippy::arc_with_non_send_sync)]
         let wrapped = mlua::Error::CallbackError { traceback: String::new(), cause: std::sync::Arc::new(memory) };
         assert!(!super::recoverable_update_error(&wrapped, &super::script_diagnostic(&paths, wrapped.to_string())));
         let mut limit = super::script_diagnostic(&paths, ordinary.to_string());

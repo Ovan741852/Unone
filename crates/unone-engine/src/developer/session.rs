@@ -117,7 +117,7 @@ impl DeveloperSession {
                 frames,
                 input,
                 ..
-            } => self.step(expected_revision, frames, input),
+            } => self.step(expected_revision, frames, *input),
             DeveloperRequest::Enact {
                 expected_revision,
                 dry_run,

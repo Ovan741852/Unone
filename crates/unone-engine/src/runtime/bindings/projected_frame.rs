@@ -36,7 +36,7 @@ fn draw(t:Table,profile:&str,view:crate::projected::DesignView)->mlua::Result<Pr
     let scissor=match t.get::<Value>("scissor")? {Value::Nil=>None,v=>{
         let scissor=json::<crate::ProjectedScissor>(v)?;scissor.validate().map_err(error)?;Some(view.physical_scissor(scissor))}};
     ProjectedFrameDraw::new_for_profile(profile,text(&t,"id")?,text(&t,"texture")?,json::<FrameClipPolicy>(t.get("clip_policy")?)?,
-        json(t.get("material")?)?,scissor,vertices.to_vec(),indices.to_vec()).map_err(error)
+        json(t.get("material")?)?,scissor,(vertices.to_vec(),indices.to_vec())).map_err(error)
 }
 fn decode(t:Table,view:crate::projected::DesignView)->mlua::Result<ProjectedFrame> {
     fields(&t,&["profile","initial","draws"])?;

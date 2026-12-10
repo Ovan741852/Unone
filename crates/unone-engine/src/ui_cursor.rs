@@ -25,12 +25,11 @@ impl UiCursor {
             return Err("UI_CURSOR_INVALID: unknown declaration field".into());
         }
         let cursor:Self=serde_json::from_value(value).map_err(|e|format!("UI_CURSOR_INVALID: {e}"))?;
-        if let Self::Image {asset,width,height,hotspot_x,hotspot_y,..}=&cursor {
-            if !(asset.starts_with("texture://")||asset.starts_with("asset://"))||asset.len()>512
+        if let Self::Image {asset,width,height,hotspot_x,hotspot_y,..}=&cursor
+            && (!(asset.starts_with("texture://")||asset.starts_with("asset://"))||asset.len()>512
                 ||asset.trim()!=asset||*width==0||*height==0||*width>512||*height>512
-                ||*hotspot_x>=*width||*hotspot_y>=*height {
-                return Err("UI_CURSOR_INVALID: declared image asset, integer1..512 pixel dimensions and in-image hotspot required".into());
-            }
+                ||*hotspot_x>=*width||*hotspot_y>=*height) {
+            return Err("UI_CURSOR_INVALID: declared image asset, integer1..512 pixel dimensions and in-image hotspot required".into());
         }
         Ok(cursor)
     }

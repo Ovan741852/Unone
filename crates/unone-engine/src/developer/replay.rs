@@ -42,7 +42,7 @@ struct RecordedFailure {
 enum RecordedCommand {
     Step {
         frames: u64,
-        input: InputFrame,
+        input: Box<InputFrame>,
         #[serde(default, deserialize_with = "crate::physical_input::present")]
         data_assets: Option<Vec<Vec<crate::DataAssetReceipt>>>,
         digests: Vec<String>,
@@ -81,7 +81,7 @@ pub(super) fn replay(project: &Path, value: Value) -> Result<Value, Box<Diagnost
             } => replay_step(
                 &mut session,
                 index,
-                input,
+                *input,
                 &digests,
                 failure.as_ref(),
                 data_assets.as_deref(),

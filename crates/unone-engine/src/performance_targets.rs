@@ -183,7 +183,7 @@ fn startup_total(report: &PerformanceReport) -> Option<f64> {
 }
 
 /// The game's spans, costliest first by `key`.
-fn top_spans<'a>(report: &'a PerformanceReport, key: impl Fn(&SpanCost) -> f64) -> Vec<&'a SpanCost> {
+fn top_spans(report: &PerformanceReport, key: impl Fn(&SpanCost) -> f64) -> Vec<&SpanCost> {
     let mut spans: Vec<&SpanCost> = report.spans.iter().collect();
     spans.sort_by(|a, b| key(b).total_cmp(&key(a)));
     spans.truncate(3);

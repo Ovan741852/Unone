@@ -210,7 +210,7 @@ impl Arg for TransformRequest {
 impl TransformRequest {
     fn orthographic(self, camera: &mut CameraState) -> mlua::Result<()> {
         let position = Vec2 { x: self.position.x, y: self.position.y };
-        validate_vec2(position, "Camera position").map_err(diagnostic_error)?;
+        validate_vec2(position, "Camera position").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
         if let Some(size) = self.orthographic_size
             && (!size.is_finite() || size <= 0.0) {
                 return Err(mlua::Error::RuntimeError(
@@ -237,8 +237,8 @@ impl TransformRequest {
         })?;
         let z = self.position.z.ok_or_else(|| missing_field("z", "a number"))?;
         let position = Vec3 { x: self.position.x, y: self.position.y, z };
-        validate_vec3(position, "Camera position").map_err(diagnostic_error)?;
-        validate_vec3(target, "Camera target").map_err(diagnostic_error)?;
+        validate_vec3(position, "Camera position").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
+        validate_vec3(target, "Camera target").map_err(|diagnostic| diagnostic_error(&diagnostic))?;
         if let Some(fov) = self.fov_degrees
             && (!(1.0..179.0).contains(&fov) || !fov.is_finite()) {
                 return Err(mlua::Error::RuntimeError(
@@ -271,6 +271,6 @@ impl TransformRequest {
     }
 }
 
-fn diagnostic_error(diagnostic: Box<crate::Diagnostic>) -> mlua::Error {
+fn diagnostic_error(diagnostic: &crate::Diagnostic) -> mlua::Error {
     mlua::Error::RuntimeError(format!("{}: {}", diagnostic.code, diagnostic.explanation))
 }

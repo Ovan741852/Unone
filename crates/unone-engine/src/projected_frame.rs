@@ -27,10 +27,10 @@ pub struct ProjectedFrameDraw {
 impl ProjectedFrameDraw {
     pub fn new(id:String,texture:String,clip_policy:FrameClipPolicy,material:ProjectedFrameMaterial,
         scissor:Option<ProjectedScissor>,vertices:Vec<u8>,indices:Vec<u8>)->Result<Self,String> {
-        Self::new_for_profile(PROJECTED_FRAME_PROFILE,id,texture,clip_policy,material,scissor,vertices,indices)
+        Self::new_for_profile(PROJECTED_FRAME_PROFILE,id,texture,clip_policy,material,scissor,(vertices,indices))
     }
     pub fn new_for_profile(profile:&str,id:String,texture:String,clip_policy:FrameClipPolicy,material:ProjectedFrameMaterial,
-        scissor:Option<ProjectedScissor>,vertices:Vec<u8>,indices:Vec<u8>)->Result<Self,String> {
+        scissor:Option<ProjectedScissor>,(vertices,indices):(Vec<u8>,Vec<u8>))->Result<Self,String> {
         let profile=parse_frame_profile(profile)?;
         let draw=Self{id,texture,clip_policy,material,scissor,vertices:vertices.into(),indices:indices.into(),encoded:Arc::new(OnceLock::new())};
         validate_draw(&draw,profile)?;Ok(draw)

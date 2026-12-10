@@ -148,21 +148,21 @@ pub(crate) fn valid_identifier(id: &str) -> bool {
 /// Names a material may declare. Mesh stages also see the renderer's own
 /// vertex inputs and matrices, so a vertex-stage material cannot reuse them.
 fn author_name(name: &str, mesh: bool) -> bool {
-    valid_identifier(name)
-        && !name.starts_with("gl_")
-        && !name.starts_with("unone_")
-        && !name.contains("__")
-        && !matches!(
+    let reserved = name.starts_with("gl_")
+        || name.starts_with("unone_")
+        || name.contains("__")
+        || matches!(
             name,
             "main" | "uniform" | "varying" | "attribute" | "precision" | "float" | "vec2" | "vec3"
                 | "vec4" | "void" | "in" | "out" | "flat" | "texture" | "texture2D"
         )
-        && !(mesh
+        || (mesh
             && matches!(
                 name,
                 "position" | "uv" | "color" | "normal" | "instanceMatrix" | "modelMatrix" | "viewMatrix"
                     | "projectionMatrix" | "modelViewMatrix" | "normalMatrix" | "cameraPosition" | "isOrthographic"
-            ))
+            ));
+    valid_identifier(name) && !reserved
 }
 
 impl ShaderMaterialDefinition {
@@ -329,11 +329,12 @@ impl World {
                     return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' reads {:?} texels; '{id}' is {:?}", declared.kind, texture.format));
                 }
             }
-            Some(ShaderTextureSource::Asset(asset)) => {
-                if declared.kind != ShaderSamplerType::Float || asset.is_empty() || asset.len() > 256 {
-                    return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler and a 1..256 byte asset ID for an asset"));
-                }
+            Some(ShaderTextureSource::Asset(asset))
+                if declared.kind != ShaderSamplerType::Float || asset.is_empty() || asset.len() > 256 =>
+            {
+                return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler and a 1..256 byte asset ID for an asset"));
             }
+            Some(ShaderTextureSource::Asset(_)) => {}
         }
         crate::Shared::make_mut(&mut self.shader_materials).get_mut(material).expect("checked above")
             .samplers.get_mut(sampler).expect("checked above").source = source;

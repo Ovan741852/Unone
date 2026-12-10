@@ -32,6 +32,28 @@ impl SaveState {
     }
 }
 
+impl EngineRuntime {
+    /// Provide an opaque, host-loaded save payload to the game script.
+    ///
+    /// The engine validates the transport as JSON but does not interpret the
+    /// game schema. The game owns versioning and migration decisions.
+    pub fn set_save_payload(&mut self, payload: Option<serde_json::Value>) {
+        self.cells.save_payload.borrow_mut().replace(payload);
+    }
+
+    pub fn save_payload(&self) -> Option<serde_json::Value> {
+        self.cells.save_payload.borrow().owned()
+    }
+
+    /// Immutable encoding of the current save for host publication. Repeated
+    /// reads reuse one encoding; every accepted replacement invalidates it.
+    /// The returned Rc holds no RefCell borrow and remains valid after writes.
+    /// The ordinary owned getter and Lua save.get remain detached copies.
+    pub fn serialized_save_payload(&self) -> Option<Rc<serde_json::value::RawValue>> {
+        self.cells.save_payload.borrow().encoded()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,27 +77,5 @@ mod tests {
         state.replace(None);assert!(state.owned().is_none());assert!(state.encoded().is_none());
         state.replace(Some(Value::Null));assert_eq!(state.owned(),Some(Value::Null));
         assert_eq!(state.encoded().unwrap().get(),"null");
-    }
-}
-
-impl EngineRuntime {
-    /// Provide an opaque, host-loaded save payload to the game script.
-    ///
-    /// The engine validates the transport as JSON but does not interpret the
-    /// game schema. The game owns versioning and migration decisions.
-    pub fn set_save_payload(&mut self, payload: Option<serde_json::Value>) {
-        self.cells.save_payload.borrow_mut().replace(payload);
-    }
-
-    pub fn save_payload(&self) -> Option<serde_json::Value> {
-        self.cells.save_payload.borrow().owned()
-    }
-
-    /// Immutable encoding of the current save for host publication. Repeated
-    /// reads reuse one encoding; every accepted replacement invalidates it.
-    /// The returned Rc holds no RefCell borrow and remains valid after writes.
-    /// The ordinary owned getter and Lua save.get remain detached copies.
-    pub fn serialized_save_payload(&self) -> Option<Rc<serde_json::value::RawValue>> {
-        self.cells.save_payload.borrow().encoded()
     }
 }

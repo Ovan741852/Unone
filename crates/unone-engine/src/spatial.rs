@@ -168,14 +168,14 @@ impl SpatialExecutionProfile {
         if !duration(self.total_ms) { return Err(InputDiagnostic::new(MESSAGE,"profile.total_ms",fact(self.total_ms),serde_json::json!({"finite":true,"min":0,"max":3_600_000}))); }
         let p=&self.phases_ms;
         for (name,value) in [("preparation",p.preparation),("queue_wait",p.queue_wait),("validation",p.validation),("packing",p.packing),("upload",p.upload),("encode_submit",p.encode_submit),("readback_wait",p.readback_wait),("decode",p.decode),("cpu_execute",p.cpu_execute),("gpu_kernel",p.gpu_kernel)] {
-            if let Some(value)=value { if !duration(value) { return Err(InputDiagnostic::new(MESSAGE,format!("profile.phases_ms.{name}"),fact(value),serde_json::json!({"finite":true,"min":0,"max":3_600_000}))); } }
+            if let Some(value)=value && !duration(value) { return Err(InputDiagnostic::new(MESSAGE,format!("profile.phases_ms.{name}"),fact(value),serde_json::json!({"finite":true,"min":0,"max":3_600_000}))); }
         }
         for (name,value) in [("upload_bytes",self.upload_bytes),("readback_bytes",self.readback_bytes)] {
             if value>1_073_741_824 { return Err(InputDiagnostic::new(MESSAGE,format!("profile.{name}"),serde_json::json!(value),serde_json::json!({"max":1_073_741_824u64}))); }
         }
-        if let Some(reason)=&self.gpu_kernel_unavailable_reason { if reason.is_empty()||reason.len()>256 {
+        if let Some(reason)=&self.gpu_kernel_unavailable_reason && (reason.is_empty()||reason.len()>256) {
             return Err(InputDiagnostic::new(MESSAGE,"profile.gpu_kernel_unavailable_reason",serde_json::json!({"byte_length":reason.len()}),serde_json::json!({"min_bytes":1,"max_bytes":256})));
-        } }
+        }
         if p.gpu_kernel.is_some()==self.gpu_kernel_unavailable_reason.is_some() {
             return Err(InputDiagnostic::new(MESSAGE,"profile.gpu_kernel_unavailable_reason",serde_json::json!({"has_gpu_kernel":p.gpu_kernel.is_some(),"has_reason":self.gpu_kernel_unavailable_reason.is_some()}),serde_json::json!("exactly one of gpu_kernel measurement or unavailable reason")));
         }

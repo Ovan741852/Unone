@@ -136,7 +136,7 @@ impl SpatialBatches {
             outbound: Vec::new(),
             sequence: Rc::new(Cell::new(0)),
             used: false,
-            backend: Backend::Local(Rc::new(RefCell::new(Box::new(CpuSpatialExecutor::default())))),
+            backend: Backend::Local(Rc::new(RefCell::new(Box::new(CpuSpatialExecutor)))),
             frame: 0,
             begun: false,
             startup: true,
@@ -197,7 +197,7 @@ impl SpatialBatches {
         self.write_phase("spatial.create", None)?;
         validate_bodies_detailed(&bodies).map_err(|issue| self.record_input("spatial.create", issue, None, None))?;
         if self.indices.len() >= MAX_INDICES || self.body_count() + bodies.len() > MAX_BODIES {
-            return Err(self.reject("spatial.create", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", "after_release", "Destroy an unused index or reduce the total body count, then retry.", None, None));
+            return Err(self.reject("spatial.create", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", ("after_release", "Destroy an unused index or reduce the total body count, then retry."), None, None));
         }
         let id = self.allocate("spatial.create")?;
         self.used = true;
@@ -207,20 +207,20 @@ impl SpatialBatches {
 
     pub fn update(&mut self, id: u64, bodies: Vec<SpatialBody>) -> Result<u64, String> {
         self.write_phase("spatial.update", Some(id))?;
-        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.update", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", "after_correction", "Use a live index from spatial.create.", Some(id), None))?;
+        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.update", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None))?;
         validate_bodies_detailed(&bodies).map_err(|issue| self.record_input("spatial.update", issue, Some(id), None))?;
         if self.body_count() - index.bodies.len() + bodies.len() > MAX_BODIES {
-            return Err(self.reject("spatial.update", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", "after_release", "Destroy an unused index or reduce the total body count, then retry.", Some(id), None));
+            return Err(self.reject("spatial.update", "SPATIAL_INDEX_LIMIT", "SPATIAL_INDEX_LIMIT", ("after_release", "Destroy an unused index or reduce the total body count, then retry."), Some(id), None));
         }
         let version = index.version.checked_add(1)
-            .ok_or_else(|| self.reject("spatial.update", "SPATIAL_VERSION_EXHAUSTED", "SPATIAL_VERSION_EXHAUSTED", "after_release", "Destroy and recreate the index; versions cannot wrap.", Some(id), None))?;
+            .ok_or_else(|| self.reject("spatial.update", "SPATIAL_VERSION_EXHAUSTED", "SPATIAL_VERSION_EXHAUSTED", ("after_release", "Destroy and recreate the index; versions cannot wrap."), Some(id), None))?;
         self.indices.insert(id, Index::new(version, bodies));
         Ok(u64::from(version))
     }
 
     pub fn destroy(&mut self, id: u64) -> Result<(), String> {
         self.write_phase("spatial.destroy", Some(id))?;
-        if !self.indices.contains_key(&id) { return Err(self.reject("spatial.destroy", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", "after_correction", "Use a live index from spatial.create.", Some(id), None)); }
+        if !self.indices.contains_key(&id) { return Err(self.reject("spatial.destroy", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None)); }
         self.indices.remove(&id);
         Ok(())
     }
@@ -228,12 +228,12 @@ impl SpatialBatches {
     pub fn submit(&mut self, id: u64, queries: Vec<SpatialQuery>) -> Result<u64, String> {
         self.update_phase("spatial.submit", None)?;
         if self.submitted >= MAX_TICK_SUBMISSIONS {
-            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", "next_tick", "Submit in the next update; cancelling tickets does not restore this tick's submission budget.", Some(id), None));
+            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", ("next_tick", "Submit in the next update; cancelling tickets does not restore this tick's submission budget."), Some(id), None));
         }
         if self.tickets.len() >= MAX_TICKETS {
-            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", "after_release", "Take or cancel retained tickets before submitting more work.", Some(id), None));
+            return Err(self.reject("spatial.submit", "SPATIAL_TICKET_LIMIT", "SPATIAL_TICKET_LIMIT", ("after_release", "Take or cancel retained tickets before submitting more work."), Some(id), None));
         }
-        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.submit", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", "after_correction", "Use a live index from spatial.create.", Some(id), None))?;
+        let index = self.indices.get(&id).ok_or_else(|| self.reject("spatial.submit", "SPATIAL_INDEX_UNKNOWN", "SPATIAL_INDEX_UNKNOWN", ("after_correction", "Use a live index from spatial.create."), Some(id), None))?;
         let started = Instant::now();
         let batch = SpatialBatch { version: index.version, bodies: index.bodies.clone(), queries };
         let snapshot_ms = elapsed_ms(started);
@@ -274,9 +274,9 @@ impl SpatialBatches {
 
     pub fn take(&mut self, id: u64) -> Result<SpatialBatchResult, String> {
         self.update_phase("spatial.take", Some(id))?;
-        let entry = self.tickets.get(&id).ok_or_else(|| self.reject("spatial.take", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", "after_correction", "Use an unconsumed live ticket from spatial.submit.", None, Some(id)))?;
+        let entry = self.tickets.get(&id).ok_or_else(|| self.reject("spatial.take", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", ("after_correction", "Use an unconsumed live ticket from spatial.submit."), None, Some(id)))?;
         if !entry.delivered {
-            return Err(self.reject("spatial.take", "SPATIAL_RESULT_NEXT_TICK", "SPATIAL_RESULT_NEXT_TICK", "next_tick", "Take this ticket in the next update; do not branch gameplay on host readiness.", None, Some(id)));
+            return Err(self.reject("spatial.take", "SPATIAL_RESULT_NEXT_TICK", "SPATIAL_RESULT_NEXT_TICK", ("next_tick", "Take this ticket in the next update; do not branch gameplay on host readiness."), None, Some(id)));
         }
         Ok(self.tickets.remove(&id).expect("ticket checked above").result
             .expect("delivered ticket has a validated result"))
@@ -284,7 +284,7 @@ impl SpatialBatches {
 
     pub fn cancel(&mut self, id: u64) -> Result<(), String> {
         self.update_phase("spatial.cancel", Some(id))?;
-        if !self.tickets.contains_key(&id) { return Err(self.reject("spatial.cancel", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", "after_correction", "Use an unconsumed live ticket from spatial.submit.", None, Some(id))); }
+        if !self.tickets.contains_key(&id) { return Err(self.reject("spatial.cancel", "SPATIAL_TICKET_UNKNOWN", "SPATIAL_TICKET_UNKNOWN", ("after_correction", "Use an unconsumed live ticket from spatial.submit."), None, Some(id))); }
         self.tickets.remove(&id);
         add_count(&mut self.profile.totals.cancelled_tickets, 1);
         self.outbound.retain(|queued| *queued != id);

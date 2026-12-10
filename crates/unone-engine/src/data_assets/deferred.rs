@@ -44,14 +44,13 @@ impl DataAssetReceipt {
                         .into(),
                 );
             }
-            if let Self::Ready { sha256, .. } = row {
-                if sha256.len() != 64
+            if let Self::Ready { sha256, .. } = row
+                && (sha256.len() != 64
                     || !sha256
                         .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                {
-                    return Err("A ready receipt needs 64 lowercase SHA-256 digits".into());
-                }
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+            {
+                return Err("A ready receipt needs 64 lowercase SHA-256 digits".into());
             }
         }
         Ok(())

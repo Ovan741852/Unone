@@ -348,7 +348,7 @@ impl ParticleDefinition {
         self.validate()?;
         validate_particle_vector(position)?;
         let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
-        Ok(sample(self, seed, age, emission, 1.0, 0.0, |_| position, "preview"))
+        Ok(sample(self, seed, age, emission, (1.0, 0.0), |_| position, "preview"))
     }
 }
 

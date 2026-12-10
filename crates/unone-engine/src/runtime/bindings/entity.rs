@@ -195,7 +195,7 @@ fn sprite_clip(clip: mlua::Value) -> mlua::Result<SpriteAnimationData> {
     let mut frames = Vec::with_capacity(list.raw_len());
     for cell in list.sequence_values::<mlua::Value>() {
         frames.push(match cell? {
-            mlua::Value::Integer(cell) if (0..=i64::from(u32::MAX)).contains(&i64::from(cell)) => cell as u32,
+            mlua::Value::Integer(cell) if u32::try_from(cell).is_ok() => cell as u32,
             mlua::Value::Number(cell) if cell.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&cell) => cell as u32,
             other => return Err(invalid(format!("frames must be whole sheet cell numbers from 0, got {other:?}"))),
         });

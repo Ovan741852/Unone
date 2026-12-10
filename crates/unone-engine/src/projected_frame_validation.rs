@@ -8,10 +8,10 @@ pub(crate) fn validate_draw(d:&ProjectedFrameDraw,profile:&str)->Result<(),Strin
     if d.id.is_empty()||d.id.len()>128||d.texture.is_empty()||d.texture.len()>256 {
         return Err(invalid("draw id1..128B and texture1..256B required"));
     }
-    if vertices.len()<120||vertices.len()%40!=0||vertices.len()/40>crate::projected::MAX_PROJECTED_VERTICES {
+    if vertices.len()<120||!vertices.len().is_multiple_of(40)||vertices.len()/40>crate::projected::MAX_PROJECTED_VERTICES {
         return Err(invalid("3..262144 packed40B vertices required"));
     }
-    if indices.is_empty()||indices.len()%12!=0||indices.len()/4>crate::projected::MAX_PROJECTED_INDICES {
+    if indices.is_empty()||!indices.len().is_multiple_of(12)||indices.len()/4>crate::projected::MAX_PROJECTED_INDICES {
         return Err(invalid("nonempty bounded u32 triangle indices required"));
     }
     for vertex in vertices.chunks_exact(40) {

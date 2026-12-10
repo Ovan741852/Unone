@@ -65,6 +65,6 @@ pub(super) fn bind(lua:&Lua,state:&ApiState)->mlua::Result<Table> {
     api.set("setWorldVisible",lua.create_function(move |_,value:Value| {
         super::ensure_not_view(&view,"projected.setWorldVisible")?;
         let Value::Boolean(b)=value else{return Err(error("boolean required"));};
-        world.borrow_mut().projected_world_hidden=!b;Ok(())
+        world.borrow_mut().projected_world_hidden = !b;Ok(())
     })?)?;Ok(api)
 }

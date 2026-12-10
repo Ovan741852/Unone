@@ -112,11 +112,15 @@ fn error(code: &str, explanation: String) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(code, "Invalid data asset", explanation))
 }
 
+/// Data asset declarations and the bytes of each eagerly read one, by id.
+#[cfg(feature = "dev-tools")]
+type ProjectDataAssets = (Vec<DataAssetDecl>, BTreeMap<String, Vec<u8>>);
+
 /// Declarations and bytes for a project on disk, read from its asset manifest.
 #[cfg(feature = "dev-tools")]
 pub(crate) fn read_from_project(
     paths: &crate::project::ProjectPaths,
-) -> Result<(Vec<DataAssetDecl>, BTreeMap<String, Vec<u8>>), Box<Diagnostic>> {
+) -> Result<ProjectDataAssets, Box<Diagnostic>> {
     if paths.asset_manifest.is_none() {
         return Ok(Default::default());
     }

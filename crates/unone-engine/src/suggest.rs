@@ -24,7 +24,7 @@ fn edits(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.to_lowercase().chars().collect();
     let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
     for (i, row) in rows.iter_mut().enumerate() { row[0] = i; }
-    for j in 0..=b.len() { rows[0][j] = j; }
+    for (j, cell) in rows[0].iter_mut().enumerate() { *cell = j; }
     for i in 1..=a.len() {
         for j in 1..=b.len() {
             let replace = rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);

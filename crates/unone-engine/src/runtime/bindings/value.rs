@@ -228,7 +228,7 @@ fn cached_table_to_json(table: Table, depth: usize, observation: bool, arrays: O
     budget.ancestors.push(identity);
     let result = table_to_json(table.clone(), depth, observation, arrays, budget, ui.as_deref_mut());
     budget.ancestors.pop();
-    if let (Some(frame), Some(outer)) = (ui.as_deref_mut(), outer_thawed) {
+    if let (Some(frame), Some(outer)) = (ui, outer_thawed) {
         let subtree_thawed = frame.thawed;
         frame.thawed = outer || subtree_thawed;
         if let Ok(value) = &result {

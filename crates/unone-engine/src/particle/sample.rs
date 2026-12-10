@@ -55,8 +55,7 @@ pub(super) fn sample<F>(
     seed: u64,
     age: u64,
     emission_frames: u64,
-    scale: f64,
-    turn: f64,
+    (scale, turn): (f64, f64),
     origin_at: F,
     handle: &str,
 ) -> Vec<ParticleSnapshot>

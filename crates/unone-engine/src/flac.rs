@@ -118,7 +118,7 @@ fn residuals(x: &[i32], order: usize) -> Vec<i64> {
 fn partition(res: &[i64], order: usize, block: usize) -> (u32, Vec<u32>, u64) {
     let mut best: Option<(u32, Vec<u32>, u64)> = None;
     let mut max = 0;
-    while max < MAX_PARTITION_ORDER && block % (2 << max) == 0 && (block >> (max + 1)) > order { max += 1; }
+    while max < MAX_PARTITION_ORDER && block.is_multiple_of(2 << max) && (block >> (max + 1)) > order { max += 1; }
     for p in 0..=max {
         let parts = 1usize << p;
         let size = block >> p;
@@ -402,7 +402,7 @@ mod tests {
                 }
                 subs.push(x);
             }
-            if r.bit % 8 != 0 { r.get(8 - (r.bit % 8) as u32); }
+            if !r.bit.is_multiple_of(8) { r.get(8 - (r.bit % 8) as u32); }
             let end = r.bit / 8;
             let crc = u16::from_be_bytes([flac[at + end], flac[at + end + 1]]);
             assert_eq!(crc, crc16(&flac[at..at + end]));

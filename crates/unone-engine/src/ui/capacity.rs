@@ -52,13 +52,17 @@ impl UiRejection {
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiPublishError {
     /// Over a capacity limit; see [`UiRejection`].
-    Rejected(UiRejection),
+    Rejected(Box<UiRejection>),
     /// Malformed or contradictory: the authored code must change.
     Invalid(String),
 }
 
 impl From<UiRejection> for UiPublishError {
-    fn from(rejection: UiRejection) -> Self { Self::Rejected(rejection) }
+    fn from(rejection: UiRejection) -> Self { Self::Rejected(Box::new(rejection)) }
+}
+
+impl From<Box<UiRejection>> for UiPublishError {
+    fn from(rejection: Box<UiRejection>) -> Self { Self::Rejected(rejection) }
 }
 
 impl From<String> for UiPublishError {
@@ -102,7 +106,7 @@ pub(super) fn requested_node_limit(value: &Value) -> Result<usize, String> {
 /// document order, counting nodes (an inline image batch counts each quad) and
 /// string bytes, and reports the first exact offending path, including its
 /// containing component, without truncation. Returns the string bytes.
-pub(super) fn check_capacity(value: &Value, limit: usize) -> Result<usize, UiRejection> {
+pub(super) fn check_capacity(value: &Value, limit: usize) -> Result<usize, Box<UiRejection>> {
     let mut walk = CapacityWalk { limit, indices: Vec::new(), count: 0, bytes: 0 };
     let mut stack = vec![(value, 0usize, 0usize)];
     while let Some((n, index, depth)) = stack.pop() {
@@ -143,14 +147,14 @@ impl CapacityWalk {
         if depth > 0 { self.indices.push(index); }
     }
 
-    fn count_node(&mut self, n: &Value, depth: usize) -> Result<(), UiRejection> {
+    fn count_node(&mut self, n: &Value, depth: usize) -> Result<(), Box<UiRejection>> {
         if depth > 0 {
             self.count = self.count.saturating_add(1);
-            if n["kind"] == "image_batch" {
-                if let Some(quads) = n["quads"].as_array() {
-                    self.count = self.count.saturating_add(quads.len());
-                    self.add_bytes(string_bytes(quads.iter().filter_map(|q| q["asset"].as_str())));
-                }
+            if n["kind"] == "image_batch"
+                && let Some(quads) = n["quads"].as_array()
+            {
+                self.count = self.count.saturating_add(quads.len());
+                self.add_bytes(string_bytes(quads.iter().filter_map(|q| q["asset"].as_str())));
             }
         }
         let (count, limit) = (self.count, self.limit);
@@ -163,7 +167,7 @@ impl CapacityWalk {
         Ok(())
     }
 
-    fn check_depth(&self, n: &Value, depth: usize) -> Result<(), UiRejection> {
+    fn check_depth(&self, n: &Value, depth: usize) -> Result<(), Box<UiRejection>> {
         let max = ui_contract().max_component_depth;
         if depth > max + 1 || (n["kind"] == "component" && depth > max) {
             // A leaf may sit one level below the deepest component.
@@ -175,7 +179,7 @@ impl CapacityWalk {
         Ok(())
     }
 
-    fn count_strings(&mut self, n: &Value) -> Result<(), UiRejection> {
+    fn count_strings(&mut self, n: &Value) -> Result<(), Box<UiRejection>> {
         if let Some(obj) = n.as_object() {
             self.add_bytes(string_bytes(obj.values().filter_map(Value::as_str)));
             if let Some(family) = n["style"]["font_family"].as_str() {
@@ -207,13 +211,13 @@ impl CapacityWalk {
     }
 
     /// The rejection for the current node; `message` receives its path.
-    fn reject(&self, code: &'static str, n: &Value, used: usize, limit: usize, message: impl FnOnce(&str) -> String) -> UiRejection {
+    fn reject(&self, code: &'static str, n: &Value, used: usize, limit: usize, message: impl FnOnce(&str) -> String) -> Box<UiRejection> {
         let path = validation_path(&self.indices);
-        UiRejection {
+        Box::new(UiRejection {
             message: message(&path),
             code, frame: None, path: Some(path), node: n["id"].as_str().map(str::to_owned),
             used: Some(used), limit: Some(limit),
-        }
+        })
     }
 }
 

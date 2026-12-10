@@ -76,7 +76,7 @@ pub fn record(
     seed: u64,
     input_sequence: &[InputFrame],
 ) -> EngineResult<Recording> {
-    let physical_input_profile=match physical_profile(input_sequence){Ok(profile)=>profile,Err(error)=>return EngineResult::failure(error)};
+    let physical_input_profile=match physical_profile(input_sequence){Ok(profile)=>profile,Err(error)=>return EngineResult::failure(*error)};
     let mut runtime = match load_record_runtime(project_root.as_ref(), seed) {
         Ok(runtime) => runtime,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
@@ -199,7 +199,7 @@ fn check_recording(baseline: &Recording) -> Result<(), Box<Diagnostic>> {
     match physical_profile(&baseline.input_sequence) {
         Ok(profile) if profile==baseline.physical_input_profile=>{},
         Ok(_)=>return Err(Box::new(Diagnostic::error("INPUT_PHYSICAL_RECORDING_PROFILE","Recording profile mismatch","Ordered physical replay requires explicit matching profile; live capture is never sampled."))),
-        Err(error)=>return Err(Box::new(error)),
+        Err(error)=>return Err(error),
     }
     if baseline.schema_version != 1 {
         return Err(Box::new(Diagnostic::error(
@@ -293,12 +293,12 @@ fn diverged(report: DiffReport) -> EngineResult<DiffReport> {
     result
 }
 
-fn physical_profile(frames:&[InputFrame])->Result<Option<String>,Diagnostic>{
+fn physical_profile(frames:&[InputFrame])->Result<Option<String>,Box<Diagnostic>>{
     let mut events=0usize;let mut bytes=0usize;let mut enabled=false;
     for batch in frames.iter().filter_map(|frame|frame.physical.as_ref()){
-        batch.validate().map_err(|message|Diagnostic::error("INPUT_PHYSICAL_RECORDING_INVALID","Invalid physical recording",message))?;
+        batch.validate().map_err(|message|Box::new(Diagnostic::error("INPUT_PHYSICAL_RECORDING_INVALID","Invalid physical recording",message)))?;
         enabled=true;events=events.saturating_add(batch.events.len());bytes=bytes.saturating_add(serde_json::to_vec(batch).expect("typed batch serializes").len());
-        if events>1_000_000||bytes>64*1024*1024{return Err(Diagnostic::error("INPUT_PHYSICAL_RECORDING_FULL","Physical recording exceeds bounds","At most 1,000,000 events and 64 MiB of normalized batches; no events were dropped."));}
+        if events>1_000_000||bytes>64*1024*1024{return Err(Box::new(Diagnostic::error("INPUT_PHYSICAL_RECORDING_FULL","Physical recording exceeds bounds","At most 1,000,000 events and 64 MiB of normalized batches; no events were dropped.")));}
     }
     Ok(enabled.then(||crate::physical_input::PROFILE.into()))
 }

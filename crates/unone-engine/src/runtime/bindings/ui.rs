@@ -169,11 +169,10 @@ impl Publisher {
     // rebuild it unchanged. Developer edits rebuild the tree without a
     // stamp; image batch definitions refresh it as a rebuild would.
     fn is_published(&self, root: Option<&Table>) -> bool {
-        if let (Some(root), Some((last, stamp))) = (root, self.published.borrow().as_ref()) {
-            if root.to_pointer() == last.to_pointer() && self.ui.borrow().as_ref()
+        if let (Some(root), Some((last, stamp))) = (root, self.published.borrow().as_ref())
+            && root.to_pointer() == last.to_pointer() && self.ui.borrow().as_ref()
                 .is_some_and(|tree| tree.publication == *stamp && tree.viewport_aspect == self.viewport.borrow().aspect) {
-                return true;
-            }
+            return true;
         }
         false
     }
@@ -202,7 +201,7 @@ impl Publisher {
                 // The frame whose snapshot would have carried this tree.
                 rejection.frame = Some({ let world = self.world.borrow(); world.frame + u64::from(world.ticking) });
                 let message = rejection.message.clone();
-                if self.errors.borrow_mut().reject_ui(rejection) { return Ok(false); }
+                if self.errors.borrow_mut().reject_ui(*rejection) { return Ok(false); }
                 Err(mlua::Error::RuntimeError(message))
             }
             // The placement hint below would only mislead here.

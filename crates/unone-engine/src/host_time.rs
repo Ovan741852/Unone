@@ -149,10 +149,10 @@ impl HostTime {
                 return self.fail("HOST_TIME_REPLAY_MISMATCH: transaction phase/frame or exhausted tape");
             }
         }
-        if let Mode::Record { max_transactions, .. } = self.mode {
-            if self.tape.transactions.len() >= max_transactions {
-                return self.fail("HOST_TIME_LIMIT: record transaction capacity reached");
-            }
+        if let Mode::Record { max_transactions, .. } = self.mode
+            && self.tape.transactions.len() >= max_transactions
+        {
+            return self.fail("HOST_TIME_LIMIT: record transaction capacity reached");
         }
         self.active = Some(Active { transaction: HostTimeTransaction {
             phase: phase.into(), frame, samples: vec![] }, reads: 0 });
@@ -171,9 +171,8 @@ impl HostTime {
                 _ => return self.fail("HOST_TIME_REPLAY_MISMATCH: sample tag/order or extra read"),
             }
         } else {
-            if let Mode::Record { max_samples, .. } = self.mode {
-                if self.samples + active.reads >= max_samples { return self.fail("HOST_TIME_LIMIT: record sample capacity reached"); }
-            }
+            if let Mode::Record { max_samples, .. } = self.mode
+                && self.samples + active.reads >= max_samples { return self.fail("HOST_TIME_LIMIT: record sample capacity reached"); }
             match self.source.sample() { Ok(value) => value, Err(error) => return self.fail(&error) }
         };
         if value > MAX_SAFE_MILLISECONDS { return self.fail("HOST_TIME_OVERFLOW: milliseconds exceed 2^53-1"); }
