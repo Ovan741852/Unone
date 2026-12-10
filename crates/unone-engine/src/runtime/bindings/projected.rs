@@ -16,8 +16,17 @@ fn boolean(t: &Table, k: &str) -> mlua::Result<bool> {
         _ => Err(error("boolean required")),
     }
 }
-// view: what the game's pixels are (display.pixels): its scissor is in those pixels and becomes physical here.
-fn decode(t: Table, view: crate::projected::DesignView) -> mlua::Result<crate::ProjectedBatch> {
+/// An optional string field naming one of `choices`; absent, it is `default`.
+fn choice<T: Copy>(t: &Table, k: &str, default: T, choices: &[(&str, T)], message: &str) -> mlua::Result<T> {
+    match t.get::<Value>(k)? {
+        Value::Nil => Ok(default),
+        v => {
+            let name = text(v)?;
+            choices.iter().find(|(choice, _)| *choice == name).map(|(_, value)| *value).ok_or_else(|| error(message))
+        }
+    }
+}
+fn check_fields(t: &Table) -> mlua::Result<()> {
     for pair in t.clone().pairs::<Value, Value>() {
         let (key, _) = pair?;
         let key = text(key)?;
@@ -30,82 +39,82 @@ fn decode(t: Table, view: crate::projected::DesignView) -> mlua::Result<crate::P
             return Err(error("unknown field"));
         }
     }
-    let order = match t.get::<Value>("order")? {
-        Value::Nil => 0,
-        Value::Integer(n) if (-32768..=32767).contains(&n) => n as i32,
-        Value::Number(n) if n.is_finite() && n.fract() == 0. && (-32768.0..=32767.0).contains(&n) => n as i32,
-        _ => return Err(error("bounded integer order required")),
-    };
-    let vertices = t.get::<mlua::Buffer>("vertices")?;
-    let indices = t.get::<mlua::Buffer>("indices")?;
-    if vertices.len() > 40 * crate::projected::MAX_PROJECTED_VERTICES || indices.len() > 4 * crate::projected::MAX_PROJECTED_INDICES {
-        return Err(error("packed geometry budget exceeded"));
+    Ok(())
+}
+fn order(t: &Table) -> mlua::Result<i32> {
+    match t.get::<Value>("order")? {
+        Value::Nil => Ok(0),
+        Value::Integer(n) if (-32768..=32767).contains(&n) => Ok(n as i32),
+        Value::Number(n) if n.is_finite() && n.fract() == 0. && (-32768.0..=32767.0).contains(&n) => Ok(n as i32),
+        _ => Err(error("bounded integer order required")),
     }
-    let scissor = match t.get::<Value>("scissor")? {
-        Value::Nil => None,
+}
+fn scissor(t: &Table, view: crate::projected::DesignView) -> mlua::Result<Option<crate::ProjectedScissor>> {
+    match t.get::<Value>("scissor")? {
+        Value::Nil => Ok(None),
         value => {
             let value = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
             let scissor = serde_json::from_value::<crate::ProjectedScissor>(value)
                 .map_err(|_| error("exact scissor{x,y,width,height} integers required"))?;
             scissor.validate().map_err(mlua::Error::RuntimeError)?;
-            Some(view.physical_scissor(scissor))
+            Ok(Some(view.physical_scissor(scissor)))
         }
-    };
-    let color_mode = match t.get::<Value>("color_mode")? {
-        Value::Nil => crate::ProjectedColorMode::Linear,
-        v => match text(v)?.as_str() {
-            "linear" => crate::ProjectedColorMode::Linear,
-            "encoded" => crate::ProjectedColorMode::Encoded,
-            _ => return Err(error("color_mode linear or encoded required")),
-        },
-    };
-    let filter = match t.get::<Value>("filter")? {
-        Value::Nil => crate::ProjectedFilter::Nearest,
-        v => match text(v)?.as_str() {
-            "nearest" => crate::ProjectedFilter::Nearest,
-            "linear" => crate::ProjectedFilter::Linear,
-            _ => return Err(error("filter nearest or linear required")),
-        },
-    };
-    let sampling_space = match t.get::<Value>("sampling_space")? {
-        Value::Nil => crate::ProjectedSamplingSpace::Linear,
-        v => match text(v)?.as_str() {
-            "linear" => crate::ProjectedSamplingSpace::Linear,
-            "encoded" => crate::ProjectedSamplingSpace::Encoded,
-            _ => return Err(error("sampling_space linear or encoded required")),
-        },
-    };
-    let address_mode = match t.get::<Value>("address_mode")? {
-        Value::Nil => crate::ProjectedAddressMode::Clamp,
-        v => match text(v)?.as_str() {
-            "clamp" => crate::ProjectedAddressMode::Clamp,
-            "repeat" => crate::ProjectedAddressMode::Repeat,
-            _ => return Err(error("address_mode clamp or repeat required")),
-        },
-    };
-    let alpha_cutoff = match t.get::<Value>("alpha_cutoff")? {
-        Value::Nil => 0.05,
-        Value::Number(n) if n.is_finite() && (0.0..=1.0).contains(&n) => n as f32,
-        Value::Integer(n) if (0..=1).contains(&n) => n as f32,
-        _ => return Err(error("finite alpha_cutoff in0..1 required")),
-    };
-    let alpha_compare = match t.get::<Value>("alpha_compare")? {
-        Value::Nil => crate::ProjectedAlphaCompare::GreaterEqual,
-        v => match text(v)?.as_str() {
-            "greater_equal" => crate::ProjectedAlphaCompare::GreaterEqual,
-            "greater" => crate::ProjectedAlphaCompare::Greater,
-            _ => return Err(error("alpha_compare greater_equal or greater required")),
-        },
-    };
-    let blend = match t.get::<Value>("blend")? {
-        Value::Nil => crate::ProjectedBlend::Opaque,
-        v => match text(v)?.as_str() {
-            "opaque" => crate::ProjectedBlend::Opaque,
-            "source_over" => crate::ProjectedBlend::SourceOver,
-            "add" => crate::ProjectedBlend::Add,
-            _ => return Err(error("blend opaque, source_over or add required")),
-        },
-    };
+    }
+}
+/// How a batch samples, tests and blends its texture: the material fields, decoded in field order.
+struct Material {
+    color_mode: crate::ProjectedColorMode,
+    filter: crate::ProjectedFilter,
+    sampling_space: crate::ProjectedSamplingSpace,
+    address_mode: crate::ProjectedAddressMode,
+    alpha_cutoff: f32,
+    alpha_compare: crate::ProjectedAlphaCompare,
+    blend: crate::ProjectedBlend,
+}
+impl Material {
+    fn decode(t: &Table) -> mlua::Result<Self> {
+        use crate::{ProjectedAddressMode as Address, ProjectedAlphaCompare as Compare, ProjectedBlend as Blend};
+        use crate::{ProjectedColorMode as Color, ProjectedFilter as Filter, ProjectedSamplingSpace as Space};
+        let color_mode = [("linear", Color::Linear), ("encoded", Color::Encoded)];
+        let color_mode = choice(t, "color_mode", Color::Linear, &color_mode, "color_mode linear or encoded required")?;
+        let filter = [("nearest", Filter::Nearest), ("linear", Filter::Linear)];
+        let filter = choice(t, "filter", Filter::Nearest, &filter, "filter nearest or linear required")?;
+        let space = [("linear", Space::Linear), ("encoded", Space::Encoded)];
+        let sampling_space = choice(t, "sampling_space", Space::Linear, &space, "sampling_space linear or encoded required")?;
+        let address = [("clamp", Address::Clamp), ("repeat", Address::Repeat)];
+        let address_mode = choice(t, "address_mode", Address::Clamp, &address, "address_mode clamp or repeat required")?;
+        let alpha_cutoff = match t.get::<Value>("alpha_cutoff")? {
+            Value::Nil => 0.05,
+            Value::Number(n) if n.is_finite() && (0.0..=1.0).contains(&n) => n as f32,
+            Value::Integer(n) if (0..=1).contains(&n) => n as f32,
+            _ => return Err(error("finite alpha_cutoff in0..1 required")),
+        };
+        let compare = [("greater_equal", Compare::GreaterEqual), ("greater", Compare::Greater)];
+        let alpha_compare = choice(t, "alpha_compare", Compare::GreaterEqual, &compare, "alpha_compare greater_equal or greater required")?;
+        let blend = [("opaque", Blend::Opaque), ("source_over", Blend::SourceOver), ("add", Blend::Add)];
+        let blend = choice(t, "blend", Blend::Opaque, &blend, "blend opaque, source_over or add required")?;
+        Ok(Material { color_mode, filter, sampling_space, address_mode, alpha_cutoff, alpha_compare, blend })
+    }
+    fn apply(self, batch: crate::ProjectedBatch) -> Result<crate::ProjectedBatch, String> {
+        batch
+            .with_material(self.color_mode, self.filter, self.alpha_cutoff)
+            .map(|batch| {
+                batch.with_sampling_space(self.sampling_space).with_address_mode(self.address_mode).with_alpha_compare(self.alpha_compare)
+            })
+            .and_then(|batch| batch.with_blend(self.blend))
+    }
+}
+// view: what the game's pixels are (display.pixels): its scissor is in those pixels and becomes physical here.
+fn decode(t: Table, view: crate::projected::DesignView) -> mlua::Result<crate::ProjectedBatch> {
+    check_fields(&t)?;
+    let order = order(&t)?;
+    let vertices = t.get::<mlua::Buffer>("vertices")?;
+    let indices = t.get::<mlua::Buffer>("indices")?;
+    if vertices.len() > 40 * crate::projected::MAX_PROJECTED_VERTICES || indices.len() > 4 * crate::projected::MAX_PROJECTED_INDICES {
+        return Err(error("packed geometry budget exceeded"));
+    }
+    let scissor = scissor(&t, view)?;
+    let material = Material::decode(&t)?;
     crate::ProjectedBatch::new(
         text(t.get("texture")?)?,
         vertices.to_vec(),
@@ -115,9 +124,7 @@ fn decode(t: Table, view: crate::projected::DesignView) -> mlua::Result<crate::P
         boolean(&t, "depth_write")?,
     )
     .and_then(|batch| batch.with_scissor(scissor))
-    .and_then(|batch| batch.with_material(color_mode, filter, alpha_cutoff))
-    .map(|batch| batch.with_sampling_space(sampling_space).with_address_mode(address_mode).with_alpha_compare(alpha_compare))
-    .and_then(|batch| batch.with_blend(blend))
+    .and_then(|batch| material.apply(batch))
     .map_err(mlua::Error::RuntimeError)
 }
 pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
