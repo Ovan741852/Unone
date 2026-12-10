@@ -130,7 +130,7 @@ fn checksum(data: &[u8]) -> u32 {
 /// Writes a TrueType file: sorted table directory, 4-byte aligned tables and
 /// the head checksum adjustment.
 pub(super) fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    tables.sort_by_key(|table| table.0);
     let count = tables.len();
     let selector = usize::BITS - 1 - count.leading_zeros();
     let search = 16usize << selector;

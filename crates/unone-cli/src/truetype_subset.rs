@@ -50,9 +50,8 @@ pub(crate) fn coverage(font: &[u8]) -> Result<BTreeSet<char>> {
     for subtable in face.tables().cmap.into_iter().flat_map(|cmap| cmap.subtables) {
         if !subtable.is_unicode() { continue; }
         subtable.codepoints(|codepoint| {
-            if subtable.glyph_index(codepoint).is_some_and(|glyph| glyph.0 != 0) {
-                if let Some(ch) = char::from_u32(codepoint) { chars.insert(ch); }
-            }
+            if subtable.glyph_index(codepoint).is_some_and(|glyph| glyph.0 != 0)
+                && let Some(ch) = char::from_u32(codepoint) { chars.insert(ch); }
         });
     }
     Ok(chars)
@@ -298,11 +297,11 @@ fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Resul
     }
     if let Some(os2) = source.table(b"OS/2") {
         let mut os2_out = os2.to_vec();
-        if os2_out.len() >= 68 {
-            if let (Some(first), Some(last)) = (mapping.first(), mapping.last()) {
-                os2_out[64..66].copy_from_slice(&(first.0.min(0xFFFF) as u16).to_be_bytes());
-                os2_out[66..68].copy_from_slice(&(last.0.min(0xFFFF) as u16).to_be_bytes());
-            }
+        if os2_out.len() >= 68
+            && let (Some(first), Some(last)) = (mapping.first(), mapping.last())
+        {
+            os2_out[64..66].copy_from_slice(&(first.0.min(0xFFFF) as u16).to_be_bytes());
+            os2_out[66..68].copy_from_slice(&(last.0.min(0xFFFF) as u16).to_be_bytes());
         }
         if source.variable && os2_out.len() >= 6 { os2_out[4..6].copy_from_slice(&weight.to_be_bytes()); }
         out.push((*b"OS/2", os2_out));

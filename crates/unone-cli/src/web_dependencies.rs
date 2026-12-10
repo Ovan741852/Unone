@@ -45,13 +45,15 @@ fn specifiers(source:&str)->Vec<String> {
             if let Some(Token::Text(path))=t.get(i+1){paths.push(path.clone());continue;}
             if import&&punct(t.get(i+1),b'('){if let Some(Token::Text(path))=t.get(i+2){paths.push(path.clone());}continue;}
             if punct(t.get(i+1),b'.'){continue;}
-            for j in i+1..t.len(){if punct(t.get(j),b';'){break;}if name(t.get(j),"from") {if let Some(Token::Text(path))=t.get(j+1){paths.push(path.clone());}break;}}
+            for j in i+1..t.len(){
+                if punct(t.get(j),b';'){break;}
+                if name(t.get(j),"from") {if let Some(Token::Text(path))=t.get(j+1){paths.push(path.clone());}break;}
+            }
         }
         if name(t.get(i),"new")&&name(t.get(i+1),"URL")&&punct(t.get(i+2),b'(')
             &&punct(t.get(i+4),b',')&&name(t.get(i+5),"import")&&punct(t.get(i+6),b'.')
-            &&name(t.get(i+7),"meta")&&punct(t.get(i+8),b'.')&&name(t.get(i+9),"url") {
-            if let Some(Token::Text(path))=t.get(i+3){paths.push(path.clone());}
-        }
+            &&name(t.get(i+7),"meta")&&punct(t.get(i+8),b'.')&&name(t.get(i+9),"url")
+            && let Some(Token::Text(path))=t.get(i+3) {paths.push(path.clone());}
     }paths
 }
 fn resolve(source:&str,specifier:&str)->Result<Option<String>> {

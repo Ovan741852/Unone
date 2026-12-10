@@ -213,7 +213,7 @@ fn render_passes(query: &Query, limit: usize) -> Vec<Candidate> {
             (score >= 3).then_some((score, guide, matched))
         })
         .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    ranked.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
     ranked
         .into_iter()
         .take(limit)

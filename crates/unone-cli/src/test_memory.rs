@@ -713,7 +713,7 @@ mod tests {
         let (status, peak) = wait_with_peak(&mut child).unwrap();
         assert!(status.success());
         let peak = peak.expect("the peak of an ended child");
-        assert!(peak >= 256 << 20 && peak < 4 * GIB, "{peak}");
+        assert!((256 << 20..4 * GIB).contains(&peak), "{peak}");
     }
 
     /// This test binary again, running [`helper_process`] with `spec`.
