@@ -54,61 +54,61 @@ fn to_json(value: Value, depth: usize, path: &str) -> InputResult<serde_json::Va
             .to_str()
             .map(|value| serde_json::json!(value.to_string()))
             .map_err(|message| invalid(message, path, serde_json::json!({"type":"string"}), serde_json::json!("UTF-8 string"))),
-        Value::Table(table) => {
-            let mut object = BTreeMap::new();
-            let mut array = BTreeMap::new();
-            for pair in table.pairs::<Value, Value>() {
-                let (key, value) = pair
-                    .map_err(|message| invalid(message, path, serde_json::json!({"type":"table"}), serde_json::json!("readable table")))?;
-                match key {
-                    Value::String(key) if array.is_empty() => {
-                        let key = key
-                            .to_str()
-                            .map_err(|message| {
-                                invalid(message, path, serde_json::json!("invalid UTF-8 key"), serde_json::json!("UTF-8 field"))
-                            })?
-                            .to_string();
-                        let field_path = format!("{path}.{key}");
-                        object.insert(key, to_json(value, depth + 1, &field_path)?);
-                    }
-                    Value::Integer(key) if key > 0 && object.is_empty() => {
-                        array.insert(key as u64, to_json(value, depth + 1, &format!("{path}[{key}]"))?);
-                    }
-                    Value::Number(key)
-                        if key.is_finite() && key > 0.0 && key <= MAX_SAFE_INTEGER && key.fract() == 0.0 && object.is_empty() =>
-                    {
-                        array.insert(key as u64, to_json(value, depth + 1, &format!("{path}[{}]", key as u64))?);
-                    }
-                    other => {
-                        return Err(invalid(
-                            "use string fields or a contiguous array, without mixing keys",
-                            path,
-                            value_fact(&other),
-                            serde_json::json!("string fields or contiguous positive integer array keys, without mixing"),
-                        ));
-                    }
-                }
-            }
-            if array.is_empty() {
-                Ok(serde_json::Value::Object(object.into_iter().collect()))
-            } else {
-                if !array.keys().copied().eq(1..=array.len() as u64) {
-                    return Err(invalid(
-                        "array keys must be contiguous starting at 1",
-                        path,
-                        serde_json::json!(array.keys().take(16).collect::<Vec<_>>()),
-                        serde_json::json!({"first_index":1,"contiguous":true}),
-                    ));
-                }
-                Ok(serde_json::Value::Array(array.into_values().collect()))
-            }
-        }
+        Value::Table(table) => table_to_json(table, depth, path),
         other => Err(invalid(
             format!("unsupported value {}", other.type_name()),
             path,
             value_fact(&other),
             serde_json::json!("JSON-compatible table fields"),
         )),
+    }
+}
+
+/// A table at `depth` becomes a JSON object (all string keys) or a JSON array
+/// (positive integer keys, contiguous from 1); mixing the two is rejected.
+fn table_to_json(table: Table, depth: usize, path: &str) -> InputResult<serde_json::Value> {
+    let mut object = BTreeMap::new();
+    let mut array = BTreeMap::new();
+    for pair in table.pairs::<Value, Value>() {
+        let (key, value) =
+            pair.map_err(|message| invalid(message, path, serde_json::json!({"type":"table"}), serde_json::json!("readable table")))?;
+        match key {
+            Value::String(key) if array.is_empty() => {
+                let key = key
+                    .to_str()
+                    .map_err(|message| invalid(message, path, serde_json::json!("invalid UTF-8 key"), serde_json::json!("UTF-8 field")))?
+                    .to_string();
+                let field_path = format!("{path}.{key}");
+                object.insert(key, to_json(value, depth + 1, &field_path)?);
+            }
+            Value::Integer(key) if key > 0 && object.is_empty() => {
+                array.insert(key as u64, to_json(value, depth + 1, &format!("{path}[{key}]"))?);
+            }
+            Value::Number(key) if key.is_finite() && key > 0.0 && key <= MAX_SAFE_INTEGER && key.fract() == 0.0 && object.is_empty() => {
+                array.insert(key as u64, to_json(value, depth + 1, &format!("{path}[{}]", key as u64))?);
+            }
+            other => {
+                return Err(invalid(
+                    "use string fields or a contiguous array, without mixing keys",
+                    path,
+                    value_fact(&other),
+                    serde_json::json!("string fields or contiguous positive integer array keys, without mixing"),
+                ));
+            }
+        }
+    }
+    if array.is_empty() {
+        Ok(serde_json::Value::Object(object.into_iter().collect()))
+    } else {
+        if !array.keys().copied().eq(1..=array.len() as u64) {
+            return Err(invalid(
+                "array keys must be contiguous starting at 1",
+                path,
+                serde_json::json!(array.keys().take(16).collect::<Vec<_>>()),
+                serde_json::json!({"first_index":1,"contiguous":true}),
+            ));
+        }
+        Ok(serde_json::Value::Array(array.into_values().collect()))
     }
 }
 
@@ -359,6 +359,13 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             })
         })?,
     )?;
+    indices(lua, state, &api)?;
+    queries(lua, state, &api)?;
+    Ok(api)
+}
+
+/// The index lifecycle (`create`, `update`, `destroy`).
+fn indices(lua: &Lua, state: &ApiState, api: &Table) -> mlua::Result<()> {
     let spatial = Rc::clone(&state.spatial);
     api.set(
         "create",
@@ -397,8 +404,7 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             })
         })?,
     )?;
-    queries(lua, state, &api)?;
-    Ok(api)
+    Ok(())
 }
 
 /// Queries against an index (`submit`, `take`, `cancel`) and the reports.
