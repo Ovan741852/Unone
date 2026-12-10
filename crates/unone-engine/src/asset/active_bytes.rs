@@ -4,7 +4,9 @@ use std::{fs, path::Path};
 
 use serde::Serialize;
 
-use super::declaration::{AssetSpec, load_active_asset_manifest, load_declared_manifest};
+use super::declaration::{
+    AssetManifest, AssetSpec, load_active_asset_manifest, load_declared_manifest,
+};
 use crate::{
     bundle::{BundleManager, digest_bytes},
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
@@ -69,33 +71,7 @@ fn resolve_asset_bytes_with_observation_hook(
 ) -> Result<ResolvedAssetBytes, Box<Diagnostic>> {
     let (config, paths) = ProjectPaths::discover(project_root)?;
     let manifest = load_declared_manifest(&paths)?;
-    let Some(asset) = manifest
-        .assets
-        .iter()
-        .find(|candidate| candidate.id == asset_id)
-    else {
-        let mut diagnostic = Diagnostic::error(
-            "ASSET_ID_NOT_DECLARED",
-            "Asset manifest does not contain this asset id",
-            format!(
-                "The manifest does not declare asset '{asset_id}'; the engine will not guess the asset source."
-            ),
-        );
-        diagnostic.facts = serde_json::json!({
-            "asset_id": asset_id,
-            "declared": manifest
-                .assets
-                .iter()
-                .map(|asset| asset.id.clone())
-                .collect::<Vec<_>>(),
-        });
-        diagnostic.suggested_actions.push(ActionSuggestion {
-            action: "inspect_assets".to_string(),
-            description: "List currently declared and scene-referenced asset ids.".to_string(),
-            command: Some("game asset inspect --json".to_string()),
-        });
-        return Err(Box::new(diagnostic));
-    };
+    let asset = authoring_spec(&manifest, asset_id)?;
     let manager = BundleManager::from_project(&paths.root)?;
     let observation_before = manager.observation_token()?;
     let Some(bundle_generation) = manager.active_generation()? else {
@@ -106,46 +82,8 @@ fn resolve_asset_bytes_with_observation_hook(
         )));
     };
     let active_manifest = load_active_asset_manifest(&paths.root, &manager)?;
-    let active_asset = active_manifest
-        .assets
-        .iter()
-        .find(|candidate| candidate.id == asset_id);
-    if active_asset != Some(asset) {
-        let mut diagnostic = Diagnostic::error(
-            "BUNDLE_GENERATION_MISMATCH",
-            "Asset declaration does not match the active generation",
-            format!(
-                "The complete declaration for asset '{asset_id}' in the active asset manifest must match the authoring declaration; authoring metadata will not be combined with active bytes."
-            ),
-        );
-        diagnostic.facts = serde_json::json!({
-            "asset_id": asset_id,
-            "generation": bundle_generation,
-            "authoring_asset": asset,
-            "active_asset": active_asset,
-        });
-        return Err(Box::new(diagnostic));
-    }
-    let active_asset = active_asset.expect("the complete active spec matched above");
-    let mut resolved = active_asset.clone();
-    if let Some(file) = file {
-        if !active_asset.files.iter().any(|candidate| candidate == file) {
-            let mut diagnostic = Diagnostic::error(
-                "ASSET_FILE_NOT_DECLARED",
-                "Asset has not declared this companion file",
-                format!(
-                    "The files for asset '{asset_id}' do not include '{file}'; the engine will not read undeclared content."
-                ),
-            );
-            diagnostic.facts = serde_json::json!({
-                "asset_id": asset_id,
-                "requested": file,
-                "declared": active_asset.files,
-            });
-            return Err(Box::new(diagnostic));
-        }
-        resolved.source = file.to_string();
-    }
+    let active_asset = matching_active_spec(&active_manifest, asset, bundle_generation)?;
+    let resolved = requested_spec(active_asset, file)?;
     let bytes = manager.read_active_asset(&resolved)?;
     after_read();
     let observation_after = manager.observation_token()?;
@@ -171,6 +109,99 @@ fn resolve_asset_bytes_with_observation_hook(
     })
 }
 
+/// The authoring declaration of `asset_id`; the engine never guesses one.
+fn authoring_spec<'a>(manifest: &'a AssetManifest, asset_id: &str) -> Result<&'a AssetSpec, Box<Diagnostic>> {
+    if let Some(asset) = manifest
+        .assets
+        .iter()
+        .find(|candidate| candidate.id == asset_id)
+    {
+        return Ok(asset);
+    }
+    let mut diagnostic = Diagnostic::error(
+        "ASSET_ID_NOT_DECLARED",
+        "Asset manifest does not contain this asset id",
+        format!(
+            "The manifest does not declare asset '{asset_id}'; the engine will not guess the asset source."
+        ),
+    );
+    diagnostic.facts = serde_json::json!({
+        "asset_id": asset_id,
+        "declared": manifest
+            .assets
+            .iter()
+            .map(|asset| asset.id.clone())
+            .collect::<Vec<_>>(),
+    });
+    diagnostic.suggested_actions.push(ActionSuggestion {
+        action: "inspect_assets".to_string(),
+        description: "List currently declared and scene-referenced asset ids.".to_string(),
+        command: Some("game asset inspect --json".to_string()),
+    });
+    Err(Box::new(diagnostic))
+}
+
+/// The active generation's declaration of the asset, which must equal the
+/// authoring one in full: authoring metadata is never combined with active
+/// bytes.
+fn matching_active_spec<'a>(
+    active_manifest: &'a AssetManifest,
+    asset: &AssetSpec,
+    bundle_generation: u64,
+) -> Result<&'a AssetSpec, Box<Diagnostic>> {
+    let asset_id = &asset.id;
+    let active_asset = active_manifest
+        .assets
+        .iter()
+        .find(|candidate| candidate.id == *asset_id);
+    if let Some(active_asset) = active_asset
+        && active_asset == asset
+    {
+        return Ok(active_asset);
+    }
+    let mut diagnostic = Diagnostic::error(
+        "BUNDLE_GENERATION_MISMATCH",
+        "Asset declaration does not match the active generation",
+        format!(
+            "The complete declaration for asset '{asset_id}' in the active asset manifest must match the authoring declaration; authoring metadata will not be combined with active bytes."
+        ),
+    );
+    diagnostic.facts = serde_json::json!({
+        "asset_id": asset_id,
+        "generation": bundle_generation,
+        "authoring_asset": asset,
+        "active_asset": active_asset,
+    });
+    Err(Box::new(diagnostic))
+}
+
+/// The declaration to read: the asset itself, or with a declared companion
+/// file as its source.
+fn requested_spec(active_asset: &AssetSpec, file: Option<&str>) -> Result<AssetSpec, Box<Diagnostic>> {
+    let mut resolved = active_asset.clone();
+    let Some(file) = file else {
+        return Ok(resolved);
+    };
+    if !active_asset.files.iter().any(|candidate| candidate == file) {
+        let asset_id = &active_asset.id;
+        let mut diagnostic = Diagnostic::error(
+            "ASSET_FILE_NOT_DECLARED",
+            "Asset has not declared this companion file",
+            format!(
+                "The files for asset '{asset_id}' do not include '{file}'; the engine will not read undeclared content."
+            ),
+        );
+        diagnostic.facts = serde_json::json!({
+            "asset_id": asset_id,
+            "requested": file,
+            "declared": active_asset.files,
+        });
+        return Err(Box::new(diagnostic));
+    }
+    resolved.source = file.to_string();
+    Ok(resolved)
+}
+
 fn read_with_observation_hook(
     project_root: impl AsRef<Path>,
     asset_id: &str,
@@ -190,22 +221,8 @@ fn read_with_observation_hook(
     let mut effects = Vec::new();
     let written = match output {
         Some(path) => {
-            if let Some(parent) = path.parent()
-                && !parent.as_os_str().is_empty()
-                && let Err(error) = fs::create_dir_all(parent)
-            {
-                return EngineResult::failure(Diagnostic::error(
-                    "ASSET_OUTPUT_WRITE_FAILED",
-                    "Unable to create asset output directory",
-                    format!("{}: {}", parent.display(), error),
-                ));
-            }
-            if let Err(error) = fs::write(path, &bytes) {
-                return EngineResult::failure(Diagnostic::error(
-                    "ASSET_OUTPUT_WRITE_FAILED",
-                    "Unable to write asset contents",
-                    format!("{}: {}", path.display(), error),
-                ));
+            if let Err(diagnostic) = write_output(path, &bytes) {
+                return EngineResult::failure(*diagnostic);
             }
             effects.push(format!(
                 "asset '{}' ({}) written to {}",
@@ -233,6 +250,27 @@ fn read_with_observation_hook(
     });
     result.effects = effects;
     result
+}
+
+/// Writes the bytes to `path`, creating its directory first.
+fn write_output(path: &Path, bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        return Err(Box::new(Diagnostic::error(
+            "ASSET_OUTPUT_WRITE_FAILED",
+            "Unable to create asset output directory",
+            format!("{}: {}", parent.display(), error),
+        )));
+    }
+    fs::write(path, bytes).map_err(|error| {
+        Box::new(Diagnostic::error(
+            "ASSET_OUTPUT_WRITE_FAILED",
+            "Unable to write asset contents",
+            format!("{}: {}", path.display(), error),
+        ))
+    })
 }
 
 #[cfg(test)]

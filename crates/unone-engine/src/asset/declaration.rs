@@ -268,39 +268,54 @@ pub(crate) fn validate_asset_paths(root: &Path, asset: &AssetSpec) -> Result<(),
 }
 
 pub(crate) fn validate_asset_spec(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
-    if let Some(encoding) = &asset.encoding {
-        if encoding.on_demand && !(asset.kind=="audio" || (asset.kind=="data" && encoding.decoder=="bytes")) {
-            return Err(Box::new(Diagnostic::error("ASSET_DEFERRED_INVALID", "Unsupported on-demand encoding",
-                "Use on_demand with audio or a data asset using the bytes decoder.")));
-        }
-        let mime_valid = |mime: &str| {
-            mime.split_once('/')
-                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
-                && !mime.chars().any(char::is_whitespace)
-        };
-        let mut described = BTreeSet::new();
-        if encoding.format.trim().is_empty()
-            || encoding.decoder.trim().is_empty()
-            || !mime_valid(&encoding.mime)
-            || encoding
-                .format_version
-                .as_ref()
-                .is_some_and(|version| version.trim().is_empty())
-            || encoding.companions.iter().any(|file| {
-                file.role.trim().is_empty()
-                    || !mime_valid(&file.mime)
-                    || !asset.files.contains(&file.path)
-                    || !described.insert(&file.path)
-            })
-            || described.len() != asset.files.len()
-        {
-            return Err(Box::new(Diagnostic::error(
-                "ASSET_ENCODING_INVALID",
-                "Invalid asset encoding contract",
-                "Declare nonblank format/decoder, MIME types, and exactly one role/MIME descriptor for every required files entry.",
-            )));
-        }
+    validate_encoding(asset)?;
+    validate_identity(asset)?;
+    validate_files(asset)
+}
+
+/// The encoding contract, when declared: on demand only where it can be
+/// streamed, nonblank format and decoder, MIME types, and one descriptor for
+/// every companion file.
+fn validate_encoding(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
+    let Some(encoding) = &asset.encoding else {
+        return Ok(());
+    };
+    if encoding.on_demand && !(asset.kind=="audio" || (asset.kind=="data" && encoding.decoder=="bytes")) {
+        return Err(Box::new(Diagnostic::error("ASSET_DEFERRED_INVALID", "Unsupported on-demand encoding",
+            "Use on_demand with audio or a data asset using the bytes decoder.")));
     }
+    let mime_valid = |mime: &str| {
+        mime.split_once('/')
+            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+            && !mime.chars().any(char::is_whitespace)
+    };
+    let mut described = BTreeSet::new();
+    if encoding.format.trim().is_empty()
+        || encoding.decoder.trim().is_empty()
+        || !mime_valid(&encoding.mime)
+        || encoding
+            .format_version
+            .as_ref()
+            .is_some_and(|version| version.trim().is_empty())
+        || encoding.companions.iter().any(|file| {
+            file.role.trim().is_empty()
+                || !mime_valid(&file.mime)
+                || !asset.files.contains(&file.path)
+                || !described.insert(&file.path)
+        })
+        || described.len() != asset.files.len()
+    {
+        return Err(Box::new(Diagnostic::error(
+            "ASSET_ENCODING_INVALID",
+            "Invalid asset encoding contract",
+            "Declare nonblank format/decoder, MIME types, and exactly one role/MIME descriptor for every required files entry.",
+        )));
+    }
+    Ok(())
+}
+
+/// The id, the kind and the bundle.
+fn validate_identity(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
     if !looks_like_asset_id(&asset.id) {
         let mut diagnostic = Diagnostic::error(
             "ASSET_ID_INVALID",
@@ -333,6 +348,12 @@ pub(crate) fn validate_asset_spec(asset: &AssetSpec) -> Result<(), Box<Diagnosti
             ),
         )));
     }
+    Ok(())
+}
+
+/// The source and every companion file: project-relative, and each named
+/// once.
+fn validate_files(asset: &AssetSpec) -> Result<(), Box<Diagnostic>> {
     if !is_project_relative(&asset.source) {
         return Err(Box::new(Diagnostic::error(
             "ASSET_SOURCE_OUTSIDE_PROJECT",
