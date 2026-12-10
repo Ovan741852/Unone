@@ -21,11 +21,11 @@ use crate::{
     DEFAULT_MEASURED_FRAMES, PerformanceReview, PerformanceTargets,
 };
 
-mod layout_gate;
-mod steps;
+mod gates;
+mod plan;
 
-use layout_gate::layout_step;
-use steps::{assets_step, performance_step, tests_step, types_step};
+use gates::{assets_step, layout_step, performance_step, tests_step, types_step};
+use plan::resolve_plan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -146,9 +146,8 @@ pub fn verify(project_root: impl AsRef<Path>) -> EngineResult<VerifyReport> {
     finish(config.name, steps, step_source)
 }
 
-/// The exception to running every gate: each gate that runs a hung game waits
-/// out the whole time limit to report the same line, so a project with several
-/// previews would keep the verdict from its author for minutes.
+/// Count how the steps ended and build the verdict: ok unless a gate failed,
+/// with one effect line saying what ran.
 fn finish(
     project: String,
     steps: Vec<VerifyStep>,
@@ -232,75 +231,15 @@ fn effect_line(report: &VerifyReport) -> String {
     )
 }
 
+/// The exception to running every gate: each gate that runs a hung game waits
+/// out the whole time limit to report the same line, so a project with several
+/// previews would keep the verdict from its author for minutes.
 fn already_hung(steps: &[VerifyStep]) -> bool {
     steps.iter().flat_map(|step| &step.diagnostics).any(|diagnostic| diagnostic.code == crate::runtime::script_watchdog::CODE)
 }
 
 fn not_run(name: &str, command: &str, required: bool) -> VerifyStep {
     step(name, command, resolve_status(false, required), "not run: the script hit its time limit in an earlier gate", Vec::new())
-}
-
-/// Which gates to run, and whether each one may fail without failing the run.
-///
-/// The default order is the engine's opinion, not a law. What the engine does
-/// keep is that a skipped gate has to be a written decision: an empty list, an
-/// unknown id and a duplicate are all errors, so no gate goes missing quietly.
-fn resolve_plan(
-    declared: Option<&crate::project::VerifyConfig>,
-) -> Result<Vec<(String, bool)>, Box<Diagnostic>> {
-    let Some(declared) = declared else {
-        return Ok(DEFAULT_VERIFY_STEPS
-            .iter()
-            .map(|name| ((*name).to_string(), true))
-            .collect());
-    };
-    if declared.steps.is_empty() {
-        let mut diagnostic = Diagnostic::error(
-            "VERIFY_STEPS_EMPTY",
-            "verify declared an empty gate list",
-            "verify.steps was declared without any gates, which disables every verification while still reporting success. Use required: false to make individual gates advisory; remove the entire field to use the default order.".to_string(),
-        );
-        diagnostic.facts = serde_json::json!({ "available": DEFAULT_VERIFY_STEPS });
-        return Err(Box::new(diagnostic));
-    }
-    let mut plan: Vec<(String, bool)> = Vec::new();
-    for spec in &declared.steps {
-        let name = spec.step().to_string();
-        if spec.reserved_command() {
-            return Err(Box::new(Diagnostic::error(
-                "VERIFY_STEP_NOT_IMPLEMENTED",
-                "verify command steps are not implemented",
-                format!(
-                    "gate '{name}' declares a command: the project-command extension point is reserved, but this build does not implement it. Declaring it executes nothing, so the configuration is invalid."
-                ),
-            )));
-        }
-        if !DEFAULT_VERIFY_STEPS.contains(&name.as_str()) {
-            let mut diagnostic = Diagnostic::error(
-                "VERIFY_STEP_UNKNOWN",
-                "verify declared an unavailable gate",
-                format!(
-                    "The engine does not provide gate '{name}'; a typo must not silently disable a gate."
-                ),
-            );
-            diagnostic.facts = serde_json::json!({
-                "step": name,
-                "available": DEFAULT_VERIFY_STEPS,
-            });
-            return Err(Box::new(diagnostic));
-        }
-        if plan.iter().any(|(existing, _)| *existing == name) {
-            return Err(Box::new(Diagnostic::error(
-                "VERIFY_STEP_DUPLICATED",
-                "verify declared a duplicate gate",
-                format!(
-                    "gate '{name}' is declared more than once; running the same gate twice adds no verification and only makes the report harder to read."
-                ),
-            )));
-        }
-        plan.push((name, spec.required()));
-    }
-    Ok(plan)
 }
 
 /// A failing gate the project declared advisory is reported, not fatal.
