@@ -1,6 +1,16 @@
 //! Optional, game-owned Luau buffer jobs. Timing never enters gameplay state.
 mod binary;
+mod host;
 mod program_cache;
+mod schedule;
+mod worker;
+
+pub(super) use schedule::{ScheduleOptions, pump_schedules};
+pub(super) use worker::execute_host;
+use schedule::Schedule;
+use worker::{Reply, Work, execute};
+#[cfg(not(target_arch = "wasm32"))]
+use worker::Pool;
 pub(super) fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
     binary::execute_binary(bytes)
 }
@@ -42,76 +52,11 @@ fn native_workers() -> usize {
         0
     }
 }
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum HostRequest {
-    Configure {
-        workers: usize,
-    },
-    Drain {},
-    Complete {
-        id: String,
-        output: Option<Vec<u8>>,
-        error: Option<String>,
-        run_ms: f64,
-        #[serde(default)]
-        profile: program_cache::Profile,
-    },
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExecuteRequest {
-    id: String,
-    path: String,
-    source: String,
-    input: Vec<u8>,
-}
-pub(super) fn execute_host(request: serde_json::Value) -> Result<serde_json::Value, String> {
-    let r: ExecuteRequest =
-        serde_json::from_value(request).map_err(|e| format!("JOB_EXECUTE_INVALID: {e}"))?;
-    if r.id.len() > 64
-        || r.path.len() > 256
-        || r.source.is_empty()
-        || r.source.len() > MAX_SOURCE
-        || r.input.len() > MAX_BYTES
-    {
-        return Err(err("JOB_EXECUTE_LIMIT"));
-    }
-    let reply = execute(Work {
-        id: r.id,
-        path: r.path,
-        source: r.source.into(),
-        input: r.input,
-        cancelled: Arc::new(AtomicBool::new(false)),
-    });
-    Ok(match reply.output {
-        Ok(output) => {
-            serde_json::json!({"kind":"complete","id":reply.id,"output":output,"error":null,"run_ms":reply.run_ms,"profile":reply.profile})
-        }
-        Err(error) => {
-            serde_json::json!({"kind":"complete","id":reply.id,"output":null,"error":error,"run_ms":reply.run_ms,"profile":reply.profile})
-        }
-    })
-}
-
 #[derive(Clone)]
 struct Operation {
     path: String,
     source: Arc<str>,
     hash: String,
-}
-struct Work {
-    id: String,
-    path: String,
-    source: Arc<str>,
-    input: Vec<u8>,
-    cancelled: Arc<AtomicBool>,
-}
-struct Reply {
-    id: String,
-    output: Result<Vec<u8>, String>,
-    run_ms: f64,
-    profile: program_cache::Profile,
 }
 struct Entry {
     operation: String,
@@ -123,203 +68,6 @@ struct Entry {
     reply: Option<Reply>,
     delivered: bool,
     cancelled: Arc<AtomicBool>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-struct Pool {
-    send: Option<std::sync::mpsc::SyncSender<(Work, std::sync::mpsc::Sender<Reply>)>>,
-    threads: Vec<std::thread::JoinHandle<()>>,
-}
-#[cfg(not(target_arch = "wasm32"))]
-impl Pool {
-    fn new(workers: usize) -> Result<Self, String> {
-        let (send, receive) =
-            std::sync::mpsc::sync_channel::<(Work, std::sync::mpsc::Sender<Reply>)>(MAX_JOBS);
-        let receive = Arc::new(std::sync::Mutex::new(receive));
-        let mut pool = Self {
-            send: Some(send),
-            threads: Vec::new(),
-        };
-        for _ in 0..workers {
-            let receive = Arc::clone(&receive);
-            pool.threads.push(
-                std::thread::Builder::new()
-                    .name("unone-job".into())
-                    .spawn(move || {
-                        loop {
-                            let next = receive.lock().expect("job receiver mutex").recv();
-                            let Ok((work, reply)) = next else { break };
-                            let id = work.id.clone();
-                            let result =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    execute(work)
-                                }));
-                            // A native panic is an executor failure, never a substituted result.
-                            let result = result.unwrap_or(Reply {
-                                id,
-                                output: Err(err("JOB_EXECUTOR_PANIC")),
-                                run_ms: 0.,
-                                profile: Default::default(),
-                            });
-                            let _ = reply.send(result);
-                        }
-                    })
-                    .map_err(|e| format!("JOB_EXECUTOR_UNAVAILABLE: {e}"))?,
-            );
-        }
-        Ok(pool)
-    }
-}
-#[cfg(not(target_arch = "wasm32"))]
-impl Drop for Pool {
-    fn drop(&mut self) {
-        self.send.take();
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
-    }
-}
-
-fn execute(work: Work) -> Reply {
-    let started = Instant::now();
-    let mut profile = program_cache::Profile::default();
-    let result = (|| -> Result<Vec<u8>, String> {
-        if work.cancelled.load(Ordering::Relaxed) {
-            return Err(err("JOB_CANCELLED"));
-        }
-        let phase = Instant::now();
-        let lua = super::determinism::new_job_vm().map_err(|e| e.explanation)?;
-        lua.set_memory_limit(VM_BYTES).map_err(|e| e.to_string())?;
-        let counter = std::cell::Cell::new(0u64);
-        let cancelled = Arc::clone(&work.cancelled);
-        lua.set_interrupt(move |_| {
-            counter.set(counter.get() + 1);
-            if cancelled.load(Ordering::Relaxed) || counter.get() > SAFE_POINTS {
-                return Err(mlua::Error::RuntimeError(
-                    "JOB_BUDGET_EXCEEDED_OR_CANCELLED".into(),
-                ));
-            }
-            Ok(mlua::VmState::Continue)
-        });
-        profile.vm_ms = phase.elapsed().as_secs_f64() * 1000.;
-        let phase = Instant::now();
-        let (code, hit, bytes) =
-            program_cache::get(&work.source).map_err(|e| format!("{}: {e}", work.path))?;
-        profile.compile_ms = phase.elapsed().as_secs_f64() * 1000.;
-        profile.cache_hit = hit;
-        profile.cache_bytes = bytes;
-        let phase = Instant::now();
-        let function: Function = lua
-            .load(code.as_ref())
-            .set_mode(mlua::ChunkMode::Binary)
-            .set_name(&work.path)
-            .eval()
-            .map_err(|e| e.to_string())?;
-        profile.load_ms = phase.elapsed().as_secs_f64() * 1000.;
-        let phase = Instant::now();
-        let input = lua.create_buffer(&work.input).map_err(|e| e.to_string())?;
-        let output: Buffer = function.call(input).map_err(|e| e.to_string())?;
-        if output.len() > MAX_BYTES {
-            return Err(err("JOB_OUTPUT_TOO_LARGE"));
-        }
-        let output = output.to_vec();
-        profile.call_copy_ms = phase.elapsed().as_secs_f64() * 1000.;
-        Ok(output)
-    })();
-    Reply {
-        id: work.id.clone(),
-        output: result.map_err(|e| {
-            let mut message = format!(
-                "JOB_EXECUTION_FAILED [{}]: {}",
-                work.id,
-                e.chars().take(2048).collect::<String>()
-            );
-            while message.len() > 4096 {
-                message.pop();
-            }
-            message
-        }),
-        run_ms: started.elapsed().as_secs_f64() * 1000.0,
-        profile,
-    }
-}
-
-#[derive(Clone)]
-struct Schedule {
-    operation: String,
-    every: u64,
-    remaining: Option<u64>,
-    next_tick: u64,
-    occurrence: u64,
-    pending: Option<String>,
-    prepare: std::rc::Rc<mlua::RegistryKey>,
-    apply: std::rc::Rc<mlua::RegistryKey>,
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ScheduleOptions {
-    pub every_ticks: u64,
-    pub times: Option<u64>,
-}
-
-/// Call callbacks without retaining a RefCell borrow: callbacks may cancel/reset jobs.
-pub(super) fn pump_schedules(
-    lua: &mlua::Lua,
-    jobs: &std::rc::Rc<std::cell::RefCell<Jobs>>,
-    api: &mlua::Table,
-) -> mlua::Result<()> {
-    let ids: Vec<_> = jobs.borrow().schedules.keys().cloned().collect();
-    for id in ids {
-        let Some(schedule) = jobs.borrow().schedules.get(&id).cloned() else {
-            continue;
-        };
-        if let Some(pending) = schedule.pending {
-            let output = jobs
-                .borrow_mut()
-                .take(pending)
-                .map_err(mlua::Error::RuntimeError)?;
-            if let Some(s) = jobs.borrow_mut().schedules.get_mut(&id) {
-                s.pending = None;
-            }
-            lua.registry_value::<Function>(&schedule.apply)?
-                .call::<()>((api.clone(), lua.create_buffer(output)?, schedule.occurrence))?;
-        }
-        let Some(schedule) = jobs.borrow().schedules.get(&id).cloned() else {
-            continue;
-        };
-        if schedule.remaining == Some(0) {
-            jobs.borrow_mut().schedules.remove(&id);
-            continue;
-        }
-        let tick = jobs.borrow().frame + 1;
-        if tick < schedule.next_tick {
-            continue;
-        }
-        let input: Buffer = lua
-            .registry_value::<Function>(&schedule.prepare)?
-            .call((api.clone(), schedule.occurrence + 1))?;
-        if !jobs.borrow().schedules.contains_key(&id) {
-            continue;
-        }
-        if input.len() > MAX_BYTES {
-            return Err(mlua::Error::RuntimeError(err("JOB_INPUT_TOO_LARGE")));
-        }
-        let handle = jobs
-            .borrow_mut()
-            .submit(schedule.operation, input.to_vec())
-            .map_err(mlua::Error::RuntimeError)?;
-        let mut state = jobs.borrow_mut();
-        let schedule = state.schedules.get_mut(&id).unwrap();
-        schedule.pending = Some(handle);
-        schedule.occurrence += 1;
-        schedule.next_tick = tick
-            .checked_add(schedule.every)
-            .ok_or_else(|| mlua::Error::RuntimeError(err("JOB_SCHEDULE_EXHAUSTED")))?;
-        if let Some(n) = &mut schedule.remaining {
-            *n -= 1;
-        }
-    }
-    Ok(())
 }
 
 #[derive(Default, Serialize)]
@@ -437,68 +185,6 @@ impl Jobs {
             },
         );
         Ok(id)
-    }
-    pub fn host(&mut self, request: serde_json::Value) -> Result<serde_json::Value, String> {
-        self.alive()?;
-        let request: HostRequest = serde_json::from_value(request)
-            .map_err(|e| format!("JOB_HOST_REQUEST_INVALID: {e}"))?;
-        match request {
-            HostRequest::Configure { workers } => {
-                if workers > 4 || !self.entries.is_empty() || self.updating {
-                    return Err(err("JOB_EXECUTOR_CONFIGURATION_INVALID"));
-                }
-                self.external = workers > 0;
-                self.inline = workers == 0;
-                self.workers = workers;
-                Ok(serde_json::json!({"workers":workers}))
-            }
-            HostRequest::Drain {} => {
-                if !self.external || self.updating {
-                    return Err(err("JOB_EXTERNAL_EXECUTOR_REQUIRED"));
-                }
-                let tasks: Vec<_> = self.entries.values_mut().filter_map(|e|e.work.take()).map(|w|
-                    serde_json::json!({"id":w.id,"source":&*w.source,"path":w.path,"input":w.input})).collect();
-                Ok(serde_json::json!({"tasks":tasks}))
-            }
-            HostRequest::Complete {
-                id,
-                output,
-                error,
-                run_ms,
-                profile,
-            } => {
-                if output.is_some() == error.is_some() {
-                    return Err(err("JOB_REPLY_INVALID"));
-                }
-                self.complete_external(Reply {
-                    id,
-                    output: output.ok_or_else(|| error.unwrap()),
-                    run_ms,
-                    profile,
-                })?;
-                Ok(serde_json::json!({"accepted":true}))
-            }
-        }
-    }
-    fn complete_external(&mut self, reply: Reply) -> Result<(), String> {
-        if !self.external
-            || !reply.run_ms.is_finite()
-            || reply.run_ms < 0.
-            || !reply.profile.valid()
-        {
-            return Err(err("JOB_REPLY_INVALID"));
-        }
-        self.validate_id(&reply.id)?;
-        let entry = &self.entries[&reply.id];
-        if entry.work.is_some()
-            || entry.reply.is_some()
-            || reply.output.as_ref().is_ok_and(|b| b.len() > MAX_BYTES)
-            || reply.output.as_ref().is_err_and(|e| e.len() > 4096)
-        {
-            return Err(err("JOB_REPLY_INVALID"));
-        }
-        self.accept(reply);
-        Ok(())
     }
     fn alive(&self) -> Result<(), String> {
         self.fault.as_ref().map_or(Ok(()), |e| Err(e.clone()))
@@ -697,6 +383,30 @@ impl Jobs {
     pub fn begin(&mut self, frame: u64) -> Result<(), String> {
         self.alive()?;
         let started = Instant::now();
+        self.await_replies()?;
+        let recording = self.profile_id == 0 || self.profile_active;
+        if recording {
+            self.metrics.barrier_ms += started.elapsed().as_secs_f64() * 1000.;
+        }
+        if let Some(error) = self
+            .entries
+            .values()
+            .filter_map(|e| e.reply.as_ref())
+            .find_map(|r| r.output.as_ref().err())
+            .cloned()
+        {
+            self.fail(error.clone());
+            return Err(error);
+        }
+        self.deliver(frame, recording);
+        self.frame = frame;
+        self.updating = true;
+        self.submitted = 0;
+        Ok(())
+    }
+    /// Waits for every submitted job's reply from native workers, and fails if
+    /// one is still missing (an external executor has not completed it).
+    fn await_replies(&mut self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.drain();
@@ -720,20 +430,11 @@ impl Jobs {
         {
             return Err(err("JOB_BARRIER_NOT_READY"));
         }
-        let recording = self.profile_id == 0 || self.profile_active;
-        if recording {
-            self.metrics.barrier_ms += started.elapsed().as_secs_f64() * 1000.;
-        }
-        if let Some(error) = self
-            .entries
-            .values()
-            .filter_map(|e| e.reply.as_ref())
-            .find_map(|r| r.output.as_ref().err())
-            .cloned()
-        {
-            self.fail(error.clone());
-            return Err(error);
-        }
+        Ok(())
+    }
+    /// Marks every waiting reply delivered for the tick after `frame`, adding
+    /// it to the metrics when they are recording.
+    fn deliver(&mut self, frame: u64, recording: bool) {
         for (id, entry) in &mut self.entries {
             if !entry.delivered {
                 let reply = entry
@@ -756,10 +457,6 @@ impl Jobs {
                     "deliver_tick":frame+1,"input_bytes":entry.input_len,"output_bytes":output.len(),"execution_ms":reply.run_ms,"executor_profile":reply.profile}));
             }
         }
-        self.frame = frame;
-        self.updating = true;
-        self.submitted = 0;
-        Ok(())
     }
     pub fn finish(&mut self) -> Result<(), String> {
         let result = self.finish_inner();
@@ -796,14 +493,7 @@ impl Jobs {
                 continue;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            self.pool
-                .as_ref()
-                .unwrap()
-                .send
-                .as_ref()
-                .unwrap()
-                .send((work, self.send.clone()))
-                .map_err(|_| err("JOB_EXECUTOR_DISCONNECTED"))?;
+            self.pool.as_ref().unwrap().submit(work, self.send.clone())?;
         }
         Ok(())
     }
