@@ -8,6 +8,15 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+mod native;
+mod pack;
+mod windows;
+
+use native::{native_asset_gate, native_export, native_readiness_gate, windows_gpu_memory_for_target};
+pub use pack::pack;
+pub(crate) use windows::{ensure_windows_runtime_executable_path, verified_windows_executable};
+
 const NAME: &str = "sdk.json";
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -167,115 +176,6 @@ impl SdkSelection {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct VerifiedExecutable {
-    pub(crate) relative: PathBuf,
-    pub(crate) path: PathBuf,
-    pub(crate) sha256: String,
-}
-
-/// Resolve the single Windows executable declared by a hash-verified runtime.
-/// The canonical path must stay inside that runtime; this is the path a host
-/// may launch, while the standalone export still carries its own copy.
-pub(crate) fn verified_windows_executable(
-    selection: &SdkSelection,
-) -> Result<VerifiedExecutable> {
-    ensure!(
-        selection.runtime_manifest["target"] == "windows",
-        "PREPARE_RUNTIME_DESCRIPTOR_INVALID: selected runtime is not a Windows runtime"
-    );
-    let files = selection.runtime_manifest["files"]
-        .as_array()
-        .context("PREPARE_RUNTIME_DESCRIPTOR_INVALID: Windows runtime.json has no files")?;
-    let declared = selection.runtime_manifest["executable"].as_str();
-    let mut candidates = Vec::new();
-    for file in files {
-        let path = file["path"]
-            .as_str()
-            .context("PREPARE_RUNTIME_DESCRIPTOR_INVALID: runtime file path is missing")?;
-        let expected_hash = file["sha256"]
-            .as_str()
-            .context("PREPARE_RUNTIME_DESCRIPTOR_INVALID: runtime file hash is missing")?;
-        let relative = safe_runtime_file(path)?;
-        if relative
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-        {
-            if declared
-                .is_some_and(|declared| normalize_runtime_file(&relative) != declared)
-            {
-                continue;
-            }
-            let path = selection
-                .runtime_root
-                .join(&relative)
-                .canonicalize()
-                .with_context(|| format!("PREPARE_RUNTIME_DESCRIPTOR_INVALID: missing {path}"))?;
-            ensure!(
-                path.starts_with(&selection.runtime_root),
-                "PREPARE_RUNTIME_DESCRIPTOR_INVALID: runtime executable escapes the selected runtime"
-            );
-            let bytes = fs::read(&path)
-                .with_context(|| format!("PREPARE_RUNTIME_DESCRIPTOR_INVALID: missing {path:?}"))?;
-            ensure!(
-                hash(&bytes).eq_ignore_ascii_case(expected_hash),
-                "PREPARE_RUNTIME_DESCRIPTOR_INVALID: runtime executable hash is invalid"
-            );
-            candidates.push(VerifiedExecutable {
-                relative,
-                path,
-                sha256: expected_hash.to_string(),
-            });
-        }
-    }
-    let candidate = if let Some(declared) = declared {
-        ensure!(
-            candidates.len() == 1,
-            "PREPARE_RUNTIME_DESCRIPTOR_INVALID: declared executable is not a verified .exe file"
-        );
-        ensure!(
-            normalize_runtime_file(&candidates[0].relative) == declared,
-            "PREPARE_RUNTIME_DESCRIPTOR_INVALID: declared executable is not the verified runtime file"
-        );
-        candidates.pop().unwrap()
-    } else {
-        ensure!(
-            candidates.len() == 1,
-            "PREPARE_EXECUTABLE_AMBIGUOUS: verified Windows runtime must declare exactly one .exe"
-        );
-        candidates.pop().unwrap()
-    };
-    Ok(candidate)
-}
-
-pub(crate) fn ensure_windows_runtime_executable_path(path: &Path) -> Result<()> {
-    let length = path.to_string_lossy().encode_utf16().count();
-    ensure!(
-        length < 260,
-        "SDK_RUNTIME_EXECUTABLE_PATH_TOO_LONG: canonical SDK runtime executable path is {} UTF-16 code units (the Windows native host requires fewer than 260); Fix: install the trusted SDK in a shallow directory and retry",
-        length
-    );
-    Ok(())
-}
-
-fn normalize_runtime_file(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-fn safe_runtime_file(path: &str) -> Result<PathBuf> {
-    let candidate = Path::new(path);
-    ensure!(
-        !path.is_empty() && !candidate.is_absolute(),
-        "PREPARE_RUNTIME_DESCRIPTOR_INVALID: executable path must be relative"
-    );
-    ensure!(
-        candidate
-            .components()
-            .all(|component| matches!(component, std::path::Component::Normal(_))),
-        "PREPARE_RUNTIME_DESCRIPTOR_INVALID: executable path escapes the runtime"
-    );
-    Ok(candidate.to_path_buf())
-}
 fn runtime_files(r: &Value) -> Result<Vec<(String, String)>> {
     if r.get("target").and_then(Value::as_str).unwrap_or("web") == "web" {
         return ["javascript", "wasm"]
@@ -419,6 +319,20 @@ fn load(root: &Path) -> Result<Manifest> {
         paths.contains("scripts/pack-native-android.ps1"),
         "SDK_PACKAGER_UNLISTED"
     );
+    verify_runtimes(root, &m, &paths)?;
+    for file in template_files() {
+        let path = format!("{}/web/{file}", m.templates);
+        ensure!(
+            paths.contains(&path.to_lowercase()),
+            "SDK_TEMPLATE_UNLISTED: {file}"
+        );
+        safe(root, &path)?;
+    }
+    Ok(m)
+}
+/// Each runtime is a supported release player whose descriptor, systems,
+/// packages and files match its sdk.json entry.
+fn verify_runtimes(root: &Path, m: &Manifest, paths: &BTreeSet<String>) -> Result<()> {
     let mut ids = BTreeSet::new();
     for runtime in &m.runtimes {
         ensure!(ids.insert(&runtime.id), "SDK_RUNTIME_DUPLICATE");
@@ -458,15 +372,7 @@ fn load(root: &Path) -> Result<Manifest> {
             );
         }
     }
-    for file in template_files() {
-        let path = format!("{}/web/{file}", m.templates);
-        ensure!(
-            paths.contains(&path.to_lowercase()),
-            "SDK_TEMPLATE_UNLISTED: {file}"
-        );
-        safe(root, &path)?;
-    }
-    Ok(m)
+    Ok(())
 }
 pub fn template_root(explicit: Option<&Path>) -> Result<PathBuf> {
     if explicit.is_some() || std::env::var_os("UNONE_SDK_ROOT").is_some() || root(None).is_ok() {
@@ -634,464 +540,10 @@ pub fn export(
     result["sdk_selection"] = selection.report();
     Ok(result)
 }
-pub fn pack(source: &Path, runtimes: &[PathBuf], output: &Path) -> Result<Value> {
-    ensure!(
-        !cfg!(debug_assertions),
-        "SDK_CLI_NOT_RELEASE: build cargo build --release -p unone-cli first"
-    );
-    ensure!(
-        !output.exists(),
-        "SDK_OUTPUT_EXISTS: choose a new directory"
-    );
-    ensure!(!runtimes.is_empty(), "SDK_RUNTIME_REQUIRED");
-    let mut files = Vec::<(String, Vec<u8>)>::new();
-    let cli = format!("bin/game{}", std::env::consts::EXE_SUFFIX);
-    files.push((cli.clone(), fs::read(std::env::current_exe()?)?));
-    // Official package sources come from this CLI's compiled contract, never
-    // from a possibly unrelated checkout passed as the Web template source.
-    for (path, source) in unone_engine::runtime_package_files() {
-        files.push((path.to_string(), runtime_package_payload(path, source)?));
-    }
-    for (path, source) in authoring_files() {
-        // The example source owns only markers and fixture code. Ship the exact
-        // canonical types compiled into this CLI without a hand-maintained copy.
-        let bytes = if path == "examples/spatial-diagnostics/main.luau" {
-            let begin = source.find("-- BEGIN UNONE API TYPES").unwrap();
-            let end = source.find("-- END UNONE API TYPES").unwrap()
-                + "-- END UNONE API TYPES".len();
-            format!("{}{}{}", &source[..begin], unone_engine::api_typings_block(), &source[end..]).into_bytes()
-        } else {
-            source.as_bytes().to_vec()
-        };
-        files.push((path.to_string(), bytes));
-    }
-    // An index for AI agents, generated from the guides above.
-    files.push(("llms.txt".into(), llms_txt().into_bytes()));
-    for name in template_files() {
-        files.push((
-            format!("templates/web/{name}"),
-            fs::read(safe(source, &format!("web/{name}"))?)?,
-        ));
-    }
-    files.push((
-        "scripts/pack-native-android.ps1".into(),
-        fs::read(safe(source, "scripts/pack-native-android.ps1")?)?,
-    ));
-    let mut entries = Vec::new();
-    for (i, dir) in runtimes.iter().enumerate() {
-        let bytes = fs::read(dir.join("runtime.json"))?;
-        let r: Value = serde_json::from_slice(&bytes)?;
-        ensure!(
-            r["profile"] == "release" && r["dev_tools"] == false && r["preview_tools"].is_boolean(),
-            "SDK_RUNTIME_NOT_RELEASE_PLAYER"
-        );
-        let variant = if r["preview_tools"] == true {
-            "development"
-        } else {
-            "production"
-        };
-        let target = r.get("target").and_then(Value::as_str).unwrap_or("web");
-        let id = format!("{target}-{variant}-{i}");
-        let path = format!("runtimes/{id}");
-        let mut size = 0;
-        for (name, expected) in runtime_files(&r)? {
-            let data = fs::read(safe(dir, &name)?)?;
-            ensure!(hash(&data) == expected, "SDK_RUNTIME_HASH_MISMATCH");
-            size += data.len() as u64;
-            files.push((format!("{path}/{name}"), data));
-        }
-        entries.push(Runtime {
-            id,
-            target: target.into(),
-            variant: variant.into(),
-            path: path.clone(),
-            compiled_systems: serde_json::from_value(r["compiled_systems"].clone())?,
-            runtime_packages: descriptor_packages(&r)?,
-            bytes: size,
-        });
-        files.push((format!("{path}/runtime.json"), bytes));
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut unique = BTreeSet::new();
-    for (name, _) in &files {
-        ensure!(unique.insert(name.to_lowercase()), "SDK_DUPLICATE_PATH");
-    }
-    let manifest = Manifest {
-        version: 1,
-        engine_version: env!("CARGO_PKG_VERSION").into(),
-        host: host(),
-        cli: cli.clone(),
-        templates: "templates".into(),
-        runtimes: entries,
-        files: files
-            .iter()
-            .map(|(p, b)| File {
-                path: p.clone(),
-                bytes: b.len() as u64,
-                sha256: hash(b),
-            })
-            .collect(),
-    };
-    fs::create_dir_all(output)?;
-    let result = (|| -> Result<Value> {
-        for (name, bytes) in files {
-            let path = output.join(name);
-            fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, bytes)?;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(output.join(&cli), fs::Permissions::from_mode(0o755))?;
-        }
-        fs::write(output.join(NAME), serde_json::to_vec_pretty(&manifest)?)?;
-        inspect(Some(output))
-    })();
-    if result.is_err() {
-        fs::remove_dir_all(output)?;
-    }
-    result
-}
-
-/// Publish structural schemas from this binary's Rust contract, just like its
-/// canonical Luau types. Embedded authoring docs may be stale after a type edit;
-/// a different checkout must not replace or roll back the packaged contract.
-fn runtime_package_payload(path: &str, source: &str) -> Result<Vec<u8>> {
-    let Some(name)=path.strip_prefix("docs/").and_then(|p|p.strip_suffix(".schema.json")) else {
-        return Ok(source.as_bytes().to_vec());
-    };
-    let schema=unone_engine::contract_schema(name)
-        .with_context(||format!("SDK_SCHEMA_UNKNOWN: {name}; package schemas require a compiled contract"))?;
-    Ok(format!("{}\n",serde_json::to_string_pretty(&schema)?).into_bytes())
-}
-
-#[cfg(test)]
-mod schema_pack_tests {
-    use super::*;
-
-    #[test]
-    fn ui_doc_comes_from_compiled_contract_even_if_embedded_doc_is_stale() {
-        let bytes=runtime_package_payload("docs/ui.schema.json",r#"{"stale":true}"#).unwrap();
-        let value:Value=serde_json::from_slice(&bytes).unwrap();
-        assert!(value["$defs"]["UiStyle"]["properties"].get("text_shadow").is_some());
-        assert!(value["$defs"].get("UiTextShadow").is_some());
-        assert_eq!(value,unone_engine::contract_schema("ui").unwrap());
-    }
-
-    #[test]
-    fn project_doc_uses_its_current_compiled_contract() {
-        let bytes=runtime_package_payload("docs/project.schema.json",r#"{"stale":true}"#).unwrap();
-        let value:Value=serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(value.get("$id"),unone_engine::contract_schema("project").unwrap().get("$id"));
-    }
-
-    #[test]
-    fn unrecognized_schema_cannot_silently_publish_stale_data() {
-        assert!(runtime_package_payload("docs/not_a_contract.schema.json","{}").is_err());
-    }
-
-    #[test]
-    fn ordinary_package_bytes_remain_exact() {
-        assert_eq!(runtime_package_payload("docs/ui-components.md","exact\n").unwrap(),b"exact\n");
-    }
-}
-
-/// `llms.txt` for the SDK root (llmstxt.org): what an AI author should run
-/// before writing code, and every bundled guide with its first sentence.
-/// Generated from the same compiled docs the SDK ships, so it never drifts.
-pub(crate) fn llms_txt() -> String {
-    fn summary(source: &str) -> (String, String) {
-        let mut lines = source.lines();
-        let title = lines.by_ref().find_map(|line| line.strip_prefix("# ")).unwrap_or("Guide").trim().to_string();
-        let paragraph: Vec<&str> = lines
-            .skip_while(|line| line.trim().is_empty())
-            .take_while(|line| !line.trim().is_empty() && !line.starts_with('#') && !line.starts_with("```") && !line.starts_with('|'))
-            .collect();
-        let text = paragraph.join(" ");
-        // Keep link text, drop link targets, and stop at the first sentence.
-        let mut plain = String::new();
-        let mut rest = text.as_str();
-        while let Some(open) = rest.find("](") {
-            plain.push_str(&rest[..open]);
-            rest = rest[open..].find(')').map_or("", |close| &rest[open + close + 1..]);
-        }
-        plain.push_str(rest);
-        let plain = plain.replace('[', "");
-        let sentence = plain.split_inclusive(". ").next().unwrap_or("").trim().to_string();
-        (title, sentence)
-    }
-    let mut out = String::from(
-        "# Unone SDK\n\n> An AI-first game engine: game code in Luau, a deterministic Rust core, and official Web and native players. Use the tools below instead of guessing APIs.\n\n\
-         Before writing code:\n\n\
-         - `game find \"<need>\"`: existing engine APIs, render passes, systems, official packages, local plugins and marketplace plugins, in the order to prefer them.\n\
-         - `game api search \"<meaning>\"`, then `game api describe <name>`: the exact API, its errors and an example.\n\
-         - `game systems list`: which engine systems this project runs.\n\
-         - `game verify`: types, assets, layouts, tests and declared performance targets in one verdict.\n\
-         - `game ui import-html --help`: import an HTML/CSS view as native Unone layout, textures and input actions.\n\
-         - `game export bundles --help`: create content-addressed native bundles from an existing export.\n\
-         - `game export diff --help`: compare two export.json inventories by SHA-256 and size.\n\
-         - For embedded iOS startup, see the `unone_player_start_installed` contract in the player export guide.\n\
-         - `node scripts/audit-web-bundle.mjs --export <export>`: inspect bundle sizes, overlapping groups and duplicate content.\n\
-         - `node scripts/measure-web-export.mjs --export <export> --scenario <scenario.json> --output <report.json>`: trace loaded and released groups across real player transitions with bundle_trace.\n\n## Guides\n\n",
-    );
-    let packages = unone_engine::runtime_package_files();
-    let guides = authoring_files().into_iter().chain(packages).filter(|(path, _)| path.ends_with(".md"));
-    let mut seen = BTreeSet::new();
-    for (path, source) in guides {
-        if seen.insert(path) {
-            let (title, sentence) = summary(source);
-            out.push_str(&format!("- [{title}]({path}): {sentence}\n"));
-        }
-    }
-    out
-}
-
-// Keep the public entry guide and its preview/validation tools together. They
-// come from the CLI's compiled authoring contract, like the package guides, so a
-// different template checkout cannot silently replace the documented tools.
-fn authoring_files() -> [(&'static str, &'static str); 51] {
-    [
-        ("README.md", include_str!("../../../docs/sdk-readme.md")),
-        ("docs/profiling.md", include_str!("../../../docs/profiling.md")),
-        ("docs/spatial-batches.md", include_str!("../../../docs/spatial-batches.md")),
-        ("docs/immutable-bytes.md", include_str!("../../../docs/immutable-bytes.md")),
-        ("docs/data-assets.md", include_str!("../../../docs/data-assets.md")),
-        ("docs/render-pipeline.md", include_str!("../../../docs/render-pipeline.md")),
-        ("docs/find.md", include_str!("../../../docs/find.md")),
-        ("docs/lighting.md", include_str!("../../../docs/lighting.md")),
-        ("docs/input-gamepad.md", include_str!("../../../docs/input-gamepad.md")),
-        ("docs/materials.md", include_str!("../../../docs/materials.md")),
-        ("docs/projected-geometry.md", include_str!("../../../docs/projected-geometry.md")),
-        ("docs/projected-raster.md", include_str!("../../../docs/projected-raster.md")),
-        ("docs/projected-frame.md", include_str!("../../../docs/projected-frame.md")),
-        ("docs/host-time.md", include_str!("../../../docs/host-time.md")),
-        ("docs/texture-cache.md", include_str!("../../../docs/texture-cache.md")),
-        ("docs/ui-preview-fixtures.md", include_str!("../../../docs/ui-preview-fixtures.md")),
-        ("docs/ui-cursor.md", include_str!("../../../docs/ui-cursor.md")),
-        ("docs/ui-text-input.md", include_str!("../../../docs/ui-text-input.md")),
-        ("docs/ui-text-atlas.md", include_str!("../../../docs/ui-text-atlas.md")),
-        ("docs/ui-presentation-input.md", include_str!("../../../docs/ui-presentation-input.md")),
-        ("docs/ordered-physical-input.md", include_str!("../../../docs/ordered-physical-input.md")),
-        ("docs/rollback.md", include_str!("../../../docs/rollback.md")),
-        ("docs/web-image-assets.md", include_str!("../../../docs/web-image-assets.md")),
-        ("scripts/serve-player.py", include_str!("../../../scripts/serve-player.py")),
-        ("scripts/verify-ui-example-browser.mjs", include_str!("../../../scripts/verify-ui-example-browser.mjs")),
-        ("scripts/audit-ui-fonts.py", include_str!("../../../scripts/audit-ui-fonts.py")),
-        ("scripts/audit-web-bundle.mjs", include_str!("../../../scripts/audit-web-bundle.mjs")),
-        ("scripts/web-export-files.mjs", include_str!("../../../scripts/web-export-files.mjs")),
-        ("scripts/compare-web-replay.mjs", include_str!("../../../scripts/compare-web-replay.mjs")),
-        ("scripts/immutable-bytes-emitted-runtime.mjs", include_str!("../../../scripts/immutable-bytes-emitted-runtime.mjs")),
-        ("scripts/refresh-official-web.mjs", include_str!("../../../scripts/refresh-official-web.mjs")),
-        ("scripts/web-export-host.mjs", include_str!("../../../scripts/web-export-host.mjs")),
-        ("scripts/web-export-content.mjs", include_str!("../../../scripts/web-export-content.mjs")),
-        ("scripts/web-export-validate-worker.mjs", include_str!("../../../scripts/web-export-validate-worker.mjs")),
-        ("scripts/measure-web-export.mjs", include_str!("../../../scripts/measure-web-export.mjs")),
-        ("scripts/measure-web-scenario.mjs", include_str!("../../../scripts/measure-web-scenario.mjs")),
-        ("scripts/web-bundle-trace.mjs", include_str!("../../../scripts/web-bundle-trace.mjs")),
-        // Publishes player.image-assets.json into a Web export; it verifies
-        // itself and the asset template against this SDK's sdk.json.
-        ("scripts/prepare-web-image-assets.mjs", include_str!("../../../scripts/prepare-web-image-assets.mjs")),
-        ("examples/spatial-diagnostics/README.md", include_str!("../../../examples/spatial-diagnostics/README.md")),
-        ("examples/spatial-diagnostics/project.unone.json", include_str!("../../../examples/spatial-diagnostics/project.unone.json")),
-        ("examples/spatial-diagnostics/scene.json", include_str!("../../../examples/spatial-diagnostics/scene.json")),
-        ("examples/spatial-diagnostics/main.luau", include_str!("../../../examples/spatial-diagnostics/main.luau")),
-        ("tools/benchmark-spatial.mjs", include_str!("../../../scripts/benchmark-spatial.mjs")),
-        ("tools/html-view/cli.mjs", include_str!("../../../tools/html-view/cli.mjs")),
-        ("tools/html-view/capture.mjs", include_str!("../../../tools/html-view/capture.mjs")),
-        ("tools/html-view/dom.mjs", include_str!("../../../tools/html-view/dom.mjs")),
-        ("tools/html-view/package.json", include_str!("../../../tools/html-view/package.json")),
-        ("tools/html-view/test.mjs", include_str!("../../../tools/html-view/test.mjs")),
-        ("tools/html-view/README.md", include_str!("../../../tools/html-view/README.md")),
-        ("tools/html-view/example/home.html", include_str!("../../../tools/html-view/example/home.html")),
-        ("tools/html-view/example/actions.json", include_str!("../../../tools/html-view/example/actions.json")),
-    ]
-}
-
-fn native_export(
-    project: &Path,
-    output: &Path,
-    sdk: &Path,
-    runtime: &Path,
-    host: &crate::hosts::Host,
-    development: bool,
-) -> Result<Value> {
-    ensure!(!output.exists(), "SDK_OUTPUT_EXISTS");
-    let staging = output.with_extension(format!(
-        "native-staging-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    ensure!(!staging.exists(), "SDK_STAGING_EXISTS");
-    let result = native_export_staged(project, &staging, sdk, runtime, host, development);
-    match result {
-        Ok(value) => {
-            fs::rename(&staging, output)?;
-            Ok(value)
-        }
-        Err(error) => {
-            if staging.exists() {
-                fs::remove_dir_all(&staging)?;
-            }
-            Err(error)
-        }
-    }
-}
-fn native_export_staged(
-    project: &Path,
-    output: &Path,
-    sdk: &Path,
-    runtime: &Path,
-    host: &crate::hosts::Host,
-    development: bool,
-) -> Result<Value> {
-    ensure!(
-        host.family == "native-wgpu" && host.exportable,
-        "SDK_TARGET_UNSUPPORTED: {} is not an exportable native-wgpu packager",
-        host.id
-    );
-    ensure!(!development, "NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE");
-    ensure!(!output.exists(), "SDK_OUTPUT_EXISTS");
-    let (config, settings, assets, mut files) = crate::export::content(project)?;
-    crate::export::native_shader_gate(&files)?;
-    let mut presentation = crate::export::append_presentation(project, &mut files)?;
-    crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
-    let metadata: Value = serde_json::from_slice(&fs::read(runtime.join("runtime.json"))?)?;
-    presentation.windows_gpu_memory =
-        windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
-    // Native players are release players: the declared or release error policy.
-    let error_policy = crate::export::resolve_error_policy(&mut presentation, &mut files, false)?;
-    native_asset_gate(&assets, &metadata)?;
-    // Native players are release builds and load the entry and modules as
-    // bytecode compiled for their own codegen setting.
-    let script_sources = crate::export::precompile_scripts(&mut files, metadata["native_codegen_compiled"] == true)?;
-    let runtime_files = runtime_files(&metadata)?;
-    if host.id == "windows" {
-        for (name, _) in &runtime_files {
-            files.push((name.clone(), fs::read(safe(runtime, name)?)?));
-        }
-    }
-    let mut report = json!({"version":1,"project":config.name,"target":host.id,"family":host.family,"profile":"release","renderer_mode":"official","renderer":host.renderer,"presentation":host.presentation,"dev_tools":false,"preview_tools":false,"error_policy":error_policy,"script_sources":script_sources,"files":files.iter().map(|(p,b)|json!({"path":p,"bytes":b.len(),"sha256":hash(b)})).collect::<Vec<_>>()});
-    if let Some(profile) = presentation.windows_gpu_memory {
-        report[unone_engine::WindowsGpuMemory::CONFIG_KEY] = json!(profile);
-    }
-    std::fs::create_dir_all(output)?;
-    for (path, bytes) in &files {
-        let p = output.join(path);
-        fs::create_dir_all(p.parent().unwrap())?;
-        fs::write(p, bytes)?;
-    }
-    fs::write(
-        output.join("export.json"),
-        serde_json::to_vec_pretty(&report)?,
-    )?;
-    fs::write(
-        output.join("native-player.json"),
-        // No seed: shipped native play draws one per launch (see the player's resolve_seed).
-        br#"{"frames":0,"warmup":60,"headless":false,"fixed_tick":false}"#,
-    )?;
-    if host.packager == "native-activity-apk" {
-        let script = safe(sdk, "scripts/pack-native-android.ps1")?;
-        let status = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(script)
-            .arg("-ContentRoot")
-            .arg(output)
-            .arg("-RuntimeRoot")
-            .arg(runtime)
-            .arg("-Target")
-            .arg(host.id)
-            .arg("-AppName")
-            .arg(&config.name)
-            .output()?;
-        ensure!(
-            status.status.success(),
-            "ANDROID_PACKAGING_FAILED: {} {}",
-            String::from_utf8_lossy(&status.stdout),
-            String::from_utf8_lossy(&status.stderr)
-        );
-    }
-    Ok(report)
-}
-
-fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> {
-    for asset in assets["assets"].as_array().context("ASSETS_INVALID")? {
-        ensure!(
-            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")),
-            "NATIVE_DECODER_UNAVAILABLE: {}",
-            asset["kind"]
-        );
-        if asset["kind"] == "texture2d" {
-            // This gate admits UI sources. Mesh references are validated by the
-            // player separately; SVG here does not imply a mesh texture decoder.
-            let source = asset["source"].as_str().unwrap_or("");
-            let extension = Path::new(source).extension().and_then(|s| s.to_str()).unwrap_or("");
-            let capability = match extension.to_ascii_lowercase().as_str() {
-                "png" => continue,
-                "jpg" | "jpeg" => "jpeg",
-                "svg" => "svg-static",
-                _ => bail!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; native UI supports PNG, JPEG and static SVG"),
-            };
-            ensure!(metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),
-                "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: {source}; requires a runtime advertising ui.images={capability}; use a matching runtime or PNG companion");
-        }
-    }
-    Ok(())
-}
-
-fn windows_gpu_memory_for_target(
-    target: &str,
-    profile: Option<unone_engine::WindowsGpuMemory>,
-    metadata: &Value,
-) -> Result<Option<unone_engine::WindowsGpuMemory>> {
-    if target != "windows" {
-        return Ok(None);
-    }
-    let Some(profile) = profile else {
-        return Ok(None);
-    };
-    let key = unone_engine::WindowsGpuMemory::CONFIG_KEY;
-    let capability = &metadata[key];
-    let default = unone_engine::WindowsGpuMemory::default().as_str();
-    let includes_profiles = capability["profiles"].as_array().is_some_and(|profiles| {
-        profiles.iter().any(|mode| mode == default)
-            && profiles.iter().any(|mode| mode == profile.as_str())
-    });
-    ensure!(
-        capability["config_key"] == key
-            && capability["default"] == default
-            && includes_profiles,
-        "HOST_WINDOWS_GPU_MEMORY_UNSUPPORTED: the selected Windows runtime does not advertise windows_gpu_memory={}; rebuild or update the Windows runtime",
-        profile.as_str()
-    );
-    Ok(Some(profile))
-}
-
-fn native_readiness_gate(metadata: &Value) -> Result<()> {
-    let readiness = metadata
-        .get("readiness")
-        .and_then(Value::as_object)
-        .context(
-            "NATIVE_READY_DESCRIPTOR_UNAVAILABLE: selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime",
-        )?;
-    ensure!(
-        readiness.get("contract").and_then(Value::as_str) == Some("unone.native-ready.v1"),
-        "NATIVE_READY_DESCRIPTOR_UNAVAILABLE: selected Windows runtime does not declare unone.native-ready.v1; rebuild or update the native runtime"
-    );
-    ensure!(
-        readiness.get("stdout_prefix").and_then(Value::as_str)
-            == Some("UNONE_NATIVE_READY ")
-            && readiness.get("emission").and_then(Value::as_str)
-                == Some("once_after_first_render_ok_true")
-            && readiness.get("requires_surface").and_then(Value::as_bool) == Some(true)
-            && readiness.get("headless").and_then(Value::as_str) == Some("never_emits"),
-        "NATIVE_READY_DESCRIPTOR_INCOMPATIBLE: Windows runtime readiness declaration is not compatible with unone.native-ready.v1; rebuild or update the native runtime"
-    );
-    Ok(())
-}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::native::native_export_staged;
 
     #[test]
     fn native_texture_gate_checks_installed_ui_jpeg_support() {
@@ -1435,31 +887,5 @@ mod tests {
             }
         }))
         .unwrap();
-    }
-}
-
-#[cfg(test)]
-mod llms_tests {
-    #[test]
-    fn text_atlas_readme_link_has_a_bundled_guide() {
-        let files=super::authoring_files();
-        let readme=files.iter().find(|(path,_)|*path=="README.md").unwrap().1;
-        assert!(readme.contains("](docs/ui-text-atlas.md)"));
-        let guide=files.iter().find(|(path,_)|*path=="docs/ui-text-atlas.md").unwrap().1;
-        assert!(guide.contains("ui_text_atlas_size") && guide.contains("dedicated_text_bytes_estimate"));
-        assert!(super::llms_txt().contains("](docs/ui-text-atlas.md)"));
-    }
-    #[test]
-    fn llms_txt_lists_the_tools_and_every_bundled_guide_once() {
-        let text = super::llms_txt();
-        assert!(text.starts_with("# Unone SDK\n\n> "));
-        assert!(text.contains("`game find \"<need>\"`") && text.contains("`game api search"));
-        for (path, _) in super::authoring_files().into_iter().filter(|(path, _)| path.ends_with(".md")) {
-            assert_eq!(text.matches(&format!("]({path})")).count(), 1, "{path}");
-        }
-        let lighting = text.lines().find(|line| line.contains("](docs/lighting.md)")).unwrap();
-        assert!(lighting.starts_with("- [Lighting](docs/lighting.md): A scene can light its 3D content"), "{lighting}");
-        let summary = &lighting[lighting.find("): ").unwrap() + 3..];
-        assert!(!summary.contains("]("), "link targets are dropped from summaries: {summary}");
     }
 }
