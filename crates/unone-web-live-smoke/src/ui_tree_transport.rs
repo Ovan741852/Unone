@@ -25,35 +25,10 @@ const MAX_DELTA_CHILDREN: usize = 4096;
 /// Spans of `{"kind":"screen",...,"children":[{..},{..}],...}`'s children, found
 /// by depth over trusted compact serde output. Anything else has no spans.
 fn children_of(bytes: &[u8]) -> Option<Children> {
-    const KEY: &[u8] = b"\"children\":[";
     if !bytes.starts_with(br#"{"kind":"screen","#) {
         return None;
     }
-    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
-    let mut at = 0;
-    // The root's own children key, at depth 1 outside any string.
-    let open = loop {
-        let byte = *bytes.get(at)?;
-        if quoted {
-            if escaped {
-                escaped = false
-            } else if byte == b'\\' {
-                escaped = true
-            } else if byte == b'"' {
-                quoted = false
-            }
-        } else if byte == b'"' {
-            if depth == 1 && bytes[at..].starts_with(KEY) {
-                break at + KEY.len();
-            }
-            quoted = true
-        } else if byte == b'{' || byte == b'[' {
-            depth += 1
-        } else if byte == b'}' || byte == b']' {
-            depth = depth.checked_sub(1)?
-        }
-        at += 1;
-    };
+    let open = root_children_start(bytes)?;
     let mut spans = Vec::new();
     let mut at = open;
     loop {
@@ -65,32 +40,66 @@ fn children_of(bytes: &[u8]) -> Option<Children> {
                     return None;
                 }
                 let start = at;
-                let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
-                loop {
-                    let byte = *bytes.get(at)?;
-                    at += 1;
-                    if quoted {
-                        if escaped {
-                            escaped = false
-                        } else if byte == b'\\' {
-                            escaped = true
-                        } else if byte == b'"' {
-                            quoted = false
-                        }
-                    } else if byte == b'"' {
-                        quoted = true
-                    } else if byte == b'{' || byte == b'[' {
-                        depth += 1
-                    } else if byte == b'}' || byte == b']' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                }
+                at = object_end(bytes, start)?;
                 spans.push((start, at));
             }
             _ => return None,
+        }
+    }
+}
+/// Offset just past the root's own `"children":[` key, at depth 1 outside any string.
+fn root_children_start(bytes: &[u8]) -> Option<usize> {
+    const KEY: &[u8] = b"\"children\":[";
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    let mut at = 0;
+    loop {
+        let byte = *bytes.get(at)?;
+        if quoted {
+            if escaped {
+                escaped = false
+            } else if byte == b'\\' {
+                escaped = true
+            } else if byte == b'"' {
+                quoted = false
+            }
+        } else if byte == b'"' {
+            if depth == 1 && bytes[at..].starts_with(KEY) {
+                return Some(at + KEY.len());
+            }
+            quoted = true
+        } else if byte == b'{' || byte == b'[' {
+            depth += 1
+        } else if byte == b'}' || byte == b']' {
+            depth = depth.checked_sub(1)?
+        }
+        at += 1;
+    }
+}
+/// Offset just past the object that opens at `start`; quoted braces and
+/// brackets do not count.
+fn object_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    let mut at = start;
+    loop {
+        let byte = *bytes.get(at)?;
+        at += 1;
+        if quoted {
+            if escaped {
+                escaped = false
+            } else if byte == b'\\' {
+                escaped = true
+            } else if byte == b'"' {
+                quoted = false
+            }
+        } else if byte == b'"' {
+            quoted = true
+        } else if byte == b'{' || byte == b'[' {
+            depth += 1
+        } else if byte == b'}' || byte == b']' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at);
+            }
         }
     }
 }
