@@ -75,48 +75,123 @@ pub fn run(project: &Path, sdk: Option<&Path>, selection: &TestSelection, jobs: 
             ));
         }
     };
-    // Each file once, with where it stands in the project's list.
-    let mut slots: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let mut files: Vec<usize> = Vec::new();
-    for (index, test) in tests.iter().enumerate() {
-        let at = slots.entry(test.path.clone()).or_default();
-        if at.is_empty() {
-            files.push(index);
-        }
-        at.push(index);
-    }
-    let times = read_times(project);
-    files.sort_by_key(|&index| std::cmp::Reverse(times.get(&tests[index].path).copied().unwrap_or(u64::MAX)));
-    let jobs = jobs.min(files.len());
-    let mut peaks = read_peaks(project);
-    let mut measured = BTreeMap::new();
-    let mut ledger = Ledger::open(&label(project), Probe::os());
-    let mut gate = Gate { jobs, ..Gate::default() };
-    let mut queue: VecDeque<usize> = files.into_iter().collect();
-    let (send, receive) = mpsc::channel::<(u64, String, Outcome)>();
-    let progress = std::io::stderr().is_terminal();
-    let mut cases: Vec<Option<TestCaseReport>> = vec![None; tests.len()];
-    let mut warnings = Vec::new();
-    let (mut done, mut running) = (0, 0);
+    let (mut pool, receive) = Pool::new(project, sdk, selection, exe, &tests, jobs);
     loop {
-        while running < jobs
-            && let Some(&index) = queue.front()
+        pool.start_ready();
+        let waiting = pool.running < pool.jobs && !pool.queue.is_empty();
+        if !waiting {
+            pool.ledger.stop_waiting();
+            pool.gate.going();
+        }
+        if pool.running == 0 && pool.queue.is_empty() {
+            break;
+        }
+        // This thread keeps a sender and every worker thread sends once, so this
+        // only wakes for a finished test, or to look at the memory again.
+        let message = if waiting { receive.recv_timeout(POLL).ok() } else { receive.recv().ok() };
+        let Some(finished) = message else { continue };
+        pool.finished(finished);
+    }
+    pool.report(name)
+}
+
+/// A worker's test path and outcome, under the ledger id it started with.
+type Finished = (u64, String, Outcome);
+
+/// One `--jobs` run: the files still to start, the workers running, the
+/// memory they are taken to need and the cases reported so far.
+struct Pool<'a> {
+    project: &'a Path,
+    sdk: Option<&'a Path>,
+    selection: &'a TestSelection,
+    exe: PathBuf,
+    tests: &'a [SelectedTest],
+    /// Where each file stands in the project's list.
+    slots: BTreeMap<String, Vec<usize>>,
+    jobs: usize,
+    queue: VecDeque<usize>,
+    peaks: BTreeMap<String, u64>,
+    measured: BTreeMap<String, u64>,
+    ledger: Ledger,
+    gate: Gate,
+    send: mpsc::Sender<Finished>,
+    progress: bool,
+    cases: Vec<Option<TestCaseReport>>,
+    warnings: Vec<Diagnostic>,
+    done: usize,
+    running: usize,
+}
+
+impl<'a> Pool<'a> {
+    /// Each file queued once, the slowest by the last run's times first.
+    fn new(
+        project: &'a Path,
+        sdk: Option<&'a Path>,
+        selection: &'a TestSelection,
+        exe: PathBuf,
+        tests: &'a [SelectedTest],
+        jobs: usize,
+    ) -> (Self, mpsc::Receiver<Finished>) {
+        // Each file once, with where it stands in the project's list.
+        let mut slots: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut files: Vec<usize> = Vec::new();
+        for (index, test) in tests.iter().enumerate() {
+            let at = slots.entry(test.path.clone()).or_default();
+            if at.is_empty() {
+                files.push(index);
+            }
+            at.push(index);
+        }
+        let times = read_times(project);
+        files.sort_by_key(|&index| std::cmp::Reverse(times.get(&tests[index].path).copied().unwrap_or(u64::MAX)));
+        let jobs = jobs.min(files.len());
+        let peaks = read_peaks(project);
+        let ledger = Ledger::open(&label(project), Probe::os());
+        let (send, receive) = mpsc::channel::<Finished>();
+        let pool = Pool {
+            project,
+            sdk,
+            selection,
+            exe,
+            tests,
+            slots,
+            jobs,
+            queue: files.into_iter().collect(),
+            peaks,
+            measured: BTreeMap::new(),
+            ledger,
+            gate: Gate { jobs, ..Gate::default() },
+            send,
+            progress: std::io::stderr().is_terminal(),
+            cases: vec![None; tests.len()],
+            warnings: Vec::new(),
+            done: 0,
+            running: 0,
+        };
+        (pool, receive)
+    }
+
+    /// Start a worker for each queued file while fewer than `jobs` run and
+    /// the machine has the memory the next one needs.
+    fn start_ready(&mut self) {
+        while self.running < self.jobs
+            && let Some(&index) = self.queue.front()
         {
-            let test = tests[index].clone();
-            let need = test_memory::need(peaks.get(&test.path).copied(), peaks.values().copied().max());
-            let mut command = worker_command(&exe, project, sdk, &test, selection.rollback);
+            let test = self.tests[index].clone();
+            let need = test_memory::need(self.peaks.get(&test.path).copied(), self.peaks.values().copied().max());
+            let mut command = worker_command(&self.exe, self.project, self.sdk, &test, self.selection.rollback);
             let start = || {
                 let started = Instant::now();
                 let spawned = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
                 (spawned.as_ref().map_or(0, Child::id), (started, spawned))
             };
-            match ledger.try_start(need, &test.path, start) {
+            match self.ledger.try_start(need, &test.path, start) {
                 Ok((id, (started, spawned))) => {
-                    queue.pop_front();
-                    running += 1;
-                    gate.started(running, need);
-                    let listed = slots[&test.path].len();
-                    let (send, exe) = (send.clone(), exe.clone());
+                    self.queue.pop_front();
+                    self.running += 1;
+                    self.gate.started(self.running, need);
+                    let listed = self.slots[&test.path].len();
+                    let (send, exe) = (self.send.clone(), self.exe.clone());
                     thread::spawn(move || {
                         let outcome = panic::catch_unwind(AssertUnwindSafe(|| finish_worker(spawned, started, &exe, &test, listed)))
                             .unwrap_or_else(|_| (vec![failed(&test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string()); listed], Vec::new(), None));
@@ -124,53 +199,50 @@ pub fn run(project: &Path, sdk: Option<&Path>, selection: &TestSelection, jobs: 
                     });
                 }
                 Err(wait) => {
-                    gate.waiting(&test.path, wait);
+                    self.gate.waiting(&test.path, wait);
                     break;
                 }
             }
         }
-        let waiting = running < jobs && !queue.is_empty();
-        if !waiting {
-            ledger.stop_waiting();
-            gate.going();
-        }
-        if running == 0 && queue.is_empty() {
-            break;
-        }
-        // This thread keeps a sender and every worker thread sends once, so this
-        // only wakes for a finished test, or to look at the memory again.
-        let message = if waiting { receive.recv_timeout(POLL).ok() } else { receive.recv().ok() };
-        let Some((id, path, (reports, diagnostics, peak))) = message else { continue };
-        ledger.finish(id);
-        running -= 1;
+    }
+
+    /// A worker finished: free its memory, keep its peak and place its cases.
+    fn finished(&mut self, (id, path, (reports, diagnostics, peak)): Finished) {
+        self.ledger.finish(id);
+        self.running -= 1;
         if let Some(peak) = peak {
-            peaks.insert(path.clone(), peak);
-            measured.insert(path.clone(), peak);
+            self.peaks.insert(path.clone(), peak);
+            self.measured.insert(path.clone(), peak);
         }
-        for (index, case) in slots[&path].iter().zip(reports) {
-            done += 1;
-            if progress {
+        for (index, case) in self.slots[&path].iter().zip(reports) {
+            self.done += 1;
+            if self.progress {
                 let verdict = if case.passed { "passed" } else { "FAILED" };
-                eprintln!("[{done}/{}] {verdict} {} ({:.1} s)", tests.len(), case.name, case.elapsed_ms as f64 / 1000.0);
+                eprintln!("[{}/{}] {verdict} {} ({:.1} s)", self.done, self.tests.len(), case.name, case.elapsed_ms as f64 / 1000.0);
             }
-            cases[*index] = Some(case);
+            self.cases[*index] = Some(case);
         }
-        warnings.extend(diagnostics);
+        self.warnings.extend(diagnostics);
     }
-    let cases: Vec<TestCaseReport> = cases
-        .into_iter()
-        .zip(tests.iter())
-        .map(|(case, test)| case.unwrap_or_else(|| failed(test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string())))
-        .collect();
-    // Rolled-back runs take longer, and hold more, than the numbers --jobs goes by.
-    if selection.rollback.is_none() {
-        write_times(project, &cases, &measured);
+
+    /// The report in the project's order; the times are kept for next time.
+    fn report(self, name: String) -> EngineResult<TestSuiteReport> {
+        let cases: Vec<TestCaseReport> = self
+            .cases
+            .into_iter()
+            .zip(self.tests.iter())
+            .map(|(case, test)| case.unwrap_or_else(|| failed(test, 0, "TEST_WORKER_FAILED: its worker thread stopped before reporting".to_string())))
+            .collect();
+        // Rolled-back runs take longer, and hold more, than the numbers --jobs goes by.
+        if self.selection.rollback.is_none() {
+            write_times(self.project, &cases, &self.measured);
+        }
+        let passed = cases.iter().all(|case| case.passed);
+        let mut result = EngineResult::success(TestSuiteReport { project: name, passed, cases });
+        result.diagnostics = unone_engine::test_suite_diagnostics(self.warnings);
+        result.diagnostics.extend(self.gate.diagnostics(&self.ledger));
+        result
     }
-    let passed = cases.iter().all(|case| case.passed);
-    let mut result = EngineResult::success(TestSuiteReport { project: name, passed, cases });
-    result.diagnostics = unone_engine::test_suite_diagnostics(warnings);
-    result.diagnostics.extend(gate.diagnostics(&ledger));
-    result
 }
 
 /// The chosen tests in this process (`--jobs 1`), once the machine has the
