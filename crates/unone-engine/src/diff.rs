@@ -159,31 +159,78 @@ fn load_replay_runtime(root: &Path, baseline: &Recording) -> Result<EngineRuntim
 
 /// Replay a recording against the project as it is now.
 pub fn diff(project_root: impl AsRef<Path>, baseline: &Recording) -> EngineResult<DiffReport> {
+    if let Err(diagnostic) = check_recording(baseline) {
+        return EngineResult::failure(*diagnostic);
+    }
+    let mut runtime = match load_replay_runtime(project_root.as_ref(), baseline) {
+        Ok(runtime) => runtime,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let replay = match replay_frames(&mut runtime, baseline) {
+        Ok(replay) => replay,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+
+    if let Err(error) = runtime.host_time_replay_complete() {
+        return EngineResult::failure(Diagnostic::error("HOST_TIME_REPLAY_MISMATCH", "Clock tape did not replay completely", error));
+    }
+
+    let identical = replay.first_divergent.is_none() && baseline.observation_digest == replay.current_digest;
+    let report = DiffReport {
+        project: runtime.project_name().to_string(),
+        seed: baseline.seed,
+        frames: baseline.frames,
+        identical,
+        first_divergent_frame: replay.first_divergent,
+        baseline_digest: baseline.observation_digest.clone(),
+        current_digest: replay.current_digest,
+        differences: replay.differences,
+        omitted_differences: replay.omitted,
+    };
+    if identical {
+        return EngineResult::success(report);
+    }
+    diverged(report)
+}
+
+/// A recording this build replays: a physical-input profile that matches
+/// its frames, and schema version 1.
+fn check_recording(baseline: &Recording) -> Result<(), Box<Diagnostic>> {
     match physical_profile(&baseline.input_sequence) {
         Ok(profile) if profile==baseline.physical_input_profile=>{},
-        Ok(_)=>return EngineResult::failure(Diagnostic::error("INPUT_PHYSICAL_RECORDING_PROFILE","Recording profile mismatch","Ordered physical replay requires explicit matching profile; live capture is never sampled.")),
-        Err(error)=>return EngineResult::failure(error),
+        Ok(_)=>return Err(Box::new(Diagnostic::error("INPUT_PHYSICAL_RECORDING_PROFILE","Recording profile mismatch","Ordered physical replay requires explicit matching profile; live capture is never sampled."))),
+        Err(error)=>return Err(Box::new(error)),
     }
     if baseline.schema_version != 1 {
-        return EngineResult::failure(Diagnostic::error(
+        return Err(Box::new(Diagnostic::error(
             "RECORDING_VERSION_UNSUPPORTED",
             "Recording version is unsupported",
             format!(
                 "Only schema_version 1 is supported; received {}.",
                 baseline.schema_version
             ),
-        ));
+        )));
     }
-    let mut runtime = match load_replay_runtime(project_root.as_ref(), baseline) {
-        Ok(runtime) => runtime,
-        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    Ok(())
+}
+
+/// What replaying a recording's frames found.
+struct Replay {
+    first_divergent: Option<u64>,
+    differences: Vec<FieldDifference>,
+    omitted: usize,
+    current_digest: String,
+}
+
+/// Ticks every recorded frame's input, comparing each observation with the
+/// recorded one; the first divergent frame gets a field diff.
+fn replay_frames(runtime: &mut EngineRuntime, baseline: &Recording) -> Result<Replay, Box<Diagnostic>> {
+    let mut replay = Replay {
+        first_divergent: None,
+        differences: Vec::new(),
+        omitted: 0,
+        current_digest: String::new(),
     };
-
-    let mut first_divergent = None;
-    let mut differences = Vec::new();
-    let mut omitted = 0;
-    let mut current_digest = String::new();
-
     for index in 0..baseline.frames {
         let frame = baseline
             .input_sequence
@@ -191,51 +238,33 @@ pub fn diff(project_root: impl AsRef<Path>, baseline: &Recording) -> EngineResul
             .cloned()
             .unwrap_or_default();
         if runtime.last_data_receipts().is_some() && frame.data_assets.is_none() {
-            return EngineResult::failure(Diagnostic::error("DEFERRED_DATA_TAPE_MISSING","Recording lacks data receipts",
-                format!("Frame {index} needs an explicit data_assets array for deterministic replay.")));
+            return Err(Box::new(Diagnostic::error("DEFERRED_DATA_TAPE_MISSING","Recording lacks data receipts",
+                format!("Frame {index} needs an explicit data_assets array for deterministic replay."))));
         }
-        let snapshot = match runtime.tick_with_input(&frame) {
-            Ok(snapshot) => snapshot,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
+        let snapshot = runtime.tick_with_input(&frame)?;
         let current = recorded_frame(index, &snapshot);
-        current_digest = current.digest.clone();
+        replay.current_digest = current.digest.clone();
         let Some(recorded) = baseline.recorded.get(index as usize) else {
             break;
         };
-        if first_divergent.is_none() && recorded.digest != current.digest {
-            first_divergent = Some(index);
+        if replay.first_divergent.is_none() && recorded.digest != current.digest {
+            replay.first_divergent = Some(index);
             // Only the first divergent frame is worth a field diff: every later
             // frame inherits the difference and would bury the cause in noise.
             collect_differences(
                 "",
                 &recorded.observation,
                 &current.observation,
-                &mut differences,
-                &mut omitted,
+                &mut replay.differences,
+                &mut replay.omitted,
             );
         }
     }
+    Ok(replay)
+}
 
-    if let Err(error) = runtime.host_time_replay_complete() {
-        return EngineResult::failure(Diagnostic::error("HOST_TIME_REPLAY_MISMATCH", "Clock tape did not replay completely", error));
-    }
-
-    let identical = first_divergent.is_none() && baseline.observation_digest == current_digest;
-    let report = DiffReport {
-        project: runtime.project_name().to_string(),
-        seed: baseline.seed,
-        frames: baseline.frames,
-        identical,
-        first_divergent_frame: first_divergent,
-        baseline_digest: baseline.observation_digest.clone(),
-        current_digest,
-        differences,
-        omitted_differences: omitted,
-    };
-    if identical {
-        return EngineResult::success(report);
-    }
+/// A report that diverged: not ok, with the diagnostic that says where.
+fn diverged(report: DiffReport) -> EngineResult<DiffReport> {
     let mut diagnostic = Diagnostic::error(
         "REPLAY_DIVERGED",
         "Replay output differs from recording",
