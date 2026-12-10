@@ -228,46 +228,7 @@ fn memory(runtime: &mut EngineRuntime) -> anyhow::Result<Value> {
 }
 
 fn native_process_rss_bytes() -> Value {
-    #[cfg(windows)]
-    {
-        use std::mem::size_of;
-        use windows_sys::Win32::System::{
-            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-            Threading::GetCurrentProcess,
-        };
-
-        let mut counters = PROCESS_MEMORY_COUNTERS {
-            cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: GetCurrentProcess returns a valid pseudo-handle and counters
-        // points to a buffer with the size advertised in cb.
-        if unsafe {
-            GetProcessMemoryInfo(
-                GetCurrentProcess(),
-                &mut counters,
-                size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-            )
-        } != 0
-        {
-            return json!(counters.WorkingSetSize as u64);
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
-            if let Some(kib) = status.lines().find_map(|line| {
-                line.strip_prefix("VmRSS:")
-                    .and_then(|value| value.split_whitespace().next())
-                    .and_then(|value| value.parse::<u64>().ok())
-            }) {
-                return json!(kib * 1024);
-            }
-        }
-    }
-
-    json!("unavailable")
+    crate::test_memory::resident_bytes(std::process::id()).map_or_else(|| json!("unavailable"), |bytes| json!(bytes))
 }
 
 fn unavailable_memory_value() -> Value {
@@ -386,6 +347,9 @@ mod tests {
         assert_eq!(memory["value"]["js_heap"], "unavailable");
         assert_eq!(memory["value"]["gpu_memory_bytes"], "unavailable");
         assert!(memory["value"].get("native_process_rss_bytes").is_some());
+        if cfg!(any(windows, target_os = "linux")) {
+            assert!(memory["value"]["native_process_rss_bytes"].as_u64().is_some_and(|bytes| bytes > 0), "{memory}");
+        }
         let sample = state.request(&mut runtime, json!({"method":"memory.sample","label":"idle"}));
         assert_eq!(sample["ok"],true);
         assert_eq!(sample["value"]["samples"][0]["collected"],false);

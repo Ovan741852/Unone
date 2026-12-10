@@ -176,8 +176,14 @@ pub struct Probe {
 
 impl Probe {
     pub fn os() -> Self {
-        Self { memory: Box::new(os::memory), using: Box::new(os::using), reserve: Box::new(reserve) }
+        Self { memory: Box::new(os::memory), using: Box::new(resident_bytes), reserve: Box::new(reserve) }
     }
+}
+
+/// What process `pid` uses now, as the OS reports it: its resident set (the
+/// working set on Windows).
+pub fn resident_bytes(pid: u32) -> Option<u64> {
+    os::using(pid)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
