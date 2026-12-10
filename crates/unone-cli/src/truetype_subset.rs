@@ -45,7 +45,8 @@ const COPIED_UNCHANGED: [&[u8; 4]; 7] = [b"cvt ", b"fpgm", b"prep", b"gasp", b"n
 /// The characters a TrueType or OpenType font maps to a real glyph, from all
 /// of its Unicode cmap subtables.
 pub(crate) fn coverage(font: &[u8]) -> Result<BTreeSet<char>> {
-    let face = ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!("UI_FONT_INVALID: the font cannot be parsed: {error}"))?;
+    let face =
+        ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!(coded!("UI_FONT_INVALID", "the font cannot be parsed: {error}")))?;
     let mut chars = BTreeSet::new();
     for subtable in face.tables().cmap.into_iter().flat_map(|cmap| cmap.subtables) {
         if !subtable.is_unicode() {
@@ -120,7 +121,7 @@ impl<'a> Source<'a> {
     fn read(font: &'a [u8]) -> Result<Self> {
         let tables = directory(font)?;
         let get = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, data)| *data);
-        let need = |tag: &[u8; 4]| get(tag).with_context(|| format!("UI_FONT_INVALID: the font has no {} table", tag_name(tag)));
+        let need = |tag: &[u8; 4]| get(tag).with_context(|| coded!("UI_FONT_INVALID", "the font has no {} table", tag_name(tag)));
         for (tag, what) in [
             (b"CFF ", "CFF outlines"),
             (b"CFF2", "CFF2 outlines"),
@@ -131,7 +132,10 @@ impl<'a> Source<'a> {
         ] {
             ensure!(
                 get(tag).is_none(),
-                "UI_FONT_SUBSET_UNSUPPORTED: the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
+                coded!(
+                    "UI_FONT_SUBSET_UNSUPPORTED",
+                    "the font has {what}, which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
+                )
             );
         }
         let variable = get(b"fvar").is_some();
@@ -139,18 +143,21 @@ impl<'a> Source<'a> {
             let fs_type = be16(os2, 8)?;
             ensure!(
                 fs_type & 0x0100 == 0,
-                "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face"
+                coded!("UI_FONT_SUBSET_FORBIDDEN", "the font's OS/2 fsType forbids subsetting; set \"subset\": false for this face")
             );
             ensure!(
                 fs_type & 0x0200 == 0,
-                "UI_FONT_SUBSET_FORBIDDEN: the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face"
+                coded!(
+                    "UI_FONT_SUBSET_FORBIDDEN",
+                    "the font's OS/2 fsType allows bitmap embedding only; set \"subset\": false for this face"
+                )
             );
         }
         let head = need(b"head")?;
-        ensure!(head.len() >= 54, "UI_FONT_INVALID: head table is truncated");
+        ensure!(head.len() >= 54, coded!("UI_FONT_INVALID", "head table is truncated"));
         let maxp = need(b"maxp")?;
         let num_glyphs = be16(maxp, 4)? as usize;
-        ensure!(num_glyphs > 0, "UI_FONT_INVALID: the font has no glyphs");
+        ensure!(num_glyphs > 0, coded!("UI_FONT_INVALID", "the font has no glyphs"));
         let hhea = need(b"hhea")?;
         let hmtx = need(b"hmtx")?;
         let loca = need(b"loca")?;
@@ -170,7 +177,7 @@ impl<'a> Source<'a> {
         } else {
             (be16(self.loca, gid * 2)? as usize * 2, be16(self.loca, gid * 2 + 2)? as usize * 2)
         };
-        ensure!(start <= end && end <= self.glyf.len(), "UI_FONT_INVALID: loca points outside glyf for glyph {gid}");
+        ensure!(start <= end && end <= self.glyf.len(), coded!("UI_FONT_INVALID", "loca points outside glyf for glyph {gid}"));
         Ok(&self.glyf[start..end])
     }
 }
@@ -178,18 +185,22 @@ impl<'a> Source<'a> {
 /// The face the glyphs are drawn from: a variable font set to `weight` on
 /// its wght axis.
 fn drawing_face(font: &[u8], variable: bool, weight: u16) -> Result<ttf_parser::Face<'_>> {
-    let mut face = ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!("UI_FONT_INVALID: the font cannot be parsed: {error}"))?;
+    let mut face =
+        ttf_parser::Face::parse(font, 0).map_err(|error| anyhow!(coded!("UI_FONT_INVALID", "the font cannot be parsed: {error}")))?;
     if variable {
         let wght = ttf_parser::Tag::from_bytes(b"wght");
         if let Some(axis) = face.variation_axes().into_iter().find(|axis| axis.tag == wght) {
             let value = f32::from(weight);
             ensure!(
                 (axis.min_value..=axis.max_value).contains(&value),
-                "UI_FONT_SUBSET_WEIGHT_OUT_OF_RANGE: weight {weight} lies outside the font's wght axis ({}..{}); declare a weight the font covers",
-                axis.min_value,
-                axis.max_value
+                coded!(
+                    "UI_FONT_SUBSET_WEIGHT_OUT_OF_RANGE",
+                    "weight {weight} lies outside the font's wght axis ({}..{}); declare a weight the font covers",
+                    axis.min_value,
+                    axis.max_value
+                )
             );
-            face.set_variation(wght, value).context("UI_FONT_INVALID: the variation axes cannot be set")?;
+            face.set_variation(wght, value).with_context(|| coded!("UI_FONT_INVALID", "the variation axes cannot be set"))?;
         }
     }
     Ok(face)
@@ -240,7 +251,7 @@ impl Selection {
 
     /// Keeps glyph `gid`, numbering it next if it is new; returns its number.
     fn add(&mut self, gid: u16) -> Result<u16> {
-        ensure!((gid as usize) < self.new_id.len(), "UI_FONT_INVALID: glyph {gid} is out of range");
+        ensure!((gid as usize) < self.new_id.len(), coded!("UI_FONT_INVALID", "glyph {gid} is out of range"));
         if self.new_id[gid as usize] == u16::MAX {
             self.new_id[gid as usize] = self.order.len() as u16;
             self.order.push(gid);
@@ -307,12 +318,13 @@ fn metric_tables(
     head_out[50..52].copy_from_slice(&(u16::from(!short_loca)).to_be_bytes());
     let mut maxp_out = source.maxp.to_vec();
     maxp_out[4..6].copy_from_slice(&(selection.order.len() as u16).to_be_bytes());
-    let mut horizontal =
-        read_metrics(source.hhea, source.hmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: horizontal metrics")?;
+    let mut horizontal = read_metrics(source.hhea, source.hmtx, source.num_glyphs, &selection.order)
+        .with_context(|| coded!("UI_FONT_INVALID", "horizontal metrics"))?;
     let mut vertical = match (source.table(b"vhea"), source.table(b"vmtx")) {
-        (Some(vhea), Some(vmtx)) => {
-            Some((vhea, read_metrics(vhea, vmtx, source.num_glyphs, &selection.order).context("UI_FONT_INVALID: vertical metrics")?))
-        }
+        (Some(vhea), Some(vmtx)) => Some((
+            vhea,
+            read_metrics(vhea, vmtx, source.num_glyphs, &selection.order).with_context(|| coded!("UI_FONT_INVALID", "vertical metrics"))?,
+        )),
         _ => None,
     };
     if source.variable {
@@ -343,7 +355,7 @@ fn metric_tables(
 fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Result<Vec<([u8; 4], Vec<u8>)>> {
     let mut out = Vec::new();
     if let Some(post) = source.table(b"post") {
-        ensure!(post.len() >= 32, "UI_FONT_INVALID: post table is truncated");
+        ensure!(post.len() >= 32, coded!("UI_FONT_INVALID", "post table is truncated"));
         let mut post_out = post[..32].to_vec();
         post_out[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
         out.push((*b"post", post_out));
@@ -375,11 +387,12 @@ fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Resul
 
 /// The subset must parse and map every kept character to its new glyph.
 fn verify(bytes: &[u8], selection: &Selection) -> Result<()> {
-    let check = ttf_parser::Face::parse(bytes, 0).map_err(|error| anyhow!("UI_FONT_SUBSET_FAILED: the subset does not parse: {error}"))?;
-    ensure!(check.number_of_glyphs() as usize == selection.order.len(), "UI_FONT_SUBSET_FAILED: glyph count mismatch");
+    let check = ttf_parser::Face::parse(bytes, 0)
+        .map_err(|error| anyhow!(coded!("UI_FONT_SUBSET_FAILED", "the subset does not parse: {error}")))?;
+    ensure!(check.number_of_glyphs() as usize == selection.order.len(), coded!("UI_FONT_SUBSET_FAILED", "glyph count mismatch"));
     for &(codepoint, glyph) in &selection.mapping {
         let ch = char::from_u32(codepoint).expect("mapped from a char");
-        ensure!(check.glyph_index(ch).map(|g| g.0) == Some(glyph), "UI_FONT_SUBSET_FAILED: U+{codepoint:04X} lost its glyph");
+        ensure!(check.glyph_index(ch).map(|g| g.0) == Some(glyph), coded!("UI_FONT_SUBSET_FAILED", "U+{codepoint:04X} lost its glyph"));
     }
     Ok(())
 }
@@ -389,33 +402,37 @@ fn tag_name(tag: &[u8; 4]) -> String {
 }
 
 fn be16(data: &[u8], at: usize) -> Result<u16> {
-    data.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]])).context("UI_FONT_INVALID: table is truncated")
+    data.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]])).with_context(|| coded!("UI_FONT_INVALID", "table is truncated"))
 }
 
 fn be32(data: &[u8], at: usize) -> Result<u32> {
-    data.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).context("UI_FONT_INVALID: table is truncated")
+    data.get(at..at + 4)
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+        .with_context(|| coded!("UI_FONT_INVALID", "table is truncated"))
 }
 
 /// The table directory of a single TrueType font.
 fn directory(font: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
     match font.get(0..4) {
         Some([0, 1, 0, 0]) | Some(b"true") => {}
-        Some(b"OTTO") => bail!(
-            "UI_FONT_SUBSET_UNSUPPORTED: the font has CFF outlines (OTF), which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
-        ),
-        Some(b"ttcf") => bail!("UI_FONT_SUBSET_UNSUPPORTED: font collections cannot be packaged; package one face"),
-        _ => bail!("UI_FONT_INVALID: not a TrueType or OpenType font"),
+        Some(b"OTTO") => bail!(coded!(
+            "UI_FONT_SUBSET_UNSUPPORTED",
+            "the font has CFF outlines (OTF), which subsetting does not support; set \"subset\": false for this face or package a TrueType (glyf) face"
+        )),
+        Some(b"ttcf") => bail!(coded!("UI_FONT_SUBSET_UNSUPPORTED", "font collections cannot be packaged; package one face")),
+        _ => bail!(coded!("UI_FONT_INVALID", "not a TrueType or OpenType font")),
     }
     let count = be16(font, 4)? as usize;
     (0..count)
         .map(|index| {
             let record = 12 + index * 16;
-            let tag: [u8; 4] = font.get(record..record + 4).context("UI_FONT_INVALID: table directory is truncated")?.try_into()?;
+            let tag: [u8; 4] =
+                font.get(record..record + 4).with_context(|| coded!("UI_FONT_INVALID", "table directory is truncated"))?.try_into()?;
             let offset = be32(font, record + 8)? as usize;
             let length = be32(font, record + 12)? as usize;
             let data = font
-                .get(offset..offset.checked_add(length).context("UI_FONT_INVALID")?)
-                .with_context(|| format!("UI_FONT_INVALID: table {} lies outside the file", tag_name(&tag)))?;
+                .get(offset..offset.checked_add(length).with_context(|| coded!("UI_FONT_INVALID"))?)
+                .with_context(|| coded!("UI_FONT_INVALID", "table {} lies outside the file", tag_name(&tag)))?;
             Ok((tag, data))
         })
         .collect()

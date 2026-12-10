@@ -204,7 +204,7 @@ pub(crate) fn apply(
     let mut coverage = Vec::with_capacity(sources.len());
     for source in &sources {
         let bytes = &files[packaged_index(files, &source.path)?].1;
-        coverage.push(truetype_subset::coverage(bytes).map_err(|error| anyhow!("{error:#} (font {})", source.path))?);
+        coverage.push(truetype_subset::coverage(bytes).map_err(|error| about_font(error, &source.path))?);
     }
     let covered: BTreeSet<char> = coverage.iter().flatten().copied().collect();
     let ignored: BTreeSet<char> = settings.ignore_missing.chars().collect();
@@ -237,11 +237,12 @@ pub(crate) fn apply(
             .map(|ch| format!("{} [{}]", character(*ch)["code"].as_str().unwrap_or_default(), text.chars[ch].join(", ")))
             .collect::<Vec<_>>()
             .join("; ");
-        bail!(
-            "UI_FONT_GLYPHS_MISSING: {} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
+        bail!(coded!(
+            "UI_FONT_GLYPHS_MISSING",
+            "{} character(s) the game shows are in no packaged font: {places}. Package a face that has them, \
                list characters that are never shown in ui.font_subset.ignore_missing, or set ui.font_subset.missing to \"warn\"",
             missing.len()
-        );
+        ));
     }
     Ok(Some(report(settings, &text, &runtime, faces, &missing, development)))
 }
@@ -253,9 +254,9 @@ fn add_runtime_text(project: &Path, settings: &FontSubsetSettings, text: &mut Ga
     text.add(&settings.runtime_text, &|| "player.presentation.json ui.font_subset.runtime_text".to_string());
     for path in &settings.runtime_text_files {
         let bytes = fs::read(project.join(path))
-            .with_context(|| format!("UI_FONT_SUBSET_TEXT_MISSING: cannot read runtime_text_files entry {path}"))?;
+            .with_context(|| coded!("UI_FONT_SUBSET_TEXT_MISSING", "cannot read runtime_text_files entry {path}"))?;
         let file = String::from_utf8(bytes)
-            .map_err(|_| anyhow!("UI_FONT_SUBSET_TEXT_INVALID: runtime_text_files entry {path} is not UTF-8 text"))?;
+            .map_err(|_| anyhow!(coded!("UI_FONT_SUBSET_TEXT_INVALID", "runtime_text_files entry {path} is not UTF-8 text")))?;
         runtime.extend(file.chars());
         text.add_lines(&file, path);
     }
@@ -276,6 +277,15 @@ fn font_sources(ui: &PresentationUi) -> Vec<FontSource> {
         }
     }
     sources
+}
+
+/// `error` naming the font it was about, under the same code.
+fn about_font(error: anyhow::Error, font: &str) -> anyhow::Error {
+    let text = format!("{error:#} (font {font})");
+    match error.downcast_ref::<unone_engine::CodedError>() {
+        Some(coded) => unone_engine::CodedError::with_text(coded.code().to_owned(), text).into(),
+        None => anyhow!(text),
+    }
 }
 
 fn packaged_index(files: &[(String, Vec<u8>)], path: &str) -> Result<usize> {
@@ -329,7 +339,7 @@ impl SubsetPlan<'_> {
         let weights = source.instance_weights(variable);
         for weight in weights {
             let result = truetype_subset::subset(&bytes, self.keep, weight.unwrap_or(400)).map_err(|error| {
-                anyhow!("{error:#} (font {}{})", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}")))
+                about_font(error, &format!("{}{}", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}"))))
             })?;
             let mut face =
                 row(source.faces.iter().filter(|(_, w)| weight.is_none_or(|weight| *w == weight)).map(|(name, _)| name).collect());
@@ -366,8 +376,11 @@ impl SubsetPlan<'_> {
             } else {
                 ensure!(
                     packaged_index(files, &path).is_err(),
-                    "UI_FONT_SUBSET_PATH_CONFLICT: the instance of {} at weight {weight} would replace the packaged file {path}",
-                    source
+                    coded!(
+                        "UI_FONT_SUBSET_PATH_CONFLICT",
+                        "the instance of {} at weight {weight} would replace the packaged file {path}",
+                        source
+                    )
                 );
             }
             Some(path)
@@ -385,11 +398,12 @@ fn check_shaping(bytes: &[u8], keep: &BTreeSet<char>, coverage: &BTreeSet<char>,
     let layout = [b"GSUB", b"GPOS"].into_iter().filter(|tag| truetype_subset::has_table(bytes, tag)).count() > 0;
     let shaped: Vec<char> = keep.intersection(coverage).copied().filter(|ch| needs_layout(*ch)).collect();
     if layout && !shaped.is_empty() {
-        bail!(
-            "UI_FONT_SUBSET_SHAPING_UNSUPPORTED: {} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
+        bail!(coded!(
+            "UI_FONT_SUBSET_SHAPING_UNSUPPORTED",
+            "{} needs OpenType layout (GSUB/GPOS) for {}, which subsetting does not keep; set \"subset\": false for this face",
             path,
             list(&shaped, 10)
-        );
+        ));
     }
     Ok(())
 }
@@ -778,6 +792,22 @@ mod tests {
         assert!(message.contains("UI_FONT_SUBSET_SHAPING_UNSUPPORTED") && message.contains("U+0627"), "{message}");
         project.presentation(json!({"fonts": face(false)}));
         project.export("whole", false).unwrap();
+    }
+
+    #[test]
+    fn a_font_error_names_the_font_and_keeps_its_code() {
+        let project = Project::new(json!({"fonts": face(true)}));
+        fs::write(project.dir.path().join("fonts/a.ttf"), b"not a font").unwrap();
+        let error = project.export("unparsed", false).unwrap_err();
+        assert_eq!(error.downcast_ref::<unone_engine::CodedError>().map(unone_engine::CodedError::code), Some("UI_FONT_INVALID"));
+        let message = format!("{error:#}");
+        assert!(
+            message.starts_with("UI_FONT_INVALID: the font cannot be parsed: ") && message.ends_with(" (font fonts/a.ttf)"),
+            "{message}"
+        );
+        let uncoded = about_font(anyhow!("cannot read"), "fonts/b.ttf at weight 700");
+        assert!(uncoded.downcast_ref::<unone_engine::CodedError>().is_none());
+        assert_eq!(uncoded.to_string(), "cannot read (font fonts/b.ttf at weight 700)");
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn format4(map: &[(u32, u16)]) -> Result<Vec<u8>> {
         }
         return Ok(format4_table(map, &segments, length, array));
     }
-    bail!("UI_FONT_SUBSET_CMAP_OVERFLOW: too many characters for a format 4 cmap; set \"subset\": false for this face")
+    bail!(coded!("UI_FONT_SUBSET_CMAP_OVERFLOW", "too many characters for a format 4 cmap; set \"subset\": false for this face"))
 }
 
 /// Format 4 with these segments: a lone run is a delta segment, merged runs

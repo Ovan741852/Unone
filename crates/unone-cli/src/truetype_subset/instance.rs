@@ -145,7 +145,7 @@ pub(super) fn draw(face: &ttf_parser::Face, glyph: GlyphId, stored: Option<Vec<V
     if face.outline_glyph(glyph, &mut drawing).is_none() {
         return Ok(None);
     }
-    ensure!(!drawing.cubic, "UI_FONT_SUBSET_UNSUPPORTED: glyph {} has cubic curves", glyph.0);
+    ensure!(!drawing.cubic, coded!("UI_FONT_SUBSET_UNSUPPORTED", "glyph {} has cubic curves", glyph.0));
     let stored = stored.filter(|stored| stored.len() == drawing.contours.len());
     let mut contours: Vec<Vec<(i16, i16, bool)>> = Vec::new();
     for (index, contour) in drawing.contours.into_iter().enumerate() {
