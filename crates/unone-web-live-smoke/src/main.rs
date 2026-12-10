@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::cell::RefCell;
+mod byte_transport;
 mod deferred_data;
 mod entity_pose_transport;
 mod publication;
@@ -8,6 +9,7 @@ mod save_transport;
 mod staging;
 mod ui_transport;
 mod ui_tree_transport;
+mod world_presentation;
 mod world_transport;
 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
 use publication::{PUBLICATION_PROFILE, PublicationProfile};

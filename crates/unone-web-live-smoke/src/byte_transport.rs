@@ -1,0 +1,161 @@
+//! Presentation bytes beside the canonical JSON: instance batches, mesh
+//! vertices/indices and data-texture texels travel as Wasm memory views or
+//! base64 in the presented world, never in the canonical one.
+use super::*;
+// Instance batches publish their presentation transport in place of the
+// canonical {asset,count,format} entries: a Wasm memory view or base64 bytes,
+// encoded directly instead of re-parsing and re-encoding the whole world.
+pub(super) struct InstanceTransport<'a>(pub(super) &'a WorldSnapshot);
+impl Serialize for InstanceTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        #[derive(Serialize)]
+        struct View {
+            offset: usize,
+            byte_length: usize,
+            revision: String,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            asset: &'a str,
+            count: usize,
+            format: &'static str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<View>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a str>,
+        }
+        let memory = INSTANCE_MEMORY.with(|m| m.get());
+        let mut map = serializer.serialize_map(Some(self.0.instances3d.len()))?;
+        for (id, batch) in &self.0.instances3d {
+            map.serialize_entry(
+                id,
+                &Entry {
+                    asset: &batch.asset,
+                    count: batch.count,
+                    format: batch.format,
+                    memory: memory.then(|| View {
+                        offset: batch.packed.as_ptr() as usize,
+                        byte_length: batch.packed.len(),
+                        revision: batch.revision.to_string(),
+                    }),
+                    data: (!memory).then(|| batch.data()),
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+// Canonical meshes carry no bytes. The wire adds them to each entry: memory
+// views of the immutable bytes, or base64 encoded once per mesh generation.
+pub(super) struct Geometry3DTransport<'a>(pub(super) &'a WorldSnapshot);
+impl Serialize for Geometry3DTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        #[derive(Serialize)]
+        struct View {
+            offset: usize,
+            byte_length: usize,
+        }
+        #[derive(Serialize)]
+        struct Views {
+            vertices: View,
+            indices: View,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            format: &'static str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            texture: Option<&'a str>,
+            material: &'a unone_engine::Geometry3DMaterial,
+            vertex_count: usize,
+            index_count: usize,
+            revision: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<Views>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            vertices: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            indices: Option<&'a str>,
+        }
+        let view = |bytes: &[u8]| View { offset: bytes.as_ptr() as usize, byte_length: bytes.len() };
+        let memory = INSTANCE_MEMORY.with(|m| m.get());
+        let mut map = serializer.serialize_map(Some(self.0.geometry3d.len()))?;
+        for (id, mesh) in &self.0.geometry3d {
+            let encoded = (!memory).then(|| mesh.encoded());
+            map.serialize_entry(
+                id,
+                &Entry {
+                    format: mesh.format(),
+                    texture: mesh.texture.as_deref(),
+                    material: &mesh.material,
+                    vertex_count: mesh.vertex_count(),
+                    index_count: mesh.index_count(),
+                    revision: mesh.revision,
+                    memory: memory.then(|| Views { vertices: view(&mesh.vertices), indices: view(&mesh.indices) }),
+                    vertices: encoded.map(|[vertices, _]| vertices.as_str()),
+                    indices: encoded.map(|[_, indices]| indices.as_str()),
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+// Canonical data textures carry shape and revision; the wire adds their
+// texels as a memory view or base64 encoded once per revision, like meshes.
+pub(super) struct DataTextureTransport<'a>(pub(super) &'a WorldSnapshot);
+impl Serialize for DataTextureTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        #[derive(Serialize)]
+        struct View {
+            offset: usize,
+            byte_length: usize,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            width: u32,
+            height: u32,
+            format: unone_engine::DataTextureFormat,
+            revision: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<View>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a str>,
+        }
+        let memory = INSTANCE_MEMORY.with(|m| m.get());
+        let mut map = serializer.serialize_map(Some(self.0.data_textures.len()))?;
+        for (id, texture) in &self.0.data_textures {
+            map.serialize_entry(
+                id,
+                &Entry {
+                    width: texture.width,
+                    height: texture.height,
+                    format: texture.format,
+                    revision: texture.revision,
+                    memory: memory.then(|| View { offset: texture.bytes.as_ptr() as usize, byte_length: texture.bytes.len() }),
+                    data: (!memory).then(|| texture.encoded()),
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+/// Packed instance, mesh and texel bytes the published memory views point
+/// into; kept alive until the next complete publication.
+pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u8]>> {
+    if !INSTANCE_MEMORY.with(|m| m.get()) {
+        return Vec::new();
+    }
+    snapshot
+        .instances3d
+        .values()
+        .map(|batch| batch.packed.clone())
+        .chain(snapshot.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
+        .chain(snapshot.data_textures.values().map(|texture| texture.bytes.clone()))
+        .collect()
+}
+/// Whether the world has presentation bytes that travel beside the canonical JSON.
+pub(super) fn has_byte_transport(snapshot: &WorldSnapshot) -> bool {
+    !(snapshot.instances3d.is_empty() && snapshot.geometry3d.is_empty() && snapshot.data_textures.is_empty())
+}

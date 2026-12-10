@@ -1,5 +1,7 @@
 //! Optional official-player wire. Full canonical snapshots/digests are unchanged.
+use super::byte_transport::instance_leases;
 use super::publication::{elapsed_ms, measuring, record};
+use super::world_presentation::{Presentation, Spans, canonical, span};
 use super::*;
 use std::{cell::Cell, collections::BTreeMap};
 thread_local! {
@@ -90,421 +92,6 @@ struct Observation<'a, W: Serialize + ?Sized> {
     entity_poses: Option<&'a super::entity_pose_transport::Prepared>,
 }
 
-// Delegate the complete canonical struct and filter only its top-level
-// registry, UI and leased fields. Nested values serialize through the original
-// serializer, so this needs no second field inventory or hidden serialization mode.
-struct Presentation<'a>(&'a WorldSnapshot, bool, &'a super::world_transport::Prepared, bool);
-impl Serialize for Presentation<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let hidden = usize::from(!self.0.ui_image_batches.is_empty()) + usize::from(self.1 && self.0.ui.is_some()) + self.2.len();
-        self.0.serialize(WorldSerializer {
-            serializer,
-            fields: Fields {
-                hide_registry: true,
-                hide_ui: self.1,
-                capture: None,
-                instances: Some(self.0),
-                leased: Some(self.2),
-                packed_entities: self.3.then_some(self.0),
-            },
-            field_count: hidden,
-        })
-    }
-}
-/// The canonical world with only its instance batches in transport form, for
-/// publications without the retained UI wire.
-pub(super) struct InstanceWorld<'a>(pub(super) &'a WorldSnapshot);
-impl Serialize for InstanceWorld<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(WorldSerializer {
-            serializer,
-            fields: Fields {
-                hide_registry: false,
-                hide_ui: false,
-                capture: None,
-                instances: Some(self.0),
-                leased: None,
-                packed_entities: None,
-            },
-            field_count: 0,
-        })
-    }
-}
-// Instance batches publish their presentation transport in place of the
-// canonical {asset,count,format} entries: a Wasm memory view or base64 bytes,
-// encoded directly instead of re-parsing and re-encoding the whole world.
-struct InstanceTransport<'a>(&'a WorldSnapshot);
-impl Serialize for InstanceTransport<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        #[derive(Serialize)]
-        struct View {
-            offset: usize,
-            byte_length: usize,
-            revision: String,
-        }
-        #[derive(Serialize)]
-        struct Entry<'a> {
-            asset: &'a str,
-            count: usize,
-            format: &'static str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            memory: Option<View>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            data: Option<&'a str>,
-        }
-        let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.instances3d.len()))?;
-        for (id, batch) in &self.0.instances3d {
-            map.serialize_entry(
-                id,
-                &Entry {
-                    asset: &batch.asset,
-                    count: batch.count,
-                    format: batch.format,
-                    memory: memory.then(|| View {
-                        offset: batch.packed.as_ptr() as usize,
-                        byte_length: batch.packed.len(),
-                        revision: batch.revision.to_string(),
-                    }),
-                    data: (!memory).then(|| batch.data()),
-                },
-            )?;
-        }
-        map.end()
-    }
-}
-// Canonical meshes carry no bytes. The wire adds them to each entry: memory
-// views of the immutable bytes, or base64 encoded once per mesh generation.
-struct Geometry3DTransport<'a>(&'a WorldSnapshot);
-impl Serialize for Geometry3DTransport<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        #[derive(Serialize)]
-        struct View {
-            offset: usize,
-            byte_length: usize,
-        }
-        #[derive(Serialize)]
-        struct Views {
-            vertices: View,
-            indices: View,
-        }
-        #[derive(Serialize)]
-        struct Entry<'a> {
-            format: &'static str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            texture: Option<&'a str>,
-            material: &'a unone_engine::Geometry3DMaterial,
-            vertex_count: usize,
-            index_count: usize,
-            revision: u64,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            memory: Option<Views>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            vertices: Option<&'a str>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            indices: Option<&'a str>,
-        }
-        let view = |bytes: &[u8]| View { offset: bytes.as_ptr() as usize, byte_length: bytes.len() };
-        let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.geometry3d.len()))?;
-        for (id, mesh) in &self.0.geometry3d {
-            let encoded = (!memory).then(|| mesh.encoded());
-            map.serialize_entry(
-                id,
-                &Entry {
-                    format: mesh.format(),
-                    texture: mesh.texture.as_deref(),
-                    material: &mesh.material,
-                    vertex_count: mesh.vertex_count(),
-                    index_count: mesh.index_count(),
-                    revision: mesh.revision,
-                    memory: memory.then(|| Views { vertices: view(&mesh.vertices), indices: view(&mesh.indices) }),
-                    vertices: encoded.map(|[vertices, _]| vertices.as_str()),
-                    indices: encoded.map(|[_, indices]| indices.as_str()),
-                },
-            )?;
-        }
-        map.end()
-    }
-}
-// Canonical data textures carry shape and revision; the wire adds their
-// texels as a memory view or base64 encoded once per revision, like meshes.
-struct DataTextureTransport<'a>(&'a WorldSnapshot);
-impl Serialize for DataTextureTransport<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        #[derive(Serialize)]
-        struct View {
-            offset: usize,
-            byte_length: usize,
-        }
-        #[derive(Serialize)]
-        struct Entry<'a> {
-            width: u32,
-            height: u32,
-            format: unone_engine::DataTextureFormat,
-            revision: u64,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            memory: Option<View>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            data: Option<&'a str>,
-        }
-        let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.data_textures.len()))?;
-        for (id, texture) in &self.0.data_textures {
-            map.serialize_entry(
-                id,
-                &Entry {
-                    width: texture.width,
-                    height: texture.height,
-                    format: texture.format,
-                    revision: texture.revision,
-                    memory: memory.then(|| View { offset: texture.bytes.as_ptr() as usize, byte_length: texture.bytes.len() }),
-                    data: (!memory).then(|| texture.encoded()),
-                },
-            )?;
-        }
-        map.end()
-    }
-}
-/// Packed instance, mesh and texel bytes the published memory views point
-/// into; kept alive until the next complete publication.
-pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u8]>> {
-    if !INSTANCE_MEMORY.with(|m| m.get()) {
-        return Vec::new();
-    }
-    snapshot
-        .instances3d
-        .values()
-        .map(|batch| batch.packed.clone())
-        .chain(snapshot.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
-        .chain(snapshot.data_textures.values().map(|texture| texture.bytes.clone()))
-        .collect()
-}
-/// Whether the world has presentation bytes that travel beside the canonical JSON.
-pub(super) fn has_byte_transport(snapshot: &WorldSnapshot) -> bool {
-    !(snapshot.instances3d.is_empty() && snapshot.geometry3d.is_empty() && snapshot.data_textures.is_empty())
-}
-/// Byte span of each top-level field value in the canonical encoding.
-type Spans = Vec<(&'static str, usize, usize)>;
-fn span(spans: &Spans, key: &str) -> Option<(usize, usize)> {
-    spans.iter().find(|(k, ..)| *k == key).map(|&(_, start, end)| (start, end))
-}
-#[derive(Clone, Copy)]
-struct Capture<'a> {
-    position: &'a Cell<usize>,
-    spans: &'a RefCell<Spans>,
-    observations: &'a unone_engine::ObservationFields,
-}
-#[derive(Clone, Copy)]
-struct Fields<'a> {
-    hide_registry: bool,
-    hide_ui: bool,
-    capture: Option<Capture<'a>>,
-    instances: Option<&'a WorldSnapshot>,
-    leased: Option<&'a super::world_transport::Prepared>,
-    packed_entities: Option<&'a WorldSnapshot>,
-}
-impl Fields<'_> {
-    fn skips(self, key: &str) -> bool {
-        (self.hide_registry && key == "ui_image_batches") || (self.hide_ui && key == "ui") || self.leased.is_some_and(|l| l.leases(key))
-    }
-}
-struct CapturedValue<'a, T: ?Sized> {
-    key: &'static str,
-    value: &'a T,
-    capture: Capture<'a>,
-}
-impl<T: Serialize + ?Sized> Serialize for CapturedValue<'_, T> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // SerializeStruct has already written the key and colon. Only
-        // top-level values pass through this wrapper; nested fields are untouched.
-        let start = self.capture.position.get();
-        let result = self.value.serialize(serializer)?;
-        self.capture.spans.borrow_mut().push((self.key, start, self.capture.position.get()));
-        Ok(result)
-    }
-}
-struct WorldSerializer<'a, S> {
-    serializer: S,
-    fields: Fields<'a>,
-    field_count: usize,
-}
-struct FilterStruct<'a, S> {
-    serializer: S,
-    fields: Fields<'a>,
-}
-impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruct<'_, S> {
-    type Ok = S::Ok;
-    type Error = S::Error;
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
-        if self.fields.skips(key) {
-            Ok(())
-        } else if key == "entities"
-            && let Some(world) = self.fields.packed_entities
-        {
-            let remaining = super::entity_pose_transport::Remainder(&world.entities);
-            if let Some(capture) = self.fields.capture {
-                self.serializer.serialize_field(key, &CapturedValue { key, value: &remaining, capture })
-            } else {
-                self.serializer.serialize_field(key, &remaining)
-            }
-        } else if let Some(capture) = self.fields.capture {
-            if key == "observations" {
-                // The page may read only some keys; a digest (complete world) never filters.
-                let keys = unone_engine::host_observation_keys();
-                self.serializer
-                    .serialize_field(key, &CapturedValue { key, value: &capture.observations.compact_json_for(keys.as_deref()), capture })
-            } else {
-                self.serializer.serialize_field(key, &CapturedValue { key, value, capture })
-            }
-        }
-        // Small observations stay inline in the presented world; they follow the same declared keys.
-        else if key == "observations"
-            && let Some(world) = self.fields.instances
-            && let Some(keys) = unone_engine::host_observation_keys()
-        {
-            self.serializer.serialize_field(key, &world.observations.compact_json_for(Some(&keys)))
-        } else if key == "instances3d"
-            && let Some(world) = self.fields.instances
-        {
-            self.serializer.serialize_field(key, &InstanceTransport(world))
-        } else if key == "geometry3d"
-            && let Some(world) = self.fields.instances
-        {
-            self.serializer.serialize_field(key, &Geometry3DTransport(world))
-        } else if key == "data_textures"
-            && let Some(world) = self.fields.instances
-        {
-            self.serializer.serialize_field(key, &DataTextureTransport(world))
-        } else {
-            self.serializer.serialize_field(key, value)
-        }
-    }
-    fn skip_field(&mut self, key: &'static str) -> Result<(), Self::Error> {
-        if self.fields.skips(key) { Ok(()) } else { self.serializer.skip_field(key) }
-    }
-    fn end(self) -> Result<Self::Ok, Self::Error> {
-        self.serializer.end()
-    }
-}
-macro_rules! forward_values{
-    ($($name:ident($($argument:ident:$kind:ty),*));*$(;)?)=>{$(
-        fn $name(self,$($argument:$kind),*)->Result<Self::Ok,Self::Error>{self.serializer.$name($($argument),*)}
-    )*};
-}
-impl<'a, S: serde::Serializer> serde::Serializer for WorldSerializer<'a, S> {
-    type Ok = S::Ok;
-    type Error = S::Error;
-    type SerializeSeq = S::SerializeSeq;
-    type SerializeTuple = S::SerializeTuple;
-    type SerializeTupleStruct = S::SerializeTupleStruct;
-    type SerializeTupleVariant = S::SerializeTupleVariant;
-    type SerializeMap = S::SerializeMap;
-    type SerializeStruct = FilterStruct<'a, S::SerializeStruct>;
-    type SerializeStructVariant = S::SerializeStructVariant;
-    forward_values! {
-        serialize_bool(value:bool);serialize_i8(value:i8);serialize_i16(value:i16);serialize_i32(value:i32);serialize_i64(value:i64);serialize_i128(value:i128);
-        serialize_u8(value:u8);serialize_u16(value:u16);serialize_u32(value:u32);serialize_u64(value:u64);serialize_u128(value:u128);
-        serialize_f32(value:f32);serialize_f64(value:f64);serialize_char(value:char);serialize_str(value:&str);serialize_bytes(value:&[u8]);
-        serialize_none();serialize_unit();serialize_unit_struct(name:&'static str);serialize_unit_variant(name:&'static str,index:u32,variant:&'static str)
-    }
-    fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<Self::Ok, Self::Error> {
-        self.serializer.serialize_some(value)
-    }
-    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, name: &'static str, value: &T) -> Result<Self::Ok, Self::Error> {
-        self.serializer.serialize_newtype_struct(name, value)
-    }
-    fn serialize_newtype_variant<T: Serialize + ?Sized>(
-        self,
-        name: &'static str,
-        index: u32,
-        variant: &'static str,
-        value: &T,
-    ) -> Result<Self::Ok, Self::Error> {
-        self.serializer.serialize_newtype_variant(name, index, variant, value)
-    }
-    fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
-        self.serializer.serialize_seq(len)
-    }
-    fn serialize_tuple(self, len: usize) -> Result<Self::SerializeTuple, Self::Error> {
-        self.serializer.serialize_tuple(len)
-    }
-    fn serialize_tuple_struct(self, name: &'static str, len: usize) -> Result<Self::SerializeTupleStruct, Self::Error> {
-        self.serializer.serialize_tuple_struct(name, len)
-    }
-    fn serialize_tuple_variant(
-        self,
-        name: &'static str,
-        index: u32,
-        variant: &'static str,
-        len: usize,
-    ) -> Result<Self::SerializeTupleVariant, Self::Error> {
-        self.serializer.serialize_tuple_variant(name, index, variant, len)
-    }
-    fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        self.serializer.serialize_map(len)
-    }
-    fn serialize_struct(self, name: &'static str, len: usize) -> Result<Self::SerializeStruct, Self::Error> {
-        self.serializer
-            .serialize_struct(name, len.saturating_sub(self.field_count))
-            .map(|serializer| FilterStruct { serializer, fields: self.fields })
-    }
-    fn serialize_struct_variant(
-        self,
-        name: &'static str,
-        index: u32,
-        variant: &'static str,
-        len: usize,
-    ) -> Result<Self::SerializeStructVariant, Self::Error> {
-        self.serializer.serialize_struct_variant(name, index, variant, len)
-    }
-    fn collect_str<T: std::fmt::Display + ?Sized>(self, value: &T) -> Result<Self::Ok, Self::Error> {
-        self.serializer.collect_str(value)
-    }
-    fn is_human_readable(&self) -> bool {
-        self.serializer.is_human_readable()
-    }
-}
-struct CountingWriter<'a> {
-    bytes: &'a mut Vec<u8>,
-    position: &'a Cell<usize>,
-}
-impl std::io::Write for CountingWriter<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.bytes.extend_from_slice(bytes);
-        self.position.set(self.bytes.len());
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-// The particle registry and shader materials are most of a typical canonical world and rarely change; they are
-// `unone_engine::Shared`, which writes its kept canonical bytes again while snapshots share it.
-fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, pack_entities: bool) -> Result<Spans, String> {
-    bytes.clear();
-    let position = Cell::new(0);
-    let spans = RefCell::new(Vec::with_capacity(40));
-    let mut serializer = serde_json::Serializer::new(CountingWriter { bytes, position: &position });
-    snapshot
-        .serialize(WorldSerializer {
-            serializer: &mut serializer,
-            fields: Fields {
-                hide_registry: false,
-                hide_ui: false,
-                capture: Some(Capture { position: &position, spans: &spans, observations: &snapshot.observations }),
-                instances: None,
-                leased: None,
-                packed_entities: pack_entities.then_some(snapshot),
-            },
-            field_count: 0,
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(spans.into_inner())
-}
 fn finish_ui_publication(ui_tree: super::ui_tree_transport::Prepared, oversized: bool) {
     let released_ui = ui_tree.releases_large_bytes();
     ui_tree.commit();
@@ -557,11 +144,21 @@ fn envelope<W: Serialize + ?Sized>(
         serde_json::to_writer(&mut *bytes, &observation).map_err(|error| error.to_string())
     })
 }
-pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_transport::Prepared<'_>) -> Result<(), String> {
-    let measuring = measuring();
-    let entity_poses = super::entity_pose_transport::Prepared::prepare(snapshot)?;
-    let pack_entities = entity_poses.is_some();
-    let (digest, work, encode_ms, hash_ms, spans, oversized) = CANONICAL.with(|cache| {
+/// The complete canonical world in the CANONICAL scratch, its digest and how
+/// long each took.
+struct Encoded {
+    spans: Spans,
+    digest: Option<String>,
+    work: unone_engine::CanonicalHashWork,
+    encode_ms: f64,
+    hash_ms: f64,
+    /// The encoded UI is too large to lease, so it travels inline.
+    oversized: bool,
+}
+/// Encodes the canonical world into the reused scratch, capturing each top-level
+/// field's span, and hashes it when publications carry a digest.
+fn encode_canonical(snapshot: &WorldSnapshot, pack_entities: bool, measuring: bool) -> Result<Encoded, String> {
+    CANONICAL.with(|cache| {
         let started = measuring.then(std::time::Instant::now);
         let mut bytes = cache.borrow_mut();
         let spans = canonical(&mut bytes, snapshot, pack_entities)?;
@@ -575,15 +172,22 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
         };
         let hash_ms = elapsed_ms(started);
         let oversized = span(&spans, "ui").is_some_and(|(start, end)| end - start > super::ui_tree_transport::MAX_ENCODED_BYTES);
-        Ok::<_, String>((digest, work, encode_ms, hash_ms, spans, oversized))
-    })?;
-    let presentation_started = measuring.then(std::time::Instant::now);
-    let (ui_tree, world_fields) = CANONICAL.with(|cache| {
+        Ok(Encoded { spans, digest, work, encode_ms, hash_ms, oversized })
+    })
+}
+/// Candidate UI-tree and world-field leases cut from the canonical bytes; the
+/// current ones stay until these commit.
+fn prepare_span_leases(spans: &Spans) -> Result<(super::ui_tree_transport::Prepared, super::world_transport::Prepared), String> {
+    CANONICAL.with(|cache| {
         let bytes = cache.borrow();
-        let ui_tree = super::ui_tree_transport::prepare(span(&spans, "ui").map(|(start, end)| &bytes[start..end]), epoch())?;
+        let ui_tree = super::ui_tree_transport::prepare(span(spans, "ui").map(|(start, end)| &bytes[start..end]), epoch())?;
         let world_fields = super::world_transport::prepare(spans.iter().map(|&(key, start, end)| (key, &bytes[start..end])), epoch())?;
-        Ok::<_, String>((ui_tree, world_fields))
-    })?;
+        Ok((ui_tree, world_fields))
+    })
+}
+/// A memory view of each image batch's immutable encoded definition, and the
+/// resources that keep those bytes alive.
+fn image_batch_resources(snapshot: &WorldSnapshot) -> (BTreeMap<String, Resource>, Vec<unone_engine::UiImageBatchResource>) {
     let mut resources = BTreeMap::new();
     let mut leases = Vec::new();
     for (id, resource) in &snapshot.ui_image_batches {
@@ -597,13 +201,23 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
         );
         leases.push(resource.clone());
     }
+    (resources, leases)
+}
+pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_transport::Prepared<'_>) -> Result<(), String> {
+    let measuring = measuring();
+    let entity_poses = super::entity_pose_transport::Prepared::prepare(snapshot)?;
+    let pack_entities = entity_poses.is_some();
+    let encoded = encode_canonical(snapshot, pack_entities, measuring)?;
+    let presentation_started = measuring.then(std::time::Instant::now);
+    let (ui_tree, world_fields) = prepare_span_leases(&encoded.spans)?;
+    let (resources, leases) = image_batch_resources(snapshot);
     let instances = instance_leases(snapshot);
     let presentation_ms = elapsed_ms(presentation_started);
     let envelope_started = measuring.then(std::time::Instant::now);
     envelope(
         project,
         &Presentation(snapshot, ui_tree.has_lease(), &world_fields, pack_entities),
-        digest.as_deref(),
+        encoded.digest.as_deref(),
         save,
         (resources, &ui_tree),
         &world_fields,
@@ -618,11 +232,11 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
     // A cleared/oversized UI must not leave its former large scratch allocation
     // or hash-prefix contents reachable indefinitely. Keep normal reuse while
     // the current complete canonical world still needs that capacity.
-    finish_ui_publication(ui_tree, oversized);
+    finish_ui_publication(ui_tree, encoded.oversized);
     if measuring {
         record(
-            [encode_ms, hash_ms, presentation_ms, envelope_ms],
-            work,
+            [encoded.encode_ms, encoded.hash_ms, presentation_ms, envelope_ms],
+            encoded.work,
             snapshot.frame,
             if snapshot.instances3d.is_empty() { "retained" } else { "retained-instances" },
         );

@@ -99,7 +99,7 @@ fn write_snapshot_prepared(project: &str, snapshot: &WorldSnapshot, save: &save_
         return ui_transport::write(project, snapshot, save);
     }
     // Instance batches, meshes and data textures carry their bytes only on the wire.
-    if !ui_transport::has_byte_transport(snapshot) {
+    if !byte_transport::has_byte_transport(snapshot) {
         return write_direct_snapshot(project, snapshot, save);
     }
     write_instance_snapshot(project, snapshot, save)
@@ -155,8 +155,8 @@ fn write_instance_snapshot(project: &str, snapshot: &WorldSnapshot, save: &save_
     let (observation_digest, hash_work) = hash_world(world.get().as_bytes());
     let hash_ms = elapsed_ms(hash_started);
     let presentation_started = measuring.then(std::time::Instant::now);
-    let world = serde_json::value::to_raw_value(&ui_transport::InstanceWorld(snapshot)).map_err(|e| e.to_string())?;
-    let retained = ui_transport::instance_leases(snapshot);
+    let world = serde_json::value::to_raw_value(&world_presentation::InstanceWorld(snapshot)).map_err(|e| e.to_string())?;
+    let retained = byte_transport::instance_leases(snapshot);
     let presentation_ms = elapsed_ms(presentation_started);
     let envelope_started = measuring.then(std::time::Instant::now);
     let observation = ProjectObservation {
