@@ -110,6 +110,23 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
     if let Some(physics) = &scene.physics3d {
         physics.validate(scene).map_err(|message|scene_error(source,"SCENE_PHYSICS3D_INVALID","Invalid 3D physics",message))?;
     }
+    validate_shader_materials(scene, source)?;
+    validate_particle_effects(scene, source)?;
+    if scene.camera.zoom <= 0.0 || !scene.camera.zoom.is_finite() {
+        return Err(scene_error(
+            source,
+            "SCENE_CAMERA_INVALID",
+            "Camera2D zoom is invalid",
+            "Camera2D zoom must be a finite number greater than 0.",
+        ));
+    }
+    validate_materials(scene, source)?;
+    validate_camera3d(scene, source)?;
+    validate_entities(scene, source)
+}
+
+/// The declared shader materials, and every entity's assignment of one.
+fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if scene.shader_materials.len() > crate::shader::MAX_SHADER_MATERIALS {
         return Err(scene_error(source, "SHADER_DEFINITION_INVALID", "Too many shader materials", "At most 64 materials may be declared"));
     }
@@ -126,6 +143,10 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
             return Err(scene_error(source, "SHADER_MATERIAL_REFERENCE_INVALID", "Invalid shader assignment", format!("Entity '{}' needs a sprite and a declared sprite shader material '{}' (one without a vertex stage)", entity.id, material)));
         }
     }
+    Ok(())
+}
+
+fn validate_particle_effects(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     for (id, definition) in &scene.particle_effects {
         if id.trim().is_empty() {
             return Err(scene_error(
@@ -144,15 +165,11 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
             )
         })?;
     }
-    if scene.camera.zoom <= 0.0 || !scene.camera.zoom.is_finite() {
-        return Err(scene_error(
-            source,
-            "SCENE_CAMERA_INVALID",
-            "Camera2D zoom is invalid",
-            "Camera2D zoom must be a finite number greater than 0.",
-        ));
-    }
+    Ok(())
+}
 
+/// The declared 3D materials, every mesh's reference to one, and the lighting.
+fn validate_materials(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if scene.materials.len() > crate::material::MAX_MATERIALS {
         return Err(scene_error(source, "SCENE_MATERIAL_INVALID", "Too many materials", format!("At most {} materials may be declared", crate::material::MAX_MATERIALS)));
     }
@@ -172,67 +189,56 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
     {
         return Err(scene_error(source, "SCENE_LIGHTING_INVALID", "Scene lighting is invalid", &explanation));
     }
+    Ok(())
+}
 
-    if let Some(camera3d) = &scene.camera3d {
-        if let Err(diagnostic) = validate_vec3(camera3d.position, "Camera3D position") {
-            return Err(with_scene_context(diagnostic, source, None, None, None));
-        }
-        if let Err(diagnostic) = validate_vec3(camera3d.target, "Camera3D target") {
-            return Err(with_scene_context(diagnostic, source, None, None, None));
-        }
-        if !(1.0..179.0).contains(&camera3d.fov_degrees) || !camera3d.fov_degrees.is_finite() {
-            return Err(scene_error(
-                source,
-                "SCENE_CAMERA3D_INVALID",
-                "Camera3D fov_degrees is invalid",
-                "Camera3D fov_degrees must be a finite number greater than 1 and less than 179.",
-            ));
-        }
-        if let Err(explanation) = crate::world::validate_camera_curvature(camera3d.curvature)
-            .and_then(|()| camera3d.rect.as_ref().map_or(Ok(()), |rect| rect.validate()))
-        {
-            return Err(scene_error(source, "SCENE_CAMERA3D_INVALID", "Camera3D curvature or rect is invalid", &explanation));
-        }
+fn validate_camera3d(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
+    let Some(camera3d) = &scene.camera3d else {
+        return Ok(());
+    };
+    if let Err(diagnostic) = validate_vec3(camera3d.position, "Camera3D position") {
+        return Err(with_scene_context(diagnostic, source, None, None, None));
     }
+    if let Err(diagnostic) = validate_vec3(camera3d.target, "Camera3D target") {
+        return Err(with_scene_context(diagnostic, source, None, None, None));
+    }
+    if !(1.0..179.0).contains(&camera3d.fov_degrees) || !camera3d.fov_degrees.is_finite() {
+        return Err(scene_error(
+            source,
+            "SCENE_CAMERA3D_INVALID",
+            "Camera3D fov_degrees is invalid",
+            "Camera3D fov_degrees must be a finite number greater than 1 and less than 179.",
+        ));
+    }
+    if let Err(explanation) = crate::world::validate_camera_curvature(camera3d.curvature)
+        .and_then(|()| camera3d.rect.as_ref().map_or(Ok(()), |rect| rect.validate()))
+    {
+        return Err(scene_error(source, "SCENE_CAMERA3D_INVALID", "Camera3D curvature or rect is invalid", &explanation));
+    }
+    Ok(())
+}
 
+/// Every entity: a non-blank id used once, then its own rules.
+fn validate_entities(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     let mut entity_ids = BTreeMap::new();
     for (index, entity) in scene.entities.iter().enumerate() {
         if entity.id.trim().is_empty() {
-            let mut diagnostic = scene_error(
+            return Err(entity_id_error(
                 source,
-                "SCENE_ENTITY_ID_INVALID",
-                "scene entity id is invalid",
+                ("SCENE_ENTITY_ID_INVALID", "scene entity id is invalid"),
                 "Every scene entity id must be a non-blank string; the engine does not trim or rewrite ids.",
-            );
-            add_fact(
-                &mut diagnostic,
-                "entity_id",
-                Value::String(entity.id.clone()),
-            );
-            add_fact(&mut diagnostic, "index", Value::from(index as u64));
-            set_json_pointer(&mut diagnostic, format!("/entities/{index}/id"));
-            return Err(diagnostic);
+                (entity, index),
+                None,
+            ));
         }
         if let Some(first_index) = entity_ids.insert(entity.id.as_str(), index) {
-            let mut diagnostic = scene_error(
+            return Err(entity_id_error(
                 source,
-                "SCENE_ENTITY_ID_DUPLICATE",
-                "scene entity id is duplicated",
+                ("SCENE_ENTITY_ID_DUPLICATE", "scene entity id is duplicated"),
                 "Entity ids must be unique within a scene; the engine does not silently overwrite an earlier entity.",
-            );
-            add_fact(
-                &mut diagnostic,
-                "entity_id",
-                Value::String(entity.id.clone()),
-            );
-            add_fact(&mut diagnostic, "index", Value::from(index as u64));
-            add_fact(
-                &mut diagnostic,
-                "first_index",
-                Value::from(first_index as u64),
-            );
-            set_json_pointer(&mut diagnostic, format!("/entities/{index}/id"));
-            return Err(diagnostic);
+                (entity, index),
+                Some(first_index),
+            ));
         }
 
         validate_entity(entity, source)?;
@@ -241,9 +247,42 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
     Ok(())
 }
 
+/// An entity id problem, pointing at the id of entity `index` (and naming
+/// the entity that first used it, for a duplicate).
+fn entity_id_error(
+    source: SceneSource<'_>,
+    (code, summary): (&str, &str),
+    explanation: &str,
+    (entity, index): (&SceneEntity, usize),
+    first_index: Option<usize>,
+) -> Box<Diagnostic> {
+    let mut diagnostic = scene_error(source, code, summary, explanation);
+    add_fact(
+        &mut diagnostic,
+        "entity_id",
+        Value::String(entity.id.clone()),
+    );
+    add_fact(&mut diagnostic, "index", Value::from(index as u64));
+    if let Some(first_index) = first_index {
+        add_fact(
+            &mut diagnostic,
+            "first_index",
+            Value::from(first_index as u64),
+        );
+    }
+    set_json_pointer(&mut diagnostic, format!("/entities/{index}/id"));
+    diagnostic
+}
+
 /// Rules for one entity declaration, shared by scene loading and runtime
 /// `entity.spawn` components so both paths accept exactly the same data.
 fn validate_entity(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
+    validate_entity_transforms(entity, source)?;
+    validate_entity_visuals(entity, source)?;
+    validate_rigidbody(entity, source)
+}
+
+fn validate_entity_transforms(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if let Err(diagnostic) = validate_transform2d(
         entity.transform,
         entity.rotation,
@@ -263,6 +302,11 @@ fn validate_entity(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), 
             return Err(with_scene_context(diagnostic, source, None, None, None));
         }
     }
+    Ok(())
+}
+
+/// The mesh, the sprite and its sheet, and the sprite animation.
+fn validate_entity_visuals(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if let Some(mesh3d) = &entity.mesh3d
         && mesh3d.asset.trim().is_empty()
     {
@@ -306,40 +350,25 @@ fn validate_entity(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), 
             format!("Entity '{}' {problem}", entity.id),
         ));
     }
-    if let Some(body) = &entity.rigidbody {
-        if body.mass <= 0.0 || !body.mass.is_finite() {
-            return Err(scene_error(
-                source,
-                "SCENE_PHYSICS_INVALID",
-                "RigidBody2D mass is invalid",
-                format!(
-                    "Entity '{}' mass must be a finite number greater than 0.",
-                    entity.id
-                ),
-            ));
-        }
-        if body.radius <= 0.0 || !body.radius.is_finite() {
-            return Err(scene_error(
-                source,
-                "SCENE_PHYSICS_INVALID",
-                "RigidBody2D radius is invalid",
-                format!(
-                    "Entity '{}' radius must be a finite number greater than 0.",
-                    entity.id
-                ),
-            ));
-        }
-        if !body.restitution.is_finite() || !(0.0..=1.0).contains(&body.restitution) {
-            return Err(scene_error(
-                source,
-                "SCENE_PHYSICS_INVALID",
-                "RigidBody2D restitution is invalid",
-                format!(
-                    "Entity '{}' restitution must be between 0 and 1.",
-                    entity.id
-                ),
-            ));
-        }
+    Ok(())
+}
+
+/// A RigidBody2D's mass, radius and restitution.
+fn validate_rigidbody(entity: &SceneEntity, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
+    let Some(body) = &entity.rigidbody else {
+        return Ok(());
+    };
+    let invalid = |summary: &str, rule: &str| {
+        scene_error(source, "SCENE_PHYSICS_INVALID", summary, format!("Entity '{}' {rule}", entity.id))
+    };
+    if body.mass <= 0.0 || !body.mass.is_finite() {
+        return Err(invalid("RigidBody2D mass is invalid", "mass must be a finite number greater than 0."));
+    }
+    if body.radius <= 0.0 || !body.radius.is_finite() {
+        return Err(invalid("RigidBody2D radius is invalid", "radius must be a finite number greater than 0."));
+    }
+    if !body.restitution.is_finite() || !(0.0..=1.0).contains(&body.restitution) {
+        return Err(invalid("RigidBody2D restitution is invalid", "restitution must be between 0 and 1."));
     }
     Ok(())
 }
