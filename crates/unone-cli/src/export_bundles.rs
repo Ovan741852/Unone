@@ -142,7 +142,7 @@ fn archive_group(root: &Path, group: &str, members: Vec<(String, PathBuf)>, deli
 pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json::Value> {
     let content = package.join("content");
     ensure!(
-        fs::symlink_metadata(&content)?.is_dir(),
+        fs::symlink_metadata(&content).with_context(|| format!("Reading {}", content.display()))?.is_dir(),
         "Expected exported content directory"
     );
     let mut content_files = BTreeMap::new();
