@@ -261,9 +261,9 @@ fn decode_results(version: u32, count: usize, words: &[u32]) -> Result<SpatialBa
     let mut results = Vec::with_capacity(count);
     for index in 0..count {
         let base = index * RESULT_WORDS;
-        if words[base + 1] != 0 { return Err(format!("spatial overlap query {index} exceeds 64 hits")); }
+        if words[base + 1] != 0 { return Err(format!("queries[{}] overlap exceeds 64 hits", index + 1)); }
         let hit_count = words[base] as usize;
-        if hit_count > 64 { return Err(format!("spatial GPU result {index} reports {hit_count} hits; the maximum is 64")); }
+        if hit_count > 64 { return Err(format!("spatial GPU result[{}] reports {hit_count} hits; the maximum is 64", index + 1)); }
         let mut hits = Vec::with_capacity(hit_count);
         for slot in 0..hit_count {
             let offset = base + 4 + slot * HIT_WORDS;
