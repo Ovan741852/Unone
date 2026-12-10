@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use unone_engine::{
     inspect_systems, platform_capabilities, EngineResult, PlatformCapabilities, SystemReport,
-    SystemStatus,
+    SystemState, SystemStatus,
 };
 
 use crate::plugins;
@@ -130,6 +130,48 @@ pub fn snapshot(project_root: &Path) -> EngineResult<CapabilitySnapshotReport> {
         result.ok = false;
     }
 
+    add_system_records(&mut result, project_root, &platform);
+
+    if let Some(plugin_list) = plugin_list {
+        add_plugin_records(&mut result, project_root, plugin_list);
+    }
+    result
+}
+
+/// Each discovered plugin as a record, sorted by id; a plugin that cannot
+/// be inspected fails the snapshot.
+fn add_plugin_records(
+    result: &mut EngineResult<CapabilitySnapshotReport>,
+    project_root: &Path,
+    plugin_list: plugins::PluginListReport,
+) {
+    for summary in plugin_list.plugins {
+        let inspected = plugins::inspect(project_root, &summary.id);
+        result.diagnostics.extend(inspected.diagnostics);
+        let Some(detail) = inspected.value else {
+            result.ok = false;
+            continue;
+        };
+        result
+            .value
+            .as_mut()
+            .expect("snapshot report is initialized")
+            .plugins
+            .push(plugin_record(&summary.id, detail));
+    }
+
+    if let Some(report) = result.value.as_mut() {
+        report.plugins.sort_by(|left, right| left.id.cmp(&right.id));
+    }
+}
+
+/// The project's systems as records, or, when they cannot be read, the
+/// systems compiled into this platform.
+fn add_system_records(
+    result: &mut EngineResult<CapabilitySnapshotReport>,
+    project_root: &Path,
+    platform: &PlatformCapabilities,
+) {
     let systems_result = inspect_systems(project_root);
     result.diagnostics.extend(systems_result.diagnostics);
     let systems_ok = systems_result.ok;
@@ -149,77 +191,60 @@ pub fn snapshot(project_root: &Path) -> EngineResult<CapabilitySnapshotReport> {
             .as_mut()
             .expect("snapshot report is initialized")
             .capabilities
-            .extend(compiled_system_records(&platform));
+            .extend(compiled_system_records(platform));
     }
+}
 
-    let Some(plugin_list) = plugin_list else {
-        return result;
-    };
-    for summary in plugin_list.plugins {
-        let inspected = plugins::inspect(project_root, &summary.id);
-        result.diagnostics.extend(inspected.diagnostics);
-        let Some(detail) = inspected.value else {
-            result.ok = false;
-            continue;
-        };
-        let manifest = detail.manifest;
-        let manifest_path = detail.manifest_path.clone();
-        let has_self_test = manifest.tools.iter().any(|tool| tool.name == "plugin.test");
-        result
-            .value
-            .as_mut()
-            .expect("snapshot report is initialized")
-            .plugins
-            .push(PluginCapabilityRecord {
-                id: manifest.id,
-                name: manifest.name,
-                version: manifest.version,
-                root: detail.root,
-                manifest_path,
-                status: if has_self_test {
-                    CapabilityStatus::Partial
-                } else {
-                    CapabilityStatus::Pending
-                },
-                source_state: if has_self_test {
-                    "manifest_discovered_self_test_not_run".to_string()
-                } else {
-                    "manifest_discovered_without_self_test".to_string()
-                },
-                verification_scope: "project_plugin_manifest".to_string(),
-                checked_by: "plugin_inspect".to_string(),
-                capabilities: manifest.capabilities,
-                permissions: manifest.permissions,
-                tools: manifest.tools.iter().map(|tool| tool.name.clone()).collect(),
-                limitations: vec![
-                    "Manifest discovery does not start the plugin or prove its external dependencies are available.".to_string(),
-                    if has_self_test {
-                        "Run the declared plugin.test before relying on a plugin capability.".to_string()
-                    } else {
-                        "The plugin does not declare plugin.test; its runtime readiness is pending.".to_string()
-                    },
-                ],
-                evidence: vec![format!("manifest:{}", detail.manifest_path)],
-                examples: {
-                    let mut examples = vec![format!(
-                        "game --project <game-root> --json plugin inspect --id {}",
-                        summary.id
-                    )];
-                    if has_self_test {
-                        examples.push(format!(
-                            "game --project <game-root> --json plugin test --id {}",
-                            summary.id
-                        ));
-                    }
-                    examples
-                },
-            });
+/// A discovered plugin from its manifest: partial when it declares
+/// plugin.test, pending otherwise, since discovery never starts it.
+fn plugin_record(id: &str, detail: plugins::PluginInspection) -> PluginCapabilityRecord {
+    let manifest = detail.manifest;
+    let manifest_path = detail.manifest_path.clone();
+    let has_self_test = manifest.tools.iter().any(|tool| tool.name == "plugin.test");
+    PluginCapabilityRecord {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        root: detail.root,
+        manifest_path,
+        status: if has_self_test {
+            CapabilityStatus::Partial
+        } else {
+            CapabilityStatus::Pending
+        },
+        source_state: if has_self_test {
+            "manifest_discovered_self_test_not_run".to_string()
+        } else {
+            "manifest_discovered_without_self_test".to_string()
+        },
+        verification_scope: "project_plugin_manifest".to_string(),
+        checked_by: "plugin_inspect".to_string(),
+        capabilities: manifest.capabilities,
+        permissions: manifest.permissions,
+        tools: manifest.tools.iter().map(|tool| tool.name.clone()).collect(),
+        limitations: vec![
+            "Manifest discovery does not start the plugin or prove its external dependencies are available.".to_string(),
+            if has_self_test {
+                "Run the declared plugin.test before relying on a plugin capability.".to_string()
+            } else {
+                "The plugin does not declare plugin.test; its runtime readiness is pending.".to_string()
+            },
+        ],
+        evidence: vec![format!("manifest:{}", detail.manifest_path)],
+        examples: {
+            let mut examples = vec![format!(
+                "game --project <game-root> --json plugin inspect --id {}",
+                id
+            )];
+            if has_self_test {
+                examples.push(format!(
+                    "game --project <game-root> --json plugin test --id {}",
+                    id
+                ));
+            }
+            examples
+        },
     }
-
-    if let Some(report) = result.value.as_mut() {
-        report.plugins.sort_by(|left, right| left.id.cmp(&right.id));
-    }
-    result
 }
 
 fn platform_record(platform: &PlatformCapabilities) -> PlatformRecord {
@@ -355,68 +380,72 @@ fn compiled_system_records(platform: &PlatformCapabilities) -> Vec<CapabilityRec
 }
 
 fn system_records(report: &SystemReport) -> Vec<CapabilityRecord> {
-    report
-        .systems
-        .iter()
-        .map(|system| {
-            let (mut status, mut source_state, mut limitations) = match system.descriptor.status {
-                SystemStatus::Available if system.descriptor.compiled => (
-                    CapabilityStatus::Verified,
-                    "system_available_compiled".to_string(),
-                    Vec::new(),
-                ),
-                SystemStatus::Available => (
-                    CapabilityStatus::Pending,
-                    "system_available_not_compiled".to_string(),
-                    vec!["Rebuild the selected player with this system's feature.".to_string()],
-                ),
-                SystemStatus::HostRequired => (
-                    CapabilityStatus::Partial,
-                    "system_host_required".to_string(),
-                    vec!["The Core contract exists, but the selected host must provide the presentation/runtime adapter.".to_string()],
-                ),
-                SystemStatus::NotImplemented => (
-                    CapabilityStatus::Pending,
-                    "system_not_implemented".to_string(),
-                    vec!["The system contract exists but no engine or host implementation is available.".to_string()],
-                ),
-            };
-            if !system.enabled {
-                if status == CapabilityStatus::Verified {
-                    status = CapabilityStatus::Partial;
-                    source_state = "system_available_disabled_in_project".to_string();
-                }
-                limitations.push(
-                    "This project currently disables the system; enable it explicitly before using its API.".to_string(),
-                );
-            }
-            limitations.push(
-                "System readiness does not prove this project currently emits matching content or observations.".to_string(),
-            );
-            CapabilityRecord {
-                id: system.descriptor.id.clone(),
-                category: "engine_system".to_string(),
-                status,
-                source_state,
-                verification_scope: if system.enabled {
-                    "current_project".to_string()
-                } else {
-                    "current_project_disabled".to_string()
-                },
-                checked_by: "systems_list".to_string(),
-                summary: format!(
-                    "{} (project enabled: {}, source: {}).",
-                    system.descriptor.summary, system.enabled, system.source
-                ),
-                limitations,
-                evidence: vec!["unone_systems_list".to_string()],
-                examples: vec![
-                    "game --project <game-root> --json systems list".to_string(),
-                    "game --project <game-root> --json systems search <meaning>".to_string(),
-                ],
-            }
-        })
-        .collect()
+    report.systems.iter().map(system_record).collect()
+}
+
+fn system_record(system: &SystemState) -> CapabilityRecord {
+    let (status, source_state, limitations) = system_readiness(system);
+    CapabilityRecord {
+        id: system.descriptor.id.clone(),
+        category: "engine_system".to_string(),
+        status,
+        source_state,
+        verification_scope: if system.enabled {
+            "current_project".to_string()
+        } else {
+            "current_project_disabled".to_string()
+        },
+        checked_by: "systems_list".to_string(),
+        summary: format!(
+            "{} (project enabled: {}, source: {}).",
+            system.descriptor.summary, system.enabled, system.source
+        ),
+        limitations,
+        evidence: vec!["unone_systems_list".to_string()],
+        examples: vec![
+            "game --project <game-root> --json systems list".to_string(),
+            "game --project <game-root> --json systems search <meaning>".to_string(),
+        ],
+    }
+}
+
+/// How ready a system is in this project, and what that leaves unproven.
+fn system_readiness(system: &SystemState) -> (CapabilityStatus, String, Vec<String>) {
+    let (mut status, mut source_state, mut limitations) = match system.descriptor.status {
+        SystemStatus::Available if system.descriptor.compiled => (
+            CapabilityStatus::Verified,
+            "system_available_compiled".to_string(),
+            Vec::new(),
+        ),
+        SystemStatus::Available => (
+            CapabilityStatus::Pending,
+            "system_available_not_compiled".to_string(),
+            vec!["Rebuild the selected player with this system's feature.".to_string()],
+        ),
+        SystemStatus::HostRequired => (
+            CapabilityStatus::Partial,
+            "system_host_required".to_string(),
+            vec!["The Core contract exists, but the selected host must provide the presentation/runtime adapter.".to_string()],
+        ),
+        SystemStatus::NotImplemented => (
+            CapabilityStatus::Pending,
+            "system_not_implemented".to_string(),
+            vec!["The system contract exists but no engine or host implementation is available.".to_string()],
+        ),
+    };
+    if !system.enabled {
+        if status == CapabilityStatus::Verified {
+            status = CapabilityStatus::Partial;
+            source_state = "system_available_disabled_in_project".to_string();
+        }
+        limitations.push(
+            "This project currently disables the system; enable it explicitly before using its API.".to_string(),
+        );
+    }
+    limitations.push(
+        "System readiness does not prove this project currently emits matching content or observations.".to_string(),
+    );
+    (status, source_state, limitations)
 }
 
 fn renderer_records() -> Vec<CapabilityRecord> {
