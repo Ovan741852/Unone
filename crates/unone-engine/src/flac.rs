@@ -197,53 +197,18 @@ fn utf8_number(out: &mut Vec<u8>, n: u64) {
 /// The FLAC stream of a PCM WAV file's samples.
 pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
     let pcm = read_wav(wav)?;
-    let channels = pcm.channels.len();
     let total = pcm.channels[0].len();
-    let bps = pcm.bits;
     let rate_code: u8 = match pcm.rate {
         88200 => 1, 176400 => 2, 192000 => 3, 8000 => 4, 16000 => 5, 22050 => 6, 24000 => 7,
         32000 => 8, 44100 => 9, 48000 => 10, 96000 => 11, _ => 0,
     };
-    let size_code: u8 = match bps { 8 => 1, 16 => 4, _ => 6 };
+    let size_code: u8 = match pcm.bits { 8 => 1, 16 => 4, _ => 6 };
     let mut frames = Vec::new();
     let (mut min_frame, mut max_frame) = (u32::MAX, 0u32);
     for (number, start) in (0..total).step_by(BLOCK).enumerate() {
         let n = BLOCK.min(total - start);
         let block: Vec<&[i32]> = pcm.channels.iter().map(|c| &c[start..start + n]).collect();
-        // Stereo: the cheapest of independent, left/side, side/right and mid/side.
-        let (assignment, subframes): (u8, Vec<(Vec<i32>, u32, Subframe)>) = if channels == 2 {
-            let (l, r) = (block[0], block[1]);
-            let side: Vec<i32> = l.iter().zip(r).map(|(&a, &b)| a - b).collect();
-            let mid: Vec<i32> = l.iter().zip(r).map(|(&a, &b)| (a + b) >> 1).collect();
-            let pl = plan(l, bps);
-            let pr = plan(r, bps);
-            let ps = plan(&side, bps + 1);
-            let pm = plan(&mid, bps);
-            let costs = [pl.0 + pr.0, pl.0 + ps.0, ps.0 + pr.0, pm.0 + ps.0];
-            let pick = (0..4).min_by_key(|&i| costs[i]).expect("four choices");
-            match pick {
-                0 => (1, vec![(l.to_vec(), bps, pl.1), (r.to_vec(), bps, pr.1)]),
-                1 => (8, vec![(l.to_vec(), bps, pl.1), (side, bps + 1, ps.1)]),
-                2 => (9, vec![(side, bps + 1, ps.1), (r.to_vec(), bps, pr.1)]),
-                _ => (10, vec![(mid, bps, pm.1), (side, bps + 1, ps.1)]),
-            }
-        } else {
-            ((channels - 1) as u8, block.iter().map(|c| (c.to_vec(), bps, plan(c, bps).1)).collect())
-        };
-        let mut header = vec![0xFF, 0xF8];
-        let (size_bits, size_tail): (u8, Option<u16>) = if n == BLOCK { (0b1100, None) } else { (0b0111, Some((n - 1) as u16)) };
-        header.push(size_bits << 4 | rate_code);
-        header.push(assignment << 4 | size_code << 1);
-        utf8_number(&mut header, number as u64);
-        if let Some(tail) = size_tail { header.extend_from_slice(&tail.to_be_bytes()); }
-        header.push(crc8(&header));
-        let mut bits = Bits::new();
-        for &b in &header { bits.put(u64::from(b), 8); }
-        for (samples, width, sub) in &subframes { write_subframe(&mut bits, samples, *width, sub); }
-        bits.align();
-        let mut frame = bits.bytes;
-        let crc = crc16(&frame);
-        frame.extend_from_slice(&crc.to_be_bytes());
+        let frame = encode_frame(&block, number as u64, pcm.bits, (rate_code, size_code));
         min_frame = min_frame.min(frame.len() as u32);
         max_frame = max_frame.max(frame.len() as u32);
         frames.extend_from_slice(&frame);
@@ -252,6 +217,58 @@ pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = b"fLaC".to_vec();
     // STREAMINFO, the last metadata block; MD5 left zero (not computed).
     out.extend_from_slice(&[0x80, 0, 0, 34]);
+    out.extend_from_slice(&stream_info(&pcm, (min_frame, max_frame)));
+    out.extend_from_slice(&frames);
+    Ok(out)
+}
+
+/// One frame: the header, a subframe per channel, and the CRC-16.
+fn encode_frame(block: &[&[i32]], number: u64, bps: u32, (rate_code, size_code): (u8, u8)) -> Vec<u8> {
+    let n = block[0].len();
+    let (assignment, subframes) = channel_subframes(block, bps);
+    let mut header = vec![0xFF, 0xF8];
+    let (size_bits, size_tail): (u8, Option<u16>) = if n == BLOCK { (0b1100, None) } else { (0b0111, Some((n - 1) as u16)) };
+    header.push(size_bits << 4 | rate_code);
+    header.push(assignment << 4 | size_code << 1);
+    utf8_number(&mut header, number);
+    if let Some(tail) = size_tail { header.extend_from_slice(&tail.to_be_bytes()); }
+    header.push(crc8(&header));
+    let mut bits = Bits::new();
+    for &b in &header { bits.put(u64::from(b), 8); }
+    for (samples, width, sub) in &subframes { write_subframe(&mut bits, samples, *width, sub); }
+    bits.align();
+    let mut frame = bits.bytes;
+    let crc = crc16(&frame);
+    frame.extend_from_slice(&crc.to_be_bytes());
+    frame
+}
+
+/// The channel assignment and each channel's samples, width and plan.
+/// Stereo: the cheapest of independent, left/side, side/right and mid/side.
+fn channel_subframes(block: &[&[i32]], bps: u32) -> (u8, Vec<(Vec<i32>, u32, Subframe)>) {
+    if block.len() != 2 {
+        return ((block.len() - 1) as u8, block.iter().map(|c| (c.to_vec(), bps, plan(c, bps).1)).collect());
+    }
+    let (l, r) = (block[0], block[1]);
+    let side: Vec<i32> = l.iter().zip(r).map(|(&a, &b)| a - b).collect();
+    let mid: Vec<i32> = l.iter().zip(r).map(|(&a, &b)| (a + b) >> 1).collect();
+    let pl = plan(l, bps);
+    let pr = plan(r, bps);
+    let ps = plan(&side, bps + 1);
+    let pm = plan(&mid, bps);
+    let costs = [pl.0 + pr.0, pl.0 + ps.0, ps.0 + pr.0, pm.0 + ps.0];
+    let pick = (0..4).min_by_key(|&i| costs[i]).expect("four choices");
+    match pick {
+        0 => (1, vec![(l.to_vec(), bps, pl.1), (r.to_vec(), bps, pr.1)]),
+        1 => (8, vec![(l.to_vec(), bps, pl.1), (side, bps + 1, ps.1)]),
+        2 => (9, vec![(side, bps + 1, ps.1), (r.to_vec(), bps, pr.1)]),
+        _ => (10, vec![(mid, bps, pm.1), (side, bps + 1, ps.1)]),
+    }
+}
+
+/// The STREAMINFO block's body.
+fn stream_info(pcm: &Pcm, (min_frame, max_frame): (u32, u32)) -> Vec<u8> {
+    let total = pcm.channels[0].len();
     // Every block but the last is BLOCK samples long, the last no longer.
     let mut info = Bits::new();
     info.put(BLOCK as u64, 16);
@@ -259,14 +276,12 @@ pub(crate) fn encode_wav(wav: &[u8]) -> Result<Vec<u8>, String> {
     info.put(u64::from(min_frame), 24);
     info.put(u64::from(max_frame), 24);
     info.put(u64::from(pcm.rate), 20);
-    info.put(channels as u64 - 1, 3);
-    info.put(u64::from(bps) - 1, 5);
+    info.put(pcm.channels.len() as u64 - 1, 3);
+    info.put(u64::from(pcm.bits) - 1, 5);
     info.put(total as u64 >> 32, 4);
     info.put(total as u64 & 0xFFFF_FFFF, 32);
     for _ in 0..4 { info.put(0, 32); }
-    out.extend_from_slice(&info.bytes);
-    out.extend_from_slice(&frames);
-    Ok(out)
+    info.bytes
 }
 
 #[cfg(test)]
