@@ -160,90 +160,13 @@ impl Prepared {
         if sprites < MIN_SPRITES {
             return Ok(None);
         }
-        let mut metadata = Metadata {
-            ids: Vec::with_capacity(snapshot.entities.len()),
-            styles: Vec::new(),
-            still: Vec::new(),
-        };
-        let mut style_ids = HashMap::new();
-        let mut poses = Vec::with_capacity(sprites * POSE_VALUES);
-        let mut hidden = HIDDEN.with(|hidden| std::mem::take(&mut *hidden.borrow_mut()));
-        hidden.0 += 1;
-        let pack = hidden.0;
-        for (id, entity) in &snapshot.entities {
-            let index = metadata.ids.len();
-            metadata.ids.push(id);
-            let Some(sprite) = sprite(id, entity) else {
-                continue;
-            };
-            let name = (entity.name != *id).then_some(entity.name.as_str());
-            let SpriteData { asset, size, visible, layer, sheet, frame, opacity, flip_x, order } = sprite;
-            let key = StyleKey {
-                name,
-                asset,
-                size: [size.x.to_bits(), size.y.to_bits()],
-                visible: *visible,
-                layer: *layer,
-                sheet: sheet.map(|sheet| (sheet.columns, sheet.rows)),
-                opacity: opacity.to_bits(),
-                flip_x: *flip_x,
-            };
-            let style = *style_ids.entry(key).or_insert_with(|| {
-                let index = metadata.styles.len();
-                metadata.styles.push(Style { name, sprite: StyleSprite { asset, size: *size, visible: *visible,
-                    layer: *layer, sheet: *sheet, opacity: *opacity, flip_x: *flip_x } });
-                index
-            });
-            let pose = [
-                style as f64,
-                entity.transform.x,
-                entity.transform.y,
-                entity.rotation,
-                entity.scale.x,
-                entity.scale.y,
-                f64::from(*frame),
-                *order,
-            ];
-            let still = !*visible && match hidden.1.get_mut(id.as_str()) {
-                Some(last) => {
-                    let unmoved = same_poses(&last.1, &pose);
-                    *last = (pack, pose);
-                    unmoved
-                }
-                // Newly hidden: still once it holds for a pack.
-                None => { hidden.1.insert(id.clone(), (pack, pose)); false }
-            };
-            if still {
-                metadata.still.push((index, pose));
-            } else {
-                poses.extend_from_slice(&pose);
-            }
-        }
-        hidden.1.retain(|_, (seen, _)| *seen == pack);
-        HIDDEN.with(|slot| *slot.borrow_mut() = hidden);
+        let (metadata, poses) = pack(snapshot, sprites);
         let count = poses.len() / POSE_VALUES;
         let metadata = serde_json::to_vec(&metadata).map_err(|error| error.to_string())?;
         if metadata.len() > MAX_METADATA_BYTES {
             return Ok(None);
         }
-        let (metadata_revision, revision) = LIVE.with(|live| {
-            let live = live.borrow();
-            let previous = live.as_ref();
-            let metadata_revision = match previous {
-                Some(previous) if previous.metadata == metadata => previous.metadata_revision,
-                _ => next_revision(),
-            };
-            let revision = match previous {
-                Some(previous)
-                    if previous.metadata_revision == metadata_revision
-                        && same_poses(&previous.poses, &poses) =>
-                {
-                    previous.revision
-                }
-                _ => next_revision(),
-            };
-            (metadata_revision, revision)
-        });
+        let (metadata_revision, revision) = revisions(&metadata, &poses);
         Ok(Some(Self {
             count,
             metadata,
@@ -256,6 +179,121 @@ impl Prepared {
         LIVE.with(|live| *live.borrow_mut() = prepared);
     }
 }
+/// One pack of the snapshot's entities: every id and each sprite's interned
+/// style go to the metadata, with the hidden sprites that held still; every
+/// other sprite's pose goes to the poses. Remembers this pack's hidden poses.
+fn pack(snapshot: &WorldSnapshot, sprites: usize) -> (Metadata<'_>, Vec<f64>) {
+    let mut metadata = Metadata {
+        ids: Vec::with_capacity(snapshot.entities.len()),
+        styles: Vec::new(),
+        still: Vec::new(),
+    };
+    let mut style_ids = HashMap::new();
+    let mut poses = Vec::with_capacity(sprites * POSE_VALUES);
+    let mut hidden = HIDDEN.with(|hidden| std::mem::take(&mut *hidden.borrow_mut()));
+    hidden.0 += 1;
+    let pack = hidden.0;
+    for (id, entity) in &snapshot.entities {
+        let index = metadata.ids.len();
+        metadata.ids.push(id);
+        let Some(sprite) = sprite(id, entity) else {
+            continue;
+        };
+        let name = (entity.name != *id).then_some(entity.name.as_str());
+        let style = style_index(&mut metadata.styles, &mut style_ids, name, sprite);
+        let pose = [
+            style as f64,
+            entity.transform.x,
+            entity.transform.y,
+            entity.rotation,
+            entity.scale.x,
+            entity.scale.y,
+            f64::from(sprite.frame),
+            sprite.order,
+        ];
+        let still = !sprite.visible && held_still(&mut hidden.1, id, pack, pose);
+        if still {
+            metadata.still.push((index, pose));
+        } else {
+            poses.extend_from_slice(&pose);
+        }
+    }
+    hidden.1.retain(|_, (seen, _)| *seen == pack);
+    HIDDEN.with(|slot| *slot.borrow_mut() = hidden);
+    (metadata, poses)
+}
+
+/// The index of a sprite's style, added on first sight.
+fn style_index<'a>(
+    styles: &mut Vec<Style<'a>>,
+    style_ids: &mut HashMap<StyleKey<'a>, usize>,
+    name: Option<&'a str>,
+    sprite: &'a SpriteData,
+) -> usize {
+    // Every field named, so a new one cannot silently merge two styles.
+    let SpriteData { asset, size, visible, layer, sheet, frame: _, opacity, flip_x, order: _ } = sprite;
+    let key = StyleKey {
+        name,
+        asset,
+        size: [size.x.to_bits(), size.y.to_bits()],
+        visible: *visible,
+        layer: *layer,
+        sheet: sheet.map(|sheet| (sheet.columns, sheet.rows)),
+        opacity: opacity.to_bits(),
+        flip_x: *flip_x,
+    };
+    *style_ids.entry(key).or_insert_with(|| {
+        let index = styles.len();
+        styles.push(Style { name, sprite: StyleSprite { asset, size: *size, visible: *visible,
+            layer: *layer, sheet: *sheet, opacity: *opacity, flip_x: *flip_x } });
+        index
+    })
+}
+
+/// Whether a hidden sprite holds the pose it had in the last pack; remembers
+/// this pack's pose. A newly hidden sprite is still once it holds for a pack.
+fn held_still(
+    hidden: &mut HashMap<String, (u64, [f64; POSE_VALUES])>,
+    id: &str,
+    pack: u64,
+    pose: [f64; POSE_VALUES],
+) -> bool {
+    match hidden.get_mut(id) {
+        Some(last) => {
+            let unmoved = same_poses(&last.1, &pose);
+            *last = (pack, pose);
+            unmoved
+        }
+        None => {
+            hidden.insert(id.to_owned(), (pack, pose));
+            false
+        }
+    }
+}
+
+/// The revisions of a pack: the metadata keeps its revision while its bytes
+/// stay the same, the poses while the metadata's revision and the poses do.
+fn revisions(metadata: &[u8], poses: &[f64]) -> (u64, u64) {
+    LIVE.with(|live| {
+        let live = live.borrow();
+        let previous = live.as_ref();
+        let metadata_revision = match previous {
+            Some(previous) if previous.metadata == metadata => previous.metadata_revision,
+            _ => next_revision(),
+        };
+        let revision = match previous {
+            Some(previous)
+                if previous.metadata_revision == metadata_revision
+                    && same_poses(&previous.poses, poses) =>
+            {
+                previous.revision
+            }
+            _ => next_revision(),
+        };
+        (metadata_revision, revision)
+    })
+}
+
 impl Serialize for Prepared {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
