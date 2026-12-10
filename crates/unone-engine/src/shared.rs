@@ -84,7 +84,8 @@ thread_local! {
 }
 
 /// Pretty JSON of `value`. Kept JSON is compact, and a pretty printer would
-/// copy it as one line, so every [`Shared`] inside is encoded afresh here.
+/// copy it as one line, so every [`Shared`] and every kept observation value
+/// ([`crate::ObservationFields`]) inside is encoded afresh here.
 pub fn pretty_json<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<String> {
     struct Restore(bool);
     impl Drop for Restore {
@@ -96,9 +97,14 @@ pub fn pretty_json<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<Strin
     serde_json::to_string_pretty(value)
 }
 
+/// Whether [`pretty_json`] is writing: kept JSON is then encoded afresh.
+pub(crate) fn expanding() -> bool {
+    EXPAND.with(Cell::get)
+}
+
 impl<T: Serialize> Serialize for Shared<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if EXPAND.with(Cell::get) {
+        if expanding() {
             return self.0.value.serialize(serializer);
         }
         if let Some(json) = self.0.json.get() {
