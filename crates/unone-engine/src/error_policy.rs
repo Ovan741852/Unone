@@ -75,12 +75,15 @@ impl ErrorPolicy {
         self.ui_capacity == UiCapacityPolicy::Fail && self.script_errors == ScriptErrorPolicy::Fail
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::CodedError> {
         if !(1..=Self::MAX_CONSECUTIVE_SCRIPT_ERRORS).contains(&self.max_consecutive_script_errors) {
-            return Err(format!(
-                "ERROR_POLICY_INVALID: max_consecutive_script_errors must be 1..={}, got {}",
-                Self::MAX_CONSECUTIVE_SCRIPT_ERRORS,
-                self.max_consecutive_script_errors
+            return Err(crate::CodedError::new(
+                "ERROR_POLICY_INVALID",
+                format!(
+                    "max_consecutive_script_errors must be 1..={}, got {}",
+                    Self::MAX_CONSECUTIVE_SCRIPT_ERRORS,
+                    self.max_consecutive_script_errors
+                ),
             ));
         }
         Ok(())
@@ -224,7 +227,9 @@ mod tests {
         assert!(!ErrorPolicy::release().is_strict());
         for bad in [0, ErrorPolicy::MAX_CONSECUTIVE_SCRIPT_ERRORS + 1] {
             let policy = ErrorPolicy { max_consecutive_script_errors: bad, ..ErrorPolicy::release() };
-            assert!(policy.validate().unwrap_err().contains("ERROR_POLICY_INVALID"));
+            let error = policy.validate().unwrap_err();
+            assert_eq!(error.code(), "ERROR_POLICY_INVALID");
+            assert_eq!(error.to_string(), format!("ERROR_POLICY_INVALID: max_consecutive_script_errors must be 1..=3600, got {bad}"));
         }
         assert!(serde_json::from_value::<ErrorPolicy>(serde_json::json!({"ui_capacity":"truncate"})).is_err());
         assert!(serde_json::from_value::<ErrorPolicy>(serde_json::json!({"retry":true})).is_err());

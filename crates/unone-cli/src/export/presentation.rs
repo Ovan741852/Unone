@@ -83,7 +83,7 @@ pub(super) fn apply_startup_screen(mut index: String, startup: Option<&crate::ho
     if let Some(background) = &startup.background {
         // The page's own colours suit its dark default; a light background also
         // gets the theme's darker bar and error colours (unone_engine::StartupTheme).
-        let theme = unone_engine::StartupTheme::for_background(Some(background)).map_err(anyhow::Error::msg)?;
+        let theme = unone_engine::StartupTheme::for_background(Some(background))?;
         let color = unone_engine::hex_color;
         let mut css = format!("#unone-startup{{--startup-bg:{};--startup-fg:{}", color(theme.background), color(theme.foreground));
         if theme.is_light() {

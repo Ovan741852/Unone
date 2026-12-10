@@ -112,7 +112,7 @@ impl StartupScreen {
             );
         }
         if let Some(color) = &self.background {
-            unone_engine::StartupTheme::for_background(Some(color)).map_err(anyhow::Error::msg)?;
+            unone_engine::StartupTheme::for_background(Some(color))?;
         }
         Ok(())
     }
@@ -197,7 +197,7 @@ impl PresentationSettings {
         }
         physical_input::validate(self.physical_input, self.renderer_mode == RendererMode::Official)?;
         if let Some(policy) = self.error_policy {
-            policy.validate().map_err(anyhow::Error::msg)?;
+            policy.validate()?;
         }
         if let Some(keys) = &self.observation_keys {
             let distinct: std::collections::BTreeSet<&str> = keys.iter().map(String::as_str).collect();

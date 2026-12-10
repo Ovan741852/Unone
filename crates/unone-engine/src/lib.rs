@@ -132,6 +132,8 @@ mod ui;
 mod ui_cursor;
 pub use ui::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform, UiPublishError, UiRejection};
 pub use ui_cursor::{CursorFilter, UiCursor};
+mod coded_error;
+pub use coded_error::CodedError;
 mod error_policy;
 pub use error_policy::{ErrorPolicy, RecoveredErrors, ScriptErrorPolicy, ScriptErrorRecord, UiCapacityPolicy};
 mod startup_theme;

@@ -103,7 +103,7 @@ impl HostProject {
         let script_bytecode = self.staged_script_bytecode(&mut data)?;
         let script_module_bytecode = self.staged_module_bytecode(&mut data)?;
         let error_policy = self.error_policy.unwrap_or_default();
-        error_policy.validate().map_err(invalid)?;
+        error_policy.validate().map_err(|error| invalid(error.into()))?;
         let scene = self.scene.as_deref().map(|raw| crate::parse_scene_fragment(raw.get())).transpose()?;
         EngineRuntime::load_source_project(SourceProject {
             config: self.config,

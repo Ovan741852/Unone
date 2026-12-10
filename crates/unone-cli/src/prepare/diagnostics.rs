@@ -2,7 +2,7 @@
 //! a host needs, and recovery commands that work without the CLI on PATH.
 use serde_json::json;
 use std::path::Path;
-use unone_engine::{ActionSuggestion, Diagnostic};
+use unone_engine::{ActionSuggestion, CodedError, Diagnostic};
 
 use super::{RuntimeRequest, SCHEMA};
 use crate::sdk;
@@ -107,18 +107,8 @@ pub(super) fn prepare_diagnostic(
     recovery: &str,
 ) -> Diagnostic {
     let raw = format!("{error:#}");
-    let cause_code = if error.is::<sdk::RuntimeUnavailable>() {
-        "SDK_RUNTIME_UNAVAILABLE"
-    } else {
-        raw.split(|character: char| character == ':' || character.is_whitespace())
-            .next()
-            .filter(|code| {
-                !code.is_empty()
-                    && code.chars().all(|character| character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit())
-            })
-            .unwrap_or("PROJECT_PREPARE_FAILED")
-    };
-    let mut diagnostic = Diagnostic::error(cause_code, format!("Project prepare {stage} failed"), format!("{raw}. Recovery: {recovery}"));
+    let mut diagnostic =
+        Diagnostic::error(cause_code(error), format!("Project prepare {stage} failed"), format!("{raw}. Recovery: {recovery}"));
     diagnostic.facts = json!({
         "schema": SCHEMA,
         "stage": stage,
@@ -141,4 +131,63 @@ pub(super) fn prepare_diagnostic(
         command: Some(command),
     });
     diagnostic
+}
+/// The code a stage failed with, read from the error's type, never its text:
+/// SDK_RUNTIME_UNAVAILABLE for a runtime selection that found nothing, else
+/// the code of the outermost [`CodedError`] in the chain, even beneath context
+/// that adds only words, and PROJECT_PREPARE_FAILED for anything uncoded, such
+/// as an I/O or JSON error, whatever its message starts with.
+fn cause_code(error: &anyhow::Error) -> &str {
+    if error.is::<sdk::RuntimeUnavailable>() {
+        "SDK_RUNTIME_UNAVAILABLE"
+    } else {
+        error.downcast_ref::<CodedError>().map_or("PROJECT_PREPARE_FAILED", CodedError::code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    fn code_of(error: anyhow::Error) -> String {
+        cause_code(&error).to_owned()
+    }
+
+    fn io_error() -> std::io::Error {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "gone")
+    }
+
+    #[test]
+    fn the_code_comes_from_the_outermost_coded_layer() {
+        let coded = || CodedError::new("SDK_RUNTIME_HASH_MISMATCH", "runtime/web.wasm");
+        assert_eq!(code_of(coded().into()), "SDK_RUNTIME_HASH_MISMATCH");
+        assert_eq!(code_of(CodedError::bare("SDK_DUPLICATE_PATH").into()), "SDK_DUPLICATE_PATH");
+        // Context that adds only words keeps the code beneath it, as it keeps a missing runtime.
+        assert_eq!(code_of(anyhow::Error::new(coded()).context("Reading the SDK")), "SDK_RUNTIME_HASH_MISMATCH");
+        // A coded context names the failure, whatever it wraps.
+        assert_eq!(code_of(Err::<(), _>(io_error()).context(CodedError::bare("SDK_FILE_MISSING")).unwrap_err()), "SDK_FILE_MISSING");
+        let both = anyhow::Error::new(coded()).context(CodedError::new("PREPARE_RUNTIME_DESCRIPTOR_INVALID", "missing a"));
+        assert_eq!(code_of(both), "PREPARE_RUNTIME_DESCRIPTOR_INVALID");
+        let option = None::<()>.context(CodedError::bare("SDK_RUNTIME_FILES_REQUIRED")).unwrap_err();
+        assert_eq!(code_of(option), "SDK_RUNTIME_FILES_REQUIRED");
+    }
+
+    #[test]
+    fn a_message_that_starts_with_capitals_names_no_code() {
+        let eof = serde_json::from_slice::<serde_json::Value>(b"").unwrap_err();
+        assert!(eof.to_string().starts_with("EOF while parsing"), "{eof}");
+        assert_eq!(code_of(eof.into()), "PROJECT_PREPARE_FAILED");
+        // An engine explanation passed on without its code reads `<path>: <error>`.
+        let root = tempfile::tempdir().unwrap();
+        let missing = root.path().join("missing");
+        let explanation = unone_engine::ProjectPaths::discover(&missing).unwrap_err().explanation;
+        assert!(explanation.starts_with(&missing.display().to_string()), "{explanation}");
+        assert_eq!(code_of(anyhow::anyhow!(explanation)), "PROJECT_PREPARE_FAILED");
+        for text in [r"C:\sdk\runtime.json: access denied", "SDK_HASH_MISMATCH: untrusted file", "A rollback restore calls Game.loadState"]
+        {
+            assert_eq!(code_of(anyhow::anyhow!(text)), "PROJECT_PREPARE_FAILED", "{text}");
+        }
+        assert_eq!(code_of(anyhow::Error::new(io_error()).context("SDK_FILE_MISSING")), "PROJECT_PREPARE_FAILED");
+    }
 }

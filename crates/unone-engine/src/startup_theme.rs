@@ -22,10 +22,11 @@ impl StartupTheme {
     /// The theme for a declared `#rrggbb` background, or the players' own
     /// when none is declared. The text turns dark when dark text contrasts
     /// more with the background (WCAG relative luminance).
-    pub fn for_background(background: Option<&str>) -> Result<Self, String> {
+    pub fn for_background(background: Option<&str>) -> Result<Self, crate::CodedError> {
         let Some(text) = background else { return Ok(STARTUP_DARK) };
-        let background = parse_hex_color(text)
-            .ok_or_else(|| format!("STARTUP_BACKGROUND_INVALID: startup.background must be a #rrggbb colour: {text}"))?;
+        let background = parse_hex_color(text).ok_or_else(|| {
+            crate::CodedError::new("STARTUP_BACKGROUND_INVALID", format!("startup.background must be a #rrggbb colour: {text}"))
+        })?;
         let luminance = relative_luminance(background);
         let dark = (luminance + 0.05) / (relative_luminance(LIGHT_FOREGROUND) + 0.05);
         let light = (relative_luminance(STARTUP_DARK.foreground) + 0.05) / (luminance + 0.05);
@@ -75,7 +76,9 @@ mod tests {
         assert_eq!(StartupTheme { background: STARTUP_DARK.background, ..dark }, STARTUP_DARK);
         assert_eq!(StartupTheme::for_background(None).unwrap(), STARTUP_DARK);
         for invalid in ["teal", "#12345", "#1234567", "123456", "#12345g", "#ééé"] {
-            assert!(StartupTheme::for_background(Some(invalid)).unwrap_err().contains("STARTUP_BACKGROUND_INVALID"), "{invalid}");
+            let error = StartupTheme::for_background(Some(invalid)).unwrap_err();
+            assert_eq!(error.code(), "STARTUP_BACKGROUND_INVALID", "{invalid}");
+            assert_eq!(error.to_string(), format!("STARTUP_BACKGROUND_INVALID: startup.background must be a #rrggbb colour: {invalid}"));
         }
     }
 }
