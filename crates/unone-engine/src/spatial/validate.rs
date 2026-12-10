@@ -4,6 +4,7 @@ use super::{
     cpu::{dot, eligible},
     *,
 };
+use crate::diagnostics::InputDiagnostic;
 
 fn validate_point(point: [f32; 3], label: &str) -> Result<(), String> {
     if point.iter().any(|value| !value.is_finite() || value.abs() > MAX_COORDINATE) {
@@ -25,17 +26,14 @@ pub fn validate_bodies(bodies: &[SpatialBody]) -> Result<(), String> {
 
 // Labels are built only on failure: validators run over up to MAX_BODIES
 // records per batch, and eager path strings dominated their allocation cost.
-pub(super) fn point_detailed(
-    point: [f32; 3],
-    labels: impl FnOnce() -> (String, String),
-) -> Result<(), crate::diagnostics::InputDiagnostic> {
+pub(super) fn point_detailed(point: [f32; 3], labels: impl FnOnce() -> (String, String)) -> Result<(), InputDiagnostic> {
     if point.iter().all(|value| value.is_finite() && value.abs() <= MAX_COORDINATE) {
         return Ok(());
     }
     let (legacy, path) = labels();
     if let Err(message) = validate_point(point, &legacy) {
         let actual = point.iter().map(|value| finite_fact(*value)).collect::<Vec<_>>();
-        return Err(crate::diagnostics::InputDiagnostic::new(
+        return Err(InputDiagnostic::new(
             message,
             path,
             serde_json::json!(actual),
@@ -49,23 +47,17 @@ fn finite_fact(value: f32) -> serde_json::Value {
     if value.is_finite() { serde_json::json!(value) } else { serde_json::json!(value.to_string()) }
 }
 
-fn radius_detailed(radius: f32, labels: impl FnOnce() -> (String, String)) -> Result<(), crate::diagnostics::InputDiagnostic> {
+fn radius_detailed(radius: f32, labels: impl FnOnce() -> (String, String)) -> Result<(), InputDiagnostic> {
     if radius.is_finite() && (0.0..=MAX_COORDINATE).contains(&radius) {
         return Ok(());
     }
     let (legacy, path) = labels();
     validate_radius(radius, &legacy).map_err(|message| {
-        crate::diagnostics::InputDiagnostic::new(
-            message,
-            path,
-            finite_fact(radius),
-            serde_json::json!({"finite":true,"min":0,"max":MAX_COORDINATE}),
-        )
+        InputDiagnostic::new(message, path, finite_fact(radius), serde_json::json!({"finite":true,"min":0,"max":MAX_COORDINATE}))
     })
 }
 
-pub(crate) fn validate_bodies_detailed(bodies: &[SpatialBody]) -> Result<(), crate::diagnostics::InputDiagnostic> {
-    use crate::diagnostics::InputDiagnostic;
+pub(crate) fn validate_bodies_detailed(bodies: &[SpatialBody]) -> Result<(), InputDiagnostic> {
     if bodies.len() > MAX_BODIES {
         return Err(InputDiagnostic::new(
             format!("body count exceeds {MAX_BODIES}"),
@@ -100,8 +92,7 @@ pub fn validate_batch(batch: &SpatialBatch) -> Result<(), String> {
     validate_batch_detailed(batch).map_err(|issue| issue.message)
 }
 
-pub(crate) fn validate_batch_detailed(batch: &SpatialBatch) -> Result<(), crate::diagnostics::InputDiagnostic> {
-    use crate::diagnostics::InputDiagnostic;
+pub(crate) fn validate_batch_detailed(batch: &SpatialBatch) -> Result<(), InputDiagnostic> {
     validate_bodies_detailed(&batch.bodies)?;
     if batch.queries.len() > MAX_QUERIES {
         return Err(InputDiagnostic::new(
@@ -147,11 +138,7 @@ pub fn validate_result(batch: &SpatialBatch, result: &SpatialBatchResult) -> Res
     validate_result_detailed(batch, result).map_err(|issue| issue.message)
 }
 
-pub(crate) fn validate_result_detailed(
-    batch: &SpatialBatch,
-    result: &SpatialBatchResult,
-) -> Result<(), crate::diagnostics::InputDiagnostic> {
-    use crate::diagnostics::InputDiagnostic;
+pub(crate) fn validate_result_detailed(batch: &SpatialBatch, result: &SpatialBatchResult) -> Result<(), InputDiagnostic> {
     validate_batch_detailed(batch)?;
     if result.version != batch.version {
         return Err(InputDiagnostic::new(
@@ -171,77 +158,96 @@ pub(crate) fn validate_result_detailed(
     }
     let bodies: HashMap<_, _> = batch.bodies.iter().map(|body| (body.id, body)).collect();
     for (index, (query, output)) in batch.queries.iter().zip(&result.results).enumerate() {
-        let n = index + 1;
-        let path = || format!("result.results[{n}].hits");
-        let (mask, exclude_id, max_hits, is_sweep) = match query {
-            SpatialQuery::Nearest { mask, exclude_id, .. } => (*mask, *exclude_id, 1, false),
-            SpatialQuery::OverlapSphere { mask, exclude_id, .. } => (*mask, *exclude_id, MAX_HITS, false),
-            SpatialQuery::SweepSphere { mask, exclude_id, .. } => (*mask, *exclude_id, 1, true),
-        };
-        if output.hits.len() > max_hits {
+        validate_query_hits(index + 1, query, &output.hits, &bodies)?;
+    }
+    Ok(())
+}
+
+/// The hits of the `n`th (one-based) query: within its hit limit, then per hit
+/// a submitted body that passes the query's filter, in ascending ID order,
+/// with a valid contact.
+fn validate_query_hits(
+    n: usize,
+    query: &SpatialQuery,
+    hits: &[SpatialHit],
+    bodies: &HashMap<u32, &SpatialBody>,
+) -> Result<(), InputDiagnostic> {
+    let path = || format!("result.results[{n}].hits");
+    let (mask, exclude_id, max_hits, is_sweep) = match query {
+        SpatialQuery::Nearest { mask, exclude_id, .. } => (*mask, *exclude_id, 1, false),
+        SpatialQuery::OverlapSphere { mask, exclude_id, .. } => (*mask, *exclude_id, MAX_HITS, false),
+        SpatialQuery::SweepSphere { mask, exclude_id, .. } => (*mask, *exclude_id, 1, true),
+    };
+    if hits.len() > max_hits {
+        return Err(InputDiagnostic::new(
+            format!("spatial result[{n}] exceeds {max_hits} hits"),
+            path(),
+            serde_json::json!(hits.len()),
+            serde_json::json!({"max_count":max_hits}),
+        ));
+    }
+    let mut previous_id = None;
+    for (hit_index, hit) in hits.iter().enumerate() {
+        let path = || format!("{}[{}]", path(), hit_index + 1);
+        let Some(body) = bodies.get(&hit.id) else {
             return Err(InputDiagnostic::new(
-                format!("spatial result[{n}] exceeds {max_hits} hits"),
-                path(),
-                serde_json::json!(output.hits.len()),
-                serde_json::json!({"max_count":max_hits}),
+                format!("spatial result[{n}] contains an unknown body ID"),
+                format!("{}.id", path()),
+                serde_json::json!(hit.id),
+                serde_json::json!("an ID present in the submitted batch"),
+            ));
+        };
+        if !eligible(body, mask, exclude_id) {
+            return Err(InputDiagnostic::new(
+                format!("spatial result[{n}] violates its body filter"),
+                format!("{}.id", path()),
+                serde_json::json!(hit.id),
+                serde_json::json!({"mask":mask,"exclude_id":exclude_id}),
             ));
         }
-        let mut previous_id = None;
-        for (hit_index, hit) in output.hits.iter().enumerate() {
-            let path = || format!("{}[{}]", path(), hit_index + 1);
-            let Some(body) = bodies.get(&hit.id) else {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] contains an unknown body ID"),
-                    format!("{}.id", path()),
-                    serde_json::json!(hit.id),
-                    serde_json::json!("an ID present in the submitted batch"),
-                ));
-            };
-            if !eligible(body, mask, exclude_id) {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] violates its body filter"),
-                    format!("{}.id", path()),
-                    serde_json::json!(hit.id),
-                    serde_json::json!({"mask":mask,"exclude_id":exclude_id}),
-                ));
-            }
-            if previous_id.is_some_and(|previous| hit.id <= previous) {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] IDs must be unique and ascending"),
-                    format!("{}.id", path()),
-                    serde_json::json!(hit.id),
-                    serde_json::json!({"greater_than":previous_id}),
-                ));
-            }
-            previous_id = Some(hit.id);
-            if !hit.distance.is_finite() || hit.distance < 0.0 {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] distance must be finite and nonnegative"),
-                    format!("{}.distance", path()),
-                    finite_fact(hit.distance),
-                    serde_json::json!({"finite":true,"min":0}),
-                ));
-            }
-            if !hit.fraction.is_finite() || !(0.0..=1.0).contains(&hit.fraction) || (!is_sweep && hit.fraction != 0.0) {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] contains an invalid fraction"),
-                    format!("{}.fraction", path()),
-                    finite_fact(hit.fraction),
-                    serde_json::json!({"finite":true,"min":0,"max":if is_sweep{1}else{0}}),
-                ));
-            }
-            if hit.point.iter().any(|value| !value.is_finite() || value.abs() > MAX_COORDINATE * 2.0)
-                || hit.normal.iter().any(|value| !value.is_finite())
-                || (dot(hit.normal, hit.normal) - 1.0).abs() > 0.002
-            {
-                return Err(InputDiagnostic::new(
-                    format!("spatial result[{n}] contains invalid contact geometry"),
-                    path(),
-                    serde_json::json!({"point":hit.point.map(finite_fact),"normal":hit.normal.map(finite_fact)}),
-                    serde_json::json!({"finite":true,"point_abs_max":MAX_COORDINATE*2.0,"unit_normal_tolerance":0.002}),
-                ));
-            }
+        if previous_id.is_some_and(|previous| hit.id <= previous) {
+            return Err(InputDiagnostic::new(
+                format!("spatial result[{n}] IDs must be unique and ascending"),
+                format!("{}.id", path()),
+                serde_json::json!(hit.id),
+                serde_json::json!({"greater_than":previous_id}),
+            ));
         }
+        previous_id = Some(hit.id);
+        validate_hit_contact(n, hit, is_sweep, path)?;
+    }
+    Ok(())
+}
+
+/// A hit's distance, fraction (nonzero only for sweeps) and contact geometry;
+/// `path` names the hit and is built only on failure.
+fn validate_hit_contact(n: usize, hit: &SpatialHit, is_sweep: bool, path: impl Fn() -> String) -> Result<(), InputDiagnostic> {
+    if !hit.distance.is_finite() || hit.distance < 0.0 {
+        return Err(InputDiagnostic::new(
+            format!("spatial result[{n}] distance must be finite and nonnegative"),
+            format!("{}.distance", path()),
+            finite_fact(hit.distance),
+            serde_json::json!({"finite":true,"min":0}),
+        ));
+    }
+    if !hit.fraction.is_finite() || !(0.0..=1.0).contains(&hit.fraction) || (!is_sweep && hit.fraction != 0.0) {
+        return Err(InputDiagnostic::new(
+            format!("spatial result[{n}] contains an invalid fraction"),
+            format!("{}.fraction", path()),
+            finite_fact(hit.fraction),
+            serde_json::json!({"finite":true,"min":0,"max":if is_sweep{1}else{0}}),
+        ));
+    }
+    if hit.point.iter().any(|value| !value.is_finite() || value.abs() > MAX_COORDINATE * 2.0)
+        || hit.normal.iter().any(|value| !value.is_finite())
+        || (dot(hit.normal, hit.normal) - 1.0).abs() > 0.002
+    {
+        return Err(InputDiagnostic::new(
+            format!("spatial result[{n}] contains invalid contact geometry"),
+            path(),
+            serde_json::json!({"point":hit.point.map(finite_fact),"normal":hit.normal.map(finite_fact)}),
+            serde_json::json!({"finite":true,"point_abs_max":MAX_COORDINATE*2.0,"unit_normal_tolerance":0.002}),
+        ));
     }
     Ok(())
 }
