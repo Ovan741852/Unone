@@ -2,6 +2,8 @@
 //! Action names and the meaning of held/pressed state belong to the caller.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use winit::keyboard::{KeyCode, PhysicalKey};
+
 #[derive(Default)]
 pub(crate) struct ActionQueue {
     physical: BTreeSet<&'static str>,
@@ -43,6 +45,57 @@ impl ActionQueue {
         self.physical.clear();
         self.presented.clear();
         self.pending.clear();
+    }
+}
+
+// Physical host keys are neutral action names; games map them to controls.
+pub(crate) fn key_action(key: PhysicalKey) -> Option<&'static str> {
+    match key {
+        PhysicalKey::Code(code) => match code {
+            KeyCode::ArrowLeft => Some("Left"), KeyCode::ArrowRight => Some("Right"),
+            KeyCode::ArrowUp => Some("Up"), KeyCode::ArrowDown => Some("Down"),
+            KeyCode::Delete => Some("Delete"), KeyCode::PageDown => Some("PageDown"),
+            KeyCode::ShiftLeft => Some("ShiftLeft"), KeyCode::ShiftRight => Some("ShiftRight"),
+            KeyCode::ControlLeft => Some("ControlLeft"), KeyCode::ControlRight => Some("ControlRight"),
+            KeyCode::AltLeft => Some("AltLeft"), KeyCode::AltRight => Some("AltRight"),
+            KeyCode::Numpad8 => Some("Numpad8"), KeyCode::Numpad2 => Some("Numpad2"),
+            KeyCode::Numpad4 => Some("Numpad4"), KeyCode::Numpad6 => Some("Numpad6"),
+            KeyCode::Numpad7 => Some("Numpad7"), KeyCode::Numpad9 => Some("Numpad9"),
+            KeyCode::Minus => Some("Minus"), KeyCode::Equal => Some("Equal"),
+            KeyCode::KeyA => Some("A"), KeyCode::KeyB => Some("B"), KeyCode::KeyC => Some("C"),
+            KeyCode::KeyD => Some("D"), KeyCode::KeyE => Some("E"), KeyCode::KeyF => Some("F"),
+            KeyCode::KeyG => Some("G"), KeyCode::KeyH => Some("H"), KeyCode::KeyI => Some("I"),
+            KeyCode::KeyJ => Some("J"), KeyCode::KeyK => Some("K"), KeyCode::KeyL => Some("L"),
+            KeyCode::KeyM => Some("M"), KeyCode::KeyN => Some("N"), KeyCode::KeyO => Some("O"),
+            KeyCode::KeyP => Some("P"), KeyCode::KeyQ => Some("Q"), KeyCode::KeyR => Some("R"),
+            KeyCode::KeyS => Some("S"), KeyCode::KeyT => Some("T"), KeyCode::KeyU => Some("U"),
+            KeyCode::KeyV => Some("V"), KeyCode::KeyW => Some("W"), KeyCode::KeyX => Some("X"),
+            KeyCode::KeyY => Some("Y"), KeyCode::KeyZ => Some("Z"),
+            KeyCode::Digit0 => Some("0"), KeyCode::Digit1 => Some("1"), KeyCode::Digit2 => Some("2"),
+            KeyCode::Digit3 => Some("3"), KeyCode::Digit4 => Some("4"), KeyCode::Digit5 => Some("5"),
+            KeyCode::Digit6 => Some("6"), KeyCode::Digit7 => Some("7"), KeyCode::Digit8 => Some("8"),
+            KeyCode::Digit9 => Some("9"), KeyCode::Space => Some("Space"), KeyCode::Enter => Some("Enter"),
+            KeyCode::Escape => Some("Escape"), KeyCode::Insert => Some("Insert"),
+            KeyCode::Home => Some("Home"), KeyCode::PageUp => Some("PageUp"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    #[test]
+    fn physical_keys_have_game_neutral_names() {
+        use winit::keyboard::{KeyCode, PhysicalKey};
+        for (key, name) in [(KeyCode::KeyW,"W"), (KeyCode::KeyQ,"Q"),
+            (KeyCode::KeyT,"T"), (KeyCode::KeyG,"G"), (KeyCode::ArrowUp,"Up"),
+            (KeyCode::ArrowDown,"Down"), (KeyCode::ArrowLeft,"Left"),
+            (KeyCode::Space,"Space"), (KeyCode::Digit1,"1"), (KeyCode::Escape,"Escape"),
+            (KeyCode::Insert,"Insert"), (KeyCode::Home,"Home"), (KeyCode::PageUp,"PageUp")] {
+            assert_eq!(super::key_action(PhysicalKey::Code(key)), Some(name));
+        }
+        assert_eq!(super::key_action(PhysicalKey::Code(KeyCode::F12)), None);
     }
 }
 

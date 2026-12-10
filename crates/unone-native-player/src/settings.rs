@@ -1,0 +1,152 @@
+//! What run settings imply (a tool run, the seed, the Windows GPU memory
+//! profile) and how the desktop command line sets them.
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde_json::Value;
+use unone_engine::WindowsGpuMemory;
+
+use crate::{R, Settings};
+
+/// Replay, headless, frame- or time-limited measurement and capture runs. They
+/// keep a fixed seed and the strict error policy, and never touch the save.
+pub(crate) fn tool_run(settings: &Settings) -> bool {
+    settings.input_sequence.is_some() || settings.headless || settings.frames > 0
+        || settings.measure_seconds > 0. || settings.capture_dir.is_some()
+}
+/// Interactive play draws a fresh seed per launch, like the official Web player,
+/// so shipped games do not repeat the same api.random rolls. Tool runs (replay,
+/// headless, frame- or time-limited measurement, capture) keep the fixed seed 42
+/// so reports and digests stay comparable. An explicit seed always wins.
+pub(crate) fn resolve_seed(settings: &Settings) -> u64 {
+    if let Some(seed) = settings.seed {
+        return seed;
+    }
+    if tool_run(settings) {
+        return 42;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    // RandomState is keyed from OS randomness per process; no extra dependency.
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod seed_tests {
+    use super::{Settings, resolve_seed};
+
+    #[test]
+    fn play_draws_a_session_seed_while_tool_runs_and_explicit_seeds_are_fixed() {
+        let play = Settings::default();
+        assert_ne!(resolve_seed(&play), resolve_seed(&play));
+        assert_eq!(resolve_seed(&Settings { seed: Some(7), headless: true, ..Default::default() }), 7);
+        for tool in [
+            Settings { headless: true, ..Default::default() },
+            Settings { frames: 180, ..Default::default() },
+            Settings { measure_seconds: 5., ..Default::default() },
+            Settings { input_sequence: Some("inputs.json".into()), ..Default::default() },
+            Settings { capture_dir: Some("captures".into()), ..Default::default() },
+        ] {
+            assert_eq!(resolve_seed(&tool), 42);
+        }
+        // Exported packages no longer pin a seed, so shipped play is random.
+        let exported: Settings = serde_json::from_str(r#"{"frames":0,"warmup":60,"headless":false,"fixed_tick":false}"#).unwrap();
+        assert_eq!(exported.seed, None);
+    }
+}
+
+pub(crate) fn windows_gpu_memory(presentation: &Value) -> R<WindowsGpuMemory> {
+    let Some(profile) = presentation.get(WindowsGpuMemory::CONFIG_KEY) else {
+        return Ok(WindowsGpuMemory::default());
+    };
+    if !cfg!(target_os = "windows") {
+        return Err("WINDOWS_GPU_MEMORY_UNSUPPORTED: this player is not running on Windows".into());
+    }
+    WindowsGpuMemory::deserialize(profile)
+        .map_err(|error| format!("WINDOWS_GPU_MEMORY_INVALID: {error}"))
+}
+
+
+/// Parse the desktop command line. `root` is the package directory unless
+/// `--root` names another.
+pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Settings, Option<PathBuf>)> {
+    let mut settings = Settings {
+        warmup: 60,
+        ..Default::default()
+    };
+    let mut report = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--disable-lod" => settings.disable_lod = true,
+            "--freeze-simulation" => settings.freeze_simulation = true,
+            "--headless" => settings.headless = true,
+            "--fixed-tick" => settings.fixed_tick = true,
+            "--seconds" | "--capture-dir" | "--root" | "--frames" | "--warmup" | "--seed"
+            | "--report" | "--prewarm-ticks" | "--width" | "--height" | "--input-sequence" | "--spatial-backend"
+            | "--save" | "--error-policy" => {
+                let key = &args[i];
+                i += 1;
+                let v = args.get(i).ok_or("NATIVE_ARGUMENT_VALUE_REQUIRED")?;
+                match key.as_str() {
+                    "--spatial-backend" => settings.spatial_backend = Some(v.clone()),
+                    "--error-policy" => settings.error_policy = Some(v.clone()),
+                    "--root" => root = v.into(),
+                    "--report" => report = Some(PathBuf::from(v)),
+                    "--save" => settings.save = Some(PathBuf::from(v)),
+                    "--input-sequence" => settings.input_sequence = Some(PathBuf::from(v)),
+                    "--width" | "--height" => {
+                        let pixels: u32 = v.parse().map_err(|_| "INVALID_WINDOW_SIZE")?;
+                        if !(180..=7680).contains(&pixels) { return Err("INVALID_WINDOW_SIZE: use 180..7680 pixels".into()); }
+                        if key == "--width" { settings.width = Some(pixels); }
+                        else { settings.height = Some(pixels); }
+                    }
+                    "--seconds" => {
+                        settings.measure_seconds =
+                            v.parse().map_err(|_| "INVALID_MEASUREMENT_DURATION")?
+                    }
+                    "--capture-dir" => settings.capture_dir = Some(PathBuf::from(v)),
+                    "--prewarm-ticks" => {
+                        settings.prewarm_ticks = v.parse().map_err(|_| "INVALID_PREWARM")?
+                    }
+                    "--frames" => settings.frames = v.parse().map_err(|_| "INVALID_FRAMES")?,
+                    "--warmup" => settings.warmup = v.parse().map_err(|_| "INVALID_WARMUP")?,
+                    _ => settings.seed = Some(v.parse().map_err(|_| "INVALID_SEED")?),
+                }
+            }
+            _ => return Err(format!("NATIVE_ARGUMENT_UNKNOWN: {}", args[i])),
+        }
+        i += 1;
+    }
+    if settings.headless && settings.measure_seconds > 0. {
+        return Err("HEADLESS_REQUIRES_FRAME_LIMIT: use --frames instead of --seconds".into());
+    }
+    if settings.capture_dir.is_some() && settings.frames == 0 && settings.measure_seconds == 0. {
+        return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());
+    }
+    Ok((root, settings, report))
+}
+
+#[cfg(test)]
+mod gpu_memory_tests {
+    use serde_json::{Value, json};
+    use unone_engine::WindowsGpuMemory;
+
+    use super::windows_gpu_memory;
+
+    #[test]
+    fn windows_gpu_memory_requires_an_explicit_supported_profile() {
+        assert_eq!(windows_gpu_memory(&json!({})).unwrap(), WindowsGpuMemory::Performance);
+        let compact = windows_gpu_memory(&json!({"windows_gpu_memory":"memory_usage"}));
+        if cfg!(target_os = "windows") {
+            assert_eq!(compact.unwrap(), WindowsGpuMemory::MemoryUsage);
+            assert_eq!(windows_gpu_memory(&json!({"windows_gpu_memory":"performance"})).unwrap(), WindowsGpuMemory::Performance);
+            for invalid in [Value::Null, json!(true), json!("balanced")] {
+                assert!(windows_gpu_memory(&json!({"windows_gpu_memory":invalid})).unwrap_err().starts_with("WINDOWS_GPU_MEMORY_INVALID"));
+            }
+        } else {
+            assert!(compact.unwrap_err().starts_with("WINDOWS_GPU_MEMORY_UNSUPPORTED"));
+        }
+    }
+}
