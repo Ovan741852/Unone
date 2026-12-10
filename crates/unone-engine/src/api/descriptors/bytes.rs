@@ -59,6 +59,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     ]
 }
 
+/// The descriptor table for the `api.bytes` views (span, equals, equalsRange, yuv420ToRgba); order is catalogue order.
 pub(super) fn views() -> Vec<ApiDescriptor> {
     vec![
         descriptor(

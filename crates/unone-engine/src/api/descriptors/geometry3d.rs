@@ -4,6 +4,7 @@
 use super::{descriptor, parameter};
 use crate::api::ApiDescriptor;
 
+/// The descriptor table for `api.geometry3d`; order is catalogue order.
 pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     vec![
         descriptor(
