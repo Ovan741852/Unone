@@ -172,7 +172,7 @@ fn overlap_capacity_is_exact_and_overflow_is_an_error() {
     .unwrap();
     assert_eq!(at_limit.results[0].hits.len(), MAX_HITS);
     let error = execute_cpu(&batch(bodies, vec![overlap([0.0; 3], 0.0)])).unwrap_err();
-    assert!(error.contains("overlap exceeds 64 hits"));
+    assert_eq!(error, "queries[1] overlap exceeds 64 hits");
 }
 
 #[test]

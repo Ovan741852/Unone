@@ -318,7 +318,7 @@ mod tests {
         let profile = jobs.profile();
         let mut invalid = body(4, 0.0);
         invalid.radius = f32::NAN;
-        assert_eq!(jobs.update(id, vec![invalid]).unwrap_err(), "bodies[0].radius must be finite and in 0..=1000000");
+        assert_eq!(jobs.update(id, vec![invalid]).unwrap_err(), "bodies[1].radius must be finite and in 0..=1000000");
         let diagnostic = jobs.last_diagnostic().unwrap();
         assert_eq!(diagnostic.code, "SPATIAL_INPUT_INVALID");
         assert_eq!(diagnostic.operation, "spatial.update");

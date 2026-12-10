@@ -132,7 +132,7 @@ pub fn execute_cpu(batch: &SpatialBatch) -> Result<SpatialBatchResult, String> {
                 mask,
                 exclude_id,
             } => overlaps(candidates(*mask, *exclude_id), *center, *radius)
-                .ok_or_else(|| format!("queries[{query_index}] overlap exceeds {MAX_HITS} hits"))?,
+                .ok_or_else(|| format!("queries[{}] overlap exceeds {MAX_HITS} hits", query_index + 1))?,
             SpatialQuery::SweepSphere {
                 from,
                 to,
