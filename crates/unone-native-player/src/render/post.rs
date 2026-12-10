@@ -50,6 +50,10 @@ struct PostTargets {
 
 impl PostChain {
     const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+    /// Presentation Bloom's extract params: threshold and threshold + 0.4.
+    const PRESENTATION_EXTRACT: [f32; 4] = [0.55, 0.95, 0., 0.];
+    /// Presentation Bloom's composite params: strength, and no tone mapping.
+    const PRESENTATION_COMPOSITE: [f32; 4] = [0.75, 0., 0., 0.];
 
     fn texture(
         device: &wgpu::Device,
@@ -275,10 +279,10 @@ impl PostChain {
         });
         let (w, h) = (width.max(1) as f32, height.max(1) as f32);
         let mut bloom = Self {
-            params_extract: Self::uniform(device, "native-bloom-extract-params", &[0.55, 0.95, 0., 0.]),
+            params_extract: Self::uniform(device, "native-bloom-extract-params", &Self::PRESENTATION_EXTRACT),
             params_blur_h: Self::uniform(device, "native-bloom-blur-h-params", &[1., 0., 0., 0.]),
             params_blur_v: Self::uniform(device, "native-bloom-blur-v-params", &[0., 1., 0., 0.]),
-            params_composite: Self::uniform(device, "native-bloom-composite-params", &[0.75, 0., 0., 0.]),
+            params_composite: Self::uniform(device, "native-bloom-composite-params", &Self::PRESENTATION_COMPOSITE),
             params_fxaa: Self::uniform(device, "native-fxaa-params", &[1. / w, 1. / h, 0., 0.]),
             look: Self::uniform(device, "native-post-look", &[0.; LOOK_FLOATS]),
             extract_pipeline: Self::pipeline(device, &[&layout], &shader, "extract", Self::BLOOM_FORMAT, "native-bloom-extract-pipeline"),
@@ -328,6 +332,19 @@ impl PostChain {
         if look != self.look_values {
             queue.write_buffer(&self.look, 0, bytemuck::cast_slice(&look));
             self.look_values = look;
+        }
+    }
+
+    /// Go back to presentation Bloom's settings, those `new` starts with,
+    /// for a frame without a declared pipeline.
+    pub(super) fn use_presentation(&mut self, queue: &wgpu::Queue) {
+        if self.settings.take().is_some() {
+            queue.write_buffer(&self.params_extract, 0, bytemuck::cast_slice(&Self::PRESENTATION_EXTRACT));
+            queue.write_buffer(&self.params_composite, 0, bytemuck::cast_slice(&Self::PRESENTATION_COMPOSITE));
+        }
+        if self.look_values != [0.; LOOK_FLOATS] {
+            self.look_values = [0.; LOOK_FLOATS];
+            queue.write_buffer(&self.look, 0, bytemuck::cast_slice(&self.look_values));
         }
     }
 
@@ -392,5 +409,27 @@ mod tests {
         )
         .validate(&module)
         .expect("bloom WGSL should validate before pipeline creation");
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_presentation_bloom_frames_drop_a_declared_pipelines_settings() {
+        pollster::block_on(async {
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let depth = device.create_texture(&wgpu::TextureDescriptor {
+                label: None, size: wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
+            }).create_view(&Default::default());
+            let mut post = super::PostChain::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, 4, 4, &depth);
+            let declared = super::PostSettings { fxaa: true, ..Default::default() };
+            post.configure(&queue, declared, [0.5, 1., 0.1, 100.], true);
+            assert_eq!(post.settings, Some(declared));
+            post.use_presentation(&queue);
+            assert_eq!(post.settings, None, "presentation Bloom: the glow runs and FXAA does not");
+            assert_eq!(post.look_values, [0.; super::LOOK_FLOATS]);
+        });
     }
 }

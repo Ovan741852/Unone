@@ -41,6 +41,9 @@ pub struct Renderer {
     /// "bloom": true, or once a declared render pipeline first asks for a
     /// post pass; it then stays for the renderer's life.
     post: Option<PostChain>,
+    /// Presentation "bloom": true. Frames without a declared pipeline run
+    /// the post chain only then.
+    presentation_bloom: bool,
     /// This frame's declared render pipeline; None keeps the built-in passes.
     render_pipeline: Option<PipelineFrame>,
     projected: crate::projected::Projected,
@@ -79,7 +82,8 @@ impl Renderer {
         let white_texture = solid_texture(&gpu, &textures.layout, [255, 255, 255, 255]);
         meshes.add_builtins(&gpu.device, builtin_texture);
         let targets = FrameTargets::new(&gpu.device, &gpu.config, msaa);
-        let post = presentation_flag(package, "bloom").then(|| {
+        let presentation_bloom = presentation_flag(package, "bloom");
+        let post = presentation_bloom.then(|| {
             PostChain::new(&gpu.device, gpu.format, gpu.config.width, gpu.config.height, &targets.depth)
         });
         let particles = crate::particles::Particles::new(&gpu.device, gpu.format, &camera_layout, &textures.layout, white_texture.clone(), samples);
@@ -94,6 +98,7 @@ impl Renderer {
             textures,
             sprites,
             post,
+            presentation_bloom,
             render_pipeline: None,
             projected,
             ui,
@@ -302,23 +307,29 @@ impl Renderer {
     /// chain, or None to draw straight to the target. A declared pipeline
     /// makes the chain the first time it asks for a post pass, sets it up each
     /// frame, and skips it on frames that ask for none. A frame without a
-    /// declared pipeline goes through whatever chain exists: presentation
-    /// Bloom's, or one an earlier pipeline made, with that pipeline's last
-    /// settings. Runs inside `draw`, so a capture runs it too.
+    /// declared pipeline runs the built-in passes: presentation Bloom with
+    /// its own settings, or no chain at all, whatever an earlier pipeline
+    /// made. Runs inside `draw`, so a capture runs it too.
     fn prepare_post(&mut self, frame: Option<PipelineFrame>) -> Option<wgpu::TextureView> {
-        if let Some(frame) = frame {
-            let needs_post = frame.post.any();
-            if needs_post && self.post.is_none() {
-                self.post = Some(PostChain::new(&self.gpu.device, self.gpu.config.format, self.gpu.config.width, self.gpu.config.height, &self.targets.depth));
-            }
-            let lens = self.world.lens();
-            if let Some(post) = &mut self.post {
-                post.configure(&self.gpu.queue, frame.post, lens, !self.is_2d);
-            }
-            if !needs_post {
-                // The chain stays allocated for a later frame but is skipped.
+        let Some(frame) = frame else {
+            if !self.presentation_bloom {
                 return None;
             }
+            let post = self.post.as_mut()?;
+            post.use_presentation(&self.gpu.queue);
+            return Some(post.scene_view().clone());
+        };
+        let needs_post = frame.post.any();
+        if needs_post && self.post.is_none() {
+            self.post = Some(PostChain::new(&self.gpu.device, self.gpu.config.format, self.gpu.config.width, self.gpu.config.height, &self.targets.depth));
+        }
+        let lens = self.world.lens();
+        if let Some(post) = &mut self.post {
+            post.configure(&self.gpu.queue, frame.post, lens, !self.is_2d);
+        }
+        if !needs_post {
+            // The chain stays allocated for a later frame but is skipped.
+            return None;
         }
         self.post.as_ref().map(|post| post.scene_view().clone())
     }
