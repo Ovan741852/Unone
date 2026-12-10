@@ -51,7 +51,8 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
     // Select compatibility before reading/executing authored game content or
     // creating output, just as portable SDK selection does. A source exporter
     // must not pair a new package declaration with a stale cached runtime.
-    let (package_config, _) = unone_engine::ProjectPaths::discover(project).map_err(|error| anyhow::anyhow!(error.explanation))?;
+    let (package_config, _) = unone_engine::ProjectPaths::discover(project)
+        .map_err(|error| unone_engine::CodedError::with_text(error.code, error.explanation))?;
     validate_runtime_packages(&package_config.runtime_packages, &manifest)?;
     let mut export = WebExport { project, repo, development, manifest: &manifest, files: Vec::new() };
     export.push_runtime_binaries(&runtime)?;

@@ -178,7 +178,7 @@ mod tests {
         let eof = serde_json::from_slice::<serde_json::Value>(b"").unwrap_err();
         assert!(eof.to_string().starts_with("EOF while parsing"), "{eof}");
         assert_eq!(code_of(eof.into()), "PROJECT_PREPARE_FAILED");
-        // An engine explanation passed on without its code reads `<path>: <error>`.
+        // Engine explanations can start with a path (`<path>: <error>`) or a capital.
         let root = tempfile::tempdir().unwrap();
         let missing = root.path().join("missing");
         let explanation = unone_engine::ProjectPaths::discover(&missing).unwrap_err().explanation;
@@ -214,5 +214,17 @@ mod tests {
             assert_eq!(code_of(error), code, "{text}");
             assert!(text.starts_with(&format!("{code}: ")), "{text}");
         }
+    }
+
+    #[test]
+    fn an_engine_diagnostic_passed_on_as_its_explanation_reports_the_engine_code() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("project.unone.json"), r#"{"name":"t","entry_script":"main.luau"}"#).unwrap();
+        let game = "return { start = function() end, update = function() end, saveState = function() end }";
+        std::fs::write(project.path().join("main.luau"), game).unwrap();
+        let error = crate::export::content(project.path()).err().unwrap();
+        let text = format!("{error:#}");
+        assert_eq!(code_of(error), "GAME_STATE_HOOKS_INCOMPLETE", "{text}");
+        assert!(text.starts_with("A rollback restore calls Game.loadState"), "{text}");
     }
 }

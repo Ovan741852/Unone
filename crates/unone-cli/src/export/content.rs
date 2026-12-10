@@ -14,8 +14,10 @@ pub(crate) fn content(project: &Path) -> Result<ExportContent> {
     // Imported assets' files are produced before any export reads them.
     unone_engine::prepare_imports(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
     let mut files = Vec::new();
-    let (config, _) = unone_engine::ProjectPaths::discover(project).map_err(|e| anyhow::anyhow!(e.explanation))?;
-    let settings = unone_engine::SystemSettings::from_config(&config).map_err(|e| anyhow::anyhow!(e.explanation))?;
+    let (config, _) =
+        unone_engine::ProjectPaths::discover(project).map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;
+    let settings =
+        unone_engine::SystemSettings::from_config(&config).map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;
     let scene: Value =
         if let Some(path) = &config.main_scene { serde_json::from_slice(&fs::read(inside(project, path)?)?)? } else { Value::Null };
     let (mut payload, mut data_assets) = player_payload(project, &config, &scene)?;
@@ -77,9 +79,9 @@ fn player_payload(
     }
     // Exercise the exact player ingestion contract before creating any output.
     unone_engine::HostProject::parse(&serde_json::to_vec(&payload)?)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?
+        .map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?
         .into_runtime_with_data(42, data)
-        .map_err(|e| anyhow::anyhow!(e.explanation))?;
+        .map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;
     // Players derive the catalog from content/assets.json, which they load
     // anyway; shipping a second copy would grow project.json by the manifest.
     if let Some(payload) = payload.as_object_mut() {
@@ -253,7 +255,7 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
         bytecode_files.push((decl.source, compiled.bytes));
     }
     let encoded = serde_json::to_vec(&payload)?;
-    unone_engine::HostProject::parse(&encoded).map_err(|e| anyhow::anyhow!(e.explanation))?;
+    unone_engine::HostProject::parse(&encoded).map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;
     files[index].1 = encoded;
     for (source, bytes) in bytecode_files {
         push_unique_content_file(files, format!("content/{source}"), bytes)?;
