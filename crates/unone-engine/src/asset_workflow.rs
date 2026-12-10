@@ -7,15 +7,18 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    asset::{
-        AssetManifest, AssetSpec, load_active_asset_manifest, load_declared_manifest,
-        validate_asset_spec,
-    },
-    bundle::{BundleManager, digest_bytes, read_asset_from_archive},
+    asset::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_spec},
+    bundle::digest_bytes,
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
     project::{ProjectPaths, resolve_project_path},
     scene::{parse_scene_file, scene_read_failed},
 };
+
+mod actions;
+mod active;
+
+use actions::required_next_actions;
+use active::{observe_active, publication_report};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AssetDescribeReport {
@@ -118,12 +121,6 @@ pub struct AssetWorkflowAction {
     pub prerequisites: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
-struct ActiveComparison {
-    report: AssetActiveReport,
-    spec: Option<AssetSpec>,
-}
-
 /// Describe one declared asset's authoring files, static references, native
 /// active bytes, publication freshness and the next safe workflow actions.
 ///
@@ -152,34 +149,9 @@ pub fn describe_asset(
         Ok(manifest) => manifest,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
-    let Some((asset_index, asset)) = manifest
-        .assets
-        .iter()
-        .enumerate()
-        .find(|(_, candidate)| candidate.id == asset_id)
-    else {
-        let mut diagnostic = Diagnostic::error(
-            "ASSET_ID_NOT_DECLARED",
-            "The asset manifest has no such asset id",
-            format!(
-                "The manifest does not declare asset '{asset_id}'; the engine does not guess asset sources."
-            ),
-        );
-        diagnostic.facts = serde_json::json!({
-            "asset_id": asset_id,
-            "declared": manifest
-                .assets
-                .iter()
-                .map(|candidate| candidate.id.clone())
-                .collect::<Vec<_>>(),
-        });
-        diagnostic.suggested_actions.push(ActionSuggestion {
-            action: "inspect_assets".to_string(),
-            description: "List the current declarations, sources, and static references before choosing an asset id to describe."
-                .to_string(),
-            command: Some("game asset inspect --json".to_string()),
-        });
-        return EngineResult::failure(diagnostic);
+    let (asset_index, asset) = match declared_asset(&manifest, asset_id) {
+        Ok(found) => found,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
     if let Err(diagnostic) = validate_asset_spec(asset) {
         return EngineResult::failure(*diagnostic);
@@ -196,15 +168,62 @@ pub fn describe_asset(
         return EngineResult::failure(*diagnostic);
     }
     let authoring = authoring_report(&root, &manifest, asset_index, asset, &manifest_relative);
-    let (references, reference_diagnostic) = match scene_references(
-        &root,
-        config.main_scene.as_deref(),
-        asset_id,
-    ) {
+    describe_declared(&root, config.main_scene.as_deref(), asset, authoring)
+}
+
+/// The manifest entry for `asset_id` and its index, or the error that lists
+/// the declared ids.
+fn declared_asset<'a>(
+    manifest: &'a AssetManifest,
+    asset_id: &str,
+) -> Result<(usize, &'a AssetSpec), Box<Diagnostic>> {
+    if let Some(found) = manifest
+        .assets
+        .iter()
+        .enumerate()
+        .find(|(_, candidate)| candidate.id == asset_id)
+    {
+        return Ok(found);
+    }
+    let mut diagnostic = Diagnostic::error(
+        "ASSET_ID_NOT_DECLARED",
+        "The asset manifest has no such asset id",
+        format!(
+            "The manifest does not declare asset '{asset_id}'; the engine does not guess asset sources."
+        ),
+    );
+    diagnostic.facts = serde_json::json!({
+        "asset_id": asset_id,
+        "declared": manifest
+            .assets
+            .iter()
+            .map(|candidate| candidate.id.clone())
+            .collect::<Vec<_>>(),
+    });
+    diagnostic.suggested_actions.push(ActionSuggestion {
+        action: "inspect_assets".to_string(),
+        description: "List the current declarations, sources, and static references before choosing an asset id to describe."
+            .to_string(),
+        command: Some("game asset inspect --json".to_string()),
+    });
+    Err(Box::new(diagnostic))
+}
+
+/// The report for a declared, valid asset whose authoring files were read:
+/// its scene references, usages, active bytes, freshness and next actions.
+/// What went wrong along the way rides on the successful result as
+/// diagnostics.
+fn describe_declared(
+    root: &Path,
+    main_scene: Option<&str>,
+    asset: &AssetSpec,
+    authoring: AssetAuthoringReport,
+) -> EngineResult<AssetDescribeReport> {
+    let (references, reference_diagnostic) = match scene_references(root, main_scene, &asset.id) {
         Ok(references) => (references, None),
         Err(diagnostic) => (Vec::new(), Some(*diagnostic)),
     };
-    let reference_scope = reference_scope(config.main_scene.as_deref(), &root);
+    let reference_scope = reference_scope(main_scene, root);
 
     let mut diagnostics = authoring
         .files
@@ -215,15 +234,11 @@ pub fn describe_asset(
         diagnostics.push(diagnostic);
     }
 
-    let active_comparison = observe_active(&root, asset, &authoring.files);
+    let active_comparison = observe_active(root, asset, &authoring.files);
     diagnostics.extend(active_comparison.report.diagnostics.iter().cloned());
-    let publication = publication_report(
-        asset,
-        &authoring.files,
-        &active_comparison,
-    );
+    let publication = publication_report(asset, &authoring.files, &active_comparison);
     let required_next_actions = required_next_actions(
-        &root,
+        root,
         asset,
         &authoring.files,
         &active_comparison.report,
@@ -236,7 +251,7 @@ pub fn describe_asset(
         references,
         reference_scope,
         usages: {
-            let result = crate::asset_usage::asset_usages(&root, Some(asset_id));
+            let result = crate::asset_usage::asset_usages(root, Some(asset.id.as_str()));
             diagnostics.extend(result.diagnostics);
             result.value
         },
@@ -294,58 +309,53 @@ fn authoring_file(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    let (exists, bytes) = read_authoring_file(root, selected, path);
+    let (size_bytes, sha256, diagnostic) = match bytes {
+        Ok(bytes) => (Some(bytes.len() as u64), Some(digest_bytes(&bytes)), None),
+        Err(diagnostic) => (None, None, Some(diagnostic)),
+    };
+    AssetAuthoringFileReport {
+        path: path.to_string(),
+        role: role.to_string(),
+        exists,
+        size_bytes,
+        sha256,
+        shared_with_asset_ids,
+        diagnostic,
+    }
+}
+
+/// Whether the authoring file at project-relative `path` exists, and its
+/// bytes or why they could not be read.
+fn read_authoring_file(
+    root: &Path,
+    selected: &AssetSpec,
+    path: &str,
+) -> (bool, Result<Vec<u8>, Diagnostic>) {
     let resolved = match resolve_project_path(root, path) {
         Ok(path) => path,
-        Err(diagnostic) => {
-            return AssetAuthoringFileReport {
-                path: path.to_string(),
-                role: role.to_string(),
-                exists: false,
-                size_bytes: None,
-                sha256: None,
-                shared_with_asset_ids,
-                diagnostic: Some(*diagnostic),
-            };
-        }
+        Err(diagnostic) => return (false, Err(*diagnostic)),
     };
     if !resolved.is_file() {
-        return AssetAuthoringFileReport {
-            path: path.to_string(),
-            role: role.to_string(),
-            exists: false,
-            size_bytes: None,
-            sha256: None,
-            shared_with_asset_ids,
-            diagnostic: Some(Diagnostic::warning(
+        return (
+            false,
+            Err(Diagnostic::warning(
                 "ASSET_SOURCE_NOT_FOUND",
                 "Asset authoring file was not found",
                 format!("asset '{}' requires '{}', but the file does not exist.", selected.id, path),
             )),
-        };
+        );
     }
     match fs::read(&resolved) {
-        Ok(bytes) => AssetAuthoringFileReport {
-            path: path.to_string(),
-            role: role.to_string(),
-            exists: true,
-            size_bytes: Some(bytes.len() as u64),
-            sha256: Some(digest_bytes(&bytes)),
-            shared_with_asset_ids,
-            diagnostic: None,
-        },
-        Err(error) => AssetAuthoringFileReport {
-            path: path.to_string(),
-            role: role.to_string(),
-            exists: true,
-            size_bytes: None,
-            sha256: None,
-            shared_with_asset_ids,
-            diagnostic: Some(Diagnostic::error(
+        Ok(bytes) => (true, Ok(bytes)),
+        Err(error) => (
+            true,
+            Err(Diagnostic::error(
                 "ASSET_SOURCE_READ_FAILED",
                 "Could not read the asset authoring file",
                 format!("{}: {}", resolved.display(), error),
             )),
-        },
+        ),
     }
 }
 
@@ -407,468 +417,6 @@ fn reference_scope(configured_scene: Option<&str>, root: &Path) -> AssetReferenc
             "Dynamic asset ids selected or created by Luau are not inspected.".to_string(),
             "An unreferenced asset is not thereby safe to remove; dynamic references may exist.".to_string(),
         ],
-    }
-}
-
-fn observe_active(
-    root: &Path,
-    selected: &AssetSpec,
-    authoring_files: &[AssetAuthoringFileReport],
-) -> ActiveComparison {
-    let mut report = AssetActiveReport {
-        scope: "native_local".to_string(),
-        generation: None,
-        asset_manifest_json_pointer: None,
-        asset: None,
-        files: Vec::new(),
-        diagnostics: Vec::new(),
-        observation_token_before: None,
-        observation_token_after: None,
-        observation_consistent: false,
-    };
-    let manager = match BundleManager::from_project(root) {
-        Ok(manager) => manager,
-        Err(diagnostic) => {
-            let diagnostic = *diagnostic;
-            report.diagnostics.push(diagnostic.clone());
-            fill_active_failures(&mut report, authoring_files, Some(&diagnostic));
-            return ActiveComparison { report, spec: None };
-        }
-    };
-    let before = match manager.observation_token() {
-        Ok(token) => {
-            report.observation_token_before = Some(token.clone());
-            Some(token)
-        }
-        Err(diagnostic) => {
-            let diagnostic = *diagnostic;
-            report.diagnostics.push(diagnostic.clone());
-            fill_active_failures(&mut report, authoring_files, Some(&diagnostic));
-            return ActiveComparison { report, spec: None };
-        }
-    };
-    match manager.active_generation() {
-        Ok(generation) => report.generation = generation,
-        Err(diagnostic) => push_active_diagnostic(&mut report, *diagnostic),
-    }
-
-    let mut active_spec = None;
-    if report.generation.is_some() && before.is_some() {
-        match load_active_asset_manifest(root, &manager) {
-            Ok(manifest) => {
-                if let Some((index, candidate)) = manifest
-                    .assets
-                    .iter()
-                    .enumerate()
-                    .find(|(_, candidate)| candidate.id == selected.id)
-                {
-                    active_spec = Some(candidate.clone());
-                    report.asset_manifest_json_pointer = Some(format!("/assets/{index}"));
-                } else {
-                    push_active_diagnostic(
-                        &mut report,
-                        Diagnostic::error(
-                            "ASSET_ACTIVE_ID_MISSING",
-                            "The active asset manifest has no requested asset id",
-                            format!("The active generation does not declare asset '{}'.", selected.id),
-                        ),
-                    );
-                }
-            }
-            Err(diagnostic) => push_active_diagnostic(&mut report, *diagnostic),
-        }
-    }
-    if let Some(active) = active_spec.as_ref() {
-        report.asset = Some(active.clone());
-        let mut entries = Vec::with_capacity(active.files.len() + 1);
-        entries.push((active.source.clone(), "primary".to_string()));
-        entries.extend(
-            active
-                .files
-                .iter()
-                .cloned()
-                .map(|path| (path, "companion".to_string())),
-        );
-        let archive = manager.read_active_bundle(&active.bundle);
-        for (path, role) in entries {
-            let mut spec = active.clone();
-            spec.source = path.clone();
-            let bytes = match archive.as_ref() {
-                Ok(archive) => read_asset_from_archive(archive, &spec),
-                Err(diagnostic) => Err(diagnostic.clone()),
-            };
-            match bytes {
-                Ok(bytes) => report.files.push(AssetActiveFileReport {
-                    path,
-                    role,
-                    verified: true,
-                    size_bytes: Some(bytes.len() as u64),
-                    sha256: Some(digest_bytes(&bytes)),
-                    diagnostic: None,
-                }),
-                Err(diagnostic) => {
-                    push_active_diagnostic(&mut report, (*diagnostic).clone());
-                    report.files.push(AssetActiveFileReport {
-                        path,
-                        role,
-                        verified: false,
-                        size_bytes: None,
-                        sha256: None,
-                        diagnostic: Some(*diagnostic),
-                    });
-                }
-            }
-        }
-    } else {
-        let diagnostic = report.diagnostics.last().cloned().unwrap_or_else(|| {
-            Diagnostic::error(
-                "BUNDLE_GENERATION_MISMATCH",
-                "No active asset generation is available to describe",
-                "First have the host install and activate a generation that includes the asset manifest.",
-            )
-        });
-        push_active_diagnostic(&mut report, diagnostic.clone());
-        fill_active_failures(&mut report, authoring_files, Some(&diagnostic));
-    }
-
-    match manager.observation_token() {
-        Ok(token) => report.observation_token_after = Some(token),
-        Err(diagnostic) => push_active_diagnostic(&mut report, *diagnostic),
-    }
-    report.observation_consistent = match (
-        report.observation_token_before.as_deref(),
-        report.observation_token_after.as_deref(),
-    ) {
-        (Some(before), Some(after)) if before == after => true,
-        (Some(_), Some(_)) => {
-            push_active_diagnostic(
-                &mut report,
-                Diagnostic::error(
-                    "ASSET_OBSERVATION_CHANGED",
-                    "The active observation changed during describe",
-                    "The query does not combine freshness data from different generations; run describe again after the host finishes writing.",
-                ),
-            );
-            false
-        }
-        _ => false,
-    };
-    ActiveComparison {
-        report,
-        spec: active_spec,
-    }
-}
-
-fn fill_active_failures(
-    report: &mut AssetActiveReport,
-    authoring_files: &[AssetAuthoringFileReport],
-    diagnostic: Option<&Diagnostic>,
-) {
-    if !report.files.is_empty() {
-        return;
-    }
-    for file in authoring_files {
-        report.files.push(AssetActiveFileReport {
-            path: file.path.clone(),
-            role: file.role.clone(),
-            verified: false,
-            size_bytes: None,
-            sha256: None,
-            diagnostic: diagnostic.cloned(),
-        });
-    }
-}
-
-fn push_active_diagnostic(report: &mut AssetActiveReport, diagnostic: Diagnostic) {
-    let duplicate = report.diagnostics.iter().any(|existing| {
-        existing.code == diagnostic.code
-            && existing.summary == diagnostic.summary
-            && existing.explanation == diagnostic.explanation
-    });
-    if !duplicate {
-        report.diagnostics.push(diagnostic);
-    }
-}
-
-fn publication_report(
-    selected: &AssetSpec,
-    authoring_files: &[AssetAuthoringFileReport],
-    active: &ActiveComparison,
-) -> AssetPublicationReport {
-    let mut publication = AssetPublicationReport {
-        scope: "selected_asset_native_local".to_string(),
-        matches_authoring: None,
-        asset_spec_matches: None,
-        primary_bytes_match: None,
-        companion_bytes_match: None,
-        bytes_match: None,
-        reasons: Vec::new(),
-    };
-    if !active.report.observation_consistent {
-        publication
-            .reasons
-            .push("active observation is missing or inconsistent".to_string());
-        return publication;
-    }
-    let Some(active_spec) = active.spec.as_ref() else {
-        publication
-            .reasons
-            .push("native-local active asset spec is unavailable".to_string());
-        return publication;
-    };
-    let spec_matches = active_spec == selected;
-    publication.asset_spec_matches = Some(spec_matches);
-    if !spec_matches {
-        publication
-            .reasons
-            .push("active AssetSpec differs from the authoring manifest".to_string());
-        publication.matches_authoring = Some(false);
-        return publication;
-    }
-    if authoring_files
-        .iter()
-        .any(|file| file.sha256.is_none() || file.size_bytes.is_none())
-    {
-        publication
-            .reasons
-            .push("one or more authoring primary/companion files cannot be verified".to_string());
-        return publication;
-    }
-    if active.report.files.iter().any(|file| !file.verified) {
-        publication
-            .reasons
-            .push("one or more active primary/companion reads failed verification".to_string());
-        return publication;
-    }
-
-    let mut primary_match = None;
-    let mut companion_match = Some(true);
-    for file in authoring_files {
-        let Some(authoring_hash) = file.sha256.as_deref() else {
-            continue;
-        };
-        let Some(active_file) = active
-            .report
-            .files
-            .iter()
-            .find(|candidate| candidate.path == file.path && candidate.role == file.role)
-        else {
-            if file.role == "primary" {
-                primary_match = Some(false);
-            } else {
-                companion_match = Some(false);
-            }
-            continue;
-        };
-        let matches = active_file.verified
-            && active_file.sha256.as_deref() == Some(authoring_hash)
-            && active_file.size_bytes == file.size_bytes;
-        if file.role == "primary" {
-            primary_match = Some(matches);
-        } else if !matches {
-            companion_match = Some(false);
-        }
-    }
-    let bytes_match = primary_match == Some(true) && companion_match == Some(true);
-    publication.primary_bytes_match = primary_match;
-    publication.companion_bytes_match = companion_match;
-    publication.bytes_match = Some(bytes_match);
-    publication.matches_authoring = Some(bytes_match);
-    if bytes_match {
-        publication
-            .reasons
-            .push("active AssetSpec and primary/companion verified bytes match authoring".to_string());
-    } else {
-        publication
-            .reasons
-            .push("one or more primary/companion verified bytes differ from authoring".to_string());
-    }
-    publication
-}
-
-fn required_next_actions(
-    root: &Path,
-    selected: &AssetSpec,
-    authoring_files: &[AssetAuthoringFileReport],
-    active: &AssetActiveReport,
-    publication: &AssetPublicationReport,
-) -> Vec<AssetWorkflowAction> {
-    let project = root.display().to_string();
-    let mut actions = Vec::new();
-    let authoring_ready = authoring_files
-        .iter()
-        .all(|file| file.exists && file.sha256.is_some() && file.size_bytes.is_some());
-    let active_corrupt = active
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "BUNDLE_ACTIVE_GENERATION_UNREADABLE");
-    if !authoring_ready {
-        actions.push(manual_action(
-            "authoring_files_ready",
-            "Have the AI or author complete or fix the primary and companion authoring files; init does not create art.",
-            Vec::new(),
-        ));
-    }
-    if active_corrupt {
-        actions.push(manual_action(
-            "repair_active_generation_record",
-            "The latest native-local active generation record cannot be read; diagnose and repair that record through the host first. Do not assume pack, strict, or install will repair it, and do not clear the cache as a first response.",
-            if authoring_ready {
-                Vec::new()
-            } else {
-                vec!["authoring_files_ready".to_string()]
-            },
-        ));
-    }
-    let mut pack_prerequisites = Vec::new();
-    if !authoring_ready {
-        pack_prerequisites.push("authoring_files_ready".to_string());
-    }
-    if active_corrupt {
-        pack_prerequisites.push("repair_active_generation_record".to_string());
-    }
-    let needs_publication = publication.matches_authoring != Some(true);
-    if needs_publication {
-        actions.push(command_action(
-            "bundle_pack",
-            "Regenerate the bundle from the current authoring manifest/source; pack is the first mechanical step for initial creation or after content changes and is not blocked by strict inspection.",
-            vec!["--project", &project, "bundle", "pack", "--json"],
-            pack_prerequisites.clone(),
-            pack_prerequisites.is_empty(),
-        ));
-        let strict_prerequisites = {
-            let mut prerequisites = pack_prerequisites;
-            prerequisites.push("bundle_pack".to_string());
-            prerequisites
-        };
-        actions.push(command_action(
-            "asset_inspect_strict",
-            "After pack, verify static main-scene references, manifest sources, and bundle declarations; dynamic Luau references remain out of scope.",
-            vec!["--project", &project, "asset", "inspect", "--strict", "--json"],
-            strict_prerequisites.clone(),
-            false,
-        ));
-        let install_prerequisites = {
-            let mut prerequisites = strict_prerequisites;
-            prerequisites.push("asset_inspect_strict".to_string());
-            prerequisites
-        };
-        actions.push(command_action(
-            "bundle_install_all",
-            "After strict inspection passes, activate the complete generation at once; the query does not install bundles individually or clear the cache.",
-            vec!["--project", &project, "bundle", "install", "--all", "--json"],
-            install_prerequisites.clone(),
-            false,
-        ));
-        let describe_prerequisites = {
-            let mut prerequisites = install_prerequisites;
-            prerequisites.push("bundle_install_all".to_string());
-            prerequisites
-        };
-        actions.push(command_action(
-            "asset_describe",
-            "After activation, capture the same native-local observation again to confirm AssetSpec and primary/companion byte freshness.",
-            vec!["--project", &project, "asset", "describe", "--id", selected.id.as_str(), "--json"],
-            describe_prerequisites.clone(),
-            false,
-        ));
-        for file in authoring_files {
-            let action = if file.role == "primary" {
-                "asset_read_primary"
-            } else {
-                "asset_read_companion"
-            };
-            let mut argv = vec![
-                "--project".to_string(),
-                project.clone(),
-                "asset".to_string(),
-                "read".to_string(),
-                "--id".to_string(),
-                selected.id.clone(),
-            ];
-            if file.role != "primary" {
-                argv.push("--file".to_string());
-                argv.push(file.path.clone());
-            }
-            argv.push("--json".to_string());
-            actions.push(command_action(
-                action,
-                "Read only confirmed native-local verified bytes; describe argv has no output path, and a read export is not an authoring source.",
-                argv.iter().map(String::as_str).collect(),
-                vec!["asset_describe".to_string()],
-                false,
-            ));
-        }
-    } else {
-        for file in authoring_files {
-            let action = if file.role == "primary" {
-                "asset_read_primary"
-            } else {
-                "asset_read_companion"
-            };
-            let mut argv = vec![
-                "--project".to_string(),
-                project.clone(),
-                "asset".to_string(),
-                "read".to_string(),
-                "--id".to_string(),
-                selected.id.clone(),
-            ];
-            if file.role != "primary" {
-                argv.push("--file".to_string());
-                argv.push(file.path.clone());
-            }
-            argv.push("--json".to_string());
-            actions.push(command_action(
-                action,
-                "Active bytes match authoring; if the host needs a file, read it with an explicit read export.",
-                argv.iter().map(String::as_str).collect(),
-                Vec::new(),
-                true,
-            ));
-        }
-    }
-    actions
-}
-
-fn manual_action(action: &str, reason: &str, prerequisites: Vec<String>) -> AssetWorkflowAction {
-    AssetWorkflowAction {
-        action: action.to_string(),
-        kind: "manual".to_string(),
-        reason: reason.to_string(),
-        executable: None,
-        argv: Vec::new(),
-        ready: prerequisites.is_empty(),
-        status: if prerequisites.is_empty() {
-            "manual_required".to_string()
-        } else {
-            "blocked".to_string()
-        },
-        prerequisites,
-    }
-}
-
-fn command_action(
-    action: &str,
-    reason: &str,
-    argv: Vec<&str>,
-    prerequisites: Vec<String>,
-    ready: bool,
-) -> AssetWorkflowAction {
-    let ready = ready && prerequisites.is_empty();
-    AssetWorkflowAction {
-        action: action.to_string(),
-        kind: "command".to_string(),
-        reason: reason.to_string(),
-        executable: Some("game".to_string()),
-        argv: argv.into_iter().map(str::to_string).collect(),
-        ready,
-        status: if ready {
-            "ready".to_string()
-        } else {
-            "blocked".to_string()
-        },
-        prerequisites,
     }
 }
 
