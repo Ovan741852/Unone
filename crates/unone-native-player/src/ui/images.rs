@@ -87,12 +87,13 @@ impl Rasterizer {
             )
             .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
         // One definition per leaf; every patch uses it.
+        let def = leaf.index;
         *svg += &format!(
-            "<defs><image id='slice0' width='{iw}' height='{ih}' xlink:href='{uri}'/></defs>"
+            "<defs><image id='slice{def}_0' width='{iw}' height='{ih}' xlink:href='{uri}'/></defs>"
         );
         for (s, d) in patches {
             *svg += &format!(
-                "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden'><use xlink:href='#slice0'/></svg>",
+                "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden'><use xlink:href='#slice{def}_0'/></svg>",
                 cx + d.x,
                 cy + d.y,
                 d.width,
@@ -123,7 +124,7 @@ impl Rasterizer {
             let image_id = if let Some(id) = defined_images.get(asset) { *id } else {
                 let id = defined_images.len();
                 defined_images.insert(asset.clone(), id);
-                *svg += &format!("<defs><image id='slice{id}' width='{iw}' height='{ih}' xlink:href='{uri}'/></defs>");
+                *svg += &format!("<defs><image id='slice{node_index}_{id}' width='{iw}' height='{ih}' xlink:href='{uri}'/></defs>");
                 id
             };
             // sRGB interpolation multiplies the stored colour values, as the
@@ -144,7 +145,7 @@ impl Rasterizer {
             };
             let r = quad.rect;
             *svg += &format!(
-                "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden' opacity='{}'><use xlink:href='#slice{image_id}'{filter}/></svg>",
+                "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden' opacity='{}'><use xlink:href='#slice{node_index}_{image_id}'{filter}/></svg>",
                 r.x*width as f64/100., (100.-r.y-r.height)*height as f64/100.,
                 r.width*width as f64/100., r.height*height as f64/100.,
                 source.x, source.y, source.width, source.height, quad.opacity.unwrap_or(1.));

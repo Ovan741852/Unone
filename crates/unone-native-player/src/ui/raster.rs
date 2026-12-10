@@ -123,9 +123,8 @@ impl Rasterizer {
     }
 
     /// The whole surface in one raster, as the tile path composes it; raster
-    /// fixtures compare against this. Image definitions are local to a leaf
-    /// (`slice0`, `slice{n}`), so two image leaves in one tree can collide
-    /// here; the tile path rasters one leaf at a time.
+    /// fixtures compare against this. Every definition id carries its leaf's
+    /// index, so leaves do not resolve each other's images, clips or filters.
     #[cfg(test)]
     pub(super) fn rasterize_tree(&self, tree: &unone_engine::UiTree, width: u32, height: u32) -> R<Vec<u8>> {
         super::ensure_retained_images_supported(tree)?;
@@ -137,9 +136,9 @@ impl Rasterizer {
         self.rasterize(&svg, [0, 0], [width, height])
     }
     /// One leaf's markup in surface pixels: its clip groups, background,
-    /// content and border, with image definitions local to the markup.
+    /// content and border, with definition ids named by `index`.
     pub(super) fn node_markup(&self, index: usize, node: &UiNode, width: u32, height: u32) -> R<String> {
-        let leaf = LeafBox::new(node, width, height);
+        let leaf = LeafBox::new(index, node, width, height);
         let LeafBox { x, y, w, h, radius, content: [cx, cy, cw, ch], .. } = leaf;
         let style = node.style();
         let opacity = style.and_then(|s| s.opacity).unwrap_or(1.);
@@ -238,6 +237,9 @@ pub(super) fn svg_rgb(color: [f64; 4]) -> String {
 /// unit (1% of the surface height).
 #[derive(Clone, Copy)]
 pub(super) struct LeafBox {
+    /// The leaf's place in leaf order. Its SVG definition ids carry it, so
+    /// several leaves can share one document.
+    pub(super) index: usize,
     pub(super) x: f64,
     pub(super) y: f64,
     pub(super) w: f64,
@@ -249,7 +251,7 @@ pub(super) struct LeafBox {
     pub(super) surface_height: f64,
 }
 impl LeafBox {
-    fn new(node: &UiNode, width: u32, height: u32) -> Self {
+    fn new(index: usize, node: &UiNode, width: u32, height: u32) -> Self {
         let r = node.rect();
         let x = r.x * width as f64 / 100.;
         let y = (100. - r.y - r.height) * height as f64 / 100.;
@@ -265,7 +267,7 @@ impl LeafBox {
             (w - (padding.left + padding.right) * unit).max(0.),
             (h - (padding.top + padding.bottom) * unit).max(0.),
         );
-        Self { x, y, w, h, unit, radius, content: [cx, cy, cw, ch], surface_height: height as f64 }
+        Self { index, x, y, w, h, unit, radius, content: [cx, cy, cw, ch], surface_height: height as f64 }
     }
 }
 

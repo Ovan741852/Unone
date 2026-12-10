@@ -101,3 +101,22 @@ fn image_batch_native_is_noninteractive_and_does_not_block_buttons() {
     assert!(pointer.down(Some(&tree),1,50.,50.));
     assert_eq!(pointer.next_edge(),Some(("Test".into(),true)));
 }
+
+#[test]
+fn image_leaves_in_one_document_resolve_their_own_definitions() {
+    let raster = raster();
+    let batch = |id: &str, asset: &str, x: u32| json!({"kind":"image_batch","id":id,"rect":{"x":x,"y":0,"width":50,"height":100},
+        "quads":[{"asset":asset,"rect":{"x":x,"y":0,"width":50,"height":100}}]});
+    let nine = json!({"kind":"image","id":"nine","asset":"texture://atlas","rect":{"x":0,"y":0,"width":50,"height":100},
+        "slice":{"left":1,"top":1,"right":1,"bottom":1,"pixels_per_unit":1}});
+    let glass = batch("glass", "texture://glass", 50);
+    for children in [json!([batch("atlas", "texture://atlas", 0), glass.clone()]), json!([nine, glass])] {
+        let tree = UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":children})).unwrap();
+        let pixels = raster.rasterize_tree(&tree, 100, 100).unwrap();
+        let pixel = |x: usize, y: usize| pixels[(y*100+x)*4..][..4].to_vec();
+        let near = |actual: Vec<u8>, expected: [u8; 4]| assert!(actual.iter().zip(expected).all(|(a,b)| a.abs_diff(b)<=3), "{actual:?} != {expected:?}");
+        near(pixel(10, 10), [255,0,0,255]);
+        near(pixel(10, 90), [0,255,0,255]);
+        near(pixel(75, 50), [200,100,40,128]);
+    }
+}
