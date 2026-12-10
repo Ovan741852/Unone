@@ -61,6 +61,27 @@ fn run() -> Result<Value, String> {
 }
 
 fn run_session(session: *mut UnoneMobileSession) -> Result<Value, String> {
+    load(session)?;
+    let initial = observation(session)?;
+    let initial_frame = frame(&initial)?;
+    let advanced_frame = advance(session)?;
+    let (paused, resumed) = pause_and_resume(session, advanced_frame)?;
+    let (reload_event, reloaded) = reload(session)?;
+
+    Ok(json!({
+        "ok": true,
+        "project": "AndroidSmoke",
+        "initial_frame": initial_frame,
+        "advanced_frame": advanced_frame,
+        "resumed_frame": frame(&resumed)?,
+        "paused_event": paused["event"],
+        "reloaded_event": reload_event["event"],
+        "semantic_state": reloaded["world"]["observations"]["android_smoke"],
+    }))
+}
+
+/// Loads the smoke project on a landscape surface with a top inset.
+fn load(session: *mut UnoneMobileSession) -> Result<(), String> {
     let payload = serde_json::to_vec(&json!({
         "config": {"name": "AndroidSmoke"},
         "script": SCRIPT,
@@ -72,10 +93,11 @@ fn run_session(session: *mut UnoneMobileSession) -> Result<Value, String> {
     })?;
     call("resize", unsafe {
         unone_mobile_resize(session, 1280, 720, 2.0, 0.0, 24.0, 0.0, 0.0)
-    })?;
+    })
+}
 
-    let initial = observation(session)?;
-    let initial_frame = frame(&initial)?;
+/// One tick with `advance` held reaches Luau; returns that tick's frame.
+fn advance(session: *mut UnoneMobileSession) -> Result<u64, String> {
     let input = serde_json::to_vec(&json!({"actions":{"advance":true}}))
         .map_err(|error| error.to_string())?;
     call("set_input_frame", unsafe {
@@ -86,8 +108,12 @@ fn run_session(session: *mut UnoneMobileSession) -> Result<Value, String> {
     if advanced["world"]["observations"]["android_smoke"] != "advanced" {
         return Err(format!("semantic input did not reach Luau: {advanced}"));
     }
-    let advanced_frame = frame(&advanced)?;
+    frame(&advanced)
+}
 
+/// A paused tick is skipped; after surface loss, a portrait resize and resume,
+/// the next tick advances exactly one frame. Returns both observations.
+fn pause_and_resume(session: *mut UnoneMobileSession, advanced_frame: u64) -> Result<(Value, Value), String> {
     call("pause", unsafe { unone_mobile_pause(session) })?;
     call("paused_tick", unsafe { unone_mobile_tick(session) })?;
     let paused = observation(session)?;
@@ -109,7 +135,12 @@ fn run_session(session: *mut UnoneMobileSession) -> Result<Value, String> {
             "resume did not advance exactly one fixed tick: {resumed}"
         ));
     }
+    Ok((paused, resumed))
+}
 
+/// A script reload reports its event, and the new script runs on the next
+/// tick. Returns the reload's observation and that tick's.
+fn reload(session: *mut UnoneMobileSession) -> Result<(Value, Value), String> {
     call("reload_script", unsafe {
         unone_mobile_reload_script(session, RELOADED_SCRIPT.as_ptr(), RELOADED_SCRIPT.len())
     })?;
@@ -129,17 +160,7 @@ fn run_session(session: *mut UnoneMobileSession) -> Result<Value, String> {
     if reloaded["world"]["observations"]["android_smoke"] != "reloaded_advanced" {
         return Err(format!("new script did not run after reload: {reloaded}"));
     }
-
-    Ok(json!({
-        "ok": true,
-        "project": "AndroidSmoke",
-        "initial_frame": initial_frame,
-        "advanced_frame": advanced_frame,
-        "resumed_frame": frame(&resumed)?,
-        "paused_event": paused["event"],
-        "reloaded_event": reload_event["event"],
-        "semantic_state": reloaded["world"]["observations"]["android_smoke"],
-    }))
+    Ok((reload_event, reloaded))
 }
 
 fn call(name: &str, result: i32) -> Result<(), String> {
