@@ -135,6 +135,87 @@ fn number(pass: &RenderPass, key: &str, min: f64, max: f64, min_exclusive: bool)
     }
 }
 
+/// The params a built-in pass kind accepts; None for an extension pass.
+fn builtin_params(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "ao" => &["strength"],
+        "fog" => &["mode", "color", "density", "start", "end"],
+        "bloom" => &["threshold", "strength"],
+        "tonemap" => &["mode", "exposure"],
+        "grade" => &["saturation", "contrast", "brightness", "tint"],
+        "vignette" => &["strength", "radius", "softness", "color"],
+        "scene" | "fxaa" | "projected" | "ui" => &[],
+        _ => return None,
+    })
+}
+
+/// An extension pass's params: bounded in number, each a plain name with a
+/// finite number, a boolean or a short string.
+fn extension_params(pass: &RenderPass) -> Result<(), String> {
+    if pass.params.len() > MAX_EXTENSION_PARAMS {
+        return Err(format!("pass '{}' has more than {MAX_EXTENSION_PARAMS} params", pass.id));
+    }
+    for (key, value) in &pass.params {
+        let key_ok = (1..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        let value_ok = match value {
+            RenderParam::Number(number) => number.is_finite(),
+            RenderParam::Text(text) => text.len() <= 256,
+            RenderParam::Bool(_) => true,
+        };
+        if !key_ok || !value_ok {
+            return Err(format!("pass '{}' param '{key}' needs a 1-64 character [A-Za-z0-9_] name and a finite number, boolean or string of at most 256 bytes", pass.id));
+        }
+    }
+    Ok(())
+}
+
+/// The ranges and modes of a built-in pass's params.
+fn builtin_values(pass: &RenderPass) -> Result<(), String> {
+    match pass.kind.as_str() {
+        "ao" => number(pass, "strength", 0.0, 4.0, false),
+        "bloom" => number(pass, "threshold", 0.0, 16.0, false).and_then(|()| number(pass, "strength", 0.0, 4.0, false)),
+        "tonemap" => {
+            if let Some(mode) = pass.params.get("mode")
+                && !matches!(mode, RenderParam::Text(text) if text == "aces" || text == "none")
+            {
+                return Err(format!("pass '{}' mode must be \"aces\" or \"none\"", pass.id));
+            }
+            number(pass, "exposure", 0.0, 8.0, true)
+        }
+        "fog" => fog_values(pass),
+        "grade" => {
+            for key in ["saturation", "contrast", "brightness"] {
+                number(pass, key, 0.0, 4.0, false)?;
+            }
+            color(pass, "tint")
+        }
+        "vignette" => {
+            number(pass, "strength", 0.0, 1.0, false)?;
+            number(pass, "radius", 0.0, 2.0, false)?;
+            number(pass, "softness", 0.0, 2.0, true)?;
+            color(pass, "color")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn fog_values(pass: &RenderPass) -> Result<(), String> {
+    if let Some(mode) = pass.params.get("mode")
+        && !matches!(mode, RenderParam::Text(text) if text == "exp2" || text == "linear")
+    {
+        return Err(format!("pass '{}' mode must be \"exp2\" or \"linear\"", pass.id));
+    }
+    color(pass, "color")?;
+    number(pass, "density", 0.0, 10.0, false)?;
+    number(pass, "start", 0.0, 1e6, false)?;
+    number(pass, "end", 0.0, 1e6, true)?;
+    let (start, end) = (number_or(pass, "start", 0.0), number_or(pass, "end", 100.0));
+    if end <= start {
+        return Err(format!("pass '{}' end ({end}) must be greater than start ({start})", pass.id));
+    }
+    Ok(())
+}
+
 impl RenderPipeline {
     pub fn validate(&self) -> Result<(), String> {
         if self.version != 1 {
@@ -178,31 +259,8 @@ impl RenderPipeline {
     }
 
     fn validate_params(&self, pass: &RenderPass, builtin: bool) -> Result<(), String> {
-        let allowed: &[&str] = match pass.kind.as_str() {
-            "ao" => &["strength"],
-            "fog" => &["mode", "color", "density", "start", "end"],
-            "bloom" => &["threshold", "strength"],
-            "tonemap" => &["mode", "exposure"],
-            "grade" => &["saturation", "contrast", "brightness", "tint"],
-            "vignette" => &["strength", "radius", "softness", "color"],
-            "scene" | "fxaa" | "projected" | "ui" => &[],
-            _ => {
-                if pass.params.len() > MAX_EXTENSION_PARAMS {
-                    return Err(format!("pass '{}' has more than {MAX_EXTENSION_PARAMS} params", pass.id));
-                }
-                for (key, value) in &pass.params {
-                    let key_ok = (1..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-                    let value_ok = match value {
-                        RenderParam::Number(number) => number.is_finite(),
-                        RenderParam::Text(text) => text.len() <= 256,
-                        RenderParam::Bool(_) => true,
-                    };
-                    if !key_ok || !value_ok {
-                        return Err(format!("pass '{}' param '{key}' needs a 1-64 character [A-Za-z0-9_] name and a finite number, boolean or string of at most 256 bytes", pass.id));
-                    }
-                }
-                return Ok(());
-            }
+        let Some(allowed) = builtin_params(&pass.kind) else {
+            return extension_params(pass);
         };
         debug_assert!(builtin);
         if let Some(key) = pass.params.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -211,47 +269,7 @@ impl RenderPipeline {
                 pass.id, pass.kind, allowed.join(", ")
             ));
         }
-        match pass.kind.as_str() {
-            "ao" => number(pass, "strength", 0.0, 4.0, false),
-            "bloom" => number(pass, "threshold", 0.0, 16.0, false).and_then(|()| number(pass, "strength", 0.0, 4.0, false)),
-            "tonemap" => {
-                if let Some(mode) = pass.params.get("mode")
-                    && !matches!(mode, RenderParam::Text(text) if text == "aces" || text == "none")
-                {
-                    return Err(format!("pass '{}' mode must be \"aces\" or \"none\"", pass.id));
-                }
-                number(pass, "exposure", 0.0, 8.0, true)
-            }
-            "fog" => {
-                if let Some(mode) = pass.params.get("mode")
-                    && !matches!(mode, RenderParam::Text(text) if text == "exp2" || text == "linear")
-                {
-                    return Err(format!("pass '{}' mode must be \"exp2\" or \"linear\"", pass.id));
-                }
-                color(pass, "color")?;
-                number(pass, "density", 0.0, 10.0, false)?;
-                number(pass, "start", 0.0, 1e6, false)?;
-                number(pass, "end", 0.0, 1e6, true)?;
-                let (start, end) = (number_or(pass, "start", 0.0), number_or(pass, "end", 100.0));
-                if end <= start {
-                    return Err(format!("pass '{}' end ({end}) must be greater than start ({start})", pass.id));
-                }
-                Ok(())
-            }
-            "grade" => {
-                for key in ["saturation", "contrast", "brightness"] {
-                    number(pass, key, 0.0, 4.0, false)?;
-                }
-                color(pass, "tint")
-            }
-            "vignette" => {
-                number(pass, "strength", 0.0, 1.0, false)?;
-                number(pass, "radius", 0.0, 2.0, false)?;
-                number(pass, "softness", 0.0, 2.0, true)?;
-                color(pass, "color")
-            }
-            _ => Ok(()),
-        }
+        builtin_values(pass)
     }
 
     /// Switch or retune one declared pass. The pipeline is unchanged on error.
