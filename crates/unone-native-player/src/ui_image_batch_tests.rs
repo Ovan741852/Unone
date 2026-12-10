@@ -42,7 +42,7 @@ fn tree(node: serde_json::Value) -> UiTree {
 fn image_batch_native_crop_opacity_and_original_paint_order() {
     let raster = raster();
     for (width,height) in [(100,100),(300,100),(100,300)] {
-        let pixels = raster.draw(&tree(node()), width, height).unwrap();
+        let pixels = raster.rasterize_tree(&tree(node()), width, height).unwrap();
         let pixel = |x:u32,y:u32| &pixels[((y*width+x)*4) as usize..][..4];
         for (x, expected) in [(width/5,[255,0,0,255]),(width/2,[127,0,128,255]),(width*4/5,[0,0,255,128])] {
             let actual = pixel(x,height/2);
@@ -50,7 +50,7 @@ fn image_batch_native_crop_opacity_and_original_paint_order() {
         }
     }
     let mut reversed = node(); reversed["quads"].as_array_mut().unwrap().reverse();
-    let pixels = raster.draw(&tree(reversed),100,100).unwrap();
+    let pixels = raster.rasterize_tree(&tree(reversed),100,100).unwrap();
     assert_eq!(&pixels[((50*100+50)*4)..][..4], &[255,0,0,255]);
 }
 
@@ -63,7 +63,7 @@ fn image_batch_native_tint_multiplies_texture_colour_and_keeps_alpha() {
         {"asset":"texture://atlas","rect":{"x":25,"y":0,"width":25,"height":100},"source":{"x":17,"y":17,"width":14,"height":14},"tint":[0.5,1,0.25]},
         {"asset":"texture://glass","rect":{"x":50,"y":0,"width":25,"height":100},"tint":[0.5,0.5,1]},
         {"asset":"texture://atlas","rect":{"x":75,"y":0,"width":25,"height":100},"source":{"x":17,"y":17,"width":14,"height":14},"opacity":0.5,"tint":[0,0.5,1]}]});
-    let pixels = raster.draw(&tree(tinted.clone()), 100, 100).unwrap();
+    let pixels = raster.rasterize_tree(&tree(tinted.clone()), 100, 100).unwrap();
     let pixel = |pixels: &[u8], x: usize| pixels[(50*100+x)*4..][..4].to_vec();
     let near = |actual: Vec<u8>, expected: [u8; 4]| assert!(actual.iter().zip(expected).all(|(a,b)| a.abs_diff(b)<=3), "{actual:?} != {expected:?}");
     near(pixel(&pixels, 12), [128,255,0,255]);
@@ -75,7 +75,7 @@ fn image_batch_native_tint_multiplies_texture_colour_and_keeps_alpha() {
     let mut plain = tinted;
     for quad in plain["quads"].as_array_mut().unwrap() { quad.as_object_mut().unwrap().remove("tint"); }
     assert!(!raster.node_markup(3, &tree(plain.clone()).children[0], 100, 100).unwrap().contains("filter"));
-    let pixels = raster.draw(&tree(plain), 100, 100).unwrap();
+    let pixels = raster.rasterize_tree(&tree(plain), 100, 100).unwrap();
     near(pixel(&pixels, 12), [255,255,0,255]);
     near(pixel(&pixels, 62), [200,100,40,128]);
     near(pixel(&pixels, 87), [255,255,0,128]);
@@ -85,10 +85,10 @@ fn image_batch_native_tint_multiplies_texture_colour_and_keeps_alpha() {
 fn image_batch_native_visits_every_asset_and_rejects_bad_decoded_crop() {
     let raster = raster();
     let mut missing = node(); missing["quads"][1]["asset"] = json!("texture://missing");
-    let error = raster.draw(&tree(missing),100,100).unwrap_err();
+    let error = raster.rasterize_tree(&tree(missing),100,100).unwrap_err();
     assert!(error.contains("UI_IMAGE_UNAVAILABLE") && error.contains("quad=1") && error.contains("texture://missing"), "{error}");
     let mut cropped = node(); cropped["quads"][1]["source"]["width"] = json!(16);
-    assert!(raster.draw(&tree(cropped),100,100).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
+    assert!(raster.rasterize_tree(&tree(cropped),100,100).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
 }
 
 #[test]

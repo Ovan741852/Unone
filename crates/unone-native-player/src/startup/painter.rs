@@ -7,7 +7,7 @@ use crate::{R, render::Target};
 
 /// Rasterizes the screen and draws it as one full-window texture.
 #[derive(Default)]
-pub(crate) struct Painter {
+pub(super) struct Painter {
     gpu: Option<PainterGpu>,
 }
 struct PainterGpu {
@@ -69,8 +69,8 @@ impl PainterGpu {
 
 impl Painter {
     /// Drop startup-only GPU objects once the device or startup screen is retired.
-    pub(crate) fn reset(&mut self) { self.gpu = None; }
-    pub(crate) fn draw(&mut self, target: Target<'_>, scale: f64, screen: &Screen, look: &Look, fonts: &mut Fonts) -> R<()> {
+    pub(super) fn reset(&mut self) { self.gpu = None; }
+    pub(super) fn draw(&mut self, target: Target<'_>, scale: f64, screen: &Screen, look: &Look, fonts: &mut Fonts) -> R<()> {
         let [width, height] = [target.config.width.max(1), target.config.height.max(1)];
         let pixmap = render_screen(screen, look, fonts, [width, height], scale)?;
         let gpu = self.gpu.get_or_insert_with(|| PainterGpu::new(target.device, target.config.format));

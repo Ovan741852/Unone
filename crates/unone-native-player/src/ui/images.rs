@@ -169,7 +169,7 @@ impl Rasterizer {
 
     /// An image batch: one image definition per asset, each quad a viewport
     /// onto it, tinted through a shared colour-matrix filter.
-    pub(super) fn draw_image_batch(&self, svg: &mut String, node_index: usize, quads: &[UiImageQuad], width: u32, height: u32) -> R<()> {
+    pub(super) fn image_batch_markup(&self, svg: &mut String, node_index: usize, quads: &[UiImageQuad], width: u32, height: u32) -> R<()> {
         let mut defined_images: BTreeMap<String, usize> = BTreeMap::new();
         // One colour-matrix filter per distinct (tint, crop). Its region is the
         // crop in image pixels, so the filter layer stays the size of what is

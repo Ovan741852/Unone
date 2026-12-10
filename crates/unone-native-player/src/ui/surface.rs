@@ -1,6 +1,8 @@
-//! The native UI surface: each leaf rasterizes into its own tile of a GPU atlas,
-//! only when that leaf's content or the surface size changes, and the tiles
-//! draw in leaf order with one instanced call per texture. A changing label
+//! The native UI surface: each leaf rasterizes into its own tile of a GPU
+//! atlas, and the tiles draw in leaf order, one instanced call per run of
+//! consecutive tiles on the same texture. A leaf rasters again only when its
+//! fingerprint (the leaf and the surface size) changes or its tile moves:
+//! the atlas side changed, or the atlas was packed again. A changing label
 //! re-rasterizes and uploads its own small tile, not the whole screen.
 use std::collections::BTreeMap;
 
@@ -14,12 +16,14 @@ struct Texture {
     group: wgpu::BindGroup,
 }
 struct Tile {
-    // None: a window of the shared atlas at `at`; Some: a texture of its own,
-    // for a leaf too large for the atlas.
+    /// None: a window of the shared atlas at `at`. Some: a texture of its
+    /// own, for a leaf larger than the atlas or one that found no room even
+    /// after the atlas was packed again.
     own: Option<Texture>,
     at: [u32; 2],
     capacity: [u32; 2],
-    content: Vec<u8>,
+    /// The fingerprint of the leaf last rastered here.
+    fingerprint: Vec<u8>,
 }
 struct Live<'a> {
     slot: String,
@@ -27,27 +31,47 @@ struct Live<'a> {
     node: &'a UiNode,
     origin: [u32; 2],
     size: [u32; 2],
-    content: Vec<u8>,
+    /// The leaf's JSON and the surface size: what its pixels depend on.
+    fingerprint: Vec<u8>,
 }
 pub struct Surface {
     raster: Rasterizer,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    atlas: Option<(Texture, u32)>,
-    shelves: Vec<[u32; 3]>,
+    atlas: Option<Atlas>,
+    /// Atlas rows, top to bottom; the next row starts at `top`.
+    shelves: Vec<Shelf>,
     top: u32,
+    /// Atlas space was freed or outgrown since it was last packed.
     wasted: bool,
     tiles: BTreeMap<String, Tile>,
     instances: Option<wgpu::Buffer>,
     instance_bytes: u64,
-    // (slot of an own-texture tile, or None for the atlas; first instance; count)
-    runs: Vec<(Option<String>, u32, u32)>,
-    key: Vec<u8>,
+    runs: Vec<Run>,
+    /// The whole tree's JSON when last prepared.
+    tree_key: Vec<u8>,
     size: [u32; 2],
     visible: bool,
     pub raster_ms: f64,
     pub upload_bytes: u64,
+}
+struct Atlas {
+    texture: Texture,
+    side: u32,
+}
+/// A row of the atlas: its top, its height, and where its next window goes.
+struct Shelf {
+    y: u32,
+    height: u32,
+    next_x: u32,
+}
+/// Consecutive instances drawn with one bind group: an own-texture tile's
+/// slot, or None for the atlas.
+struct Run {
+    own: Option<String>,
+    first: u32,
+    count: u32,
 }
 const INSTANCE_BYTES: u64 = 32;
 impl Surface {
@@ -72,7 +96,7 @@ impl Surface {
             instances: None,
             instance_bytes: 0,
             runs: Vec::new(),
-            key: Vec::new(),
+            tree_key: Vec::new(),
             size: [0, 0],
             visible: false,
             raster_ms: 0.,
@@ -105,14 +129,14 @@ impl Surface {
     }
     // Shelf packing with a one-pixel gutter; None when the atlas is full.
     fn allocate(&mut self, size: [u32; 2]) -> Option<[u32; 2]> {
-        let side = self.atlas.as_ref()?.1;
+        let side = self.atlas.as_ref()?.side;
         if size[0] > side || size[1] > side {
             return None;
         }
         for shelf in &mut self.shelves {
-            if size[1] <= shelf[1] && shelf[1] <= size[1] * 3 / 2 + 8 && shelf[2] + size[0] <= side {
-                let at = [shelf[2], shelf[0]];
-                shelf[2] += size[0] + 1;
+            if size[1] <= shelf.height && shelf.height <= size[1] * 3 / 2 + 8 && shelf.next_x + size[0] <= side {
+                let at = [shelf.next_x, shelf.y];
+                shelf.next_x += size[0] + 1;
                 return Some(at);
             }
         }
@@ -120,60 +144,75 @@ impl Surface {
         if self.top + height > side {
             return None;
         }
-        self.shelves.push([self.top, height, size[0] + 1]);
+        self.shelves.push(Shelf { y: self.top, height, next_x: size[0] + 1 });
         let at = [0, self.top];
         self.top += height + 1;
         Some(at)
     }
-    // Every live leaf gets a tile window. Unchanged leaves keep theirs and a
-    // changed leaf reuses its window when large enough. A full atlas is
-    // repacked with only the live leaves; what still does not fit, or is larger
-    // than the atlas, gets a texture of its own. Returns the leaves to raster.
+    /// Give every live leaf a tile; return the leaves whose tile is stale
+    /// (new, moved, or rastered from another fingerprint).
     fn place(&mut self, device: &wgpu::Device, live: &[Live]) -> Vec<usize> {
+        if self.reuse_or_allocate(live) && self.wasted {
+            self.repack(live);
+        }
+        self.place_misfits(device, live);
+        live.iter()
+            .enumerate()
+            .filter(|(_, item)| self.tiles[&item.slot].fingerprint != item.fingerprint)
+            .map(|(i, _)| i)
+            .collect()
+    }
+    /// An unchanged leaf keeps its tile, and a changed atlas leaf keeps its
+    /// window while it fits; the rest get a new atlas window. A changed leaf
+    /// leaving the atlas window it had marks the atlas wasted. Returns
+    /// whether any leaf found no room.
+    fn reuse_or_allocate(&mut self, live: &[Live]) -> bool {
         let mut overflow = false;
         for item in live {
             if let Some(tile) = self.tiles.get(&item.slot) {
                 let fits = tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1];
-                if tile.content == item.content || (tile.own.is_none() && fits) {
+                if tile.fingerprint == item.fingerprint || (tile.own.is_none() && fits) {
                     continue;
                 }
                 self.wasted |= tile.own.is_none();
             }
             match self.allocate(item.size) {
                 Some(at) => {
-                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, content: Vec::new() });
+                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, fingerprint: Vec::new() });
                 }
                 None => overflow = true,
             }
         }
-        if overflow && self.wasted {
-            self.shelves.clear();
-            self.top = 0;
-            self.wasted = false;
-            self.tiles.retain(|_, tile| tile.own.is_some());
-            for item in live {
-                if !self.tiles.contains_key(&item.slot) {
-                    if let Some(at) = self.allocate(item.size) {
-                        self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, content: Vec::new() });
-                    }
+        overflow
+    }
+    /// Pack the atlas again from empty with only the live leaves; tiles with
+    /// a texture of their own stay.
+    fn repack(&mut self, live: &[Live]) {
+        self.shelves.clear();
+        self.top = 0;
+        self.wasted = false;
+        self.tiles.retain(|_, tile| tile.own.is_some());
+        for item in live {
+            if !self.tiles.contains_key(&item.slot) {
+                if let Some(at) = self.allocate(item.size) {
+                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, fingerprint: Vec::new() });
                 }
             }
         }
-        let mut dirty = Vec::new();
-        for (i, item) in live.iter().enumerate() {
+    }
+    /// A leaf with no usable tile (larger than the atlas, or no room even
+    /// after packing again) gets a texture of its own, sized to it.
+    fn place_misfits(&mut self, device: &wgpu::Device, live: &[Live]) {
+        for item in live {
             let usable = self.tiles.get(&item.slot).is_some_and(|tile| match tile.own {
                 Some(_) => tile.capacity == item.size,
                 None => tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1],
             });
             if !usable {
                 let own = self.texture(device, item.size);
-                self.tiles.insert(item.slot.clone(), Tile { own: Some(own), at: [0, 0], capacity: item.size, content: Vec::new() });
-            }
-            if self.tiles[&item.slot].content != item.content {
-                dirty.push(i);
+                self.tiles.insert(item.slot.clone(), Tile { own: Some(own), at: [0, 0], capacity: item.size, fingerprint: Vec::new() });
             }
         }
-        dirty
     }
     pub fn prepare(
         &mut self,
@@ -199,7 +238,7 @@ impl Surface {
         let width = width.clamp(1, limit);
         let height = height.clamp(1, limit);
         let key = serde_json::to_vec(tree).map_err(|e| e.to_string())?;
-        if key == self.key && self.size == [width, height] {
+        if key == self.tree_key && self.size == [width, height] {
             return Ok(());
         }
         let start = std::time::Instant::now();
@@ -210,28 +249,29 @@ impl Surface {
         let before = self.tiles.len();
         self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
         self.wasted |= self.tiles.len() != before;
-        self.raster_tiles(device, queue, &live, [width, height], package)?;
-        let data = self.instances_in_leaf_order(&live, side, [width, height]);
+        let stale = self.place(device, &live);
+        self.raster_tiles(queue, &live, &stale, [width, height], package)?;
+        let data = self.instances_and_runs(&live, side, [width, height]);
         self.upload_instances(device, queue, &data);
         self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
-        self.key = key;
+        self.tree_key = key;
         self.size = [width, height];
         Ok(())
     }
     /// A new atlas side starts the atlas and every tile over.
     fn ensure_atlas(&mut self, device: &wgpu::Device, side: u32) {
-        if self.atlas.as_ref().is_none_or(|atlas| atlas.1 != side) {
-            self.atlas = Some((self.texture(device, [side, side]), side));
+        if self.atlas.as_ref().is_none_or(|atlas| atlas.side != side) {
+            self.atlas = Some(Atlas { texture: self.texture(device, [side, side]), side });
             self.shelves.clear();
             self.top = 0;
             self.wasted = false;
             self.tiles.clear();
         }
     }
-    /// Raster the leaves `place` marked and upload each into its tile.
-    fn raster_tiles(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, live: &[Live], size: [u32; 2], package: &Package) -> R<()> {
+    /// Raster the stale leaves and upload each into its tile.
+    fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2], package: &Package) -> R<()> {
         let [width, height] = size;
-        for i in self.place(device, live) {
+        for &i in stale {
             let item = &live[i];
             match item.node {
                 UiNode::Image { asset, .. } => self.raster.ensure_image(package, asset)?,
@@ -243,7 +283,7 @@ impl Surface {
             let markup = self.raster.node_markup(item.index, item.node, width, height)?;
             let pixels = self.raster.rasterize(&markup, item.origin, item.size)?;
             let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
-            let target = tile.own.as_ref().map_or(&self.atlas.as_ref().expect("atlas").0.texture, |own| &own.texture);
+            let target = tile.own.as_ref().map_or(&self.atlas.as_ref().expect("atlas").texture.texture, |own| &own.texture);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: target,
@@ -256,13 +296,14 @@ impl Surface {
                 wgpu::Extent3d { width: item.size[0], height: item.size[1], depth_or_array_layers: 1 },
             );
             self.upload_bytes += pixels.len() as u64;
-            tile.content = item.content.clone();
+            tile.fingerprint = item.fingerprint.clone();
         }
         Ok(())
     }
-    /// Instances in leaf order: clip-space rectangle, then texture window.
-    /// Consecutive atlas tiles share one draw run.
-    fn instances_in_leaf_order(&mut self, live: &[Live], side: u32, size: [u32; 2]) -> Vec<f32> {
+    /// Instances in leaf order (clip-space rectangle, then texture window),
+    /// and the draw runs rebuilt alongside: consecutive atlas tiles share a
+    /// run, and each own-texture tile is a run of its own.
+    fn instances_and_runs(&mut self, live: &[Live], side: u32, size: [u32; 2]) -> Vec<f32> {
         let (fw, fh) = (f64::from(size[0]), f64::from(size[1]));
         let mut data: Vec<f32> = Vec::with_capacity(live.len() * 8);
         self.runs.clear();
@@ -272,10 +313,10 @@ impl Surface {
                 Some(_) => (tile.capacity, [0, 0]),
                 None => ([side, side], tile.at),
             };
-            let key = tile.own.as_ref().map(|_| item.slot.clone());
+            let own = tile.own.as_ref().map(|_| item.slot.clone());
             match self.runs.last_mut() {
-                Some(run) if run.0.is_none() && key.is_none() => run.2 += 1,
-                _ => self.runs.push((key, (data.len() / 8) as u32, 1)),
+                Some(run) if run.own.is_none() && own.is_none() => run.count += 1,
+                _ => self.runs.push(Run { own, first: (data.len() / 8) as u32, count: 1 }),
             }
             let [x, y] = item.origin.map(|v| v as f32);
             let [w, h] = item.size.map(|v| v as f32);
@@ -308,7 +349,7 @@ impl Surface {
         if !self.visible || self.runs.is_empty() {
             return false;
         }
-        let (Some(buffer), Some((atlas, _))) = (&self.instances, &self.atlas) else {
+        let (Some(buffer), Some(Atlas { texture: atlas, .. })) = (&self.instances, &self.atlas) else {
             return false;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -329,8 +370,8 @@ impl Surface {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        for (slot, first, count) in &self.runs {
-            let group = match slot {
+        for run in &self.runs {
+            let group = match &run.own {
                 Some(slot) => match self.tiles.get(slot).and_then(|tile| tile.own.as_ref()) {
                     Some(own) => &own.group,
                     None => continue,
@@ -338,7 +379,7 @@ impl Surface {
                 None => &atlas.group,
             };
             pass.set_bind_group(0, group, &[]);
-            pass.draw(0..6, *first..*first + *count);
+            pass.draw(0..6, run.first..run.first + run.count);
         }
         true
     }
@@ -414,8 +455,7 @@ fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: &wg
 }
 
 /// The leaves that cover pixels, in leaf order, with their windows in the
-/// surface. A slot names a leaf's tile: its id, counted when ids repeat. The
-/// content key is the leaf and the surface size, so either change re-rasters.
+/// surface. A slot names a leaf's tile: its id, counted when ids repeat.
 fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>> {
     let (fw, fh) = (f64::from(width), f64::from(height));
     let mut live = Vec::with_capacity(leaves.len());
@@ -435,10 +475,10 @@ fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>
         let n = seen.entry(node.id()).or_insert(0);
         *n += 1;
         let slot = if *n == 1 { node.id().to_string() } else { format!("{}\u{0}{n}", node.id()) };
-        let mut content = serde_json::to_vec(node).map_err(|e| e.to_string())?;
-        content.extend_from_slice(&width.to_le_bytes());
-        content.extend_from_slice(&height.to_le_bytes());
-        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], content });
+        let mut fingerprint = serde_json::to_vec(node).map_err(|e| e.to_string())?;
+        fingerprint.extend_from_slice(&width.to_le_bytes());
+        fingerprint.extend_from_slice(&height.to_le_bytes());
+        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], fingerprint });
     }
     Ok(live)
 }

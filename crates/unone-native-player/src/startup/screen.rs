@@ -9,7 +9,7 @@ use crate::R;
 
 /// The Unone mark and wordmark, drawn with paths so no font is needed. The
 /// Web player's index.html carries the same body.
-pub(crate) const DEFAULT_LOGO_BODY: &str = r##"<path d="M10 12v20a22 22 0 0 0 44 0V12" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="14" r="6" fill="#38bdf8"/><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M74 18v18a10 10 0 0 0 20 0V18"/><path d="M106 46V18l20 28V18"/><ellipse cx="148" cy="32" rx="10" ry="14"/><path d="M170 46V18l20 28V18"/><path d="M222 18h-20v28h20M202 32h16"/></g>"##;
+pub(super) const DEFAULT_LOGO_BODY: &str = r##"<path d="M10 12v20a22 22 0 0 0 44 0V12" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="14" r="6" fill="#38bdf8"/><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M74 18v18a10 10 0 0 0 20 0V18"/><path d="M106 46V18l20 28V18"/><ellipse cx="148" cy="32" rx="10" ry="14"/><path d="M170 46V18l20 28V18"/><path d="M222 18h-20v28h20M202 32h16"/></g>"##;
 const DEFAULT_LOGO_SIZE: (f64, f64) = (236., 64.);
 const LABEL_FONTS: &str = "'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif";
 const ERROR_FONTS: &str = "Consolas, 'Cascadia Mono', 'Roboto Mono', 'DejaVu Sans Mono', Menlo, monospace";
@@ -31,7 +31,7 @@ struct Step { state: StepState, fraction: f64, detail: Option<String> }
 
 /// What the screen says: the steps, the bar and any error.
 #[derive(Debug)]
-pub(crate) struct Screen {
+pub(super) struct Screen {
     steps: Vec<Step>,
     failed: bool,
     failed_step: Option<usize>,
@@ -39,33 +39,43 @@ pub(crate) struct Screen {
 }
 
 impl Screen {
-    pub(crate) fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { steps: STEPS.iter().map(|_| Step { state: StepState::Pending, fraction: 0., detail: None }).collect(), failed: false, failed_step: None, message: None }
     }
     /// The screen of a game that stopped after its first frame.
-    pub(crate) fn stopped(message: &str) -> Self {
+    pub(super) fn stopped(message: &str) -> Self {
         let mut screen = Self::new();
         for step in &mut screen.steps { step.state = StepState::Done; step.fraction = 1.; }
         screen.failed = true;
         screen.message = Some(message.to_owned());
         screen
     }
+    /// A screen whose steps before `id` are done and `id` under way, as when
+    /// the renderer step starts again after the GPU was lost.
+    pub(super) fn resumed_at(id: &str) -> Self {
+        let mut screen = Self::new();
+        for (step, _, _) in &STEPS[..Self::index(id)] {
+            screen.complete(step);
+        }
+        screen.start(id);
+        screen
+    }
     fn index(id: &str) -> usize {
         STEPS.iter().position(|step| step.0 == id).unwrap_or_else(|| panic!("unknown startup step {id}"))
     }
-    pub(crate) fn start(&mut self, id: &str) {
+    pub(super) fn start(&mut self, id: &str) {
         let step = &mut self.steps[Self::index(id)];
         if !self.failed && step.state == StepState::Pending { step.state = StepState::Active; }
     }
     /// Counted work inside a step; the bar never moves backwards.
-    pub(crate) fn progress(&mut self, id: &str, fraction: f64, detail: Option<String>) {
+    pub(super) fn progress(&mut self, id: &str, fraction: f64, detail: Option<String>) {
         let step = &mut self.steps[Self::index(id)];
         if self.failed || step.state == StepState::Done || !fraction.is_finite() { return; }
         step.state = StepState::Active;
         step.fraction = step.fraction.max(fraction.clamp(0., 1.));
         step.detail = detail;
     }
-    pub(crate) fn complete(&mut self, id: &str) {
+    pub(super) fn complete(&mut self, id: &str) {
         let step = &mut self.steps[Self::index(id)];
         if self.failed { return; }
         step.state = StepState::Done;
@@ -77,17 +87,17 @@ impl Screen {
             .or_else(|| self.steps.iter().position(|step| step.state == StepState::Pending))
     }
     /// A startup failure names the step it stopped in.
-    pub(crate) fn fail(&mut self, message: &str) {
+    pub(super) fn fail(&mut self, message: &str) {
         if !self.failed { self.failed_step = self.current(); }
         self.failed = true;
         self.message = Some(message.to_owned());
     }
-    pub(crate) fn failed(&self) -> bool { self.failed }
-    pub(crate) fn value(&self) -> f64 {
+    pub(super) fn failed(&self) -> bool { self.failed }
+    pub(super) fn value(&self) -> f64 {
         let total: f64 = STEPS.iter().map(|step| step.2).sum();
         self.steps.iter().zip(STEPS).map(|(step, (_, _, weight))| weight * if step.state == StepState::Done { 1. } else { step.fraction }).sum::<f64>() / total
     }
-    pub(crate) fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         if self.failed {
             return match self.failed_step {
                 Some(index) => { let label = STEPS[index].1; format!("Startup failed while {}{}", label[..1].to_lowercase(), &label[1..]) }
@@ -102,11 +112,11 @@ impl Screen {
             None => "Ready".into(),
         }
     }
-    pub(crate) fn message(&self) -> Option<&str> { self.message.as_deref() }
+    pub(super) fn message(&self) -> Option<&str> { self.message.as_deref() }
 }
 
 /// The project's colours and logo (presentation.json `startup`), or Unone's.
-pub(crate) struct Look {
+pub(super) struct Look {
     theme: StartupTheme,
     /// A data URI the screen's SVG embeds, and the logo's natural size.
     logo: String,
@@ -115,7 +125,7 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    pub(crate) fn unone() -> Self {
+    pub(super) fn unone() -> Self {
         Self::default_logo(unone_engine::STARTUP_DARK)
     }
     fn default_logo(theme: StartupTheme) -> Self {
@@ -124,7 +134,7 @@ impl Look {
         Self { theme, logo: data_uri("image/svg+xml", svg.as_bytes()), size: DEFAULT_LOGO_SIZE, project_logo: false }
     }
     /// `file` reads a hash-verified package file by its package path.
-    pub(crate) fn load(presentation: Option<&[u8]>, file: impl FnMut(&str) -> R<Vec<u8>>) -> R<Self> {
+    pub(super) fn load(presentation: Option<&[u8]>, file: impl FnMut(&str) -> R<Vec<u8>>) -> R<Self> {
         Self::from_presentation(&read_presentation(presentation)?, file)
     }
     pub(super) fn from_presentation(presentation: &serde_json::Value, mut file: impl FnMut(&str) -> R<Vec<u8>>) -> R<Self> {
@@ -165,13 +175,13 @@ fn data_uri(kind: &str, bytes: &[u8]) -> String {
 
 /// System fonts for the label and errors. They load on their own thread so
 /// the first frames (logo and bar) need not wait for them.
-pub(crate) enum Fonts {
+pub(super) enum Fonts {
     Loading(JoinHandle<usvg::fontdb::Database>),
     Ready(Arc<usvg::fontdb::Database>),
 }
 
 impl Fonts {
-    pub(crate) fn load() -> Self {
+    pub(super) fn load() -> Self {
         Self::Loading(std::thread::spawn(|| {
             let mut fonts = usvg::fontdb::Database::new();
             fonts.load_system_fonts();

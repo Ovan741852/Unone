@@ -69,7 +69,7 @@ mod tests {
             {"kind":"text","id":"caption","text":"","rect":{"x":10,"y":10,"width":80,"height":80}}
         ]})).unwrap();
         for (w, h) in [(200, 100), (400, 200)] {
-            let pixels = raster.draw(&tree, w, h).unwrap();
+            let pixels = raster.rasterize_tree(&tree, w, h).unwrap();
             let p = |x: u32, y: u32| &pixels[((y * w + x) * 4) as usize..][..4];
             assert!(p(w / 2, h / 2)[2] > 250 && (126..=129).contains(&p(w / 2, h / 2)[3]));
             assert!(p(w / 2, h / 10 + h / 50)[0] > 250, "inside border");
@@ -141,8 +141,8 @@ mod tests {
                 lit.iter().map(|p| p.1).max().unwrap(),
             )
         };
-        let a = raster.draw(&tree(40, "middle"), 400, 200).unwrap();
-        let b = raster.draw(&tree(80, "middle"), 400, 200).unwrap();
+        let a = raster.rasterize_tree(&tree(40, "middle"), 400, 200).unwrap();
+        let b = raster.rasterize_tree(&tree(80, "middle"), 400, 200).unwrap();
         let (aa, bb) = (bounds(&a, 400), bounds(&b, 400));
         assert_eq!(
             aa.2 - aa.0,
@@ -155,8 +155,8 @@ mod tests {
                 .filter(|p| p[3] > 64)
                 .all(|p| p[0] == 0 && p[1] > 250 && p[2] == 0)
         );
-        let top = bounds(&raster.draw(&tree(80, "top"), 400, 200).unwrap(), 400);
-        let bottom = bounds(&raster.draw(&tree(80, "bottom"), 400, 200).unwrap(), 400);
+        let top = bounds(&raster.rasterize_tree(&tree(80, "top"), 400, 200).unwrap(), 400);
+        let bottom = bounds(&raster.rasterize_tree(&tree(80, "bottom"), 400, 200).unwrap(), 400);
         assert!(
             top.1 < bottom.1,
             "vertical alignment changes position without resizing text"
@@ -258,7 +258,7 @@ mod tests {
         let tree = UiTree::from_json(value).unwrap();
         for (format, renderer) in [("png", &raster), ("svg", &svg_raster)] {
             for (w, h) in [(300, 100), (100, 300), (600, 200)] {
-                let result = renderer.draw(&tree, w, h).unwrap();
+                let result = renderer.rasterize_tree(&tree, w, h).unwrap();
                 let edge = 3 * h / 100;
                 let xs = [edge / 2, w / 2, w - edge / 2 - 1];
                 let ys = [edge / 2, h / 2, h - edge / 2 - 1];
@@ -295,7 +295,7 @@ mod tests {
             let tree = UiTree::from_json(value).unwrap();
             let validation_ms = start.elapsed().as_secs_f64() * 1000.0;
             let start = std::time::Instant::now();
-            raster.draw(&tree, 300, 300).unwrap();
+            raster.rasterize_tree(&tree, 300, 300).unwrap();
             let raster_ms = start.elapsed().as_secs_f64() * 1000.0;
             results.push(serde_json::json!({"nodes":n,"validation_ms":validation_ms,"raster_ms":raster_ms,"profile":if cfg!(debug_assertions){"debug"}else{"release"},"note":"CPU full redraw; overlapping stress fixture; not a 60fps claim"}));
         }
@@ -333,7 +333,7 @@ mod tests {
              "quads":[{"asset":"asset://photo","rect":{"x":50,"y":0,"width":50,"height":100},
                        "source":{"x":16,"y":0,"width":16,"height":16}}]}
         ]});
-        let surface = raster.draw(&UiTree::from_json(tree.clone()).unwrap(), 64, 16).unwrap();
+        let surface = raster.rasterize_tree(&UiTree::from_json(tree.clone()).unwrap(), 64, 16).unwrap();
         let pixel = |x: usize| &surface[(8 * 64 + x) * 4..][..4];
         assert!(pixel(8)[0] > 225 && pixel(8)[2] < 30 && pixel(8)[3] == 255, "{:?}", pixel(8));
         for x in [24, 40, 56] {
@@ -341,7 +341,7 @@ mod tests {
         }
         assert_eq!(raster.image_sizes["asset://photo"], (32., 16.));
         tree["children"][0]["asset"] = serde_json::json!("asset://broken");
-        let error = raster.draw(&UiTree::from_json(tree).unwrap(), 64, 16).unwrap_err();
+        let error = raster.rasterize_tree(&UiTree::from_json(tree).unwrap(), 64, 16).unwrap_err();
         assert!(error.contains("asset://broken"), "{error}");
     }
 
@@ -364,7 +364,7 @@ mod tests {
         let raster = Rasterizer::new(&package).unwrap();
         let tree=UiTree::from_json(serde_json::json!({"kind":"screen","id":"t","node":"t","children":[{"kind":"image","id":"a","asset":"asset://svg","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
         for (w, h) in [(80, 40), (320, 160)] {
-            let pixels = raster.draw(&tree, w, h).unwrap();
+            let pixels = raster.rasterize_tree(&tree, w, h).unwrap();
             let left = &pixels[((h / 2 * w + w / 8) * 4) as usize..][..4];
             let right = &pixels[((h / 2 * w + w * 7 / 8) * 4) as usize..][..4];
             assert!(

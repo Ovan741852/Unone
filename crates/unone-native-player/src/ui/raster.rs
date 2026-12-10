@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use unone_engine::{UiNode, UiStyle};
 
-use super::text::rgba;
 use crate::{Package, R};
 
 /// The fonts and images UI leaves draw with, and the markup and raster of
@@ -123,10 +122,12 @@ impl Rasterizer {
         Ok(raster)
     }
 
-    // The whole surface in one raster, as the tile path composes it; raster
-    // fixtures compare against this.
+    /// The whole surface in one raster, as the tile path composes it; raster
+    /// fixtures compare against this. Image definitions are local to a leaf
+    /// (`slice0`, `slice{n}`), so two image leaves in one tree can collide
+    /// here; the tile path rasters one leaf at a time.
     #[cfg(test)]
-    pub(super) fn draw(&self, tree: &unone_engine::UiTree, width: u32, height: u32) -> R<Vec<u8>> {
+    pub(super) fn rasterize_tree(&self, tree: &unone_engine::UiTree, width: u32, height: u32) -> R<Vec<u8>> {
         super::ensure_retained_images_supported(tree)?;
         let mut svg = String::new();
         for (index, node) in super::leaves(tree).into_iter().enumerate() {
@@ -148,7 +149,7 @@ impl Rasterizer {
         if let Some(color) = style.and_then(|s| s.background) {
             svg += &format!(
                 "<rect x='{x}' y='{y}' width='{w}' height='{h}' rx='{radius}' fill='{}' fill-opacity='{}'/>",
-                rgba(color),
+                svg_rgb(color),
                 color[3]
             );
         }
@@ -166,7 +167,7 @@ impl Rasterizer {
         let style = node.style();
         match node {
             UiNode::ImageBatch { id, quads, .. } => {
-                self.draw_image_batch(svg, index, quads, width, height)
+                self.image_batch_markup(svg, index, quads, width, height)
                     .map_err(|e| format!("{e}; batch={id}"))?;
             }
             UiNode::Image {
@@ -178,14 +179,14 @@ impl Rasterizer {
             } => self.image_markup(svg, id, asset, *fit, slice.as_ref(), leaf)?,
             UiNode::TextInput { text, .. } | UiNode::Text { text, .. } | UiNode::Button { text, .. } => {
                 if let Some(style) = style {
-                    self.styled_text(svg, text, style, leaf.content, leaf.unit)?;
+                    self.styled_text_markup(svg, text, style, leaf)?;
                 } else {
-                    self.plain_text(svg, text, leaf)?;
+                    self.plain_text_markup(svg, text, leaf)?;
                 }
             }
             UiNode::Slider { text, .. } | UiNode::ComboBox { text, .. } => {
                 if let Some(style) = style {
-                    self.styled_text(svg, text, style, leaf.content, leaf.unit)?;
+                    self.styled_text_markup(svg, text, style, leaf)?;
                 }
             }
             _ => {}
@@ -221,6 +222,17 @@ impl Rasterizer {
     }
 }
 
+/// The colour's RGB channels (0..1) as SVG rgb(); callers write the alpha as
+/// an opacity attribute.
+pub(super) fn svg_rgb(color: [f64; 4]) -> String {
+    format!(
+        "rgb({},{},{})",
+        color[0] * 255.,
+        color[1] * 255.,
+        color[2] * 255.
+    )
+}
+
 /// A leaf's rectangle in surface pixels (y down), its content box inside
 /// the padding as [x, y, width, height], its corner radius, and the design
 /// unit (1% of the surface height).
@@ -233,6 +245,7 @@ pub(super) struct LeafBox {
     pub(super) unit: f64,
     pub(super) radius: f64,
     pub(super) content: [f64; 4],
+    /// The surface height in pixels; nine-slice borders scale by it.
     pub(super) surface_height: f64,
 }
 impl LeafBox {
@@ -273,7 +286,7 @@ fn border_markup(svg: &mut String, style: Option<&UiStyle>, leaf: &LeafBox) {
             w - border_width,
             h - border_width,
             (radius - inset).max(0.),
-            rgba(color),
+            svg_rgb(color),
             color[3]
         );
     }

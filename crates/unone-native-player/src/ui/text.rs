@@ -4,7 +4,7 @@ use unicode_script::{Script, UnicodeScript};
 use unicode_segmentation::UnicodeSegmentation;
 use unone_engine::{UiStyle, UiTextAlign, UiTextOverflow, UiTextWrap, UiVerticalAlign};
 
-use super::raster::{LeafBox, Rasterizer};
+use super::raster::{LeafBox, Rasterizer, svg_rgb};
 use crate::R;
 
 pub(crate) fn escape(s: &str) -> String {
@@ -13,15 +13,6 @@ pub(crate) fn escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
-}
-
-pub(super) fn rgba(color: [f64; 4]) -> String {
-    format!(
-        "rgb({},{},{})",
-        color[0] * 255.,
-        color[1] * 255.,
-        color[2] * 255.
-    )
 }
 
 fn text_tag(text: &str, family: &str, size: f64, weight: u16, spacing: f64) -> String {
@@ -166,16 +157,10 @@ fn block_origin(style: &UiStyle, rect: [f64; 4], block_height: f64) -> (f64, f64
 }
 
 impl Rasterizer {
-    /// A styled leaf's text: wrapped, ellipsized, aligned in `rect` (the
-    /// content box), with an optional sharp shadow drawn first.
-    pub(super) fn styled_text(
-        &self,
-        svg: &mut String,
-        text: &str,
-        style: &UiStyle,
-        rect: [f64; 4],
-        unit: f64,
-    ) -> R<()> {
+    /// A styled leaf's text: wrapped, ellipsized and aligned in the content
+    /// box, with an optional sharp shadow drawn first.
+    pub(super) fn styled_text_markup(&self, svg: &mut String, text: &str, style: &UiStyle, leaf: &LeafBox) -> R<()> {
+        let (rect, unit) = (leaf.content, leaf.unit);
         if text.is_empty() {
             return Ok(());
         }
@@ -213,7 +198,7 @@ impl Rasterizer {
                     "<text x='{}' y='{cy}' xml:space='preserve' text-anchor='{anchor}' dominant-baseline='central' font-family='{}' font-size='{size}' font-weight='{weight}' letter-spacing='{spacing}' fill='{}' fill-opacity='{}'>{}</text>",
                     tx + dx,
                     escape(family),
-                    rgba(fill),
+                    svg_rgb(fill),
                     fill[3],
                     escape(line)
                 );
@@ -224,7 +209,7 @@ impl Rasterizer {
 
     /// An unstyled leaf's text: white, centred in the whole leaf, sized so
     /// its lines fill the height.
-    pub(super) fn plain_text(&self, svg: &mut String, text: &str, leaf: &LeafBox) -> R<()> {
+    pub(super) fn plain_text_markup(&self, svg: &mut String, text: &str, leaf: &LeafBox) -> R<()> {
         if text.is_empty() {
             return Ok(());
         }

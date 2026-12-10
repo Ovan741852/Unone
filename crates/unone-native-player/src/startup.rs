@@ -65,12 +65,15 @@ pub(crate) struct Launcher {
 }
 
 impl Launcher {
-    /// Reads only what the first frame needs: the manifest, the presentation,
-    /// the logo and the design size. A failure here shows on the screen too.
+    /// A launcher that loads the whole package before the game starts.
     pub(crate) fn new(read: Reader, settings: Settings, report: Option<PathBuf>, boot: Instant, store: save::Store) -> Self {
         Self::new_with_startup(read, settings, report, boot, store, None)
     }
 
+    /// Reads only what the first frame needs: the manifest, the presentation,
+    /// the logo and the design size. A failure here shows on the screen too.
+    /// `startup`, when given, names the files the first screen needs; the
+    /// rest then load on first use (PackageLoader::open_with_startup).
     pub(crate) fn new_with_startup(read: Reader, mut settings: Settings, report: Option<PathBuf>, boot: Instant, store: save::Store, startup: Option<Vec<String>>) -> Self {
         let fonts = Fonts::load();
         let mut screen = Screen::new();
@@ -242,7 +245,7 @@ impl Launcher {
             return;
         }
         // The surface is gone until the next resume; a built renderer is rebuilt then.
-        if self.stage == Stage::Present { self.renderer = None; self.stage = Stage::Renderer; self.screen = Screen::new(); for id in ["content", "game"] { self.screen.complete(id); } self.screen.start("renderer"); }
+        if self.stage == Stage::Present { self.renderer = None; self.stage = Stage::Renderer; self.screen = Screen::resumed_at("renderer"); }
         self.gpu = None;
         self.painter.reset();
         self.window = None;
