@@ -1,34 +1,17 @@
 use serde::Serialize;
 use unone_engine::{
-    BundleSpec, BundleVerifier, Diagnostic, EngineRuntime, Vec2,
-    HostProject, HostInputState, parse_input_frame,
+    BundleVerifier, Diagnostic, EngineRuntime,
+    HostProject, HostInputState,
 };
 
-#[derive(Debug, Clone, Serialize)]
-struct SafeArea {
-    left_px: f64,
-    top_px: f64,
-    right_px: f64,
-    bottom_px: f64,
-}
+mod bundle;
+mod input;
+mod surface;
 
-#[derive(Debug, Clone, Serialize)]
-struct SurfaceState {
-    width_px: u32,
-    height_px: u32,
-    scale_factor: f64,
-    safe_area: SafeArea,
-}
-
-impl SurfaceState {
-    fn normalized_insets(&self) -> [f64; 4] {
-        let w = f64::from(self.width_px);
-        let h = f64::from(self.height_px);
-        let safe = &self.safe_area;
-        [safe.left_px * 100.0 / w, safe.top_px * 100.0 / h,
-         safe.right_px * 100.0 / w, safe.bottom_px * 100.0 / h]
-    }
-}
+pub use bundle::{unone_mobile_bundle_begin, unone_mobile_bundle_finish, unone_mobile_bundle_write};
+pub use input::{unone_mobile_set_action, unone_mobile_set_input_frame, unone_mobile_set_pointer, unone_mobile_set_screen_pointer};
+pub use surface::{unone_mobile_pause, unone_mobile_resize, unone_mobile_resume, unone_mobile_surface_lost};
+use surface::SurfaceState;
 
 #[derive(Debug, Serialize)]
 struct MobileObservation {
@@ -110,59 +93,6 @@ impl UnoneMobileSession {
         self.output = serde_json::to_vec(&unone_engine::host_error("mobile_error", &diagnostic)).unwrap_or_default();
         -1
     }
-
-    fn validate_surface(
-        width_px: u32,
-        height_px: u32,
-        scale_factor: f64,
-        safe_left_px: f64,
-        safe_top_px: f64,
-        safe_right_px: f64,
-        safe_bottom_px: f64,
-    ) -> Result<SurfaceState, Box<Diagnostic>> {
-        let safe_values = [safe_left_px, safe_top_px, safe_right_px, safe_bottom_px];
-        let safe_values_valid = safe_values
-            .iter()
-            .all(|value| value.is_finite() && *value >= 0.0);
-        let dimensions_valid = width_px > 0 && height_px > 0;
-        let scale_valid = scale_factor.is_finite() && scale_factor > 0.0;
-        let surface = SurfaceState {
-            width_px,
-            height_px,
-            scale_factor,
-            safe_area: SafeArea {
-                left_px: safe_left_px,
-                top_px: safe_top_px,
-                right_px: safe_right_px,
-                bottom_px: safe_bottom_px,
-            },
-        };
-        // Validate in the same units the runtime uses, before accepting the host resize.
-        let insets_fit = dimensions_valid && {
-            let [left, top, right, bottom] = surface.normalized_insets();
-            left + right < 100.0 && top + bottom < 100.0
-        };
-        if !dimensions_valid || !scale_valid || !safe_values_valid || !insets_fit {
-            let mut diagnostic = Diagnostic::error(
-                "MOBILE_SURFACE_INVALID",
-                "mobile surface descriptor is invalid",
-                "width and height must be positive, scale_factor must be finite and positive, and safe-area insets must be finite, non-negative, and leave a positive content area.",
-            );
-            diagnostic.facts = serde_json::json!({
-                "width_px": width_px,
-                "height_px": height_px,
-                "scale_factor": scale_factor,
-                "safe_area": {
-                    "left_px": safe_left_px,
-                    "top_px": safe_top_px,
-                    "right_px": safe_right_px,
-                    "bottom_px": safe_bottom_px,
-                },
-            });
-            return Err(Box::new(diagnostic));
-        }
-        Ok(surface)
-    }
 }
 
 /// # Safety
@@ -232,7 +162,7 @@ pub unsafe extern "C" fn unone_mobile_load_project(
         Err(diagnostic) => return session.write_diagnostic(*diagnostic),
     };
     if payload.viewport_aspect.is_none() {
-        payload.viewport_aspect = session.surface.as_ref().map(|surface| f64::from(surface.width_px) / f64::from(surface.height_px));
+        payload.viewport_aspect = session.surface.as_ref().map(SurfaceState::aspect);
     }
     if let Some(surface) = &session.surface {
         payload.viewport_safe_area = Some(surface.normalized_insets());
@@ -279,304 +209,6 @@ pub unsafe extern "C" fn unone_mobile_set_save_payload(
     };
     runtime.set_save_payload(Some(payload));
     session.write_observation("save_loaded", Some("host_injected_payload"));
-    0
-}
-
-/// Begin verifying one host-fetched bundle. The host owns downloading and
-/// staging; this adapter owns the shared size and SHA-256 rule.
-///
-/// # Safety
-///
-/// `session` must be live. `pointer` must reference `length` readable UTF-8
-/// JSON bytes describing an engine `BundleSpec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_bundle_begin(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let bytes = match unsafe { bytes_from_ptr(pointer, length) } {
-        Ok(bytes) => bytes,
-        Err(error) => return session.write_error(error),
-    };
-    let spec: BundleSpec = match serde_json::from_slice(&bytes) {
-        Ok(spec) => spec,
-        Err(error) => {
-            return session.write_error(format!("bundle spec is invalid JSON: {error}"));
-        }
-    };
-    let bundle_id = spec.id.clone();
-    session.bundle_verifier = Some(BundleVerifier::new(&spec));
-    session.output = serde_json::to_vec(&serde_json::json!({
-        "ok": true,
-        "kind": "bundle_verification",
-        "status": "started",
-        "bundle_id": bundle_id,
-    }))
-    .unwrap_or_default();
-    0
-}
-
-/// Feed one bounded bundle chunk to the shared verifier.
-///
-/// # Safety
-///
-/// `session` must be live. `pointer` must reference `length` readable bytes;
-/// a null pointer is valid only when `length` is zero.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_bundle_write(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let bytes = match unsafe { bytes_from_ptr(pointer, length) } {
-        Ok(bytes) => bytes,
-        Err(error) => return session.write_error(error),
-    };
-    let Some(verifier) = session.bundle_verifier.as_mut() else {
-        return session.write_error("bundle verifier has not started");
-    };
-    verifier.update(&bytes);
-    0
-}
-
-/// Finish bundle verification. The host must commit the staged bytes only
-/// after this returns success; a failure does not alter any active generation.
-///
-/// # Safety
-///
-/// `session` must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_bundle_finish(session: *mut UnoneMobileSession) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let Some(verifier) = session.bundle_verifier.take() else {
-        return session.write_error("bundle verifier has not started");
-    };
-    match verifier.finish() {
-        Ok(result) => {
-            session.output = serde_json::to_vec(&serde_json::json!({
-                "ok": true,
-                "kind": "bundle_verification",
-                "status": "verified",
-                "value": result,
-            }))
-            .unwrap_or_default();
-            0
-        }
-        Err(diagnostic) => session.write_diagnostic(*diagnostic),
-    }
-}
-
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-/// `pointer` must reference `length` readable UTF-8 JSON bytes containing an
-/// engine `InputFrame`. The frame is consumed by the next tick.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_input_frame(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let bytes = match unsafe { bytes_from_ptr(pointer, length) } {
-        Ok(bytes) => bytes,
-        Err(error) => return session.write_error(error),
-    };
-    let frame = match parse_input_frame(&bytes) {
-        Ok(frame) => frame,
-        Err(diagnostic) => return session.write_diagnostic(*diagnostic),
-    };
-    if frame.physical.is_some() {return session.write_error("INPUT_PHYSICAL_UNSUPPORTED: mobile live ordered ingress is not implemented");}
-    if let Err(error)=session.pending_input.queue_frame(frame){return session.write_error(error);}
-    session.write_observation("input_frame_set", None);
-    0
-}
-
-/// Set a pointer without JSON parsing for the high-frequency touch path.
-#[unsafe(no_mangle)]
-///
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-pub unsafe extern "C" fn unone_mobile_set_pointer(
-    session: *mut UnoneMobileSession,
-    x: f64,
-    y: f64,
-    down: i32,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    if !x.is_finite() || !y.is_finite() {
-        return session.write_error("pointer coordinates must be finite");
-    }
-    match session.pending_input.set_pointer(Vec2 { x, y }, down != 0) {
-        Ok(()) => 0, Err(diagnostic) => session.write_diagnostic(*diagnostic),
-    }
-}
-
-/// Set the host-normalized logical UI pointer position while preserving the
-/// current world pointer and button state.
-///
-/// Hosts should call `unone_mobile_set_pointer` first when they need to set a
-/// complete pointer frame, then use this function for a distinct UI-space
-/// coordinate.
-///
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_screen_pointer(
-    session: *mut UnoneMobileSession,
-    x: f64,
-    y: f64,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    if !x.is_finite() || !y.is_finite() {
-        return session.write_error("screen pointer coordinates must be finite");
-    }
-    match session.pending_input.set_screen_pointer(Vec2 { x, y }) {
-        Ok(()) => 0, Err(diagnostic) => session.write_diagnostic(*diagnostic),
-    }
-}
-
-/// Set one semantic action without JSON parsing. The action is consumed by
-/// the next tick, so hosts should send both press and release state changes.
-///
-/// # Safety
-///
-/// `session` must be live. `pointer` must reference `length` readable UTF-8
-/// bytes for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_set_action(
-    session: *mut UnoneMobileSession,
-    pointer: *const u8,
-    length: usize,
-    is_down: i32,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let action = match unsafe { str_from_ptr(pointer, length) } {
-        Ok(action) if !action.is_empty() => action,
-        Ok(_) => return session.write_error("action name must not be empty"),
-        Err(error) => return session.write_error(error),
-    };
-    session.pending_input.set_action(action, is_down != 0);
-    0
-}
-
-/// Update the host-owned surface descriptor. This does not recreate the
-/// engine runtime or alter simulation state.
-///
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_resize(
-    session: *mut UnoneMobileSession,
-    width_px: u32,
-    height_px: u32,
-    scale_factor: f64,
-    safe_left_px: f64,
-    safe_top_px: f64,
-    safe_right_px: f64,
-    safe_bottom_px: f64,
-) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    let surface = match UnoneMobileSession::validate_surface(
-        width_px,
-        height_px,
-        scale_factor,
-        safe_left_px,
-        safe_top_px,
-        safe_right_px,
-        safe_bottom_px,
-    ) {
-        Ok(surface) => surface,
-        Err(diagnostic) => return session.write_diagnostic(*diagnostic),
-    };
-    if let Some(runtime) = session.runtime.as_mut() {
-        let [left, top, right, bottom] = surface.normalized_insets();
-        let updated = runtime.set_viewport_aspect(f64::from(width_px) / f64::from(height_px))
-            .and_then(|()| runtime.set_viewport_safe_area(left, top, right, bottom));
-        if let Err(diagnostic) = updated {
-            return session.write_diagnostic(*diagnostic);
-        }
-    }
-    session.surface = Some(surface);
-    session.write_observation("surface_resized", None);
-    0
-}
-
-/// Notify the adapter that the platform surface is gone. The runtime session
-/// stays alive and can be paired with a later resize call.
-///
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_surface_lost(session: *mut UnoneMobileSession) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    if let Some(runtime) = session.runtime.as_mut()
-        && let Err(diagnostic) = runtime.set_viewport_safe_area(0.0, 0.0, 0.0, 0.0) {
-        return session.write_diagnostic(*diagnostic);
-    }
-    session.surface = None;
-    session.write_observation("surface_lost", Some("renderer_surface_recreated_by_host"));
-    0
-}
-
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_pause(session: *mut UnoneMobileSession) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    if session.runtime.is_none() {
-        return session.write_error("cannot pause before a project is loaded");
-    }
-    session.paused = true;
-    session.pending_input.release_all();
-    session.write_observation("paused", Some("host_lifecycle_pause"));
-    0
-}
-
-/// # Safety
-///
-/// `session` must be a live pointer returned by `unone_mobile_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn unone_mobile_resume(session: *mut UnoneMobileSession) -> i32 {
-    let Some(session) = (unsafe { session.as_mut() }) else {
-        return -1;
-    };
-    if session.runtime.is_none() {
-        return session.write_error("cannot resume before a project is loaded");
-    }
-    session.paused = false;
-    session.write_observation(
-        "resumed",
-        Some("host_lifecycle_resume_no_wall_clock_catch_up"),
-    );
     0
 }
 
@@ -669,6 +301,7 @@ pub unsafe extern "C" fn unone_mobile_observation_len(session: *const UnoneMobil
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unone_engine::parse_input_frame;
     use serde_json::{Value, json};
 
 
