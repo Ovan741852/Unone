@@ -165,6 +165,11 @@ fn available_font_output(files: &[(String, Vec<u8>)], source: &str, suffix: &str
 /// `None` when no face asks. The presentation names the subset files, while
 /// sources also declared as data keep their original bytes. Development
 /// exports keep whole faces for reloaded scripts and still check coverage.
+///
+/// `files` changes in place: a subset replaces its source, or is added under
+/// a new name (a variable font's weight instance, or a source also declared
+/// as data), a variable font's whole file is removed once its instances are
+/// added, and presentation.json is rewritten to name the new files.
 pub(crate) fn apply(project: &Path, ui: &PresentationUi, assets: &Value, mut text: GameText, files: &mut Vec<(String, Vec<u8>)>, development: bool) -> Result<Option<Value>> {
     if !ui.subset_enabled() { return Ok(None); }
     let default_settings = Default::default();
@@ -287,7 +292,7 @@ impl SubsetPlan<'_> {
                 .map_err(|error| anyhow!("{error:#} (font {}{})", source.path, weight.map_or(String::new(), |w| format!(" at weight {w}"))))?;
             let mut face = row(source.faces.iter().filter(|(_, w)| weight.is_none_or(|weight| *w == weight)).map(|(name, _)| name).collect());
             record_subset(&mut face, &result);
-            let output = self.instance_output(files, &source.path, weight, keep_whole)?;
+            let output = self.subset_output(files, &source.path, weight, keep_whole)?;
             if let Some(weight) = weight {
                 face["instance"] = json!({"wght": weight});
             }
@@ -310,7 +315,7 @@ impl SubsetPlan<'_> {
     /// Where one instance goes: a weight-suffixed file for a variable font's
     /// weight, a new file when the source is also a data asset, or None to
     /// replace the source in place.
-    fn instance_output(&self, files: &[(String, Vec<u8>)], source: &str, weight: Option<u16>, keep_whole: bool) -> Result<Option<String>> {
+    fn subset_output(&self, files: &[(String, Vec<u8>)], source: &str, weight: Option<u16>, keep_whole: bool) -> Result<Option<String>> {
         Ok(if let Some(weight) = weight {
             let suffix = format!("w{weight}");
             let mut path = suffixed_path(source, &suffix);

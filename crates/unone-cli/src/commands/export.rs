@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf, process::ExitCode};
 use anyhow::Result;
 use clap::Subcommand;
 
-use super::{Globals, print_failure, print_result, exported, print_sdk_result};
+use super::{Globals, print_failure, print_result, with_font_warnings, print_report};
 use crate::{export, export_bundles, sdk};
 
 #[derive(Debug, Subcommand)]
@@ -42,15 +42,15 @@ pub(crate) enum ExportCommand {
 pub(crate) fn run(globals: &Globals, command: ExportCommand) -> Result<ExitCode> {
     match command {
         ExportCommand::Platform { target, output, runtime_id, development } => {
-            print_sdk_result(sdk::export(&globals.project,&output,globals.sdk.as_deref(),&target,runtime_id.as_deref(),development),globals.json)
+            print_report(sdk::export(&globals.project,&output,globals.sdk.as_deref(),&target,runtime_id.as_deref(),development),globals.json)
         }
         ExportCommand::Bundles { package, startup } => {
-            print_sdk_result(export_bundles::export(&package, &startup), globals.json)
+            print_report(export_bundles::export(&package, &startup), globals.json)
         }
         ExportCommand::Diff { from, to } => {
             let previous = fs::read_to_string(from)?;
             let next = fs::read_to_string(to)?;
-            print_sdk_result(unone_engine::export_update::plan(&next, &[&previous]), globals.json)
+            print_report(unone_engine::export_update::plan(&next, &[&previous]), globals.json)
         }
         ExportCommand::Web { output, runtime, development } => web(globals, output, runtime, development),
     }
@@ -61,7 +61,7 @@ fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development
         sdk::template_root(Some(root)).and_then(|templates| export::web_with_templates(&globals.project,&output,runtime.as_deref(),development,&templates))
     } else { export::web(&globals.project, &output, runtime.as_deref(), development) };
     match result {
-        Ok(value) => print_result(exported(value), globals.json),
+        Ok(value) => print_result(with_font_warnings(value), globals.json),
         Err(error) => print_failure(unone_engine::Diagnostic::error(
             "EXPORT_FAILED",
             "Web export failed",

@@ -205,7 +205,7 @@ struct Entry {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Book {
+struct LedgerFile {
     #[serde(default)]
     version: u32,
     #[serde(default)]
@@ -302,7 +302,10 @@ impl Ledger {
     /// Starts a test that needs `need` bytes if the machine has room for it and
     /// no other run waited longer: `start` runs under the ledger's lock and
     /// returns the process that holds the memory (0 for none) and what the
-    /// caller keeps. Otherwise the run is listed as waiting and learns why.
+    /// caller keeps; `Ok` gives the test's id for [`Ledger::finish`] with that.
+    /// Otherwise the run is listed as waiting and learns why. If the shared
+    /// ledger cannot be opened or locked, the run counts only its own tests
+    /// from then on, and this test starts.
     pub fn try_start<T>(&mut self, need: u64, test: &str, start: impl FnOnce() -> (u32, T)) -> Result<(u64, T), Wait> {
         let mut start = Some(start);
         let id = self.next_id;
@@ -450,13 +453,14 @@ impl Standing {
 
 /// Reads the ledger in `dir` (or `local`) under its lock, drops what dead runs
 /// held, applies `change` and writes it back if it changed. An error means
-/// `change` did not run.
+/// `change` did not run. `Ok` does not promise the change was saved: a write
+/// that fails is ignored, and the next transaction reads the file as it is.
 fn transact<R>(dir: Option<&Path>, owner: &str, local: &mut Vec<Entry>, change: impl FnOnce(&mut Vec<Entry>) -> R) -> io::Result<R> {
     let Some(dir) = dir else { return Ok(change(local)) };
     let lock = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK))?;
     lock.lock()?;
     let path = dir.join(LEDGER);
-    let mut book: Book = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut book: LedgerFile = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let alive = live_owners(dir, owner);
     let read = book.entries.clone();
     book.entries.retain(|entry| entry.owner == owner || alive.contains(&entry.owner));

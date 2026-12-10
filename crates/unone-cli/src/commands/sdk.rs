@@ -4,7 +4,7 @@ use std::{path::PathBuf, process::ExitCode};
 use anyhow::Result;
 use clap::Subcommand;
 
-use super::{Globals, print_sdk_result};
+use super::{Globals, print_report};
 use crate::sdk;
 
 #[derive(Debug, Subcommand)]
@@ -24,5 +24,5 @@ pub(crate) fn run(globals: &Globals, command: SdkCommand) -> Result<ExitCode> {
         SdkCommand::Inspect=>sdk::inspect(globals.sdk.as_deref()),
         SdkCommand::Pack{source_root,runtime,output}=>sdk::pack(&source_root,&runtime,&output),
     };
-    print_sdk_result(result,globals.json)
+    print_report(result,globals.json)
 }

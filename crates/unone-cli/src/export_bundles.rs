@@ -94,8 +94,8 @@ fn archive(
     Ok(())
 }
 
-/// Each content file in its delivery group. Bootstrap files and fonts join
-/// the startup set, and startup art and audio get groups of their own.
+/// Each content file in its delivery group. Bootstrap files and fonts are
+/// added to `startup`, and startup art and audio get groups of their own.
 fn bundle_groups(
     content_files: BTreeMap<String, PathBuf>,
     startup: &mut BTreeSet<String>,

@@ -6,10 +6,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, ops::ControlFlow, path::Path, time::Instant};
 use unone_engine::{EngineRuntime, InputFrame, PreviewRequest};
 
-use super::{MAX_TICKS, ReplayFault, Request, fault, hash, result, stage, version_mismatch};
+use super::{MAX_TICKS, ReplayFault, Request, fault, hash, stage, status_report, version_mismatch};
 
-/// A phase either continues with its value or ends the replay early with
-/// this report (incomplete, incompatible or execution_failed).
+/// A phase's outcome. `Continue(value)` goes on to the next phase.
+/// `Break(report)` ends the replay with that finished report (incomplete,
+/// incompatible or execution_failed). `Err` ends it too: the worker in
+/// diagnostics_replay.rs reports a [`ReplayFault`] with its own status, an
+/// I/O error as execution_failed and anything else as incompatible.
 type Phase<T> = Result<ControlFlow<Value, T>>;
 
 struct Offline;
@@ -59,7 +62,7 @@ pub(super) fn execute(project: &Path, r: &Request) -> Result<Value> {
         ControlFlow::Continue(inputs) => inputs,
         ControlFlow::Break(report) => return Ok(report),
     };
-    let mut staged = match restored(project, r, seed)? {
+    let mut staged = match stage_and_restore(project, r, seed)? {
         ControlFlow::Continue(staged) => staged,
         ControlFlow::Break(report) => return Ok(report),
     };
@@ -109,7 +112,7 @@ fn checked_request(r: &Request) -> Phase<Vec<Value>> {
         bail!("maxTicks must be 1..100000; at most 64 regression checks");
     }
     if r.reproduction["captureOrigin"]["kind"] != "start" {
-        return Ok(ControlFlow::Break(result(
+        return Ok(ControlFlow::Break(status_report(
             "incomplete",
             "Checkpoint restoration is not implemented; capture from start with explicit inputs",
         )));
@@ -154,7 +157,7 @@ fn start_inputs(r: &Request) -> Phase<(Vec<InputFrame>, u64)> {
     let inputs = &r.reproduction["inputs"];
     let start_tick = inputs["startTick"].as_u64().unwrap();
     if start_tick != 0 {
-        return Ok(ControlFlow::Break(result("incomplete", "Start capture must have startTick 0")));
+        return Ok(ControlFlow::Break(status_report("incomplete", "Start capture must have startTick 0")));
     }
     let frames: Vec<InputFrame> = serde_json::from_value(inputs["frames"].clone())?;
     if frames.len() > MAX_TICKS as usize {
@@ -168,7 +171,7 @@ fn start_inputs(r: &Request) -> Phase<(Vec<InputFrame>, u64)> {
         || inputs["complete"] != true
         || inputs["truncated"] != false
     {
-        return Ok(ControlFlow::Break(result(
+        return Ok(ControlFlow::Break(status_report(
             "incomplete",
             "Input coverage is missing/inconsistent/truncated; no implicit empty-frame padding",
         )));
@@ -192,7 +195,7 @@ struct Staged {
 
 /// Stage the project, check its fingerprints against the request, load it
 /// and restore the adapter.
-fn restored(project: &Path, r: &Request, seed: u64) -> Phase<Staged> {
+fn stage_and_restore(project: &Path, r: &Request, seed: u64) -> Phase<Staged> {
     let (dir, actual) = stage(project).map_err(|e| {
         if e.is::<ReplayFault>() {
             e
@@ -221,7 +224,7 @@ fn restored(project: &Path, r: &Request, seed: u64) -> Phase<Staged> {
         r.reproduction.get("save").cloned(),
     ) {
         Ok(r) => r,
-        Err(e) => return Ok(ControlFlow::Break(result("execution_failed", &e.explanation))),
+        Err(e) => return Ok(ControlFlow::Break(status_report("execution_failed", &e.explanation))),
     };
     let identity = match restore_adapter(&mut runtime, r, &source, &actual)? {
         ControlFlow::Continue(identity) => identity,
@@ -237,12 +240,12 @@ fn restore_adapter(runtime: &mut EngineRuntime, r: &Request, source: &Value, act
         .replay_adapter_identity()
         .map_err(|e| anyhow!(e.explanation))?;
     if r.mode == "exact_version" && identity != r.reproduction["adapter"] {
-        return Ok(ControlFlow::Break(result("incompatible", "Adapter identity/version differs")));
+        return Ok(ControlFlow::Break(status_report("incompatible", "Adapter identity/version differs")));
     }
     if r.mode == "compatible_version" {
         let compatibility=runtime.replay_adapter_call("compatible",json!({"source":source,"target":actual,"sourceAdapter":r.reproduction["adapter"],"targetAdapter":identity,"scenarioSchema":r.reproduction["scenarioSchema"]})).map_err(|e|fault("execution_failed",e.explanation))?;
         if compatibility != true {
-            return Ok(ControlFlow::Break(result(
+            return Ok(ControlFlow::Break(status_report(
                 "incompatible",
                 "Adapter did not explicitly accept source/target compatibility",
             )));
@@ -251,12 +254,12 @@ fn restore_adapter(runtime: &mut EngineRuntime, r: &Request, source: &Value, act
     match runtime.replay_adapter_call("restore", r.reproduction.clone()) {
         Ok(v) if v == true => {}
         Ok(_) => {
-            return Ok(ControlFlow::Break(result(
+            return Ok(ControlFlow::Break(status_report(
                 "incomplete",
                 "Adapter could not completely initialize this scenario",
             )));
         }
-        Err(e) => return Ok(ControlFlow::Break(result("execution_failed", &e.explanation))),
+        Err(e) => return Ok(ControlFlow::Break(status_report("execution_failed", &e.explanation))),
     }
     Ok(ControlFlow::Continue(identity))
 }

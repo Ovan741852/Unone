@@ -18,7 +18,7 @@ use unone_engine::{Diagnostic, EngineResult};
 use crate::{sdk, sync};
 
 mod diagnostics;
-use diagnostics::{preflight_action, preflight_diagnostic, prepare_diagnostic};
+use diagnostics::{retarget_to_preflight, preflight_diagnostic, prepare_diagnostic};
 
 pub(crate) const SCHEMA: &str = "unone.project-prepare.v1";
 pub(crate) const PREFLIGHT_SCHEMA: &str = "unone.project-prepare-preflight.v1";
@@ -89,7 +89,7 @@ pub(crate) fn project_preflight(
     });
     if !matches!(target, "web" | "windows") {
         value["status"] = json!("unsupported");
-        let diagnostic = preflight_action(
+        let diagnostic = retarget_to_preflight(
             Diagnostic::error(
                 "PROJECT_PREPARE_TARGET_UNSUPPORTED",
                 "Project prepare target is unsupported",

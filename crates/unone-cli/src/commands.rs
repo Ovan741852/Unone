@@ -29,17 +29,20 @@ pub(crate) struct Globals {
     pub(crate) json: bool,
 }
 
-/// A successful export or SDK result, with the warnings its report carries.
-pub(crate) fn exported(value: serde_json::Value) -> EngineResult<serde_json::Value> {
+/// A successful export or SDK result, with the font-subset warnings its
+/// report carries.
+pub(crate) fn with_font_warnings(value: serde_json::Value) -> EngineResult<serde_json::Value> {
     let warnings = font_subset::diagnostics(&value);
     let mut result = EngineResult::success(value);
     result.diagnostics.extend(warnings);
     result
 }
 
-pub(crate) fn print_sdk_result(result: Result<serde_json::Value>, json:bool)->Result<ExitCode>{
+/// Print a command's JSON report (with its font-subset warnings), or its
+/// error as SDK_OPERATION_FAILED.
+pub(crate) fn print_report(result: Result<serde_json::Value>, json:bool)->Result<ExitCode>{
     match result {
-        Ok(value)=>print_result(exported(value),json),
+        Ok(value)=>print_result(with_font_warnings(value),json),
         Err(error)=>print_result(EngineResult::<serde_json::Value>::failure(unone_engine::Diagnostic::error("SDK_OPERATION_FAILED","SDK operation failed",format!("{error:#}"))),json),
     }
 }

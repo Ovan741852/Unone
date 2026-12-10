@@ -40,7 +40,7 @@ pub(crate) struct Subset {
 }
 
 /// Tables copied unchanged: they never refer to glyph numbers.
-const KEPT: [&[u8; 4]; 7] = [b"cvt ", b"fpgm", b"prep", b"gasp", b"name", b"meta", b"STAT"];
+const COPIED_UNCHANGED: [&[u8; 4]; 7] = [b"cvt ", b"fpgm", b"prep", b"gasp", b"name", b"meta", b"STAT"];
 
 /// The characters a TrueType or OpenType font maps to a real glyph, from all
 /// of its Unicode cmap subtables.
@@ -307,7 +307,7 @@ fn carried_tables(source: &Source, mapping: &[(u32, u16)], weight: u16) -> Resul
         if source.variable && os2_out.len() >= 6 { os2_out[4..6].copy_from_slice(&weight.to_be_bytes()); }
         out.push((*b"OS/2", os2_out));
     }
-    for tag in KEPT {
+    for tag in COPIED_UNCHANGED {
         // STAT describes the axes an instance no longer has.
         if source.variable && tag == b"STAT" { continue; }
         if let Some(data) = source.table(tag) { out.push((*tag, data.to_vec())); }

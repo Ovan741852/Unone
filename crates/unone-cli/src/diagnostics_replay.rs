@@ -92,7 +92,9 @@ fn failure(error: impl std::fmt::Display) -> EngineResult<Value> {
         error.to_string(),
     ))
 }
-fn result(status: &str, reason: &str) -> Value {
+/// A replay report that ends with `status` for `reason`, its regression
+/// not evaluated.
+fn status_report(status: &str, reason: &str) -> Value {
     json!({"schemaVersion":1,"status":status,"reason":reason,"regressionStatus":"not_evaluated",
         "mode":null,"source":null,"target":null,"adapter":null,"ticksExecuted":null,"backend":"headless_native",
         "statusMatcher":null,"originalMatcher":null,"overrideMatcher":null,"regressionChecks":[],
@@ -112,7 +114,7 @@ fn version_mismatch(reason: &str, expected: &Value, actual: &Value) -> Value {
         .filter(|p| expected.pointer(p) != actual.pointer(p))
         .map(|p| json!({"path":p,"expected":expected.pointer(p),"actual":actual.pointer(p)}))
         .collect();
-    let mut report = result("incompatible", reason);
+    let mut report = status_report("incompatible", reason);
     report["fingerprintDifferences"] = json!(differences);
     report["actualTarget"] = actual.clone();
     report
@@ -191,7 +193,7 @@ pub fn worker(project: &Path, path: &Path, timeout_ms: u64) -> EngineResult<Valu
                     "incompatible"
                 }
             });
-        result(status, &e.to_string())
+        status_report(status, &e.to_string())
     }));
     let _ = done.send(());
     report

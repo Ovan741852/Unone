@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Request, read_json, result};
+use super::{Request, read_json, status_report};
 
 #[cfg(windows)]
 mod worker_lifetime {
@@ -107,9 +107,9 @@ fn wait(child: &mut Child, output: &Path, timeout_ms: u64) -> Result<Value> {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
                 if status.code() == Some(124) {
-                    return Ok(result("incomplete", "Worker watchdog deadline expired"));
+                    return Ok(status_report("incomplete", "Worker watchdog deadline expired"));
                 }
-                return Ok(result(
+                return Ok(status_report(
                     "execution_failed",
                     "Isolated worker failed; inspect request/schema/project with replay fingerprint",
                 ));
@@ -124,7 +124,7 @@ fn wait(child: &mut Child, output: &Path, timeout_ms: u64) -> Result<Value> {
         if start.elapsed() >= Duration::from_millis(timeout_ms) {
             child.kill()?;
             child.wait()?;
-            return Ok(result(
+            return Ok(status_report(
                 "incomplete",
                 "timeoutMs expired, including staging/start/restore/update/inspection; no successful replay verdict",
             ));

@@ -14,14 +14,14 @@ pub(super) fn preflight_diagnostic(
     request: RuntimeRequest<'_>,
     recovery: &str,
 ) -> Diagnostic {
-    preflight_action(
+    retarget_to_preflight(
         prepare_diagnostic(stage, error, project, Path::new("<not-created>"), request, recovery),
         project,
         request,
     )
 }
 
-pub(super) fn preflight_action(mut diagnostic: Diagnostic, project: &Path, request: RuntimeRequest<'_>) -> Diagnostic {
+pub(super) fn retarget_to_preflight(mut diagnostic: Diagnostic, project: &Path, request: RuntimeRequest<'_>) -> Diagnostic {
     diagnostic.facts["requested_sdk_root"] = json!(request.sdk_root);
     // Preserve useful read-only discovery actions; only the mutating retry
     // belongs to prepare and must never leak into preflight with a fake output.
