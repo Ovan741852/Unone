@@ -108,7 +108,10 @@ immediately, and kinematic target poses only after the next step. Ray/cast resul
 use segment fraction `[0,1]`, world contact point and outward collider normal.
 Initial ray overlap returns fraction zero. Equal-distance hits use the pinned
 backend's deterministic traversal order; only overlap arrays and contact pairs
-promise lexical sorting.
+promise lexical sorting. Queries update the query pipeline, so like the commands
+they fail inside a virtual `renderItem` with `UI_PURE_VIEW`; `getBody`,
+`snapshot` and `contacts` only read. An invalid request fails with
+`PHYSICS3D_REQUEST_INVALID`.
 
 `getBody(id)` returns the authored definition; `snapshot()` returns current poses,
 velocities, sleep state and joints. A definition digest participates in each body

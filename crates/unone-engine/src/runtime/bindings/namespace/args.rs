@@ -1,28 +1,28 @@
-//! How Luau arguments become the Rust values a binding takes, and how what it
-//! returns goes back to Luau.
+//! How Luau arguments become the Rust values a binding takes, how what it
+//! returns goes back to Luau, and how argument errors name their function.
 use crate::world::{Vec2, Vec3};
-use mlua::{FromLua, FromLuaMulti, IntoLua, IntoLuaMulti, Lua, Table, Value};
+use mlua::{FromLua, FromLuaMulti, IntoLua, IntoLuaMulti, Lua, MultiValue, Table, Value};
 
 /// One argument as the binding wants it, decoded from what mlua converted.
 ///
 /// `Send` keeps Luau handles out: `Table`, `Function` and `Value` are not
 /// `Send`, so no `Arg` can carry one into the binding. Types that read a table
 /// take `Raw = Table` and must not implement `FromLua`, or field errors would
-/// be reported as argument errors. A new option table reads its keys with
-/// [`Fields::checked`], which rejects unknown keys; [`Xy`], [`Xyz`] and the
-/// entity transforms read only the keys they need and ignore the rest, as
-/// they always have, so do not copy them for a table whose keys must be
-/// checked.
+/// be reported as argument errors. A table's keys are checked first: an
+/// option table reads its keys with [`Fields::checked`], and [`Xy`], [`Xyz`]
+/// and the entity transforms refuse any key they do not read; fields are read
+/// with [`field`] (or `Fields::get`), so a value that does not convert names
+/// the field.
 pub(in crate::runtime::bindings) trait Arg: Sized + Send + 'static {
     type Raw: FromLua + 'static;
     fn decode(raw: Self::Raw) -> mlua::Result<Self>;
 }
 
 /// All of a function's arguments: `()`, one [`Arg`], or a tuple of up to
-/// five decoded left to right. `()` accepts and ignores any arguments, as it
-/// always has. Write one by hand when the checks must run in an order a
-/// tuple cannot give (see `particle.play_batch`), or to use the [`Decode`]
-/// context, which only a hand-written `Args` receives.
+/// five decoded left to right. `()` refuses any argument. Write one by hand
+/// when the checks must run in an order a tuple cannot give (see
+/// `particle.play_batch`), or to use the [`Decode`] context, which only a
+/// hand-written `Args` receives.
 pub(in crate::runtime::bindings) trait Args: Sized + Send + 'static {
     type Raw: FromLuaMulti + 'static;
     fn decode(raw: Self::Raw, cx: &Decode<'_>) -> mlua::Result<Self>;
@@ -70,7 +70,63 @@ macro_rules! plain_args {
         }
     )*};
 }
-plain_args!(String, bool, f64, f32, i64, i32, u64, u32, u16, u8, usize);
+plain_args!(String, bool, f64, f32);
+
+/// An integer argument or field: a whole number in the range of `T`, or a
+/// string Luau reads as one. mlua would truncate 30.5 to 30; this refuses it,
+/// and a number out of range, naming the value.
+pub(in crate::runtime::bindings) struct Integer<T>(pub(in crate::runtime::bindings) T);
+
+macro_rules! integer_args {
+    ($($kind:ty),*) => {$(
+        impl FromLua for Integer<$kind> {
+            fn from_lua(value: Value, lua: &Lua) -> mlua::Result<Self> {
+                let number = whole_number(value, lua)?;
+                // MAX + 1 is exact in binary64 where MAX itself rounds up.
+                if number < <$kind>::MIN as f64 || number >= <$kind>::MAX as f64 + 1.0 {
+                    return Err(invalid(format!("expected an integer from {} to {}, got {}", <$kind>::MIN, <$kind>::MAX, shown(number))));
+                }
+                Ok(Integer(number as $kind))
+            }
+        }
+
+        impl Arg for $kind {
+            type Raw = Integer<$kind>;
+            fn decode(Integer(raw): Integer<$kind>) -> mlua::Result<$kind> {
+                Ok(raw)
+            }
+        }
+    )*};
+}
+integer_args!(i64, i32, u64, u32, u16, u8, usize);
+
+/// A finite whole number, from a number or a string Luau reads as one.
+fn whole_number(value: Value, lua: &Lua) -> mlua::Result<f64> {
+    let number = match &value {
+        // Whole numbers arrive as integers; a lua_Integer is i32 or i64.
+        #[allow(clippy::unnecessary_cast)]
+        Value::Integer(number) => return Ok(*number as f64),
+        Value::Number(number) => Some(*number),
+        Value::String(_) => lua.coerce_number(value.clone())?,
+        _ => None,
+    };
+    match number {
+        Some(number) if number.is_finite() && number.fract() == 0.0 => Ok(number),
+        Some(number) => Err(invalid(format!("expected an integer, got {}", shown(number)))),
+        None => Err(invalid(format!("expected an integer, got {}", type_name(&value)))),
+    }
+}
+
+/// A number as an error shows it: whole numbers without a fraction.
+fn shown(number: f64) -> String {
+    if number.fract() == 0.0 && number.abs() < 1e16 {
+        (number as i64).to_string()
+    } else if number.is_finite() && number.abs() >= 1e16 {
+        format!("{number:e}")
+    } else {
+        number.to_string()
+    }
+}
 
 impl<T: Arg> Arg for Option<T> {
     type Raw = Option<T::Raw>;
@@ -80,8 +136,11 @@ impl<T: Arg> Arg for Option<T> {
 }
 
 impl Args for () {
-    type Raw = ();
-    fn decode((): (), _: &Decode<'_>) -> mlua::Result<()> {
+    type Raw = MultiValue;
+    fn decode(arguments: MultiValue, _: &Decode<'_>) -> mlua::Result<()> {
+        if !arguments.is_empty() {
+            return Err(mlua::Error::external(Unnamed::Extra(arguments.len())));
+        }
         Ok(())
     }
 }
@@ -110,13 +169,149 @@ tuple_args!(A, B, C);
 tuple_args!(A, B, C, D);
 tuple_args!(A, B, C, D, E);
 
+/// An argument error that does not know its function yet. Decoding raises
+/// it; the namespace names the function (`api.camera.setZoom`) when it
+/// reports it, in [`named`].
+#[derive(Debug)]
+enum Unnamed {
+    /// The value itself is wrong: "expected an integer, got 1.5". In an
+    /// argument, mlua wraps it with the argument's position.
+    Value(String),
+    /// Field `name` holds a value that is not what it must be.
+    Field(&'static str, String),
+    /// A table holds a key it may not: `found` ("'z'" or "a number key"),
+    /// in the table of field `within` or in the argument itself.
+    UnknownKey { within: Option<&'static str>, found: String, allowed: &'static [&'static str] },
+    /// A function that takes nothing was given this many arguments.
+    Extra(usize),
+}
+
+impl std::fmt::Display for Unnamed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unnamed::Value(detail) => f.write_str(detail),
+            Unnamed::Field(name, detail) => write!(f, "field '{name}': {detail}"),
+            Unnamed::UnknownKey { found, .. } => write!(f, "unknown key {found}"),
+            Unnamed::Extra(count) => write!(f, "takes no arguments, got {count}"),
+        }
+    }
+}
+
+impl std::error::Error for Unnamed {}
+
+fn invalid(detail: String) -> mlua::Error {
+    mlua::Error::external(Unnamed::Value(detail))
+}
+
+/// What `error` says about a value, without the function: "expected a
+/// number, got nil" for a value mlua could not convert.
+fn describe(error: &mlua::Error) -> String {
+    match error {
+        mlua::Error::FromLuaConversionError { from, to, .. } => {
+            let expected = match to.as_str() {
+                "f64" | "f32" => "a number",
+                "String" | "string" => "a string",
+                "table" => "a table",
+                "function" => "a function",
+                "buffer" => "a buffer",
+                "userdata" => "userdata",
+                other => other,
+            };
+            // mlua names whole numbers "integer"; Luau has only numbers.
+            let from = if *from == "integer" { "number" } else { from };
+            format!("expected {expected}, got {from}")
+        }
+        other => other.to_string(),
+    }
+}
+
+/// A Luau value's type as Luau names it.
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Integer(_) => "number",
+        other => other.type_name(),
+    }
+}
+
+/// The error a call's argument conversion raised, naming the function
+/// (`label` is its path from `api`) and the argument.
+pub(super) fn argument_error(label: &str, error: mlua::Error) -> mlua::Error {
+    match error {
+        mlua::Error::BadArgument { pos, cause, .. } => {
+            let detail = match cause.downcast_ref::<Unnamed>() {
+                Some(unnamed) => unnamed.to_string(),
+                None => describe(&cause),
+            };
+            mlua::Error::RuntimeError(format!("api.{label}: argument {pos}: {detail}"))
+        }
+        other => named(label, other),
+    }
+}
+
+/// `error` with its function named, when decoding raised it without one;
+/// any other error is returned as it is.
+pub(super) fn named(label: &str, error: mlua::Error) -> mlua::Error {
+    let message = match error.downcast_ref::<Unnamed>() {
+        None => return error,
+        Some(Unnamed::UnknownKey { within, found, allowed }) => format!(
+            "OPTION_UNKNOWN_FIELD: api.{label}{} does not accept {found}; allowed fields: {}",
+            within.map(|within| format!(" {within}")).unwrap_or_default(),
+            allowed.join(", ")
+        ),
+        Some(unnamed) => format!("api.{label}: {unnamed}"),
+    };
+    mlua::Error::RuntimeError(message)
+}
+
+/// Field `key` of `table` as `T`. A value that does not convert is reported
+/// as that field's error, naming the function.
+pub(in crate::runtime::bindings) fn field<T: FromLua>(table: &Table, key: &'static str) -> mlua::Result<T> {
+    table.get(key).map_err(|error| field_error(key, error))
+}
+
+/// A missing or wrong field the binding found itself, as [`field`] reports
+/// one: "field 'z': expected a number, got nil".
+#[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))] // Only camera.setTransform checks a field late.
+pub(in crate::runtime::bindings) fn missing_field(key: &'static str, expected: &str) -> mlua::Error {
+    mlua::Error::external(Unnamed::Field(key, format!("expected {expected}, got nil")))
+}
+
+fn field_error(key: &'static str, error: mlua::Error) -> mlua::Error {
+    let detail = match (&error, error.downcast_ref::<Unnamed>()) {
+        (_, Some(Unnamed::Value(detail))) => detail.clone(),
+        (mlua::Error::FromLuaConversionError { .. }, _) => describe(&error),
+        _ => return error,
+    };
+    mlua::Error::external(Unnamed::Field(key, detail))
+}
+
+/// Refuse a key of `table` outside `allowed`, naming the function.
+pub(in crate::runtime::bindings) fn only_keys(table: &Table, allowed: &'static [&'static str]) -> mlua::Result<()> {
+    match super::super::unknown_key(table, allowed)? {
+        Some(found) => Err(mlua::Error::external(Unnamed::UnknownKey { within: None, found, allowed })),
+        None => Ok(()),
+    }
+}
+
+/// `result` of decoding the table in field `key`, its unknown keys said to
+/// be in that table.
+pub(in crate::runtime::bindings) fn within<T>(key: &'static str, result: mlua::Result<T>) -> mlua::Result<T> {
+    result.map_err(|error| match error.downcast_ref::<Unnamed>() {
+        Some(Unnamed::UnknownKey { within: None, found, allowed }) => {
+            mlua::Error::external(Unnamed::UnknownKey { within: Some(key), found: found.clone(), allowed })
+        }
+        _ => error,
+    })
+}
+
 /// An option table whose keys were checked against the list it declares.
 ///
 /// `checked` rejects any other key first (`OPTION_UNKNOWN_FIELD`), and `get`
 /// reads only declared keys, so the list and the reads cannot drift apart:
 /// reading an undeclared key is a bug in the binding and panics in debug
 /// builds. Read fields in the order the binding always has; the order decides
-/// which error a table with several bad fields reports.
+/// which error a table with several bad fields reports. A value that does not
+/// convert names the field ([`field`]).
 pub(in crate::runtime::bindings) struct Fields {
     table: Table,
     declared: &'static [&'static str],
@@ -130,18 +325,19 @@ impl Fields {
 
     pub(in crate::runtime::bindings) fn get<T: FromLua>(&self, key: &'static str) -> mlua::Result<T> {
         debug_assert!(self.declared.contains(&key), "'{key}' is read but not declared");
-        self.table.get(key)
+        field(&self.table, key)
     }
 }
 
-/// A point as `{x, y}`. As an argument it reads x then y and ignores other
-/// keys, as the bindings always have.
+/// A point as `{x, y}`. As an argument it refuses any other key, then reads
+/// x then y.
 pub(in crate::runtime::bindings) struct Xy(pub(in crate::runtime::bindings) Vec2);
 
 impl Arg for Xy {
     type Raw = Table;
     fn decode(table: Table) -> mlua::Result<Self> {
-        Ok(Xy(Vec2 { x: table.get("x")?, y: table.get("y")? }))
+        only_keys(&table, &["x", "y"])?;
+        Ok(Xy(Vec2 { x: field(&table, "x")?, y: field(&table, "y")? }))
     }
 }
 
@@ -154,14 +350,15 @@ impl IntoLua for Xy {
     }
 }
 
-/// A point as `{x, y, z}`. As an argument it reads x, y then z and ignores
-/// other keys, as the bindings always have.
+/// A point as `{x, y, z}`. As an argument it refuses any other key, then
+/// reads x, y then z.
 pub(in crate::runtime::bindings) struct Xyz(pub(in crate::runtime::bindings) Vec3);
 
 impl Arg for Xyz {
     type Raw = Table;
     fn decode(table: Table) -> mlua::Result<Self> {
-        Ok(Xyz(Vec3 { x: table.get("x")?, y: table.get("y")?, z: table.get("z")? }))
+        only_keys(&table, &["x", "y", "z"])?;
+        Ok(Xyz(Vec3 { x: field(&table, "x")?, y: field(&table, "y")?, z: field(&table, "z")? }))
     }
 }
 

@@ -105,6 +105,8 @@ fn inspect(lua: &Lua, state: &ApiState) -> mlua::Result<mlua::Function> {
 /// only if it is the tree built from that root.
 struct Publisher {
     ui: Rc<RefCell<Option<Arc<UiTree>>>>,
+    // Publishing changes what the host shows, so it refuses inside renderItem.
+    view: Rc<Cell<usize>>,
     viewport: Rc<RefCell<UiViewportState>>,
     world: Rc<RefCell<World>>,
     errors: Rc<RefCell<ErrorState>>,
@@ -119,6 +121,7 @@ impl Publisher {
     fn new(state: &ApiState) -> Self {
         Self {
             ui: Rc::clone(&state.ui),
+            view: Rc::clone(&state.pure_view),
             viewport: Rc::clone(&state.ui_viewport),
             world: Rc::clone(&state.world),
             errors: Rc::clone(&state.errors),
@@ -134,6 +137,7 @@ impl Publisher {
     // previous screen still published under ui_capacity=keep_previous.
     fn into_function(self, lua: &Lua) -> mlua::Result<mlua::Function> {
         lua.create_function(move |lua, (value, immutable): (Value, Option<bool>)| -> mlua::Result<bool> {
+            super::ensure_not_view(&self.view, "ui.setRoot")?;
             self.set_root(lua, value, immutable)
         })
     }
@@ -208,7 +212,7 @@ impl Publisher {
             // older than the CLI fails here, and without this the message sends
             // the author to debug their game instead of their toolchain.
             UiPublishError::Invalid(error) => Err(mlua::Error::RuntimeError(format!(
-                    "{error} — this engine build accepts node placement as                          rect{{x,y,width,height}} or anchor+size (anchors: top_left, top,                          top_right, left, center, right, bottom_left, bottom, bottom_right);                          the design space is 0..100 on both axes with y pointing up"
+                    "{error} — this engine build accepts node placement as rect{{x,y,width,height}} or anchor+size (anchors: top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right); the design space is 0..100 on both axes with y pointing up"
             ))),
         }
     }

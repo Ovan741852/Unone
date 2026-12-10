@@ -956,6 +956,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 "ASSET_JSON_INVALID or ASSET_TEXT_INVALID for malformed content",
                 "ASSET_LOAD_FAILED when a registered loader errors",
                 "ASSET_LOADER_RESULT_NIL when a registered loader returns nil",
+                "UI_PURE_VIEW inside renderItem for a first load or an on-demand asset; a value already decoded may be read there",
             ],
             "local level = api.assets.load(\"data://levels/1\")",
             vec!["assets.request", "assets.status", "assets.release", "assets.registerLoader", "bytes.freeze"],
@@ -1163,7 +1164,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("tag", "string", "1..128 nonblank UTF-8 bytes; exact ordered replay label")],
             "number", vec!["Live reads a monotonic source per call; record also appends bounded tape; replay advances only the matching recorded sample"],
             "Only start/update/onReload. Absent project.host_time is disabled. Timestamps are floor elapsed milliseconds in 0..2^53-1, no wrap; floor is not a resolution guarantee. Faults require full runtime load.",
-            vec!["HOST_TIME_DISABLED", "HOST_TIME_REPLAY_MISMATCH", "HOST_TIME_TERMINAL", "HOST_TIME_LIMIT", "HOST_TIME_PHASE"],
+            vec!["HOST_TIME_DISABLED", "HOST_TIME_REPLAY_MISMATCH", "HOST_TIME_TERMINAL", "HOST_TIME_LIMIT", "HOST_TIME_PHASE", "UI_PURE_VIEW inside renderItem"],
             "local now = api.hostTime.sample('scheduler/entry')", vec!["observation.set"],
         ),
         descriptor(
@@ -1174,7 +1175,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("behavior", "EscapeBehavior", "Exactly 'action' or 'quit'; default 'quit'")],
             "nil", vec!["Change application escape_behavior in the canonical snapshot"],
             "Available from start/update; persists across scene transitions. Action mode routes Escape through the normal key transition queue, including release and focus reset.",
-            vec!["APPLICATION_ESCAPE_BEHAVIOR_INVALID"],
+            vec!["APPLICATION_ESCAPE_BEHAVIOR_INVALID", "UI_PURE_VIEW inside renderItem"],
             "api.application.setEscapeBehavior('action')", vec!["application.requestQuit", "input.wasPressed"],
         ),
         descriptor(
@@ -1195,7 +1196,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("options", "{room: string, url: string?}", "room: 1..128 bytes; url: the relay, default the player page's ?relay= or its host at port 8433")],
             "nil", vec!["The next snapshot carries the command; the state comes back as network rows of input.getPhysicalBatch"],
             "A session is in one room at a time. Rows: open (peer is mine), peer_join, peer_leave, message (peer, data), closed, error.",
-            vec!["NETWORK_ROOM_INVALID"],
+            vec!["NETWORK_ROOM_INVALID", "OPTION_UNKNOWN_FIELD for options other than room and url", "UI_PURE_VIEW inside renderItem"],
             "api.network.open({room = 'game-1'})", vec!["network.send", "network.close", "input.getPhysicalBatch"],
         ),
         descriptor(
@@ -1206,7 +1207,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("data", "string", "Up to 65536 bytes")],
             "nil", vec!["The next snapshot carries the command"],
             "Sent after the tick, before the next. Nothing is sent before the open row arrives.",
-            vec!["NETWORK_TEXT_TOO_LONG", "NETWORK_TOO_MANY"],
+            vec!["NETWORK_TEXT_TOO_LONG", "NETWORK_TOO_MANY", "UI_PURE_VIEW inside renderItem"],
             "api.network.send('order 12')", vec!["network.open"],
         ),
         descriptor(
@@ -1216,7 +1217,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "Others see peer_leave.",
             vec![], "nil", vec!["The next snapshot carries the command"],
             "A closed row follows.",
-            vec![], "api.network.close()", vec!["network.open"],
+            vec!["UI_PURE_VIEW inside renderItem"], "api.network.close()", vec!["network.open"],
         ),
         descriptor(
             "application.requestQuit", "application",
@@ -1225,7 +1226,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "Does not ask for confirmation, save game data or claim a headless GPU frame. Browser hosts retain their own close policy.",
             vec![], "nil", vec!["Set canonical application.quit_requested to true; cannot be reset"],
             "Idempotent latch. Native stops further ticks, retries unsuccessful surface presentation, and exits only after the requested snapshot is successfully presented and captured. Headless only records the state.",
-            vec![], "api.application.requestQuit()", vec!["application.setEscapeBehavior"],
+            vec!["UI_PURE_VIEW inside renderItem"], "api.application.requestQuit()", vec!["application.setEscapeBehavior"],
         ),
         descriptor(
             "instances3d.set",
@@ -1248,6 +1249,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![
                 "Invalid buffer or transform fails",
                 "Maximum 262144 instances and 256 batches per world",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.instances3d.set(\"crowd\", \"mesh://soldier\", transforms)",
             vec!["instances3d.remove"],
@@ -1262,7 +1264,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "nil",
             vec!["Remove presentation batch"],
             "Immediate; missing IDs fail.",
-            vec!["Unknown ID fails"],
+            vec!["Unknown ID fails", "UI_PURE_VIEW inside renderItem"],
             "api.instances3d.remove(\"crowd\")",
             vec!["instances3d.set"],
         ),
@@ -1360,7 +1362,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec!["Read 3D transforms; no mutation"],
             "Sweeps relative linear motion over the supplied endpoints; initial overlap returns fraction zero. Radii are explicit world units, not inferred from meshes.",
             vec![
-                "Invalid or unknown request fields",
+                "PHYSICS3D_REQUEST_INVALID for invalid or unknown request fields",
                 "Target missing Transform3D",
                 "Disabled physics3d system",
             ],
@@ -1384,6 +1386,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 "SHADER_MATERIAL_UNKNOWN",
                 "SHADER_TARGET_UNSUPPORTED",
                 "SHADER_COMPILE_FAILED (host)",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.shader.setMaterial(\"ship\", \"shield\")",
             vec!["shader.setUniform", "shader.clearMaterial", "particle.play"],
@@ -1415,6 +1418,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 "SHADER_UNIFORM_UNKNOWN",
                 "SHADER_UNIFORM_INVALID",
                 "SHADER_UNIFORM_TYPE",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.shader.setUniform(\"shield\", \"strength\", 0.75)",
             vec!["shader.setMaterial", "shader.clearMaterial"],
@@ -1429,7 +1433,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "nil",
             vec!["Clear the entity material selection"],
             "The official renderer releases unused custom material resources on its next draw.",
-            vec!["ENTITY_UNKNOWN"],
+            vec!["ENTITY_UNKNOWN", "UI_PURE_VIEW inside renderItem"],
             "api.shader.clearMaterial(\"ship\")",
             vec!["shader.setMaterial"],
         ),
@@ -1723,7 +1727,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "The update takes effect immediately during the current script call; the world frame increments only after the update completes.",
             vec![
                 "A missing Entity id returns LUAU_RUNTIME_ERROR",
-                "x/y must be numbers",
+                "x/y must be numbers; OPTION_UNKNOWN_FIELD for any other key",
             ],
             "api.entity.setPosition(\"player\", { x = 1, y = 0 })",
             vec!["entity.getPosition", "entity.spawn"],
@@ -1874,6 +1878,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![
                 "The Entity does not exist or has no RigidBody2D",
                 "A static body cannot receive an impulse",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.physics.applyImpulse(\"bird\", { x = 12, y = 8 })",
             vec!["entity.getVelocity", "entity.setVelocity"],
@@ -1906,7 +1911,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "(): no additional data on success.",
             vec!["Modify Rust-owned camera state"],
             "The transform is preserved where possible and the next renderer draw uses the selected projection.",
-            vec!["projection must be 'orthographic' or 'perspective'"],
+            vec!["projection must be 'orthographic' or 'perspective'", "UI_PURE_VIEW inside renderItem"],
             "api.camera.setProjection('perspective')",
             vec!["camera.getProjection", "camera.setTransform"],
         ),
@@ -1943,6 +1948,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 "perspective requires target",
                 "fovDegrees and orthographicSize must be valid when supplied",
                 "curvature must be finite within +/-1000; rect must be a nonempty normalized rectangle; handedness is right or left; all three are perspective-only",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.camera.setTransform({ projection = 'perspective', position = { x = 0, y = 3, z = 8 }, target = { x = 0, y = 0, z = 0 } })",
             vec!["camera.getTransform", "camera.setProjection"],
@@ -1975,7 +1981,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "(): no additional data on success.",
             vec!["Modify Rust-owned camera state"],
             "The setting takes effect immediately during the current script update; the next renderer draw reflects the new camera.",
-            vec!["x/y must be numbers"],
+            vec!["x/y must be numbers; OPTION_UNKNOWN_FIELD for any other key", "UI_PURE_VIEW inside renderItem"],
             "api.camera.setPosition({ x = 4, y = 0 })",
             vec!["camera.getPosition", "camera.setZoom"],
         ),
@@ -2003,7 +2009,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "(): no additional data on success.",
             vec!["Modify Rust-owned camera state"],
             "The setting takes effect immediately during the current script update; the next renderer draw reflects the new zoom.",
-            vec!["zoom must be a finite number greater than 0"],
+            vec!["zoom must be a finite number greater than 0", "UI_PURE_VIEW inside renderItem"],
             "api.camera.setZoom(1.25)",
             vec!["camera.getZoom", "camera.setPosition"],
         ),
@@ -2571,7 +2577,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "integer: between min and max, inclusive.",
             vec!["Consume seeded runtime random state"],
             "The result is returned immediately in the current update; the same seed, input, and call order are replayable.",
-            vec!["min greater than max returns LUAU_RUNTIME_ERROR"],
+            vec!["RANDOM_RANGE_INVALID when min is greater than max", "min and max must be integers"],
             "local slot = api.random.nextInt(1, 3)",
             vec!["random.nextFloat"],
         ),
@@ -2671,7 +2677,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("cursor","UiCursor","{kind=default|hidden} or image asset,width,height,hotspot_x,hotspot_y,filter nearest|linear")],
             "nil",vec!["Validate the full declaration, then atomically replace cursor state"],
             "Absent/default preserves the legacy snapshot shape and native browser cursor. Image assets load through the declared manifest; no input events or hit regions are created.",
-            vec!["UI_CURSOR_INVALID rejects unknown fields, missing values, dimensions outside integer1..512, or an out-of-image hotspot before replacing the previous state.","Web only host presentation in this version; native presentation remains unavailable."],
+            vec!["UI_CURSOR_INVALID rejects unknown fields, missing values, dimensions outside integer1..512, or an out-of-image hotspot before replacing the previous state.","Web only host presentation in this version; native presentation remains unavailable.", "UI_PURE_VIEW inside renderItem"],
             "api.ui.setCursor({kind=\"image\",asset=\"texture://pointer\",width=17,height=17,hotspot_x=0,hotspot_y=0,filter=\"nearest\"})",
             vec!["ui.setRoot","input.getScreenPointerPosition"],
         ),
@@ -2696,6 +2702,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
                 "node ids must be globally unique; all rects finite, dimensions positive; stage rects fit 0..100, local scroll content uses non-negative x/y with no anchors",
                 "UI_STYLE_INVALID: RGBA outside 0..1, out-of-range style values, unsupported typography on image/panel, style inheritance on containers, or wrap=word combined with overflow=ellipsis; unknown fields are structural errors that name the unsupported field",
                 "UI_BACKGROUND_KIND / UI_BACKGROUND_SCOPE / UI_BACKGROUND_BOUNDS: background_for is only for image/panel leaves; choose exactly screen=true or an actual ancestor component ID, keep the same coordinate space, and fit the background inside its scope. This metadata does not reorder, move, clip, inherit style or excuse collisions between foreground controls/text.",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.ui.setRoot({kind=\"screen\",id=\"menu\",node=\"settings\",children={{kind=\"text\",id=\"title\",text=\"Settings\",rect={x=10,y=75,width=80,height=12},style={font_size=4,font_weight=700,text_align=\"start\",vertical_align=\"middle\",color={0.9,0.95,1,1}}}}})",
             vec![
@@ -3010,7 +3017,8 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "The update takes effect immediately during the current script update; the renderer uses it on the next draw.",
             vec![
                 "The current scene has no Camera3D",
-                "x/y/z must be finite numbers",
+                "x/y/z must be finite numbers; OPTION_UNKNOWN_FIELD for any other key",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.camera3d.setPosition({ x = 0, y = 3, z = 8 })",
             vec!["camera3d.getTransform", "camera3d.setTarget"],
@@ -3031,7 +3039,8 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "The update takes effect immediately during the current script update; the renderer uses it on the next draw.",
             vec![
                 "The current scene has no Camera3D",
-                "x/y/z must be finite numbers",
+                "x/y/z must be finite numbers; OPTION_UNKNOWN_FIELD for any other key",
+                "UI_PURE_VIEW inside renderItem",
             ],
             "api.camera3d.setTarget({ x = 0, y = 0, z = 0 })",
             vec!["camera3d.getTransform", "camera3d.setPosition"],
@@ -3150,7 +3159,7 @@ fn descriptors() -> Vec<ApiDescriptor> {
             "Not shared mutable world or arbitrary WASM modules. Prepare/apply closures stay in the gameplay VM.",parameters,returns,
             vec!["Updates bounded job state; job source/input/delivered output hashes participate in replay snapshots."],
             "Enable systems.jobs. Submit only during update; dispatch after success; join before next update. Native chooses up to two threads; the Web player supports inline or a bounded Worker pool with identical next-tick visibility. Budget/cancellation is cooperative at VM safe points.",
-            vec!["Disabled/missing capability, unknown operation, invalid or stale handle, early take, input/output/queue/memory/budget limits fail explicitly."],example,
+            vec!["Disabled/missing capability, unknown operation, invalid or stale handle, early take, input/output/queue/memory/budget limits fail explicitly.", "UI_PURE_VIEW inside renderItem"],example,
             vec!["jobs.register","jobs.submit","jobs.schedule","jobs.take","jobs.cancel","jobs.reset"]));
     }
     result
@@ -3174,7 +3183,8 @@ fn spatial_descriptors() -> Vec<ApiDescriptor> {
         "No AI, movement integration, damage, scene mutation or renderer replacement. V1 uses bounded complete scans, not an accelerated grid.",
         parameters, returns, if name == "profile" || name == "info" || name == "lastDiagnostic" { vec!["Read-only detached diagnostics; no handle, ticket, geometry or execution-policy mutation. Successful calls and diagnostic reads retain the latest failure; successful reload resets it"] } else { vec!["Updates bounded spatial handles and frozen batch snapshots; rejection records a structured diagnostic without changing the original thrown error text"] },
         "Submit/take/cancel only in update; results become visible starting the next tick. Equal-distance/time ties use ascending numeric ID. Overlap returns at most 64 contacts and explicitly errors on overflow. GPU f32 results have a documented tolerance; no bitwise cross-device promise.",
-        vec!["Invalid/non-finite records, duplicate IDs, stale handles, early take, pending host completion, capacity and contact overflow fail explicitly."], example,
+        [vec!["Invalid/non-finite records, duplicate IDs, stale handles, early take, pending host completion, capacity and contact overflow fail explicitly."],
+            if matches!(name, "pack" | "info" | "lastDiagnostic" | "profile") { vec![] } else { vec!["UI_PURE_VIEW inside renderItem"] }].concat(), example,
         vec!["spatial.create", "spatial.pack", "spatial.submit", "spatial.take", "spatial.info", "spatial.lastDiagnostic", "spatial.profile"]
     )).collect()
 }
@@ -3251,7 +3261,8 @@ fn projected_descriptors() -> Vec<ApiDescriptor> {
         "No camera/world transform, culling, lighting, fog, picking or projection formula is inferred. Legacy opaque set supports native/Three WebGL; source_over and add require official WebGL host raster. setFrame requires the explicit official WebGL2 reference profile; Native/WebGPU/custom reject it.",
         args,result,vec!["Bounded presentation state only"],
         "Same canonical payload preserves revision; updates validate before mutation. Scene load clears presentation. Legacy set retains opaque/cutout defaults and omits default blend from canonical snapshots; explicit source_over is revision-bearing. Canvas sampling/crop/pixel equivalence requires actual GPU evidence. setFrame atomically replaces ordered draws and rebuilds caller-known encoded RGB/depth each redraw, with explicit alpha/test/RGB blend/depth/sampler. New Frame indexed W1/Z0..1 and constant triangle RGBA; no original GPU equivalence. Viewport defaults1280x720 headless and hosts report physical size.",
-        vec!["PROJECTED_INVALID","PROJECTED_LIMIT","PROJECTED_MISSING","PROJECTED_BACKEND_UNSUPPORTED","PROJECTED_BLEND_UNSUPPORTED"],example,vec!["camera.setTransform"])).collect()
+        [vec!["PROJECTED_INVALID","PROJECTED_LIMIT","PROJECTED_MISSING","PROJECTED_BACKEND_UNSUPPORTED","PROJECTED_BLEND_UNSUPPORTED"],
+            if name=="getViewport" {vec![]} else {vec!["UI_PURE_VIEW inside renderItem"]}].concat(),example,vec!["camera.setTransform"])).collect()
 }
 
 fn sprite_resource_descriptors() -> Vec<ApiDescriptor> {
@@ -3346,7 +3357,7 @@ fn data_texture_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "1..128 UTF-8 bytes"), parameter("texture", "DataTexture", "{width,height,format,data}; width/height 1..4096; format rgba8|r32i|rgba32i|r32f|rgba32f; data holds exactly width*height little-endian texels (row-major, first row first)")],
             "nil", vec!["Replace presentation data"],
             "Identical texels keep the revision. Observations carry width, height, format and revision only; official hosts receive memory views. Applying a new scene clears data textures.",
-            vec!["DATA_TEXTURE_INVALID", "DATA_TEXTURE_LIMIT: 64 textures / 64 MiB per world; 16 MiB per texture"],
+            vec!["DATA_TEXTURE_INVALID", "DATA_TEXTURE_LIMIT: 64 textures / 64 MiB per world; 16 MiB per texture", "UI_PURE_VIEW inside renderItem"],
             "api.texture.set('heights',{width=128,height=128,format='r32i',data=heights})",
             vec!["texture.update", "texture.remove", "shader.setTexture"],
         ),
@@ -3358,7 +3369,7 @@ fn data_texture_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "Existing data texture"), parameter("region", "DataTextureRegion", "{x,y,width,height,data}; data holds exactly the region's texels")],
             "nil", vec!["Replace presentation data"],
             "An unchanged region keeps the revision; any change allocates a new one.",
-            vec!["DATA_TEXTURE_MISSING", "DATA_TEXTURE_INVALID"],
+            vec!["DATA_TEXTURE_MISSING", "DATA_TEXTURE_INVALID", "UI_PURE_VIEW inside renderItem"],
             "api.texture.update('heights',{x=4,y=9,width=1,height=1,data=cell})",
             vec!["texture.set"],
         ),
@@ -3369,7 +3380,7 @@ fn data_texture_descriptors() -> Vec<ApiDescriptor> {
             "A texture bound to a material sampler cannot be removed; unbind it with shader.setTexture first.",
             vec![parameter("id", "string", "Existing data texture")],
             "nil", vec!["Replace presentation data"], "Takes effect in the next observation.",
-            vec!["DATA_TEXTURE_MISSING", "DATA_TEXTURE_BOUND"],
+            vec!["DATA_TEXTURE_MISSING", "DATA_TEXTURE_BOUND", "UI_PURE_VIEW inside renderItem"],
             "api.texture.remove('heights')", vec!["texture.set", "shader.setTexture"],
         ),
         descriptor(
@@ -3416,7 +3427,7 @@ fn data_texture_descriptors() -> Vec<ApiDescriptor> {
                 parameter("source", "ShaderTextureSource?", "{asset=id} for a float sampler, {data=id} for a data texture of the sampler's type (int: r32i/rgba32i), or nil")],
             "nil", vec!["Update shader material texture state"],
             "Bindings are snapshot state of the shared material; every mesh using it reads the texture from the next frame.",
-            vec!["SHADER_MATERIAL_UNKNOWN", "SHADER_SAMPLER_UNKNOWN", "SHADER_TEXTURE_TYPE", "DATA_TEXTURE_MISSING"],
+            vec!["SHADER_MATERIAL_UNKNOWN", "SHADER_SAMPLER_UNKNOWN", "SHADER_TEXTURE_TYPE", "DATA_TEXTURE_MISSING", "UI_PURE_VIEW inside renderItem"],
             "api.shader.setTexture('land','heights',{data='heights'})",
             vec!["texture.set", "shader.setUniform", "geometry3d.set"],
         ),
@@ -3433,7 +3444,7 @@ fn geometry3d_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "1..128 UTF-8 bytes"), parameter("geometry", "Geometry3D", "{vertices,indices,texture?,transform?,material?,visible?}; 36-byte f32LE vertices position.xyz, uv, RGBA, then the shader material's declared attribute floats (44-byte anchor, pixel offset, uv, RGBA for screen billboards); u32LE triangle indices")],
             "nil", vec!["Replace validated presentation geometry"],
             "Identical mesh content keeps its revision and resends no vertices; transform and visible are placement. Content changes allocate a deterministic world-monotonic revision. Canonical observations identify the mesh by format, counts, material and revision without its bytes; official hosts receive memory views. Applying a new scene clears runtime meshes.",
-            vec!["GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT: 1024 meshes / 2097152 vertices per world; 262144 vertices and 1572864 indices per mesh", "SHADER_MATERIAL_UNKNOWN", "Unsupported render hosts must reject geometry3d explicitly"],
+            vec!["GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT: 1024 meshes / 2097152 vertices per world; 262144 vertices and 1572864 indices per mesh", "SHADER_MATERIAL_UNKNOWN", "Unsupported render hosts must reject geometry3d explicitly", "UI_PURE_VIEW inside renderItem"],
             "api.geometry3d.set('ground',{vertices=vertices,indices=indices,texture='texture://ground'})",
             vec!["geometry3d.setTransform", "geometry3d.setVisible", "geometry3d.remove", "camera.setTransform"],
         ),
@@ -3445,7 +3456,7 @@ fn geometry3d_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "Existing mesh ID"), parameter("transform", "Transform3D", "Finite position/rotation within +/-1000000, nonnegative scale")],
             "nil", vec!["Change mesh placement"],
             "Keeps the mesh revision; hosts update only the object transform.",
-            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID"],
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "UI_PURE_VIEW inside renderItem"],
             "api.geometry3d.setTransform('ship',{position={x=1,y=0,z=2},rotation={x=0,y=math.pi,z=0},scale={x=1,y=1,z=1}})",
             vec!["geometry3d.set", "geometry3d.setTransforms"],
         ),
@@ -3457,7 +3468,7 @@ fn geometry3d_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "Existing mesh ID"), parameter("transforms", "{Transform3D}", "Dense array of at most 4096 transforms")],
             "nil", vec!["Change mesh placements"],
             "Keeps the mesh revision; hosts update only instance matrices.",
-            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT"],
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
             "api.geometry3d.setTransforms('terrain',{{position={x=-128,y=0,z=0}},{position={x=0,y=0,z=0}},{position={x=128,y=0,z=0}}})",
             vec!["geometry3d.set", "geometry3d.setTransform"],
         ),
@@ -3468,7 +3479,7 @@ fn geometry3d_descriptors() -> Vec<ApiDescriptor> {
             "Hidden meshes keep their GPU resources.",
             vec![parameter("id", "string", "Existing mesh ID"), parameter("visible", "boolean", "Whether it draws")],
             "nil", vec!["Change mesh visibility"], "Keeps the mesh revision.",
-            vec!["GEOMETRY3D_MISSING"], "api.geometry3d.setVisible('ship',false)", vec!["geometry3d.set"],
+            vec!["GEOMETRY3D_MISSING", "UI_PURE_VIEW inside renderItem"], "api.geometry3d.setVisible('ship',false)", vec!["geometry3d.set"],
         ),
         descriptor(
             "geometry3d.remove", "presentation",
@@ -3477,7 +3488,7 @@ fn geometry3d_descriptors() -> Vec<ApiDescriptor> {
             "Does not affect entities or other meshes.",
             vec![parameter("id", "string", "Existing mesh ID")], "nil", vec!["Remove presentation mesh"],
             "Missing IDs fail. Recreating a removed ID receives a fresh revision.",
-            vec!["GEOMETRY3D_MISSING"], "api.geometry3d.remove('ship')", vec!["geometry3d.set"],
+            vec!["GEOMETRY3D_MISSING", "UI_PURE_VIEW inside renderItem"], "api.geometry3d.remove('ship')", vec!["geometry3d.set"],
         ),
     ]
 }
@@ -3492,7 +3503,7 @@ fn heightfield_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "1..128 UTF-8 bytes"), parameter("definition", "HeightfieldDefinition", "Exactly {width,depth,heights,cell_size,origin:Vec3,texture}; row-major X-fast local heights, dimensions 2..512")],
             "nil", vec!["Replace validated presentation geometry"],
             "Identical content preserves revision. Effective edits allocate a deterministic world-monotonic revision. Full samples and revision participate in canonical observations. Empty worlds retain their previous JSON shape.",
-            vec!["HEIGHTFIELD_INVALID", "HEIGHTFIELD_LIMIT: 16 fields / 1048576 samples per world; 262144 samples per field", "Unsupported render hosts must reject heightfields explicitly"],
+            vec!["HEIGHTFIELD_INVALID", "HEIGHTFIELD_LIMIT: 16 fields / 1048576 samples per world; 262144 samples per field", "Unsupported render hosts must reject heightfields explicitly", "UI_PURE_VIEW inside renderItem"],
             "api.heightfield.set('ground',{width=2,depth=2,heights={0,0,1,1},cell_size=1,origin={x=0,y=0,z=0},texture='texture://ground'})",
             vec!["heightfield.update", "heightfield.remove"],
         ),
@@ -3504,7 +3515,7 @@ fn heightfield_descriptors() -> Vec<ApiDescriptor> {
             vec![parameter("id", "string", "Existing field ID"), parameter("patch", "HeightfieldPatch", "Exactly {x,z,width,depth,heights}; nonempty in-bounds rectangle with width*depth row-major samples")],
             "nil", vec!["Replace sample rectangle"],
             "All fields and samples validate before mutation. No-op patches preserve revision; hosts cache geometry by ID/revision. Dimensions/origin/cell_size/texture change only through set.",
-            vec!["HEIGHTFIELD_MISSING", "HEIGHTFIELD_PATCH_INVALID", "HEIGHTFIELD_INVALID"],
+            vec!["HEIGHTFIELD_MISSING", "HEIGHTFIELD_PATCH_INVALID", "HEIGHTFIELD_INVALID", "UI_PURE_VIEW inside renderItem"],
             "api.heightfield.update('ground',{x=0,z=0,width=1,depth=1,heights={2}})",
             vec!["heightfield.set", "heightfield.remove"],
         ),
@@ -3515,7 +3526,7 @@ fn heightfield_descriptors() -> Vec<ApiDescriptor> {
             "Does not remove entities, colliders or game-owned sample arrays.",
             vec![parameter("id", "string", "Existing field ID")], "nil", vec!["Remove presentation surface"],
             "Missing IDs fail. Recreating a removed ID receives a fresh revision. Applying a new scene clears runtime-created heightfields.",
-            vec!["HEIGHTFIELD_MISSING"], "api.heightfield.remove('ground')", vec!["heightfield.set"],
+            vec!["HEIGHTFIELD_MISSING", "UI_PURE_VIEW inside renderItem"], "api.heightfield.remove('ground')", vec!["heightfield.set"],
         ),
     ]
 }
@@ -3550,7 +3561,8 @@ fn physics3d_descriptors() -> Vec<ApiDescriptor> {
         match name {"getBody"=>"Body3D","snapshot"=>"Physics3D snapshot or nil","contacts"=>"Collision3D[]","raycast"|"castShape"=>"QueryHit3D or nil","overlap"=>"string[]",_=>"nil"},
         vec![if matches!(name,"getBody"|"snapshot"|"contacts"|"raycast"|"castShape"|"overlap") {"Read physics state; no implicit step"}else{"Change solver configuration/state; no implicit step"}],
         "Fixed 60 Hz, single-threaded Rapier enhanced-determinism. Snapshot is an observation, not a complete resumable solver save. Contacts are read on the following Game.update.",
-        vec!["SYSTEM_DISABLED","PHYSICS3D_BODY_MISSING","invalid/unknown fields","PHYSICS3D_OWNERSHIP"],
+        [vec!["SYSTEM_DISABLED","PHYSICS3D_BODY_MISSING","PHYSICS3D_REQUEST_INVALID for invalid or unknown fields","PHYSICS3D_OWNERSHIP"],
+            if matches!(name,"getBody"|"snapshot"|"contacts") {vec![]} else {vec!["UI_PURE_VIEW inside renderItem"]}].concat(),
         "local state = api.physics3d.snapshot()",
         vec!["physics3d.snapshot","physics3d.contacts","physics3d.raycast"]
     )).collect()

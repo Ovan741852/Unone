@@ -2,6 +2,8 @@
 //! `api.instances3d`: what the host draws for the world, beyond sprites.
 #[cfg(any(feature = "spine", feature = "particle", feature = "effekseer"))]
 use super::namespace::{Arg, Fields, Whole};
+#[cfg(feature = "particle")]
+use super::namespace::Integer;
 use super::namespace::{Args, Decode, Namespace, Ungated};
 #[cfg(feature = "particle")]
 use super::namespace::Xyz;
@@ -120,8 +122,9 @@ struct Batch {
 
 #[cfg(feature = "particle")]
 impl Args for Batch {
-    type Raw = (String, mlua::Buffer, Option<u64>, Option<Table>);
+    type Raw = (String, mlua::Buffer, Option<Integer<u64>>, Option<Table>);
     fn decode((effect, positions, seed, options): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
+        let seed = seed.map(|Integer(seed)| seed);
         let turn = Turn::read(options, "particle.play_batch options")?;
         if positions.is_empty() || positions.len() % 12 != 0 || positions.len() > 4096 * 12 {
             return Err(mlua::Error::RuntimeError("PARTICLE_BATCH_INVALID: packed f32le xyz positions required".into()));
@@ -184,8 +187,7 @@ impl Arg for Placement {
 }
 
 pub(super) fn instances3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // Neither has ever refused inside a UI view.
-    ns.change_allowed_in_view("set", |sim, Instances { id, asset, bytes }: Instances| {
+    ns.change("set", |sim, Instances { id, asset, bytes }: Instances| {
         if sim.world().instances3d.get(&id).is_some_and(|batch| batch.same_payload(&asset, &bytes)) {
             return Ok(());
         }
@@ -198,7 +200,7 @@ pub(super) fn instances3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
         w.instances3d.insert(id, batch);
         Ok(())
     })?;
-    ns.change_allowed_in_view("remove", |sim, id: String| {
+    ns.change("remove", |sim, id: String| {
         sim.world_mut().instances3d.remove(&id).ok_or_else(|| mlua::Error::RuntimeError(format!("INSTANCE_MISSING: {id}")))?;
         Ok(())
     })

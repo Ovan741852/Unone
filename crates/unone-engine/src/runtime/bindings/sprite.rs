@@ -2,9 +2,8 @@
 //!
 //! Every function is raw: a handle is userdata holding the resource's lease
 //! (`Rc`, not `Send`), which a binding reads from or returns to Luau itself.
-//! Each checks its argument count as mlua converts the arguments
-//! ([`Counted`]), so a wrong count fails before the UI-view check, as it
-//! always has.
+//! Each checks its argument count as its arguments are converted
+//! ([`Counted`]), after the UI-view check.
 use super::namespace::{Namespace, Sim, SimMut, Ungated};
 use super::value::{json_to_lua, lua_value_to_json};
 use super::{Lua, Value};

@@ -3,14 +3,13 @@ use super::namespace::{Arg, Namespace, Ungated};
 use super::Value;
 
 pub(super) fn heightfield(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // None of these has ever refused inside a UI view.
-    ns.change_allowed_in_view("set", |sim, (id, Shape(definition)): (String, Shape<crate::HeightfieldDefinition>)| {
+    ns.change("set", |sim, (id, Shape(definition)): (String, Shape<crate::HeightfieldDefinition>)| {
         sim.world_mut().set_heightfield(id, definition).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("update", |sim, (id, Shape(patch)): (String, Shape<crate::HeightfieldPatch>)| {
+    ns.change("update", |sim, (id, Shape(patch)): (String, Shape<crate::HeightfieldPatch>)| {
         sim.world_mut().update_heightfield(&id, patch).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("remove", |sim, id: String| {
+    ns.change("remove", |sim, id: String| {
         sim.world_mut().remove_heightfield(&id).map_err(mlua::Error::RuntimeError)
     })
 }

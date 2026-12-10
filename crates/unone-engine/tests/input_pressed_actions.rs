@@ -92,7 +92,7 @@ fn zero_argument_query_rejects_invented_options_without_mutating_input() {
 return {start=function(api)
  for _,value in ipairs({{}, {pressed=true}, false, 'A'})do
   local ok,message=pcall(api.input.hasPressedActions,value)
-  assert(not ok and string.find(tostring(message),'INPUT_ARGUMENTS_INVALID',1,true))
+  assert(not ok and string.find(tostring(message),'api.input.hasPressedActions: takes no arguments, got 1',1,true))
  end
  assert(not pcall(api.input.hasPressedActions,nil))
  assert(api.input.hasPressedActions()==false)

@@ -1,5 +1,5 @@
 //! `api.entity`: spawning entities, their transforms, velocity and sprites.
-use super::namespace::{Arg, Namespace, Ungated, Xy, Xyz};
+use super::namespace::{Arg, Namespace, Ungated, Xy, Xyz, field, only_keys, within};
 use super::value::lua_value_to_json;
 use super::{Lua, Table, Value};
 use crate::world::{SpriteAnimationData, SpriteData, Transform2DData, Transform3DData};
@@ -66,18 +66,20 @@ impl Arg for Components {
     }
 }
 
-/// A 2D transform. As an argument it reads the `position` and `scale`
-/// tables, then position x and y, `rotation`, then scale x and y.
+/// A 2D transform. As an argument it refuses any key but `position`,
+/// `rotation` and `scale`, reads the `position` and `scale` tables, then
+/// position x and y, `rotation`, then scale x and y.
 struct Transform2d(Transform2DData);
 
 impl Arg for Transform2d {
     type Raw = Table;
     fn decode(value: Table) -> mlua::Result<Self> {
-        let position: Table = value.get("position")?;
-        let scale: Table = value.get("scale")?;
-        let Xy(position) = Xy::decode(position)?;
-        let rotation = value.get("rotation")?;
-        let Xy(scale) = Xy::decode(scale)?;
+        only_keys(&value, &["position", "rotation", "scale"])?;
+        let position: Table = field(&value, "position")?;
+        let scale: Table = field(&value, "scale")?;
+        let Xy(position) = within("position", Xy::decode(position))?;
+        let rotation = field(&value, "rotation")?;
+        let Xy(scale) = within("scale", Xy::decode(scale))?;
         Ok(Transform2d(Transform2DData { position, rotation, scale }))
     }
 }
@@ -94,19 +96,21 @@ impl IntoLua for Transform2d {
     }
 }
 
-/// A 3D transform. As an argument it reads the `position`, `rotation` and
-/// `scale` tables, then x, y and z of each in that order.
+/// A 3D transform. As an argument it refuses any key but `position`,
+/// `rotation` and `scale`, reads those tables, then x, y and z of each in
+/// that order.
 struct Transform3d(Transform3DData);
 
 impl Arg for Transform3d {
     type Raw = Table;
     fn decode(value: Table) -> mlua::Result<Self> {
-        let position: Table = value.get("position")?;
-        let rotation: Table = value.get("rotation")?;
-        let scale: Table = value.get("scale")?;
-        let Xyz(position) = Xyz::decode(position)?;
-        let Xyz(rotation) = Xyz::decode(rotation)?;
-        let Xyz(scale) = Xyz::decode(scale)?;
+        only_keys(&value, &["position", "rotation", "scale"])?;
+        let position: Table = field(&value, "position")?;
+        let rotation: Table = field(&value, "rotation")?;
+        let scale: Table = field(&value, "scale")?;
+        let Xyz(position) = within("position", Xyz::decode(position))?;
+        let Xyz(rotation) = within("rotation", Xyz::decode(rotation))?;
+        let Xyz(scale) = within("scale", Xyz::decode(scale))?;
         Ok(Transform3d(Transform3DData { position, rotation, scale }))
     }
 }

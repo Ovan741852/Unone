@@ -42,12 +42,18 @@ fn decode(t:Table,view:crate::projected::DesignView)->mlua::Result<crate::Projec
 pub(super) fn bind(lua:&Lua,state:&ApiState)->mlua::Result<Table> {
     let api=lua.create_table()?;let world=Rc::clone(&state.world);
     super::projected_frame::install(lua,state,&api)?;
+    // set, remove, setFrame and setWorldVisible change the world, so they refuse inside renderItem.
+    let view=Rc::clone(&state.pure_view);
     api.set("set",lua.create_function(move |_,(id,t):(Value,Table)| {
+        super::ensure_not_view(&view,"projected.set")?;
         let view=world.borrow().projected_design_view();
         let batch=decode(t,view)?;world.borrow_mut().set_projected(text(id)?,batch).map_err(mlua::Error::RuntimeError)
     })?)?;
-    let world=Rc::clone(&state.world);
-    api.set("remove",lua.create_function(move |_,id:Value|world.borrow_mut().remove_projected(&text(id)?).map_err(mlua::Error::RuntimeError))?)?;
+    let (world,view)=(Rc::clone(&state.world),Rc::clone(&state.pure_view));
+    api.set("remove",lua.create_function(move |_,id:Value| {
+        super::ensure_not_view(&view,"projected.remove")?;
+        world.borrow_mut().remove_projected(&text(id)?).map_err(mlua::Error::RuntimeError)
+    })?)?;
     let world=Rc::clone(&state.world);
     api.set("getViewport",lua.create_function(move |lua,()| {
         // In design pixels (display.pixels "design") the design size scaled to fit; scale: physical pixels per pixel.
@@ -55,8 +61,9 @@ pub(super) fn bind(lua:&Lua,state:&ApiState)->mlua::Result<Table> {
         t.set("width",v.width)?;t.set("height",v.height)?;t.set("aspect",f64::from(v.width)/f64::from(v.height))?;
         t.set("scale",v.scale)?;t.set("revision",world.projected_viewport.revision)?;Ok(t)
     })?)?;
-    let world=Rc::clone(&state.world);
+    let (world,view)=(Rc::clone(&state.world),Rc::clone(&state.pure_view));
     api.set("setWorldVisible",lua.create_function(move |_,value:Value| {
+        super::ensure_not_view(&view,"projected.setWorldVisible")?;
         let Value::Boolean(b)=value else{return Err(error("boolean required"));};
         world.borrow_mut().projected_world_hidden=!b;Ok(())
     })?)?;Ok(api)

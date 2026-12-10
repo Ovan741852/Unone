@@ -4,8 +4,7 @@ use super::Value;
 use super::namespace::{Arg, Namespace, Ungated};
 
 pub(super) fn host_time(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // Has never refused inside a UI view.
-    ns.change_allowed_in_view("sample", |sim, Tag(tag): Tag| {
+    ns.change("sample", |sim, Tag(tag): Tag| {
         match tag {
             Some(tag) => sim.host_time_mut().sample(tag),
             None => sim.host_time_mut().invalid_tag(),

@@ -3,11 +3,10 @@
 use super::namespace::{Namespace, Ungated};
 
 pub(super) fn application(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // Neither change has ever refused inside a UI view.
-    ns.change_allowed_in_view("setEscapeBehavior", |sim, behavior: String| {
+    ns.change("setEscapeBehavior", |sim, behavior: String| {
         sim.world_mut().application.set_escape_behavior(&behavior).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("requestQuit", |sim, (): ()| {
+    ns.change("requestQuit", |sim, (): ()| {
         sim.world_mut().application.request_quit();
         Ok(())
     })?;

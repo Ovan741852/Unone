@@ -29,15 +29,21 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Loaders> {
 
 fn load(lua: &Lua, state: &ApiState, cache: Table, registered: Table) -> mlua::Result<Function> {
     let store = Rc::clone(&state.data_assets);
+    let view = Rc::clone(&state.pure_view);
     let vm=Rc::new(());
+    // Decoding takes the asset's bytes from the store, and an on-demand load
+    // changes its row, so both refuse inside renderItem; reading a value this
+    // VM already decoded does not.
     lua.create_function(move |lua, id: String| {
         if store.borrow().decl(&id).is_some_and(|decl| decl.on_demand) {
+            super::ensure_not_view(&view, "assets.load")?;
             return store.borrow_mut().deferred.load(&vm,&id,|bytes| frozen_buffer(lua,bytes)).map(Value::Buffer);
         }
         let cached: Value = cache.raw_get(id.as_str())?;
         if !cached.is_nil() {
             return Ok(cached);
         }
+        super::ensure_not_view(&view, "assets.load")?;
         let value = decode(lua, &store, &registered, &id).map_err(mlua::Error::RuntimeError)?;
         cache.raw_set(id.as_str(), value.clone())?;
         Ok(value)

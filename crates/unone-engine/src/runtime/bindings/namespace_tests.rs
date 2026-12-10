@@ -1,6 +1,6 @@
 //! What the API keeps while it moves onto `Namespace`: every live function is
-//! registered with a kind or listed as not moved yet, the escape hatches and
-//! that list only shrink, and migrated files have no way around the
+//! registered with a kind or listed as not moved yet, that list only shrinks,
+//! every raw function says why, and migrated files have no way around the
 //! namespace to the simulation.
 use super::{Kind, RawKind, Registered};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,69 +36,12 @@ const MIGRATED: &[(&str, &str, &[&str])] = &[
     ("sprite.rs", include_str!("sprite.rs"), &["sprite"]),
     ("texture.rs", include_str!("texture.rs"), &["texture"]),
 ];
-/// Changes that do not refuse inside a UI view yet: a debt list that only
-/// shrinks. Its length may not pass [`CHANGE_ALLOWED_IN_VIEW_CEILING`]; lower
-/// the ceiling when an entry leaves, never raise it (a new change refuses
-/// inside a view: `change`).
-const CHANGE_ALLOWED_IN_VIEW_CEILING: usize = 49;
-const CHANGE_ALLOWED_IN_VIEW: &[&str] = &[
-    "application.requestQuit",
-    "application.setEscapeBehavior",
-    "camera.setPosition",
-    "camera.setProjection",
-    "camera.setZoom",
-    "camera3d.setPosition",
-    "camera3d.setTarget",
-    "geometry3d.remove",
-    "geometry3d.set",
-    "geometry3d.setTransform",
-    "geometry3d.setTransforms",
-    "geometry3d.setVisible",
-    "heightfield.remove",
-    "heightfield.set",
-    "heightfield.update",
-    "hostTime.sample",
-    "instances3d.remove",
-    "instances3d.set",
-    "jobs.cancel",
-    "jobs.register",
-    "jobs.reset",
-    "jobs.submit",
-    "jobs.take",
-    "network.close",
-    "network.open",
-    "network.send",
-    "physics.applyImpulse",
-    "physics3d.addBody",
-    "physics3d.addForce",
-    "physics3d.addJoint",
-    "physics3d.addTorque",
-    "physics3d.applyImpulse",
-    "physics3d.applyTorqueImpulse",
-    "physics3d.castShape",
-    "physics3d.clearForces",
-    "physics3d.moveKinematic",
-    "physics3d.overlap",
-    "physics3d.raycast",
-    "physics3d.removeBody",
-    "physics3d.removeJoint",
-    "physics3d.setAngularVelocity",
-    "physics3d.setGravity",
-    "physics3d.setVelocity",
-    "physics3d.teleport",
-    "shader.clearMaterial",
-    "shader.setMaterial",
-    "shader.setTexture",
-    "shader.setUniform",
-    "texture.remove",
-];
 /// Functions that read their own Luau arguments: what each does, and why it
 /// cannot decode them first. Not a debt list: a new function that calls Luau
 /// or keeps Luau values belongs here, so every addition needs its reason
 /// reviewed.
 const RAW: &[(&str, RawKind, &str)] = &[
-    ("camera.setTransform", RawKind::ChangeAllowedInView, "reads the transform table while it decides and changes the camera"),
-    ("jobs.schedule", RawKind::ChangeAllowedInView, "keeps its two Luau callbacks in the VM's registry"),
+    ("jobs.schedule", RawKind::Change, "keeps its two Luau callbacks in the VM's registry"),
     ("observation.array", RawKind::Read, "returns the caller's own table, marked in the VM's array registry"),
     ("profile.span", RawKind::Note, "calls the game's work function and returns its results"),
     ("sprite.commit", RawKind::Change, "reads a handle userdata holding a lease that is not Send"),
@@ -106,8 +49,6 @@ const RAW: &[(&str, RawKind, &str)] = &[
     ("sprite.prepare", RawKind::Change, "returns a handle userdata holding a lease that is not Send"),
     ("sprite.release", RawKind::Change, "reads a handle userdata holding a lease that is not Send, after it borrows the resources"),
     ("sprite.status", RawKind::Read, "reads a handle userdata holding a lease that is not Send, after it borrows the resources"),
-    ("texture.set", RawKind::ChangeAllowedInView, "reads its data buffer from the table after it borrows the world"),
-    ("texture.update", RawKind::ChangeAllowedInView, "reads its data buffer from the table after it borrows the world"),
 ];
 /// Live functions not registered through `Namespace` yet, by path from
 /// `api` (`log` is `api.log`): a debt list that only shrinks. A function
@@ -234,7 +175,7 @@ fn every_live_function_is_registered_or_unmigrated() {
 }
 
 #[test]
-fn every_registered_function_has_a_kind_and_the_escape_hatches_only_shrink() {
+fn every_registered_function_has_a_kind_and_the_lists_hold() {
     let (_, registered) = surface();
     let listed: BTreeSet<&str> = namespaces().collect();
     let unlisted: BTreeSet<&str> = registered
@@ -243,12 +184,6 @@ fn every_registered_function_has_a_kind_and_the_escape_hatches_only_shrink() {
         .filter(|namespace| !listed.contains(namespace))
         .collect();
     assert!(unlisted.is_empty(), "namespaces built through Namespace but missing from MIGRATED: {unlisted:?}");
-    let with = |kind: Kind| -> BTreeSet<String> {
-        registered.iter().filter(|(_, k)| **k == kind).map(|(path, _)| path.clone()).collect()
-    };
-    let frozen: BTreeSet<String> = CHANGE_ALLOWED_IN_VIEW.iter().map(|path| path.to_string()).collect();
-    assert_eq!(with(Kind::ChangeAllowedInView), frozen, "change_allowed_in_view matches its list");
-    assert!(CHANGE_ALLOWED_IN_VIEW.len() <= CHANGE_ALLOWED_IN_VIEW_CEILING, "CHANGE_ALLOWED_IN_VIEW only shrinks");
     assert!(UNMIGRATED.len() <= UNMIGRATED_CEILING, "UNMIGRATED only shrinks");
     let raw: BTreeMap<String, RawKind> = registered
         .iter()

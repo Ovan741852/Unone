@@ -74,6 +74,8 @@ impl Cells {
 pub(in crate::runtime::bindings) struct Sim<'c> {
     cells: &'c Cells,
     systems: &'c SystemSettings,
+    /// The function's path from `api`, as `require` names it.
+    function: &'c str,
 }
 
 /// What a `change` or `raw` binding may look at and change. Each accessor
@@ -82,6 +84,7 @@ pub(in crate::runtime::bindings) struct Sim<'c> {
 pub(in crate::runtime::bindings) struct SimMut<'c> {
     cells: &'c Cells,
     systems: &'c SystemSettings,
+    function: &'c str,
 }
 
 /// What a `note` binding may look at and write: the Host cells, and the
@@ -91,8 +94,8 @@ pub(in crate::runtime::bindings) struct Host<'c> {
 }
 
 impl<'c> Sim<'c> {
-    pub(super) fn new(cells: &'c Cells, systems: &'c SystemSettings) -> Self {
-        Sim { cells, systems }
+    pub(super) fn new(cells: &'c Cells, systems: &'c SystemSettings, function: &'c str) -> Self {
+        Sim { cells, systems, function }
     }
 
     pub(in crate::runtime::bindings) fn world(&self) -> Ref<'_, World> {
@@ -125,17 +128,17 @@ impl<'c> Sim<'c> {
     /// Fail unless `system` is on, for a function whose system depends on its
     /// arguments; in a `PerFunction` namespace register such a function
     /// with `Needs::Nothing`. `system` must be a system id from `systems.rs`
-    /// (an unknown id is never on). The error has the short wording:
-    /// "SYSTEM_DISABLED: system 'x' is disabled".
+    /// (an unknown id is never on). The error names the function as every
+    /// disabled call does ([`Wording`]).
     #[allow(dead_code)] // No read depends on an argument's system yet.
     pub(in crate::runtime::bindings) fn require(&self, system: &'static str) -> mlua::Result<()> {
-        require(self.systems, system)
+        require(self.systems, system, self.function)
     }
 }
 
 impl<'c> SimMut<'c> {
-    pub(super) fn new(cells: &'c Cells, systems: &'c SystemSettings) -> Self {
-        SimMut { cells, systems }
+    pub(super) fn new(cells: &'c Cells, systems: &'c SystemSettings, function: &'c str) -> Self {
+        SimMut { cells, systems, function }
     }
 
     /// The world as it is, for a change that looks before it changes.
@@ -152,7 +155,7 @@ impl<'c> SimMut<'c> {
     /// `random` system is off, so no other namespace can draw from it then.
     #[cfg(feature = "random")]
     pub(in crate::runtime::bindings) fn random_mut(&mut self) -> mlua::Result<RefMut<'_, DeterministicRng>> {
-        require(self.systems, "random")?;
+        require(self.systems, "random", self.function)?;
         Ok(self.cells.random.borrow_mut())
     }
 
@@ -196,7 +199,7 @@ impl<'c> SimMut<'c> {
     /// As [`Sim::require`]; call it before `world_mut`.
     #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))] // Only camera picks a system by argument.
     pub(in crate::runtime::bindings) fn require(&self, system: &'static str) -> mlua::Result<()> {
-        require(self.systems, system)
+        require(self.systems, system, self.function)
     }
 }
 
@@ -220,10 +223,10 @@ impl<'c> Host<'c> {
     }
 }
 
-fn require(systems: &SystemSettings, system: &'static str) -> mlua::Result<()> {
+fn require(systems: &SystemSettings, system: &'static str, function: &str) -> mlua::Result<()> {
     if systems.is_enabled(system) {
         Ok(())
     } else {
-        Err(mlua::Error::RuntimeError(Wording::Short.message(system)))
+        Err(mlua::Error::RuntimeError(Wording::Short.message(system, function)))
     }
 }

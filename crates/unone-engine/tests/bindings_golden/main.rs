@@ -309,18 +309,16 @@ fn golden_cases_cover_audio_and_camera() {
     assert!(missing.is_empty(), "no succeeding hand-written case in bindings_golden.luau for {missing:?}");
 }
 
-/// camera.setTransform keeps the world borrowed mutably while it reads
-/// `curvature`; an option table whose `__index` calls back into the API at
-/// that read panics on the RefCell today. The driver's pcall catches the
-/// panic as an error, so this checks for it instead of `#[should_panic]`.
-/// Not in the golden: the text is std's panic message, not the engine's.
+/// camera.setTransform reads its whole table before it borrows the world, so
+/// an option table whose `__index` calls back into the API (at `curvature`)
+/// no longer panics on the RefCell it once held: the call succeeds. Kept out
+/// of the golden, which would have shown std's panic text.
 #[test]
-fn golden_camera_set_transform_reentrant_read_panics_today() {
+fn golden_camera_set_transform_reentrant_read_succeeds() {
     if !cfg!(feature = "camera3d") {
         return;
     }
     let (_, outcomes) = Session::run(Context::Update, &[Request::Case("camera.setTransform/reentrant-proxy".into())]);
     let result = outcomes[0].result.as_ref().expect("the driver reports the call");
-    assert!(!result.ok, "the reentrant read is expected to fail today");
-    assert!(result.err.contains("already mutably borrowed"), "expected the RefCell borrow panic, got: {}", result.err);
+    assert!(result.ok, "the reentrant read succeeds, got: {}", result.err);
 }

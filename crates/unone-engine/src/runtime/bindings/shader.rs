@@ -5,17 +5,16 @@ use super::Value;
 use crate::{ShaderTextureSource, ShaderUniform};
 
 pub(super) fn shader(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // None of these has ever refused inside a UI view.
-    ns.change_allowed_in_view("setMaterial", |sim, (entity, material): (String, String)| {
+    ns.change("setMaterial", |sim, (entity, material): (String, String)| {
         sim.world_mut().set_shader_material(&entity, &material).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("clearMaterial", |sim, entity: String| {
+    ns.change("clearMaterial", |sim, entity: String| {
         sim.world_mut().clear_shader_material(&entity).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("setUniform", |sim, (material, name, Uniform(value)): (String, String, Uniform)| {
+    ns.change("setUniform", |sim, (material, name, Uniform(value)): (String, String, Uniform)| {
         sim.world_mut().set_shader_uniform(&material, &name, value).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("setTexture", |sim, (material, sampler, Source(source)): (String, String, Source)| {
+    ns.change("setTexture", |sim, (material, sampler, Source(source)): (String, String, Source)| {
         sim.world_mut().set_shader_texture(&material, &sampler, source).map_err(mlua::Error::RuntimeError)
     })
 }

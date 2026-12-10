@@ -1,6 +1,6 @@
 //! api.texture: runtime data textures that shader materials sample.
-use super::namespace::{Namespace, SimMut, Ungated};
-use super::{Lua, Table, Value};
+use super::namespace::{Arg, Namespace, Ungated};
+use super::{Table, Value};
 use crate::{DataTextureFormat, DataTextureRegion, MAX_DATA_TEXTURE_BYTES};
 
 fn error(message: impl std::fmt::Display) -> mlua::Error {
@@ -23,30 +23,52 @@ fn data(t: &Table) -> mlua::Result<Vec<u8>> {
 }
 
 pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // Raw, and allowed in a UI view as they always were: both read `data`
-    // from the table after they borrow the world (a method call evaluates its
-    // receiver, `world_mut()`, before its arguments).
-    ns.raw_change_allowed_in_view("set", set)?;
-    ns.raw_change_allowed_in_view("update", update)?;
-    ns.change_allowed_in_view("remove", |sim, id: String| {
+    ns.change("set", |sim, (id, Image { width, height, format, data }): (String, Image)| {
+        sim.world_mut().set_data_texture(id, width, height, format, data).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("update", |sim, (id, Patch { region, data }): (String, Patch)| {
+        sim.world_mut().update_data_texture(&id, region, &data).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("remove", |sim, id: String| {
         sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError)
     })
 }
 
-fn set(_: &Lua, sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
-    super::reject_unknown_keys(&t, &["width", "height", "format", "data"], "texture.set")?;
-    let format: DataTextureFormat = match t.get::<Value>("format")? {
-        Value::String(s) => serde_json::from_value(serde_json::Value::String(s.to_str()?.to_owned()))
-            .map_err(|_| error("format must be rgba8, r32i, rgba32i, r32f or rgba32f"))?,
-        _ => return Err(error("format must be rgba8, r32i, rgba32i, r32f or rgba32f")),
-    };
-    let (width, height) = (dimension(&t, "width", 1)?, dimension(&t, "height", 1)?);
-    sim.world_mut().set_data_texture(id, width, height, format, data(&t)?).map_err(mlua::Error::RuntimeError)
+/// The table of `set`: its keys, the format, width and height, then the
+/// data buffer, all read before the world is borrowed.
+struct Image {
+    width: u32,
+    height: u32,
+    format: DataTextureFormat,
+    data: Vec<u8>,
 }
 
-fn update(_: &Lua, sim: &mut SimMut<'_>, (id, t): (String, Table)) -> mlua::Result<()> {
-    super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
-    let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
-        width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };
-    sim.world_mut().update_data_texture(&id, region, &data(&t)?).map_err(mlua::Error::RuntimeError)
+impl Arg for Image {
+    type Raw = Table;
+    fn decode(t: Table) -> mlua::Result<Self> {
+        super::reject_unknown_keys(&t, &["width", "height", "format", "data"], "texture.set")?;
+        let format: DataTextureFormat = match t.get::<Value>("format")? {
+            Value::String(s) => serde_json::from_value(serde_json::Value::String(s.to_str()?.to_owned()))
+                .map_err(|_| error("format must be rgba8, r32i, rgba32i, r32f or rgba32f"))?,
+            _ => return Err(error("format must be rgba8, r32i, rgba32i, r32f or rgba32f")),
+        };
+        let (width, height) = (dimension(&t, "width", 1)?, dimension(&t, "height", 1)?);
+        Ok(Image { width, height, format, data: data(&t)? })
+    }
+}
+
+/// The table of `update`: its keys, the region, then the data buffer.
+struct Patch {
+    region: DataTextureRegion,
+    data: Vec<u8>,
+}
+
+impl Arg for Patch {
+    type Raw = Table;
+    fn decode(t: Table) -> mlua::Result<Self> {
+        super::reject_unknown_keys(&t, &["x", "y", "width", "height", "data"], "texture.update")?;
+        let region = DataTextureRegion { x: dimension(&t, "x", 0)?, y: dimension(&t, "y", 0)?,
+            width: dimension(&t, "width", 1)?, height: dimension(&t, "height", 1)? };
+        Ok(Patch { region, data: data(&t)? })
+    }
 }

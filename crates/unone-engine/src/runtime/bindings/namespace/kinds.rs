@@ -10,12 +10,11 @@ use mlua::{FromLuaMulti, IntoLuaMulti, Lua, Table};
 use std::rc::Rc;
 
 /// What a registered function does to replay state; tests check each live
-/// function has one and that the escape hatches only shrink.
+/// function has one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Read,
     Change,
-    ChangeAllowedInView,
     /// Writes only Host cells, which rollback ignores; may run anywhere.
     Note,
     /// Reads its own Luau arguments (`raw`), and otherwise does what its
@@ -30,9 +29,6 @@ pub(in crate::runtime::bindings) enum RawKind {
     Read,
     /// Changes the simulation and refuses inside a UI view first.
     Change,
-    /// Changes the simulation and does not refuse inside a view, as it never
-    /// has.
-    ChangeAllowedInView,
     /// Writes only Host cells (`raw_note`); it may run anywhere.
     Note,
 }
@@ -42,23 +38,27 @@ pub(in crate::runtime::bindings) enum RawKind {
 #[derive(Default)]
 pub(in crate::runtime::bindings) struct Registered(pub(super) std::cell::RefCell<Vec<(String, Kind)>>);
 
-/// How a disabled system's error reads; both wordings are kept as they were.
+/// How a disabled system's error reads. Every disabled call (a [`Whole`]
+/// namespace's stubs, [`Needs::System`] and `require`) names the system, the
+/// function and the switch the same way.
 #[derive(Clone, Copy)]
 pub(in crate::runtime::bindings) enum Wording {
-    /// "system 'x' is disabled"
     Short,
-    /// The short wording plus a pointer to the unified camera.
+    /// The common wording plus a pointer to the unified camera.
     #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))]
     CameraHint,
 }
 
 impl Wording {
-    pub(super) fn message(self, system: &str) -> String {
+    /// The error of `api.{function}` while `system` is off; `function` is
+    /// the path from `api` (`audio.play`).
+    pub(in crate::runtime::bindings) fn message(self, system: &str, function: &str) -> String {
+        let message = format!(
+            "SYSTEM_DISABLED: system '{system}' is disabled in project.unone.json, so api.{function} is unavailable. To use it, run game systems set --id {system} --enabled true."
+        );
         match self {
-            Wording::Short => format!("SYSTEM_DISABLED: system '{system}' is disabled"),
-            Wording::CameraHint => format!(
-                "SYSTEM_DISABLED: system '{system}' is disabled; use the unified Camera with an enabled projection system"
-            ),
+            Wording::Short => message,
+            Wording::CameraHint => format!("{message} Or use the unified Camera with an enabled projection system."),
         }
     }
 }
@@ -76,10 +76,11 @@ pub(in crate::runtime::bindings) enum Needs {
 /// registration names what it needs: only [`PerFunction`] takes [`Needs`].
 pub(in crate::runtime::bindings) trait Gate: Copy {
     type Needs: Copy;
-    /// The error every call returns, when the requirement is off.
-    fn disabled(&self, needs: Self::Needs, systems: &SystemSettings) -> Option<Rc<str>>;
-    /// The table the namespace publishes.
-    fn finish(&self, _lua: &Lua, _systems: &SystemSettings, table: Table) -> mlua::Result<Table> {
+    /// The error every call of `api.{function}` returns, when the
+    /// requirement is off.
+    fn disabled(&self, needs: Self::Needs, systems: &SystemSettings, function: &str) -> Option<Rc<str>>;
+    /// The table the namespace at `path` publishes.
+    fn finish(&self, _lua: &Lua, _systems: &SystemSettings, table: Table, _path: &str) -> mlua::Result<Table> {
         Ok(table)
     }
 }
@@ -107,28 +108,28 @@ impl NoNeeds for Ungated {}
 
 impl Gate for Whole {
     type Needs = ();
-    fn disabled(&self, (): (), _: &SystemSettings) -> Option<Rc<str>> {
+    fn disabled(&self, (): (), _: &SystemSettings, _: &str) -> Option<Rc<str>> {
         None
     }
-    fn finish(&self, lua: &Lua, systems: &SystemSettings, table: Table) -> mlua::Result<Table> {
-        super::super::disable_if_off(lua, systems, self.0, table)
+    fn finish(&self, lua: &Lua, systems: &SystemSettings, table: Table, path: &str) -> mlua::Result<Table> {
+        super::super::disable_if_off(lua, systems, self.0, table, path)
     }
 }
 
 impl Gate for Ungated {
     type Needs = ();
-    fn disabled(&self, (): (), _: &SystemSettings) -> Option<Rc<str>> {
+    fn disabled(&self, (): (), _: &SystemSettings, _: &str) -> Option<Rc<str>> {
         None
     }
 }
 
 impl Gate for PerFunction {
     type Needs = Needs;
-    fn disabled(&self, needs: Needs, systems: &SystemSettings) -> Option<Rc<str>> {
+    fn disabled(&self, needs: Needs, systems: &SystemSettings, function: &str) -> Option<Rc<str>> {
         match needs {
             Needs::System(system, wording) => {
                 assert_system_id(system);
-                (!systems.is_enabled(system)).then(|| wording.message(system).into())
+                (!systems.is_enabled(system)).then(|| wording.message(system, function).into())
             }
             Needs::Nothing => None,
         }
@@ -172,16 +173,11 @@ impl<G: NoNeeds> Namespace<'_, G> {
         self.add_read(name, (), f)
     }
 
-    /// A function that changes the simulation. It refuses inside a UI view
-    /// callback, where a change would happen on one host and not in replay.
+    /// A function that changes the simulation, or what the host is asked to
+    /// do. It refuses inside a UI view callback, where a change would happen
+    /// on one host and not in replay.
     pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(&self, name: &'static str, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_change(name, Kind::Change, (), f)
-    }
-
-    /// A change that does not refuse inside a view, as it never has. Only for
-    /// functions on the frozen `CHANGE_ALLOWED_IN_VIEW` list.
-    pub(in crate::runtime::bindings) fn change_allowed_in_view<A: Args, R: Out>(&self, name: &'static str, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_change(name, Kind::ChangeAllowedInView, (), f)
+        self.add_change(name, (), f)
     }
 
     /// A function that writes only what the host sees (Host cells: the
@@ -203,12 +199,7 @@ impl<G: NoNeeds> Namespace<'_, G> {
 
     /// A raw `change`: refuses inside a UI view first.
     pub(in crate::runtime::bindings) fn raw_change<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_raw(name, RawKind::Change, (), f)
-    }
-
-    /// A raw `change_allowed_in_view`; it is on both lists.
-    pub(in crate::runtime::bindings) fn raw_change_allowed_in_view<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_raw(name, RawKind::ChangeAllowedInView, (), f)
+        self.add_raw_change(name, (), f)
     }
 
     /// A raw `note`: it gets [`Host`].
@@ -226,18 +217,7 @@ impl Namespace<'_, PerFunction> {
     }
 
     /// As the [`NoNeeds`] `change`, after checking `needs`.
-    #[allow(dead_code)] // Every camera change predates the view check.
     pub(in crate::runtime::bindings) fn change<A: Args, R: Out>(&self, name: &'static str, needs: Needs, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_change(name, Kind::Change, needs, f)
-    }
-
-    /// As the [`NoNeeds`] `change_allowed_in_view`, after checking `needs`.
-    pub(in crate::runtime::bindings) fn change_allowed_in_view<A: Args, R: Out>(&self, name: &'static str, needs: Needs, f: impl Fn(&mut SimMut<'_>, A) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_change(name, Kind::ChangeAllowedInView, needs, f)
-    }
-
-    /// As the [`NoNeeds`] `raw_change_allowed_in_view`, after checking `needs`.
-    pub(in crate::runtime::bindings) fn raw_change_allowed_in_view<Raw: FromLuaMulti + 'static, R: IntoLuaMulti + 'static>(&self, name: &'static str, needs: Needs, f: impl Fn(&Lua, &mut SimMut<'_>, Raw) -> mlua::Result<R> + Copy + 'static) -> mlua::Result<()> {
-        self.add_raw(name, RawKind::ChangeAllowedInView, needs, f)
+        self.add_change(name, needs, f)
     }
 }

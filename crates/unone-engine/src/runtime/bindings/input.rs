@@ -1,6 +1,6 @@
 //! `api.input`: this tick's actions, pointer, gamepads, UI edits and host
 //! data, plus the gestures package.
-use super::namespace::{Args, Decode, Namespace, Package, Ungated, Xy};
+use super::namespace::{Namespace, Package, Ungated, Xy};
 use super::value::{Json, ObservationJson};
 use super::{Lua, Value};
 use crate::project::GamepadInput;
@@ -69,29 +69,13 @@ fn actions(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
         input.note_action_read(&action);
         Ok(input.pressed.contains(&action))
     })?;
-    ns.read("hasPressedActions", |sim, NoArguments| Ok(!sim.input().pressed.is_empty()))?;
+    ns.read("hasPressedActions", |sim, (): ()| Ok(!sim.input().pressed.is_empty()))?;
     ns.read("wasReleased", |sim, action: String| {
         let input = sim.input();
         #[cfg(feature = "dev-tools")]
         input.note_action_read(&action);
         Ok(input.released.contains(&action))
     })
-}
-
-/// What `hasPressedActions` takes: nothing. Unlike `()`, which ignores what
-/// it is given, any argument is an error.
-struct NoArguments;
-
-impl Args for NoArguments {
-    type Raw = mlua::MultiValue;
-    fn decode(arguments: mlua::MultiValue, _: &Decode<'_>) -> mlua::Result<Self> {
-        if !arguments.is_empty() {
-            return Err(mlua::Error::RuntimeError(
-                "INPUT_ARGUMENTS_INVALID: input.hasPressedActions takes no arguments or options".into(),
-            ));
-        }
-        Ok(NoArguments)
-    }
 }
 
 // Gamepads (docs/input-gamepad.md): a radial deadzone keeps resting sticks

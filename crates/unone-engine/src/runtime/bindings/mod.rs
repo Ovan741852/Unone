@@ -93,7 +93,7 @@ pub(super) fn build_api(
     optional!(api, lua, "physics3d", #[cfg(feature = "physics3d")] Namespace::whole(lua, state, systems, "physics3d", "physics3d")?.with(physics::physics3d)?, else "physics3d");
     optional!(api, lua, "camera", #[cfg(any(feature = "camera2d", feature = "camera3d"))] Namespace::per_function(lua, state, systems, "camera")?.with(camera::camera)?, else "camera");
     optional!(api, lua, "camera3d", #[cfg(feature = "camera3d")] Namespace::whole(lua, state, systems, "camera3d", "camera3d")?.with(camera::camera3d)?, else "camera3d");
-    optional!(api, lua, "ui", #[cfg(feature = "ui")] disable_if_off(lua, systems, "ui", ui::bind(lua, state)?)?, else "ui");
+    optional!(api, lua, "ui", #[cfg(feature = "ui")] disable_if_off(lua, systems, "ui", ui::bind(lua, state)?, "ui")?, else "ui");
     optional!(api, lua, "save", #[cfg(feature = "save")] Namespace::whole(lua, state, systems, "save", "save")?.with(save::save)?, else "save");
     optional!(api, lua, "animation", #[cfg(feature = "spine")] Namespace::whole(lua, state, systems, "animation", "spine")?.with(presentation::animation)?, else "spine");
     optional!(api, lua, "effect", #[cfg(feature = "effekseer")] Namespace::whole(lua, state, systems, "effect", "effekseer")?.with(presentation::effect)?, else "effekseer");
@@ -162,9 +162,21 @@ fn unknown_member_message(path: &str, name: &str, table: &Table) -> mlua::Result
 /// `looping`, snake_case copies of camelCase fields) and silently use defaults,
 /// unlike serde DTOs, which deny unknown fields.
 pub(super) fn reject_unknown_keys(table: &Table, allowed: &[&str], context: &str) -> mlua::Result<()> {
+    match unknown_key(table, allowed)? {
+        Some(found) => Err(mlua::Error::RuntimeError(format!(
+            "OPTION_UNKNOWN_FIELD: {context} does not accept {found}; allowed fields: {}",
+            allowed.join(", ")
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The first key of `table` outside `allowed`, as an error shows it:
+/// `'name'`, or `a number key` for a key that is not a string.
+fn unknown_key(table: &Table, allowed: &[&str]) -> mlua::Result<Option<String>> {
     for pair in table.pairs::<Value, Value>() {
         let (key, _) = pair?;
-        let found = match &key {
+        return Ok(Some(match &key {
             Value::String(name) => {
                 let name = name.to_str()?;
                 if allowed.contains(&&*name) {
@@ -173,13 +185,9 @@ pub(super) fn reject_unknown_keys(table: &Table, allowed: &[&str], context: &str
                 format!("'{}'", &*name)
             }
             other => format!("a {} key", other.type_name()),
-        };
-        return Err(mlua::Error::RuntimeError(format!(
-            "OPTION_UNKNOWN_FIELD: {context} does not accept {found}; allowed fields: {}",
-            allowed.join(", ")
-        )));
+        }));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Refuse a simulation mutation from a host-driven UI view callback.
@@ -199,12 +207,14 @@ pub(super) fn ensure_not_view(depth: &std::cell::Cell<usize>, name: &str) -> mlu
 /// Keep a disabled system's API shape, but make every call say why it failed.
 ///
 /// Removing the table would surface as "attempt to index nil", which tells a
-/// game author nothing. A disabled call names the system and the switch.
+/// game author nothing. A disabled call names the system, the function's full
+/// path (`path` is the table's path from `api`) and the switch.
 fn disable_if_off(
     lua: &Lua,
     systems: &SystemSettings,
     system: &'static str,
     table: Table,
+    path: &str,
 ) -> mlua::Result<Table> {
     if systems.is_enabled(system) {
         return Ok(table);
@@ -214,13 +224,12 @@ fn disable_if_off(
         .pairs::<String, Value>()
         .collect::<mlua::Result<_>>()?;
     for (name, value) in entries {
+        let member = format!("{path}.{name}");
         if let Value::Table(child) = value {
-            disabled.set(name, disable_if_off(lua, systems, system, child)?)?;
+            disabled.set(name, disable_if_off(lua, systems, system, child, &member)?)?;
             continue;
         }
-        let message = format!(
-            "SYSTEM_DISABLED: system '{system}' is disabled in project.unone.json, so api.{name} is unavailable. To use it, run game systems set --id {system} --enabled true."
-        );
+        let message = namespace::Wording::Short.message(system, &member);
         disabled.set(
             name,
             lua.create_function(move |_, _: mlua::MultiValue| {

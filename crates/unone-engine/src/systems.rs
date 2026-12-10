@@ -425,7 +425,7 @@ fn descriptors() -> Vec<SystemDescriptor> {
             SystemStatus::Available,
             true,
             false,
-            vec!["api.input.isDown", "api.input.pointer"],
+            vec!["api.input.isDown", "api.input.getPointerPosition"],
             vec!["world.pointer"],
             "Deterministic tests cannot be replayed without input, so this system cannot be disabled.",
             "Not applicable.",

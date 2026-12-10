@@ -54,7 +54,9 @@ fn decode(t:Table,view:crate::projected::DesignView)->mlua::Result<ProjectedFram
 }
 pub(super) fn install(lua:&Lua,state:&ApiState,api:&Table)->mlua::Result<()> {
     let world=std::rc::Rc::clone(&state.world);
+    let view=std::rc::Rc::clone(&state.pure_view);
     api.set("setFrame",lua.create_function(move |_,t:Table| {
+        super::ensure_not_view(&view,"projected.setFrame")?;
         let view=world.borrow().projected_design_view();
         let frame=decode(t,view)?;world.borrow_mut().set_projected_frame(frame).map_err(error)
     })?)

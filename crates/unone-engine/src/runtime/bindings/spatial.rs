@@ -5,7 +5,8 @@ use crate::runtime::spatial::SpatialJobs;
 use crate::runtime::spatial_metrics::SpatialBindingSample;
 use crate::spatial::{SpatialBody, SpatialQuery, pack_bodies, unpack_bodies_detailed, validate_bodies_detailed};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Instant};
+use mlua::{FromLuaMulti, Function, IntoLuaMulti};
+use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc, time::Instant};
 
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 type InputResult<T> = Result<T, InputDiagnostic>;
@@ -200,13 +201,13 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         lua.create_buffer(pack_bodies(&bodies).expect("validated bodies can be packed"))
     }))?)?;
     let spatial = Rc::clone(&state.spatial);
-    api.set("create", lua.create_function(move |_, value: Value| measured(&spatial,"spatial.create",|timer| {
+    api.set("create", guarded(lua, &state.pure_view, "spatial.create", move |_, value: Value| measured(&spatial,"spatial.create",|timer| {
         let bodies = boundary(&spatial,"spatial.create",bodies(value),None,None)?;
         timer.decoded();let id=spatial.borrow_mut().create(bodies).map_err(mlua::Error::RuntimeError)?;
         timer.sample.index=Some(id);Ok(id as f64)
     }))?)?;
     let spatial = Rc::clone(&state.spatial);
-    api.set("update", lua.create_function(move |_, (id,value):(Value,Value)| measured(&spatial,"spatial.update",|timer| {
+    api.set("update", guarded(lua, &state.pure_view, "spatial.update", move |_, (id,value):(Value,Value)| measured(&spatial,"spatial.update",|timer| {
         let id=boundary(&spatial,"spatial.update",handle(id),None,None)?;
         timer.sample.index=Some(id);
         let bodies=boundary(&spatial,"spatial.update",bodies(value),Some(id),None)?;
@@ -214,13 +215,19 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         spatial.borrow_mut().update(id,bodies).map(|version|version as f64).map_err(mlua::Error::RuntimeError)
     }))?)?;
     let spatial = Rc::clone(&state.spatial);
-    api.set("destroy", lua.create_function(move |_, id:Value| measured(&spatial,"spatial.destroy",|timer| {
+    api.set("destroy", guarded(lua, &state.pure_view, "spatial.destroy", move |_, id:Value| measured(&spatial,"spatial.destroy",|timer| {
         let id=boundary(&spatial,"spatial.destroy",handle(id),None,None)?;
         timer.sample.index=Some(id);timer.decoded();
         spatial.borrow_mut().destroy(id).map_err(mlua::Error::RuntimeError)
     }))?)?;
+    queries(lua, state, &api)?;
+    Ok(api)
+}
+
+/// Queries against an index (`submit`, `take`, `cancel`) and the reports.
+fn queries(lua: &Lua, state: &ApiState, api: &Table) -> mlua::Result<()> {
     let spatial = Rc::clone(&state.spatial);
-    api.set("submit", lua.create_function(move |_, (id,value):(Value,Value)| measured(&spatial,"spatial.submit",|timer| {
+    api.set("submit", guarded(lua, &state.pure_view, "spatial.submit", move |_, (id,value):(Value,Value)| measured(&spatial,"spatial.submit",|timer| {
         let context_index=handle(id.clone()).ok();
         timer.sample.index=context_index;
         let queries:Vec<SpatialQuery>=boundary(&spatial,"spatial.submit",decode_array(value,crate::spatial::MAX_QUERIES),context_index,None)?;
@@ -229,14 +236,14 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         timer.sample.ticket=Some(ticket);Ok(ticket as f64)
     }))?)?;
     let spatial = Rc::clone(&state.spatial);
-    api.set("take", lua.create_function(move |lua,id:Value| measured(&spatial,"spatial.take",|timer| {
+    api.set("take", guarded(lua, &state.pure_view, "spatial.take", move |lua,id:Value| measured(&spatial,"spatial.take",|timer| {
         let id=boundary(&spatial,"spatial.take",handle(id),None,None)?;
         timer.sample.ticket=Some(id);timer.decoded();
         let result=spatial.borrow_mut().take(id).map_err(mlua::Error::RuntimeError)?;
         timer.encoding();encode(lua,result)
     }))?)?;
     let spatial = Rc::clone(&state.spatial);
-    api.set("cancel", lua.create_function(move |_,id:Value| measured(&spatial,"spatial.cancel",|timer| {
+    api.set("cancel", guarded(lua, &state.pure_view, "spatial.cancel", move |_,id:Value| measured(&spatial,"spatial.cancel",|timer| {
         let id=boundary(&spatial,"spatial.cancel",handle(id),None,None)?;
         timer.sample.ticket=Some(id);timer.decoded();
         spatial.borrow_mut().cancel(id).map_err(mlua::Error::RuntimeError)
@@ -247,7 +254,17 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
     api.set("profile",lua.create_function(move |lua,()|encode(lua,spatial.borrow().profile()))?)?;
     let spatial = Rc::clone(&state.spatial);
     api.set("lastDiagnostic",lua.create_function(move |lua,()|encode(lua,spatial.borrow().last_diagnostic()))?)?;
-    Ok(api)
+    Ok(())
+}
+
+/// `call` as a Luau function that first refuses inside renderItem (as
+/// `api.{name}`): it changes the spatial jobs, which replay owns.
+fn guarded<A: FromLuaMulti, R: IntoLuaMulti>(lua: &Lua, view: &Rc<Cell<usize>>, name: &'static str, call: impl Fn(&Lua, A) -> mlua::Result<R> + 'static) -> mlua::Result<Function> {
+    let view = Rc::clone(view);
+    lua.create_function(move |lua, arguments: A| {
+        super::ensure_not_view(&view, name)?;
+        call(lua, arguments)
+    })
 }
 
 #[cfg(test)]

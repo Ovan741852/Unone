@@ -70,6 +70,8 @@ api.ui.setRoot(ui.screen({id="settings",node="help",children={help}}))
 `renderItem(item,index,key)` returns a **non-empty array** of UI nodes with
 cell-local rects. It does not include the row/column position. It must be a
 pure view function: no gameplay mutation, randomness, input, saves or jobs.
+Engine functions that change the world, camera, physics, presentation, network
+or jobs fail there with `UI_PURE_VIEW`; reads still work.
 It may run on a host UI request while simulation is paused.
 
 `index` is one-based. The key function is also UI-pure and may be called on

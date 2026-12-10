@@ -15,20 +15,19 @@ fn transform(value: Value) -> mlua::Result<crate::Transform3DData> {
 }
 
 pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    // None of these has ever refused inside a UI view.
-    ns.change_allowed_in_view("set", |sim, (id, Content(content)): (String, Content)| {
+    ns.change("set", |sim, (id, Content(content)): (String, Content)| {
         sim.world_mut().set_geometry3d(id, content).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("setTransform", |sim, (id, Transform(transform)): (String, Transform)| {
+    ns.change("setTransform", |sim, (id, Transform(transform)): (String, Transform)| {
         sim.world_mut().set_geometry3d_transform(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("setTransforms", |sim, (id, Transforms(transforms)): (String, Transforms)| {
+    ns.change("setTransforms", |sim, (id, Transforms(transforms)): (String, Transforms)| {
         sim.world_mut().set_geometry3d_transforms(&id, transforms).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("setVisible", |sim, (id, visible): (String, bool)| {
+    ns.change("setVisible", |sim, (id, visible): (String, bool)| {
         sim.world_mut().set_geometry3d_visible(&id, visible).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change_allowed_in_view("remove", |sim, id: String| {
+    ns.change("remove", |sim, id: String| {
         sim.world_mut().remove_geometry3d(&id).map_err(mlua::Error::RuntimeError)
     })
 }

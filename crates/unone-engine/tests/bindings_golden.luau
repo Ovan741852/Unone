@@ -361,9 +361,9 @@ end)
 case("camera.setTransform/extra-argument", function()
 	return api.camera.setTransform(perspective(), proxy("x"))
 end)
--- Partially invalid tables. The perspective branch switches the projection
--- before it validates handedness and rect, so the failed call leaves the
--- camera half changed. Recorded as found, not fixed.
+-- Partially invalid tables. The perspective branch once switched the
+-- projection before it validated handedness and rect; a failed call now
+-- leaves the camera unchanged.
 case("camera.setTransform/partial-handedness", function()
 	local ok, err = pcall(api.camera.setTransform, {
 		projection = "perspective",
@@ -450,12 +450,12 @@ case("physics.applyImpulse/watched", function()
 	return api.physics.applyImpulse(known.id, watch("w", { x = 1, y = -1 }))
 end)
 
--- Not in the golden: kept for the separate panic test in bindings_golden.rs.
+-- Not in the golden: kept for the separate reentrant test in bindings_golden.rs.
 local panicCases = {}
--- camera.setTransform holds the world borrowed mutably while it reads
--- `curvature`; a table whose __index calls back into the API there hits a
--- RefCell borrow panic, which pcall catches as a Rust panic. Recorded, not
--- fixed.
+-- camera.setTransform once held the world borrowed mutably while it read
+-- `curvature`, so a table whose __index called back into the API there hit
+-- a RefCell borrow panic. It now reads the whole table before it borrows,
+-- and the call succeeds.
 panicCases["camera.setTransform/reentrant-proxy"] = function()
 	local transform = setmetatable({
 		projection = "perspective",
