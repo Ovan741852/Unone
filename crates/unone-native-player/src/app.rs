@@ -249,8 +249,8 @@ impl App {
         Ok(())
     }
     pub(crate) fn draw_stopped(&mut self) {
-        if let (Some(stopped), Some(renderer), Some(window)) = (&mut self.stopped, &self.renderer, &self.window)
-            && let Err(error) = stopped.draw(renderer, window.scale_factor())
+        if let (Some(stopped), Some(renderer), Some(window)) = (&mut self.stopped, &mut self.renderer, &self.window)
+            && let Err(error) = stopped.draw(renderer, window)
         {
             eprintln!("{error}");
         }

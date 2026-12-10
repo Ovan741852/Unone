@@ -67,10 +67,22 @@ impl PainterGpu {
     }
 }
 
+/// What became of a startup screen frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shown {
+    /// Presented, or skipped while the window is occluded (the system asks
+    /// for a redraw once it shows again).
+    Yes,
+    /// Skipped on a timed-out surface, or an outdated one now configured again: draw again.
+    Retry,
+    /// Skipped on a lost surface: make it again, then draw again.
+    Lost,
+}
+
 impl Painter {
     /// Drop startup-only GPU objects once the device or startup screen is retired.
     pub(super) fn reset(&mut self) { self.gpu = None; }
-    pub(super) fn draw(&mut self, target: Target<'_>, scale: f64, screen: &Screen, look: &Look, fonts: &mut Fonts) -> R<()> {
+    pub(super) fn draw(&mut self, target: Target<'_>, scale: f64, screen: &Screen, look: &Look, fonts: &mut Fonts) -> R<Shown> {
         let [width, height] = [target.config.width.max(1), target.config.height.max(1)];
         let pixmap = render_screen(screen, look, fonts, [width, height], scale)?;
         let gpu = self.gpu.get_or_insert_with(|| PainterGpu::new(target.device, target.config.format));
@@ -131,13 +143,16 @@ impl PainterGpu {
             self.texture = Some((texture, group, [width, height]));
         }
     }
-    /// Draw the screen texture over the whole surface and present it. A lost
-    /// or outdated surface is configured again and the frame skipped.
-    fn present(&self, target: &Target<'_>, group: &wgpu::BindGroup) -> R<()> {
+    /// Draw the screen texture over the whole surface and present it. An
+    /// outdated surface is configured again and the frame skipped; the caller
+    /// makes a lost one again (see Shown).
+    fn present(&self, target: &Target<'_>, group: &wgpu::BindGroup) -> R<Shown> {
         let output = match target.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => { target.surface.configure(target.device, target.config); return Ok(()); }
+            wgpu::CurrentSurfaceTexture::Occluded => return Ok(Shown::Yes),
+            wgpu::CurrentSurfaceTexture::Timeout => return Ok(Shown::Retry),
+            wgpu::CurrentSurfaceTexture::Outdated => { target.surface.configure(target.device, target.config); return Ok(Shown::Retry); }
+            wgpu::CurrentSurfaceTexture::Lost => return Ok(Shown::Lost),
             _ => return Err("NATIVE_SURFACE_INVALID".into()),
         };
         let view = output.texture.create_view(&Default::default());
@@ -157,6 +172,6 @@ impl PainterGpu {
         }
         target.queue.submit([encoder.finish()]);
         target.queue.present(output);
-        Ok(())
+        Ok(Shown::Yes)
     }
 }

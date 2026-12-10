@@ -10,7 +10,7 @@ mod screen;
 
 use crate::render::{Gpu, Renderer};
 use crate::{App, Package, PackageLoader, R, Settings, save};
-use painter::Painter;
+use painter::{Painter, Shown};
 use screen::{Fonts, Look, Screen, read_presentation};
 use std::{path::PathBuf, time::{Duration, Instant}};
 use unone_engine::WindowsGpuMemory;
@@ -33,9 +33,23 @@ impl Stopped {
         let look = Look::load(presentation, |path| package.get(path).map(<[u8]>::to_vec)).unwrap_or_else(|_| Look::unone());
         Self { screen: Screen::stopped(message), look, fonts: Fonts::load(), painter: Painter::default() }
     }
-    pub(crate) fn draw(&mut self, renderer: &Renderer, scale: f64) -> R<()> {
-        self.painter.draw(renderer.target(), scale, &self.screen, &self.look, &mut self.fonts)
+    pub(crate) fn draw(&mut self, renderer: &mut Renderer, window: &SharedWindow) -> R<()> {
+        let shown = self.painter.draw(renderer.target(), window.scale_factor(), &self.screen, &self.look, &mut self.fonts)?;
+        redraw_if_skipped(shown, || renderer.recreate_surface(), || window.request_redraw())
     }
+}
+
+/// After a startup or error screen frame: make a lost surface again with
+/// `recreate`, and `redraw` unless the frame was shown. A failed screen asks
+/// for no other frame, so a skipped one would otherwise leave it blank.
+fn redraw_if_skipped(shown: Shown, recreate: impl FnOnce() -> R<()>, redraw: impl FnOnce()) -> R<()> {
+    if shown == Shown::Lost {
+        recreate()?;
+    }
+    if shown != Shown::Yes {
+        redraw();
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,7 +160,14 @@ impl Launcher {
             }
         }
         let target = match (&self.renderer, &self.gpu) { (Some(renderer), _) => renderer.target(), (None, Some(gpu)) => gpu.target(), _ => return };
-        if let Err(error) = self.painter.draw(target, window.scale_factor(), &self.screen, &self.look, &mut self.fonts) {
+        let shown = self.painter.draw(target, window.scale_factor(), &self.screen, &self.look, &mut self.fonts);
+        let (renderer, gpu) = (&mut self.renderer, &mut self.gpu);
+        let recreate = || match (renderer, gpu) {
+            (Some(renderer), _) => renderer.recreate_surface(),
+            (None, Some(gpu)) => gpu.recreate_surface(),
+            _ => Ok(()),
+        };
+        if let Err(error) = shown.and_then(|shown| redraw_if_skipped(shown, recreate, || window.request_redraw())) {
             eprintln!("{error}");
         }
     }
@@ -300,5 +321,21 @@ impl ApplicationHandler for Launcher {
     }
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
         self.on_about_to_wait()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shown, redraw_if_skipped};
+
+    #[test]
+    fn a_skipped_screen_frame_asks_again_and_a_lost_surface_is_made_again() {
+        for (shown, remade, asked) in [(Shown::Yes, false, false), (Shown::Retry, false, true), (Shown::Lost, true, true)] {
+            let (mut made, mut redrawn) = (false, false);
+            redraw_if_skipped(shown, || { made = true; Ok(()) }, || redrawn = true).unwrap();
+            assert_eq!((made, redrawn), (remade, asked), "{shown:?}");
+        }
+        let failed = redraw_if_skipped(Shown::Lost, || Err("NATIVE_SURFACE_LOST".into()), || panic!("no frame without a surface"));
+        assert_eq!(failed.unwrap_err(), "NATIVE_SURFACE_LOST");
     }
 }

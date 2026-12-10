@@ -120,6 +120,9 @@ impl Msaa {
 /// while the package loads, then handed to the renderer.
 pub struct Gpu {
     pub(super) surface: wgpu::Surface<'static>,
+    /// What the surface was made from, to make it again once it is lost.
+    instance: wgpu::Instance,
+    window: SharedWindow,
     adapter: wgpu::Adapter,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
@@ -180,7 +183,14 @@ impl Gpu {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        Ok(Self { surface, adapter, device, queue, config, format, name, memory_profile })
+        Ok(Self { surface, instance, window, adapter, device, queue, config, format, name, memory_profile })
+    }
+    /// Make the window surface again after it reported Lost, which
+    /// configuring the old surface cannot recover (wgpu::CurrentSurfaceTexture::Lost).
+    pub fn recreate_surface(&mut self) -> R<()> {
+        self.surface = self.instance.create_surface(self.window.clone()).map_err(|e| e.to_string())?;
+        self.surface.configure(&self.device, &self.config);
+        Ok(())
     }
     pub fn target(&self) -> Target<'_> {
         Target { device: &self.device, queue: &self.queue, surface: &self.surface, config: &self.config }

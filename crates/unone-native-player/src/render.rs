@@ -126,6 +126,11 @@ impl Renderer {
         self.gpu.target()
     }
 
+    /// Make a lost window surface again (Gpu::recreate_surface).
+    pub fn recreate_surface(&mut self) -> R<()> {
+        self.gpu.recreate_surface()
+    }
+
     pub fn resolution(&self) -> [u32; 2] {
         [self.gpu.config.width, self.gpu.config.height]
     }
@@ -230,8 +235,12 @@ impl Renderer {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(Some(t)),
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 self.gpu.surface.configure(&self.gpu.device, &self.gpu.config);
+                Ok(None)
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                self.gpu.recreate_surface()?;
                 Ok(None)
             }
             _ => Err("NATIVE_SURFACE_INVALID".into()),
