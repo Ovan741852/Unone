@@ -151,16 +151,27 @@ impl TextureResidency {
         self.plan_revision = Some(update.revision);
         self.particle.extend(s.particles.iter().filter_map(|p| p.texture.clone()));
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
+        let needed = self.needed(&textures.pinned, s);
+        for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
+        textures.retain(&needed);
+        Ok(())
+    }
+
+    /// The textures resident after this sync: the plan's ready ones, the
+    /// `pinned` mesh atlases and what visible sprites, projected geometry,
+    /// heightfields and particles draw with. A heightfield builds its mesh
+    /// from its texture on every new revision, so the texture stays while the
+    /// heightfield does.
+    fn needed(&self, pinned: &BTreeSet<String>, s: &WorldSnapshot) -> BTreeSet<String> {
         let mut needed = self.resources.ready_assets();
-        needed.extend(textures.pinned.iter().cloned());
+        needed.extend(pinned.iter().cloned());
         for entity in s.entities.values().filter(|e| self.resources.drawable(e)) {
             if let Some(sprite) = &entity.sprite && sprite.visible {needed.insert(sprite.asset.clone());}
         }
         needed.extend(s.projected_geometry.values().map(|batch| batch.texture.clone()));
+        needed.extend(s.heightfields.values().map(|field| field.definition().texture.clone()));
         needed.extend(self.particle.iter().cloned());
-        for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
-        textures.retain(&needed);
-        Ok(())
+        needed
     }
 
     /// Whether the entity's sprite may draw: managed appearances only once ready.
@@ -238,4 +249,32 @@ fn load_texture(
     let Some(rgba)=rgba else {return Ok((None,byte_length,(width,height)));};
     let texture = upload_rgba(device, queue, layout, (width, height), &rgba, [Some("native-texture"), Some("native-texture-bind-group")]);
     Ok((Some(texture),byte_length,(width,height)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::TextureResidency;
+    use crate::sprite_resources::Budget;
+
+    fn snapshot() -> unone_engine::WorldSnapshot {
+        unone_engine::EngineRuntime::load_source("native-textures", "main.luau", "return {start=function()end,update=function()end}", None)
+            .unwrap().observe()
+    }
+
+    #[test]
+    fn a_heightfield_keeps_its_texture_resident_while_it_exists() {
+        let residency = TextureResidency::new(Budget::default());
+        let mut s = snapshot();
+        let field = unone_engine::Heightfield::new(unone_engine::HeightfieldDefinition {
+            width: 2, depth: 2, heights: vec![0.; 4], cell_size: 1.,
+            origin: unone_engine::Vec3 { x: 0., y: 0., z: 0. }, texture: "texture://ground".into(),
+        }).unwrap();
+        s.heightfields.insert("terrain".into(), field);
+        // Nothing else draws with the texture; the next revision rebuilds from it.
+        assert!(residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
+        s.heightfields.clear();
+        assert!(!residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
+    }
 }
