@@ -370,64 +370,73 @@ pub fn find(project: &Path, need: &str, limit: Option<usize>, marketplace: Marke
     for (name, found) in [("engine_api", &apis), ("render_passes", &passes), ("systems", &systems), ("packages", &packages), ("plugins", &plugins)] {
         sources.insert(name, status("ok", found.len(), None));
     }
-    let market = match marketplace {
-        Marketplace::Off(reason) => {
-            sources.insert("marketplace", status(reason, 0, None));
-            Vec::new()
-        }
-        Marketplace::Koncrate(file) => match marketplace::search(file.as_deref(), need, limit) {
-            Search::Found { results, endpoint } => {
-                let found = marketplace_candidates(results, limit);
-                sources.insert("marketplace", status("ok", found.len(), Some(format!("Koncrate catalogue via the Viewer at {endpoint}"))));
-                found
-            }
-            Search::Failed { status: state, detail } => {
-                diagnostics.push(Diagnostic {
-                    severity: DiagnosticSeverity::Info,
-                    facts: json!({"status": state}),
-                    suggested_actions: vec![
-                        ActionSuggestion {
-                            action: "connect_koncrate".into(),
-                            description: "Start the Koncrate Viewer with --development-tools and sign in there; or set UNONE_KONCRATE_ENDPOINT to its development-tools.json.".into(),
-                            command: None,
-                        },
-                        ActionSuggestion {
-                            action: "search_offline".into(),
-                            description: "Pass --offline to search only this engine and local plugins.".into(),
-                            command: Some(format!("game find \"{}\" --offline", need.replace('"', "'"))),
-                        },
-                    ],
-                    ..Diagnostic::warning("FIND_MARKETPLACE_UNREACHED", "The plugin marketplace was not searched", detail.clone())
-                });
-                sources.insert("marketplace", status(state, 0, Some(detail)));
-                Vec::new()
-            }
-        },
-    };
+    let (market, market_status) = search_marketplace(marketplace, need, limit, &mut diagnostics);
+    sources.insert("marketplace", market_status);
     for found in [apis, passes, systems, packages, plugins, market] {
         candidates.extend(found);
     }
-    if !candidates.is_empty() && candidates.iter().all(|candidate| candidate.confidence == "weak") {
-        let mut weak = Diagnostic::warning(
-            "FIND_WEAK_ONLY",
-            "Only partial matches",
-            "Every candidate matched only some words of the need, so nothing clearly does this yet. Check them; if none fits, writing it is reasonable.",
-        );
-        weak.facts = json!({"need": need, "terms": query.terms});
-        diagnostics.push(weak);
-    }
-    if candidates.is_empty() {
-        let mut empty = Diagnostic::warning(
-            "FIND_EMPTY",
-            "Nothing existing matched",
-            "No engine API, render pass, system, runtime package, local plugin or marketplace plugin matched. Try other words or another language; if it is still empty, writing it in project Luau is reasonable, and saying you searched helps reviewers.",
-        );
-        empty.facts = json!({"need": need, "terms": query.terms});
-        diagnostics.push(empty);
-    }
+    diagnostics.extend(coverage_warning(&candidates, need, &query));
     let mut result = EngineResult::success(FindReport { need: need.to_string(), policy: POLICY, candidates, sources });
     result.diagnostics = diagnostics;
     result
+}
+
+/// The marketplace's candidates and its source status. When it cannot be
+/// reached, a note in `diagnostics` says how to connect or search offline.
+fn search_marketplace(marketplace: Marketplace, need: &str, limit: usize, diagnostics: &mut Vec<Diagnostic>) -> (Vec<Candidate>, SourceStatus) {
+    let file = match marketplace {
+        Marketplace::Off(reason) => return (Vec::new(), status(reason, 0, None)),
+        Marketplace::Koncrate(file) => file,
+    };
+    match marketplace::search(file.as_deref(), need, limit) {
+        Search::Found { results, endpoint } => {
+            let found = marketplace_candidates(results, limit);
+            let found_status = status("ok", found.len(), Some(format!("Koncrate catalogue via the Viewer at {endpoint}")));
+            (found, found_status)
+        }
+        Search::Failed { status: state, detail } => {
+            diagnostics.push(Diagnostic {
+                severity: DiagnosticSeverity::Info,
+                facts: json!({"status": state}),
+                suggested_actions: vec![
+                    ActionSuggestion {
+                        action: "connect_koncrate".into(),
+                        description: "Start the Koncrate Viewer with --development-tools and sign in there; or set UNONE_KONCRATE_ENDPOINT to its development-tools.json.".into(),
+                        command: None,
+                    },
+                    ActionSuggestion {
+                        action: "search_offline".into(),
+                        description: "Pass --offline to search only this engine and local plugins.".into(),
+                        command: Some(format!("game find \"{}\" --offline", need.replace('"', "'"))),
+                    },
+                ],
+                ..Diagnostic::warning("FIND_MARKETPLACE_UNREACHED", "The plugin marketplace was not searched", detail.clone())
+            });
+            (Vec::new(), status(state, 0, Some(detail)))
+        }
+    }
+}
+
+/// A warning when nothing matched, or when every candidate matched only
+/// some words of the need.
+fn coverage_warning(candidates: &[Candidate], need: &str, query: &Query) -> Option<Diagnostic> {
+    let mut warning = if candidates.is_empty() {
+        Diagnostic::warning(
+            "FIND_EMPTY",
+            "Nothing existing matched",
+            "No engine API, render pass, system, runtime package, local plugin or marketplace plugin matched. Try other words or another language; if it is still empty, writing it in project Luau is reasonable, and saying you searched helps reviewers.",
+        )
+    } else if candidates.iter().all(|candidate| candidate.confidence == "weak") {
+        Diagnostic::warning(
+            "FIND_WEAK_ONLY",
+            "Only partial matches",
+            "Every candidate matched only some words of the need, so nothing clearly does this yet. Check them; if none fits, writing it is reasonable.",
+        )
+    } else {
+        return None;
+    };
+    warning.facts = json!({"need": need, "terms": query.terms});
+    Some(warning)
 }
 
 #[cfg(test)]
