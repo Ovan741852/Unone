@@ -144,29 +144,53 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
         Ok(record) => record,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
-    if !record
+    if let Some(diagnostic) = undeclared_tool(&record, id, tool) {
+        return EngineResult::failure(diagnostic);
+    }
+    let response = match run_plugin(&record, &project_root, id, tool, input) {
+        Ok(response) => response,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    plugin_result(response, id, tool)
+}
+
+/// PLUGIN_TOOL_NOT_FOUND unless the plugin declares the tool; plugin.test
+/// needs no declaration.
+fn undeclared_tool(record: &PluginRecord, id: &str, tool: &str) -> Option<Diagnostic> {
+    if record
         .manifest
         .tools
         .iter()
         .any(|candidate| candidate.name == tool)
-        && tool != "plugin.test"
+        || tool == "plugin.test"
     {
-        let mut diagnostic = Diagnostic::error(
-            "PLUGIN_TOOL_NOT_FOUND",
-            "The plugin does not declare this tool",
-            format!(
-                "Plugin '{}' does not expose tool '{}'. Run plugin inspect to see its tools.",
-                id, tool
-            ),
-        );
-        diagnostic.facts = json!({
-            "plugin": id,
-            "tool": tool,
-            "available": record.manifest.tools.iter().map(|item| &item.name).collect::<Vec<_>>(),
-        });
-        return EngineResult::failure(diagnostic);
+        return None;
     }
+    let mut diagnostic = Diagnostic::error(
+        "PLUGIN_TOOL_NOT_FOUND",
+        "The plugin does not declare this tool",
+        format!(
+            "Plugin '{}' does not expose tool '{}'. Run plugin inspect to see its tools.",
+            id, tool
+        ),
+    );
+    diagnostic.facts = json!({
+        "plugin": id,
+        "tool": tool,
+        "available": record.manifest.tools.iter().map(|item| &item.name).collect::<Vec<_>>(),
+    });
+    Some(diagnostic)
+}
 
+/// Send one JSON request to the plugin's entry command on stdin and read its
+/// response.
+fn run_plugin(
+    record: &PluginRecord,
+    project_root: &Path,
+    id: &str,
+    tool: &str,
+    input: Value,
+) -> Result<Value, Box<Diagnostic>> {
     let request = json!({
         "protocol": PLUGIN_API,
         "action": "call",
@@ -175,17 +199,54 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
         "project": project_root.display().to_string(),
         "input": input,
     });
+    let mut child = spawn_plugin(record, project_root, id)?;
+    let payload = match serde_json::to_vec(&request) {
+        Ok(payload) => payload,
+        Err(error) => {
+            return Err(Box::new(Diagnostic::error(
+                "PLUGIN_REQUEST_SERIALIZE_FAILED",
+                "Could not build the plugin request",
+                error.to_string(),
+            )));
+        }
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && let Err(error) = stdin
+            .write_all(&payload)
+            .and_then(|_| stdin.write_all(b"\n"))
+        {
+            let _ = child.kill();
+            return Err(Box::new(Diagnostic::error(
+                "PLUGIN_REQUEST_WRITE_FAILED",
+                "Could not send the plugin request",
+                error.to_string(),
+            )));
+        }
+    let output = match child.wait_with_output() {
+        Ok(output) => output,
+        Err(error) => {
+            return Err(Box::new(Diagnostic::error(
+                "PLUGIN_PROCESS_WAIT_FAILED",
+                "Could not wait for the plugin to finish",
+                error.to_string(),
+            )));
+        }
+    };
+    read_response(&output, id, tool)
+}
+
+fn spawn_plugin(record: &PluginRecord, project_root: &Path, id: &str) -> Result<std::process::Child, Box<Diagnostic>> {
     let mut command = Command::new(&record.manifest.entry.command);
     command
         .args(&record.manifest.entry.args)
         .current_dir(&record.root)
-        .env("UNONE_PROJECT_ROOT", &project_root)
+        .env("UNONE_PROJECT_ROOT", project_root)
         .env("UNONE_PLUGIN_ID", id)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    match command.spawn() {
+        Ok(child) => Ok(child),
         Err(error) => {
             let mut diagnostic = Diagnostic::error(
                 "PLUGIN_PROCESS_START_FAILED",
@@ -198,41 +259,13 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
                 "command": record.manifest.entry.command,
                 "args": record.manifest.entry.args,
             });
-            return EngineResult::failure(diagnostic);
+            Err(Box::new(diagnostic))
         }
-    };
-    let payload = match serde_json::to_vec(&request) {
-        Ok(payload) => payload,
-        Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PLUGIN_REQUEST_SERIALIZE_FAILED",
-                "Could not build the plugin request",
-                error.to_string(),
-            ));
-        }
-    };
-    if let Some(mut stdin) = child.stdin.take()
-        && let Err(error) = stdin
-            .write_all(&payload)
-            .and_then(|_| stdin.write_all(b"\n"))
-        {
-            let _ = child.kill();
-            return EngineResult::failure(Diagnostic::error(
-                "PLUGIN_REQUEST_WRITE_FAILED",
-                "Could not send the plugin request",
-                error.to_string(),
-            ));
-        }
-    let output = match child.wait_with_output() {
-        Ok(output) => output,
-        Err(error) => {
-            return EngineResult::failure(Diagnostic::error(
-                "PLUGIN_PROCESS_WAIT_FAILED",
-                "Could not wait for the plugin to finish",
-                error.to_string(),
-            ));
-        }
-    };
+    }
+}
+
+/// A successful run's last non-empty stdout line, as JSON.
+fn read_response(output: &std::process::Output, id: &str, tool: &str) -> Result<Value, Box<Diagnostic>> {
     if !output.status.success() {
         let mut diagnostic = Diagnostic::error(
             "PLUGIN_PROCESS_FAILED",
@@ -246,7 +279,7 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
             "stdout": String::from_utf8_lossy(&output.stdout),
             "stderr": String::from_utf8_lossy(&output.stderr),
         });
-        return EngineResult::failure(diagnostic);
+        return Err(Box::new(diagnostic));
     }
     let stdout_text = String::from_utf8_lossy(&output.stdout);
     let Some(line) = stdout_text
@@ -254,11 +287,11 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
         .rev()
         .find(|line| !line.trim().is_empty())
     else {
-        return EngineResult::failure(Diagnostic::error(
+        return Err(Box::new(Diagnostic::error(
             "PLUGIN_RESPONSE_EMPTY",
             "The plugin returned no JSON",
             "Plugin stdout must return at least one line of JSON; write debug text to stderr.",
-        ));
+        )));
     };
     let response = match serde_json::from_str::<Value>(line) {
         Ok(response) => response,
@@ -273,9 +306,15 @@ pub fn call(project: &Path, id: &str, tool: &str, input: Value) -> EngineResult<
                 "tool": tool,
                 "stdout": String::from_utf8_lossy(&output.stdout),
             });
-            return EngineResult::failure(diagnostic);
+            return Err(Box::new(diagnostic));
         }
     };
+    Ok(response)
+}
+
+/// What the response reports: its diagnostics when it failed, else its value,
+/// diagnostics and effects.
+fn plugin_result(response: Value, id: &str, tool: &str) -> EngineResult<Value> {
     if response.get("ok").and_then(Value::as_bool) == Some(false) {
         if let Some(diagnostics) = response
             .get("diagnostics")
