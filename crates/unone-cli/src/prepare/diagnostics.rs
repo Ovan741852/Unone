@@ -190,4 +190,29 @@ mod tests {
         }
         assert_eq!(code_of(anyhow::Error::new(io_error()).context("SDK_FILE_MISSING")), "PROJECT_PREPARE_FAILED");
     }
+
+    #[test]
+    fn each_kind_of_producer_reports_the_code_its_message_starts_with() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("project.unone.json"), r#"{"name":"t","entry_script":"main.luau"}"#).unwrap();
+        std::fs::write(project.path().join("main.luau"), "").unwrap();
+        std::fs::write(project.path().join(unone_engine::IMAGE_PLAN_FILE), "{").unwrap();
+        let background = crate::hosts::StartupScreen { background: Some("teal".into()), ..Default::default() };
+        let cases = [
+            // bail! and ensure! messages
+            (crate::hosts::require_exportable("ios").err().unwrap(), "SDK_TARGET_UNSUPPORTED"),
+            (crate::hosts::validate_startup_logo("logo.png", b"").unwrap_err(), "STARTUP_LOGO_SIZE_INVALID"),
+            // A coded context over an uncoded cause, and a parser error re-told under a code
+            (crate::sdk::descriptor_packages(&json!({"runtime_packages": 5})).unwrap_err(), "SDK_RUNTIME_PACKAGES_INVALID"),
+            (crate::truetype_subset::coverage(b"not a font").unwrap_err(), "UI_FONT_INVALID"),
+            // The engine's coded errors and its diagnostics
+            (background.validate().unwrap_err(), "STARTUP_BACKGROUND_INVALID"),
+            (crate::export::content(project.path()).err().unwrap(), "IMAGE_PLAN_INVALID"),
+        ];
+        for (error, code) in cases {
+            let text = format!("{error:#}");
+            assert_eq!(code_of(error), code, "{text}");
+            assert!(text.starts_with(&format!("{code}: ")), "{text}");
+        }
+    }
 }
