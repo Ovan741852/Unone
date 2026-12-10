@@ -288,15 +288,19 @@ fn unknown_diagnostic(config: &ProjectConfig, unknown: Vec<Unknown>, published: 
         })).collect::<Vec<_>>(),
     });
     diagnostic.source = first.sites.first().map(|(file, line)| SourceLocation { file: file.clone(), line: Some(*line), column: None });
-    diagnostic.suggested_actions = vec![ActionSuggestion {
+    diagnostic.suggested_actions = vec![fix_or_declare_suggestion(&first.name)];
+    Some(diagnostic)
+}
+
+/// The suggestion to fix the spelling of `name` or declare it as the game's own action.
+fn fix_or_declare_suggestion(name: &str) -> ActionSuggestion {
+    ActionSuggestion {
         action: "fix_or_declare_action".to_string(),
         description: format!(
-            "Fix the spelling, or for a name of the game's own add it to project.unone.json: \"input_actions\": [\"{}\"] (a trailing * declares a family; check cannot see a UI action built at runtime, so declare those too). Keys are Left Right Up Down Space Enter Escape, A-Z, 0-9 and the others listed by game api describe input.isDown.",
-            first.name
+            "Fix the spelling, or for a name of the game's own add it to project.unone.json: \"input_actions\": [\"{name}\"] (a trailing * declares a family; check cannot see a UI action built at runtime, so declare those too). Keys are Left Right Up Down Space Enter Escape, A-Z, 0-9 and the others listed by game api describe input.isDown."
         ),
         command: Some("game api describe input.isDown".to_string()),
-    }];
-    Some(diagnostic)
+    }
 }
 
 pub(crate) fn is_error(diagnostic: &Diagnostic) -> bool {
