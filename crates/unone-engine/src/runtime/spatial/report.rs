@@ -1,7 +1,8 @@
-//! What the host and tools read: the profile, the snapshot and the info.
+//! The profile each completed batch adds to, and what the host and tools
+//! read: the profile, the snapshot and the info.
 use super::*;
 
-impl SpatialJobs {
+impl SpatialBatches {
     /// Detached, bounded diagnostics. Reading never consumes tickets or changes
     /// execution policy. Timings are intentionally excluded from `snapshot`.
     pub fn profile(&self) -> serde_json::Value {
@@ -73,5 +74,46 @@ impl SpatialJobs {
                 "safe_integer": MAX_SAFE_INTEGER,
             },
         })
+    }
+
+    /// Add one completed batch to the profile totals and make it the last.
+    pub(super) fn record_completion(&mut self, id: u64, executor: Option<SpatialExecutionProfile>, executor_ms: f64) {
+        let entry = &self.tickets[&id];
+        let hits = entry.result.as_ref().expect("completion owns a result").results.iter().map(|result| result.hits.len() as u64).sum();
+        let totals = &mut self.profile.totals;
+        add_count(&mut totals.completed_batches, 1);
+        add_count(&mut totals.returned_hits, hits);
+        add_time(&mut totals.manager_ms.result_validation, entry.manager_ms.result_validation);
+        add_time(&mut totals.manager_ms.result_apply, entry.manager_ms.result_apply);
+        add_time(&mut totals.executor_ms, executor_ms);
+        if executor.is_some() || matches!(self.backend, Backend::Local(_)) {
+            add_count(&mut totals.executor_wall_samples, 1);
+        }
+        if let Some(sample) = &executor {
+            add_count(&mut totals.executor_samples, 1);
+            add_count(&mut totals.upload_bytes, sample.upload_bytes);
+            add_count(&mut totals.readback_bytes, sample.readback_bytes);
+            let target = &mut totals.executor_phases_ms;
+            let source = &sample.phases_ms;
+            add_phase(&mut target.preparation, source.preparation);
+            add_phase(&mut target.queue_wait, source.queue_wait);
+            add_phase(&mut target.validation, source.validation);
+            add_phase(&mut target.packing, source.packing);
+            add_phase(&mut target.upload, source.upload);
+            add_phase(&mut target.encode_submit, source.encode_submit);
+            add_phase(&mut target.readback_wait, source.readback_wait);
+            add_phase(&mut target.decode, source.decode);
+            add_phase(&mut target.cpu_execute, source.cpu_execute);
+            add_phase(&mut target.gpu_kernel, source.gpu_kernel);
+        }
+        self.profile.last = Some(serde_json::json!({
+            "ticket": id, "version": entry.batch.version,
+            "bodies": entry.batch.bodies.len(), "queries": entry.batch.queries.len(),
+            "pair_tests_upper_bound": entry.batch.bodies.len() * entry.batch.queries.len(),
+            "returned_hits": hits, "manager_ms": entry.manager_ms,
+            "executor_ms": if executor.is_some() || matches!(self.backend, Backend::Local(_)) { Some(executor_ms) } else { None },
+            "executor": executor,
+            "executor_unavailable_reason": if executor.is_none() { Some("This executor did not provide phase diagnostics; local executor_ms remains measured when available") } else { None },
+        }));
     }
 }

@@ -105,7 +105,9 @@ pub struct SpatialTask {
     pub batch: SpatialBatch,
 }
 
-pub struct SpatialJobs {
+/// The game's spatial work: the indices and batch tickets it submits, the
+/// backend that runs them between fixed ticks, and the profile.
+pub struct SpatialBatches {
     indices: BTreeMap<u64, Index>,
     tickets: BTreeMap<u64, Ticket>,
     outbound: Vec<u64>,
@@ -122,7 +124,7 @@ pub struct SpatialJobs {
     last_diagnostic: RefCell<Option<EngineDiagnostic>>,
 }
 
-impl SpatialJobs {
+impl SpatialBatches {
     pub(crate) fn record_binding(&mut self, sample: SpatialBindingSample) {
         self.profile.bindings.record(sample);
     }
@@ -290,7 +292,7 @@ impl SpatialJobs {
     }
 }
 
-impl Default for SpatialJobs {
+impl Default for SpatialBatches {
     fn default() -> Self {
         Self::new()
     }
@@ -310,7 +312,7 @@ mod tests {
 
     #[test]
     fn structured_input_facts_are_one_based_atomic_and_detached_from_state() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let id = jobs.create(vec![body(3, 0.0)]).unwrap();
         let snapshot = jobs.snapshot();
         let profile = jobs.profile();
@@ -337,7 +339,7 @@ mod tests {
 
     #[test]
     fn lifecycle_diagnostics_distinguish_next_tick_and_unknown_ticket() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let index = jobs.create(vec![body(3, 0.0)]).unwrap();
         jobs.begin(10).unwrap();
         let ticket = jobs.submit(index, vec![nearest()]).unwrap();
@@ -360,7 +362,7 @@ mod tests {
 
     #[test]
     fn unrelated_tick_failure_keeps_unused_spatial_retryable_but_authored_state_is_terminal() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.loaded();
         jobs.begin(0).unwrap();
         jobs.abort_tick("unrelated script error".into());
@@ -375,14 +377,14 @@ mod tests {
         jobs.abort_tick("error after spatial mutation".into());
         assert!(jobs.begin(1).unwrap_err().contains("SPATIAL_FAILED"));
 
-        let mut host_failed = SpatialJobs::new();
+        let mut host_failed = SpatialBatches::new();
         host_failed.fail("explicit host failure".into());
         assert!(host_failed.begin(0).unwrap_err().contains("SPATIAL_FAILED"));
     }
 
     #[test]
     fn host_result_and_profile_diagnostics_preserve_the_pending_completion() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.set_external_backend("test-gpu".into()).unwrap();
         let index = jobs.create(vec![body(3, 0.0)]).unwrap();
         jobs.begin(10).unwrap();
@@ -424,7 +426,7 @@ mod tests {
             fn name(&self) -> &str { "failure-fixture" }
             fn execute(&mut self, _: &SpatialBatch) -> Result<SpatialBatchResult, String> { Err("測".repeat(10_000)) }
         }
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.set_executor(Box::new(Failing)).unwrap();
         let index = jobs.create(vec![body(3, 0.0)]).unwrap();
         jobs.begin(1).unwrap();
@@ -449,7 +451,7 @@ mod tests {
 
     #[test]
     fn versions_are_frozen_and_tickets_deliver_once_on_next_tick() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         assert!(jobs.snapshot().is_none());
         let index = jobs.create(vec![body(5, 5.0)]).unwrap();
         assert!(jobs.submit(index, vec![nearest()]).unwrap_err().contains("OUTSIDE_UPDATE"));
@@ -472,7 +474,7 @@ mod tests {
 
     #[test]
     fn external_barrier_rejects_missing_duplicate_and_invalid_completions() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.set_external_backend("test-gpu".into()).unwrap();
         let index = jobs.create(vec![body(3, 1.0)]).unwrap();
         jobs.begin(10).unwrap();
@@ -502,7 +504,7 @@ mod tests {
 
     #[test]
     fn cancelled_and_failed_ticks_never_dispatch_work() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.set_external_backend("test-gpu".into()).unwrap();
         let index = jobs.create(Vec::new()).unwrap();
         jobs.begin(0).unwrap();
@@ -519,7 +521,7 @@ mod tests {
 
     #[test]
     fn limits_and_invalid_updates_are_atomic() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let first = jobs.create(vec![body(1, 0.0)]).unwrap();
         let snapshot = jobs.snapshot();
         assert!(jobs.update(first, vec![body(2, 0.0), body(2, 1.0)]).is_err());
@@ -537,7 +539,7 @@ mod tests {
 
     #[test]
     fn startup_closes_before_first_update_and_outstanding_tickets_are_bounded() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let index = jobs.create(Vec::new()).unwrap();
         jobs.loaded();
         assert!(jobs.create(Vec::new()).is_err());
@@ -561,7 +563,7 @@ mod tests {
 
     #[test]
     fn reload_preserves_indices_and_isolates_uncommitted_candidate_ids() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let index = jobs.create(vec![body(7, 1.0)]).unwrap();
         jobs.begin(0).unwrap();
         let old_ticket = jobs.submit(index, vec![nearest()]).unwrap();
@@ -584,7 +586,7 @@ mod tests {
 
     #[test]
     fn failed_reload_first_use_does_not_change_live_snapshot() {
-        let jobs = SpatialJobs::new();
+        let jobs = SpatialBatches::new();
         let mut candidate = jobs.reload_candidate();
         candidate.create(Vec::new()).unwrap();
         assert!(jobs.snapshot().is_none());
@@ -593,8 +595,8 @@ mod tests {
 
     #[test]
     fn canonical_snapshot_captures_future_handle_sequence() {
-        let mut first = SpatialJobs::new();
-        let mut second = SpatialJobs::new();
+        let mut first = SpatialBatches::new();
+        let mut second = SpatialBatches::new();
         let id = first.create(Vec::new()).unwrap();first.destroy(id).unwrap();
         for _ in 0..2 { let id=second.create(Vec::new()).unwrap();second.destroy(id).unwrap(); }
         assert_ne!(first.snapshot(), second.snapshot());
@@ -602,7 +604,7 @@ mod tests {
 
     #[test]
     fn handle_and_version_exhaustion_do_not_wrap_or_mutate_data() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.sequence.set(MAX_SAFE_INTEGER - 1);
         let index = jobs.create(vec![body(1, 1.0)]).unwrap();
         assert_eq!(index, MAX_SAFE_INTEGER);
@@ -615,8 +617,8 @@ mod tests {
 
     #[test]
     fn snapshot_hides_host_completion_timing_and_backend() {
-        let mut cpu = SpatialJobs::new();
-        let mut external = SpatialJobs::new();
+        let mut cpu = SpatialBatches::new();
+        let mut external = SpatialBatches::new();
         external.set_external_backend("test-gpu".into()).unwrap();
         for jobs in [&mut cpu, &mut external] {
             let index = jobs.create(vec![body(1, 1.0)]).unwrap();
@@ -635,8 +637,8 @@ mod tests {
 
     #[test]
     fn profiling_is_non_consuming_bounded_and_excluded_from_canonical_state() {
-        let mut first = SpatialJobs::new();
-        let mut second = SpatialJobs::new();
+        let mut first = SpatialBatches::new();
+        let mut second = SpatialBatches::new();
         for jobs in [&mut first, &mut second] {
             let index = jobs.create(vec![body(1, 1.0), body(2, 5.0)]).unwrap();
             jobs.begin(0).unwrap();
@@ -667,7 +669,7 @@ mod tests {
 
     #[test]
     fn optional_external_profiles_are_validated_atomically_and_old_hosts_still_work() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         jobs.set_external_backend("old-host".into()).unwrap();
         let index = jobs.create(vec![body(1, 1.0)]).unwrap();
         jobs.begin(0).unwrap();
@@ -719,7 +721,7 @@ mod tests {
 
     #[test]
     fn diagnostic_counters_reset_on_committed_reload_and_failures_do_not_leak_from_candidates() {
-        let mut jobs = SpatialJobs::new();
+        let mut jobs = SpatialBatches::new();
         let index = jobs.create(Vec::new()).unwrap();
         jobs.begin(0).unwrap();
         let ticket = jobs.submit(index, Vec::new()).unwrap();

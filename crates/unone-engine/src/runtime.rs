@@ -175,7 +175,7 @@ struct ApiState {
     sprite_resources: Rc<RefCell<sprite_resources::Registry>>,
     image_groups: Rc<RefCell<crate::image_groups::Registry>>,
     host_time: Rc<RefCell<crate::host_time::HostTime>>,
-    spatial: Rc<RefCell<spatial::SpatialJobs>>,
+    spatial: Rc<RefCell<spatial::SpatialBatches>>,
     runtime_packages: BTreeMap<String, String>,
     #[cfg(feature = "jobs")]
     jobs: Rc<RefCell<jobs::Jobs>>,

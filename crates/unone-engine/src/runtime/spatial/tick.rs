@@ -1,7 +1,7 @@
 //! One fixed tick: begin, finish with every ticket delivered, or fail.
 use super::*;
 
-impl SpatialJobs {
+impl SpatialBatches {
     pub fn begin(&mut self, frame: u64) -> Result<(), String> {
         self.alive("spatial.begin", None, None)?;
         if self.active || (self.begun && frame <= self.frame) {

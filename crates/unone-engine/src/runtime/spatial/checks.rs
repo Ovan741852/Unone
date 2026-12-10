@@ -2,7 +2,7 @@
 //! allows it, and a rejected input is recorded as a diagnostic.
 use super::*;
 
-impl SpatialJobs {
+impl SpatialBatches {
     pub(crate) fn record_input(&self, operation: &str, issue: InputDiagnostic, index: Option<u64>, ticket: Option<u64>) -> String {
         let message = issue.message.clone();
         self.record(EngineDiagnostic::input(operation, issue), index, ticket);

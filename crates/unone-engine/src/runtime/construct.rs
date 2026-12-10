@@ -61,7 +61,7 @@ impl ApiState {
             sprite_resources,
             image_groups,
             host_time,
-            spatial: Rc::new(RefCell::new(spatial::SpatialJobs::new())),
+            spatial: Rc::new(RefCell::new(spatial::SpatialBatches::new())),
             runtime_packages: config.runtime_packages.clone(),
             #[cfg(feature = "jobs")]
             jobs: Rc::new(RefCell::new(jobs::Jobs::default())),

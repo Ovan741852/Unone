@@ -1,7 +1,7 @@
 //! Portable table/buffer boundary for the batched geometry API.
 use super::{ApiState, Lua, Table, Value};
 use crate::diagnostics::InputDiagnostic;
-use crate::runtime::spatial::SpatialJobs;
+use crate::runtime::spatial::SpatialBatches;
 use crate::runtime::spatial_metrics::SpatialBindingSample;
 use crate::spatial::{SpatialBody, SpatialQuery, pack_bodies, unpack_bodies_detailed, validate_bodies_detailed};
 use serde::{Serialize, de::DeserializeOwned};
@@ -166,7 +166,7 @@ fn handle(value: Value) -> InputResult<u64> {
     Ok(number as u64)
 }
 
-fn boundary<T>(spatial: &Rc<RefCell<SpatialJobs>>, operation: &str, result: InputResult<T>, index: Option<u64>, ticket: Option<u64>) -> mlua::Result<T> {
+fn boundary<T>(spatial: &Rc<RefCell<SpatialBatches>>, operation: &str, result: InputResult<T>, index: Option<u64>, ticket: Option<u64>) -> mlua::Result<T> {
     result.map_err(|mut issue| {
         if issue.path == "handle" { issue.path = if matches!(operation,"spatial.take"|"spatial.cancel") {"ticket"} else {"index"}.into(); }
         mlua::Error::RuntimeError(spatial.borrow().record_input(operation, issue, index, ticket))
@@ -185,7 +185,7 @@ impl BindingTimer {
         if self.phase==2 { self.sample.output_encode_ms=self.started.elapsed().as_secs_f64()*1000.0; }
     }
 }
-fn measured<T>(spatial: &Rc<RefCell<SpatialJobs>>, operation: &'static str, work: impl FnOnce(&mut BindingTimer)->mlua::Result<T>) -> mlua::Result<T> {
+fn measured<T>(spatial: &Rc<RefCell<SpatialBatches>>, operation: &'static str, work: impl FnOnce(&mut BindingTimer)->mlua::Result<T>) -> mlua::Result<T> {
     let mut timer=BindingTimer { sample: SpatialBindingSample {operation,success:false,input_decode_ms:0.0,output_encode_ms:0.0,index:None,ticket:None}, started:Instant::now(),phase:1 };
     let result=work(&mut timer);timer.finish();timer.sample.success=result.is_ok();
     spatial.borrow_mut().record_binding(timer.sample);result
@@ -258,7 +258,7 @@ fn queries(lua: &Lua, state: &ApiState, api: &Table) -> mlua::Result<()> {
 }
 
 /// `call` as a Luau function that first refuses inside renderItem (as
-/// `api.{name}`): it changes the spatial jobs, which replay owns.
+/// `api.{name}`): it changes the spatial batches, which replay owns.
 fn guarded<A: FromLuaMulti, R: IntoLuaMulti>(lua: &Lua, view: &Rc<Cell<usize>>, name: &'static str, call: impl Fn(&Lua, A) -> mlua::Result<R> + 'static) -> mlua::Result<Function> {
     let view = Rc::clone(view);
     lua.create_function(move |lua, arguments: A| {
