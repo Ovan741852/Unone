@@ -502,6 +502,14 @@ node game/tools/battle-bundle-roundtrip.qa.mjs http://127.0.0.1:8279/ ../Unone b
 
 Pass the URL of the running official player and the path to its SDK or Unone checkout. The example uses Chrome and Playwright, and seeds only its own fresh browser context.
 
+### Images larger than they are drawn
+
+`window.unonePlayerImageFit.start()`, play, `.report()` lists each image's pixels
+beside the size it was drawn at, its copies on the GPU and how full the texture
+cache is. Use it when `texture_cache` reports pressure or uploads show up in slow
+frames; [texture-cache.md](texture-cache.md#which-images-are-larger-than-they-are-drawn)
+says what each finding asks for.
+
 ### Frame time under load: frame windows
 
 A phase with `window_ms` instead of `rounds` measures frame time while the game

@@ -1,5 +1,6 @@
 import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {configureTexture} from './presentation3d.js';
+import {nameTexture} from './image-fit.js';
 import {spriteMaterialDescriptor,createSpriteMaterial} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss,suspectedContextLoss} from './link-loss.js';
 
@@ -108,7 +109,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   const width=image.naturalWidth??image.width,height=image.naturalHeight??image.height;
   const oriented=['jpeg','webp'].includes(metadata.format)&&width===metadata.height&&height===metadata.width;
   if(!oriented&&(width!==metadata.width||height!==metadata.height))throw error('SPRITE_RESOURCE_DIMENSIONS_CHANGED');
-  owner.texture=new THREE.Texture(image);configureTexture(THREE,owner.texture);renderer.initTexture(owner.texture);
+  owner.texture=nameTexture(new THREE.Texture(image),owner.asset);configureTexture(THREE,owner.texture);renderer.initTexture(owner.texture);
   if(!currentTexture(owner,generation)||!available)throw error('SPRITE_RESOURCE_CANCELLED');
   owner.state='ready';owner.epoch=epoch;textureBuilds++;
  }

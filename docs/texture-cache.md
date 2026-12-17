@@ -120,5 +120,48 @@ cache reason, including pressure, while `override_idle_expired` counts only
 matching owners retired by an idle deadline. These are renderer estimates, not
 proof of immediate browser decoded-image or OS memory reclamation.
 
+## Which images are larger than they are drawn
+
+When the cache reports pressure, first find out whether the scene needs that
+memory or spends it on pixels nobody sees. `window.unonePlayerImageFit` on an
+official Web page measures it; nothing runs until `start()`:
+
+```js
+unonePlayerImageFit.start();        // then play the scene for several seconds
+const fit = unonePlayerImageFit.report();
+unonePlayerImageFit.stop();
+```
+
+It looks at one frame in ten and, for every image on screen, compares its pixels
+with the physical pixels it covers. `report()` returns
+
+- `cache`: `max_bytes`, `max_entries`, what the cache holds now
+  (`bytes_estimate`, `entries`), what the current frame uses
+  (`in_use_bytes_estimate`) and how many images it has `evicted`.
+- `held_bytes_estimate` and `fitted_bytes_estimate`: the measured images as they
+  are, and as they would be if none were larger than drawn.
+- `images`, most memory first: `id`, `bytes`, `copies`, `width`, `height`,
+  the largest size it was drawn at (`drawn_width`, `drawn_height`), `larger_by`
+  (per side; 4 means sixteen times the pixels needed) and `drawn_in`.
+
+Three findings and what each asks for:
+
+- **`larger_by` well above 2**: resize the file. Read the size over every scene
+  that uses the image, including its closest camera, before choosing the new one.
+- **`copies` above 1**: one image has a GPU texture per way it is sampled. A UI
+  image is linear and premultiplied, a sprite is nearest, a mesh follows its
+  material's filter, so the same image as a sprite and on a mesh is stored twice.
+  Draw it one way, and release a sprite resource that was only held to learn
+  that the image had loaded.
+- **`in_use_bytes_estimate` near or above `max_bytes` with neither of those**: the
+  scene really shows that much. Raise `max_bytes` above it, with room for what the
+  player opens on top. The 64 MiB default suits a small 2D game; a single
+  3200x1664 map picture is already 20 MiB, and a full-screen 1920x1080 layer 8.
+
+`through_shader: true` marks an image sampled by custom shader code that may
+scale or repeat it; its `larger_by` is a hint to look, not a measurement.
+`larger_by: null` is an image the cache holds that was not seen on screen while
+measuring. All byte counts are the estimates described above.
+
 Games should still share atlases and retire unused entities. This policy is a
 resource lifetime primitive, not a world streaming or navigation service.

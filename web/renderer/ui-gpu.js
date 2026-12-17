@@ -12,6 +12,7 @@ import {imageBatchSnappedRect} from '../shared/ui-image-batch.mjs';
 import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
+import {nameTexture} from './image-fit.js';
 
 const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
 // Pixel space is the drawing buffer, y down. uiOrigin = origin.xy + x axis,
@@ -55,14 +56,14 @@ const textRasterContent=node=>JSON.stringify([node.kind,node.text,node.placehold
 // quantum is much smaller than a visible antialiasing phase change.
 const rasterPhaseKey=value=>Math.round(value*1e7)/1e7;
 
-export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,atlasNow=()=>performance.now()}={}){
+export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,atlasNow=()=>performance.now()}={}){
  const requestedAtlasSize=parseUiTextAtlasSize(uiTextAtlasSize);
  const scene=new THREE.Scene(),camera=new THREE.Camera(),size=new THREE.Vector2(),uiSize=new THREE.Vector2(1,1),viewport=new THREE.Vector4(),at=new THREE.Vector2();
  const quadPositions=new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),quadIndex=new Uint16Array([0,1,2,0,2,3]);
  const white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;
  const runs=[],pages=[],slots=new Map(),dedicated=new Map(),imageTextures=new Map(),textureRuns=new Map();
  let data=new Float32Array(256*STRIDE),count=0,drawRuns=0,width=0,height=0,disposed=false,scratch=null,scratchContext=null,scratchTexture=null,atlasSize=0;
- let rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,wasted=0,stale=true;
+ let rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,wasted=0,stale=true,fitRun=0;
  const atlasIdleMs=30000,atlasSweepMs=1000;let nextAtlasSweep=0,atlasRetired=0,retryTextAfterRetirement=false;
  const sharedImages=!!(textureCache&&getImageAssets&&getAssetCatalog),imageOwners=new Map();
  let imageBroker=null,imageCatalog=null,imageSpecs=null,imageEpoch=0,retiring=false,drawing=false,imageActive=0,imageCached=0,imageBytes=0,imageBuilds=0,imageHits=0,imageIdleHits=0,imageRetired=0;
@@ -235,7 +236,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    try{
     owner.lease=imageBroker.acquire(id);if(owner.lease.state!=='ready'||owner.lease.image!==image)throw Error('UI_IMAGE_LEASE_NOT_READY_OR_CHANGED');
     const [w,h]=imageSize(image),bytes=w*h*4;if(!Number.isSafeInteger(bytes)||bytes<=0)throw Error('UI_IMAGE_DIMENSIONS_INVALID');owner.bytes=bytes;
-    owner.texture=configure(new THREE.Texture(image));owner.texture.needsUpdate=true;renderer.initTexture(owner.texture);
+    owner.texture=configure(nameTexture(new THREE.Texture(image),id));owner.texture.needsUpdate=true;renderer.initTexture(owner.texture);
     if(disposed||retiring||epoch!==imageEpoch)throw Error('UI_IMAGE_RESOURCE_CANCELLED');
     textureCache.trackOwner(owner,{assetId:id,bytes:()=>owner.bytes,loading:()=>false,retire:()=>retireImage(owner)});owner.tracked=true;
     imageOwners.set(id,owner);owner.counted=true;imageActive++;imageBytes+=bytes;imageBuilds++;created.push(owner);
@@ -321,6 +322,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    if(p.text&&p.text.slot?.page?.texture===texture)activeAtlasPages.add(p.text.slot.page);
    if(!group||(texture&&group.texture&&texture!==group.texture)){group={texture:null,start:count,count:0};groups.push(group);}
    if(texture)group.texture=texture;
+   if(imageFit?.active&&p.texture)imageFit.ui(p.texture,p.axisX,p.axisY,p.uv);
    const uv=p.text?p.text.uv:p.uv,o=count*STRIDE,c=p.color,b=p.border,box=p.box,clip=p.clip;
    // Write the 32 floats in place: an array literal per quad was most of this loop's garbage.
    const d=data;
@@ -361,6 +363,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    renderer.getDrawingBufferSize(size);
    if(disposed||epoch!==imageEpoch)return {skipped:true,regions:0};
    if(!atlasSize)atlasSize=Math.min(requestedAtlasSize,renderer.capabilities?.maxTextureSize??2048);
+   if(imageFit&&fitRun!==imageFit.run){fitRun=imageFit.run;stale=true;}
    if(context.changed||stale||size.x!==width||size.y!==height){width=size.x;height=size.y;uiSize.set(width,height);rebuild(context);}
    if(count){
     const autoClear=renderer.autoClear,test=renderer.getScissorTest(),target=renderer.getRenderTarget();renderer.getViewport(viewport);

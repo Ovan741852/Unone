@@ -24,6 +24,7 @@ import {createNetworkHost} from '../shared/network-host.mjs';
 import {publishRasterState,assertRasterReady,createPlayerProfiler,playerProfileOptions} from '../shared/raster-diagnostics.mjs';
 import {adoptStartupRenderer,completeStartupPresentation,startupCancelled} from '../shared/startup-presentation.mjs';
 import {createPlayerCompletionMetrics,installPlayerPerformanceAccessor} from '../shared/player-completion.mjs';
+import {installImageFitAccessor} from '../renderer/image-fit.js';
 import {createPlayerPerformanceFeed} from '../shared/player-performance-feed.mjs';
 import {playerMemorySnapshot} from '../shared/player-memory.mjs';
 import {serializedSavePayload} from '../shared/save-publication.mjs';
@@ -79,6 +80,7 @@ function readPlayerPerformance(options={}){
  return Object.freeze({...playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend?.kind??null,windowMs:Object.hasOwn(options,'windowMs')?options.windowMs:5000,includeRafSamples:Object.hasOwn(options,'includeRafSamples')?options.includeRafSamples:false,includeRafTicks:Object.hasOwn(options,'includeRafTicks')?options.includeRafTicks:false}),image_assets:window.unonePlayerAssets?.snapshot()??null,gamepad_input:gamepadInput.report(),...memory});
 }
 const removePerformanceAccessor=installPlayerPerformanceAccessor(window,readPlayerPerformance);
+const removeImageFitAccessor=installImageFitAccessor(window,()=>renderer);
 let performanceFeed=createPlayerPerformanceFeed({search:location.search,target:document.body,
  read:()=>readPlayerPerformance({windowMs:1500,includeRafSamples:true}),now:()=>performance.now()});
 function publishPerformanceFeed(){
@@ -454,6 +456,6 @@ window.addEventListener('resize',()=>viewportChanged());
 window.addEventListener('orientationchange',viewportChanged);
 window.visualViewport?.addEventListener('resize',viewportChanged);
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
-window.addEventListener('pagehide',()=>{removeAssetGroupsAccessor();removePerformanceAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(error){console.error(error);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});
+window.addEventListener('pagehide',()=>{removeAssetGroupsAccessor();removePerformanceAccessor();removeImageFitAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(error){console.error(error);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});
 canvas.addEventListener('lostpointercapture',e=>{legacyPointer.lostCapture(e.pointerId);if(!orderedRouter)routeUi(e,'cancel');});
 start().catch(error=>{if(error?.name!=='AbortError')fail(error);});

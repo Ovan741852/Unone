@@ -152,7 +152,7 @@ test('actual tick persistence skips unchanged saves and commits the marker only 
 });
 
 test('actual public accessor forwards opt-in paired RAF samples and rejects unknown or malformed options without backend work',()=>{
- const context={window:{},gamepadInput:createGamepadPolling({navigator:null,document:null}),playerCompletion:createPlayerCompletionMetrics({now:()=>10}),installPlayerPerformanceAccessor,scheduler:null,frozen:false,backend:{kind:'worker'}};
+ const context={window:{},gamepadInput:createGamepadPolling({navigator:null,document:null}),playerCompletion:createPlayerCompletionMetrics({now:()=>10}),installPlayerPerformanceAccessor,installImageFitAccessor(){return ()=>{};},scheduler:null,frozen:false,backend:{kind:'worker'}};
  const begin=source.indexOf('function readPlayerPerformance('),end=source.indexOf('let performanceFeed=',begin);
  assert(begin>=0&&end>begin,'execute the actual shared read function and accessor installation');
  vm.createContext(context);vm.runInContext(source.slice(begin,end),context);

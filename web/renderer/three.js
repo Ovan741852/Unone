@@ -1,6 +1,7 @@
 import {createShaderMaterials} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss} from './link-loss.js';
 import {createTextureCachePolicy,parseTextureCache} from './texture-cache-policy.js';
+import {createImageFit,nameTexture} from './image-fit.js';
 import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import { meshGeometry, validateMesh } from "./mesh.js";
 import {createInstanceRenderer} from './instances3d.js';
@@ -202,9 +203,10 @@ export async function createThreeRenderer(canvas, options = {}) {
   const uiImageBatchPrefix=createUiImageBatchPrefix(THREE,renderer,{enabled:backend==='webgl'&&!checkedRaster&&!frameProfile});
   const textureRecords = new Map();
   const textureCache = createTextureCachePolicy(textureRecords,options.textureCache);
+  const imageFit = createImageFit(THREE);
   // The render pipeline's ui stage: game UI drawn into this frame after the world.
   let worldSubmitted=false;
-  const ui=backend==='webgl'?createGpuUi(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,uiTextAtlasSize:options.uiTextAtlasSize,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog,dataTextures:{get:id=>dataTextures.get(id)}}):null;
+  const ui=backend==='webgl'?createGpuUi(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,imageFit,uiTextAtlasSize:options.uiTextAtlasSize,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog,dataTextures:{get:id=>dataTextures.get(id)}}):null;
   let assetRequestPending=false;
   const rasterPass=checkedRaster?createProjectedRasterPass(THREE,renderer):null;
   // Retained across redraws: unchanged packed geometry is validated once, not on every frame.
@@ -381,7 +383,7 @@ export async function createThreeRenderer(canvas, options = {}) {
         if(lease.state!=='ready'||!lease.image)throw Error('IMAGE_ASSET_NOT_READY: '+id);
         // GPU sampler/color ownership remains local; the immutable CPU image
         // is kept leased across context restoration and never closed here.
-        const texture=new THREE.Texture(lease.image);
+        const texture=nameTexture(new THREE.Texture(lease.image),id);
         try{record.texture=configureTexture(THREE,texture);}catch(error){texture.dispose();throw error;}
         record.state='ready';
       };
@@ -402,7 +404,7 @@ export async function createThreeRenderer(canvas, options = {}) {
       }))
       .then((texture) => {
         if(record.discarded||textureRecords.get(id)!==record){texture.dispose();return;}
-        record.texture = configureTexture(THREE,texture);
+        record.texture = configureTexture(THREE,nameTexture(texture,id));
         record.state = "ready";
       })
       .catch((error) => {
@@ -613,6 +615,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     // presentation's own visibility comes back afterwards, even when it throws,
     // so a record the presentation did not touch this frame keeps its state.
     const batches=spriteResources?.batches;
+    if(worldVisible&&renderer.getDrawingBufferSize)imageFit.world(scene,activeCamera,bufferSize.x*(rect?rect.width:1),bufferSize.y*(rect?rect.height:1));
     try{
     batches?.draw(worldVisible&&!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
     if(rect){
@@ -732,6 +735,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     setBloom:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: Bloom must stay off');bloomEnabled=enabled;bloom?.setEnabled(enabled);},
     setAO:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: AO must stay off');aoEnabled=enabled;bloom?.setAO(enabled);},
     resetMeasurements:()=>bloom?.resetMeasurements(),
+    imageFit:{start:imageFit.start,stop:imageFit.stop,report:()=>{const m=textureCache.metrics();return imageFit.report(textureCache.owners(),{max_bytes:m.policy.max_bytes,max_entries:m.policy.max_entries,bytes_estimate:m.decoded_texture_bytes_estimate,in_use_bytes_estimate:m.pinned_bytes_estimate,entries:m.entries,evicted:m.evicted});}},
     implementation: "three.js",
     backend,
     // The drawing buffer's pixel ratio. The player keeps it in step with the browser's (capped

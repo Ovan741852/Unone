@@ -106,6 +106,7 @@ export function createTextureCachePolicy(records,value,{dispose=texture=>texture
       for(const node of retiring){node.linked=false;node.previous=node.next=null;try{releasedBytes+=size(node);evicted++;node.adapter.retire();}catch(error){failure??=error;}}
       if(failure)throw failure;
     },
+    owners(){return [...owners.values()].map(node=>({asset_id:node.adapter.assetId??null,bytes:size(node),in_use:node.pinned||node.lastUsed===frame}));},
     metrics(){const {bytes,pinnedBytes,loading,entries,overrideEntries,overrideBytes}=totals();return {enabled:true,entries,decoded_texture_bytes_estimate:bytes,pinned_bytes_estimate:pinnedBytes,loading,evicted,released_bytes_estimate:releasedBytes,
       pressure_bytes:Math.max(0,bytes-policy.max_bytes),pressure_entries:Math.max(0,entries-policy.max_entries),
       scope:'Registered world and catalog-image UI GPU owners share this one policy. Active/prepared/persistent owners are protected; UI and sprite samplers remain distinct physical textures.',
