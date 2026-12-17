@@ -138,9 +138,9 @@ uniforms, attributes and varyings are distinct identifiers; a material with a
 vertex stage also cannot reuse the renderer's inputs (`position`, `uv`,
 `color`, `normal`, `modelMatrix`, `viewMatrix`, `projectionMatrix`, ...).
 A material with a vertex stage or samplers shades only meshes; assigning it to
-a sprite fails with `SHADER_TARGET_UNSUPPORTED`. The mesh's `blend`, `alpha_cutoff`,
-`filter`, `address` and `double_sided` still apply; camera curvature does not
-bend shader meshes (a vertex stage can apply its own).
+a sprite fails with `SHADER_TARGET_UNSUPPORTED`. The mesh's `blend` (`additive` for
+glow), `alpha_cutoff`, `filter`, `address` and `double_sided` still apply; camera
+curvature does not bend shader meshes (a vertex stage can apply its own).
 
 ```json
 "shader_materials": {

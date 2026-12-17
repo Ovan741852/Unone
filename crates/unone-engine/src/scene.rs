@@ -77,6 +77,16 @@ fn parse_and_validate(text: &str, source: SceneSource<'_>) -> Result<SceneFile, 
                 format!("The host payload scene fragment is not valid Unone scene JSON: {error}")
             }
         };
+        // Content a newer Unone exported fails here the same way as a field
+        // put in the wrong place. This runtime cannot tell which: name both.
+        let explanation = match error.to_string().starts_with("unknown field") {
+            true => format!(
+                "{explanation}. Either the field belongs somewhere else (`game schema scene` lists where), \
+                 or a newer Unone added it and this runtime is older than the content: then rebuild the runtime, \
+                 or use the SDK that exported the content"
+            ),
+            false => explanation,
+        };
         with_scene_context(
             Box::new(Diagnostic::error("SCENE_INVALID", "The main scene is not valid Unone scene JSON", explanation)),
             source,
@@ -108,10 +118,27 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
     validate_entities(scene, source)
 }
 
+/// Declared shader materials no scene entity names, in id order.
+fn materials_without_entity(scene: &SceneFile) -> Vec<&str> {
+    let used: std::collections::BTreeSet<_> = scene.entities.iter().filter_map(|entity| entity.shader_material.as_deref()).collect();
+    scene.shader_materials.keys().map(String::as_str).filter(|id| !used.contains(id)).collect()
+}
+
 /// The declared shader materials, and every entity's assignment of one.
 fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
-    if scene.shader_materials.len() > crate::shader::MAX_SHADER_MATERIALS {
-        return Err(scene_error(source, "SHADER_DEFINITION_INVALID", "Too many shader materials", "At most 64 materials may be declared"));
+    let (count, limit) = (scene.shader_materials.len(), crate::shader::MAX_SHADER_MATERIALS);
+    if count > limit {
+        return Err(scene_error(
+            source,
+            "SHADER_DEFINITION_INVALID",
+            "Too many shader materials",
+            format!(
+                "scene.shader_materials declares {count}; at most {limit}. Remove {} that no entity or script uses, or merge materials that \
+                 differ only in values into one with uniforms. No scene entity uses: {}. Scripts may still name those, so search for each id first",
+                count - limit,
+                materials_without_entity(scene).join(", ")
+            ),
+        ));
     }
     for (id, definition) in &scene.shader_materials {
         if !crate::shader::valid_identifier(id) {
@@ -119,10 +146,12 @@ fn validate_shader_materials(scene: &SceneFile, source: SceneSource<'_>) -> Resu
                 source,
                 "SHADER_DEFINITION_INVALID",
                 "Invalid shader material id",
-                "Shader material IDs must be ASCII identifiers of at most 64 bytes",
+                format!("scene.shader_materials '{id}': shader material IDs must be ASCII identifiers of at most 64 bytes"),
             ));
         }
-        definition.validate().map_err(|message| scene_error(source, "SHADER_DEFINITION_INVALID", "Invalid shader material", message))?;
+        definition.validate().map_err(|message| {
+            scene_error(source, "SHADER_DEFINITION_INVALID", "Invalid shader material", format!("scene.shader_materials '{id}': {message}"))
+        })?;
     }
     for entity in &scene.entities {
         if let Some(material) = &entity.shader_material

@@ -100,7 +100,14 @@ fn misuse_fails_with_a_named_reason() {
     // A call, its declarations and data, and the reason its failure must name.
     type Case = (&'static str, serde_json::Value, Vec<(&'static str, &'static [u8])>, &'static str);
     let cases: Vec<Case> = vec![
-        (r#"api.assets.load("data://missing")"#, serde_json::json!([]), vec![], "ASSET_ID_NOT_DECLARED"),
+        (r#"api.assets.load("data://missing")"#, serde_json::json!([]), vec![], "this run has no data assets at all"),
+        // The likeliest id first: a wrong path to a declared name is the common slip.
+        (
+            r#"api.assets.load("data://b")"#,
+            serde_json::json!([decl("data://a", "text"), decl("data://fx/b", "text")]),
+            vec![("data://a", b"x"), ("data://fx/b", b"x")],
+            "2 declared: [data://fx/b, data://a]",
+        ),
         (r#"api.assets.load("data://a")"#, serde_json::json!([decl("data://a", "zip")]), vec![("data://a", b"x")], "ASSET_LOADER_UNKNOWN"),
         (
             r#"api.assets.load("data://a")"#,

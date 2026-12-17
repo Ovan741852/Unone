@@ -130,7 +130,8 @@ another host.
 
 The verify `tests` gate checks both execution and the suite's business result:
 an executable test runner with `passed: false` is still a failed required gate.
-Read the step's `TEST_ASSERTIONS_FAILED` diagnostic and `failed_cases` facts to
+Read the step's `TEST_ASSERTIONS_FAILED` diagnostic and its `failures` facts (each
+distinct failure once, with the cases that share it, the most common first) to
 repair the assertion or the game behavior; do not infer success from the
 runner's outer `ok` envelope alone.
 

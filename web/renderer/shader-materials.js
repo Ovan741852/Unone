@@ -81,6 +81,12 @@ void main(){
 }`;
   return {vertexShader,fragmentShader,signature:vertexShader+'\n'+fragmentShader};
 }
+// How a geometry3d material's `blend` meets the picture: transparent and additive meshes draw after the
+// opaque ones, in order, and leave depth alone; additive adds color times alpha to what is there.
+export function blendState(THREE,blend='opaque'){
+  const over=blend==='transparent'||blend==='additive';
+  return {transparent:over,depthWrite:!over,blending:blend==='additive'?THREE.AdditiveBlending:THREE.NormalBlending};
+}
 // `shared` uniforms (time, frame, viewport) are objects owned by the caller and
 // shared by every mesh material, so one write per frame reaches all of them.
 export function createMeshShaderMaterial(THREE,id,definition,{shared,texture,blend='opaque',alphaCutoff=.5,side}){
@@ -90,7 +96,7 @@ export function createMeshShaderMaterial(THREE,id,definition,{shared,texture,ble
   // Samplers are bound before every draw.
   for(const name of Object.keys(definition.samplers??{}))uniforms[name]={value:null};
   return new THREE.ShaderMaterial({name:`unone-shader:${id}`,uniforms,vertexShader,fragmentShader,vertexColors:true,
-    transparent:blend==='transparent',depthWrite:blend!=='transparent',side});
+    ...blendState(THREE,blend),side});
 }
 // Current values of the declared uniforms; their names and widths are fixed by the definition.
 export function applyMeshShaderValues(material,definition){

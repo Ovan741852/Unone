@@ -79,11 +79,7 @@ fn decode(lua: &Lua, store: &Rc<RefCell<DataAssets>>, loaders: &Table, id: &str)
     let (loader, bytes) = {
         let mut store = store.borrow_mut();
         let Some(decl) = store.decl(id) else {
-            let declared: Vec<_> = store.decls().map(|decl| decl.id.as_str()).take(8).collect();
-            return Err(format!(
-                "ASSET_ID_NOT_DECLARED: '{id}' is not a data asset; declare it with kind \"data\" in the asset manifest. Declared: [{}]",
-                declared.join(", ")
-            ));
+            return Err(undeclared(&store, id));
         };
         let loader = decl.loader.clone();
         let bytes = store.take(id).ok_or_else(|| {
@@ -126,6 +122,28 @@ fn decode(lua: &Lua, store: &Rc<RefCell<DataAssets>>, loaders: &Table, id: &str)
             Ok(value)
         }
     }
+}
+
+/// The nearest declared ids rather than the first ones, and the host's part
+/// when no data asset arrived at all.
+fn undeclared(store: &DataAssets, id: &str) -> String {
+    let declared: Vec<_> = store.decls().map(|decl| decl.id.as_str()).collect();
+    if declared.is_empty() {
+        return format!(
+            "ASSET_ID_NOT_DECLARED: '{id}': this run has no data assets at all. Declare it with kind \"data\" in the asset manifest; \
+             if it is declared, the host loaded the project without its data files (the `data` argument of loadProject)"
+        );
+    }
+    let name = id.rsplit('/').next().unwrap_or(id);
+    let mut near: Vec<_> = declared.iter().copied().filter(|other| !name.is_empty() && other.contains(name)).collect();
+    near.extend(declared.iter().copied().filter(|other| !other.contains(name)));
+    near.truncate(8);
+    format!(
+        "ASSET_ID_NOT_DECLARED: '{id}' is not a data asset; declare it with kind \"data\" in the asset manifest. {} declared: [{}{}]",
+        declared.len(),
+        near.join(", "),
+        if declared.len() > near.len() { ", ..." } else { "" }
+    )
 }
 
 fn frozen_buffer(lua: &Lua, bytes: &[u8]) -> mlua::Result<mlua::Buffer> {

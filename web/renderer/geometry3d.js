@@ -4,7 +4,7 @@
 // update in place. The camera places them on the GPU, so camera motion costs
 // nothing here. A mesh may name a scene shader material, which brings its own
 // vertex stage and declares extra per-vertex attributes after the color.
-import {meshShaderLayout,createMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
+import {blendState,meshShaderLayout,createMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
 const ATTRIBUTE_FORMAT='f32le-p3-uv2-rgba4-attr-u32-v1';
@@ -214,7 +214,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // Screen billboards face the viewer by construction, so they never cull.
     const side=m.double_sided||billboard?THREE.DoubleSide:THREE.FrontSide;
     if(definition)return createMeshShaderMaterial(THREE,m.shader,definition,{shared,texture:blank(),blend,alphaCutoff:m.alpha_cutoff??.5,side});
-    const basic=new THREE.MeshBasicMaterial({vertexColors:true,transparent:blend==='transparent',depthWrite:blend!=='transparent',
+    const basic=new THREE.MeshBasicMaterial({vertexColors:true,...blendState(THREE,blend),
       alphaTest:blend==='cutout'?(m.alpha_cutoff??.5):0,side});
     if(billboard)curvature.billboard(basic,m.depth_bias??0);
     return basic;
@@ -239,7 +239,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const {billboard}=views;
     const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,m.shader?materials[m.shader]:null),capacity);
     instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
-    instanced.renderOrder=(m.blend??'opaque')==='transparent'?(m.order??0):0;
+    instanced.renderOrder=blendState(THREE,m.blend).transparent?(m.order??0):0;
     rebuilds++;return instanced;
   }
   // Returns true while a declared texture is still loading. Placements are

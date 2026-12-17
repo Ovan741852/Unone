@@ -70,6 +70,29 @@ fn invalid_shader_resources_and_references_fail_before_game_start() {
 }
 
 #[test]
+fn scene_errors_name_the_material_the_count_and_a_newer_contents_field() {
+    let base = project("return {start=function() end,update=function() end}");
+    let reject = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut payload = base.clone();
+        edit(&mut payload["scene"]);
+        HostProject::parse(&serde_json::to_vec(&payload).unwrap()).and_then(|p| p.into_runtime(1)).err().unwrap().explanation
+    };
+    let broken = reject(&|scene| scene["shader_materials"]["shield"]["fragment"] = json!("void main() {}"));
+    assert!(broken.contains("scene.shader_materials 'shield'") && broken.contains("does not define `vec4 unoneShade"), "{broken}");
+    let many = reject(&|scene| {
+        let material = scene["shader_materials"]["shield"].clone();
+        scene["entities"][0]["shader_material"] = json!("shield");
+        (0..66).for_each(|n| scene["shader_materials"][format!("spare_{n:02}")] = material.clone());
+    });
+    assert!(many.contains("declares 67; at most 64. Remove 3 "), "{many}");
+    // The ship uses `shield`, so it is not offered for removal.
+    assert!(many.contains("No scene entity uses: spare_00, spare_01,") && !many.contains("shield"), "{many}");
+    let newer = reject(&|scene| scene["erosion_keys"] = json!([]));
+    assert!(newer.contains("unknown field `erosion_keys`") && newer.contains("`game schema scene`"), "{newer}");
+    assert!(newer.contains("this runtime is older than the content"), "{newer}");
+}
+
+#[test]
 fn shader_data_round_trips_through_the_scene_contract() {
     let scene = unone_engine::parse_scene_fragment(&project("return {}")["scene"].to_string()).unwrap();
     let encoded = serde_json::to_string(&scene).unwrap();

@@ -56,6 +56,18 @@ test('meshes rebuild only on a new revision; placement and visibility update in 
   assert.throws(()=>renderer.draw({bad:mesh(4,{texture:'texture://missing'})},{},specs),/GEOMETRY3D_TEXTURE_MISSING/);
 });
 
+test('additive meshes add light over the opaque ones, in order, with and without a shader',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
+  const materials={glow:{fragment:'vec4 unoneShade(vec2 uv, vec4 color) { return color; }',uniforms:{}}};
+  const draw=(id,material)=>{renderer.draw({[id]:mesh(1,{material})},{},new Map(),{shader_materials:materials});const [object]=scene.children;
+    return [object.material.blending,object.material.transparent,object.material.depthWrite,object.renderOrder];};
+  assert.deepEqual(draw('plain',{blend:'additive',order:7}),[THREE.AdditiveBlending,true,false,7]);
+  assert.deepEqual(draw('shaded',{blend:'additive',order:7,shader:'glow'}),[THREE.AdditiveBlending,true,false,7]);
+  assert.deepEqual(draw('smoke',{blend:'transparent',order:2}),[THREE.NormalBlending,true,false,2]);
+  assert.deepEqual(draw('stone',{order:2}),[THREE.NormalBlending,false,true,0]);
+  renderer.clear();
+});
+
 test('mesh sampler textures follow the last mesh using that source and sampler',()=>{
   const scene=new THREE.Scene(),textures=new Map(),specs=new Map(),disposed=[];
   const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:spec=>({state:'ready',texture:textures.get(spec.id)})});

@@ -93,8 +93,9 @@ export type HeightfieldApi = {
 
 export type Geometry3DMaterial = {
     -- Unlit: texture (when declared) times vertex RGBA. Transparent meshes draw in
-    -- `order` after opaque ones and never write depth.
-    blend: ("opaque" | "cutout" | "transparent")?, alpha_cutoff: number?, double_sided: boolean?,
+    -- `order` after opaque ones and never write depth; additive ones do the same but
+    -- add color times alpha to the picture, for glow and light.
+    blend: ("opaque" | "cutout" | "transparent" | "additive")?, alpha_cutoff: number?, double_sided: boolean?,
     filter: ("nearest" | "linear")?, address: ("clamp" | "repeat")?, order: number?,
     -- "screen": 44B vertices (anchor.xyz, pixel offset.xy with +y down, uv, RGBA) keep
     -- their pixel size facing the screen; depth_bias moves only the depth test toward the camera.

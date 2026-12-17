@@ -2,7 +2,7 @@
 //! and its meaning; the engine validates it once and keeps it until it changes,
 //! and the host's camera places it on the GPU. Moving the camera therefore
 //! costs no vertex work in Luau, unlike preprojected `projected` geometry.
-use crate::{Transform3DData, Vec3};
+use crate::{Transform3DData, Vec3, shader::ShaderAttribute};
 use base64::Engine;
 use serde::{Deserialize, Serialize, ser::SerializeStruct};
 use std::sync::{Arc, OnceLock};
@@ -40,6 +40,9 @@ pub enum Geometry3DBlend {
     Cutout,
     /// Alpha-blended over earlier draws without writing depth, in `order`.
     Transparent,
+    /// Adds color times alpha to earlier draws without writing depth, in
+    /// `order`: light, glow and energy that only ever brighten the picture.
+    Additive,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -84,7 +87,7 @@ pub struct Geometry3DMaterial {
     pub filter: Geometry3DFilter,
     #[serde(default)]
     pub address: Geometry3DAddress,
-    /// Draw order among transparent meshes; opaque meshes rely on depth.
+    /// Draw order among transparent and additive meshes; opaque meshes rely on depth.
     #[serde(default)]
     pub order: i32,
     #[serde(default)]
@@ -165,8 +168,48 @@ pub struct Geometry3DContent {
     pub indices: Vec<u8>,
 }
 
-fn invalid(message: &str) -> String {
+fn invalid(message: impl std::fmt::Display) -> String {
     format!("GEOMETRY3D_INVALID: {message}")
+}
+
+/// Float `field` of a vertex record: its name as the game wrote it, and the
+/// largest magnitude it may hold; colors are 0..1 instead.
+fn vertex_field(field: usize, billboard: bool, attributes: &[ShaderAttribute]) -> (String, std::ops::RangeInclusive<f32>) {
+    let within = |limit: f32| -limit..=limit;
+    let any = f32::MIN..=f32::MAX;
+    // Billboards carry a pixel offset after the anchor and declared
+    // attributes follow the color; position, uv and color are shared.
+    let shared = match field {
+        0..=2 => return (format!("position.{}", ["x", "y", "z"][field]), within(MAX_COORDINATE)),
+        3 | 4 if billboard => return (format!("offset.{}", ["x", "y"][field - 3]), within(MAX_PIXEL_OFFSET)),
+        _ => field - if billboard { 5 } else { 3 },
+    };
+    match shared {
+        0 | 1 => (format!("uv.{}", ["u", "v"][shared]), within(MAX_UV)),
+        2..=5 => (format!("color.{}", ["r", "g", "b", "a"][shared - 2]), 0.0..=1.0),
+        _ => {
+            let mut float = shared - 6;
+            for attribute in attributes {
+                if float < usize::from(attribute.size) {
+                    return (format!("attribute {}[{float}]", attribute.name), any);
+                }
+                float -= usize::from(attribute.size);
+            }
+            unreachable!("the stride holds exactly the declared floats")
+        }
+    }
+}
+
+/// What one vertex holds, for a buffer whose length does not fit it.
+fn vertex_layout(billboard: bool, attributes: &[ShaderAttribute]) -> String {
+    let mut fields = vec!["position.xyz".to_string()];
+    if billboard {
+        fields.push("pixel offset.xy".into());
+    }
+    fields.push("uv".into());
+    fields.push("color.rgba".into());
+    fields.extend(attributes.iter().map(|a| format!("{} ({} floats)", a.name, a.size)));
+    fields.join(", ")
 }
 
 pub(crate) fn validate_id(id: &str) -> Result<(), String> {
@@ -189,9 +232,12 @@ pub(crate) fn validate_transform(transform: &Transform3DData) -> Result<(), Stri
 }
 
 impl Geometry3DContent {
-    /// Checks the content against its layout: `attribute_floats` extra floats
-    /// per vertex, as the shader material declares.
-    pub fn validate(&self, attribute_floats: usize) -> Result<(), String> {
+    /// Checks the content against its layout: the shader material's declared
+    /// `attributes` follow each vertex's color. An error names the first vertex,
+    /// field and value that broke it: the buffer is opaque to its author, so
+    /// "some value is out of range" would leave thousands of floats to search.
+    pub fn validate(&self, attributes: &[ShaderAttribute]) -> Result<(), String> {
+        let attribute_floats = attributes.iter().map(|a| usize::from(a.size)).sum();
         if self.texture.as_ref().is_some_and(|t| t.is_empty() || t.len() > 256) {
             return Err(invalid("texture asset ID must contain 1..256 UTF-8 bytes"));
         }
@@ -209,41 +255,61 @@ impl Geometry3DContent {
         }
         validate_transform(&self.transform)?;
         let (vertices, indices, stride) = (&self.vertices, &self.indices, m.layout(attribute_floats).0);
-        if !vertices.len().is_multiple_of(stride) || !indices.len().is_multiple_of(4) {
-            return Err(invalid("36-byte vertices (44 for billboards, plus 4 per declared attribute float) and u32 indices required"));
+        let billboard = m.billboard == Geometry3DBillboard::Screen;
+        if !vertices.len().is_multiple_of(stride) {
+            return Err(invalid(format!(
+                "vertices hold {} bytes, which is not a whole number of {stride}-byte vertices; this material's vertex is f32LE {}",
+                vertices.len(),
+                vertex_layout(billboard, attributes)
+            )));
+        }
+        if !indices.len().is_multiple_of(4) {
+            return Err(invalid(format!("indices hold {} bytes, which is not a whole number of 4-byte u32LE indices", indices.len())));
         }
         let (vertex_count, index_count) = (vertices.len() / stride, indices.len() / 4);
-        if !(3..=MAX_GEOMETRY3D_VERTICES).contains(&vertex_count)
-            || !(3..=MAX_GEOMETRY3D_INDICES).contains(&index_count)
-            || !index_count.is_multiple_of(3)
-        {
-            return Err(invalid("3..262144 vertices and 3..1572864 indices forming triangles required"));
+        if !(3..=MAX_GEOMETRY3D_VERTICES).contains(&vertex_count) {
+            return Err(invalid(format!("{vertex_count} vertices; a mesh has 3..{MAX_GEOMETRY3D_VERTICES}")));
         }
-        // Billboards carry a pixel offset after the anchor and declared
-        // attributes follow the color; position, uv and color are shared.
-        let offset_fields = if m.billboard == Geometry3DBillboard::Screen { 2 } else { 0 };
-        for record in vertices.chunks_exact(stride) {
-            for field in 0..stride / 4 {
-                let n = f32::from_le_bytes(record[field * 4..field * 4 + 4].try_into().unwrap());
-                let ok = n.is_finite()
-                    && match field {
-                        0..=2 => n.abs() <= MAX_COORDINATE,
-                        f if f < 3 + offset_fields => n.abs() <= MAX_PIXEL_OFFSET,
-                        f if f < 5 + offset_fields => n.abs() <= MAX_UV,
-                        f if f < 9 + offset_fields => (0.0..=1.0).contains(&n),
-                        _ => true,
-                    };
-                if !ok {
-                    return Err(invalid(
-                        "finite positions within +/-1000000, offsets and uv within +/-65536, RGBA in 0..1 and finite attributes required",
-                    ));
-                }
-            }
+        if !(3..=MAX_GEOMETRY3D_INDICES).contains(&index_count) || !index_count.is_multiple_of(3) {
+            return Err(invalid(format!("{index_count} indices; triangles need a multiple of 3 from 3 to {MAX_GEOMETRY3D_INDICES}")));
         }
-        if indices.chunks_exact(4).any(|i| u32::from_le_bytes(i.try_into().unwrap()) as usize >= vertex_count) {
-            return Err(invalid("every index must reference a vertex"));
+        self.validate_vertices(stride, attributes)?;
+        let indices = indices.chunks_exact(4).map(|i| u32::from_le_bytes(i.try_into().unwrap()));
+        if let Some((at, index)) = indices.enumerate().find(|(_, index)| *index as usize >= vertex_count) {
+            return Err(invalid(format!(
+                "index {at} is {index}, but the mesh has {vertex_count} vertices, numbered 0..{}",
+                vertex_count - 1
+            )));
         }
         Ok(())
+    }
+
+    fn validate_vertices(&self, stride: usize, attributes: &[ShaderAttribute]) -> Result<(), String> {
+        let billboard = self.material.billboard == Geometry3DBillboard::Screen;
+        let ranges: Vec<_> = (0..stride / 4).map(|field| vertex_field(field, billboard, attributes).1).collect();
+        // The floats outside their range; NaN is inside none.
+        let broken = |record: &[u8]| -> Vec<(usize, f32)> {
+            let floats = record.chunks_exact(4).map(|n| f32::from_le_bytes(n.try_into().unwrap()));
+            floats.enumerate().filter(|(field, n)| !ranges[*field].contains(n)).collect()
+        };
+        let mut records = self.vertices.chunks_exact(stride).enumerate();
+        let Some((vertex, fields)) = records.find_map(|(vertex, record)| Some((vertex, broken(record))).filter(|(_, b)| !b.is_empty()))
+        else {
+            return Ok(());
+        };
+        let more = records.filter(|(_, record)| !broken(record).is_empty()).count();
+        // Every field of this vertex that broke the same limit, so that fixing the first does not only uncover the next.
+        let range = &ranges[fields[0].0];
+        let same: Vec<_> = fields.iter().filter(|(field, _)| ranges[*field] == *range).collect();
+        let named: Vec<_> = same.iter().map(|(field, n)| format!("{} is {n}", vertex_field(*field, billboard, attributes).0)).collect();
+        let allowed = if *range.end() == f32::MAX { "finite".to_string() } else { format!("within {}..{}", range.start(), range.end()) };
+        let subject = if named.len() == 1 { "it" } else { "each" };
+        let others = if more == 0 { String::new() } else { format!(" ({more} later vertices are out of range too)") };
+        let glow = match named[0].starts_with("color.") && same.iter().any(|(_, n)| *n > 1.) {
+            true => ". For a glow, scale the colors into 0..1 and set material.blend to \"additive\"",
+            false => "",
+        };
+        Err(invalid(format!("vertex {vertex} {}; {subject} must be {allowed}{others}. Vertices count from 0{glow}", named.join(", "))))
     }
     fn same_mesh(&self, other: &Geometry3D) -> bool {
         self.texture == other.texture
@@ -301,15 +367,22 @@ impl crate::world::World {
         validate_id(&id)?;
         // Scene materials are fixed until the next scene, which clears meshes,
         // so the layout resolved here stays valid for the mesh's lifetime.
-        let attribute_floats = match &content.material.shader {
-            None => 0,
-            Some(shader) => self
-                .shader_materials
-                .get(shader)
-                .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?
-                .attribute_floats(),
+        let attributes = match &content.material.shader {
+            None => &[][..],
+            Some(shader) => {
+                &self
+                    .shader_materials
+                    .get(shader)
+                    .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?
+                    .attributes
+            }
         };
-        content.validate(attribute_floats)?;
+        // The call is often one shared function, so its line does not say which mesh: the error does.
+        content.validate(attributes).map_err(|error| match error.strip_prefix("GEOMETRY3D_INVALID: ") {
+            Some(reason) => invalid(format!("mesh \"{id}\": {reason}")),
+            None => error,
+        })?;
+        let attribute_floats = attributes.iter().map(|a| usize::from(a.size)).sum();
         if let Some(current) = self.geometry3d.get_mut(&id)
             && content.same_mesh(current)
         {
@@ -513,6 +586,88 @@ mod tests {
         pair.material.shader = Some("pair".into());
         world.set_geometry3d("pair".into(), pair).unwrap();
         assert_eq!(world.geometry3d["pair"].vertex_count(), 3);
+    }
+    #[test]
+    fn an_invalid_mesh_names_the_vertex_field_and_value() {
+        use crate::shader::ShaderAttribute;
+        let error = |edit: &dyn Fn(&mut Geometry3DContent), attributes: &[ShaderAttribute]| {
+            let (vertices, indices) = quad();
+            let mut mesh = content(vertices, indices);
+            edit(&mut mesh);
+            mesh.validate(attributes).unwrap_err()
+        };
+        let put =
+            |mesh: &mut Geometry3DContent, float: usize, n: f32| mesh.vertices[float * 4..float * 4 + 4].copy_from_slice(&n.to_le_bytes());
+        assert_eq!(
+            error(
+                &|mesh| {
+                    put(mesh, 9 + 6, 1.35);
+                    put(mesh, 27 + 7, -2.);
+                },
+                &[]
+            ),
+            "GEOMETRY3D_INVALID: vertex 1 color.g is 1.35; it must be within 0..1 (1 later vertices are out of range too). Vertices count from 0. \
+             For a glow, scale the colors into 0..1 and set material.blend to \"additive\""
+        );
+        let both = error(
+            &|mesh| {
+                put(mesh, 5, 1.35);
+                put(mesh, 6, 1.08);
+            },
+            &[],
+        );
+        assert!(both.contains("vertex 0 color.r is 1.35, color.g is 1.08; each must be within 0..1. Vertices"), "{both}");
+        let (vertices, indices) = quad();
+        let mut mesh = content(vertices, indices);
+        put(&mut mesh, 5, -1.);
+        let named = crate::world::World::default().set_geometry3d("ring".into(), mesh).unwrap_err();
+        assert_eq!(named, "GEOMETRY3D_INVALID: mesh \"ring\": vertex 0 color.r is -1; it must be within 0..1. Vertices count from 0");
+        assert!(
+            error(&|mesh| put(mesh, 18 + 2, f32::NAN), &[]).contains("vertex 2 position.z is NaN; it must be within -1000000..1000000.")
+        );
+        assert!(error(&|mesh| put(mesh, 4, 1e6), &[]).contains("vertex 0 uv.v is 1000000; it must be within -65536..65536"));
+        assert!(
+            error(&|mesh| mesh.indices[16..20].copy_from_slice(&9u32.to_le_bytes()), &[])
+                .contains("index 4 is 9, but the mesh has 4 vertices, numbered 0..3")
+        );
+        assert!(error(&|mesh| mesh.indices.truncate(20), &[]).contains("5 indices; triangles need a multiple of 3"));
+        assert!(error(&|mesh| mesh.vertices.truncate(72), &[]).contains("2 vertices; a mesh has 3..262144"));
+        // The layout the material asks for, so the wrong writer can be found.
+        let short = error(&|mesh| mesh.vertices.truncate(100), &[]);
+        assert!(
+            short.contains("100 bytes") && short.contains("36-byte vertices") && short.contains("position.xyz, uv, color.rgba"),
+            "{short}"
+        );
+        let cell = [ShaderAttribute { name: "cell".into(), size: 2 }];
+        assert!(
+            error(&|_| (), &cell)
+                .contains("44-byte vertices; this material's vertex is f32LE position.xyz, uv, color.rgba, cell (2 floats)")
+        );
+        let nan = error(
+            &|mesh| {
+                mesh.vertices = [0f32; 33].iter().flat_map(|n| n.to_le_bytes()).collect();
+                mesh.indices = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
+                put(mesh, 11 + 10, f32::INFINITY);
+            },
+            &cell,
+        );
+        assert!(nan.contains("vertex 1 attribute cell[1] is inf; it must be finite."), "{nan}");
+        let billboard = error(
+            &|mesh| {
+                mesh.material.billboard = Geometry3DBillboard::Screen;
+                mesh.vertices = [0f32; 33].iter().flat_map(|n| n.to_le_bytes()).collect();
+                mesh.indices = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
+                put(mesh, 4, 1e5);
+            },
+            &[],
+        );
+        assert!(billboard.contains("vertex 0 offset.y is 100000; it must be within -65536..65536"), "{billboard}");
+    }
+    #[test]
+    fn additive_blending_is_a_material_choice() {
+        let material: Geometry3DMaterial = serde_json::from_value(serde_json::json!({"blend":"additive","order":3})).unwrap();
+        assert_eq!((material.blend, material.order), (Geometry3DBlend::Additive, 3));
+        assert_eq!(serde_json::to_value(&material).unwrap()["blend"], "additive");
     }
     #[test]
     fn invalid_content_never_replaces_the_current_mesh() {

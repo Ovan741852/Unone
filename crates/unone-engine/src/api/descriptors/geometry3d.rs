@@ -12,7 +12,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "presentation",
             "Create or replace a retained world-space mesh drawn by the camera on the GPU.",
             "Submit terrain, buildings or other generated geometry once, then move the camera or the mesh without rebuilding vertices in Luau.",
-            "Unlit: texture times vertex RGBA, unless material.shader names a scene shader material, whose optional vertex stage replaces the camera placement and whose declared attributes extend each vertex. The engine owns transport and GPU resources, not the meaning or generation of the mesh.",
+            "Unlit: texture times vertex RGBA, unless material.shader names a scene shader material, whose optional vertex stage replaces the camera placement and whose declared attributes extend each vertex. material.blend 'additive' adds light for glow. Load an authored mesh from a data asset (api.assets.load returns its bytes as a buffer) instead of a long string in a script, which check refuses. A textured mesh draws once its image arrives; set it early with visible=false to have the image ready. The engine owns transport and GPU resources, not the meaning or generation of the mesh.",
             vec![
                 parameter("id", "string", "1..128 UTF-8 bytes"),
                 parameter(
@@ -25,7 +25,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["Replace validated presentation geometry"],
             "Identical mesh content keeps its revision and resends no vertices; transform and visible are placement. Content changes allocate a deterministic world-monotonic revision. Canonical observations identify the mesh by format, counts, material and revision without its bytes; official hosts receive memory views. Applying a new scene clears runtime meshes.",
             vec![
-                "GEOMETRY3D_INVALID",
+                "GEOMETRY3D_INVALID names the first vertex, field and value out of range: positions +/-1000000, uv +/-65536, colors 0..1",
                 "GEOMETRY3D_LIMIT: 1024 meshes / 2097152 vertices per world; 262144 vertices and 1572864 indices per mesh",
                 "SHADER_MATERIAL_UNKNOWN",
                 "Unsupported render hosts must reject geometry3d explicitly",

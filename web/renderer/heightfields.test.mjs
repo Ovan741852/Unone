@@ -137,6 +137,26 @@ test('actual Three adapter requires perspective camera before hooks for valid te
   }finally{renderer.dispose();}
 });
 
+test('the renderer names the images a drawn frame still lacks, and why one failed', async t => {
+  globals(t,{window:{devicePixelRatio:1,removeEventListener(){}},navigator:{gpu:{}}});
+  const core=new URL('../vendor/three/three.core.js',import.meta.url).href;
+  const module=`export * from ${JSON.stringify(core)};import {Texture} from ${JSON.stringify(core)};
+    export class TextureLoader {load(_url,resolve){resolve(new Texture())}}
+    export class WebGPURenderer {constructor(){this.info={reset(){},render:{calls:0,triangles:0},memory:{textures:0}}}
+      async init(){}setPixelRatio(){}setClearColor(){}setSize(){}getPixelRatio(){return 1}setViewport(){}render(){}dispose(){}}`;
+  let settle;const url=new Promise((resolve,reject)=>{settle={resolve,reject};});
+  const renderer=await createThreeRenderer({clientWidth:640,clientHeight:360,addEventListener(){},removeEventListener(){}},{kind:'three-webgpu',
+    threeModuleUrl:'data:text/javascript;base64,'+Buffer.from(module).toString('base64'),
+    getAssetManifest:()=>({assets:[{id:'texture://terrain',kind:'texture2d',source:'terrain.png'}]}),loadAssetUrl:()=>url});
+  const world={entities:{},camera3d:{position:{x:0,y:9,z:12},target:{x:0,y:0,z:0},fov_degrees:46},heightfields:{ground:field()},particles:[]};
+  try {
+    assert.deepEqual(renderer.images(),{loading:[],failed:[]},'nothing asked for yet');
+    renderer.draw({world});assert.deepEqual(renderer.images(),{loading:['texture://terrain'],failed:[]});
+    settle.reject(Error('404'));await new Promise(resolve=>setTimeout(resolve,5));
+    const {loading,failed}=renderer.images();assert.deepEqual(loading,[]);assert.equal(failed[0].id,'texture://terrain');assert.match(failed[0].error,/404/);
+  }finally{renderer.dispose();}
+});
+
 test('actual Three draw joins asynchronous host texture loading with heightfield lifecycle', async t => {
   globals(t,{window:{devicePixelRatio:1,removeEventListener(){}},navigator:{gpu:{}}});
   const core=new URL('../vendor/three/three.core.js',import.meta.url).href;

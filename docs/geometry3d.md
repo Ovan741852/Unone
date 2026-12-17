@@ -38,8 +38,10 @@ only the depth test toward the camera (world units), so a standing sprite is not
 cut by the ground behind its anchor. Billboards are never culled by facing.
 
 The material is unlit: texture (when declared) times vertex RGBA. `blend` is
-`opaque` (default), `cutout` (discard below `alpha_cutoff`, default 0.5) or
-`transparent` (alpha-blended in `order`, no depth writes). `filter` is
+`opaque` (default), `cutout` (discard below `alpha_cutoff`, default 0.5),
+`transparent` (alpha-blended in `order`, no depth writes) or `additive` (color times
+alpha added to the picture, in `order`, no depth writes: for glow and light; it
+shows little over a bright background). `filter` is
 `linear` (default) or `nearest`; `address` is `clamp` (default) or `repeat`.
 Unknown fields fail.
 
@@ -55,7 +57,22 @@ Billboards keep the built-in material.
 Limits: 3..262144 vertices and 3..1572864 indices (a multiple of 3) per mesh,
 1024 meshes and 2097152 vertices per world. Positions stay within +/-1000000,
 UVs within +/-65536 and colors in 0..1; every index references a vertex. Invalid
-content fails before replacing the current mesh.
+content fails before replacing the current mesh, and the error names the
+mesh, and its first vertex, fields and values that broke the rule:
+`GEOMETRY3D_INVALID: mesh "ring": vertex 7 color.r is 1.35, color.g is 1.08; each
+must be within 0..1`. An error that escapes `Game.update` stops a
+development player.
+
+## Authored meshes and images
+
+A mesh made in a tool is data, not script: declare it as a
+[data asset](data-assets.md) and pass the buffers `api.assets.load` returns. `check`
+refuses long encoded strings in scripts (`SCRIPT_EMBEDDED_DATA`).
+
+A textured mesh appears when its image has loaded, so the first use of a short
+effect can be over before it shows. Set the mesh early with `visible = false`: the
+renderer loads a hidden mesh's texture and shader images too, and
+`setVisible(id, true)` then draws it at once.
 
 ## Revisions and transport
 

@@ -182,6 +182,21 @@ fn author_name(name: &str, mesh: bool) -> bool {
     valid_identifier(name) && !reserved
 }
 
+/// One stage's source: what is wrong with it, and how far over a limit it is.
+fn validate_stage(stage: &str, source: &str, entry: &str) -> Result<(), String> {
+    let function = entry.split(['(', ' ']).nth(1).unwrap_or(entry);
+    let problem = if source.len() > MAX_SHADER_SOURCE_BYTES {
+        format!("is {} UTF-8 bytes; at most {MAX_SHADER_SOURCE_BYTES}. Comments and indentation count", source.len())
+    } else if !source.contains(function) {
+        format!("does not define `{entry}`")
+    } else if source.contains("#version") {
+        "contains #version, which the engine writes".into()
+    } else {
+        return Ok(());
+    };
+    Err(format!("SHADER_DEFINITION_INVALID: the {stage} source {problem}; see docs/shader-materials.md"))
+}
+
 impl ShaderMaterialDefinition {
     /// Extra floats per vertex for meshes using this material.
     pub fn attribute_floats(&self) -> usize {
@@ -198,12 +213,15 @@ impl ShaderMaterialDefinition {
         if self.vertex.is_none() && !(self.attributes.is_empty() && self.varyings.is_empty()) {
             return Err("SHADER_DEFINITION_INVALID: attributes and varyings need a vertex stage".into());
         }
-        if self.attributes.len() > MAX_SHADER_ATTRIBUTES
-            || self.attribute_floats() > MAX_SHADER_ATTRIBUTE_FLOATS
-            || self.varyings.len() > MAX_SHADER_VARYINGS
-            || self.samplers.len() > MAX_SHADER_SAMPLERS
-        {
-            return Err("SHADER_DEFINITION_INVALID: at most 8 attributes of 16 floats in total, 8 varyings and 8 samplers".into());
+        for (what, count, limit) in [
+            ("attributes", self.attributes.len(), MAX_SHADER_ATTRIBUTES),
+            ("attribute floats per vertex", self.attribute_floats(), MAX_SHADER_ATTRIBUTE_FLOATS),
+            ("varyings", self.varyings.len(), MAX_SHADER_VARYINGS),
+            ("samplers", self.samplers.len(), MAX_SHADER_SAMPLERS),
+        ] {
+            if count > limit {
+                return Err(format!("SHADER_DEFINITION_INVALID: {count} {what} declared; at most {limit}"));
+            }
         }
         let mesh = self.mesh_only();
         let mut names = std::collections::BTreeSet::new();
@@ -239,23 +257,12 @@ impl ShaderMaterialDefinition {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.fragment.trim().is_empty()
-            || self.fragment.len() > MAX_SHADER_SOURCE_BYTES
-            || !self.fragment.contains("unoneShade")
-            || self.fragment.contains("#version")
-        {
-            return Err("SHADER_DEFINITION_INVALID: fragment must define unoneShade, omit #version, and use at most 16384 UTF-8 bytes; see docs/shader-materials.md".into());
-        }
-        if self.vertex.as_ref().is_some_and(|vertex| {
-            vertex.trim().is_empty()
-                || vertex.len() > MAX_SHADER_SOURCE_BYTES
-                || !vertex.contains("unoneVertex")
-                || vertex.contains("#version")
-        }) {
-            return Err("SHADER_DEFINITION_INVALID: vertex must define unoneVertex, omit #version, and use at most 16384 UTF-8 bytes; see docs/shader-materials.md".into());
+        validate_stage("fragment", &self.fragment, "vec4 unoneShade(vec2 uv, vec4 color)")?;
+        if let Some(vertex) = &self.vertex {
+            validate_stage("vertex", vertex, "vec4 unoneVertex(vec3 position, mat4 model)")?;
         }
         if self.uniforms.len() > MAX_SHADER_UNIFORMS {
-            return Err("SHADER_DEFINITION_INVALID: at most 32 uniforms are supported".into());
+            return Err(format!("SHADER_DEFINITION_INVALID: {} uniforms declared; at most {MAX_SHADER_UNIFORMS}", self.uniforms.len()));
         }
         for (name, value) in &self.uniforms {
             if !author_name(name, self.vertex.is_some()) || !value.valid() {
@@ -380,13 +387,23 @@ mod tests {
             change(&mut definition);
             definition.validate().unwrap_err()
         };
+        // Each source fault is named alone, with how far over the limit it is.
+        let long = reject(&|d| d.fragment.push_str(&" ".repeat(MAX_SHADER_SOURCE_BYTES)));
+        assert!(
+            long.contains(&format!("the fragment source is {} UTF-8 bytes; at most 16384", definition.fragment.len() + 16384)),
+            "{long}"
+        );
+        let missing = reject(&|d| d.vertex = Some("void main() {}".into()));
+        assert!(missing.contains("the vertex source does not define `vec4 unoneVertex(vec3 position, mat4 model)`;"), "{missing}");
+        assert!(reject(&|d| d.fragment.insert_str(0, "#version 300 es\n")).contains("the fragment source contains #version"));
         assert!(reject(&|d| d.vertex = None).contains("need a vertex stage"));
         assert!(reject(&|d| d.attributes[0].name = "zoom".into()).starts_with("SHADER_INPUT_INVALID"), "inputs never shadow uniforms");
         assert!(reject(&|d| d.varyings[0].name = "cell".into()).starts_with("SHADER_INPUT_INVALID"));
         assert!(reject(&|d| d.attributes[0].name = "position".into()).starts_with("SHADER_INPUT_INVALID"), "renderer inputs stay reserved");
         assert!(reject(&|d| d.attributes[0].size = 5).starts_with("SHADER_INPUT_INVALID"));
         assert!(
-            reject(&|d| d.attributes = (0..5).map(|i| ShaderAttribute { name: format!("a{i}"), size: 4 }).collect()).contains("16 floats")
+            reject(&|d| d.attributes = (0..5).map(|i| ShaderAttribute { name: format!("a{i}"), size: 4 }).collect())
+                .contains("20 attribute floats per vertex declared; at most 16")
         );
         assert!(
             reject(&|d| {
