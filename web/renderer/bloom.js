@@ -171,6 +171,9 @@ export function createBloom(THREE,renderer,settings) {
         renderer.setRenderTarget(base);callback();
       }finally{renderer.setRenderTarget(previous,face,mip);}
     },
+    // Where draw() renders the world with this pipeline: null is the canvas.
+    // Where the world is drawn: postTarget while any post-processing pass runs, otherwise the canvas.
+    worldTarget(pipeline){return active(pipeline)?base:null;},postTarget:base,
     contextLost(retire){retire(base);retire(a);retire(b);retire(chain[0]);retire(chain[1]);retire(bright);retire(blur);retire(combine);retire(fxaa);retire(quad.geometry);},
     resetMeasurements(){timer.reset();},
     setEnabled(value){enabled=Boolean(value);},

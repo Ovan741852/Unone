@@ -145,3 +145,28 @@ The renderer releases it when its last mesh leaves. Each sampler keeps a referen
 to the decoded image and tracks GPU uploads independently. Renderer diagnostics
 expose the live count as `geometry3d_sampler_variants` and the cumulative counts
 as `geometry3d_sampler_builds` and `geometry3d_sampler_disposes`.
+
+## Shader programs
+
+Compiling one effect's shader can take the driver 50 to 300 ms, and a mesh
+that needs the program before it exists waits for it inside that frame. The
+official WebGL2 player keeps that wait out of play:
+
+- Once the game has its first shader mesh, visible or not, the player compiles
+  the scene's other `shader_materials` for meshes in the background, a few at a
+  time, for the culling modes (`double_sided`) the game's meshes have. To
+  start early, add one small shader mesh while loading or in the menu.
+- A project with a `render_pipeline` gets every program for both outputs, the
+  canvas and the post-processing target, so a pass switched on later costs no
+  compile.
+- Lighting, camera curvature and the blend mode are not part of the program.
+  Opaque, cutout and transparent meshes of one shader share it.
+- When a mesh leaves, its material stays for the next mesh of the same shader
+  and culling mode, until the scene drops the shader.
+
+A mesh drawn before its shader is ready still waits, as does everything on a
+browser without `KHR_parallel_shader_compile`. A shader that fails to compile
+is reported when a mesh draws it, not while it is prepared. Renderer
+diagnostics count the programs ready for the current scene and output in
+`geometry3d_programs_prepared` and the kept materials in
+`geometry3d_idle_materials`.

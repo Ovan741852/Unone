@@ -196,6 +196,8 @@ test('curvature patches world materials lazily and bends in view space around th
   assert.match(material.customProgramCacheKey(),/unone-curvature/);
   const custom={uniforms:{},vertexShader:'void main(){gl_Position=vec4(0.);}'};material.onBeforeCompile(custom);
   assert.equal(custom.vertexShader,'void main(){gl_Position=vec4(0.);}','shaders without the projection chunk are untouched');
+  const own=new THREE.ShaderMaterial({vertexShader:custom.vertexShader}),version=own.version;scene.add(new THREE.Mesh(new THREE.BufferGeometry(),own));
+  curvature.prepare(scene,{...flat,curvature:0.01});assert.equal(own.version,version,'and keep their program');
 });
 
 test('the worker sends mesh bytes once per revision and the receiver resolves them',()=>{
@@ -226,7 +228,8 @@ test('same-shape revisions upload heap bytes into the existing buffers without a
   bytes.fill(0);assert.equal(tri.geometry.attributes.position.getY(2),3,'the geometry never aliases the heap');
   assert.deepEqual(renderer.metrics(),{geometry3d_meshes:1,geometry3d_rebuilds:1,geometry3d_updates:2,geometry3d_buffer_growths:0,
     geometry3d_pending_buffer_trims:0,geometry3d_buffer_trims:0,geometry3d_trimmed_bytes:0,
-    geometry3d_sampler_variants:0,geometry3d_sampler_builds:0,geometry3d_sampler_disposes:0});
+    geometry3d_sampler_variants:0,geometry3d_sampler_builds:0,geometry3d_sampler_disposes:0,
+    geometry3d_programs_prepared:0,geometry3d_idle_materials:0});
 });
 
 test('retained topology reserves on growth and draws only the current vertices and indices',()=>{

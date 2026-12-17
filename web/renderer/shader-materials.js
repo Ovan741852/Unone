@@ -91,12 +91,24 @@ export function blendState(THREE,blend='opaque'){
 // shared by every mesh material, so one write per frame reaches all of them.
 export function createMeshShaderMaterial(THREE,id,definition,{shared,texture,blend='opaque',alphaCutoff=.5,side}){
   const {vertexShader,fragmentShader}=meshShaderSources(id,definition);
-  const uniforms={...shared,unone_texture:{value:texture},unone_alpha_cutoff:{value:blend==='cutout'?alphaCutoff:-1}};
+  const uniforms={...shared,unone_texture:{value:texture},unone_alpha_cutoff:{value:-1}};
   for(const [name,value] of Object.entries(definition.uniforms??{}))uniforms[name]={value:Array.isArray(value)?[...value]:value};
   // Samplers are bound before every draw.
   for(const name of Object.keys(definition.samplers??{}))uniforms[name]={value:null};
-  return new THREE.ShaderMaterial({name:`unone-shader:${id}`,uniforms,vertexShader,fragmentShader,vertexColors:true,
-    ...blendState(THREE,blend),side});
+  const material=new THREE.ShaderMaterial({name:`unone-shader:${id}`,uniforms,vertexShader,fragmentShader,vertexColors:true,side});
+  return blendMeshShaderMaterial(THREE,material,blend,alphaCutoff);
+}
+// The blend mode is material state, never part of the program: with NormalBlending three.js would define OPAQUE for
+// the modes that do not blend, and compile the same stages a second time.
+export function blendMeshShaderMaterial(THREE,material,blend='opaque',alphaCutoff=.5){
+  Object.assign(material,blendState(THREE,blend));
+  if(!material.transparent)material.blending=THREE.NoBlending;
+  material.uniforms.unone_alpha_cutoff.value=blend==='cutout'?alphaCutoff:-1;
+  return material;
+}
+// Points every sampler of a material at one texture.
+export function replaceSamplers(material,texture){
+  for(const uniform of Object.values(material.uniforms))if(uniform.value===null||uniform.value?.isTexture)uniform.value=texture;
 }
 // Current values of the declared uniforms; their names and widths are fixed by the definition.
 export function applyMeshShaderValues(material,definition){

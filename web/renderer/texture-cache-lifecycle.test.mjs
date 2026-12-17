@@ -29,7 +29,7 @@ function fixture(policy={max_bytes:16,max_entries:1,idle_frames:2},imageAssets=n
   const THREE={TextureLoader:class {load(url,resolve,_progress,reject){loads.push({url,resolve,reject});}},
     Texture:class extends ThreeCore.Texture {constructor(image){super(image);this.disposed=0;allocated.push(this);}dispose(){this.disposed++;super.dispose();}},SRGBColorSpace:'srgb',NearestFilter:'nearest',ClampToEdgeWrapping:'clamp',
     MeshBasicMaterial:class {constructor(value){Object.assign(this,value);Object.assign(this,disposable('material'));}},DoubleSide:2};
-  const environment={spriteResources:null,ui:null,worldSubmitted:false,uiImageBatchPrefix:{clear(){}},assetRequestPending:false,textureRecords,textureCache,meshAssets,records,dataTextures:{sync(){},clear(){},contextLost(){},metrics:()=>({})},geometry3d:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},curvature:{prepare(){},viewport(){},curvature:0},world3d:{scale:{z:1}},bufferSize:{x:1,y:1},drawInRect:(_,draw)=>draw(),lighting:{apply(){},dress(){},metrics:()=>({})},environment:null,meshEntities:{clear(){}},THREE,
+  const environment={spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},uiImageBatchPrefix:{clear(){}},assetRequestPending:false,textureRecords,textureCache,meshAssets,records,dataTextures:{sync(){},clear(){},contextLost(){},metrics:()=>({})},geometry3d:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},curvature:{prepare(){},viewport(){},curvature:0},world3d:{scale:{z:1}},bufferSize:{x:1,y:1},drawInRect:(_,draw)=>draw(),lighting:{apply(){},dress(){},metrics:()=>({})},environment:null,meshEntities:{clear(){}},THREE,
     options:{loadAssetUrl:async asset=>asset.id,...(imageAssets?{getImageAssets:()=>imageAssets}:{})},configureTexture:imageAssets?configureSharedTexture:(_three,texture)=>texture,
     fetch:async url=>{const data=deferred();fetches.push({url,...data});return {ok:true,json:()=>data.promise};},
     validateMesh:raw=>raw,meshGeometry:()=>disposable('geometry'),frameProfile:null,
@@ -54,9 +54,9 @@ for(const mode of ['broker','loader']){
     }};
     const f=fixture({max_bytes:48,max_entries:3,idle_frames:3},mode==='broker'?broker:null);
     const scene=new ThreeCore.Scene(),dataTextures=createDataTextures(ThreeCore);
-    const geometry=new Function('createGeometry3DRenderer','THREE','world3d','textureFor','options','curvature','dataTextures',
+    const geometry=new Function('createGeometry3DRenderer','THREE','world3d','textureFor','options','curvature','dataTextures','compileMesh',
       section('  const geometry3d = createGeometry3DRenderer(', '  // A camera rect')+'\nreturn geometry3d;'
-    )(createGeometry3DRenderer,ThreeCore,scene,f.textureFor,{},createWorldCurvature(),dataTextures);
+    )(createGeometry3DRenderer,ThreeCore,scene,f.textureFor,{},createWorldCurvature(),dataTextures,()=>null);
     const mesh={format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision:1,
       vertices:Buffer.alloc(108).toString('base64'),indices:Buffer.from([0,0,0,0,1,0,0,0,2,0,0,0]).toString('base64')};
     const held={...mesh,texture:'held'};

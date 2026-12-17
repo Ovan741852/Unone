@@ -25,6 +25,8 @@ export function createWorldCurvature(){
   const uniforms={unoneCurvature:{value:0},unoneCurveDistance:{value:0},unoneViewport:{value:[1,1]}},patched=new WeakSet();
   function patch(material,chunk,declarations,extra={}){
     if(patched.has(material))return;patched.add(material);
+    // A stage of the material's own has nothing to patch, and another program key would only compile it again.
+    if(material.isShaderMaterial&&!material.vertexShader.includes('#include <project_vertex>'))return;
     const previous=material.onBeforeCompile,key=material.customProgramCacheKey;
     material.onBeforeCompile=function(shader,renderer){
       previous?.call(this,shader,renderer);

@@ -4,7 +4,8 @@
 // update in place. The camera places them on the GPU, so camera motion costs
 // nothing here. A mesh may name a scene shader material, which brings its own
 // vertex stage and declares extra per-vertex attributes after the color.
-import {blendState,meshShaderLayout,createMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
+import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
+import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
 const ATTRIBUTE_FORMAT='f32le-p3-uv2-rgba4-attr-u32-v1';
@@ -82,7 +83,7 @@ function sameBytes(a,b){
   return true;
 }
 
-export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,now=()=>performance.now()}){
+export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,now=()=>performance.now()}){
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
   // Engine values every mesh shader reads; materials share these objects.
@@ -126,7 +127,12 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     }
     return sample.texture;
   }
-  function dispose(record){scene.remove(record.mesh);releaseSampler(record);record.mesh.geometry.dispose();record.mesh.material.dispose();record.mesh.dispose();}
+  const programs=createMeshPrograms(THREE,{blank,compile:compileMesh,
+    create:(shader,definition,side)=>createMeshShaderMaterial(THREE,shader,definition,{shared,texture:blank(),side})});
+  function dispose(record){
+    scene.remove(record.mesh);releaseSampler(record);record.mesh.geometry.dispose();record.mesh.dispose();
+    if(record.source)programs.release(record.source,record.mesh.material);else record.mesh.material.dispose();
+  }
   // Compare shader source strings directly. Serializing both stages per mesh
   // per draw used to escape thousands of unchanged characters each time.
   const interfaces=new WeakMap();
@@ -209,11 +215,11 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     trimmedBytes+=v.array.byteLength+index.array.byteLength-(vertexCapacity*v.stride+indexCapacity)*4;
     bufferTrims++;pendingTrims.delete(id);nextTrim=time+TRIM_INTERVAL_MS;geometry.dispose();
   }
-  function material(mesh,billboard,definition){
+  function material(mesh,billboard,definition,source){
     const m=mesh.material??{},blend=m.blend??'opaque';
     // Screen billboards face the viewer by construction, so they never cull.
     const side=m.double_sided||billboard?THREE.DoubleSide:THREE.FrontSide;
-    if(definition)return createMeshShaderMaterial(THREE,m.shader,definition,{shared,texture:blank(),blend,alphaCutoff:m.alpha_cutoff??.5,side});
+    if(source){source.side=side;return blendMeshShaderMaterial(THREE,programs.acquire(source,definition),blend,m.alpha_cutoff??.5);}
     const basic=new THREE.MeshBasicMaterial({vertexColors:true,...blendState(THREE,blend),
       alphaTest:blend==='cutout'?(m.alpha_cutoff??.5):0,side});
     if(billboard)curvature.billboard(basic,m.depth_bias??0);
@@ -234,10 +240,10 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     else geometry.computeBoundingSphere();
     return geometry;
   }
-  function build(mesh,capacity,materials){
+  function build(mesh,capacity,materials,source){
     const views=geometry3dViews(mesh,memory,materials),geometry=buildGeometry(mesh,views,mesh.vertex_count,mesh.index_count);
     const {billboard}=views;
-    const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,m.shader?materials[m.shader]:null),capacity);
+    const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,materials?.[m.shader],source),capacity);
     instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
     instanced.renderOrder=blendState(THREE,m.blend).transparent?(m.order??0):0;
     rebuilds++;return instanced;
@@ -263,7 +269,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
           record.vertex!==vertex||record.fragment!==fragment){
         const capacity=2**Math.ceil(Math.log2(Math.max(1,transforms.length)));
         const previous=record;
-        record={revision,capacity,shape,layout,vertex,fragment,mesh:build(mesh,capacity,materials),placement:null,sampler:null};
+        const source=shader?{shader,layout,vertex,fragment,side:null}:null;
+        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,sampler:null};
         if(previous){
           pendingTrims.delete(id);
           if(mesh.texture){record.sampler=previous.sampler;previous.sampler=null;}
@@ -298,16 +305,23 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     }
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);
+    programs.retain(world?.shader_materials);
     return pending;
   }
   return {draw,
+    // Compiles the scene's other mesh shaders ahead of their first draw, a step per call: see mesh-programs.js.
+    prepare(world,output){
+      const materials=world.shader_materials;
+      programs.prepare(materials,output,definition=>shaderInterface(definition,worldFieldPublication(materials)));
+    },
     // The area the world draws into, in drawing-buffer pixels (lower-left origin).
     viewport(x,y,width,height){const v=shared.unone_viewport.value;v[0]=x;v[1]=y;v[2]=Math.max(1,width);v[3]=Math.max(1,height);},
     contextLost(retire){const samplers=new Set();
       for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);if(record.sampler)samplers.add(record.sampler.texture);}
-      for(const texture of samplers)retire(texture);if(white)retire(white);},
-    clear(){for(const record of records.values())dispose(record);records.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
+      for(const texture of samplers)retire(texture);programs.contextLost(retire);if(white)retire(white);},
+    clear(){for(const record of records.values())dispose(record);records.clear();programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
     metrics:()=>({geometry3d_meshes:records.size,geometry3d_rebuilds:rebuilds,geometry3d_updates:updates,geometry3d_buffer_growths:bufferGrowths,
       geometry3d_pending_buffer_trims:pendingTrims.size,geometry3d_buffer_trims:bufferTrims,geometry3d_trimmed_bytes:trimmedBytes,
-      geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes})};
+      geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes,
+      ...programs.metrics()})};
 }

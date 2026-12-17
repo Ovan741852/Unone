@@ -277,7 +277,8 @@ export async function createThreeRenderer(canvas, options = {}) {
   if(spritePresentation&&renderer.capabilities.maxTextures>=8)spriteResources.batches=createSpriteBatcher(THREE,root,world3d,records,geometry);
   const curvature = createWorldCurvature(),rectSize = new THREE.Vector2();
   const dataTextures = createDataTextures(THREE,{memory:options.instanceMemory});
-  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures});
+  const meshPrograms = {outputs:[null],scene:new THREE.Scene(),camera:new THREE.Camera()};
+  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures,compileMesh});
   // A camera rect (normalized, lower-left origin) renders the world into part of
   // the surface; the rest of the surface is still cleared.
   function drawInRect(rect,render){
@@ -286,6 +287,28 @@ export async function createThreeRenderer(canvas, options = {}) {
     const x=rect.x*size.x,y=rect.y*size.y,w=rect.width*size.x,h=rect.height*size.y;
     renderer.setViewport(x,y,w,h);renderer.setScissor(x,y,w,h);renderer.setScissorTest(true);renderer.autoClear=false;
     try{render();}finally{renderer.autoClear=autoClear;renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,size.y);}
+  }
+  // A mesh shader reads no lights, but three.js puts the number of lights in every program's key: each number would
+  // build the same program again. So it is compiled in an empty scene and marked as up to date, which is also what
+  // three.js does with a material it has drawn once. three.js also builds a program per output (the canvas or a
+  // post-processing target), so outputs lists every target the world may be drawn to, the last one it was drawn to last.
+  function compileMesh(mesh){
+    if(backend!=='webgl'||typeof renderer.compile!=='function')return null;
+    const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+    const own=renderer.properties.get(mesh.material),programs=[];
+    try{for(const output of meshPrograms.outputs){renderer.setRenderTarget(output);renderer.compile(mesh,meshPrograms.camera,meshPrograms.scene);programs.push(own.currentProgram);}}
+    finally{renderer.setRenderTarget(previous,face,mip);}
+    const gl=renderer.getContext();own.__version=mesh.material.version;
+    return {ready:()=>programs.every(program=>program.isReady()),
+      // getUniforms() is the rest of three.js's first use; it reports a program that failed, which the mesh's own draw should do.
+      finish(){return programs.every(program=>{const linked=gl.getProgramParameter(program.program,gl.LINK_STATUS);if(linked)program.getUniforms();return linked;});}};
+  }
+  // Without this extension every look at a compiling program waits for it, so nothing is prepared.
+  const compilesInBackground=backend==='webgl'&&typeof renderer.compile==='function'&&Boolean(renderer.extensions?.has('KHR_parallel_shader_compile'));
+  // other: where a later frame may draw the world, when the game can turn post-processing on and off.
+  function prepareMeshPrograms(world,output,other){
+    meshPrograms.outputs=other===undefined?[output]:[other,output];
+    if(compilesInBackground)geometry3d.prepare(world,other===undefined?(output?'post':'canvas'):'both');
   }
   // An explicit immutable catalog grant (getAssetCatalog) reuses one index across draws; callers that only
   // pass getAssetManifest keep the exact legacy per-draw rebuild, so their in-place edits stay visible.
@@ -600,6 +623,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     else {renderer.render(scene,activeCamera);overlay?.();}
     }finally{batches?.restore();}
     worldSubmitted=true;
+    {const output=rect?null:bloom?.worldTarget(pipeline)??null;prepareMeshPrograms(world,output,pipeline&&bloom?(output?null:bloom.postTarget):undefined);}
     if(frameProfile)assertFrameGpuError(renderer.getContext(),'official.ordinary-render');
     profile?.mark('ordinary_render_submit');
     if(frameProfile){const passed=framePass.draw(frameDraws,activeCamera,frame);profile?.mark('frame_pass_submit');if(!passed){profile?.outcome('incomplete_frame_pass');return DRAW_SKIPPED.frame_pass_incomplete;}}
