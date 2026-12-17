@@ -499,7 +499,31 @@ fn evaluate_observation(world: &WorldSnapshot, observation: &crate::project::Obs
     {
         return Err(format!("Observation '{key}' = {actual}, does not include expected {expected}. First difference: {difference}."));
     }
-    Ok(())
+    match range_difference(actual, observation.greater_than, observation.less_than) {
+        Some(difference) => Err(format!("Observation '{key}' = {actual}, {difference}.")),
+        None => Ok(()),
+    }
+}
+
+/// Why `actual` is not a number between the bounds given, if it is not.
+fn range_difference(actual: &serde_json::Value, above: Option<f64>, below: Option<f64>) -> Option<String> {
+    if above.is_none() && below.is_none() {
+        return None;
+    }
+    let Some(number) = actual.as_f64() else {
+        return Some("is not a number to compare".to_string());
+    };
+    if let Some(bound) = above
+        && number <= bound
+    {
+        return Some(format!("is not greater than {bound}"));
+    }
+    if let Some(bound) = below
+        && number >= bound
+    {
+        return Some(format!("is not less than {bound}"));
+    }
+    None
 }
 
 fn evaluate_assertion(world: &WorldSnapshot, assertion: &TestAssertion) -> Result<(), String> {
@@ -602,6 +626,17 @@ mod tests {
         assert_eq!(difference(actual.clone(), json!({"list": [1]}), true).as_deref(), Some("v.list has 2 items, expected 1"));
         assert_eq!(difference(actual.clone(), json!({"first": "none"}), true).as_deref(), Some("v.first is missing, expected \"none\""));
         assert_eq!(difference(json!({"a": 1, "b": 2}), json!({"a": 1}), false).as_deref(), Some("v.b = 2, not expected"));
+    }
+
+    #[test]
+    fn a_range_says_which_side_the_number_is_on() {
+        let outside = |actual: serde_json::Value, above, below| super::range_difference(&actual, above, below);
+        assert_eq!(outside(json!(7), Some(0.0), None), None);
+        assert_eq!(outside(json!(7), Some(6.0), Some(8.0)), None);
+        assert_eq!(outside(json!("seven"), None, None), None);
+        assert_eq!(outside(json!(0), Some(0.0), None).as_deref(), Some("is not greater than 0"));
+        assert_eq!(outside(json!(8.5), Some(6.0), Some(8.0)).as_deref(), Some("is not less than 8"));
+        assert_eq!(outside(json!("seven"), Some(0.0), None).as_deref(), Some("is not a number to compare"));
     }
 
     #[test]

@@ -123,8 +123,11 @@ proof of immediate browser decoded-image or OS memory reclamation.
 ## Which images are larger than they are drawn
 
 When the cache reports pressure, first find out whether the scene needs that
-memory or spends it on pixels nobody sees. `window.unonePlayerImageFit` on an
-official Web page measures it; nothing runs until `start()`:
+memory or spends it on pixels nobody sees. A development player measures this by
+itself and names the images to fix: see
+[images that waste memory](development-player.md#images-that-waste-memory). On any
+official Web page `window.unonePlayerImageFit` measures it on request; nothing
+runs until `start()`:
 
 ```js
 unonePlayerImageFit.start();        // then play the scene for several seconds
@@ -132,7 +135,7 @@ const fit = unonePlayerImageFit.report();
 unonePlayerImageFit.stop();
 ```
 
-It looks at one frame in ten and, for every image on screen, compares its pixels
+It looks at one frame in ten (`start({every})` for another rate) and, for every image on screen, compares its pixels
 with the physical pixels it covers. `report()` returns
 
 - `cache`: `max_bytes`, `max_entries`, what the cache holds now
@@ -142,7 +145,8 @@ with the physical pixels it covers. `report()` returns
   are, and as they would be if none were larger than drawn.
 - `images`, most memory first: `id`, `bytes`, `copies`, `width`, `height`,
   the largest size it was drawn at (`drawn_width`, `drawn_height`), `larger_by`
-  (per side; 4 means sixteen times the pixels needed) and `drawn_in`.
+  (per side; 4 means sixteen times the pixels needed), `seen_frames` (measured
+  frames it was on screen) and `drawn_in`.
 
 Three findings and what each asks for:
 

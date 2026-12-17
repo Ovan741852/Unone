@@ -1,5 +1,5 @@
 // How large each image is drawn, against the pixels it holds: which images cost memory that nobody sees.
-// Off until start(); then one drawn frame in EVERY is measured, so a run of the game's own screens collects the
+// Off until start(); then one drawn frame in EVERY (or start({every})) is measured, so a run of the game's own screens collects the
 // largest size each image was shown at. docs/texture-cache.md explains the report.
 //
 // A size is what the whole image would cover on screen, in drawing-buffer pixels along its own width and height: a
@@ -42,18 +42,19 @@ function covering(samples) {
 export function installImageFitAccessor(target, getRenderer) {
   if ('unonePlayerImageFit' in target) return () => {};
   const fit = () => { const value = getRenderer()?.imageFit; if (!value) throw Error('IMAGE_FIT_UNAVAILABLE: the official WebGL renderer is not running yet'); return value; };
-  const api = Object.freeze({start: () => fit().start(), stop: () => fit().stop(), report: () => fit().report()});
+  const api = Object.freeze({start: options => fit().start(options), stop: () => fit().stop(), report: () => fit().report()});
   Object.defineProperty(target, 'unonePlayerImageFit', {value: api, configurable: true});
   return () => { if (target.unonePlayerImageFit === api) delete target.unonePlayerImageFit; };
 }
 
 export function createImageFit(THREE) {
   const rows = new Map(), modelView = new THREE.Matrix4(), instance = new THREE.Matrix4(), point = new THREE.Vector4();
-  let active = false, drawn = 0, measured = 0, run = 0;
+  let active = false, every = EVERY, drawn = 0, measured = 0, run = 0;
   function note(id, image, width, height, where, throughShader = false) {
     if (!(width > 0) || !(height > 0)) return;
     let row = rows.get(id);
-    if (!row) { const [w, h] = sizeOf(image); rows.set(id, row = {width: w, height: h, drawnWidth: 0, drawnHeight: 0, where: new Set(), throughShader: false}); }
+    if (!row) { const [w, h] = sizeOf(image); rows.set(id, row = {width: w, height: h, drawnWidth: 0, drawnHeight: 0, where: new Set(), throughShader: false, frames: 0, last: -1}); }
+    if (row.last !== measured) { row.last = measured; row.frames++; }
     row.drawnWidth = Math.max(row.drawnWidth, width); row.drawnHeight = Math.max(row.drawnHeight, height);
     row.where.add(where); if (throughShader) row.throughShader = true;
   }
@@ -117,11 +118,11 @@ export function createImageFit(THREE) {
     get active() { return active; },
     // A still interface is not composed again by itself; it compares this and measures what it already shows.
     get run() { return run; },
-    start() { rows.clear(); drawn = measured = 0; active = true; run++; },
+    start(options = {}) { every = options.every ?? EVERY; rows.clear(); drawn = measured = 0; active = true; run++; },
     stop() { active = false; },
     // Called with everything placed and the sprites not yet packed into batches.
     world(scene, camera, width, height) {
-      if (!active || drawn++ % EVERY) return;
+      if (!active || drawn++ % every) return;
       measured++; scene.updateMatrixWorld(); camera.updateMatrixWorld();
       scene.traverseVisible(object => { if (object.isMesh && object.count !== 0) measure(object, camera, width, height); });
     },
@@ -139,10 +140,10 @@ export function createImageFit(THREE) {
       let bytes = 0, fitted = 0;
       for (const row of images.values()) {
         const seen = rows.get(row.id);
-        if (!seen) { Object.assign(row, {width: null, height: null, drawn_width: 0, drawn_height: 0, larger_by: null, drawn_in: [], through_shader: false}); bytes += row.bytes; continue; }
+        if (!seen) { Object.assign(row, {width: null, height: null, drawn_width: 0, drawn_height: 0, larger_by: null, seen_frames: 0, drawn_in: [], through_shader: false}); bytes += row.bytes; continue; }
         const across = seen.width / seen.drawnWidth, down = seen.height / seen.drawnHeight;
         Object.assign(row, {width: seen.width, height: seen.height, drawn_width: Math.round(seen.drawnWidth), drawn_height: Math.round(seen.drawnHeight),
-          larger_by: Math.round(Math.min(across, down) * 10) / 10, drawn_in: [...seen.where], through_shader: seen.throughShader});
+          larger_by: Math.round(Math.min(across, down) * 10) / 10, seen_frames: seen.frames, drawn_in: [...seen.where], through_shader: seen.throughShader});
         bytes += row.bytes; fitted += row.bytes / Math.max(1, across) / Math.max(1, down);
       }
       return {measured_frames: measured, ...(cache ? {cache} : {}), held_bytes_estimate: bytes, fitted_bytes_estimate: Math.round(fitted),

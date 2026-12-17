@@ -376,12 +376,30 @@
           "default": null,
           "description": "The whole value, JSON-equal (numbers by value)."
         },
+        "greater_than": {
+          "default": null,
+          "description": "The value is a number above this. For a count or a total that the game's\nbalance moves, say what the test is about (`kills` greater than 0)\nrather than the exact number one build happened to reach.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "includes": {
           "default": null,
           "description": "Only the keys given, at every depth: the observed object may hold more.\nArrays still match item by item. Give this or `equals`, not both."
         },
         "key": {
           "type": "string"
+        },
+        "less_than": {
+          "default": null,
+          "description": "The value is a number below this; with `greater_than`, a range.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [

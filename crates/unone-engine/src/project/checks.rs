@@ -170,19 +170,27 @@ impl TestAssertion {
         Ok(())
     }
 
-    /// An observation assertion names a key and gives exactly one of equals
-    /// or includes, with no numeric comparator.
+    /// An observation assertion names a key and says one thing about it: the
+    /// whole value (equals), some of it (includes), or where a number lies
+    /// (greater_than, less_than, or both for a range).
     fn validate_observation(&self, observation: &ObservationAssertion) -> Result<(), String> {
         if observation.key.trim().is_empty() {
             return Err("Observation assertion key cannot be empty.".to_string());
         }
-        if observation.equals.is_some() == observation.includes.is_some() {
-            return Err(
-                "An observation assertion gives exactly one of equals (the whole value) or includes (only the keys given).".to_string()
-            );
+        let range = observation.greater_than.is_some() || observation.less_than.is_some();
+        if [observation.equals.is_some(), observation.includes.is_some(), range].into_iter().filter(|given| *given).count() != 1 {
+            return Err("An observation assertion gives exactly one of equals (the whole value), includes (only the keys given), or greater_than / less_than (a number; both make a range).".to_string());
+        }
+        if let (Some(low), Some(high)) = (observation.greater_than, observation.less_than)
+            && low >= high
+        {
+            return Err(format!("Observation '{}' cannot be greater than {low} and less than {high}.", observation.key));
         }
         if self.has_numeric_comparator() {
-            return Err("Observation assertions cannot provide numeric comparators.".to_string());
+            return Err(
+                "Put equals, greater_than or less_than inside observation, beside its key: {\"observation\": {\"key\": \"score\", \"greater_than\": 0}}."
+                    .to_string(),
+            );
         }
         Ok(())
     }
@@ -287,6 +295,14 @@ pub struct ObservationAssertion {
     /// Arrays still match item by item. Give this or `equals`, not both.
     #[serde(default, deserialize_with = "crate::physical_input::present")]
     pub includes: Option<serde_json::Value>,
+    /// The value is a number above this. For a count or a total that the game's
+    /// balance moves, say what the test is about (`kills` greater than 0)
+    /// rather than the exact number one build happened to reach.
+    #[serde(default)]
+    pub greater_than: Option<f64>,
+    /// The value is a number below this; with `greater_than`, a range.
+    #[serde(default)]
+    pub less_than: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -371,6 +371,7 @@ fn template_files() -> Vec<&'static str> {
         "developer/main.js",
         "developer/api.js",
         "developer/asset-usages.js",
+        "developer/image-advice.js",
         "developer/panel.js",
         "developer/panel.css",
         "vendor/effekseer/effekseer.js",

@@ -1,5 +1,6 @@
 import {createDeveloperAPI,describeFailure,requestSchema,stoppedError} from './api.js';
 import {mountPanel} from './panel.js';
+import {createImageAdvice} from './image-advice.js';
 
 export function createDeveloper({panel=mountPanel}={}){
   const messages=[],resources=[];
@@ -58,6 +59,8 @@ export function createDeveloper({panel=mountPanel}={}){
       while(ticks.length>2&&time-ticks[1].time>=2000)ticks.shift();
     };
     setInterval(sample,250).unref?.();
+    host.imageAdvice=createImageAdvice({getImageFit:()=>failure?null:host.getImageFit?.()??null,warn:text=>console.warn(text)});
+    host.imageAdvice.poll();setInterval(()=>host.imageAdvice.poll(),5000).unref?.();
     host.getTickRate=()=>{
       sample();
       const first=ticks[0],last=ticks.at(-1),elapsed=last?last.time-first.time:0;

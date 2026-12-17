@@ -225,7 +225,7 @@ impl<'a> WebExport<'a> {
     /// Development players also ship the asset usage index and the developer panel.
     fn push_developer_files(&mut self, config: &unone_engine::ProjectConfig) -> Result<()> {
         self.files.push(("content/asset-usages.json".into(), serde_json::to_vec(&development_asset_usage_index(self.project, config)?)?));
-        for path in ["main.js", "api.js", "asset-usages.js", "panel.js", "panel.css"] {
+        for path in ["main.js", "api.js", "asset-usages.js", "image-advice.js", "panel.js", "panel.css"] {
             self.files.push((format!("web/developer/{path}"), fs::read(self.repo.join("web/developer").join(path))?));
         }
         Ok(())

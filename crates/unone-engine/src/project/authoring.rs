@@ -690,6 +690,17 @@ mod tests {
         }))
         .unwrap();
         assert!(mixed_target.validate().is_err());
+
+        let observed = |fields: serde_json::Value| -> Result<(), String> {
+            serde_json::from_value::<TestAssertion>(fields).map_err(|error| error.to_string())?.validate()
+        };
+        assert!(observed(serde_json::json!({"observation": {"key": "kills", "greater_than": 0}})).is_ok());
+        assert!(observed(serde_json::json!({"observation": {"key": "kills", "greater_than": 5, "less_than": 9}})).is_ok());
+        assert!(observed(serde_json::json!({"observation": {"key": "kills"}})).is_err());
+        assert!(observed(serde_json::json!({"observation": {"key": "kills", "equals": 6, "less_than": 9}})).is_err());
+        assert!(observed(serde_json::json!({"observation": {"key": "kills", "greater_than": 9, "less_than": 5}})).is_err());
+        let beside = observed(serde_json::json!({"observation": {"key": "kills", "equals": 6}, "greater_than": 0})).unwrap_err();
+        assert!(beside.contains("inside observation"));
     }
 
     #[test]

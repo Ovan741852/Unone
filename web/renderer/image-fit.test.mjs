@@ -19,7 +19,7 @@ test('a drawn image reports the size the whole image covers, along its own axes,
   plain.rotation.z=.7;scene.add(plain,sheet);
   fit.start();fit.world(scene,camera(),1000,1000);
   const report=fit.report([{asset_id:'plain',bytes:800*400*4},{asset_id:'sheet',bytes:4194304},{asset_id:'sheet',bytes:4194304},{asset_id:'never',bytes:64}]);
-  assert.deepEqual(row(report,'plain'),{id:'plain',bytes:1280000,copies:1,width:800,height:400,drawn_width:200,drawn_height:100,larger_by:4,drawn_in:['world'],through_shader:false});
+  assert.deepEqual(row(report,'plain'),{id:'plain',bytes:1280000,copies:1,width:800,height:400,drawn_width:200,drawn_height:100,larger_by:4,seen_frames:1,drawn_in:['world'],through_shader:false});
   // One of 4 x 4 cells covers 100 pixels, so the sheet is drawn as if it were 400 wide.
   assert.equal(row(report,'sheet').drawn_width,400);assert.equal(row(report,'sheet').copies,2);assert.equal(row(report,'sheet').bytes,8388608);
   assert.deepEqual([row(report,'never').drawn_width,row(report,'never').larger_by],[0,null]);
@@ -45,8 +45,9 @@ test('screen billboards, the largest instance and shader uniforms count; nothing
   for(let i=0;i<9;i++)fit.world(scene,camera(),1000,1000);
   assert.equal(row(fit.report(),'many').drawn_width,200);
   fit.world(scene,camera(),1000,1000);report=fit.report();
-  assert.equal(row(report,'many').drawn_width,400,'the largest size seen over the run');assert.equal(report.measured_frames,2);
+  assert.equal(row(report,'many').drawn_width,400,'the largest size seen over the run');assert.equal(report.measured_frames,2);assert.equal(row(report,'many').seen_frames,2);
   fit.start();assert.deepEqual(fit.report().images,[]);
+  fit.start({every:3});for(let i=0;i<7;i++)fit.world(scene,camera(),1000,1000);assert.equal(fit.report().measured_frames,3);
 });
 
 test('parts outside the screen do not count, and a tilted ground counts as it looks near the viewer',()=>{

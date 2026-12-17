@@ -4,12 +4,12 @@ export const methods = {
   describe:[], status:[], jobs:[], snapshot:[], observations:[], hierarchy:[], console:[], network:[], profile:[], 'profile.start':['sampling'], 'profile.stop':[], memory:[],
   'tools.list':[], 'tools.invoke':['id','revision','value'], pause:['paused'], step:['count'],
   input:['frame'], bloom:['enabled'], journal:[], screenshot:['max_width','max_height','wait_ms'],
-  'instances.transport':['mode'], restart:[], assets:[], 'asset.usages':['id'],
+  'instances.transport':['mode'], restart:[], assets:[], 'asset.usages':['id'], images:[],
   'memory.sample':['label','collect','warmup'], 'memory.report':[], 'memory.reset':[],
 };
 // One line per method, for a reader choosing which to call; describe returns it.
 export const purposes={
-  status:'Whether the game runs, its speed, why it stopped, whether the last step failed, images still missing.',
+  status:'Whether the game runs, its speed, why it stopped, whether the last step failed, images still missing; its diagnostics name images that waste memory.',
   describe:'This list, the request schema and what the profiler reports.',
   pause:'Stop or resume simulation; needed before step.',step:'Run exactly count ticks (1 by default) while paused, then draw.',
   screenshot:'The game picture as a PNG data URL. Waits for images and says complete:false when parts are missing.',
@@ -18,6 +18,7 @@ export const purposes={
   observations:'What the game published with api.observation, and renderer counters.',hierarchy:'Entities and the UI tree.',snapshot:'The whole world state; large.',
   console:'Game log and page console, errors included.',network:'Files the page loaded, with time and size.',journal:'The last 200 requests made here, with their outcome.',
   assets:'Every asset of the project.','asset.usages':'Which script, scene and UI places use one full asset ID, such as texture://hero.',
+  images:'Each image on screen so far: its size, the largest it was drawn, the memory it holds, and the texture budget.',
   jobs:'Background jobs.',memory:'Memory in use.','memory.sample':'Record one labelled memory reading.','memory.report':'The recorded readings.','memory.reset':'Forget them.',
   profile:'Frame costs now.','profile.start':'Begin a measuring window.','profile.stop':'End it and read it.',
   bloom:'Turn bloom on or off.','instances.transport':'Compare two ways of passing instance data.',
@@ -103,7 +104,8 @@ export function createDeveloperAPI(host,telemetry){
         case 'describe':value={version:1,start_with:'status',purposes,methods,schema:requestSchema,after_stop:AFTER_STOP,after_failed_start:WITHOUT_A_FRAME,limits:{step_frames:120,journal_entries:200},profiling:{start:'profile.start',read:'profile',stop:'profile.stop',paths:{vm:'window.vm',core_phases:'window.core_phases',execution:'execution',host_timeline:'host_window.timeline',function_samples:'window.functions',publication:'publication',jobs:'jobs'},join:'Core, VM, publication and host tick entries share world frame; host spans use performance.now milliseconds. Phase-only builds retain opt2 without VM callbacks and reject sampling=true. Check execution, capabilities and retained limits before drawing conclusions.',unsupported:['JS GC pauses','Rust allocation throughput','automatic full Luau GC duration (explicit memory.sample collection is measured)','verified display presentation']},semantics:'Requests are asynchronous and ordered. Mutations execute between ticks. After the player stops, every method but the after_stop ones fails with PLAYER_STOPPED and the original cause. A screenshot waits for images the frame still loads and says complete:false when parts are missing. Tool callbacks are Lua gameplay code; failures may leave changes. No arbitrary eval.'};break;
         case 'status':{
           const s=host.getSnapshot()?.world??null,state=failure?'stopped':host.getPaused()?'paused':'running',rate=failure?null:host.getTickRate?.()??null;
-          value={state,frame:failure?.frame??s?.frame??null,cause:failure,failed_step:failure?null:failedStep,hint:hint(state,rate),ticks_per_second:rate,images:failure?null:host.getImages?.()??null,recovered_errors:s?.recovered_errors??null};break;
+          value={state,frame:failure?.frame??s?.frame??null,cause:failure,failed_step:failure?null:failedStep,hint:hint(state,rate),ticks_per_second:rate,images:failure?null:host.getImages?.()??null,recovered_errors:s?.recovered_errors??null};
+          if(!failure)diagnostics.push(...host.imageAdvice?.read()??[]);break;
         }
         case 'jobs':{const data=await core({method:'profile'});value={runtime:data.jobs??null,host:host.backendReport?.().jobs??null,note:'Wall-clock diagnostics are excluded from deterministic state; results become visible no earlier than the next tick.'};break;}
         case 'snapshot':value=await core();break;
@@ -124,10 +126,12 @@ export function createDeveloperAPI(host,telemetry){
           value=await host.capture({max_width,max_height,wait_ms});
           if(failedStep)diagnostics.push({code:'LAST_STEP_FAILED',explanation:`This picture is from before the last step, which failed: ${headline(failedStep)}`});
           if(value.complete===false)diagnostics.push({code:'SCREENSHOT_INCOMPLETE',explanation:incomplete(value)});
+          diagnostics.push(...host.imageAdvice?.news()??[]);
           break;
         }
         case 'hierarchy':value={entities:host.getSnapshot().world.entities,ui:host.getSnapshot().world.ui??null,note:'Entities are flat roots: this runtime has no entity parenting contract.'};break;
         case 'assets':value=await assetReader.assets();break;
+        case 'images':{const fit=host.getImageFit?.();if(!fit)fail('IMAGE_FIT_UNAVAILABLE','Only the official WebGL renderer measures its images');value=fit.report();break;}
         case 'asset.usages':{
           if(typeof input.id!=='string'||!input.id.trim()||input.id.length>1024)fail('DEVELOPER_REQUEST_INVALID','id must be a declared asset id or primary source path, 1..1024 characters');
           value=await assetReader.usages(input.id);break;

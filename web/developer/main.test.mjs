@@ -39,6 +39,18 @@ test('a page the browser does not draw says so while the game waits for its firs
   developer.failed(Error('done'),null);await new Promise(done=>setTimeout(done,500));
  }finally{delete globalThis.requestAnimationFrame;p.restore();}
 });
+test('status names images that waste memory, and the next picture says it once',async()=>{
+ const p=page(),warned=[];console.warn=text=>warned.push(text);try{
+  const image={id:'texture://plume',bytes:2048*2048*4,copies:1,width:2048,height:2048,drawn_width:256,drawn_height:256,larger_by:8,seen_frames:20,drawn_in:['world'],through_shader:false},report={measured_frames:20,images:[image]},fit={start(){},report:()=>report};
+  const value=host(['completed']);const developer=createDeveloper({panel(){}});developer.connect({...value,getImageFit:()=>fit});
+  const codes=async method=>(await window.unoneDeveloper.request({method})).diagnostics.map(d=>d.code);
+  assert.deepEqual(await codes('status'),[],'nothing was measured yet');
+  await new Promise(done=>setTimeout(done,5200));
+  assert.match(warned[0],/^IMAGES_LARGER_THAN_DRAWN: /);
+  assert.deepEqual([await codes('screenshot'),await codes('screenshot'),await codes('status'),await codes('status')],[['IMAGES_LARGER_THAN_DRAWN'],[],['IMAGES_LARGER_THAN_DRAWN'],['IMAGES_LARGER_THAN_DRAWN']]);
+  assert.deepEqual((await window.unoneDeveloper.request({method:'images'})).value,report);
+ }finally{p.restore();}
+});
 test('the console keeps what an error said, not an empty object',async()=>{
  const p=page();try{
   console.warn=()=>{};

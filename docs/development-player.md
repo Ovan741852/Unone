@@ -100,7 +100,7 @@ fixed and the page reloaded.
 
 | Method | Useful evidence / action |
 | --- | --- |
-| `status` | `state` (`running`, `paused`, `stopped`), `frame`, the `cause` of a stop, `failed_step` (the last `step`'s error: the game still looks paused and well, but resuming would stop it), a `hint` when something needs explaining, `ticks_per_second` (Web) over the last two seconds of running (60 at full speed), `images` a drawn frame asked for and does not have (`loading` IDs; `failed` IDs with the error), and `recovered_errors`. |
+| `status` | `state` (`running`, `paused`, `stopped`), `frame`, the `cause` of a stop, `failed_step` (the last `step`'s error: the game still looks paused and well, but resuming would stop it), a `hint` when something needs explaining, `ticks_per_second` (Web) over the last two seconds of running (60 at full speed), `images` a drawn frame asked for and does not have (`loading` IDs; `failed` IDs with the error), and `recovered_errors`. Its `diagnostics` name images that waste GPU memory ([below](#images-that-waste-memory)). |
 | `snapshot`, `hierarchy` | Actual world/component data and UI tree. Entity roots are flat until the engine has a parenting contract. |
 | `console` | Game trace and Web console/error events. Browser entries and returned game logs retain the latest 200; engine trace is bounded to roughly 512 and individual game messages to 8192 bytes. |
 | `network` | Last 200 resource timings, sizes, available status codes. No request bodies/headers. Zero transfer size is ambiguous (cache/restricted timing). |
@@ -109,6 +109,7 @@ fixed and the page reloaded.
 | `profile.stop` | Freeze the core and host measurement windows and remove the Lua interrupt hook; does not pause gameplay. |
 | `instances.transport` | Web-only A/B control: `mode: "memory"` or `"json"`. Republish and redraw the same frame without advancing gameplay. |
 | `memory` | Luau used bytes; Web WASM capacity and optional JS heap separately. WASM capacity is not live usage. No invented native RSS or GPU byte totals. |
+| `images` | Every image on screen so far: its pixels, the largest size it was drawn at, the memory it holds and the texture budget ([report](texture-cache.md#which-images-are-larger-than-they-are-drawn)). |
 | `tools.list`, `tools.invoke` | Discover and invoke the exact Lua controls shown to humans. Pass the `revision` `tools.list` returned. The answer is the frame and the tools; what the tool asks of the game shows after the next tick. |
 | `pause`, `step` | Pause/resume; advance 1..120 exact ticks only while paused. Use these to reach a moment: a page the browser is not showing runs only a few ticks a second, so waiting does not pass game time. |
 | `input` | Validate and queue one normalized input frame without advancing time. |
@@ -120,6 +121,23 @@ Core request/definition schemas are generated from Rust (`preview-request`,
 The panel polls while open and stops polling when collapsed. Inspection/rendering
 has overhead: close the panel for representative play measurements. GPU timers,
 browser network/heap and drawing counts are not portable simulation facts.
+
+## Images that waste memory
+
+Nobody sees that a 1024x1024 image is only ever drawn 200 pixels wide, so the development
+player says it. It measures one drawn frame in fifteen from the start, and when images on
+screen cost memory for nothing it warns on the console (once for each image), in every
+`status` answer and in the next `screenshot` answer, as diagnostics:
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `IMAGES_LARGER_THAN_DRAWN` | At least twice the size it was drawn at on each side, and 1 MB or more for nothing. | Resize the file to about the size it is drawn, unless another scene shows it larger. |
+| `IMAGES_STORED_TWICE` | The GPU holds it once for each way it is sampled, 1 MB or more extra. | Draw it one way; release a sprite resource that nothing draws. |
+| `IMAGES_OVER_BUDGET` | The images on screen need more than `texture_cache.max_bytes`. | Fix the two above first; if the scene still needs that much, raise `max_bytes`. |
+
+The numbers are what this run showed: an image that only a closer camera or another screen
+shows large is reported until that happens. It is advice, so nothing fails, and a production
+export neither measures nor ships it; there `window.unonePlayerImageFit` measures on request.
 
 ## Native companion panel
 
