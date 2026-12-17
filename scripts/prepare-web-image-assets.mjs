@@ -135,7 +135,8 @@ function validateProject(project,payload,assets,logical,checks,manifest){
  requireThat(payload&&payload.config&&typeof payload.config==='object'&&Array.isArray(assets?.assets),'IMAGE_PRELOAD_EXPORT_INVALID','project/catalog shape');
  const configFile=safeFile(project,'project.unone.json',checks),raw=jsonFile(configFile);
  // Mirror only ProjectConfig's explicit serde omissions, not arbitrary unknown
- // fields. UiPreviewSpec.save_fixture is tool-only and never exported.
+ // fields. UiPreviewSpec.save_fixture and types_script are tool-only and never exported.
+ delete raw.types_script;
  for(const name of ['job_scripts','runtime_packages'])if(raw[name]&&typeof raw[name]==='object'&&!Array.isArray(raw[name])&&Object.keys(raw[name]).length===0)delete raw[name];
  if(Array.isArray(raw.ui_previews))raw.ui_previews=raw.ui_previews.map(preview=>{const copy={...preview};delete copy.save_fixture;return copy;});
  assertConfigured(raw,payload.config,'config');

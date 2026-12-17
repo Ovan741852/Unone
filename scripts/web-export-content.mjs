@@ -115,7 +115,7 @@ export function assembleContent(project,base){
  requireThat(config&&typeof config==='object'&&!Array.isArray(config),'WEB_REFRESH_PROJECT_INVALID');
  requireThat(config.import==null,'WEB_REFRESH_IMPORT_PIPELINE_UNSUPPORTED','run/validate imports separately; this tool never executes importers');
  delete config.import;
- if(Array.isArray(config.ui_previews))for(const preview of config.ui_previews)delete preview.save_fixture;
+ delete config.types_script;if(Array.isArray(config.ui_previews))for(const preview of config.ui_previews)delete preview.save_fixture;
  const files=new Map(),oldAssets=base.logical.get('content/assets.json');const baseAssets=oldAssets?json(oldAssets.source):{assets:[]};const oldPresentation=base.logical.get('content/presentation.json');
  const assetManifest=config.asset_manifest?json(sourceFile(project,config.asset_manifest)):{version:1,assets:[]};closed(assetManifest,['version','assets'],'WEB_REFRESH_ASSET_MANIFEST_INVALID');requireThat((assetManifest.version??1)===1&&Array.isArray(assetManifest.assets),'WEB_REFRESH_ASSET_MANIFEST_INVALID');
  const reused=[],ids=new Set(),assets={version:1,assets:assetManifest.assets.map(raw=>{closed(raw,assetFields,'WEB_REFRESH_ASSET_INVALID');requireThat(!ids.has(raw.id),'ASSET_MANIFEST_DUPLICATE_ID',raw.id);ids.add(raw.id);return assetRecord(project,{logical:base.logical,assets:baseAssets.assets??[]},raw,files,reused);})};

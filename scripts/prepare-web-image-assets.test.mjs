@@ -115,7 +115,7 @@ test('individual image declarations must match the Core export independently of 
 test('scene values must match while object key order and tool-only save fixtures do not matter',async t=>{
  const stale=fixture(t);write(stale.project,'scenes/main.scene.json','{"entities":[{"id":"changed"}],"version":1}');await rejectsBeforeOutput(stale,/PROJECT_STALE.*main scene/);
  const f=fixture(t);write(f.project,'scenes/main.scene.json','{"entities":[],"version":1}');
- const config=JSON.parse(fs.readFileSync(path.join(f.project,'project.unone.json')));config.ui_previews=[{name:'fixture',save_fixture:'tests/private-save.json'}];config.runtime_packages={};config.job_scripts={};write(f.project,'project.unone.json',JSON.stringify(config));
+ const config=JSON.parse(fs.readFileSync(path.join(f.project,'project.unone.json')));config.ui_previews=[{name:'fixture',save_fixture:'tests/private-save.json'}];config.runtime_packages={};config.job_scripts={};config.types_script='types/main.luau';write(f.project,'project.unone.json',JSON.stringify(config));
  const payload=JSON.parse(f.logical.get('content/project.json'));payload.config.ui_previews=[{name:'fixture'}];f.logical.set('content/project.json',Buffer.from(JSON.stringify(payload)));f.seal();assert.equal((await prepareWebImageAssets(f.args())).image_assets.startup_preflight.required_entries,1);
 });
 test('hash tampering and self-consistently indexed alias drift both fail',async t=>{
