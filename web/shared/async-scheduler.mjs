@@ -1,12 +1,25 @@
 // One RAF owns update -> acceptance -> draw. Preparing another game View while
 // the old one remains visible would advance private Luau projector/hit caches
 // before input on that visible view is consumed. Keep the coherent order.
+//
+// `ahead` is the project's choice of throughput over that order (simulate_ahead,
+// docs/player-workers.md): the RAF accepts the ticks started by the previous one,
+// starts the next ticks and draws while a Worker runs them. A tick and a draw
+// then share no time, and input reaches the screen one RAF later. tick() is
+// called with the number of ticks due, as one command; workMs() is how long the
+// last one kept the Worker.
+// Ticks that now and then outlast a RAF would each lose a frame. From the first
+// that nearly does, the scheduler therefore keeps a tick in hand: one starts as
+// soon as the last is accepted, up to one step before its time, and its result
+// waits in `shown` (tick's third argument) until the accepted one is drawn.
+// That is one more RAF from input to screen, given back after LEAD_HOLD short
+// ticks. A display faster than the ticks keeps the plain order.
 export function createAsyncScheduler({
  tick,render,onError=console.error,onVisibilityChange=()=>{},onWake=null,onWakeDiagnostic=null,
  onRafEnd=null,onPreparationStart=null,onPreparationEnd=null,
  stepMs=1000/60,maxCatchUpSteps=5,now=()=>performance.now(),
  raf=cb=>requestAnimationFrame(cb),cancelRaf=id=>cancelAnimationFrame(id),
- visibilityTarget=globalThis.document,
+ visibilityTarget=globalThis.document,ahead=false,workMs=null,
 }={}){
  if(typeof tick!=='function'||typeof render!=='function')throw TypeError('async scheduler requires tick() and render()');
  if(!Number.isFinite(stepMs)||stepMs<=0)throw RangeError('stepMs must be positive');
@@ -16,8 +29,13 @@ export function createAsyncScheduler({
  const toleranceMs=Math.min(.25,stepMs/100);
  let started=false,paused=false,busy=false,last=0,acc=0,frame=null,generation=0,dropped=0,attached=false;
  let diagnosticGeneration=null,diagnosticFailures=0;
+ // ahead: the command that runs, the accepted one no RAF has drawn yet, and what lets the running one be accepted.
+ let flight=null,landed=null,show=null;
+ const LEAD_HOLD=120,slowMs=stepMs*.8;
+ let lead=0,interval=0,early=0;
  const hidden=()=>visibilityTarget?.hidden===true||visibilityTarget?.visibilityState==='hidden';
- function resetClock(){last=now();acc=0;generation++;}
+ function release(){const resolve=show;show=null;resolve?.();}
+ function resetClock(){last=now();acc=0;lead=0;early=0;generation++;release();}
  function cancelFrame(){if(frame!==null){cancelRaf(frame);frame=null;}}
  function schedule(){if(started&&!hidden()&&!busy&&frame===null)frame=raf(draw);}
  function stop(){started=false;resetClock();cancelFrame();if(attached){visibilityTarget?.removeEventListener?.('visibilitychange',visibility);attached=false;}}
@@ -39,22 +57,53 @@ export function createAsyncScheduler({
   // the legacy observer, change the clock or reject the RAF continuation.
   try{onWakeDiagnostic(record);}catch{diagnosticFailures++;}
  }
+ const running=token=>started&&!hidden()&&!paused&&token===generation;
+ // The ticks started here run while the page draws. The promise never rejects: the RAF that draws them owns the failure.
+ function launch(count,token){
+  const tag=onPreparationStart?.(),start=now();
+  acc-=count*stepMs;
+  // Between RAFs the accepted ticks are still to be drawn; within one the draw follows at once.
+  let shown;if(!busy){early+=count;shown=new Promise(resolve=>{show=resolve;});}
+  let work;try{work=Promise.resolve(tick(true,count,shown));}catch(error){work=Promise.reject(error);}
+  const finish=error=>{
+   const end=now(),took=error||!workMs?end-start:workMs();
+   flight=null;landed={token,tag,start,end,took,steps:count,error};
+   if(error||!running(token))return;
+   if(took>=slowMs)lead=LEAD_HOLD;else if(lead>0)lead--;
+   if(!busy&&leads())launch(Math.min(maxCatchUpSteps,Math.max(1,dueSteps())),token);
+  };
+  flight=work.then(()=>finish(null),error=>finish({cause:error}));
+ }
+ const dueSteps=()=>Math.floor((acc+toleranceMs)/stepMs);
+ const leads=()=>lead>0&&interval>=stepMs*.9&&acc+toleranceMs>=0;
+ async function land(at){
+  if(!landed)await flight;
+  const done=landed;landed=null;
+  onPreparationEnd?.(done.tag,at,done.start,done.end,done.steps,done.error!==null||!running(done.token),stepMs,[done.took]);
+  if(done.error&&done.token===generation)throw done.error.cause;
+ }
  async function draw(timestamp){
   frame=null;if(!started||hidden()||busy)return;
   const token=generation,at=Number.isFinite(timestamp)?timestamp:now(),began=now(),elapsed=Math.max(0,at-last);
-  last=at;busy=true;let steps=0,error=null,preparationStart=null,tag,preparationReported=false,submissionStart=null,submissionEnd=null;
+  last=at;interval=elapsed;busy=true;let steps=0,error=null,preparationStart=null,tag,preparationReported=false,submissionStart=null,submissionEnd=null;
   // Each awaited tick's wall time, in order (one that threw included), for the preparation observer only: with a
   // main-thread runtime the ticks and the submission run in one browser task, so a long task can be split into them.
   let ticks=null;
   const diagnostic=onWakeDiagnostic?beginWakeDiagnostic(token,at,began,elapsed):null;
   try{
-   if(!paused){
-    acc+=elapsed;const due=Math.floor((acc+toleranceMs)/stepMs),lost=Math.max(0,due-maxCatchUpSteps);
+   if(landed||flight)await land(at);
+   if(!paused&&token===generation){
+    acc+=elapsed;const due=dueSteps(),lost=Math.max(0,due-maxCatchUpSteps);
     if(diagnostic)diagnostic.acc_after_elapsed_ms=acc;
     dropped+=lost;acc-=lost*stepMs;
-    const count=Math.min(maxCatchUpSteps,Math.floor((acc+toleranceMs)/stepMs));
+    const count=Math.min(maxCatchUpSteps,dueSteps());
     if(diagnostic){diagnostic.due=due;diagnostic.admitted=count;diagnostic.lost=lost;diagnostic.acc_after_ms=acc;}
-    if(count>0){
+    if(ahead){
+     const starting=flight?0:count>0?count:leads()?1:0;
+     if(starting>0)launch(starting,token);
+     steps=early+starting;early=0;
+     if(diagnostic){diagnostic.acc_after_ms=acc;diagnostic.attempted_steps=steps;}
+    }else if(count>0){
      preparationStart=now();tag=onPreparationStart?.();if(onPreparationEnd)ticks=[];
      while(steps<count&&started&&!hidden()&&!paused&&token===generation&&acc+toleranceMs>=stepMs){acc-=stepMs;if(diagnostic){diagnostic.acc_after_ms=acc;diagnostic.attempted_steps++;}
       if(ticks){const tickStart=now();try{await tick(steps+1>=count);}finally{ticks.push(now()-tickStart);}}else await tick(steps+1>=count);steps++;}
@@ -75,6 +124,7 @@ export function createAsyncScheduler({
    if(started&&token===generation){error=String(cause?.message??cause);stop();onError(cause);}
   }
   finally{
+   release();
    if(preparationStart!==null&&!preparationReported)onPreparationEnd?.(tag,at,preparationStart,now(),steps,true,stepMs,ticks);
    busy=false;
    // Capture the old generation/debt and body endpoint before any completion,

@@ -3,6 +3,7 @@ use std::cell::RefCell;
 mod byte_transport;
 mod deferred_data;
 mod entity_pose_transport;
+mod particle_transport;
 mod publication;
 mod requests;
 mod save_transport;

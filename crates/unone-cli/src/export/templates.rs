@@ -54,6 +54,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/ui-tree-publication.mjs",
     "shared/world-field-publication.mjs",
     "shared/entity-poses.mjs",
+    "shared/particle-rows.mjs",
     "renderer/presentation3d.js",
     "shared/projected-geometry.js",
     "shared/projected-base64.js",

@@ -268,3 +268,61 @@ test('a frame\'s catch-up ticks say only the last one presents',async()=>{
  said.length=0;await run(10);assert.deepEqual(said,[true]);
  scheduler.stop();
 });
+
+// simulate_ahead: the ticks a RAF starts run while it draws, and the next RAF accepts them.
+function aheadFixture(){
+ const runs=[];const h=fixture({scheduler:{ahead:true,tick:(presenting,count)=>new Promise((resolve,reject)=>runs.push({presenting,count,resolve,reject}))}});
+ return {...h,runs};
+}
+test('ahead starts the due ticks as one command before the draw and draws without waiting for them',async()=>{
+ const h=aheadFixture();h.scheduler.start();await h.frame(10);
+ assert.deepEqual(h.runs.map(r=>[r.presenting,r.count]),[[true,1]]);assert.equal(h.counts().draws,1,'the frame is drawn while its successor is simulated');
+ h.runs[0].resolve();await h.frame(40);
+ assert.deepEqual(h.runs.map(r=>r.count),[1,3],'a late RAF asks for every due tick at once');assert.equal(h.counts().draws,2);
+ const raf=h.metrics.snapshot({includeRafSamples:true}).raf_diagnostics;assert.equal(raf.preparations,1);assert.equal(raf.preparation_steps,1);
+ h.scheduler.stop();
+});
+test('ahead holds the next draw and the next ticks until the running ones are accepted',async()=>{
+ const h=aheadFixture();h.scheduler.start();await h.frame(10);await h.frame(20);
+ assert.equal(h.runs.length,1,'one command in flight');assert.equal(h.counts().draws,1);assert.equal(h.frames.size,0,'no RAF stacks up behind it');
+ h.runs[0].resolve();await flush();
+ assert.equal(h.runs.length,2);assert.equal(h.counts().draws,2);assert.equal(h.frames.size,1);h.scheduler.stop();
+});
+test('ahead reports a failed tick at the RAF that lands it, and a replaced clock ignores an old one',async()=>{
+ const h=aheadFixture();h.scheduler.start();await h.frame(10);h.runs[0].reject(Error('tick failed'));await flush();
+ assert.equal(h.errors.length,0);await h.frame(20);assert.deepEqual(h.errors.map(e=>e.message),['tick failed']);assert.equal(h.counts().draws,1);
+ const old=aheadFixture();old.scheduler.start();await old.frame(10);old.scheduler.resetClock();old.runs[0].reject(Error('replaced'));await old.frame(20);
+ assert.deepEqual(old.errors,[]);assert.equal(old.counts().draws,2);old.scheduler.stop();
+});
+test('ahead starts nothing while paused and still lands what was running',async()=>{
+ const h=aheadFixture();h.scheduler.start();await h.frame(10);h.scheduler.pause();h.runs[0].resolve();await h.frame(20);
+ assert.equal(h.runs.length,1);assert.equal(h.counts().draws,2);h.scheduler.resume();await h.frame(30);assert.equal(h.runs.length,2);h.scheduler.stop();
+});
+// Once a tick nearly outlasts a RAF, the next starts as soon as it is accepted and waits for its draw.
+function leadFixture(){
+ const h=aheadFixture(),runs=[];
+ h.scheduler.stop();
+ let took=0;const lead=fixture({scheduler:{ahead:true,workMs:()=>took,tick:(presenting,count,shown)=>new Promise((resolve,reject)=>{const run={count,shown:shown===undefined,held:shown!==undefined,resolve,reject};shown?.then(()=>{run.shown=true;});runs.push(run);})}});
+ return {...lead,runs,async settle(index,ms,at){took=ms;lead.setTime(at);runs[index].resolve();await flush();}};
+}
+test('ahead keeps a tick in hand from the first slow one, so a late one costs no frame',async()=>{
+ const h=leadFixture();h.scheduler.start();await h.frame(10);await h.settle(0,9,19);
+ assert.deepEqual(h.runs.map(r=>[r.count,r.held,r.shown]),[[1,false,true],[1,true,false]],'the second waits for the first to be drawn');
+ await h.frame(20);assert.equal(h.counts().draws,2);assert.equal(h.runs[1].shown,true);assert.equal(h.runs.length,2,'it was started before its time');
+ await h.settle(1,5,21);await h.frame(30);await h.settle(2,15,36);await h.frame(40);await h.settle(3,15,51);
+ assert.deepEqual([h.counts().draws,h.runs.length,h.runs.every(r=>r.count===1)],[4,5,true],'a tick of one and a half RAFs still met its own');
+ const raf=h.metrics.snapshot({includeRafSamples:true}).raf_diagnostics;assert.equal(raf.preparation_steps,3);
+ assert.deepEqual(h.wakes.map(w=>w.steps),[1,1,1,1],'each tick is counted by one RAF');h.scheduler.stop();
+});
+test('ahead gives the tick in hand back after a run of short ones and never takes one for a faster display',async()=>{
+ const h=leadFixture();h.scheduler.start();await h.frame(10);await h.settle(0,9,19);
+ let at=20;for(let before=1;h.runs.length>before;at+=10){before=h.runs.length;await h.frame(at);await h.settle(before-1,1,at+1);}
+ assert.equal(h.runs.length,121,'the slow one and 120 short ones');assert.equal(h.counts().draws,121);
+ await h.frame(at);assert.deepEqual([h.runs.length,h.runs.at(-1).held,h.counts().draws],[122,false,122],'back to a tick a RAF without losing one');h.scheduler.stop();
+ const fast=leadFixture();fast.scheduler.start();await fast.frame(10);await fast.frame(15);assert.equal(fast.runs.length,1);
+ await fast.settle(0,9,19);await fast.frame(19.5);assert.equal(fast.runs.length,1);await fast.frame(24);assert.equal(fast.runs.length,2);assert.equal(fast.runs[1].held,false);fast.scheduler.stop();
+});
+test('ahead lets a waiting tick go when the clock stops',async()=>{
+ const h=leadFixture();h.scheduler.start();await h.frame(10);await h.settle(0,9,19);assert.equal(h.runs[1].shown,false);
+ h.scheduler.pause();await flush();assert.equal(h.runs[1].shown,true);await h.settle(1,9,25);assert.equal(h.runs.length,2);assert.deepEqual(h.errors,[]);h.scheduler.stop();
+});

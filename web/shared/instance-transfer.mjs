@@ -3,10 +3,13 @@ import {retainImageResource,retainedImageGeneration} from './retained-image-gene
 import {createSavePublication,attachSavePublication,savePublication} from './save-publication.mjs';
 import {createUiTreePublication,uiTreePublication} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,worldFieldPublication} from './world-field-publication.mjs';
+import {ParticleRows,particleRecords} from './particle-rows.mjs';
 const imageFormat='ui-image-delta-v1';
 const imageEncoder=new TextEncoder();
 const validId=id=>typeof id==='string'&&/\S/.test(id)&&(id.length<=256||imageEncoder.encode(id).length<=1024);
 const validGeneration=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/.test(value)&&Number.isSafeInteger(Number(value));
+/** Every buffer of a packet, to transfer with it. */
+export const packetBuffers=packet=>[...packet.updates.map(update=>update.buffer),...(packet.particles?[packet.particles.rows.buffer]:[])];
 export class InstanceTransfer {
   constructor(){this.revisions=new Map();this.retired=new Set();this.pool=[];this.poolBytes=0;this.serial=0;this.imageSerial=0;this.images=new Map();this.save=null;this.saveSerial=0;this.ui=null;this.uiSerial=0;this.fields=new Map();this.fieldSerial=0;this.metrics={copied_bytes:0,allocated_bytes:0,reused_bytes:0,unchanged_batches:0,image_definition_updates:0,image_unchanged_resources:0,save_definition_updates:0,save_unchanged_publications:0,ui_definition_updates:0,ui_unchanged_publications:0,ui_inline_publications:0,world_field_updates:0,world_field_unchanged:0};}
   recycle(buffers=[]){for(const b of buffers){if(!(b instanceof ArrayBuffer))throw Error('TRANSFER_RECYCLE_INVALID');if(this.pool.length<32&&this.poolBytes+b.byteLength<=16*1024*1024){this.pool.push(b);this.poolBytes+=b.byteLength;}}}
@@ -41,6 +44,8 @@ export class InstanceTransfer {
     snapshot={...snapshot,world:{...snapshot.world,instances3d:Object.fromEntries(Object.entries(snapshot.world.instances3d??{}).map(([id,b])=>[id,{...b,memory:b.memory?{...b.memory}:undefined}]))}};
     value=value.world?snapshot:{...value,observation:snapshot};
     if(savePacket)delete snapshot.save_payload;
+    const particles=snapshot.world.particles instanceof ParticleRows?{styles:snapshot.world.particles.styles,rows:snapshot.world.particles.rows}:null;
+    if(particles)delete snapshot.world.particles;
     if(uiPacket)delete snapshot.world.ui;
     for(const key of nextFields.keys())delete snapshot.world[key];
     const imageDefinitions=snapshot.world.ui_image_batches??{},nextImages=new Map(),imageUpdates=[],imageActive=[];
@@ -94,7 +99,7 @@ export class InstanceTransfer {
     for(const packet of Object.values(fieldPacket))this.metrics[Object.hasOwn(packet,'json')?'world_field_updates':'world_field_unchanged']++;
     this.fields=nextFields;
     this.ui=nextUi;if(uiPacket){if(Object.hasOwn(uiPacket,'json'))this.metrics.ui_definition_updates++;else this.metrics.ui_unchanged_publications++;}else if(Object.hasOwn(snapshot.world,'ui'))this.metrics.ui_inline_publications++;
-    return {value,updates,removed,...(imagePacket?{ui_images:imagePacket}:{}),...(savePacket?{save:savePacket}:{}),...(uiPacket?{ui_tree:uiPacket}:{}),...(nextFields.size?{world_fields:{format:'world-fields-delta-v1',fields:fieldPacket}}:{})};
+    return {value,updates,removed,...(particles?{particles}:{}),...(imagePacket?{ui_images:imagePacket}:{}),...(savePacket?{save:savePacket}:{}),...(uiPacket?{ui_tree:uiPacket}:{}),...(nextFields.size?{world_fields:{format:'world-fields-delta-v1',fields:fieldPacket}}:{})};
   }
   // Copies one memory view into a pooled or new transferable buffer.
   copy(heap,m){
@@ -172,6 +177,7 @@ export class InstanceReceiver {
     if(packet.save){const snapshot=value?.world?value:value.observation,restored=attachSavePublication({...snapshot},nextSave.publication);value=value.world?restored:{...value,observation:restored};}
     // The structured clone is this receiver's fresh object; attach retained values in place.
     if(packet.world_fields){const world=(value?.world?value:value.observation).world;for(const [key,entry]of nextFields)world[key]=entry.publication.value;}
+    if(packet.particles)(value?.world?value:value.observation).world.particles=particleRecords(new ParticleRows(packet.particles.styles,packet.particles.rows));
     this.images=nextImages;this.save=nextSave;this.ui=nextUi;this.fields=nextFields;return value;
   }
   memory(batch){const b=this.buffers.get(batch.memory.buffer_id);if(!b)throw Error('TRANSFER_BATCH_MISSING');return b;}

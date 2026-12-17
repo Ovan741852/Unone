@@ -55,6 +55,11 @@ pub struct PresentationSettings {
     pub physical_input: Option<physical_input::PhysicalInputProfile>,
     pub show_performance: bool,
     pub runtime_backend: RuntimeBackend,
+    /// The simulation Worker runs the next ticks while the page draws the
+    /// current ones, for one more frame of input latency
+    /// (docs/player-workers.md). Needs `runtime_backend: "worker"`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub simulate_ahead: bool,
     pub job_policy: JobPolicy,
     pub interpolation: bool,
     pub interpolate_instances: Vec<String>,
@@ -193,6 +198,16 @@ impl PresentationSettings {
         if let Some(policy) = &self.texture_cache {
             ensure!(self.renderer_mode == RendererMode::Official, coded!("TEXTURE_CACHE_OFFICIAL_ONLY"));
             policy.validate()?;
+        }
+        if self.simulate_ahead {
+            ensure!(
+                self.runtime_backend == RuntimeBackend::Worker,
+                coded!("SIMULATE_AHEAD_WORKER_REQUIRED", "simulate_ahead needs runtime_backend: \"worker\"")
+            );
+            ensure!(
+                self.physical_input.is_none(),
+                coded!("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED", "ordered physical input owns one tick at a time")
+            );
         }
         physical_input::validate(self.physical_input, self.renderer_mode == RendererMode::Official)?;
         if let Some(policy) = self.error_policy {

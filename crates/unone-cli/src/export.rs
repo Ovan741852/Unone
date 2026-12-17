@@ -663,6 +663,7 @@ mod tests {
                 "ui-tree-publication.mjs",
                 "world-field-publication.mjs",
                 "entity-poses.mjs",
+                "particle-rows.mjs",
             ] {
                 assert!(
                     output.join("web/shared").join(name).is_file(),

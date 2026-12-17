@@ -11,20 +11,26 @@ export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobP
   worker.onmessage=({data})=>{
    const arrived=profiler?profiler.now():0;if(!current||data.id!==current.id){shutdown(Error('WORKER_RESPONSE_STALE'));return;}
    const request=current;
+   // `after`: the page still draws what the last request brought. This one stays in flight, but it is no longer late.
+   if(request.after){const after=request.after;request.after=null;clearTimeout(request.timer);after.then(()=>{if(current===request)admit(data,arrived);});return;}
+   admit(data,arrived);
+  };
+  const admit=(data,arrived)=>{
+   const request=current;
    if(!data.ok){current=null;clearTimeout(request.timer);if(request.event)workerSpans(request,data.profile,arrived,arrived);request.reject(Error(data.error));return;}
    // Keep the request and its timeout owned until packet admission succeeds.
    // A rejected resource delta must reject the in-flight request, never leave
    // an unresolvable tick after cancelling its only timeout.
-   let value;try{value=receiver.accept(data.packet);if(request.event)workerSpans(request,data.metrics?.profile,arrived,profiler.now());}
+   let value;try{value=data.packets?data.packets.map(packet=>receiver.accept(packet)):receiver.accept(data.packet);if(request.event)workerSpans(request,data.metrics?.profile,arrived,profiler.now());}
    catch(error){shutdown(error);return;}
    metrics=data.metrics??metrics;current=null;clearTimeout(request.timer);request.resolve(value);
   };
- }else core=createRuntimeCore(await loadRuntime(url),{url,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,observationKeys,...(profiler?{profile:true}:{})});
- async function dispatch(command,event=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,...core.memory()};return value;}
+ }else core=createRuntimeCore(await loadRuntime(url),{url,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
+ async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
    const id=++serial,recycled=receiver.takeRecycled();
    const timer=setTimeout(()=>shutdown(Error('WORKER_REQUEST_TIMEOUT')),timeoutMs);
-   current={id,resolve,reject,timer,...(event?{event,posted:profiler.now()}:{})};
+   current={id,resolve,reject,timer,after,...(event?{event,posted:profiler.now()}:{})};
    try{
     let transfer=recycled;
     if(command.kind==='load'&&command.data){
@@ -52,15 +58,18 @@ export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobP
   if(remote.packed_ms!==undefined){span('worker_pack',done,toHost(remote.packed_ms));span('worker_to_main',toHost(remote.packed_ms),arrived);}else span('worker_to_main',done,arrived);
   span('admission',arrived,admitted);profiler.set(event,{clock_alignment:'worker performance.timeOrigin'});
  }
- function profiledRequest(command,owner){
+ // An idle Worker gets its command before request() returns, so a caller that goes on to draw does not hold it back.
+ const enqueue=(command,event,after)=>worker&&pending===1?dispatch(command,event,after):tail.then(()=>dispatch(command,event,after));
+ function profiledRequest(command,owner,after){
   const event=profiler.begin('command',{command_kind:String(command?.kind),backend:kind,...(owner?{owner}:{})});
   const rejected=error=>{profiler.end(event,'rejected',{error});return Promise.reject(error);};
   if(closed)return rejected(Error('RUNTIME_CLOSED'));if(pending>=32)return rejected(Error('RUNTIME_QUEUE_FULL'));
-  pending++;const result=tail.then(()=>dispatch(command,event));tail=result.catch(()=>{});
-  return result.then(value=>{profiler.tag(value,event.id);profiler.end(event,'ok');return value;},error=>{profiler.end(event,'error',{error});throw error;}).finally(()=>pending--);
+  pending++;const result=enqueue(command,event,after);tail=result.catch(()=>{});
+  return result.then(value=>{for(const one of Array.isArray(value)?value:[value])profiler.tag(one,event.id);profiler.end(event,'ok');return value;},error=>{profiler.end(event,'error',{error});throw error;}).finally(()=>pending--);
  }
- // `owner` is the caller's profile identity; it is ignored when profiling is disabled.
- function request(command,owner){if(profiler)return profiledRequest(command,owner);if(closed)return Promise.reject(Error('RUNTIME_CLOSED'));if(pending>=32)return Promise.reject(Error('RUNTIME_QUEUE_FULL'));pending++;const result=tail.then(()=>dispatch(command));tail=result.catch(()=>{});return result.finally(()=>pending--);}
+ // `owner` is the caller's profile identity; it is ignored when profiling is disabled. A Worker's answer waits for the
+ // promise `after`, so that until then what the last request brought stays as it is, its memory included.
+ function request(command,owner,after=null){if(profiler)return profiledRequest(command,owner,after);if(closed)return Promise.reject(Error('RUNTIME_CLOSED'));if(pending>=32)return Promise.reject(Error('RUNTIME_QUEUE_FULL'));pending++;const result=enqueue(command,null,after);tail=result.catch(()=>{});return result.finally(()=>pending--);}
  if(worker){try{await request({kind:'init',url,jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});}catch(error){shutdown(error);throw error;}}
  return {kind,request,close:shutdown,report:()=>({...metrics,pending,closed}),memory:batch=>core?core.module.HEAPU8.buffer:receiver.memory(batch)};
 }

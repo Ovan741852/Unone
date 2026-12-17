@@ -1,4 +1,5 @@
 import { restoreEntityPoses } from './entity-poses.mjs';
+import { restoreParticles } from './particle-rows.mjs';
 import {retainImageResource} from './retained-image-generation.mjs';
 import {createSavePublication,attachSavePublication} from './save-publication.mjs';
 import {applyUiTreeDelta,decodeUiTreePublication,UI_TREE_MAX_ENCODED_BYTES} from './ui-tree-publication.mjs';
@@ -163,7 +164,8 @@ function restoreImages(module,value,staged){
 // while the borrowed view is in use; returned objects never retain the heap or its bytes.
 // `mark` is the host profiler's synchronous callback. Restore phases include
 // their validation, leased reads and immutable publication construction.
-export function readObservation(module,mark) {
+// `particles:'rows'` leaves packed particles as ParticleRows for a host that passes them on.
+export function readObservation(module,mark,{particles='records'}={}) {
   const pointer=module._unone_web_observation_ptr(),length=module._unone_web_observation_len();
   const bytes=module.HEAPU8.subarray(pointer,pointer+length);
   if(mark)mark('observation_view',bytes.length);
@@ -172,6 +174,7 @@ export function readObservation(module,mark) {
   const staged={};
   let restored=restoreWorldFields(module,value,staged,mark);if(mark)mark('world_fields_restore');
   restored=restoreEntityPoses(module,restored,mark);
+  restored=restoreParticles(module,restored,{rows:particles==='rows'});
   restored=restoreUiTree(module,restored,staged);if(mark)mark('ui_tree_restore');
   restored=restoreImages(module,restored,staged);if(mark)mark('ui_images_restore');
   restored=restoreSave(module,restored,staged);if(mark)mark('save_restore');

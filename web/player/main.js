@@ -176,7 +176,8 @@ function sendViewport(){
 }
 function viewportChanged(){fitStage();followPixelRatio();if(!snapshot||!backend||startupAbort.signal.aborted)return;if(!viewportQueued){viewportQueued=true;requestAnimationFrame(sendViewport);}}
 function resizeStageViewport(){fitStage();followPixelRatio();return sendViewport();}
-function acceptSnapshot(value,{reset=false,newSession=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(reset)interpolator?.reset();interpolator?.accept(snapshot,b=>backend.memory(b));}
+// `superseded`: a later tick of the same command already replaced this one's packed bytes, so it is not interpolated.
+function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(reset)interpolator?.reset();if(!superseded)interpolator?.accept(snapshot,b=>backend.memory(b));}
 // Each load or restart starts a new session seed; ?seed= reproduces a reported one.
 function sessionSeed(){const {seed,source}=playerSeed(location.search);metrics.seed=seed;metrics.seed_source=source;document.body.dataset.playerSeed=seed;return seed;}
 function persistSave(){const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}}
@@ -209,14 +210,16 @@ function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs){
  /* PROFILE_FRAME */
  return combined;
 }
-async function advance(presenting){
- if(!profiler)return advanceFrame(null,presenting);
+// `count` ticks go to the runtime as one command; only its last one presents. Their result is accepted after `shown`.
+async function advance(presenting,count=1,shown){
+ if(!profiler)return advanceFrame(null,presenting,count,shown);
  const pu=profiler.begin('update');profileFlight=pu.id;
- try{await advanceFrame(pu,presenting);}catch(error){profiler.end(pu,'error',{error});throw error;}
+ try{await advanceFrame(pu,presenting,count,shown);}catch(error){profiler.end(pu,'error',{error});throw error;}
  profiler.end(pu,'ok');
 }
-async function advanceFrame(pu,presenting){
- const began=performance.now(),browserInput=manualInput==null;
+// What one tick takes from the host. The resource receipts go with a command's first tick and are acknowledged once.
+function tickInput(first){
+ const browserInput=manualInput==null;
  // Gamepads are polled once per tick (docs/input-gamepad.md).
  if(browserInput)input.setGamepads(gamepadInput.poll());
  let frame=manualInput??input.consumeFrame();manualInput=null;
@@ -227,28 +230,41 @@ async function advanceFrame(pu,presenting){
  // leaving developer-supplied world coordinates untouched.
  if(browserInput&&hasWorldPointer)frame.pointer={...frame.pointer,position:projectScreenPointer(canvas,frame.pointer.screen_position,snapshot)};
  if(orderedQueue){if(!browserInput)throw Error('INPUT_PHYSICAL_MANUAL_UNSUPPORTED: ordered ingress owns the tick batch');frame.physical=orderedQueue.lease();}
- const resourceInput=resourceHost?.leaseInput(frame,{live:browserInput});if(resourceInput)frame=resourceInput.frame;
- const groupInput=imageGroupHost?.leaseInput(frame,{live:browserInput});if(groupInput)frame=groupInput.frame;
+ const resourceInput=first?resourceHost?.leaseInput(frame,{live:browserInput}):null;if(resourceInput)frame=resourceInput.frame;
+ const groupInput=first?imageGroupHost?.leaseInput(frame,{live:browserInput}):null;if(groupInput)frame=groupInput.frame;
+ return {frame,consumedInput,resourceInput,groupInput};
+}
+async function advanceFrame(pu,presenting,count=1,shown){
+ const began=performance.now(),inputs=[];
+ for(let i=0;i<count;i++)inputs.push(tickInput(i===0));
+ const {resourceInput,groupInput}=inputs[0];
  if(pu)profiler.mark(pu,'input_consume');
  /* PROFILE_INPUT */
- let nextSnapshot;
- try{nextSnapshot=await backend.request({kind:'tick',input:frame,presenting:presenting!==false},pu?.id);if(orderedQueue)orderedQueue.commit(nextSnapshot.world.physical_input_receipt);resourceHost?.commitInput(resourceInput?.token);imageGroupHost?.commitInput(groupInput?.token);}
+ let published;
+ try{
+  if(count===1)published=[await backend.request({kind:'tick',input:inputs[0].frame,presenting:presenting!==false},pu?.id,shown)];
+  else published=await backend.request({kind:'ticks',ticks:inputs.map(({frame},i)=>({input:frame,presenting:presenting!==false&&i+1===count}))},pu?.id,shown);
+  if(orderedQueue)orderedQueue.commit(published[0].world.physical_input_receipt);resourceHost?.commitInput(resourceInput?.token);imageGroupHost?.commitInput(groupInput?.token);}
  catch(error){if(orderedQueue)try{orderedQueue.terminate(String(error.message??error));}catch{}publishPhysical();throw error;}
- if(pu){profiler.mark(pu,'backend_request');profiler.set(pu,{command:profiler.sourceOf(nextSnapshot),snapshot_frame:nextSnapshot?.world?.frame??null});}
+ if(pu){profiler.mark(pu,'backend_request');profiler.set(pu,{command:profiler.sourceOf(published.at(-1)),snapshot_frame:published.at(-1)?.world?.frame??null});}
  /* PROFILE_TICK_END */
- acceptSnapshot(nextSnapshot);const decodeEnd=performance.now();bridgeMs=decodeEnd-began;
- if(consumedInput)playerCompletion.acceptInput?.(consumedInput.at,nextSnapshot?.world?.frame,consumedInput.delivered);
- if(pu)profiler.mark(pu,'accept_snapshot');
- /* PROFILE_TICK */
- audio?.sync(snapshot.world);
- if(pu)profiler.mark(pu,'audio_sync');
- if(orderedRouter){networkHost??=createNetworkHost({row:(state,peer,data)=>orderedRouter.network(state,peer,data)});networkHost.sync(snapshot.world);}
- persistSave();
- if(pu)profiler.mark(pu,'save_persist');
+ let decodeEnd;
+ for(const [i,next]of published.entries()){
+  const {consumedInput}=inputs[i];
+  acceptSnapshot(next,{superseded:i+1<count});decodeEnd=performance.now();bridgeMs=decodeEnd-began;
+  if(consumedInput)playerCompletion.acceptInput?.(consumedInput.at,next?.world?.frame,consumedInput.delivered);
+  if(pu)profiler.mark(pu,'accept_snapshot');
+  /* PROFILE_TICK */
+  audio?.sync(snapshot.world);
+  if(pu)profiler.mark(pu,'audio_sync');
+  if(orderedRouter){networkHost??=createNetworkHost({row:(state,peer,data)=>orderedRouter.network(state,peer,data)});networkHost.sync(snapshot.world);}
+  persistSave();
+  if(pu)profiler.mark(pu,'save_persist');
+ }
  /* PROFILE_POST_TICK */
 }
 // A tick request while one is in flight shares it; profiling records that request as coalesced.
-function tickOnce(presenting){if(tickFlight){if(profiler)profiler.record('update_request','coalesced',{joined:profileFlight});return tickFlight;}tickFlight=advance(presenting).finally(()=>{tickFlight=null;});return tickFlight;}
+function tickOnce(presenting,count,shown){if(tickFlight){if(profiler)profiler.record('update_request','coalesced',{joined:profileFlight});return tickFlight;}tickFlight=advance(presenting,count,shown).finally(()=>{tickFlight=null;});return tickFlight;}
 async function setPaused(value){frozen=value;orderedRouter?.setPaused(value);publishPhysical();manualInput=null;textInputs.suspend();uiScroll.cancel();uiRenderer.releaseAll();input.releaseAll();releaseLegacyPointer();if(value){scheduler?.pause();await tickFlight;interpolator.reset();interpolator.accept(snapshot,b=>backend.memory(b));}else scheduler?.resume();}
 async function coreRequest(request){const value=await backend.request({kind:'developer',request});if(value.observation)acceptSnapshot(value.observation,{reset:request.method==='invoke'});return value;}
 async function setTransport(mode){const value=await backend.request({kind:'transport',mode});acceptSnapshot(value,{reset:true});}
@@ -276,7 +292,7 @@ async function finishStartup(presentation,kind){
  if(startupAbort.signal.aborted)throw startupCancelled();
  if(sample().state!=='presented')return false;
  assertRasterReady(metrics.raster,renderCount);persistSave();orderedRouter?.activate();publishPhysical();metrics.first_presented_ms=performance.now()-window.playerBoot;metrics.backend=kind;metrics.resources=performance.getEntriesByType('resource').map(r=>({path:new URL(r.name).pathname,transfer_bytes:r.transferSize,encoded_bytes:r.encodedBodySize,duration_ms:r.duration}));document.body.dataset.playerMetrics=JSON.stringify(metrics);console.info('UNONE_PLAYER_READY '+JSON.stringify({...metrics,resources:metrics.resources.length}));startupScreen.ready();
- scheduler=createAsyncScheduler({/* PROFILE_WAKE */tick:presenting=>frozen?undefined:tickOnce(presenting),render:draw,onError:fail,
+ scheduler=createAsyncScheduler({/* PROFILE_WAKE */ahead:metrics.simulate_ahead===true,tick:(presenting,count,shown)=>frozen?undefined:tickOnce(presenting,count,shown),workMs:()=>{const {execute_ms,pack_ms}=backend.report();return execute_ms+pack_ms;},render:draw,onError:fail,
   onWakeDiagnostic:profiler?recordSchedulerWake:null,
   onRafEnd:(at,start,end,flight,budget,wake)=>{playerCompletion.rafEnd(at,start,end,flight,budget,wake);if(performanceFeed)publishPerformanceFeed();},onPreparationStart:()=>playerCompletion.epoch(),
   onPreparationEnd:(tag,at,start,end,steps,cancelled,budget,ticks)=>playerCompletion.preparationEnd(tag,at,start,end,steps,cancelled,budget,ticks),
@@ -336,6 +352,12 @@ function warmStartup(presentation){
  const probe=document.createElement('link');if(!probe.relList?.supports?.('modulepreload'))return;
  for(const href of new Set([THREE_LIBRARY_URL,...rendererModuleUrls(presentation)])){const link=document.createElement('link');link.rel='modulepreload';link.href=href;document.head.append(link);}
 }
+// simulate_ahead needs the simulation in its own thread; `?ahead=0` and `?ahead=1` compare both orders in one export.
+function simulatesAhead(presentation,kind){
+ const asked=new URLSearchParams(location.search).get('ahead'),on=kind==='worker'&&(asked===null?presentation.simulate_ahead===true:asked==='1');
+ if(on&&presentation.physical_input!==undefined)throw Error('SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED: ordered physical input owns one tick at a time');
+ return on;
+}
 async function start(){
  startupScreen.start('content');
  const profileOptions=playerProfileOptions(location.search);
@@ -386,7 +408,7 @@ async function start(){
    ||!Array.isArray(presentation.observation_keys)?null:presentation.observation_keys,...(profiler?{profiler}:{})});
  if(startupAbort.signal.aborted){backend.close();throw startupCancelled();}
  startupScreen.complete('runtime');
- metrics.runtime_ready_ms=performance.now()-window.playerBoot;metrics.error_policy=errorPolicy??'strict';
+ metrics.runtime_ready_ms=performance.now()-window.playerBoot;metrics.error_policy=errorPolicy??'strict';metrics.simulate_ahead=simulatesAhead(presentation,kind);
  document.title=project.config.name;key=`unone-player:${location.pathname}:${project.config.name}`;
  try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}
  stageDisplay=project.config.display??null;fitStage();

@@ -7,13 +7,19 @@ use std::cell::Cell;
 // Delegate the complete canonical struct and filter only its top-level
 // registry, UI and leased fields. Nested values serialize through the original
 // serializer, so this needs no second field inventory or hidden serialization mode.
+/// Which crowded fields travel in memory beside the JSON instead of inside it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Packed {
+    pub(super) entities: bool,
+    pub(super) particles: bool,
+}
 // Fields: the snapshot, whether its UI travels as a lease, the leased world fields,
-// and whether its entities travel as packed poses.
+// and the fields that travel packed.
 pub(super) struct Presentation<'a>(
     pub(super) &'a WorldSnapshot,
     pub(super) bool,
     pub(super) &'a super::world_transport::Prepared,
-    pub(super) bool,
+    pub(super) Packed,
 );
 impl Serialize for Presentation<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -26,7 +32,8 @@ impl Serialize for Presentation<'_> {
                 capture: None,
                 instances: Some(self.0),
                 leased: Some(self.2),
-                packed_entities: self.3.then_some(self.0),
+                packed_entities: self.3.entities.then_some(self.0),
+                packed_particles: self.3.particles,
             },
             field_count: hidden,
         })
@@ -46,6 +53,7 @@ impl Serialize for InstanceWorld<'_> {
                 instances: Some(self.0),
                 leased: None,
                 packed_entities: None,
+                packed_particles: false,
             },
             field_count: 0,
         })
@@ -70,6 +78,7 @@ struct Fields<'a> {
     instances: Option<&'a WorldSnapshot>,
     leased: Option<&'a super::world_transport::Prepared>,
     packed_entities: Option<&'a WorldSnapshot>,
+    packed_particles: bool,
 }
 impl Fields<'_> {
     fn skips(self, key: &str) -> bool {
@@ -106,6 +115,13 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
     fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
         if self.fields.skips(key) {
             Ok(())
+        } else if key == "particles" && self.fields.packed_particles {
+            let none: &[(); 0] = &[];
+            if let Some(capture) = self.fields.capture {
+                self.serializer.serialize_field(key, &CapturedValue { key, value: none, capture })
+            } else {
+                self.serializer.serialize_field(key, none)
+            }
         } else if key == "entities"
             && let Some(world) = self.fields.packed_entities
         {
@@ -248,7 +264,7 @@ impl std::io::Write for CountingWriter<'_> {
 }
 // The particle registry and shader materials are most of a typical canonical world and rarely change; they are
 // `unone_engine::Shared`, which writes its kept canonical bytes again while snapshots share it.
-pub(super) fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, pack_entities: bool) -> Result<Spans, String> {
+pub(super) fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, packed: Packed) -> Result<Spans, String> {
     bytes.clear();
     let position = Cell::new(0);
     let spans = RefCell::new(Vec::with_capacity(40));
@@ -262,7 +278,8 @@ pub(super) fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, pack_enti
                 capture: Some(Capture { position: &position, spans: &spans, observations: &snapshot.observations }),
                 instances: None,
                 leased: None,
-                packed_entities: pack_entities.then_some(snapshot),
+                packed_entities: packed.entities.then_some(snapshot),
+                packed_particles: packed.particles,
             },
             field_count: 0,
         })

@@ -8,6 +8,28 @@ only one simulation tick runs at a time. Hidden/pause time is not simulated late
 A simulation Worker is distinct from the optional compute Worker pool for Jobs.
 Production strips the developer panel/ABI; Job execution is runtime functionality.
 
+`simulate_ahead: true` (with `runtime_backend: "worker"`) lets the Worker run the
+next ticks while the page draws the current ones. By default a RAF waits for its
+ticks and then draws, so a tick and a draw must fit one frame together; ahead,
+each needs to fit on its own. Each RAF accepts the ticks started by the previous
+one, starts every tick now due as one command, and draws. The cost is one more
+frame between input and its picture, and a world coordinate taken from the pointer
+may come from a camera one frame newer than the picture. Simulation, input order
+and tick count stay the same. It
+suits a heavy scene whose tick plus draw exceed a frame; leave it off when both
+already fit, or when input must reach the screen as early as possible. Ordered
+physical input is not supported with it.
+
+Ticks that now and then outlast a frame would still lose one each. From the first
+tick that keeps the Worker longer than 80% of a step, the page therefore keeps one
+finished tick in hand: the next starts as soon as the last is accepted, so a long
+tick may borrow time from its short neighbours. That is one more frame from input
+to picture, and it ends after 120 shorter ticks in a row. It cannot help when the
+average tick is longer than a step.
+
+To compare in one export, open it with
+`?backend=worker&ahead=1` and `?backend=worker&ahead=0`, or `?backend=main`.
+
 `interpolation: true` opts into presentation-only 3D transform interpolation.
 Packed batches require explicit `interpolate_instances: ["batch_id"]` and stable
 row identity/order. Count/asset changes snap. No extrapolation or simulation/hash

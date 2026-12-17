@@ -4,7 +4,7 @@ import {loadProject,readObservation,releaseObservationResources} from './load-pr
 import {createSpatialHost} from './spatial-host.mjs';
 import {createDeferredDataHost} from './deferred-data-host.mjs';
 const commandEncoder=new TextEncoder(),controlDecoder=new TextDecoder('utf-8',{fatal:true});
-export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,observationKeys=null}={}){
+export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,packParticles=null,observationKeys=null}={}){
  if(typeof requirePhysicalViewport!=='boolean')throw Error('VIEWPORT_POLICY_INVALID');
  if(typeof observationDigest!=='boolean')throw Error('OBSERVATION_DIGEST_POLICY_INVALID');
  // Publications carry observation_digest (SHA-256 of the canonical world) unless the host only presents: hashing every
@@ -15,6 +15,11 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
  if(typeof packEntityPoses!=='boolean')throw Error('ENTITY_TRANSPORT_POLICY_INVALID');
  const packed=packEntityPoses&&observationDigestMode==='off'&&typeof module._unone_web_set_entity_transport==='function';
  if(packed&&module._unone_web_set_entity_transport(1)!==0)throw Error('ENTITY_TRANSPORT_UNAVAILABLE');
+ // 'records' (a page) or 'rows' (a Worker that passes them on): live particles leave the JSON (particle-rows.mjs).
+ if(![null,'records','rows'].includes(packParticles))throw Error('PARTICLE_TRANSPORT_POLICY_INVALID');
+ if(packParticles&&observationDigestMode==='off'&&typeof module._unone_web_set_particle_transport==='function'
+  &&module._unone_web_set_particle_transport(1)!==0)throw Error('PARTICLE_TRANSPORT_UNAVAILABLE');
+ const reading={particles:packParticles??'records'};
  // null: every observation. A presenting host (digests off) may name the only keys its page
  // reads; publications then carry just those and api.observation.wanted() lets the game skip
  // the rest. A digest compares the complete world, so it keeps every observation.
@@ -29,7 +34,7 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
  let lastTrace=null;
  const mark=(name,bytes,publication)=>{lastTrace.marks.push([name,performance.now()]);if(bytes!==undefined)lastTrace.observation_bytes=bytes;if(publication)(lastTrace.world_field_publications??=[]).push(publication);};
  const spatial=createSpatialHost(module,{backend:spatialBackend,createExecutor:createSpatialExecutor});
- const read=()=>readObservation(module),binary=createBinaryJobTransport(module);
+ const read=()=>readObservation(module,undefined,reading),binary=createBinaryJobTransport(module);
  function send(name,value){const bytes=commandEncoder.encode(JSON.stringify(value)),p=module._unone_web_alloc(bytes.length);module.HEAPU8.set(bytes,p);if(module[name](p,bytes.length)!==0)throw Error(JSON.stringify(read()));}
  let deferred=null;
  let loaded=false,closed=false,latest,pool,policy={workers:0,reason:'jobs_disabled'},pending=[],fault=null,instanceTransport=1,spritePlanRevision=null,imageGroupRevision=null,markRevision=0,markSequence=0;
@@ -126,7 +131,7 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
     deferred?.refresh();
     loaded=true;latest=withProfileMarks(withImageGroupPlan(withSpriteResourcePlan(latest)));return latest;
    }
-   case 'tick':if(fault)throw fault;await barrier();if(closed)throw Error('RUNTIME_CLOSED');if(profile)mark('barrier_wait');if(typeof module._unone_web_set_presenting==='function')module._unone_web_set_presenting(command.presenting===false?0:1);const input=deferred?await deferred.input(command.input):command.input;if(closed)throw Error('RUNTIME_CLOSED');send('_unone_web_set_input_frame',input);if(profile)mark('input_abi');if(module._unone_web_tick()!==0)throw Error(JSON.stringify(read()));if(profile)mark('tick_abi_atomic');latest=profile?readObservation(module,mark):read();dispatchJobs();if(profile)mark('jobs_dispatch');spatial.dispatch();if(profile)mark('spatial_dispatch');deferred?.refresh();latest=withProfileMarks(withImageGroupPlan(withSpriteResourcePlan(latest)));return latest;
+   case 'tick':if(fault)throw fault;await barrier();if(closed)throw Error('RUNTIME_CLOSED');if(profile)mark('barrier_wait');if(typeof module._unone_web_set_presenting==='function')module._unone_web_set_presenting(command.presenting===false?0:1);const input=deferred?await deferred.input(command.input):command.input;if(closed)throw Error('RUNTIME_CLOSED');send('_unone_web_set_input_frame',input);if(profile)mark('input_abi');if(module._unone_web_tick()!==0)throw Error(JSON.stringify(read()));if(profile)mark('tick_abi_atomic');latest=profile?readObservation(module,mark,reading):read();dispatchJobs();if(profile)mark('jobs_dispatch');spatial.dispatch();if(profile)mark('spatial_dispatch');deferred?.refresh();latest=withProfileMarks(withImageGroupPlan(withSpriteResourcePlan(latest)));return latest;
    case 'hostTime':if(typeof module._unone_web_host_time_request!=='function')throw Error('HOST_TIME_ABI_UNAVAILABLE: rebuild the Web runtime');send('_unone_web_host_time_request',command.request);return read();
    case 'ui':if(typeof module._unone_web_ui_request!=='function')throw Error('UI_SCROLL_ABI_UNAVAILABLE: rebuild the Web runtime');send('_unone_web_ui_request',command.request);latest=read();return latest;
    case 'safeArea': {

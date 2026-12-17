@@ -1,7 +1,7 @@
 //! Optional official-player wire. Full canonical snapshots/digests are unchanged.
 use super::byte_transport::instance_leases;
 use super::publication::{elapsed_ms, measuring, record};
-use super::world_presentation::{Presentation, Spans, canonical, span};
+use super::world_presentation::{Packed, Presentation, Spans, canonical, span};
 use super::*;
 use std::{cell::Cell, collections::BTreeMap};
 thread_local! {
@@ -19,6 +19,7 @@ pub(super) fn epoch() -> u64 {
 }
 pub(super) fn retire() {
     super::entity_pose_transport::clear();
+    super::particle_transport::clear();
     let had_ui = super::ui_tree_transport::clear();
     let had_fields = super::world_transport::clear();
     let had_cache = CANONICAL.with(|v| {
@@ -41,6 +42,7 @@ pub(super) fn retire() {
 }
 pub(super) fn unload() {
     super::entity_pose_transport::unload();
+    super::particle_transport::unload();
     super::save_transport::clear();
     super::ui_tree_transport::clear();
     super::world_transport::clear();
@@ -90,6 +92,8 @@ struct Observation<'a, W: Serialize + ?Sized> {
     world_fields: &'a super::world_transport::Prepared,
     #[serde(skip_serializing_if = "Option::is_none")]
     entity_poses: Option<&'a super::entity_pose_transport::Prepared>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    particle_rows: Option<&'a super::particle_transport::Prepared>,
 }
 
 fn finish_ui_publication(ui_tree: super::ui_tree_transport::Prepared, oversized: bool) {
@@ -120,7 +124,7 @@ fn envelope<W: Serialize + ?Sized>(
     save: &super::save_transport::Prepared<'_>,
     (resources, ui_tree): (BTreeMap<String, Resource>, &super::ui_tree_transport::Prepared),
     world_fields: &super::world_transport::Prepared,
-    entity_poses: Option<&super::entity_pose_transport::Prepared>,
+    (entity_poses, particle_rows): (Option<&super::entity_pose_transport::Prepared>, Option<&super::particle_transport::Prepared>),
 ) -> Result<(), String> {
     let observation = Observation {
         compiled_systems: unone_engine::compiled_systems(),
@@ -137,6 +141,7 @@ fn envelope<W: Serialize + ?Sized>(
         ui_tree,
         world_fields,
         entity_poses,
+        particle_rows,
     };
     OUTPUT.with(|out| {
         let mut bytes = out.borrow_mut();
@@ -157,11 +162,11 @@ struct Encoded {
 }
 /// Encodes the canonical world into the reused scratch, capturing each top-level
 /// field's span, and hashes it when publications carry a digest.
-fn encode_canonical(snapshot: &WorldSnapshot, pack_entities: bool, measuring: bool) -> Result<Encoded, String> {
+fn encode_canonical(snapshot: &WorldSnapshot, packed: Packed, measuring: bool) -> Result<Encoded, String> {
     CANONICAL.with(|cache| {
         let started = measuring.then(std::time::Instant::now);
         let mut bytes = cache.borrow_mut();
-        let spans = canonical(&mut bytes, snapshot, pack_entities)?;
+        let spans = canonical(&mut bytes, snapshot, packed)?;
         let encode_ms = elapsed_ms(started);
         let started = measuring.then(std::time::Instant::now);
         let (digest, work) = if observation_digest_enabled() {
@@ -206,8 +211,9 @@ fn image_batch_resources(snapshot: &WorldSnapshot) -> (BTreeMap<String, Resource
 pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_transport::Prepared<'_>) -> Result<(), String> {
     let measuring = measuring();
     let entity_poses = super::entity_pose_transport::Prepared::prepare(snapshot)?;
-    let pack_entities = entity_poses.is_some();
-    let encoded = encode_canonical(snapshot, pack_entities, measuring)?;
+    let particle_rows = super::particle_transport::Prepared::prepare(snapshot);
+    let packed = Packed { entities: entity_poses.is_some(), particles: particle_rows.is_some() };
+    let encoded = encode_canonical(snapshot, packed, measuring)?;
     let presentation_started = measuring.then(std::time::Instant::now);
     let (ui_tree, world_fields) = prepare_span_leases(&encoded.spans)?;
     let (resources, leases) = image_batch_resources(snapshot);
@@ -216,12 +222,12 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
     let envelope_started = measuring.then(std::time::Instant::now);
     envelope(
         project,
-        &Presentation(snapshot, ui_tree.has_lease(), &world_fields, pack_entities),
+        &Presentation(snapshot, ui_tree.has_lease(), &world_fields, packed),
         encoded.digest.as_deref(),
         save,
         (resources, &ui_tree),
         &world_fields,
-        entity_poses.as_ref(),
+        (entity_poses.as_ref(), particle_rows.as_ref()),
     )?;
     let envelope_ms = elapsed_ms(envelope_started);
     // Retire previous leases only after the complete envelope was written.
@@ -229,6 +235,7 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
     LEASES.with(|out| *out.borrow_mut() = leases);
     world_fields.commit();
     super::entity_pose_transport::Prepared::commit(entity_poses);
+    super::particle_transport::Prepared::commit(particle_rows);
     // A cleared/oversized UI must not leave its former large scratch allocation
     // or hash-prefix contents reachable indefinitely. Keep normal reuse while
     // the current complete canonical world still needs that capacity.
@@ -400,7 +407,7 @@ mod tests {
         let mut expected = serde_json::to_value(&snapshot).unwrap();
         expected.as_object_mut().unwrap().remove("ui_image_batches");
         let fields = super::super::world_transport::prepare(std::iter::empty(), epoch()).unwrap();
-        assert_eq!(serde_json::to_value(Presentation(&snapshot, false, &fields, false)).unwrap(), expected);
+        assert_eq!(serde_json::to_value(Presentation(&snapshot, false, &fields, Packed::default())).unwrap(), expected);
         let save = serde_json::value::to_raw_value(&serde_json::json!({"large":"x".repeat(64*1024)})).unwrap();
         for memory in [false, true] {
             INSTANCE_MEMORY.with(|v| v.set(memory));
@@ -634,11 +641,11 @@ mod tests {
         let mut snapshot = RUNTIME.with(|r| r.borrow().as_ref().unwrap().observe());
         snapshot.observations.insert("nested".into(),serde_json::json!({"ui":{"ui_image_batches":"retain"},"ui_image_batches":{"ui":"retain"},"escape":"\\\"\n中文","number":1e-220}));
         let mut encoded = Vec::new();
-        let (start, end) = span(&canonical(&mut encoded, &snapshot, false).unwrap(), "ui").unwrap();
+        let (start, end) = span(&canonical(&mut encoded, &snapshot, Packed::default()).unwrap(), "ui").unwrap();
         assert_eq!(encoded, serde_json::to_vec(&snapshot).unwrap());
         assert_eq!(&encoded[start..end], serde_json::to_vec(snapshot.ui.as_ref().unwrap()).unwrap());
         snapshot.ui = None;
-        assert!(span(&canonical(&mut encoded, &snapshot, false).unwrap(), "ui").is_none());
+        assert!(span(&canonical(&mut encoded, &snapshot, Packed::default()).unwrap(), "ui").is_none());
         assert_eq!(encoded, serde_json::to_vec(&snapshot).unwrap());
     }
     #[test]
@@ -706,7 +713,7 @@ mod tests {
         }
         let save = super::super::save_transport::prepare(None, true, epoch).unwrap();
         let fields = super::super::world_transport::prepare(std::iter::empty(), epoch).unwrap();
-        assert!(envelope("failed", &Fails, Some("digest"), &save, (BTreeMap::new(), &candidate), &fields, None).is_err());
+        assert!(envelope("failed", &Fails, Some("digest"), &save, (BTreeMap::new(), &candidate), &fields, (None, None)).is_err());
         drop(candidate);
         assert_eq!(ui(&first), old);
         let snapshot = RUNTIME.with(|r| r.borrow().as_ref().unwrap().observe());

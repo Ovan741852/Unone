@@ -58,6 +58,7 @@ const WEB_PRESENTATION_KEYS: &[&str] = &[
     "projected_material_profile",
     "physical_input",
     "runtime_backend",
+    "simulate_ahead",
     "job_policy",
     "spatial_backend",
     "interpolation",
@@ -289,6 +290,9 @@ fn web_only_fields(presentation: &PresentationSettings) -> Vec<&'static str> {
     }
     if presentation.runtime_backend == RuntimeBackend::Worker {
         keys.push("runtime_backend");
+    }
+    if presentation.simulate_ahead {
+        keys.push("simulate_ahead");
     }
     if presentation.interpolation {
         keys.push("interpolation");
@@ -683,6 +687,16 @@ mod tests {
         native_wgpu_export_gate(&quiet, Some(&startup)).unwrap();
         let worker = PresentationSettings { runtime_backend: RuntimeBackend::Worker, ..PresentationSettings::default() };
         assert!(native_wgpu_export_gate(&quiet, Some(&worker)).unwrap_err().to_string().contains("runtime_backend"));
+        assert!(!serde_json::to_string(&worker).unwrap().contains("simulate_ahead"), "an undeclared setting is not written");
+        let ahead = |extra: serde_json::Value| {
+            let mut value = json!({"simulate_ahead": true});
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<PresentationSettings>(value).unwrap().validate_renderer()
+        };
+        ahead(json!({"runtime_backend": "worker"})).unwrap();
+        assert!(ahead(json!({})).unwrap_err().to_string().contains("SIMULATE_AHEAD_WORKER_REQUIRED"));
+        let physical = json!({"runtime_backend": "worker", "physical_input": "ordered_physical_v1"});
+        assert!(ahead(physical).unwrap_err().to_string().contains("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED"));
         let workers = PresentationSettings {
             job_policy: JobPolicy { mode: JobMode::Workers, ..JobPolicy::default() },
             ..PresentationSettings::default()

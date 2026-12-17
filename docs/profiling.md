@@ -656,6 +656,11 @@ and the hidden entity objects are reused until the metadata itself changes. A
 pack may therefore hold zero poses; the crowd threshold counts visible and
 hidden sprites together.
 
+Sixteen or more live particles cross the same way in both modes: what the
+particles of a play share is JSON once as a style, and each particle is one row of
+numbers in memory. The host still receives the usual particle objects, rebuilt on
+first read. A digested snapshot keeps the canonical JSON.
+
 With `?unone_profile=1`, the official production host also records one `wake`
 event per admitted scheduler RAF in that same bounded profiler ring. The
 default limit is 256 events across all kinds; `unone_profile_limit=16..2048`

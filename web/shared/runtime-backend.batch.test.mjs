@@ -1,0 +1,48 @@
+// Several due ticks as one Worker command, over the real backend and Worker script with a fake WASM ABI.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {createRuntimeBackend} from './runtime-backend.mjs';
+const workerURL=new URL('./runtime-worker.js',import.meta.url),workerSource=fs.readFileSync(workerURL,'utf8');
+const heap=new Uint8Array(1<<20),OBSERVATION=65536,abi={frame:0,presenting:[],length:0};
+function publish(value){const bytes=new TextEncoder().encode(JSON.stringify(value));heap.set(bytes,OBSERVATION);abi.length=bytes.length;return 0;}
+const world=()=>({world:{frame:abi.frame,instances3d:{}}});
+const runtime={HEAPU8:heap,_unone_web_alloc:()=>0,_unone_web_observation_ptr:()=>OBSERVATION,_unone_web_observation_len:()=>abi.length,
+ _unone_web_load_project:()=>{abi.frame=0;return publish(world());},_unone_web_set_instance_transport:()=>publish(world()),
+ _unone_web_set_input_frame:()=>0,_unone_web_set_presenting:value=>{abi.presenting.push(value);},_unone_web_tick:()=>{abi.frame++;return publish(world());}};
+class VmWorker{
+ static last=null;
+ constructor(){
+  VmWorker.last=this;this.sent=[];
+  this.context=vm.createContext({URL,performance,location:{origin:'http://unone.test'},importScripts(){Object.assign(globalThis.Module,runtime);globalThis.Module.onRuntimeInitialized();},
+   postMessage:data=>setTimeout(()=>this.onmessage?.({data:structuredClone(data)}))});
+  new vm.Script(workerSource,{filename:workerURL.href,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER}).runInContext(this.context);
+ }
+ postMessage(message){this.sent.push(message);setTimeout(()=>this.context.onmessage({data:structuredClone(message)}));}
+ terminate(){}
+}
+test('a batch publishes every tick and only its last one presents; an idle Worker gets its command at once',async()=>{
+ const backend=await createRuntimeBackend({kind:'worker',url:'http://unone.test/runtime/unone-player.js',WorkerClass:VmWorker});
+ await backend.request({kind:'load',payload:{config:{}},seed:'42'});
+ const sent=VmWorker.last.sent.length,input={actions:[]};
+ const flight=backend.request({kind:'ticks',ticks:[{input,presenting:false},{input,presenting:false},{input,presenting:true}]});
+ assert.equal(VmWorker.last.sent.length,sent+1,'posted before request() returns');
+ const queued=backend.request({kind:'tick',input,presenting:true});
+ assert.equal(VmWorker.last.sent.length,sent+1,'one command in flight; the next waits its turn');
+ const published=await flight;
+ assert.deepEqual(published.map(value=>value.world.frame),[1,2,3]);assert.equal((await queued).world.frame,4);
+ assert.deepEqual(abi.presenting,[0,0,1,1]);assert.equal(backend.report().pending,0);
+ await assert.rejects(backend.request({kind:'ticks',ticks:[]}),/RUNTIME_COMMAND_INVALID/);
+ backend.close();
+});
+test('an answer waits for `after`: until then the last one stays current and nothing overtakes it',async()=>{
+ const backend=await createRuntimeBackend({kind:'worker',url:'http://unone.test/runtime/unone-player.js',WorkerClass:VmWorker,timeoutMs:60});
+ await backend.request({kind:'load',payload:{config:{}},seed:'42'});
+ const input={actions:[]},order=[];let draw;const drawn=new Promise(resolve=>{draw=resolve;});
+ const held=backend.request({kind:'tick',input,presenting:true},undefined,drawn).then(value=>{order.push('held');return value;});
+ const next=backend.request({kind:'tick',input,presenting:true}).then(value=>{order.push('next');return value;});
+ await new Promise(resolve=>setTimeout(resolve,120));
+ assert.deepEqual(order,[],'an answer that has come cannot time out');assert.equal(backend.report().pending,2);
+ draw();assert.deepEqual([(await held).world.frame,(await next).world.frame],[1,2]);assert.deepEqual(order,['held','next']);backend.close();
+});
