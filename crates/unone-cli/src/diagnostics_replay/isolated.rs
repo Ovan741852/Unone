@@ -107,7 +107,10 @@ fn wait(child: &mut Child, output: &Path, timeout_ms: u64) -> Result<Value> {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
                 if status.code() == Some(124) {
-                    return Ok(status_report("incomplete", "Worker watchdog deadline expired"));
+                    return Ok(status_report(
+                        "incomplete",
+                        "timeoutMs expired: the worker stopped itself before its parent did; no successful replay verdict",
+                    ));
                 }
                 return Ok(status_report(
                     "execution_failed",
