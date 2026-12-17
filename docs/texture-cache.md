@@ -1,6 +1,7 @@
 # Which images the GPU keeps
 
-An image on screen stays in GPU memory, whatever it costs: the frame needs it. The
+There is no limit on what a scene shows. An image on screen stays in GPU memory, whatever it
+costs: the frame needs it, and only a smaller file makes it cost less. The
 renderer chooses only what to keep of the images that are *not* on screen, so that
 they need no second upload (2 to 12 ms each) when they come back. One optional setting in
 `player.presentation.json` says how much memory that may take:
