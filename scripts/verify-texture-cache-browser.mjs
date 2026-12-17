@@ -142,7 +142,7 @@ try{
   try{
    await smoke.goto(url,{waitUntil:'networkidle'});await smoke.waitForFunction(()=>document.body.dataset.playerError||document.body.dataset.playerPerformance,null,{timeout:20000});
    let state=await smoke.evaluate(()=>({error:document.body.dataset.playerError,performance:JSON.parse(document.body.dataset.playerPerformance??'{}'),mode:document.body.dataset.playerRenderer}));
-   check(!state.error&&state.mode==='official'&&state.performance.backend.backend===backend&&state.performance.backend.viewport?.mode==='aspect-only',backend+': actual official startup reports aspect-only compatibility honestly');
+   check(!state.error&&state.mode==='official'&&state.performance.backend.backend===backend&&state.performance.backend.viewport?.mode==='physical',backend+': actual official startup gives the runtime the physical viewport');
    await smoke.setViewportSize({width:900,height:500});await smoke.waitForTimeout(650);
    state=await smoke.evaluate(()=>({error:document.body.dataset.playerError,performance:JSON.parse(document.body.dataset.playerPerformance??'{}')}));
    check(!state.error&&state.performance.texture_cache.decoded_texture_bytes_estimate===16384&&localErrors.length===0,backend+': real native resize keeps the old runtime and GPU sprite healthy');
