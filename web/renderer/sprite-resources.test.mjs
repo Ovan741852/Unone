@@ -76,7 +76,7 @@ test('unchanged100A/B switches reuse two resources; shader failure retires stage
  const f=fixture();try{for(const asset of ['a','b']){const l=f.pool.public.prepare({id:asset,asset,material_id:'test',material:definition(.25)});await l.readyPromise;}
   for(let i=0;i<100;i++)assert(f.presenter.draw(world(entity(i%2?'b':'a'))));assert.equal(f.loads.length,2);assert.equal(f.uploads.length,2);assert.equal(f.compiles.length,2);
  }finally{f.dispose();}
- const bad=fixture({failCompile:true});try{const l=bad.pool.public.prepare({id:'1',asset:'a'});await assert.rejects(l.readyPromise,/COMPILE_FAILED/);assert.equal(l.state,'error');assert.equal(bad.pool.metrics().gpu_reserved_bytes_estimate,0);assert.equal(bad.pool.public.takeUpdates().resources[0].state,'error');}finally{bad.dispose();}
+ const bad=fixture({failCompile:true});try{const l=bad.pool.public.prepare({id:'1',asset:'a'});assert.deepEqual(bad.pool.images(),{loading:['a'],failed:[]});await assert.rejects(l.readyPromise,/COMPILE_FAILED/);assert.equal(l.state,'error');assert.equal(bad.pool.images().loading.length,0);assert.equal(bad.pool.images().failed[0].id,'a');assert.match(bad.pool.images().failed[0].error,/COMPILE_FAILED/);assert.equal(bad.pool.metrics().gpu_reserved_bytes_estimate,0);assert.equal(bad.pool.public.takeUpdates().resources[0].state,'error');}finally{bad.dispose();}
 });
 
 test('managed material source/defaults stay captured while resolved instance values remain independent',async()=>{

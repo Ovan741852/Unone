@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDeveloperAPI} from './api.js';
+import {AFTER_STOP,createDeveloperAPI,describeFailure} from './api.js';
 test('asset usages join cached source evidence with live nodes, aliases and nearest component without ticking',async()=>{
  let loads=0,ticks=0,core=0;
  const source={version:1,project_root:'fixture',assets:{'texture://button':'button.png','texture://alias':'button.png'},references:[{asset_ids:['texture://alias'],path:'ui/other.luau',line:7,kind:'literal',evidence:'other page'}],unresolved:[{path:'main.luau',line:9,kind:'dynamic_asset_expression'}],source_files:[],scope:{scan_complete:true,runtime_complete:false}};
@@ -85,4 +85,64 @@ test('screenshot validates dimensions before readback and never ticks',async()=>
  const result=(await api.request({method:'screenshot',max_width:640}));
  assert.equal(result.ok,true);assert.equal(result.value.max_height,720);
  assert.equal(result.value.frame,7);assert.equal(captures,1);assert.equal(ticks,0);assert.deepEqual(result.effects,[]);
+});
+
+// A thrown runtime error is the engine's JSON result; this one is what a script handing geometry3d a bad vertex gave.
+const thrown=()=>Error(JSON.stringify({diagnostic:{code:'LUAU_RUNTIME_ERROR',explanation:'runtime error: GEOMETRY3D_INVALID: vertex 7 (z=3) is out of range\nstack traceback:\n\t[C]: in ?\n\t[string "scripts/main.luau"]:50526: in function \'publish\'',facts:{message:'runtime error: GEOMETRY3D_INVALID again',runtime:'Luau',script:'scripts/main.luau'},source:null}}));
+test('after the player stops every refusal names the cause, and cached reads still answer',async()=>{
+ const failure=describeFailure(thrown(),312);
+ assert.deepEqual([failure.code,failure.file,failure.line,failure.frame],['LUAU_RUNTIME_ERROR','scripts/main.luau',50526,312]);assert.equal('facts'in failure,false,'nothing is said twice');
+ let drew=0;const snapshot={world:{frame:312,entities:[],observations:{screen:'battle'}}};
+ const api=createDeveloperAPI({getFailure:()=>failure,getSnapshot:()=>snapshot,getPaused:()=>false,getStats:()=>null,capture(){drew++;throw Error('UI_SCROLL_DISPOSED');}},{console:()=>[],network:()=>[]});
+ for(const request of [{method:'screenshot'},{method:'pause',paused:true},{method:'snapshot'},{method:'restart'}]){
+  const result=await api.request(request);assert.equal(result.ok,false);assert.equal(result.diagnostics[0].code,'PLAYER_STOPPED');
+  assert.match(result.diagnostics[0].explanation,/stopped at frame 312: LUAU_RUNTIME_ERROR: GEOMETRY3D_INVALID: vertex 7/);assert.equal(result.diagnostics[0].facts.cause.line,50526);
+ }
+ assert.equal(drew,0,'nothing is asked of a disposed renderer');
+ const status=(await api.request({method:'status'})).value;assert.equal(status.state,'stopped');assert.equal(status.cause.code,'LUAU_RUNTIME_ERROR');assert.equal(status.images,null);
+ for(const method of AFTER_STOP.filter(m=>!['assets','asset.usages'].includes(m)))assert.equal((await api.request({method})).ok,true,method);
+});
+test('an operation that stops the player reports that stop, and a failed step names the script line',async()=>{
+ let failure=null;const host={getFailure:()=>failure,getSnapshot:()=>({world:{frame:4}}),getPaused:()=>true,tick(){throw thrown();},draw(){}};
+ const api=createDeveloperAPI(host,{});
+ const step=await api.request({method:'step'});assert.equal(step.diagnostics[0].code,'LUAU_RUNTIME_ERROR');assert.match(step.diagnostics[0].explanation,/^GEOMETRY3D_INVALID: vertex 7/);assert.deepEqual(step.diagnostics[0].facts,{frame:4,file:'scripts/main.luau',line:50526});
+ host.tick=()=>{failure=describeFailure(thrown(),4);throw Error('UI_SCROLL_DISPOSED');};
+ assert.equal((await api.request({method:'step'})).diagnostics[0].code,'PLAYER_STOPPED');
+});
+test('a failed step stays visible until one works',async()=>{
+ let works=false,paused=true;const host={getSnapshot:()=>({world:{frame:4}}),getPaused:()=>paused,getTickRate:()=>paused?null:0,tick(){if(!works)throw thrown();},draw(){},capture:async()=>({frame:4,complete:true})};
+ const api=createDeveloperAPI(host,{}),status=async()=>(await api.request({method:'status'})).value;
+ assert.equal((await status()).failed_step,null);assert.equal((await status()).hint,null);
+ const step=await api.request({method:'step'});assert.match(step.effects[0].reason,/still from before it/);
+ let now=await status();assert.deepEqual([now.state,now.cause,now.failed_step.code,now.failed_step.line],['paused',null,'LUAU_RUNTIME_ERROR',50526]);assert.match(now.hint,/last step failed.*resuming would stop the player/);
+ const shot=await api.request({method:'screenshot'});assert.equal(shot.ok,true);assert.equal(shot.diagnostics[0].code,'LAST_STEP_FAILED');assert.match(shot.diagnostics[0].explanation,/LUAU_RUNTIME_ERROR: GEOMETRY3D_INVALID/);
+ works=true;assert.equal((await api.request({method:'step'})).ok,true);assert.equal((await status()).failed_step,null);
+ paused=false;assert.match((await status()).hint,/not stuck.*animation frames/);
+});
+test('tools.invoke says what is missing and when its effect shows',async()=>{
+ const host={getSnapshot:()=>({world:{frame:7}}),getPaused:()=>true,draw(){},acceptSnapshot(){},coreRequest:async request=>{
+  if(request.method==='invoke'&&request.id==='gone')throw Error(JSON.stringify({diagnostic:{code:'DEBUG_INVOKE_FAILED',explanation:'DEBUG_CONTROL_NOT_FOUND. No callback ran, so nothing changed.',facts:{callback_started:false}}}));
+  return {tools:{revision:3,controls:[]},observation:{world:{frame:7}},performance:{}};}};
+ const api=createDeveloperAPI(host,{}),why=async request=>(await api.request({method:'tools.invoke',...request})).diagnostics[0].explanation;
+ assert.match(await why({revision:3}),/id is missing.*tools\.list/);assert.match(await why({id:'fx.palm'}),/revision is missing.*tools\.list/);assert.match(await why({id:'fx.palm',revision:3,value:1}),/only for a checkbox/);
+ const ran=await api.request({method:'tools.invoke',id:'fx.palm',revision:3});assert.deepEqual(Object.keys(ran.value),['frame','tools','next']);assert.match(ran.value.next,/after the next tick: step/);
+ assert.deepEqual((await api.request({method:'tools.invoke',id:'gone',revision:3})).effects,[],'nothing ran, so there is nothing to inspect');
+});
+test('a typo lists what exists',async()=>{
+ const api=createDeveloperAPI({getSnapshot:()=>({world:{frame:0}})},{});
+ assert.match((await api.request({method:'screnshot'})).diagnostics[0].explanation,/"screnshot" is not a method.*status.*screenshot/);
+ assert.match((await api.request({method:'screenshot',width:640})).diagnostics[0].explanation,/screenshot does not take width; it takes max_width, max_height, wait_ms/);
+ assert.match((await api.request({method:'status',now:true})).diagnostics[0].explanation,/status does not take now; it takes no fields/);
+ const description=(await api.request({method:'describe'})).value;assert.equal(description.start_with,'status');assert.deepEqual(description.after_stop,AFTER_STOP);assert.equal(description.after_failed_start.includes('hierarchy'),false);
+ assert.deepEqual(Object.keys(description.purposes).sort(),Object.keys(description.methods).sort(),'every method says what it is for');
+});
+test('a picture with parts missing says which, and the wait is bounded',async()=>{
+ const asked=[];let value={frame:1,complete:true,waited_ms:0,images:{loading:[],failed:[]}};
+ const api=createDeveloperAPI({getSnapshot:()=>({world:{frame:1}}),capture:async options=>{asked.push(options.wait_ms);return value;}},{});
+ assert.deepEqual((await api.request({method:'screenshot'})).diagnostics,[]);
+ value={frame:1,complete:false,waited_ms:40,images:{loading:['texture://wolf'],failed:[{id:'texture://palm',error:'IMAGE_LOAD_FAILED'}]}};
+ const partial=await api.request({method:'screenshot',wait_ms:40});assert.equal(partial.ok,true);assert.equal(partial.diagnostics[0].code,'SCREENSHOT_INCOMPLETE');
+ assert.match(partial.diagnostics[0].explanation,/Failed to load: texture:\/\/palm \(IMAGE_LOAD_FAILED\)\. Still loading: texture:\/\/wolf/);
+ assert.deepEqual(asked,[5000,40]);
+ for(const wait_ms of [-1,1.5,30001,'40'])assert.equal((await api.request({method:'screenshot',wait_ms})).ok,false);
 });

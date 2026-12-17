@@ -63,6 +63,9 @@ test('a failure after the first frame shows the screen again over the stopped ga
  screen.ready();screen.fail('TICK_FAILED: boom');later.forEach(work=>work());
  assert.equal(root.hidden,false,'the pending hide does not run after the failure');assert.equal(root.attributes['aria-hidden'],undefined);
  assert.equal(parts.label.textContent,'The game stopped');assert.equal(parts.error.textContent,'TICK_FAILED: boom');
+ screen.fail(JSON.stringify({diagnostic:{code:'LUAU_RUNTIME_ERROR',explanation:'runtime error: boom\nstack traceback:\n\t[string "main"]:3'}}));
+ assert.equal(parts.error.textContent,'LUAU_RUNTIME_ERROR: runtime error: boom\nstack traceback:\n\t[string "main"]:3','words, not the engine\'s JSON');
+ screen.fail('{not json');assert.equal(parts.error.textContent,'{not json');
  assert.equal(JSON.parse(body.dataset.playerStartup).failed_step,null);
 });
 

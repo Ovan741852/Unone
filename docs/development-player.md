@@ -78,12 +78,29 @@ depend on the development registration branch.
 
 Web exposes `window.unoneDeveloper.request(request)` and, on supporting browsers,
 the WebMCP `unone_developer_request` tool. The human panel uses that same API.
-There is no arbitrary JavaScript/Lua eval console. Start with `describe`, then
-`tools.list`, then `tools.invoke` using the returned ID/revision. Responses use
-`{ok,value,diagnostics,effects}`. Unknown methods/fields fail.
+There is no arbitrary JavaScript/Lua eval console. Start with `status`, then
+`describe`, then `tools.list`, then `tools.invoke` using the returned ID/revision.
+Responses use `{ok,value,diagnostics,effects}`. An unknown method or field fails
+and lists the ones that exist.
+
+`window.unoneDeveloper` appears when the game starts running, or when it failed to
+start. While it is missing, the player is still loading (or the page is a production
+export): wait for it before the first request. A hidden page is never drawn, so its first
+frame, and this API, wait until the browser shows it; the startup screen and the console
+(`UNONE_PAGE_NOT_DRAWN`) then say so. Showing the page, or a browser screenshot of it, is enough.
+
+**When the player stopped** (a script error, content the runtime rejected, a lost
+renderer), it has released its renderer and UI. Every method that needs them then
+fails with `PLAYER_STOPPED`: the explanation and `facts.cause` carry the *first*
+error (code, explanation, file, line, frame), not what failed after it. The methods
+that read what the page already holds still answer: `status`, `describe`, `console`,
+`network`, `journal` and, unless it stopped before its first frame, `hierarchy`,
+`observations`, `assets`, `asset.usages`. Nothing ticks again until the cause is
+fixed and the page reloaded.
 
 | Method | Useful evidence / action |
 | --- | --- |
+| `status` | `state` (`running`, `paused`, `stopped`), `frame`, the `cause` of a stop, `failed_step` (the last `step`'s error: the game still looks paused and well, but resuming would stop it), a `hint` when something needs explaining, `ticks_per_second` (Web) over the last two seconds of running (60 at full speed), `images` a drawn frame asked for and does not have (`loading` IDs; `failed` IDs with the error), and `recovered_errors`. |
 | `snapshot`, `hierarchy` | Actual world/component data and UI tree. Entity roots are flat until the engine has a parenting contract. |
 | `console` | Game trace and Web console/error events. Browser entries and returned game logs retain the latest 200; engine trace is bounded to roughly 512 and individual game messages to 8192 bytes. |
 | `network` | Last 200 resource timings, sizes, available status codes. No request bodies/headers. Zero transfer size is ambiguous (cache/restricted timing). |
@@ -92,8 +109,8 @@ There is no arbitrary JavaScript/Lua eval console. Start with `describe`, then
 | `profile.stop` | Freeze the core and host measurement windows and remove the Lua interrupt hook; does not pause gameplay. |
 | `instances.transport` | Web-only A/B control: `mode: "memory"` or `"json"`. Republish and redraw the same frame without advancing gameplay. |
 | `memory` | Luau used bytes; Web WASM capacity and optional JS heap separately. WASM capacity is not live usage. No invented native RSS or GPU byte totals. |
-| `tools.list`, `tools.invoke` | Discover and invoke the exact Lua controls shown to humans. |
-| `pause`, `step` | Pause/resume; advance 1..120 exact ticks only while paused. |
+| `tools.list`, `tools.invoke` | Discover and invoke the exact Lua controls shown to humans. Pass the `revision` `tools.list` returned. The answer is the frame and the tools; what the tool asks of the game shows after the next tick. |
+| `pause`, `step` | Pause/resume; advance 1..120 exact ticks only while paused. Use these to reach a moment: a page the browser is not showing runs only a few ticks a second, so waiting does not pass game time. |
 | `input` | Validate and queue one normalized input frame without advancing time. |
 | `bloom` | Web renderer toggle. CLI primitive preview returns `CAPABILITY_UNAVAILABLE`; restarting cannot enable it. |
 | `journal` | Last 200 tool/control requests, frame and outcome; failed callbacks may have partial effects. |
@@ -146,18 +163,27 @@ with detection for older navigator-based implementations.
 ### On-demand viewport screenshots (Web and native)
 
 Both development hosts expose `{ "method": "screenshot", "max_width": 1280,
-"max_height": 720 }` through the same API and the panel's **截圖** button.
-Dimensions are optional integer bounds (16–2048); aspect ratio is preserved and
-small viewports are not upscaled. Unknown fields and unsupported captures fail.
-The result contains a PNG `data_url`, `width`, `height`, simulation `frame`,
-`observation_digest`, `host`, `source`, `scope: "game_viewport"`, and
-`includes_ui: false`. It excludes DOM UI, developer panels and desktop chrome.
-Use hierarchy/UI state separately; this is not a full-window screenshot.
+"max_height": 720, "wait_ms": 5000 }` through the same API and the panel's
+**截圖** button. Dimensions are optional integer bounds (16–2048); aspect ratio is
+preserved and small viewports are not upscaled. Unknown fields and unsupported
+captures fail. The result contains a PNG `data_url`, `width`, `height`, simulation
+`frame`, `observation_digest`, `host`, `source`, `scope: "game_viewport"`,
+`includes_ui`, `complete`, `waited_ms` and `images`. `includes_ui` is true on the
+Web player, whose renderer draws the game UI into the game canvas, and false on the
+native preview. Developer panels, page elements and desktop chrome are never included.
+
+Images load when a frame first draws something that uses them, and until then that
+thing is missing or stands in as a plain shape. On the Web a screenshot therefore
+draws again until every image its frame asks for is there, for at most `wait_ms`
+(0–30000, default 5000; 0 captures at once). `complete: false`, with a
+`SCREENSHOT_INCOMPLETE` diagnostic naming the images still loading or failed, means
+the picture lacks them: do not judge an effect from it. Only a paused game keeps
+the frame while it waits, so pause before capturing a short effect.
 
 Web calls `window.unoneDeveloper.request(...)`; native accepts the same JSON at
 its loopback `/request` endpoint. AI may decode the returned base64 PNG directly.
 Pause first when comparing captures and state. Capture does not advance simulation
-or execute Lua. Web renders then reads the canvas immediately; native renders the
+or execute Lua. Web renders then reads the canvas right after the last draw; native renders the
 same vertex/draw path to an offscreen target. GPU readback/PNG encoding occurs only
 on request, can stall that request, and is not part of normal frame processing.
 This adds no screenshot dependency or API to production Web exports.

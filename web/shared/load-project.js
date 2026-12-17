@@ -202,6 +202,11 @@ export function loadProject(module,payload,seed=42n,data=[]) {
   const address=module._unone_web_alloc(bytes.length);module.HEAPU8.set(bytes,address);
   const status=module._unone_web_load_project(address,bytes.length,seed);
   const observation=readObservation(module);
-  if(status!==0){const error=new Error(`HOST_PROJECT_REJECTED: ${JSON.stringify(observation)}`);error.result=observation;throw error;}
+  if(status!==0){
+    // The cause in words: a reader, or a channel that drops JSON, gets the engine's code and explanation.
+    const cause=observation?.diagnostic??observation?.diagnostics?.[0];
+    const error=new Error(`HOST_PROJECT_REJECTED: ${cause?`${cause.code}: ${cause.explanation}`:JSON.stringify(observation)}`);
+    error.code='HOST_PROJECT_REJECTED';error.result=observation;throw error;
+  }
   return observation;
 }

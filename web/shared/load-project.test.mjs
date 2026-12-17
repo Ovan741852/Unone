@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assembleProject,payloadDataSources,readObservation,textureCatalog} from './load-project.js';
+import {assembleProject,loadProject,payloadDataSources,readObservation,textureCatalog} from './load-project.js';
+import {playerErrorDetail} from './player-errors.mjs';
 test('a production payload stages its data assets, entry bytecode and module bytecode',()=>{
   const payload={data_assets:[{id:'map',source:'map.bin'}],script_bytecode:{source:'script.luaubc'},script_module_bytecode:{source:'script-modules.luaubc'}};
   assert.deepEqual(payloadDataSources(payload),[{id:'map',source:'map.bin'},{id:'unone:script-bytecode',source:'script.luaubc'},
@@ -25,6 +26,13 @@ test('observation decoding borrows the current heap without copying and releases
  module.HEAPU8.fill(0);assert.deepEqual(first,value,'JSON result must not alias the borrowed heap');
  publish({world:{text:'new heap after WASM memory growth'}});assert.equal(readObservation(module).world.text,'new heap after WASM memory growth');
  assert.equal(pointerReads,2);assert.equal(lengthReads,2);assert.equal(copies,0);
+});
+test('a rejected project says why in words, and the error channel keeps them',()=>{
+ const rejected={diagnostic:{code:'SCENE_INVALID',explanation:'unknown field `erosion_keys`, expected one of `color`'}},bytes=new TextEncoder().encode(JSON.stringify(rejected));
+ const module={HEAPU8:new Uint8Array(4096),_unone_web_alloc:()=>2048,_unone_web_load_project:()=>1,_unone_web_observation_ptr:()=>0,_unone_web_observation_len:()=>bytes.length};module.HEAPU8.set(bytes);
+ let error;try{loadProject(module,{config:{}});}catch(value){error=value;}
+ assert.equal(error.message,'HOST_PROJECT_REJECTED: SCENE_INVALID: unknown field `erosion_keys`, expected one of `color`');assert.deepEqual(error.result,rejected);
+ const event=playerErrorDetail(error,{phase:'startup'});assert.equal(event.code,'HOST_PROJECT_REJECTED');assert.match(event.message,/SCENE_INVALID: unknown field `erosion_keys`/);
 });
 test('the sprite catalog keeps only declared textures from the loaded manifest',async()=>{
   const manifest={version:1,assets:[{id:'texture://a',kind:'texture2d',source:'a.png'},{id:'mesh://b',kind:'mesh3d',source:'b.glb'}]};

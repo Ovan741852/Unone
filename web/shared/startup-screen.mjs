@@ -22,6 +22,12 @@ export const STARTUP_STEPS=Object.freeze(STEPS.map(([id,label,weight])=>Object.f
 const TOTAL_WEIGHT=STARTUP_STEPS.reduce((sum,step)=>sum+step.weight,0);
 const lower=text=>text[0].toLowerCase()+text.slice(1);
 
+// A runtime error's message is the engine's JSON result; the screen shows its code and explanation.
+function failureText(reason){
+ const raw=String(reason?.message??reason);
+ if(raw.trimStart().startsWith('{'))try{const {code,explanation}=JSON.parse(raw).diagnostic;if(code&&explanation)return `${code}: ${explanation}`;}catch{}
+ return raw;
+}
 export function createStartupScreen({root=null,body=null,boot=0,now=()=>performance.now(),hideDelayMs=300,schedule=(work,ms)=>setTimeout(work,ms)}={}){
  // ms: when the step completed; started_ms: when it began. Both relative to boot (window.playerBoot).
  const steps=new Map(STARTUP_STEPS.map(step=>[step.id,{...step,state:'pending',fraction:0,done:null,total:null,ms:null,started:null}]));
@@ -72,7 +78,7 @@ export function createStartupScreen({root=null,body=null,boot=0,now=()=>performa
   // A startup failure names its step; a failure after the first frame shows the screen again.
   fail(reason){
    if(state==='loading')failedStep=current()?.id??null;
-   state='failed';message=String(reason?.message??reason);
+   state='failed';message=failureText(reason);
    root?.removeAttribute?.('aria-hidden');render();
   },
   report,

@@ -23,6 +23,10 @@ pub struct CaptureRequest {
     max_width: u32,
     #[serde(default = "default_height")]
     max_height: u32,
+    /// The Web host waits this long for images still loading. This renderer
+    /// draws no image, so every capture is complete and nothing is waited for.
+    #[serde(default, rename = "wait_ms")]
+    _wait_ms: u32,
 }
 impl CaptureRequest {
     fn size(&self, width: u32, height: u32) -> Result<(u32, u32), String> {
@@ -54,7 +58,7 @@ impl super::Renderer {
         }
         let png_bytes = encode_png(&pixels, width, height)?;
         Ok(
-            json!({"host":"native","mime_type":"image/png","width":width,"height":height,"frame":snapshot.frame,"observation_digest":unone_engine::observation_digest(snapshot).map_err(|e|e.to_string())?,"data_url":format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png_bytes)),"scope":"game_viewport","includes_ui":false,"source":"native_renderer","note":"Fresh render of this simulation frame using the same native draw path; no tick, desktop chrome or developer panel. Native renderer capabilities may differ from Web."}),
+            json!({"host":"native","mime_type":"image/png","width":width,"height":height,"frame":snapshot.frame,"complete":true,"waited_ms":0,"images":{"loading":[],"failed":[]},"observation_digest":unone_engine::observation_digest(snapshot).map_err(|e|e.to_string())?,"data_url":format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png_bytes)),"scope":"game_viewport","includes_ui":false,"source":"native_renderer","note":"Fresh render of this simulation frame using the same native draw path; no tick, desktop chrome or developer panel. Native renderer capabilities may differ from Web."}),
         )
     }
     /// Draw into an offscreen texture of the surface format and read it back
@@ -128,7 +132,8 @@ mod tests {
     use super::*;
     #[test]
     fn capture_limits_keep_aspect_and_fail_on_typos() {
-        let request: CaptureRequest = serde_json::from_value(json!({"method":"screenshot","max_width":640,"max_height":480})).unwrap();
+        let request: CaptureRequest =
+            serde_json::from_value(json!({"method":"screenshot","max_width":640,"max_height":480,"wait_ms":250})).unwrap();
         assert_eq!(request.size(1920, 1080).unwrap(), (640, 360));
         assert!(serde_json::from_value::<CaptureRequest>(json!({"method":"screenshot","width":640})).is_err());
         let invalid: CaptureRequest = serde_json::from_value(json!({"method":"screenshot","max_width":9000})).unwrap();

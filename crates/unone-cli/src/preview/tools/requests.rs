@@ -16,6 +16,13 @@ pub struct State {
     journal: Vec<Value>,
     sequence: u64,
 }
+/// Every method, as `describe` lists them and a wrong one is answered with.
+const METHODS: [&str; 22] = [
+    "status", "jobs", "profile.start", "profile.stop", "memory.sample", "memory.report", "memory.reset", "screenshot", "describe",
+    "snapshot", "observations", "hierarchy", "console", "network", "profile", "memory", "tools.list", "tools.invoke", "pause", "step",
+    "input", "journal",
+];
+
 /// The fields each method accepts; None for an unknown method.
 fn allowed_fields(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
@@ -27,8 +34,8 @@ fn allowed_fields(method: &str) -> Option<&'static [&'static str]> {
         "bloom" => &["method", "enabled"],
         "memory.sample" => &["method", "label", "collect", "warmup"],
         "memory.report" | "memory.reset" => &["method"],
-        "profile.stop" | "describe" | "snapshot" | "observations" | "hierarchy" | "console" | "network" | "jobs" | "profile" | "memory"
-        | "tools.list" | "journal" => &["method"],
+        "profile.stop" | "status" | "describe" | "snapshot" | "observations" | "hierarchy" | "console" | "network" | "jobs" | "profile"
+        | "memory" | "tools.list" | "journal" => &["method"],
         _ => return None,
     })
 }
@@ -55,10 +62,14 @@ impl State {
     pub fn request(&mut self, runtime: &mut EngineRuntime, request: Value) -> Value {
         let method = request["method"].as_str().unwrap_or("");
         let Some(allowed) = allowed_fields(method) else {
-            return failure("DEVELOPER_REQUEST_INVALID", "Unknown method; use describe");
+            let explanation = format!("{} is not a method. Send {{method:'...'}} with one of: {}", request["method"], METHODS.join(", "));
+            return failure("DEVELOPER_REQUEST_INVALID", &explanation);
         };
-        if !request.as_object().is_some_and(|v| v.keys().all(|k| allowed.contains(&k.as_str()))) {
-            return failure("DEVELOPER_REQUEST_INVALID", "Unknown field");
+        let unknown: Vec<_> =
+            request.as_object().into_iter().flat_map(|v| v.keys()).filter(|k| !allowed.contains(&k.as_str())).map(String::as_str).collect();
+        if !unknown.is_empty() {
+            let takes = if allowed.len() > 1 { allowed[1..].join(", ") } else { "no fields".into() };
+            return failure("DEVELOPER_REQUEST_INVALID", &format!("{method} does not take {}; it takes {takes}", unknown.join(", ")));
         }
         let mutating = is_mutating(method);
         let result = match self.run(runtime, method, &request) {
@@ -93,6 +104,10 @@ impl State {
     fn run(&mut self, runtime: &mut EngineRuntime, method: &str, request: &Value) -> anyhow::Result<Value> {
         Ok(match method {
             "describe" => describe(),
+            // The companion answers only while the game runs: one that stops on an error exits and prints it.
+            "status" => {
+                json!({"state":if self.paused {"paused"} else {"running"},"frame":runtime.current_frame(),"cause":null,"images":{"loading":[],"failed":[]}})
+            }
             "jobs" => {
                 json!({"runtime":runtime.jobs_report(),"host":{"backend":"native"},"note":"Timing does not affect next-tick delivery; source paths and job IDs join runtime traces."})
             }
@@ -126,7 +141,8 @@ impl State {
             "tools.invoke" => {
                 let mut value = request.clone();
                 value["method"] = json!("invoke");
-                runtime.preview_request(serde_json::from_value(value)?).map_err(|e| anyhow::anyhow!(e.explanation))?
+                let data = runtime.preview_request(serde_json::from_value(value)?).map_err(|e| anyhow::anyhow!(e.explanation))?;
+                json!({"frame":runtime.current_frame(),"tools":data["tools"],"next":"The tool ran. What it asks the game to do shows after the next tick: step, then look."})
             }
             "bloom" => {
                 anyhow::bail!(
@@ -185,7 +201,7 @@ impl State {
 }
 
 fn describe() -> Value {
-    json!({"version":1,"host":"native","renderer":"cli-primitive-preview","methods":["jobs","profile.start","profile.stop","memory.sample","memory.report","memory.reset","screenshot","describe","snapshot","observations","hierarchy","console","network","profile","memory","tools.list","tools.invoke","pause","step","input","journal"],"presentation":{"bloom":"unsupported by this CLI primitive renderer; use the separate native player for configured Bloom"},"unavailable":["instances.transport","bloom","bloom.toggle","js_heap","wasm_linear_memory","browser_network"],"semantics":"Same native runtime, between-tick commands. Lua callbacks are not transactional."})
+    json!({"version":1,"host":"native","renderer":"cli-primitive-preview","start_with":"status","methods":METHODS,"presentation":{"bloom":"unsupported by this CLI primitive renderer; use the separate native player for configured Bloom"},"unavailable":["instances.transport","bloom","bloom.toggle","js_heap","wasm_linear_memory","browser_network"],"semantics":"Same native runtime, between-tick commands. Lua callbacks are not transactional."})
 }
 
 fn snapshot(runtime: &mut EngineRuntime) -> anyhow::Result<Value> {
@@ -251,6 +267,7 @@ mod tests {
         let revision = tools["value"]["revision"].as_u64().unwrap();
         let result = state.request(&mut runtime, json!({"method":"tools.invoke","id":"fixture.bump","revision":revision}));
         assert_eq!(result["ok"], true);
+        assert_eq!((&result["value"]["frame"], result["value"]["tools"]["revision"].is_u64()), (&json!(0), true));
         assert_eq!(runtime.observe().observations["debug_bump"], 1);
         assert_eq!(runtime.observe().frame, 0);
         assert_eq!(state.request(&mut runtime, json!({"method":"step"}))["ok"], false);
@@ -272,6 +289,14 @@ mod tests {
         assert_eq!(sample["value"]["samples"][0]["collected"], false);
         assert_eq!(state.request(&mut runtime, json!({"method":"memory.sample","label":"idle","collect":"yes"}))["ok"], false);
         assert_eq!(state.request(&mut runtime, json!({"method":"memory.reset"}))["value"]["samples"], json!([]));
-        assert_eq!(state.request(&mut runtime, json!({"method":"pause","paused":false,"typo":1}))["ok"], false);
+        let typo = state.request(&mut runtime, json!({"method":"pause","paused":false,"typo":1}));
+        assert_eq!(typo["diagnostics"][0]["explanation"], "pause does not take typo; it takes paused");
+        let unknown = state.request(&mut runtime, json!({"method":"screnshot"}));
+        assert!(unknown["diagnostics"][0]["explanation"].as_str().unwrap().contains("\"screnshot\" is not a method"), "{unknown}");
+        assert!(unknown["diagnostics"][0]["explanation"].as_str().unwrap().contains("screenshot"), "{unknown}");
+        let status = state.request(&mut runtime, json!({"method":"status"}));
+        assert_eq!((&status["value"]["state"], &status["value"]["frame"]), (&json!("paused"), &json!(3)));
+        // Every listed method is one the panel server answers; capture happens beside the window.
+        assert!(METHODS.iter().all(|method| *method == "screenshot" || allowed_fields(method).is_some()));
     }
 }

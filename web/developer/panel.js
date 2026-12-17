@@ -189,7 +189,9 @@ export function mountPanel(api){
   async function refresh(force=false){
     if(!open)return; const generation=++refreshGeneration;
     const [toolResult,profile]=await Promise.all([api.request({method:'tools.list'}),api.request({method:'profile'})]);
-    if(generation!==refreshGeneration||!open)return; if(!toolResult.ok||!profile.ok){status.textContent='等待 runtime：'+JSON.stringify((toolResult.ok?profile:toolResult).diagnostics);return;}
+    if(generation!==refreshGeneration||!open)return; const stopped=[toolResult,profile].flatMap(r=>r.diagnostics).find(d=>d.code==='PLAYER_STOPPED');
+    if(stopped){root.querySelector('.dev-sim-state').textContent='模擬已停止';for(const method of ['pause','step'])root.querySelector(`[data-method="${method}"]`).disabled=true;status.textContent=stopped.explanation;status.dataset.error='true';return;}
+    if(!toolResult.ok||!profile.ok){status.textContent='等待 runtime：'+JSON.stringify((toolResult.ok?profile:toolResult).diagnostics);return;}
     const tools=toolResult.value,p=profile.value;
     supportsAssets=p.host!=='native';
     root.querySelector('header small').textContent=p.host==='native'?'UNONE / NATIVE DEVELOPMENT':'UNONE / WEB DEVELOPMENT';

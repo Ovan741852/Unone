@@ -691,6 +691,16 @@ export async function createThreeRenderer(canvas, options = {}) {
     startupPresentation,
     spriteResources:spriteResources?.public??Object.freeze({prepare(){throw Error('SPRITE_RESOURCE_BACKEND_UNSUPPORTED');},reset(){},takeUpdates(){return {resources:[],appearances:[]};}}),
     async ready() { await Promise.all([...meshAssets.values(),...textureRecords.values()].map(r=>r.promise));await spriteResources?.ready(); for(const r of [...meshAssets.values(),...textureRecords.values()]) if(r.error) throw r.error; },
+    // What drawn frames asked for and do not have, by asset id: draw() says only that something is missing.
+    images(){
+      const sprites=spriteResources?.images()??{loading:[],failed:[]},loading=[...sprites.loading],failed=[...sprites.failed];
+      for(const [id,record]of [...textureRecords,...meshAssets]){
+        if(record.error)failed.push({id,error:String(record.error.message??record.error)});
+        else if(!record.texture&&!record.geometry)loading.push(id);
+      }
+      if(environment?.loading)loading.push('lighting.environment');
+      return {loading,failed};
+    },
     clearTextures,
     attachPresentation,
     dispose,

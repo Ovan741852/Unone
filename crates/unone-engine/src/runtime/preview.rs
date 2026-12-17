@@ -197,6 +197,7 @@ impl EngineRuntime {
     /// Runs a developer tool's callback: a button press, or a checkbox set to
     /// `value`. The tools must be at `revision`.
     fn invoke_tool(&mut self, id: &str, revision: u64, value: Option<bool>) -> Result<(), Box<Diagnostic>> {
+        let mut started = false;
         let result = (|| -> mlua::Result<()> {
             let (callback, checkbox) = {
                 let tools = self.cells.debug_tools.borrow();
@@ -217,6 +218,7 @@ impl EngineRuntime {
             // leave Lua/game changes; do not promise rollback of a Lua heap.
             #[cfg(feature = "dev-tools")]
             let _watch = script_watchdog::watch(&self.script.lua, "A developer tool callback", script_watchdog::limit(&self.config));
+            started = true;
             callback.call::<()>(value)?;
             if checkbox {
                 self.cells.debug_tools.borrow_mut().set(id, Value::Boolean(value.unwrap()))?;
@@ -224,11 +226,14 @@ impl EngineRuntime {
             Ok(())
         })();
         result.map_err(|error| {
-            Box::new(Diagnostic::error(
-                "DEBUG_INVOKE_FAILED",
-                "Developer tool invocation failed",
-                format!("{error}. A started callback may have changed game state; inspect a fresh snapshot before retrying."),
-            ))
+            let aftermath = match started {
+                true => "The callback had started and may have changed game state; inspect a fresh snapshot before retrying",
+                false => "No callback ran, so nothing changed",
+            };
+            let mut diagnostic =
+                Diagnostic::error("DEBUG_INVOKE_FAILED", "Developer tool invocation failed", format!("{error}. {aftermath}."));
+            diagnostic.facts = serde_json::json!({"callback_started": started});
+            Box::new(diagnostic)
         })
     }
 

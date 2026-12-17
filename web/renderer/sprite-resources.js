@@ -231,6 +231,9 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  return {public:publicApi,acquire,beginFrame:sweepIdleMaterials,touchAuto(lease){const state=privateLeases.get(lease);if(!state||state.released||!state.unmanaged)return;state.entry.lastAutoUse=textureCache.frame;removeIdle(state.entry);if(state.entry.textureOwner)textureCache.touchOwner(state.entry.textureOwner);},read(lease){const state=privateLeases.get(lease);return state&&!state.released&&!state.entry.retired?state.entry:null;},
   fromId(id){return requests.get(id);},retain(lease){const state=privateLeases.get(lease);if(!state||state.released||state.entry.retired)throw error('SPRITE_RESOURCE_RELEASED');return own(state.entry,null);},appearance(value){event(value.entity,value,appearanceUpdates);},
   contextLost:invalidate,contextRestored(){if(disposed||retiring||available)return;available=true;attemptAll([...entries.values()].filter(entry=>entry.leases.size).map(entry=>()=>launch(entry)));},
+  // Images of sprites that are drawn now: still loading, or failed and why.
+  images(){const held=[...entries.values()].filter(entry=>entry.leases.size);
+   return {loading:held.filter(entry=>entry.state==='loading').map(entry=>entry.asset),failed:held.filter(entry=>entry.state==='error').map(entry=>({id:entry.asset,error:String(entry.error?.message??entry.error)}))};},
   async ready(){await Promise.all([...entries.values()].filter(entry=>[...entry.leases].some(lease=>!lease.id)).map(entry=>entry.promise?.catch(error=>{
    if(error.message.startsWith('IMAGE_ASSET_DIMENSIONS_UNAVAILABLE')&&[...entry.leases].some(lease=>lease.unmanaged))return;throw error;
   })));},
