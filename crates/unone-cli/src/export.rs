@@ -73,9 +73,17 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
     let index = export.player_index(&player.presentation, &game.config.name)?;
     let module_dependencies = crate::web_dependencies::validate(&export.files)?;
     let generation = seal_web_generation(export.files, &index)?;
-    let report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
+    let mut report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
     // All validation and reads finish first. Remove only our newly created tree on write failure.
     write_web_export(output, &generation, &report)?;
+    if project.join(unone_engine::IMAGE_PLAN_FILE).is_file() {
+        // For this command's caller, not for export.json: publishing the plan would leave it untrue there.
+        report["unpublished_image_plan"] = json!(format!(
+            "node <sdk>/scripts/prepare-web-image-assets.mjs --project \"{}\" --input-export \"{}\" --output <new directory>",
+            project.display(),
+            output.display()
+        ));
+    }
     Ok(report)
 }
 
@@ -297,6 +305,24 @@ fn web_export_report(
         report["font_subset"] = font_subset;
     }
     Ok(report)
+}
+
+/// A web export ignores the image plan until a separate step publishes it; say so, with the command.
+pub(crate) fn image_plan_warning(report: &Value) -> Option<unone_engine::Diagnostic> {
+    let command = report["unpublished_image_plan"].as_str()?;
+    let mut warning = unone_engine::Diagnostic::warning(
+        "IMAGE_PLAN_NOT_PUBLISHED",
+        "The image plan is not in this export yet",
+        format!(
+            "This export has no player.image-assets.json: its startup groups are not loaded first, api.assets.imagePreloads does nothing and its status is `unsupported`. Publish the plan as the last step, after any change to the exported files: {command}"
+        ),
+    );
+    warning.suggested_actions.push(unone_engine::ActionSuggestion {
+        action: "publish_image_plan".to_string(),
+        description: "Write a new export that contains the image plan.".to_string(),
+        command: Some(command.to_string()),
+    });
+    Some(warning)
 }
 
 /// Writes the sealed generation and its report, removing the output tree again if any write fails.

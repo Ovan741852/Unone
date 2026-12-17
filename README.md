@@ -155,7 +155,7 @@ cargo run -p unone-cli -- --project $game --json verify
 ```
 
 `verify` should report four gates: `types`, `assets`, `tests` passing and
-`layout` `not_applicable` (the starter draws no UI). That is the whole loop —
+`performance` `not_applicable` (the starter declares no targets). That is the whole loop —
 edit `scripts/main.luau`, add assertions to the tests, run `verify` again.
 
 Keep the game outside this repository. `game api search ""` prints the complete
@@ -218,7 +218,7 @@ cargo run -p unone-cli -- --project $game --json platform snapshot
 ```
 
 Use verify as the aggregate author gate: it covers the typed check, strict asset
-inspection, UI layout, and tests. The standalone asset inspect --strict command
+inspection, and tests. Check screens with `game ui check` after changing them. The standalone asset inspect --strict command
 above is for focused asset diagnosis or publication verification, not an
 additional gate when verify is the selected entry point.
 Use `platform snapshot` when an AI needs one current, machine-readable inventory

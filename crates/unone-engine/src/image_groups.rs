@@ -208,6 +208,39 @@ pub fn image_preload_declarations(project_root: &std::path::Path) -> Result<Imag
     }
 }
 
+/// The textures an image plan names, as the Web publisher reads them.
+#[cfg(feature = "dev-tools")]
+#[derive(Debug, Default)]
+pub(crate) struct PlanImages {
+    /// In a group the player loads before the game starts.
+    pub startup: BTreeSet<String>,
+    /// In any group, or streamable.
+    pub all: BTreeSet<String>,
+}
+
+/// The textures the project's image plan names; empty without a plan.
+#[cfg(feature = "dev-tools")]
+pub(crate) fn plan_images(project_root: &std::path::Path) -> Result<PlanImages, Box<crate::Diagnostic>> {
+    #[derive(Deserialize)]
+    struct Plan {
+        groups: std::collections::BTreeMap<String, Vec<String>>,
+        #[serde(default)]
+        streamable: Vec<String>,
+        #[serde(default)]
+        startup: Vec<String>,
+    }
+    let streams = image_preload_declarations(project_root)?;
+    if streams.groups.is_empty() && streams.streams.is_empty() {
+        return Ok(PlanImages::default());
+    }
+    let invalid =
+        |why: String| Box::new(crate::Diagnostic::error("IMAGE_PLAN_INVALID", "Invalid image plan", format!("{IMAGE_PLAN_FILE}: {why}")));
+    let bytes = std::fs::read(project_root.join(IMAGE_PLAN_FILE)).map_err(|error| invalid(error.to_string()))?;
+    let plan: Plan = serde_json::from_slice(&bytes).map_err(|error| invalid(error.to_string()))?;
+    let startup = plan.startup.iter().filter_map(|name| plan.groups.get(name)).flatten().cloned().collect();
+    Ok(PlanImages { startup, all: plan.groups.into_values().flatten().chain(plan.streamable).collect() })
+}
+
 /// A group's status as Luau sees it.
 pub(crate) struct GroupStatus<'a> {
     pub name: &'a str,

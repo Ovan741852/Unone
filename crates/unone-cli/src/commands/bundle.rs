@@ -14,7 +14,9 @@ pub(crate) enum BundleCommand {
         #[arg(long, help = "Manifest path relative to the project root")]
         output: Option<PathBuf>,
     },
+    /// Show the active content generation and whether it matches the project's files.
     Inspect,
+    /// Verify packed bundles and make them the active content generation for local tools and the native player.
     Install {
         #[arg(value_name = "ID", help = "Bundle id from the project manifest")]
         id: Option<String>,

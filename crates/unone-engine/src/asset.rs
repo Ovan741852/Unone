@@ -7,6 +7,7 @@ use crate::{diagnostics::Diagnostic, project::resolve_project_path};
 
 mod active_bytes;
 mod declaration;
+mod images;
 mod init;
 mod inspection;
 mod references;
@@ -14,6 +15,7 @@ mod references;
 pub use active_bytes::{AssetReadReport, ResolvedAssetBytes, read, resolve_asset_bytes};
 pub use declaration::{AssetCompanion, AssetEncoding, AssetImport, AssetManifest, AssetSpec, SUPPORTED_ASSET_KINDS, manifest};
 pub(crate) use declaration::{load_active_asset_manifest, load_declared_manifest, load_for_pack, validate_asset_spec};
+pub use images::{ImageReport, ImageWeight};
 pub use init::{AssetInitReport, init_asset_manifest};
 pub use inspection::{AssetInspectBlocker, AssetInspectReport, inspect, inspect_strict};
 pub(crate) use references::read_scene_references;

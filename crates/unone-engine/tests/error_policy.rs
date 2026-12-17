@@ -186,6 +186,22 @@ fn an_invalid_policy_is_a_host_payload_error() {
 }
 
 #[test]
+fn a_payload_error_names_the_field_it_is_in() {
+    let explain = |extra: (&str, serde_json::Value)| {
+        let mut payload = json!({"config":{"name":"a \"quoted\" name","entry_script":"main.luau"},"script":"return {}"});
+        payload[extra.0] = extra.1;
+        HostProject::parse(&serde_json::to_vec(&payload).unwrap()).err().unwrap().explanation
+    };
+    let catalog = explain(("asset_catalog", json!({"hero":{}})));
+    assert!(catalog.starts_with("asset_catalog: invalid type: map, expected a sequence"), "{catalog}");
+    let entry = explain(("asset_catalog", json!([{"id":"a","kind":"texture2d"},{"id":"b","kind":"texture2d","source":"b.png"}])));
+    assert!(entry.starts_with("asset_catalog[1].source: unknown field `source`"), "{entry}");
+    assert!(entry.contains("game schema host-project"), "{entry}");
+    let missing = explain(("data_assets", json!([{"id":"a"}])));
+    assert!(missing.starts_with("data_assets[0]: missing field"), "{missing}");
+}
+
+#[test]
 fn a_host_can_change_the_policy_and_the_consecutive_run_starts_over() {
     let mut game = load(FLAKY_UPDATE, None).unwrap();
     assert!(game.error_policy().is_strict());

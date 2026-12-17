@@ -222,7 +222,7 @@ Run the aggregated gate once:
 cargo run -p unone-cli -- --project D:/Projects/Unone_Games/slot-machine --json verify
 ```
 
-`verify` runs `check --types`, the strict `asset inspect --strict` step, the UI `layout` gate, and `test`, then returns one verdict plus each step's result. For a project with UI, the `layout` gate uses `ui preview --strict`; without published UI it is `not_applicable`. UI and save are applicable only when required by `GAME_PLAN`; do not create them just for a gate. A failed step does not stop the remaining steps, and each step includes a standalone `command`. The sections below describe individual gates when a focused query is useful; do not add a duplicate strict asset gate when `verify` is the selected entry point.
+`verify` runs `check --types`, the strict `asset inspect --strict` step, `test` and the declared performance targets, then returns one verdict plus each step's result. It does not judge screens: run `game ui check` yourself after changing UI (section 3.8). UI and save are applicable only when required by `GAME_PLAN`. A failed step does not stop the remaining steps, and each step includes a standalone `command`. The sections below describe individual gates when a focused query is useful; do not add a duplicate strict asset gate when `verify` is the selected entry point.
 
 ### The gate order is a default, not a law
 
@@ -632,7 +632,7 @@ in the same game state.
 
 ## 3.8 Understand the screen (when the game plan requires UI)
 
-Headless observation is not actual screen validation. Publish a UI tree and use the preview below only when GAME_PLAN requires UI. A project without UI receives `not_applicable` for the layout gate in `verify`; do not create UI or save data just to satisfy the gate. For projects with UI, rendering the UI tree as character cells gives people and models a deterministic diagnostic that can be included in tests without a GPU, fonts, or a window; the actual host screen still requires separate validation.
+Headless observation is not actual screen validation. Publish a UI tree and use the preview below only when GAME_PLAN requires UI. For projects with UI, rendering the UI tree as character cells gives people and models a deterministic diagnostic that can be included in tests without a GPU, fonts, or a window; the actual host screen still requires separate validation.
 
 ```powershell
 cargo run -p unone-cli -- --project D:/Projects/Unone_Games/xiao-mary ui preview
@@ -641,7 +641,9 @@ cargo run -p unone-cli -- --project D:/Projects/Unone_Games/xiao-mary --json ui 
 
 Without `--json`, the command outputs Markdown: an ASCII diagram, a node table, and findings. `--frames` controls how many frames run before rendering (default 1), while `--cols`/`--rows` adjust the grid size.
 
-For projects with UI, `verify` renders only the **opening screen** by default (1 frame with no input), so win and lose screens are not checked. To cover other screens, declare `ui_previews` in `project.unone.json`, using the same approach as `test_files`:
+`game ui check` runs the same strict check on every screen the project declares, or one with `--name <name>`. **Run it after changing a screen.** `game verify` and `project prepare` do not, because how screens may overlap is the project's decision; a project that wants a gate lists `layout` in `verify.steps`.
+
+Without declarations it checks only the **opening screen** (1 frame with no input). To cover other screens, declare `ui_previews` in `project.unone.json`, using the same approach as `test_files`:
 
 ```json
 "ui_previews": [
@@ -651,7 +653,7 @@ For projects with UI, `verify` renders only the **opening screen** by default (1
 ]
 ```
 
-Each declaration becomes an independent `layout:<name>` gate. **Each step lists the node IDs actually present on that screen**. If two declarations list exactly the same nodes, they almost certainly ran the same screen twice, creating a gate that proves nothing. The engine reports this fact but does not judge it for you.
+Each declaration becomes a `layout:<name>` step, which lists the node IDs actually present on that screen. Read `UI_PREVIEWS_SAME_SCREEN` first when it appears: those previews show exactly the same nodes, so findings for them are about another screen than their name. The usual cause is a save fixture of an old save version.
 
 For an existing save-dependent screen, use a replayable JSON save fixture instead
 of repeating a long journey before each layout check. Set
@@ -675,7 +677,7 @@ actual rendered pixels; retain separate gameplay and host rendering checks.
 the intersection with `#`. Explicit scoped backgrounds accept only their later,
 fully contained descendants, and exact-pair policies accept only their validated
 artwork pairs. Remaining collisions still make `--strict` return `ok=false` and
-a non-zero exit code. A project without UI is `not_applicable` in `verify`;
+a non-zero exit code. A project without UI is `not_applicable` in `ui check`;
 direct `ui preview --strict` may return `UI_TREE_NOT_PUBLISHED`, so do not add UI
 for that reason. Overlap findings recommend an axis and direction for review;
 the engine does not move the nodes. Diagnostic work limits can also make an

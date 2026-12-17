@@ -80,6 +80,20 @@ where
     result
 }
 
+/// How many particles `sample` returns for the same play, without placing them.
+pub(super) fn live_count(d: &ParticleDefinition, seed: u64, age: u64, emission_frames: u64) -> usize {
+    let alive = |e: &ParticleEmitter| {
+        let (births, count) = (live_births(e, age, emission_frames), u64::from(e.count));
+        if e.lifetime_random_frames == 0 {
+            return births.count() * count as usize;
+        }
+        let survivors =
+            |born: u64| (born * count..(born + 1) * count).filter(move |&index| age - born < particle_lifetime(e, seed, index).into());
+        births.map(|born| survivors(born).count()).sum()
+    };
+    d.emitters.iter().map(alive).sum()
+}
+
 /// The frames on which `e` emitted particles that can still be alive at
 /// `age`: a looping emitter never walks its whole history.
 fn live_births(e: &ParticleEmitter, age: u64, emission_frames: u64) -> impl Iterator<Item = u64> {

@@ -16,7 +16,7 @@ use crate::{
     DEFAULT_MEASURED_FRAMES, PerformanceReview, PerformanceTargets, asset,
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineResult},
     layout,
-    project::{InputFrame, ProjectPaths},
+    project::{InputFrame, ProjectPaths, UiPreviewSpec},
     runtime::EngineRuntime,
 };
 
@@ -65,15 +65,17 @@ fn usize_is_zero(value: &usize) -> bool {
     *value == 0
 }
 
-/// The gates this build knows, in the order it runs them when a project says
-/// nothing.
-pub const DEFAULT_VERIFY_STEPS: [&str; 5] = ["types", "assets", "layout", "tests", "performance"];
+/// The gates this build runs, in order, when a project says nothing.
+pub const DEFAULT_VERIFY_STEPS: [&str; 4] = ["types", "assets", "tests", "performance"];
+/// Every gate a project can list in `verify.steps`. How its screens must look is the project's to decide, so `layout`
+/// runs only where it is listed; `game ui check` runs the same checks on demand.
+pub const VERIFY_STEPS: [&str; 5] = ["types", "assets", "layout", "tests", "performance"];
 
 fn step(name: &str, command: &str, status: StepStatus, summary: impl Into<String>, diagnostics: Vec<Diagnostic>) -> VerifyStep {
     VerifyStep { name: name.to_string(), status, summary: summary.into(), command: command.to_string(), diagnostics }
 }
 
-/// Run every gate: types, assets, screen layout, and the deterministic tests.
+/// Run every gate: types, assets, the deterministic tests and the performance targets, or the project's own list.
 ///
 /// Every step runs even after one fails, because an author needs the whole
 /// picture to plan, not just the first thing that broke. A hung game is the one
@@ -96,21 +98,8 @@ pub fn verify(project_root: impl AsRef<Path>) -> EngineResult<VerifyReport> {
             "types" => steps.push(types_step(project_root, *required)),
             "assets" => steps.push(assets_step(project_root, *required)),
             "layout" => {
-                if config.ui_previews.is_empty() {
-                    steps.push(if already_hung(&steps) {
-                        not_run("layout", "game ui preview --strict", *required)
-                    } else {
-                        layout_step(project_root, None, &paths.root, *required)
-                    });
-                } else {
-                    for preview in &config.ui_previews {
-                        steps.push(if already_hung(&steps) {
-                            not_run(&format!("layout:{}", preview.name), "game ui preview --strict", *required)
-                        } else {
-                            layout_step(project_root, Some(preview), &paths.root, *required)
-                        });
-                    }
-                }
+                let previews: Vec<_> = config.ui_previews.iter().collect();
+                layout_steps(project_root, &previews, &paths.root, *required, &mut steps);
             }
             "tests" => steps.push(if already_hung(&steps) {
                 not_run("tests", "game test", *required)
@@ -127,6 +116,82 @@ pub fn verify(project_root: impl AsRef<Path>) -> EngineResult<VerifyReport> {
     }
 
     finish(config.name, steps, step_source)
+}
+
+/// Check the layout of the screens in `ui_previews`, or of the opening screen when there are none. `only` names one.
+pub fn check_layouts(project_root: impl AsRef<Path>, only: Option<&str>) -> EngineResult<VerifyReport> {
+    let project_root = project_root.as_ref();
+    let (config, paths) = match ProjectPaths::discover(project_root) {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let previews: Vec<_> = config.ui_previews.iter().filter(|preview| only.is_none_or(|name| preview.name == name)).collect();
+    if let Some(name) = only
+        && previews.is_empty()
+    {
+        let declared: Vec<_> = config.ui_previews.iter().map(|preview| preview.name.as_str()).collect();
+        return EngineResult::failure(Diagnostic::error(
+            "UI_PREVIEW_UNKNOWN",
+            "No such screen in ui_previews",
+            format!("project.unone.json declares no ui_previews entry named '{name}'. Declared: {}.", declared.join(", ")),
+        ));
+    }
+    let mut steps = Vec::new();
+    layout_steps(project_root, &previews, &paths.root, true, &mut steps);
+    let same = same_screens(&steps);
+    let mut result = finish(config.name, steps, if config.ui_previews.is_empty() { "default" } else { "project" });
+    if let Some(report) = &result.value {
+        let clean = report.steps.len() - report.failed;
+        result.effects = vec![format!("ui check: {clean} of {} screens have no layout problem", report.steps.len())];
+    }
+    for diagnostic in &mut result.diagnostics {
+        diagnostic.code = "UI_CHECK_FAILED".to_string();
+        diagnostic.summary = "Some screens have layout problems".to_string();
+    }
+    // First, because it makes the findings below it about the wrong screen.
+    result.diagnostics.splice(0..0, same);
+    result
+}
+
+/// The layout step of each preview, or of the opening screen when there are none.
+fn layout_steps(project_root: &Path, previews: &[&UiPreviewSpec], root: &Path, required: bool, steps: &mut Vec<VerifyStep>) {
+    let screens = if previews.is_empty() { vec![None] } else { previews.iter().copied().map(Some).collect() };
+    for preview in screens {
+        steps.push(if already_hung(steps) {
+            let name = preview.map_or("layout".to_string(), |preview| format!("layout:{}", preview.name));
+            not_run(&name, "game ui preview --strict", required)
+        } else {
+            layout_step(project_root, preview, root, required)
+        });
+    }
+}
+
+/// Previews that ended on one and the same screen: usually a save fixture the game no longer accepts, or input that no
+/// longer leads anywhere, and then what the check says is about another screen than its name.
+fn same_screens(steps: &[VerifyStep]) -> Vec<Diagnostic> {
+    let mut screens = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for step in steps {
+        if let Some((_, nodes)) = step.summary.split_once("nodes: ") {
+            screens.entry(nodes).or_default().push(step.name.trim_start_matches("layout:"));
+        }
+    }
+    let mut same: Vec<_> = screens.into_values().filter(|names| names.len() > 1).collect();
+    same.sort_by_key(|names| std::cmp::Reverse(names.len()));
+    same.into_iter()
+        .map(|names| {
+            let mut warning = Diagnostic::warning(
+                "UI_PREVIEWS_SAME_SCREEN",
+                "Several previews ended on the same screen",
+                format!(
+                    "These {} previews show exactly the same nodes: {}. If they are meant to be different screens, what is reported for them is about the wrong one: the game may have refused their save_fixture (an old save version) or their input_sequence no longer leads there.",
+                    names.len(),
+                    names.join(", ")
+                ),
+            );
+            warning.facts = serde_json::json!({ "previews": names });
+            warning
+        })
+        .collect()
 }
 
 /// Count how the steps ended and build the verdict: ok unless a gate failed,
@@ -254,7 +319,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{StepStatus, verify};
+    use super::{StepStatus, check_layouts, verify};
 
     fn write_project(dir: &std::path::Path, script: &str, test_files: &str) {
         fs::create_dir_all(dir.join("scripts")).unwrap();
@@ -285,14 +350,12 @@ return Game
 
         // Every gate, always, so an author sees the whole picture at once.
         let names: Vec<&str> = report.steps.iter().map(|step| step.name.as_str()).collect();
-        assert_eq!(names, vec!["types", "assets", "layout", "tests", "performance"]);
+        assert_eq!(names, vec!["types", "assets", "tests", "performance"]);
         // Without declared targets there is nothing to hold the game to.
-        assert_eq!(report.steps[4].status, StepStatus::NotApplicable);
+        assert_eq!(report.steps[3].status, StepStatus::NotApplicable);
         assert_eq!(report.step_source, "default");
         assert!(!result.ok, "a project without tests must not pass");
         assert_eq!(report.steps.iter().find(|step| step.name == "tests").unwrap().status, StepStatus::Failed);
-        // A game with no screen is not a failure, it is not applicable.
-        assert_eq!(report.steps.iter().find(|step| step.name == "layout").unwrap().status, StepStatus::NotApplicable);
         // Every step names the command that reproduces it alone.
         assert!(report.steps.iter().all(|step| !step.command.is_empty()));
     }
@@ -389,6 +452,58 @@ return Game
         }
     }
 
+    /// Screens are the project's to judge: checked when asked, or when the project lists the gate.
+    #[test]
+    fn layouts_are_checked_on_demand_or_when_the_project_lists_the_gate() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        // Two buttons that overlap once the player has pressed "open".
+        let script = r#"
+local opened = false
+local function draw(api: EngineApi)
+    local function button(id: string, x: number): any
+        return {kind="button",id=id,rect={x=x,y=10,width=20,height=10},text=id,action=id}
+    end
+    api.ui.setRoot({kind="screen",id="main",node="root",children=if opened then {button("a",10),button("b",29)} else {button("a",10)}})
+end
+return {start=function(api: EngineApi) draw(api) end,
+    update=function(api: EngineApi, dt: number) if api.input.wasPressed("open") then opened=true;draw(api) end end}
+"#;
+        write_project(root, script, "[]");
+        fs::write(root.join("tests/open.json"), r#"[{"actions":{"open":true}},{}]"#).unwrap();
+        let declare = |previews: &str, verify: &str| {
+            fs::write(
+                root.join("project.unone.json"),
+                format!(r#"{{"name":"Screens","entry_script":"scripts/main.luau","ui_previews":{previews}{verify}}}"#),
+            )
+            .unwrap();
+        };
+        let opening = r#"{"name":"opening"}"#;
+        let opened = r#"{"name":"opened","frames":2,"input_sequence":"tests/open.json"}"#;
+        declare(&format!("[{opening},{opened}]"), "");
+        assert!(verify(root).value.unwrap().steps.iter().all(|step| !step.name.starts_with("layout")));
+        let result = check_layouts(root, None);
+        let report = result.value.unwrap();
+        let ended: Vec<_> = report.steps.iter().map(|step| (step.name.as_str(), step.status)).collect();
+        assert_eq!(ended, [("layout:opening", StepStatus::Passed), ("layout:opened", StepStatus::Failed)], "{:?}", report.steps);
+        assert_eq!(report.steps[1].diagnostics[0].code, "UI_NODES_OVERLAP");
+        assert_eq!(result.diagnostics[0].code, "UI_CHECK_FAILED");
+        assert_eq!(result.effects, ["ui check: 1 of 2 screens have no layout problem"]);
+        assert!(check_layouts(root, Some("opening")).ok);
+        assert_eq!(check_layouts(root, Some("shop")).diagnostics[0].code, "UI_PREVIEW_UNKNOWN");
+
+        declare(&format!(r#"[{opening},{{"name":"shop"}}]"#), "");
+        let same = check_layouts(root, None);
+        assert!(same.ok, "two names for one screen is a hint, not a failure");
+        assert_eq!(same.diagnostics[0].code, "UI_PREVIEWS_SAME_SCREEN");
+        assert_eq!(same.diagnostics[0].facts["previews"], serde_json::json!(["opening", "shop"]));
+
+        declare(&format!("[{opened}]"), r#","verify":{"steps":["layout"]}"#);
+        assert!(!verify(root).ok, "a project can make it a gate");
+        declare("[]", "");
+        assert_eq!(check_layouts(root, None).value.unwrap().steps[0].name, "layout", "the opening screen");
+    }
+
     /// The types step needs the official analyzer, which a bare `cargo test`
     /// environment may not have. That is an environment fact, not a game fact,
     /// so this asserts the game-owned gates and states which case it saw.
@@ -407,7 +522,6 @@ return Game
             |name: &str| report.steps.iter().find(|step| step.name == name).unwrap_or_else(|| panic!("missing step {name}")).status;
         assert_eq!(status("assets"), StepStatus::Passed);
         assert_eq!(status("tests"), StepStatus::Passed);
-        assert_eq!(status("layout"), StepStatus::NotApplicable);
 
         let types = report.steps.iter().find(|step| step.name == "types").unwrap();
         if types.status == StepStatus::Failed {

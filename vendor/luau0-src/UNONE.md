@@ -97,10 +97,22 @@ bytecode falls back through `luauF_missing`. `UNONE_BUFFER_LEN_FASTCALL=1`
 identifies this revision. `crates/unone-engine/tests/buffer_len_fastcall.rs`
 checks the compiled shape and results.
 
+## Assertions
+
+Luau checks itself with `LUAU_ASSERT` unless `NDEBUG` is defined: the tag of
+every value the VM reads, every constant index, the liveness of every object it
+stores. Luau's own release builds define `NDEBUG`; upstream `luau0-src` does
+not, so its release VMs run every check. `src/lib.rs` defines it whenever cargo
+builds without debug assertions. Debug builds keep the checks and set
+`LUAU_ENABLE_ASSERT`. No input check may live in `LUAU_ASSERT` or `api_check`:
+validate in the caller and raise an error. `scripts/build-web-live.ps1` refuses
+a player that still contains the checks.
+
 ## Upgrading and validation
 
 1. Copy a new upstream `luau0-src` crate and apply both patches. If upstream
-   adds its own `buffer.len` builtin, drop `LBF_BUFFER_LEN` instead.
+   adds its own `buffer.len` builtin, drop `LBF_BUFFER_LEN` instead. Define
+   `NDEBUG` in `src/lib.rs` again.
 2. Audit every buffer writer and data-address path in VM and codegen, including
    new fastcalls and any changes to GC marking, accounting or debug enumeration.
 3. Check the independent x64/32-bit ABI assertions and bounded-view lifetime.

@@ -68,6 +68,72 @@ pub struct HostProject {
     pub image_group_host: bool,
 }
 
+/// The field a JSON error's position falls in, such as `asset_catalog[0].source`;
+/// serde reports only the line and column of a payload that is one long line.
+fn field_at(bytes: &[u8], line: usize, column: usize) -> String {
+    enum Level {
+        Object { key: Option<String>, names_key: bool },
+        Array { index: usize, started: bool },
+    }
+    let line_start = bytes.split_inclusive(|byte| *byte == b'\n').take(line.saturating_sub(1)).map(<[u8]>::len).sum::<usize>();
+    let end = (line_start + column).min(bytes.len());
+    let mut levels: Vec<Level> = Vec::new();
+    let mut at = 0;
+    while at < end {
+        let byte = bytes[at];
+        at += 1;
+        if !byte.is_ascii_whitespace()
+            && byte != b']'
+            && let Some(Level::Array { started, .. }) = levels.last_mut()
+        {
+            *started = true;
+        }
+        match byte {
+            b'"' => {
+                let start = at;
+                while at < bytes.len() && bytes[at] != b'"' {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+                let text = String::from_utf8_lossy(&bytes[start..at.min(bytes.len())]).into_owned();
+                at += 1;
+                if let Some(Level::Object { key, names_key: true }) = levels.last_mut() {
+                    *key = Some(text);
+                }
+            }
+            b'{' => levels.push(Level::Object { key: None, names_key: true }),
+            b'[' => levels.push(Level::Array { index: 0, started: false }),
+            b'}' | b']' => {
+                levels.pop();
+            }
+            b':' => {
+                if let Some(Level::Object { names_key, .. }) = levels.last_mut() {
+                    *names_key = false;
+                }
+            }
+            b',' => match levels.last_mut() {
+                Some(Level::Object { names_key, .. }) => *names_key = true,
+                Some(Level::Array { index, .. }) => *index += 1,
+                None => {}
+            },
+            _ => {}
+        }
+    }
+    let mut field = String::new();
+    for level in &levels {
+        match level {
+            Level::Object { key: Some(key), .. } => {
+                if !field.is_empty() {
+                    field.push('.');
+                }
+                field.push_str(key);
+            }
+            Level::Array { index, started: true } => field.push_str(&format!("[{index}]")),
+            _ => {}
+        }
+    }
+    field
+}
+
 /// The host payload is not a project this engine can start.
 fn invalid(message: String) -> Box<Diagnostic> {
     Box::new(Diagnostic::error("HOST_PROJECT_INVALID", "Invalid host project payload", message))
@@ -75,8 +141,14 @@ fn invalid(message: String) -> Box<Diagnostic> {
 
 impl HostProject {
     pub fn parse(bytes: &[u8]) -> Result<Self, Box<Diagnostic>> {
-        serde_json::from_slice(bytes)
-            .map_err(|error| Box::new(Diagnostic::error("HOST_PROJECT_INVALID", "Invalid host project payload", error.to_string())))
+        serde_json::from_slice(bytes).map_err(|error| {
+            let field = field_at(bytes, error.line(), error.column());
+            invalid(if field.is_empty() {
+                error.to_string()
+            } else {
+                format!("{field}: {error}. `game schema host-project` prints the accepted shape.")
+            })
+        })
     }
 
     /// Content files a host stages beside this payload, as (staged id,

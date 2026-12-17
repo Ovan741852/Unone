@@ -60,6 +60,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Inspect the portable SDK: its players, targets and file hashes.
     Sdk {
         #[command(subcommand)]
         command: SdkCommand,
@@ -84,14 +85,17 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Create, inspect, check and prepare a game project for release.
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
     },
+    /// Inspect declared assets: missing files, image weight, which images load late, where each is used.
     Asset {
         #[command(subcommand)]
         command: AssetCommand,
     },
+    /// Search and describe the Luau engine API, and write its type declarations.
     Api {
         #[command(subcommand)]
         command: ApiCommand,
@@ -122,14 +126,17 @@ enum Command {
         #[command(subcommand)]
         command: SystemsCommand,
     },
+    /// What each platform, renderer and runtime supports.
     Platform {
         #[command(subcommand)]
         command: PlatformCommand,
     },
+    /// Compile the project's scripts and check the entry points, without running the game.
     Check {
         #[arg(long, help = "Also run the official luau-analyze tool")]
         types: bool,
     },
+    /// Run the game headless for a number of frames and report the final world.
     Run {
         #[arg(long, default_value_t = 60)]
         frames: u64,
@@ -161,13 +168,16 @@ enum Command {
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=64))]
         rollback: Option<u32>,
     },
+    /// Load the game and report the world after Game.start.
     Observe,
+    /// Open the game in a native window, optionally reloading its script on change.
     Preview {
         #[arg(long, help = "Reload the entry Luau script when its file changes")]
         watch: bool,
         #[arg(long, default_value_t = 8190, help = "Loopback companion panel/API port for this native runtime")]
         tools_port: u16,
     },
+    /// Verified local content generations for tools and the native player (uncompressed; not a Web download format).
     Bundle {
         #[command(subcommand)]
         command: BundleCommand,
@@ -177,7 +187,7 @@ enum Command {
         #[command(subcommand)]
         command: PluginCommand,
     },
-    /// Before writing new code, find an engine API, render pass, system, official package, local plugin or marketplace plugin that already does it.
+    /// Before writing new code, find an engine API, render pass, system, official package, command, guide, local plugin or marketplace plugin that already does it.
     Find {
         #[arg(help = "What you need, in plain words and any language, such as \"distance fog\" or \"雙指縮放\"")]
         need: String,

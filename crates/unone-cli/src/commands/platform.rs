@@ -9,6 +9,7 @@ use crate::capabilities;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PlatformCommand {
+    /// List what each export target and its renderer support.
     Capabilities,
     /// Aggregate platform, renderer, runtime and plugin readiness for AI use.
     Snapshot,

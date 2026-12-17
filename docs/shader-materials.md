@@ -154,6 +154,9 @@ curvature does not bend shader meshes (a vertex stage can apply its own).
 }
 ```
 
+The player compiles these programs ahead of their first mesh where it can; see
+[shader programs](geometry3d.md#shader-programs).
+
 Shader source is an authored resource, not a security sandbox. Semantic
 validation does not prove that arbitrary GLSL compiles or is inexpensive. The
 engine surfaces GPU compilation failures; Luau never receives a GPU context.

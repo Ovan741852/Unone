@@ -280,6 +280,27 @@
       ],
       "type": "object"
     },
+    "ParticleLimits": {
+      "additionalProperties": false,
+      "description": "How much the particles of one world may use at once. How many effects a\ngame shows together is the game's choice, so it is declared as `particles`\nin project.unone.json; the engine only holds the defaults, here.",
+      "properties": {
+        "max_handles": {
+          "default": 64,
+          "description": "Plays alive at once: each `particle.play` or `particle.play_batch` has\none handle until its `duration_frames` and longest particle lifetime\nhave passed, or it is stopped. Undeclared means 64.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_particles": {
+          "default": 4096,
+          "description": "Particles all plays alive may reserve together: while it has its handle\na play reserves every birth it can make, a looping one the most it\nkeeps alive. This is the most there can be to sample and draw, which is\nwhat effects cost. Undeclared means 4096.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "PerformanceTargets": {
       "additionalProperties": false,
       "description": "What a project's measurements must stay under. Every target is optional;\nan undeclared one is not checked.",
@@ -614,6 +635,17 @@
     "name": {
       "type": "string"
     },
+    "particles": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ParticleLimits"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How many particle effects and particles the game may have at once.\nUndeclared means 64 plays and 4096 particles; `api.particle.stats`\nreads both limits and how much of them is in use."
+    },
     "performance": {
       "anyOf": [
         {
@@ -669,7 +701,7 @@
     },
     "ui_previews": {
       "default": [],
-      "description": "Screens `verify` must check the layout of.\n\nWithout this only the opening screen is ever drawn, so a broken win or\nlose screen passes every gate. Each entry says how to reach a screen,\nthe same way `test_files` says how to reach a state worth asserting.",
+      "description": "Screens `game ui check` checks the layout of.\n\nWithout this only the opening screen is ever drawn, so a broken win or\nlose screen goes unseen. Each entry says how to reach a screen,\nthe same way `test_files` says how to reach a state worth asserting.",
       "items": {
         "$ref": "#/$defs/UiPreviewSpec"
       },

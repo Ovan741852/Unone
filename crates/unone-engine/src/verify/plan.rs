@@ -16,7 +16,7 @@ pub(super) fn resolve_plan(declared: Option<&crate::project::VerifyConfig>) -> R
             "verify declared an empty gate list",
             "verify.steps was declared without any gates, which disables every verification while still reporting success. Use required: false to make individual gates advisory; remove the entire field to use the default order.".to_string(),
         );
-        diagnostic.facts = serde_json::json!({ "available": DEFAULT_VERIFY_STEPS });
+        diagnostic.facts = serde_json::json!({ "available": VERIFY_STEPS });
         return Err(Box::new(diagnostic));
     }
     let mut plan: Vec<(String, bool)> = Vec::new();
@@ -31,7 +31,7 @@ pub(super) fn resolve_plan(declared: Option<&crate::project::VerifyConfig>) -> R
                 ),
             )));
         }
-        if !DEFAULT_VERIFY_STEPS.contains(&name.as_str()) {
+        if !VERIFY_STEPS.contains(&name.as_str()) {
             let mut diagnostic = Diagnostic::error(
                 "VERIFY_STEP_UNKNOWN",
                 "verify declared an unavailable gate",
@@ -39,7 +39,7 @@ pub(super) fn resolve_plan(declared: Option<&crate::project::VerifyConfig>) -> R
             );
             diagnostic.facts = serde_json::json!({
                 "step": name,
-                "available": DEFAULT_VERIFY_STEPS,
+                "available": VERIFY_STEPS,
             });
             return Err(Box::new(diagnostic));
         }

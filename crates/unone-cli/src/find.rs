@@ -1,6 +1,7 @@
 //! `game find "<need>"`: look for an existing way to meet a need before
 //! writing new code. Sources, in the order to prefer them: engine APIs,
-//! built-in render passes and systems, bundled runtime packages, local plugins,
+//! built-in render passes and systems, bundled runtime packages, `game` commands,
+//! the guides compiled into this CLI, local plugins,
 //! and the plugin marketplace (Koncrate, through its local Viewer). Nothing is
 //! installed, enabled or called; every candidate names its next step.
 use std::collections::BTreeMap;
@@ -14,7 +15,7 @@ use crate::marketplace::{self, Search};
 
 const DEFAULT_LIMIT: usize = 5;
 const MAX_LIMIT: usize = 20;
-pub const POLICY: &str = "Prefer, in order: an engine API, render pass or system; an official runtime package; a local plugin; a marketplace plugin. Write new code only when none fits, and say which candidates you rejected and why.";
+pub const POLICY: &str = "Prefer, in order: an engine API, render pass or system; an official runtime package; a `game` command or the way a guide describes; a local plugin; a marketplace plugin. Write new code only when none fits, and say which candidates you rejected and why.";
 
 /// Words that carry no need of their own.
 const FILLER: &[&str] = &[
@@ -54,14 +55,14 @@ impl Marketplace {
 pub struct FindReport {
     pub need: String,
     pub policy: &'static str,
-    /// Ranked within each source; sources appear in the order to prefer them.
+    /// Strong ones first; within each half by source, in the order to prefer them, then by rank.
     pub candidates: Vec<Candidate>,
     pub sources: BTreeMap<&'static str, SourceStatus>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Candidate {
-    /// engine_api, render_pass, system, package, plugin or marketplace.
+    /// engine_api, render_pass, system, package, command, guide, plugin or marketplace.
     pub source: &'static str,
     pub id: String,
     pub summary: String,
@@ -188,6 +189,8 @@ fn engine_apis(query: &Query, need: &str, limit: usize) -> Vec<Candidate> {
             }
         }
     }
+    // The same table under a second name would fill the list twice.
+    found.retain(|name, _| !name.starts_with("assets.imageGroups."));
     let mut ranked: Vec<_> = found.into_values().collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
     ranked
@@ -294,6 +297,125 @@ fn packages(query: &Query, apis: &[Candidate]) -> Vec<Candidate> {
         .collect()
 }
 
+/// Every `game` command and its help text, read from the command line's own
+/// definition so a new command is found without listing it here.
+fn commands(query: &Query, limit: usize) -> Vec<Candidate> {
+    fn walk(command: &clap::Command, path: &mut Vec<String>, found: &mut Vec<(Vec<String>, String)>) {
+        for child in command.get_subcommands().filter(|child| !child.is_hide_set() && child.get_name() != "help") {
+            path.push(child.get_name().to_string());
+            if child.has_subcommands() {
+                walk(child, path, found);
+            } else {
+                let about = child.get_about().map(|about| about.to_string()).unwrap_or_default();
+                found.push((path.clone(), about));
+            }
+            path.pop();
+        }
+    }
+    let mut all = Vec::new();
+    walk(&<crate::Cli as clap::CommandFactory>::command(), &mut Vec::new(), &mut all);
+    let mut ranked: Vec<_> = all
+        .into_iter()
+        .filter_map(|(path, about)| {
+            let (named, _) = query.score(&[], &path.join(" "));
+            let (score, matched) = query.score(&[], &format!("{} {about}", path.join(" ")));
+            (score > 0).then_some((score + named, path, about, matched))
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(_, path, about, matched)| Candidate {
+            source: "command",
+            confidence: query.confidence(false, &matched),
+            id: format!("game {}", path.join(" ")),
+            summary: about,
+            matched,
+            next: Next {
+                argv: Some(path.into_iter().chain(["--help".to_string()]).collect()),
+                note: "Read its options, then run it.".into(),
+            },
+            details: None,
+        })
+        .collect()
+}
+
+/// One heading of a guide and the text under it.
+struct Section {
+    path: &'static str,
+    title: String,
+    heading: String,
+    text: String,
+    /// Needs the guide answers, from its "Also searched as:" line.
+    keywords: Vec<String>,
+}
+
+fn guide_sections() -> Vec<Section> {
+    const KEYWORDS: &str = "Also searched as:";
+    let mut sections = Vec::new();
+    for (path, source) in crate::sdk::guides() {
+        let title = source.lines().find_map(|line| line.strip_prefix("# ")).unwrap_or(path).trim().to_string();
+        let mut section = Section { path, heading: title.clone(), title: title.clone(), text: String::new(), keywords: Vec::new() };
+        let mut code = false;
+        for line in source.lines() {
+            if line.starts_with("```") {
+                code = !code;
+            }
+            let heading = (!code).then(|| line.trim_start_matches('#')).filter(|rest| rest.len() < line.len() && rest.starts_with(' '));
+            if let Some(heading) = heading.map(str::trim).filter(|heading| *heading != title) {
+                let next = Section { path, heading: heading.to_string(), title: title.clone(), text: String::new(), keywords: Vec::new() };
+                sections.push(std::mem::replace(&mut section, next));
+            } else if let Some(keywords) = line.strip_prefix(KEYWORDS) {
+                section.keywords = keywords.trim().trim_end_matches('.').split(", ").map(str::to_string).collect();
+            } else {
+                section.text.push_str(line);
+                section.text.push('\n');
+            }
+        }
+        sections.push(section);
+    }
+    sections
+}
+
+/// The sections of the bundled guides that say most about the need. A word in
+/// the guide's title or the section's heading counts three times as much as one in its text.
+fn guides(query: &Query, limit: usize) -> Vec<Candidate> {
+    let mut ranked: Vec<_> = guide_sections()
+        .into_iter()
+        .filter_map(|section| {
+            let (in_heading, named) = query.score(&[], &format!("{} {}", section.title, section.heading));
+            let keywords: Vec<&str> = section.keywords.iter().map(String::as_str).collect();
+            let (asked, _) = query.score(&keywords, "");
+            let (in_text, mut matched) = query.score(&keywords, &section.text);
+            matched.extend(named.into_iter().filter(|term| !matched.contains(term)).collect::<Vec<_>>());
+            // One word somewhere in a long text says nothing unless it is the whole need.
+            let useful = asked > 0 || in_heading > 0 || matched.len() >= 2 || matched.len() == query.terms.len();
+            // A question the guide names itself says most; every word somewhere in a long section is still only a hint.
+            let about_it = if asked > 0 { 2 } else { u8::from(in_heading > 0 && query.confidence(false, &matched) == "strong") };
+            (useful && !matched.is_empty()).then_some((about_it, matched.len(), in_heading * 3 + in_text, section, matched))
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)).then(a.3.text.len().cmp(&b.3.text.len())).then(a.3.path.cmp(b.3.path))
+    });
+    let mut seen = std::collections::BTreeSet::new();
+    ranked.retain(|(_, _, _, section, _)| seen.insert(section.path));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(about_it, _, _, section, matched)| Candidate {
+            source: "guide",
+            confidence: if about_it > 0 { "strong" } else { "weak" },
+            id: section.path.to_string(),
+            summary: if section.heading == section.title { section.title } else { format!("{}: {}", section.title, section.heading) },
+            matched,
+            next: Next { argv: None, note: format!("Read {} in the SDK directory (or the engine checkout).", section.path) },
+            details: None,
+        })
+        .collect()
+}
+
 fn plugins(query: &Query, manifests: &[crate::plugins::PluginManifest], limit: usize) -> Vec<Candidate> {
     let mut ranked: Vec<_> = manifests
         .iter()
@@ -366,19 +488,29 @@ pub fn find(project: &Path, need: &str, limit: Option<usize>, marketplace: Marke
     let passes = render_passes(&query, limit);
     let systems = systems(&query, limit);
     let packages = packages(&query, &apis);
+    let commands = commands(&query, limit);
+    let guides = guides(&query, limit);
     let (manifests, plugin_diagnostics) = crate::plugins::discover(project);
     diagnostics.extend(plugin_diagnostics);
     let plugins = plugins(&query, &manifests, limit);
-    for (name, found) in
-        [("engine_api", &apis), ("render_passes", &passes), ("systems", &systems), ("packages", &packages), ("plugins", &plugins)]
-    {
+    for (name, found) in [
+        ("engine_api", &apis),
+        ("render_passes", &passes),
+        ("systems", &systems),
+        ("packages", &packages),
+        ("commands", &commands),
+        ("guides", &guides),
+        ("plugins", &plugins),
+    ] {
         sources.insert(name, status("ok", found.len(), None));
     }
     let (market, market_status) = search_marketplace(marketplace, need, limit, &mut diagnostics);
     sources.insert("marketplace", market_status);
-    for found in [apis, passes, systems, packages, plugins, market] {
+    for found in [apis, passes, systems, packages, commands, guides, plugins, market] {
         candidates.extend(found);
     }
+    // What clearly answers the need comes first; the order of the sources holds within each half.
+    candidates.sort_by_key(|candidate| candidate.confidence != "strong");
     diagnostics.extend(coverage_warning(&candidates, need, &query));
     let mut result = EngineResult::success(FindReport { need: need.to_string(), policy: POLICY, candidates, sources });
     result.diagnostics = diagnostics;
@@ -433,7 +565,7 @@ fn coverage_warning(candidates: &[Candidate], need: &str, query: &Query) -> Opti
         Diagnostic::warning(
             "FIND_EMPTY",
             "Nothing existing matched",
-            "No engine API, render pass, system, runtime package, local plugin or marketplace plugin matched. Try other words or another language; if it is still empty, writing it in project Luau is reasonable, and saying you searched helps reviewers.",
+            "No engine API, render pass, system, runtime package, command, guide, local plugin or marketplace plugin matched. Try other words or another language; if it is still empty, writing it in project Luau is reasonable, and saying you searched helps reviewers.",
         )
     } else if candidates.iter().all(|candidate| candidate.confidence == "weak") {
         Diagnostic::warning(
@@ -507,6 +639,28 @@ mod tests {
         let report = find(directory.path(), "掃描線 effect", None, Marketplace::Off("offline")).value.unwrap();
         assert_eq!(ids(&report, "plugin"), ["studio.crt"]);
         assert_eq!(report.sources["marketplace"].status, "offline");
+    }
+
+    #[test]
+    fn shipping_questions_lead_to_commands_and_guides() {
+        let late = offline("effect image missing the first time it is shown");
+        assert_eq!(late.candidates[0].id, "docs/web-image-assets.md", "{:?}", late.candidates);
+        for need in ["compress images", "make the web download smaller", "shrink web download images too big", "資源太大"] {
+            let report = offline(need);
+            assert_eq!(
+                ids(&report, "guide").first().map(String::as_str),
+                Some("docs/web-download-size.md"),
+                "{need}: {:?}",
+                ids(&report, "guide")
+            );
+        }
+        assert_eq!(offline("compress images").candidates[0].id, "docs/web-download-size.md", "strong candidates lead");
+        let bundle = offline("bundle");
+        assert!(ids(&bundle, "command").contains(&"game export bundles".to_string()), "{:?}", ids(&bundle, "command"));
+        assert!(ids(&bundle, "guide").contains(&"docs/web-download-size.md".to_string()), "{:?}", ids(&bundle, "guide"));
+        let command = bundle.candidates.iter().find(|candidate| candidate.id == "game export bundles").unwrap();
+        assert_eq!(command.next.argv.as_deref(), Some(&["export".to_string(), "bundles".into(), "--help".into()][..]));
+        assert!(ids(&offline("sampler uniform shader material"), "guide").contains(&"docs/shader-materials.md".to_string()));
     }
 
     #[test]

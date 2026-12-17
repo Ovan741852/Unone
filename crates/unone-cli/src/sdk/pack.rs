@@ -191,16 +191,17 @@ pub(crate) fn llms_txt() -> String {
     let mut out = String::from(
         "# Unone SDK\n\n> An AI-first game engine: game code in Luau, a deterministic Rust core, and official Web and native players. Use the tools below instead of guessing APIs.\n\n\
          Before writing code:\n\n\
-         - `game find \"<need>\"`: existing engine APIs, render passes, systems, official packages, local plugins and marketplace plugins, in the order to prefer them.\n\
+         - `game find \"<need>\"`: existing engine APIs, render passes, systems, official packages, `game` commands, guides, local plugins and marketplace plugins, in the order to prefer them.\n\
          - `game api search \"<meaning>\"`, then `game api describe <name>`: the exact API, its errors and an example.\n\
          - `game systems list`: which engine systems this project runs.\n\
-         - `game verify`: types, assets, layouts, tests and declared performance targets in one verdict.\n\
+         - `game verify`: types, assets, tests and declared performance targets in one verdict.\n\
+         - `game ui check`: overlapping UI on the screens listed in `ui_previews`. Run it after changing a screen; `game verify` does not.\n\
          - `game export platform --target web --development --output <new folder>`: a playable page with the finished player in this SDK; serve it with `scripts/serve-player.py`.\n\
          - `window.unoneDeveloper.request({method:'status'})` in that page: whether the game runs, and why it stopped if not. docs/development-player.md lists the rest: pause, step, screenshot, the game's own test tools.\n\
          - `game ui import-html --help`: import an HTML/CSS view as native Unone layout, textures and input actions.\n\
-         - `game export bundles --help`: create content-addressed native bundles from an existing export.\n\
+         - `game export bundles --help`: create content-addressed, uncompressed archives for installing a native player. The Web player does not read them; to shrink a Web download see docs/web-download-size.md.\n\
          - `game export diff --help`: compare two export.json inventories by SHA-256 and size.\n\
-         - For embedded iOS startup, see the `unone_player_start_installed` contract in the player export guide.\n\
+         - For embedded iOS startup, see the `unone_player_start_installed` contract in docs/player-export.md.\n\
          - `node scripts/audit-web-bundle.mjs --export <export>`: inspect bundle sizes, overlapping groups and duplicate content.\n\
          - `node scripts/measure-web-export.mjs --export <export> --scenario <scenario.json> --output <report.json>`: trace loaded and released groups across real player transitions with bundle_trace.\n\n## Guides\n\n",
     );
@@ -219,13 +220,25 @@ pub(crate) fn llms_txt() -> String {
 // Keep the public entry guide and its preview/validation tools together. They
 // come from the CLI's compiled authoring contract, like the package guides, so a
 // different template checkout cannot silently replace the documented tools.
-fn authoring_files() -> [(&'static str, &'static str); 54] {
+/// The bundled guides, as `game find` searches them.
+pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
+    authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
+}
+
+fn authoring_files() -> [(&'static str, &'static str); 61] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/development-player.md", include_str!("../../../../docs/development-player.md")),
         ("docs/geometry3d.md", include_str!("../../../../docs/geometry3d.md")),
         ("docs/shader-materials.md", include_str!("../../../../docs/shader-materials.md")),
         ("docs/profiling.md", include_str!("../../../../docs/profiling.md")),
+        ("docs/web-download-size.md", include_str!("../../../../docs/web-download-size.md")),
+        ("docs/asset-workflow.md", include_str!("../../../../docs/asset-workflow.md")),
+        ("docs/import-pipeline.md", include_str!("../../../../docs/import-pipeline.md")),
+        ("docs/project-prepare.md", include_str!("../../../../docs/project-prepare.md")),
+        ("docs/player-export.md", include_str!("../../../../docs/player-export.md")),
+        ("docs/native-particles.md", include_str!("../../../../docs/native-particles.md")),
+        ("docs/ai-workflow.md", include_str!("../../../../docs/ai-workflow.md")),
         ("docs/spatial-batches.md", include_str!("../../../../docs/spatial-batches.md")),
         ("docs/immutable-bytes.md", include_str!("../../../../docs/immutable-bytes.md")),
         ("docs/data-assets.md", include_str!("../../../../docs/data-assets.md")),

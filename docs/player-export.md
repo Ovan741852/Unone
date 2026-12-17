@@ -1,8 +1,9 @@
 # Player build and single-game export
 
-For consumers without the Rust checkout, use the [portable Core SDK](portable-sdk.md)
-and `game export platform --target web`. The commands below are publisher/source
-development workflows.
+For consumers without the Rust checkout, use the portable Core SDK and
+`game --sdk <SDK> export web --output <empty directory>`; it selects a player from the
+SDK, like `game export platform --target web`. The commands below that build a
+player are publisher/source development workflows.
 
 The default export is production. Use `-Player -Development` when building and
 `export web --development` when exporting to include the shared AI/human tools.
@@ -232,6 +233,10 @@ test utility, not a production server.
 
 
 ## Optional native delivery bundles
+
+These archives are for installing a native player. They are not compressed and the Web
+player does not read them; to shrink a Web download see
+[download size](web-download-size.md).
 
 After exporting a player, run `game export bundles --package <export-directory>` to
 write content-addressed archives alongside its loose `content/` files. Pass

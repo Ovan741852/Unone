@@ -11,12 +11,12 @@ use clap::Subcommand;
 use serde_json::Value;
 use unone_engine::{Diagnostic, EngineResult};
 
-use super::{Globals, print_failure, print_report, print_result, with_font_warnings};
+use super::{Globals, print_failure, print_report, print_result, with_export_warnings};
 use crate::{export, export_bundles, sdk};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ExportCommand {
-    /// Pack an existing export's content/ into indexed, content-addressed Unone archives.
+    /// Pack an existing export's content/ into indexed, content-addressed, uncompressed archives for installing a native player. The Web player does not read them; see docs/web-download-size.md to shrink a Web download.
     Bundles {
         #[arg(long)]
         package: PathBuf,
@@ -43,11 +43,12 @@ pub(crate) enum ExportCommand {
         #[arg(long)]
         development: bool,
     },
-    /// Export with a Web player built from the engine's source (--runtime); with an SDK use `export platform`.
+    /// Export the Web player and game to an empty directory, with a compatible player from --sdk unless --runtime names one.
     Web {
         #[arg(long)]
         output: PathBuf,
         #[arg(long)]
+        /// A player runtime directory (with runtime.json), instead of the one the SDK would select.
         runtime: Option<PathBuf>,
         /// Include development inspection APIs and the human debug panel.
         #[arg(long)]
@@ -70,7 +71,7 @@ pub(crate) fn run(globals: &Globals, command: ExportCommand) -> Result<ExitCode>
 /// `export bundles`, failing as EXPORT_FAILED like the other exports.
 fn bundles(package: &Path, startup: &[String]) -> EngineResult<Value> {
     match export_bundles::export(package, startup) {
-        Ok(value) => with_font_warnings(value),
+        Ok(value) => with_export_warnings(value),
         Err(error) => EngineResult::failure(Diagnostic::error(
             "EXPORT_FAILED",
             "Bundle export failed",
@@ -91,7 +92,7 @@ fn diff(from: &Path, to: &Path) -> EngineResult<Value> {
             .map_err(|error| format!("{error:#} (comparing --from {} with --to {})", from.display(), to.display()))
     });
     match planned {
-        Ok(value) => with_font_warnings(value),
+        Ok(value) => with_export_warnings(value),
         Err(explanation) => EngineResult::failure(Diagnostic::error(
             "EXPORT_INVENTORY_INVALID",
             "Could not read the export inventory",
@@ -100,39 +101,31 @@ fn diff(from: &Path, to: &Path) -> EngineResult<Value> {
     }
 }
 
-/// What to run instead when no built runtime exists but an SDK with finished players does.
-fn sdk_has_players(project: &Path, sdk: Option<&Path>, output: &Path, runtime: Option<&Path>, development: bool) -> Option<String> {
+/// The SDK whose finished player `export web` uses: none when the caller named a runtime or built one for this project.
+fn player_sdk(project: &Path, sdk: Option<&Path>, runtime: Option<&Path>, development: bool) -> Option<PathBuf> {
     if runtime.is_some() || export::default_runtime(project, development).join("runtime.json").is_file() {
         return None;
     }
-    let root = sdk::root(sdk).ok()?;
-    Some(format!(
-        "export web packs a player you built from the engine's source, and this project has none. The SDK at {} holds finished players: run `game --project \"{}\" export platform --target web{} --output \"{}\"`",
-        root.display(),
-        project.display(),
-        if development { " --development" } else { "" },
-        output.display()
-    ))
+    sdk::root(sdk).ok()
 }
 
 fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool) -> Result<ExitCode> {
-    if let Some(explanation) = sdk_has_players(&globals.project, globals.sdk.as_deref(), &output, runtime.as_deref(), development) {
-        return print_failure(Diagnostic::error("EXPORT_FAILED", "Web export failed", explanation), globals.json);
-    }
-    let result = if let Some(root) = globals.sdk.as_deref() {
+    let result = if let Some(root) = player_sdk(&globals.project, globals.sdk.as_deref(), runtime.as_deref(), development) {
+        sdk::export(&globals.project, &output, Some(&root), "web", None, development)
+    } else if let Some(root) = globals.sdk.as_deref() {
         sdk::template_root(Some(root))
             .and_then(|templates| export::web_with_templates(&globals.project, &output, runtime.as_deref(), development, &templates))
     } else {
         export::web(&globals.project, &output, runtime.as_deref(), development)
     };
     match result {
-        Ok(value) => print_result(with_font_warnings(value), globals.json),
+        Ok(value) => print_result(with_export_warnings(value), globals.json),
         Err(error) => print_failure(
             unone_engine::Diagnostic::error(
                 "EXPORT_FAILED",
                 "Web export failed",
                 format!(
-                    "{error:#}. Build the player with scripts/build-web-live.ps1 -Player, correct the reported input, and retry game export web with an empty output directory."
+                    "{error:#}. Correct the reported input and retry game export web with an empty output directory. `game --sdk <directory> sdk inspect` lists the players an SDK carries; in an engine checkout, build one with scripts/build-web-live.ps1 -Player."
                 ),
             ),
             globals.json,
@@ -155,16 +148,15 @@ mod tests {
     }
 
     #[test]
-    fn export_web_with_an_sdk_and_no_built_player_names_the_command_that_works() {
+    fn export_web_takes_the_player_of_an_sdk_unless_there_is_a_built_one() {
         let (project, sdk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let advice = |runtime: Option<&Path>| sdk_has_players(project.path(), Some(sdk.path()), Path::new("out"), runtime, true);
-        let text = advice(None).unwrap();
-        assert!(text.contains("export platform --target web --development --output \"out\""), "{text}");
-        assert_eq!(advice(Some(Path::new("built"))), None, "a named runtime is the caller's choice");
+        let player = |runtime: Option<&Path>| player_sdk(project.path(), Some(sdk.path()), runtime, true);
+        assert_eq!(player(None), Some(sdk.path().canonicalize().unwrap()));
+        assert_eq!(player(Some(Path::new("built"))), None, "a named runtime is the caller's choice");
         let built = export::default_runtime(project.path(), true);
         fs::create_dir_all(&built).unwrap();
         fs::write(built.join("runtime.json"), "{}").unwrap();
-        assert_eq!(advice(None), None, "a runtime built for this project is used");
+        assert_eq!(player(None), None, "a runtime built for this project is used");
     }
 
     #[test]

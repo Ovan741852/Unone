@@ -152,6 +152,9 @@ impl Build {
         if cfg!(debug_assertions) {
             config.define("LUAU_ENABLE_ASSERT", None);
         } else {
+            // Unone: LUAU_ASSERT is on unless NDEBUG is defined, and neither cargo
+            // nor cc defines it, so a release VM would check every value it reads.
+            config.define("NDEBUG", None);
             // this flag allows compiler to lower sqrt() into a single CPU instruction
             config.flag_if_supported("-fno-math-errno");
         }

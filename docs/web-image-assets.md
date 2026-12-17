@@ -1,5 +1,9 @@
 # Shared decoded images in the official Web player
 
+Making a game? Read [Game requests](#game-requests) and
+[which images load by themselves](#which-images-load-by-themselves); the parts before
+them describe the player's internals.
+
 The official player owns decoded image pixels. Ordinary world sprites, Canvas UI, GPU UI batches and an image cursor can borrow the same ready image while retaining their own GPU textures, sampler state, crop, opacity and painter order. This is a presentation resource primitive; it does not select game content or change simulation, scene visibility or input rules.
 
 `createImageAssetBroker` lives in the existing `web/shared/asset-encoding.js` template. It requires a catalog returned by `createAssetCatalog`. A caller-supplied ID, object identity or revision is not an immutable-resource grant. The broker belongs to one catalog generation; changing a manifest creates a new catalog and broker.
@@ -55,7 +59,7 @@ These budgets and counters estimate `width * height * 4` decoded image payload. 
 
 ## Verification scope
 
-Broker unit tests cover synchronous sharing, hidden-scene dependency collection, two-task concurrency, entry/byte bounds, active ownership, scene replacement, decode/header mismatch, cancellation and late completion, transient speculative failure followed by required retry, shared-image retirement, successful PNG stream draining with bounded header retention, failed-read cleanup and HTML image decode readiness. Consumer integration and the exported official player require their own validation. A passing resource test does not prove a rendered frame or stable FPS.
+Broker unit tests cover synchronous sharing, hidden-scene dependency collection, bounded concurrency, entry/byte bounds, active ownership, scene replacement, decode/header mismatch, cancellation and late completion, transient speculative failure followed by required retry, shared-image retirement, successful PNG stream draining with bounded header retention, failed-read cleanup and HTML image decode readiness. Consumer integration and the exported official player require their own validation. A passing resource test does not prove a rendered frame or stable FPS.
 
 ## Formal image preload plans
 
@@ -142,7 +146,9 @@ raise the renderer's GPU texture-cache budget or represent total driver memory.
 
 ### Publish after host integration
 
-CLI 10 does not automatically apply this sidecar. Use Node.js 18 or newer and
+`game export web` and `game project prepare` do **not** put the plan in the
+export; they warn `IMAGE_PLAN_NOT_PUBLISHED`. Without this step the game's holds do
+nothing and `status` is `unsupported`. Use Node.js 18 or newer and
 the additional SDK-indexed publisher after the normal official-player export
 and any project host integration/finalization:
 
@@ -216,8 +222,8 @@ const diagnostic = window.unonePlayerAssets.snapshot({includeTimings:true});
 
 Both preload and load prepare/decode and hold the group's shared image leases
 until unload. Preload marks an authored background warm set; load promotes that
-same set to the current retained working set. They share the bounded two-task
-broker queue, not separate decoders or caches. Load is asynchronous and does not
+same set to the current retained working set. They share the broker's bounded
+queue (6 tasks at once by default), not separate decoders or caches. Load is asynchronous and does not
 block or pause simulation. Repeated pending requests for one group share one
 promise; load promotes an existing preload without reserving or decoding twice.
 
@@ -321,6 +327,34 @@ read the next host receipt. A group with no demand or no reported failure
 has nothing to retry. The requests are refused inside `renderItem`
 (`UI_PURE_VIEW`).
 
+**A refused request stays refused.** All holds share one budget, first come
+first served, and `load` gets no priority over `preload`. When a request does
+not fit, its state becomes `error` with `IMAGE_ASSET_GROUP_BUDGET`. It is not
+tried again when space frees up, and repeating the same `setOwner` changes
+nothing. Release something, then call `retry(name)`; a long-lived hold can do
+this every few seconds while its state is `error`.
+
+### Which images load by themselves
+
+Also searched as: image missing the first time, effect image missing, texture pops in, images load late, preload images, 第一次缺圖, 預載圖片, 圖片晚出現.
+
+| Image | Loaded |
+|---|---|
+| The plan's `startup` groups | Before the game starts; one that does not fit the budget or fails to load stops startup with an error |
+| Sprites and particle textures of the main scene | Before the game starts, as far as the budget reaches; what does not fit is skipped without an error |
+| A shader material's samplers, a `geometry3d` texture, an image named only by a script | When first drawn, so the effect appears without it until then |
+
+`game asset inspect` lists shader images that nothing loads ahead under
+`value.images.shader_images_loaded_late`, and those in the plan, which only a
+script's hold makes ready, under `shader_images_held_by_scripts`. Hold them with
+`imagePreloads` before they are needed, and [publish the plan](#publish-after-host-integration):
+an export without that step ignores every hold.
+
+**`ready` means decoded, not uploaded.** The GPU texture is made when the image
+is first drawn, on the main thread. In Chrome that took 2 to 4 ms for each
+512×512 image (2026-12-17), so a frame that first draws dozens of held images
+hitches. Introduce them over several frames.
+
 ### Names
 
 `game check`, `run`, `test` and previews read the group names from
@@ -330,7 +364,9 @@ has nothing to retry. The requests are refused inside `renderItem`
 - A name that is not in the plan raises `IMAGE_GROUP_UNKNOWN` and lists up to
   eight declared groups. This holds in tools, previews, the native player and
   the Web players alike, so a typo fails `game test` before release.
-- In a project without a plan, every name raises `IMAGE_GROUP_UNKNOWN`.
+- In a project without a plan, every name raises `IMAGE_GROUP_UNKNOWN`, in
+  `status` too. A tool or test that runs shared game modules in its own project
+  or payload needs `image_groups` and `image_streams` as well.
 - An empty name, or one over 128 bytes, raises `IMAGE_GROUP_NAME_INVALID`.
 
 The publisher refuses a plan that lacks a group the export recorded
@@ -382,6 +418,16 @@ presentation feedback: do not make game rules depend on it.
 | Official Web player (production or development) with a published plan (`content/image-assets.json`) | Applied to the broker | Host reports |
 | Official Web player without a published plan | Validated, then ignored | `unsupported` |
 | `game check`, `run`, `test`, previews and native players (desktop, Android) | Validated, then ignored | `unsupported`; recorded reports in replayed input still apply |
+
+### Writing a test host
+
+A test that plays the host's part sends `image_groups` (group names),
+`image_streams` (texture ids), `asset_catalog` (a list of `{id, kind}`, not the
+asset manifest) and `image_group_host: true` in the load payload; see
+`game schema host-project`. After each tick it calls
+`_unone_web_image_groups_request` with `{"kind":"plan","after":<last revision>}`
+and reads `{revision, groups, retries}`. The holds are not in the World snapshot.
+Always pass the last `revision` as `after`: without it `retries` is empty.
 
 The Web player tells Core it holds groups (`image_group_host: true` in the load
 payload) only when its plan is published. Holds that page code makes through

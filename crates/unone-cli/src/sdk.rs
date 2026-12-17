@@ -14,6 +14,7 @@ mod pack;
 mod windows;
 
 use native::{native_asset_gate, native_export, native_readiness_gate, windows_gpu_memory_for_target};
+pub(crate) use pack::guides;
 pub use pack::pack;
 pub(crate) use windows::{ensure_windows_runtime_executable_path, verified_windows_executable};
 

@@ -17,7 +17,8 @@ leaves this machine for the marketplace.
 
 ## What it searches
 
-Sources appear in this order, which is also the order to prefer them:
+Strong candidates come first. Within the strong and the weak ones, sources appear
+in this order, which is also the order to prefer them:
 
 | Source | What | Next step it names |
 |---|---|---|
@@ -25,12 +26,15 @@ Sources appear in this order, which is also the order to prefer them:
 | `render_pass` | Built-in render passes: AO, fog, bloom, tone mapping, colour grade, vignette, FXAA ([render pipeline](render-pipeline.md)) | Declare the pass, tune it with `api.render.setPass` |
 | `system` | Engine systems (`game systems search`) | `game systems list` |
 | `package` | Official runtime packages bundled with the engine, such as `@unone/ui` and `@unone/gestures` | Declare `runtime_packages`, `game api describe <api>.info` |
+| `command` | Every `game` command, by its name and help text | `game <command> --help` |
+| `guide` | The guides in the SDK's `docs`, by title, heading and text; the best section of each | Read the named file |
 | `plugin` | Local plugins (`game plugin list` roots): id, name, description, capabilities, tools and `keywords` | `game plugin inspect --id <id>` |
 | `marketplace` | The Koncrate plugin catalogue (below) | `plugins.inspect` through the Koncrate Viewer |
 
 Nothing is installed, enabled, called or bought. Every candidate carries
 `confidence`: `strong` when the whole need, a keyword, or every word of the need
-matched, `weak` when only some words did. When every candidate is weak,
+matched, `weak` when only some words did. A guide is strong when its title or a
+heading names the need, or when its `Also searched as:` line lists it. When every candidate is weak,
 `FIND_WEAK_ONLY` says so; when nothing matched, `FIND_EMPTY` does. Then writing
 new code is reasonable. Say what you searched and why you rejected the
 candidates.

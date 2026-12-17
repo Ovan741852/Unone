@@ -192,7 +192,7 @@ fn tests_missing_diagnostic() -> Diagnostic {
         code: "TESTS_NOT_CONFIGURED".to_string(),
         severity: DiagnosticSeverity::Error,
         summary: "The project declares no test files".to_string(),
-        explanation: "verify requires replayable deterministic tests; without tests there is no basis for a passing result.".to_string(),
+        explanation: "verify and project prepare need at least one deterministic test. Add a .test.json file and list it in test_files in project.unone.json. `game schema test` prints its format; `game project init --name <name>` in an empty directory writes two examples.".to_string(),
         facts: serde_json::json!({}),
         likely_causes: Vec::new(),
         suggested_actions: Vec::new(),
@@ -200,8 +200,8 @@ fn tests_missing_diagnostic() -> Diagnostic {
     };
     diagnostic.suggested_actions.push(ActionSuggestion {
         action: "add_test_files".to_string(),
-        description: "Add .test.json files to test_files in project.unone.json.".to_string(),
-        command: Some("game project inspect --json".to_string()),
+        description: "Read the test file format, write one and list it in test_files in project.unone.json.".to_string(),
+        command: Some("game schema test".to_string()),
     });
     diagnostic
 }

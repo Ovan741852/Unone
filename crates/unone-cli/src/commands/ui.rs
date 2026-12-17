@@ -19,6 +19,11 @@ pub(crate) enum UiCommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, value_name = "IMPORTER_ARGS")]
         args: Vec<std::ffi::OsString>,
     },
+    /// Check every screen declared in ui_previews for overlapping UI. Run it after changing a screen: `game verify` does not.
+    Check {
+        #[arg(long, help = "Check only the ui_previews entry with this name")]
+        name: Option<String>,
+    },
     /// Run the project, then draw the published UI tree as a character grid.
     Preview {
         #[arg(long, default_value_t = 1, help = "Frames to run before drawing")]
@@ -52,6 +57,7 @@ pub(crate) fn run(globals: &Globals, command: UiCommand) -> Result<ExitCode> {
                 .with_context(|| format!("Could not start Node.js for {}", tool.display()))?;
             Ok(ExitCode::from(status.code().and_then(|n| u8::try_from(n).ok()).unwrap_or(1)))
         }
+        UiCommand::Check { name } => print_result(unone_engine::check_layouts(&globals.project, name.as_deref()), globals.json),
         UiCommand::Preview { frames, seed, input_sequence, save_fixture, cols, rows, strict, overlap_policy } => {
             preview(globals, PreviewOptions { frames, seed, input_sequence, save_fixture, cols, rows, strict, overlap_policy })
         }

@@ -165,9 +165,9 @@ pub use api_typing_authoring::{ApiTypingsUpdateReport, api_typings_block, update
 #[cfg(feature = "dev-tools")]
 pub use asset::{
     AssetCompanion, AssetEncoding, AssetImport, AssetInitReport, AssetInspectBlocker, AssetInspectReport, AssetManifest, AssetReadReport,
-    AssetReference, AssetSpec, ResolvedAssetBytes, SUPPORTED_ASSET_KINDS, StaticReferenceScope, init_asset_manifest,
-    inspect as inspect_assets, inspect_strict as inspect_assets_strict, manifest as load_asset_manifest, read as read_asset,
-    resolve_asset_bytes,
+    AssetReference, AssetSpec, ImageReport, ImageWeight, ResolvedAssetBytes, SUPPORTED_ASSET_KINDS, StaticReferenceScope,
+    init_asset_manifest, inspect as inspect_assets, inspect_strict as inspect_assets_strict, manifest as load_asset_manifest,
+    read as read_asset, resolve_asset_bytes,
 };
 #[cfg(feature = "dev-tools")]
 pub use asset_usage::{AssetUsageFile, AssetUsageIndex, AssetUsageReference, AssetUsageScope, asset_usages};
@@ -238,7 +238,7 @@ pub use ui::{
     ui_contract,
 };
 #[cfg(feature = "dev-tools")]
-pub use verify::{DEFAULT_VERIFY_STEPS, StepStatus, VerifyReport, VerifyStep, verify};
+pub use verify::{DEFAULT_VERIFY_STEPS, StepStatus, VERIFY_STEPS, VerifyReport, VerifyStep, check_layouts, verify};
 pub use world::{
     AnimationData, AnimationSnapshot, Camera2DData, Camera3DData, CameraHandedness, CameraRect, Contact, EffectInstance, EntitySnapshot,
     Mesh3DData, PhysicsSettings, RigidBody2DData, RigidBodySnapshot, RigidBodyType, SceneFile, SpriteAnimationData, SpriteData,
@@ -255,7 +255,8 @@ pub const DEV_TOOLS_ENABLED: bool = cfg!(feature = "dev-tools");
 
 mod particle;
 pub use particle::{
-    ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleSnapshot, ParticleSpriteShape, ParticleVelocityMode,
+    ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleLimits, ParticleSnapshot, ParticleSpriteShape,
+    ParticleVelocityMode,
 };
 
 mod canonical_hash;

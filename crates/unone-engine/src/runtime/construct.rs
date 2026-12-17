@@ -108,11 +108,14 @@ impl Script {
 }
 
 /// Checks what the project declares against this build, and hands the world
-/// the declarations it acts on (render pipeline, audio rules).
+/// the declarations it acts on (render pipeline, particle limits, audio rules).
 fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world: &Rc<RefCell<World>>) -> Result<(), Box<Diagnostic>> {
     if let Some(pipeline) = &config.render_pipeline {
         pipeline.validate().map_err(|error| Box::new(Diagnostic::error("RENDER_PIPELINE_INVALID", "Invalid render pipeline", error)))?;
         world.borrow_mut().render_pipeline = Some(pipeline.clone());
+    }
+    if let Some(limits) = config.particles {
+        world.borrow_mut().particles.limits = limits;
     }
     crate::runtime_packages::validate_runtime_packages(&config.runtime_packages, systems)?;
     #[cfg(feature = "physics3d")]

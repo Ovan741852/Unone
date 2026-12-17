@@ -35,8 +35,9 @@ pub(crate) struct Globals {
 
 /// A successful export or SDK result, with the font-subset warnings its
 /// report carries.
-pub(crate) fn with_font_warnings(value: serde_json::Value) -> EngineResult<serde_json::Value> {
-    let warnings = font_subset::diagnostics(&value);
+pub(crate) fn with_export_warnings(value: serde_json::Value) -> EngineResult<serde_json::Value> {
+    let mut warnings = font_subset::diagnostics(&value);
+    warnings.extend(crate::export::image_plan_warning(&value));
     let mut result = EngineResult::success(value);
     result.diagnostics.extend(warnings);
     result
@@ -46,7 +47,7 @@ pub(crate) fn with_font_warnings(value: serde_json::Value) -> EngineResult<serde
 /// error as SDK_OPERATION_FAILED.
 pub(crate) fn print_report(result: Result<serde_json::Value>, json: bool) -> Result<ExitCode> {
     match result {
-        Ok(value) => print_result(with_font_warnings(value), json),
+        Ok(value) => print_result(with_export_warnings(value), json),
         Err(error) => print_result(
             EngineResult::<serde_json::Value>::failure(unone_engine::Diagnostic::error(
                 "SDK_OPERATION_FAILED",
@@ -66,7 +67,7 @@ pub(crate) fn print_result<T: serde::Serialize>(result: EngineResult<T>, json: b
             println!("{}", unone_engine::pretty_json(&value)?);
         }
         for diagnostic in result.diagnostics {
-            eprintln!("[{:?}] {}: {}", diagnostic.severity, diagnostic.code, diagnostic.summary);
+            eprintln!("[{:?}] {}: {}\n{}", diagnostic.severity, diagnostic.code, diagnostic.summary, diagnostic.explanation);
         }
     } else {
         for diagnostic in &result.diagnostics {

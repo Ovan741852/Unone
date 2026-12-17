@@ -126,6 +126,10 @@ if ($Player) {
     $wasm = Get-ChildItem -LiteralPath $releaseRoot -Filter '*.wasm' | Select-Object -First 1
     $javascript = Get-ChildItem -LiteralPath $releaseRoot -Filter '*.js' | Select-Object -First 1
     if (-not $wasm -or -not $javascript) { throw 'Release output missing.' }
+    # Luau's checks carry their file names (vendor/luau0-src/UNONE.md, Assertions).
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($wasm.FullName)).Contains('lvmexecute.cpp')) {
+        throw 'The player was built with Luau assertions. Define NDEBUG in vendor/luau0-src/src/lib.rs.'
+    }
     if (-not $OutputRoot) {
         $variant = if ($PhaseProfile) { 'player-phase-profile-runtime' } elseif ($SamplingProfile) { 'player-sampling-profile-runtime' } elseif ($Development) { 'player-development-runtime' } else { 'player-runtime' }
         $OutputRoot = if ($Project) { Join-Path $systemsProject "dist/$variant" } else { Join-Path $repoRoot "artifacts/$variant" }

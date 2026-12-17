@@ -316,6 +316,7 @@ fn verify_reports_a_hung_game_once_instead_of_waiting_out_every_gate() {
     let config = json!({
         "script_time_limit_seconds": 1,
         "ui_previews": [{"name": "first", "frames": 1}, {"name": "second", "frames": 1}],
+        "verify": {"steps": ["layout", "tests"]},
     });
     write_project(dir.path(), config, &game("while true do end"), OK_TEST);
     let report = verify(dir.path()).value.unwrap();

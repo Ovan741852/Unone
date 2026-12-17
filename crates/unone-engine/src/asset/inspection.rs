@@ -10,8 +10,9 @@ use serde::Serialize;
 
 use super::{
     declaration::{AssetManifest, AssetSpec, load_asset_manifest_file},
+    images::ImageReport,
     project_path_from_path,
-    references::{AssetReference, StaticReferenceScope, read_scene_references, static_reference_scope},
+    references::{AssetReference, StaticReferenceScope, read_scene_references, read_shader_images, static_reference_scope},
 };
 use crate::{
     bundle::BundleManifest,
@@ -32,6 +33,8 @@ pub struct AssetInspectReport {
     pub undeclared_bundles: Vec<String>,
     pub unreferenced_asset_ids: Vec<String>,
     pub static_reference_scope: StaticReferenceScope,
+    /// What the images weigh, and which a Web player loads only when they are first drawn.
+    pub images: ImageReport,
     pub ready_for_packaging: bool,
     pub blockers: Vec<AssetInspectBlocker>,
 }
@@ -76,8 +79,15 @@ pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<AssetInspectRepor
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
     let findings = InspectFindings::find(&paths.root, &manifest, &references, &bundle_ids);
+    let (sampled, plan) = match read_shader_images(&paths).and_then(|sampled| Ok((sampled, crate::image_groups::plan_images(&paths.root)?)))
+    {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let images = ImageReport::find(&paths, &manifest.assets, &references, &sampled, &plan);
     let report = AssetInspectReport {
         project: config.name,
+        images,
         manifest: manifest_status,
         bundle_manifest: bundle_manifest_path.as_deref().map(file_status),
         manifest_version: Some(manifest.version),
@@ -91,7 +101,8 @@ pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<AssetInspectRepor
         unreferenced_asset_ids: findings.unreferenced_asset_ids,
         static_reference_scope: static_reference_scope(&paths),
     };
-    let warnings = inspect_warnings(&report);
+    let mut warnings = inspect_warnings(&report);
+    warnings.extend(report.images.notes());
     let mut result = EngineResult::success(report);
     result.diagnostics = warnings;
     result
@@ -147,6 +158,7 @@ fn inspect_without_manifest(
         undeclared_bundles: Vec::new(),
         unreferenced_asset_ids: Vec::new(),
         static_reference_scope: static_reference_scope(paths),
+        images: ImageReport::default(),
         ready_for_packaging: references.is_empty(),
         blockers: if references.is_empty() {
             Vec::new()
@@ -360,6 +372,7 @@ fn missing_manifest_diagnostic(references: &[AssetReference]) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
+    use super::{AssetInspectReport, DiagnosticSeverity, EngineResult};
     use std::fs;
 
     use tempfile::tempdir;
@@ -442,6 +455,59 @@ mod tests {
         assert!(!result.ok);
         assert_eq!(result.diagnostics[0].code, "ASSET_REFERENCE_MISSING");
         assert_eq!(result.diagnostics[0].facts["missing_asset_ids"][0], "asset://missing-heart");
+    }
+
+    #[test]
+    fn shader_images_outside_the_image_plan_are_reported_as_late() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let write = |name: &str, value: serde_json::Value| fs::write(root.join(name), value.to_string()).unwrap();
+        write(
+            "project.unone.json",
+            serde_json::json!({"name":"late","entry_script":"main.luau","main_scene":"scene.json","asset_manifest":"assets.json"}),
+        );
+        fs::write(root.join("main.luau"), "return {start=function(api) end,update=function(api) end}").unwrap();
+        let sampler = |id: &str| serde_json::json!({"source":{"asset":format!("asset://{id}")}});
+        write(
+            "scene.json",
+            serde_json::json!({"entities":[{"id":"hero","sprite":{"asset":"asset://hero"}}],
+            "shader_materials":{"glow":{"fragment":"vec4 unoneShade(vec2 uv, vec4 color){ return color; }",
+                "samplers":{"a":sampler("noise"),"b":sampler("ramp")}}}}),
+        );
+        let ids = ["hero", "noise", "ramp", "unused"];
+        for id in ids {
+            fs::write(root.join(format!("{id}.png")), [0; 10]).unwrap();
+        }
+        let assets: Vec<_> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id":format!("asset://{id}"),"source":format!("{id}.png"),"kind":"texture2d","bundle":"content"}))
+            .collect();
+        write("assets.json", serde_json::json!({"version":1,"assets":assets}));
+        let late = |result: &EngineResult<AssetInspectReport>| {
+            let images = &result.value.as_ref().unwrap_or_else(|| panic!("{:?}", result.diagnostics)).images;
+            let noted = result
+                .diagnostics
+                .iter()
+                .any(|note| note.code == "IMAGES_LOADED_LATE" && matches!(note.severity, DiagnosticSeverity::Info));
+            (
+                images.shader_images_loaded_late.clone(),
+                images.shader_images_held_by_scripts.clone(),
+                images.other_images_loaded_on_demand.clone(),
+                noted,
+            )
+        };
+        let list = |ids: &[&str]| ids.iter().map(|id| format!("asset://{id}")).collect::<Vec<_>>();
+        let result = inspect(root);
+        assert_eq!(late(&result), (list(&["noise", "ramp"]), vec![], list(&["unused"]), true));
+        let images = &result.value.as_ref().unwrap().images;
+        assert_eq!((images.startup.files, images.startup.bytes, images.formats["png"].bytes), (1, 10, 40));
+
+        write("player.image-assets.json", serde_json::json!({"version":1,"groups":{"fx":["asset://noise"]},"streamable":["asset://ramp"]}));
+        assert_eq!(
+            late(&inspect(root)),
+            (vec![], list(&["noise", "ramp"]), list(&["unused"]), false),
+            "a planned image is the scripts' to hold"
+        );
     }
 
     #[test]

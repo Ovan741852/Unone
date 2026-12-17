@@ -1,6 +1,6 @@
 //! The asset ids the main scene names statically, and the limits of that scan.
 
-use std::fs;
+use std::{collections::BTreeSet, fs};
 
 use serde::Serialize;
 
@@ -9,6 +9,8 @@ use crate::{
     diagnostics::Diagnostic,
     project::ProjectPaths,
     scene::{parse_scene_file, scene_read_failed},
+    shader::ShaderTextureSource,
+    world::SceneFile,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,13 +28,32 @@ pub struct StaticReferenceScope {
     pub limitations: Vec<String>,
 }
 
-pub(crate) fn read_scene_references(paths: &ProjectPaths) -> Result<Vec<AssetReference>, Box<Diagnostic>> {
+fn read_main_scene(paths: &ProjectPaths) -> Result<Option<SceneFile>, Box<Diagnostic>> {
     let Some(scene_path) = paths.main_scene.as_deref() else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
     let scene_path = project_path_from_path(&paths.root, scene_path, "main scene")?;
     let text = fs::read_to_string(&scene_path).map_err(|error| scene_read_failed(&scene_path, error))?;
-    let scene = parse_scene_file(&text, &scene_path)?;
+    parse_scene_file(&text, &scene_path).map(Some)
+}
+
+/// The textures the main scene's shader materials sample.
+pub(super) fn read_shader_images(paths: &ProjectPaths) -> Result<BTreeSet<String>, Box<Diagnostic>> {
+    let materials = read_main_scene(paths)?.map(|scene| scene.shader_materials).unwrap_or_default();
+    Ok(materials
+        .into_values()
+        .flat_map(|material| material.samplers.into_values())
+        .filter_map(|sampler| match sampler.source {
+            Some(ShaderTextureSource::Asset(id)) => Some(id),
+            _ => None,
+        })
+        .collect())
+}
+
+pub(crate) fn read_scene_references(paths: &ProjectPaths) -> Result<Vec<AssetReference>, Box<Diagnostic>> {
+    let Some(scene) = read_main_scene(paths)? else {
+        return Ok(Vec::new());
+    };
     let mut references = Vec::new();
     for entity in scene.entities {
         if let Some(sprite) = entity.sprite {

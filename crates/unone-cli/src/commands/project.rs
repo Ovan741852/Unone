@@ -11,6 +11,7 @@ use crate::{prepare, sync};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ProjectCommand {
+    /// Show the project's resolved files, systems and settings.
     Inspect,
     /// Pack, verify, and activate every project bundle in the required order.
     Sync,
@@ -35,6 +36,7 @@ pub(crate) enum ProjectCommand {
         development: bool,
     },
     /// Create an official-player starter with declarative particles, authoring instructions and two movement smoke tests in a new or truly empty directory.
+    #[command(visible_aliases = ["create", "new"])]
     Init {
         #[arg(long, help = "Project name written to project.unone.json")]
         name: String,

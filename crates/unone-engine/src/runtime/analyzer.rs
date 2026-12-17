@@ -200,7 +200,7 @@ fn run_luau_analyzer_with(analyzer: &Path, entry_script: &Path) -> Result<TypeCh
             let mut diagnostic = Diagnostic::error(
                 "LUAU_ANALYZER_NOT_FOUND",
                 "Luau static analyzer not found",
-                "`game check --types` requires the official luau-analyze; the runtime embeds only the Luau interpreter and does not pretend to run full type analysis.",
+                "Type checks (`game check --types`, `game verify`, `game project prepare`) need the official luau-analyze, which the SDK does not carry. Download version 0.734 for this platform from https://github.com/luau-lang/luau/releases/tag/0.734 and set UNONE_LUAU_ANALYZER to its luau-analyze executable.",
             );
             diagnostic.facts = serde_json::json!({
                 "requested_tool": analyzer.display().to_string(),
@@ -210,7 +210,7 @@ fn run_luau_analyzer_with(analyzer: &Path, entry_script: &Path) -> Result<TypeCh
             diagnostic.suggested_actions = vec![
                 ActionSuggestion {
                     action: "install_luau_analyzer".to_string(),
-                    description: "Fetch the pinned official analyzer into .toolcache. Run it from the engine repository root; it verifies the download against a recorded hash.".to_string(),
+                    description: "In an engine checkout (not an SDK): fetch the pinned official analyzer into .toolcache. It verifies the download against a recorded hash.".to_string(),
                     command: Some(
                         "powershell -File scripts/install-luau-analyze.ps1".to_string(),
                     ),

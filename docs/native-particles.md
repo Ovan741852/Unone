@@ -93,7 +93,18 @@ Both official renderers draw these: the native shader samples the cell and the n
 
 ## Budgets
 
-Each definition is limited to 1,024 births per play (or alive at once, for a loop); the world allows 64 active handles and 4,096 reserved births. Coordinates, colors, speed and size are validated. `finish` releases reservations after already-born particles reach their authored lifetime. `stop` releases immediately. `play_batch` remains intended for many static origins under one handle.
+Each definition is limited to 1,024 births per play (or alive at once, for a loop). How much the world holds at once is the project's choice, declared in `project.unone.json` and read when the game loads, so a change needs a restart:
+
+```json
+"particles": { "max_handles": 256, "max_particles": 6144 }
+```
+
+- `max_handles`: plays alive together. A play, or a batch, has one handle until its `duration_frames` and longest particle lifetime have passed, or it is stopped. 64 when left out.
+- `max_particles`: births reserved together. A play reserves every birth it can make for as long as it has its handle, so 200 plays of a 24-birth effect need 4,800 here as well as 200 handles. 4,096 when left out.
+
+Cost follows the particles alive, and `max_particles` is the most there can be: to make a slow frame faster, author fewer births or lower it; handles alone cost little. A play that does not fit is a Luau error, `PARTICLE_CAPACITY`, naming the limit that is full: `pcall` it, or read `api.particle.stats()` first, which has both limits and their use.
+
+Coordinates, colors, speed and size are validated. `finish` releases reservations after already-born particles reach their authored lifetime. `stop` releases immediately. `play_batch` remains intended for many static origins under one handle.
 
 Run `game particle --file tests/fixtures/spark.particle.json --frame 15 --seed 42 --json` for deterministic sampling. `/web/particle-lab/` provides exact-frame preview and visual presets for common effect shapes. Scene definitions work in the official browser and native wgpu players, including the NativeActivity Android path. The older Canvas/JNI Android smoke host does not render these particles; it is a separate adapter.
 

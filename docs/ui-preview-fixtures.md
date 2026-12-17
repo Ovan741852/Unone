@@ -16,7 +16,7 @@ CLI path containing spaces. Invalid JSON reports `UI_SAVE_FIXTURE_INVALID_JSON`,
 missing/unreadable files `UI_SAVE_FIXTURE_READ_FAILED`, and unsafe paths
 `UI_SAVE_FIXTURE_PATH_INVALID`.
 
-For a repeatable `verify` layout gate, declare the same initialization alongside
+For a repeatable check with `game ui check`, declare the same initialization alongside
 the existing frame, seed and input replay controls:
 
 ```json
@@ -30,8 +30,8 @@ the existing frame, seed and input replay controls:
 ```
 
 MCP `unone_ui_preview` accepts `save_fixture` with the same root-relative path
-contract. CLI and `verify` retain their existing input replay options. With no
-fixture, all three entry points preserve fresh-start behavior.
+contract. With no
+fixture, every entry point preserves fresh-start behavior.
 
 The project schema marks `save_fixture` as `writeOnly`: authoring tools accept
 it, while serialization of the typed project config omits it. Official exports
@@ -41,7 +41,9 @@ unchanged player runtimes can ingest the resulting payload. Do not explicitly
 list private QA saves as game assets or other production content.
 
 Keep fixtures deterministic, valid for the current game's save version, and
-regenerate them when that format changes. Layout inspection proves the saved
+regenerate them when that format changes: a game that refuses an old save starts
+fresh, every preview shows the opening screen, and `ui check` warns
+`UI_PREVIEWS_SAME_SCREEN`. Layout inspection proves the saved
 screen's structure; use separate tests for save acquisition, natural navigation
 and actual rendered pixels. Engine contract regression:
 `node scripts/verify-ui-preview-fixture.mjs <existing-production-runtime> <report.json>`.

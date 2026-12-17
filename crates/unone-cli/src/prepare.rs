@@ -243,6 +243,7 @@ fn prepare_generation(
         }
     };
     result.diagnostics.extend(crate::font_subset::diagnostics(&exported));
+    result.diagnostics.extend(crate::export::image_plan_warning(&exported));
     if let Some(report) = result.value.as_mut() {
         report.export = Some(exported.clone());
         // The exporter includes its own selection evidence. Keep the preflight

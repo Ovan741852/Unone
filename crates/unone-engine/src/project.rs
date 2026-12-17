@@ -34,10 +34,10 @@ pub struct ProjectConfig {
     pub bundle_manifest: Option<String>,
     #[serde(default)]
     pub asset_manifest: Option<String>,
-    /// Screens `verify` must check the layout of.
+    /// Screens `game ui check` checks the layout of.
     ///
     /// Without this only the opening screen is ever drawn, so a broken win or
-    /// lose screen passes every gate. Each entry says how to reach a screen,
+    /// lose screen goes unseen. Each entry says how to reach a screen,
     /// the same way `test_files` says how to reach a state worth asserting.
     #[serde(default)]
     pub ui_previews: Vec<UiPreviewSpec>,
@@ -76,6 +76,11 @@ pub struct ProjectConfig {
     /// keeps each host's built-in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render_pipeline: Option<crate::RenderPipeline>,
+    /// How many particle effects and particles the game may have at once.
+    /// Undeclared means 64 plays and 4096 particles; `api.particle.stats`
+    /// reads both limits and how much of them is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particles: Option<crate::ParticleLimits>,
     /// What the game's measurements must stay under. The engine measures but
     /// cannot know what fast enough is for a game; declared here, `perf`,
     /// `run` and `verify` warn when a measurement misses a target and say

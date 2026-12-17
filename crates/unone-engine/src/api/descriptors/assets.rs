@@ -138,7 +138,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
         descriptor(
             "assets.imageGroups.releaseOwner",
             "assets",
-            "Release all image bundle holds belonging to one screen or subsystem.",
+            "Release all image group holds belonging to one screen or subsystem.",
             "Call when a scene, UI overlay, character or session is no longer using its declared groups.",
             "Direct requests and other owners continue to hold their requested groups.",
             vec![parameter("owner", "string", "The stable owner name passed to setOwner")],
@@ -248,6 +248,7 @@ pub(super) fn image_preload_aliases(catalogue: &[ApiDescriptor]) -> Vec<ApiDescr
         .cloned()
         .map(|mut entry| {
             entry.name = entry.name.replace("imageGroups.", "imagePreloads.");
+            entry.purpose.push_str(" The same function as under assets.imageGroups.");
             entry.example = entry.example.replace("imageGroups.", "imagePreloads.");
             for name in &mut entry.related_apis {
                 *name = name.replace("imageGroups.", "imagePreloads.");

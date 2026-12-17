@@ -1,15 +1,42 @@
 //! Seeded, fixed-frame 3D particles. Definitions are data; no host clock or script eval.
 use crate::{Vec3, world::quantize_observation};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 mod sample;
 mod validate;
 mod world;
 
-use sample::{sample, vector_length};
+use sample::{live_count, sample, vector_length};
 use validate::{validate_particle_vector, validate_rotation, validate_scale};
 pub(crate) use world::ParticleWorld;
+
+/// How much the particles of one world may use at once. How many effects a
+/// game shows together is the game's choice, so it is declared as `particles`
+/// in project.unone.json; the engine only holds the defaults, here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleLimits {
+    /// Plays alive at once: each `particle.play` or `particle.play_batch` has
+    /// one handle until its `duration_frames` and longest particle lifetime
+    /// have passed, or it is stopped. Undeclared means 64.
+    pub max_handles: NonZeroU32,
+    /// Particles all plays alive may reserve together: while it has its handle
+    /// a play reserves every birth it can make, a looping one the most it
+    /// keeps alive. This is the most there can be to sample and draw, which is
+    /// what effects cost. Undeclared means 4096.
+    pub max_particles: NonZeroU32,
+}
+
+impl Default for ParticleLimits {
+    fn default() -> Self {
+        Self { max_handles: const { NonZeroU32::new(64).unwrap() }, max_particles: const { NonZeroU32::new(4096).unwrap() } }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -754,6 +781,63 @@ mod tests {
         world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         world.advance(999);
         assert!(world.live.is_empty());
+    }
+    fn limits(max_handles: u32, max_particles: u32) -> ParticleLimits {
+        ParticleLimits { max_handles: NonZeroU32::new(max_handles).unwrap(), max_particles: NonZeroU32::new(max_particles).unwrap() }
+    }
+    #[test]
+    fn the_declared_limits_bound_plays_and_batches_and_name_the_one_that_is_full() {
+        let spark = definition();
+        let size = spark.capacity() as u32;
+        let mut world = ParticleWorld::default();
+        world.limits = limits(2, size * 8);
+        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), spark);
+        let origins = |count: u32| vec![Vec3::default(); count as usize];
+        let error = world.play_batch("spark", origins(9), 1, 0, 1.0, 0.0).unwrap_err();
+        assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_particles"), "{error}");
+        let error = world.play_batch("spark", origins(size * 8 + 1), 1, 0, 1.0, 0.0).unwrap_err();
+        assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_particles"), "{error}");
+        assert!(world.play_batch("spark", origins(0), 1, 0, 1.0, 0.0).unwrap_err().contains("PARTICLE_BATCH_INVALID"));
+        world.play_batch("spark", origins(7), 1, 0, 1.0, 0.0).unwrap();
+        let last = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
+        for full in [world.play("spark", Vec3::default(), 1, 0, 1.0), world.play_batch("spark", origins(1), 1, 0, 1.0, 0.0)] {
+            let error = full.unwrap_err();
+            assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_handles"), "{error}");
+        }
+        let stats = world.stats(0);
+        assert_eq!((&stats["active_handles"], &stats["max_handles"]), (&2.into(), &2.into()));
+        assert_eq!((&stats["reserved_particles"], &stats["max_particles"]), (&(size * 8).into(), &(size * 8).into()));
+        assert!(world.stop(&last), "a refused play leaves the world as it was");
+        world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
+    }
+    #[test]
+    fn live_count_is_the_number_of_particles_sampled() {
+        let mut uneven = definition();
+        let mut second = uneven.emitters[0].clone();
+        second.id = "late".into();
+        (second.count, second.interval_frames, second.start_delay_frames) = (3, 4, 5);
+        (second.lifetime_frames, second.lifetime_random_frames) = (40, 33);
+        uneven.emitters.push(second);
+        let mut looping = ParticleDefinition { looping: true, ..uneven.clone() };
+        looping.emitters[0].count = 2;
+        let mut world = ParticleWorld::default();
+        crate::Shared::make_mut(&mut world.definitions).extend([("uneven".to_string(), uneven), ("looping".to_string(), looping)]);
+        let finished = world.play("uneven", Vec3::default(), 7, 0, 1.0).unwrap();
+        let aura = world.play("looping", Vec3::default(), 11, 3, 1.0).unwrap();
+        world.play_batch("uneven", vec![Vec3::default(); 5], u64::MAX - 1, 2, 1.0, 0.5).unwrap();
+        let mut most = 0;
+        for frame in 3..200 {
+            match frame {
+                9 => assert!(world.finish(&finished, frame)),
+                90 => assert!(world.finish(&aura, frame)),
+                _ => {}
+            }
+            let drawn = world.snapshot(frame).len();
+            assert_eq!(world.stats(frame)["live_particles"], drawn, "frame {frame}");
+            most = most.max(drawn);
+            world.advance(frame);
+        }
+        assert!(most > 100 && world.live.is_empty(), "the plays were seen alive ({most}) and to their end");
     }
     fn still(e: &mut ParticleEmitter) {
         e.velocity_min = Vec3::default();

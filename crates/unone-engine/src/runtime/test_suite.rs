@@ -109,7 +109,7 @@ fn selected_cases(project_root: &Path, selection: &TestSelection) -> Result<(Pro
         return Err(Box::new(Diagnostic::error(
             "TESTS_NOT_CONFIGURED",
             "The project has no test files configured",
-            "Add .test.json files to the test_files array in project.unone.json.",
+            "Add at least one .test.json file and list it in test_files in project.unone.json. `game schema test` prints its format; `game project init --name <name>` in an empty directory writes two examples.",
         )));
     }
     if let Some((k, n)) = selection.shard
@@ -164,7 +164,11 @@ fn selected_cases(project_root: &Path, selection: &TestSelection) -> Result<(Pro
 
 fn read_case(file: &Path) -> Result<TestSpec, Box<Diagnostic>> {
     let text = fs::read_to_string(file).map_err(|err| {
-        Box::new(Diagnostic::error("TEST_READ_FAILED", "Unable to read test file", format!("{}: {}", file.display(), err)))
+        Box::new(Diagnostic::error(
+            "TEST_READ_FAILED",
+            "Unable to read test file",
+            format!("{}: {err}. project.unone.json lists it in test_files: restore the file, or take it off the list.", file.display()),
+        ))
     })?;
     let spec: TestSpec = serde_json::from_str(&text).map_err(|err| {
         Box::new(Diagnostic::error("TEST_INVALID", "Test file is not valid JSON", format!("{}: {}", file.display(), err)))

@@ -66,10 +66,14 @@ pub(super) fn particle(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
         Ok(world.particles.finish(&handle, frame))
     })?;
     ns.change("stop", |sim, handle: String| Ok(sim.world_mut().particles.stop(&handle)))?;
-    ns.change("play_batch", |sim, Batch { effect, origins, seed, turn }: Batch| {
+    ns.change("play_batch", |sim, Batch { effect, positions, seed, turn }: Batch| {
         let mut world = sim.world_mut();
         let frame = world.frame;
-        world.particles.play_batch(&effect, origins, seed.unwrap_or(0), frame, turn.scale, turn.rotation).map_err(mlua::Error::external)
+        world.particles.check_batch(positions.len() / 12).map_err(mlua::Error::external)?;
+        world
+            .particles
+            .play_batch(&effect, unpack(&positions), seed.unwrap_or(0), frame, turn.scale, turn.rotation)
+            .map_err(mlua::Error::external)
     })?;
     ns.read("stats", |sim, (): ()| {
         let world = sim.world();
@@ -115,9 +119,16 @@ impl Arg for Turn {
 #[cfg(feature = "particle")]
 struct Batch {
     effect: String,
-    origins: Vec<Vec3>,
+    /// Packed f32le xyz, 12 bytes each, unpacked once the world has room.
+    positions: Vec<u8>,
     seed: Option<u64>,
     turn: Turn,
+}
+
+#[cfg(feature = "particle")]
+fn unpack(positions: &[u8]) -> Vec<Vec3> {
+    let axis = |p: &[u8], at: usize| f64::from(f32::from_le_bytes(p[at..at + 4].try_into().unwrap()));
+    positions.chunks_exact(12).map(|p| Vec3 { x: axis(p, 0), y: axis(p, 4), z: axis(p, 8) }).collect()
 }
 
 #[cfg(feature = "particle")]
@@ -126,18 +137,10 @@ impl Args for Batch {
     fn decode((effect, positions, seed, options): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
         let seed = seed.map(|Integer(seed)| seed);
         let turn = Turn::read(options, "particle.play_batch options")?;
-        if positions.is_empty() || positions.len() % 12 != 0 || positions.len() > 4096 * 12 {
+        if positions.is_empty() || positions.len() % 12 != 0 {
             return Err(mlua::Error::RuntimeError("PARTICLE_BATCH_INVALID: packed f32le xyz positions required".into()));
         }
-        let bytes = positions.to_vec();
-        let origins = bytes
-            .chunks_exact(12)
-            .map(|p| {
-                let v: [f64; 3] = std::array::from_fn(|n| f32::from_le_bytes(p[n * 4..n * 4 + 4].try_into().unwrap()) as f64);
-                Vec3 { x: v[0], y: v[1], z: v[2] }
-            })
-            .collect();
-        Ok(Batch { effect, origins, seed, turn })
+        Ok(Batch { effect, positions: positions.to_vec(), seed, turn })
     }
 }
 

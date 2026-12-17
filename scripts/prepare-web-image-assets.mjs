@@ -33,7 +33,8 @@ function windowsReparseCheck(checks){
  if(process.platform!=='win32')return;
  // Paths are JSON stdin, never interpolated into shell code. Node lstat covers
  // links/junctions; the Windows attribute check also rejects other reparse tags.
- const code="$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$items=ConvertFrom-Json ([Console]::In.ReadToEnd());$bad=@();foreach($item in $items){$value=Get-Item -LiteralPath $item -Force;if(($value.Attributes -band [IO.FileAttributes]::ReparsePoint)-ne 0){$bad+=$item}};ConvertTo-Json -InputObject @($bad) -Compress";
+ // The \\?\ prefix reaches files below a long directory (over 260 characters).
+ const code="$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$items=ConvertFrom-Json ([Console]::In.ReadToEnd());$bad=@();foreach($item in $items){if($item.StartsWith('\\\\')){$full=$item}else{$full='\\\\?\\'+$item};if(([IO.File]::GetAttributes($full) -band [IO.FileAttributes]::ReparsePoint)-ne 0){$bad+=$item}};ConvertTo-Json -InputObject @($bad) -Compress";
  const result=spawnSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',code],{input:JSON.stringify([...checks]),encoding:'utf8',windowsHide:true,maxBuffer:1024*1024});
  requireThat(!result.error&&result.status===0,'IMAGE_PRELOAD_REPARSE_CHECK_FAILED',String(result.error??result.stderr));
  const bad=JSON.parse(result.stdout.replace(/^\uFEFF/,''));requireThat(Array.isArray(bad)&&bad.length===0,'IMAGE_PRELOAD_REPARSE_PATH',JSON.stringify(bad));
