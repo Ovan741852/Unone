@@ -7,6 +7,7 @@
 import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
 import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
+import {cloneTexture} from './texture-cache-policy.js';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
 const ATTRIBUTE_FORMAT='f32le-p3-uv2-rgba4-attr-u32-v1';
 const MAX_VERTICES=262144,MAX_INDICES=1572864;
@@ -89,22 +90,29 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // Engine values every mesh shader reads; materials share these objects.
   const shared={unone_time:{value:0},unone_frame:{value:0},unone_viewport:{value:[0,0,1,1]},unone_handedness:{value:new THREE.Matrix4()}};
   let white=null;const blank=()=>{if(!white){white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;}return white;};
-  // Meshes own their sampler variants together. Each variant borrows the source image.
+  // Meshes share the sampler variants of an image. A variant outlives its last mesh, so a mesh that comes back uploads
+  // nothing; it goes when the texture cache retires the image, or with its last mesh after that.
   function releaseSampler(record){
     const sample=record.sampler;if(!sample)return;
     record.sampler=null;
-    if(--sample.users)return;
+    if(!--sample.users&&sample.group.retired)retireSampler(sample);
+  }
+  function retireSampler(sample){
     const group=sample.group;group.samples.delete(sample.key);
-    if(!group.samples.size)variants.delete(sample.source);
+    if(!group.samples.size){variants.delete(sample.source);sample.source.removeEventListener('dispose',group.retire);}
     sample.texture.dispose();samplerDisposes++;
+  }
+  function retireSamplers(group){
+    group.retired=true;
+    for(const sample of [...group.samples.values()])if(!sample.users)retireSampler(sample);
   }
   function sampled(record,source,filter,address){
     let sample=record.sampler;
     const pixels=source.source;
     let group=sample?.source===source?sample.group:variants.get(source);
     if(!group){
-      group={samples:new Map(),pixels,version:source.version,dataVersion:pixels.version,image:pixels.data,ready:pixels.dataReady};
-      variants.set(source,group);
+      group={samples:new Map(),pixels,version:source.version,dataVersion:pixels.version,image:pixels.data,ready:pixels.dataReady,retired:false,retire:()=>retireSamplers(group)};
+      variants.set(source,group);source.addEventListener('dispose',group.retire);
     }else if(group.version!==source.version||group.pixels!==pixels||group.dataVersion!==pixels.version||group.image!==pixels.data||group.ready!==pixels.dataReady){
       // Three tracks uploads per Source. Different sampler modes can map to
       // different GPU textures, so they need independent upload versions.
@@ -113,14 +121,14 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       }
       group.pixels=pixels;group.version=source.version;group.dataVersion=pixels.version;group.image=pixels.data;group.ready=pixels.dataReady;
     }
+    group.retired=false;
     if(sample?.source!==source||sample.filter!==filter||sample.address!==address){
       const key=filter+':'+address;sample=group.samples.get(key);
       if(!sample){
-        const texture=source.clone(),mode=filter==='nearest'?THREE.NearestFilter:THREE.LinearFilter;
+        const texture=cloneTexture(source),mode=filter==='nearest'?THREE.NearestFilter:THREE.LinearFilter;
         texture.source=new THREE.Source(pixels.data);texture.source.dataReady=pixels.dataReady;
         texture.minFilter=texture.magFilter=mode;texture.generateMipmaps=false;
         texture.wrapS=texture.wrapT=address==='repeat'?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;texture.needsUpdate=true;
-        group.dataVersion=pixels.version; // cloning touched the shared source version
         sample={source,group,key,filter,address,texture,users:0};group.samples.set(key,sample);samplerBuilds++;
       }
       sample.users++;releaseSampler(record);record.sampler=sample;
@@ -316,10 +324,11 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     },
     // The area the world draws into, in drawing-buffer pixels (lower-left origin).
     viewport(x,y,width,height){const v=shared.unone_viewport.value;v[0]=x;v[1]=y;v[2]=Math.max(1,width);v[3]=Math.max(1,height);},
-    contextLost(retire){const samplers=new Set();
-      for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);if(record.sampler)samplers.add(record.sampler.texture);}
-      for(const texture of samplers)retire(texture);programs.contextLost(retire);if(white)retire(white);},
-    clear(){for(const record of records.values())dispose(record);records.clear();programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
+    contextLost(retire){
+      for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);}
+      for(const group of variants.values())for(const sample of group.samples.values())retire(sample.texture);
+      programs.contextLost(retire);if(white)retire(white);},
+    clear(){for(const record of records.values())dispose(record);records.clear();for(const group of [...variants.values()])retireSamplers(group);programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
     metrics:()=>({geometry3d_meshes:records.size,geometry3d_rebuilds:rebuilds,geometry3d_updates:updates,geometry3d_buffer_growths:bufferGrowths,
       geometry3d_pending_buffer_trims:pendingTrims.size,geometry3d_buffer_trims:bufferTrims,geometry3d_trimmed_bytes:trimmedBytes,
       geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes,

@@ -87,7 +87,10 @@ cold preparation remains pending; the cache does not manufacture readiness or
 replace the previous complete appearance with a partial texture/UV/uniform tuple.
 Visible textures are never evicted to satisfy a budget. If the active set alone
 exceeds the limits, metrics report pressure; the renderer does not introduce
-missing sprites or claim the limits are a hard memory cap.
+missing sprites or claim the limits are a hard memory cap. A texture then leaves
+as soon as one frame goes without it and is uploaded again when it returns, 2 to
+12 ms each, so give a scene with many effects at once a `max_bytes` above what it
+shows together.
 
 The sprite pool also retains its existing hard admission check for active,
 incoming and reserved unique textures. The official player currently takes

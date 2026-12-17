@@ -141,7 +141,8 @@ rect or left-handed camera (`HOST_CAMERA_PROJECTION_UNSUPPORTED`) instead of
 drawing them differently.
 
 Meshes using the same image, filter and address mode share one sampler texture.
-The renderer releases it when its last mesh leaves. Each sampler keeps a reference
+It stays when its last mesh leaves, so an effect that returns uploads nothing, and
+goes when the [texture cache](texture-cache.md) retires the image. Each sampler keeps a reference
 to the decoded image and tracks GPU uploads independently. Renderer diagnostics
 expose the live count as `geometry3d_sampler_variants` and the cumulative counts
 as `geometry3d_sampler_builds` and `geometry3d_sampler_disposes`.

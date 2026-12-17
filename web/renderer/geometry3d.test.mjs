@@ -68,7 +68,7 @@ test('additive meshes add light over the opaque ones, in order, with and without
   renderer.clear();
 });
 
-test('mesh sampler textures follow the last mesh using that source and sampler',()=>{
+test('mesh sampler textures outlive their meshes and leave with their image',()=>{
   const scene=new THREE.Scene(),textures=new Map(),specs=new Map(),disposed=[];
   const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:spec=>({state:'ready',texture:textures.get(spec.id)})});
   for(let i=0;i<32;i++){
@@ -78,12 +78,30 @@ test('mesh sampler textures follow the last mesh using that source and sampler',
     assert.equal(scene.children[1].material.map,sampler);
     sampler.addEventListener('dispose',()=>disposed.push(i));
     renderer.draw({land:mesh(i,{texture:id})},{},specs);
-    assert.equal(disposed.length,i);
+    renderer.draw({},{},specs);assert.equal(disposed.length,i,'no mesh left');
+    const version=sampler.version,pixels=textures.get(id).source.version;
+    renderer.draw({again:mesh(i,{texture:id})},{},specs);
+    assert.equal(scene.children[0].material.map,sampler);assert.equal(sampler.version,version,'a mesh that returns uploads nothing');
+    assert.equal(textures.get(id).source.version,pixels);
+    // The image goes while a mesh still shows it: the sampler waits for that mesh.
+    textures.get(id).dispose();assert.equal(disposed.length,i);
+    renderer.draw({},{},specs);assert.equal(disposed.length,i+1);
   }
-  renderer.draw({}, {}, specs);
   assert.deepEqual(disposed,Array.from({length:32},(_,i)=>i));
+  assert.equal(renderer.metrics().geometry3d_sampler_variants,0);
   renderer.clear();
   assert.equal(disposed.length,32);
+});
+
+test('a mesh sampler no mesh uses leaves with its image, and one whose image returned stays',()=>{
+  const scene=new THREE.Scene(),source=new THREE.Texture({width:2,height:2});
+  const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:()=>({state:'ready',texture:source})});
+  const specs=new Map([['tile',{kind:'texture2d'}]]),a=mesh(1,{texture:'tile'}),variants=()=>renderer.metrics().geometry3d_sampler_variants;
+  renderer.draw({a},{},specs);renderer.draw({},{},specs);assert.equal(variants(),1);
+  source.dispose();assert.equal(variants(),0);
+  // Context loss disposes the image and keeps using the same object.
+  renderer.draw({a},{},specs);source.dispose();renderer.draw({a},{},specs);renderer.draw({},{},specs);assert.equal(variants(),1);
+  renderer.clear();assert.equal(variants(),0);
 });
 
 test('active samplers track source updates and retire once on context loss',()=>{
@@ -115,7 +133,7 @@ test('active samplers track source updates and retire once on context loss',()=>
   }
   assert.equal(renderer.metrics().geometry3d_sampler_disposes,0);
   source=new THREE.Texture({width:8,height:8});
-  draw();assert.equal(renderer.metrics().geometry3d_sampler_variants,2);
+  draw();assert.equal(renderer.metrics().geometry3d_sampler_variants,4,'the replaced image was not retired');
   renderer.clear();assert.equal(renderer.metrics().geometry3d_sampler_variants,0);
 });
 

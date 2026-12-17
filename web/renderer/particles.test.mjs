@@ -117,7 +117,8 @@ test('the effect path runs on the trimmed Three bundle the exported player loads
 
 test('flipbook cells draw their part of the image with the cell aspect and their clones are released',()=>{
   const meshes=new Set(),scene={add(m){meshes.add(m);},remove(m){meshes.delete(m);}};
-  const sheet=new THREE.Texture({width:128,height:64});sheet.flipY=true;let disposedClones=0,sheetDisposed=false;
+  const sheet=new THREE.Texture({width:128,height:64});sheet.flipY=true;sheet.needsUpdate=true;let disposedClones=0,sheetDisposed=false;
+  const uploaded=sheet.source.version;
   sheet.addEventListener('dispose',()=>{sheetDisposed=true;});
   const renderer=createParticleRenderer(THREE,scene,{imageTexture:()=>sheet});
   const p=(x,uv)=>({position:{x,y:0,z:0},size:3,color:[1,1,1,1],sprite_shape:'soft_circle',texture:'asset://fx/sheet',uv,additive:false});
@@ -129,7 +130,19 @@ test('flipbook cells draw their part of the image with the cell aspect and their
   assert.equal(first.material.map.offset.y,.5,'the top-left cell sits in the upper half of a flipped image');
   assert.equal(last.material.map.offset.y,0);
   assert.equal(first.material.map.source,sheet.source,'cells share the image source');
+  assert.equal(sheet.source.version,uploaded,'a new cell does not mark the sheet to be uploaded again');
   const m=first.instanceMatrix.array;assert.ok(Math.abs(Math.hypot(m[0],m[1],m[2])-6)<1e-6,'a 64x32 cell is twice as wide as tall');
   for(const mesh of live)mesh.material.map.addEventListener('dispose',()=>disposedClones++);
   renderer.dispose();assert.equal(disposedClones,2);assert.equal(sheetDisposed,false);
+});
+
+test('flipbook cells leave with their image',()=>{
+  const scene={add(){},remove(){}},sheet=new THREE.Texture({width:128,height:64});let drawn=0;
+  const renderer=createParticleRenderer(THREE,scene,{imageTexture:()=>sheet}),clone=sheet.clone.bind(sheet);let clones=0,disposed=0;
+  sheet.clone=()=>{const cell=clone();clones++;cell.addEventListener('dispose',()=>disposed++);return cell;};
+  // Another tint is another batch over the same cell.
+  const draw=()=>renderer.draw([{position:{x:0,y:0,z:0},size:3,color:[(drawn++%8)/7,1,1,1],sprite_shape:'soft_circle',texture:'asset://fx/sheet',uv:[0,0,.5,.5],additive:false}]);
+  draw();draw();assert.deepEqual([clones,disposed],[1,0]);
+  sheet.dispose();assert.equal(disposed,1);
+  draw();assert.deepEqual([clones,disposed],[2,1]);renderer.dispose();assert.equal(disposed,2);
 });

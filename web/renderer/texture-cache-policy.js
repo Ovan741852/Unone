@@ -25,6 +25,12 @@ export function textureBytes(texture) {
   const image=texture?.image, width=image?.naturalWidth??image?.width??0,height=image?.naturalHeight??image?.height??0;
   return Math.ceil(width*height*4*(texture?.generateMipmaps?4/3:1));
 }
+// Another view of an image the GPU may already hold: its own sampling or UV transform, the same pixels. Texture.clone()
+// marks the shared image as changed, so every new view would upload all of it again.
+export function cloneTexture(texture) {
+  const {source}=texture,{version}=source,view=texture.clone();
+  source.version=version;return view;
+}
 export const DEFAULT_TEXTURE_CACHE=Object.freeze({max_bytes:64*1024*1024,max_entries:128,idle_frames:1800});
 export function createTextureCachePolicy(records,value,{dispose=texture=>texture?.dispose?.()}={}) {
   const authored=parseTextureCache(value),raw=authored??{...DEFAULT_TEXTURE_CACHE};

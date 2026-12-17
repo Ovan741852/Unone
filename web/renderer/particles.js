@@ -3,10 +3,11 @@
 // Image particles (emitter `texture`) borrow the sprite texture cache through
 // options.imageTexture(id); until an image is ready its particles draw sprite_shape.
 // A flipbook particle's `uv` cell is its own source: a Texture clone with offset/repeat
-// that shares the image's GPU source, disposed here (the image itself is not ours).
+// that shares the image's GPU source, disposed here or with the image (the image itself is not ours).
 // Particles that cross-fade flipbook cells (`uv_next`, `frame_blend`) or dissolve (`erosion`) are
 // drawn from 'fx:' sources instead: the whole image (or shape) with per-instance cell, next cell and
 // effect attributes, so cells of one image share a draw.
+import {cloneTexture} from './texture-cache-policy.js';
 const SHAPES = ['soft_circle', 'diamond', 'ring', 'streak'];
 const ALPHA_BINS = 8;
 const COLOR_BINS = 8;
@@ -91,7 +92,9 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     let cell = cellTextures.get(source);
     if (!cell || cell.source !== image.source) {
       cell?.dispose(); const [u, v, w, h] = source.slice(hash + 1).split(',').map(Number);
-      cell = image.clone(); cell.offset.set(u, image.flipY ? 1 - v - h : v); cell.repeat.set(w, h); cellTextures.set(source, cell);
+      cell = cloneTexture(image); cell.offset.set(u, image.flipY ? 1 - v - h : v); cell.repeat.set(w, h); cellTextures.set(source, cell);
+      const clone = cell, retire = () => { image.removeEventListener('dispose', retire); clone.dispose(); if (cellTextures.get(source) === clone) cellTextures.delete(source); };
+      image.addEventListener('dispose', retire);
     }
     return cell;
   }
