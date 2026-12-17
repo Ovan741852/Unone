@@ -195,6 +195,8 @@ pub(crate) fn llms_txt() -> String {
          - `game api search \"<meaning>\"`, then `game api describe <name>`: the exact API, its errors and an example.\n\
          - `game systems list`: which engine systems this project runs.\n\
          - `game verify`: types, assets, layouts, tests and declared performance targets in one verdict.\n\
+         - `game export platform --target web --development --output <new folder>`: a playable page with the finished player in this SDK; serve it with `scripts/serve-player.py`.\n\
+         - `window.unoneDeveloper.request({method:'status'})` in that page: whether the game runs, and why it stopped if not. docs/development-player.md lists the rest: pause, step, screenshot, the game's own test tools.\n\
          - `game ui import-html --help`: import an HTML/CSS view as native Unone layout, textures and input actions.\n\
          - `game export bundles --help`: create content-addressed native bundles from an existing export.\n\
          - `game export diff --help`: compare two export.json inventories by SHA-256 and size.\n\
@@ -217,9 +219,12 @@ pub(crate) fn llms_txt() -> String {
 // Keep the public entry guide and its preview/validation tools together. They
 // come from the CLI's compiled authoring contract, like the package guides, so a
 // different template checkout cannot silently replace the documented tools.
-fn authoring_files() -> [(&'static str, &'static str); 51] {
+fn authoring_files() -> [(&'static str, &'static str); 54] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
+        ("docs/development-player.md", include_str!("../../../../docs/development-player.md")),
+        ("docs/geometry3d.md", include_str!("../../../../docs/geometry3d.md")),
+        ("docs/shader-materials.md", include_str!("../../../../docs/shader-materials.md")),
         ("docs/profiling.md", include_str!("../../../../docs/profiling.md")),
         ("docs/spatial-batches.md", include_str!("../../../../docs/spatial-batches.md")),
         ("docs/immutable-bytes.md", include_str!("../../../../docs/immutable-bytes.md")),
@@ -291,6 +296,10 @@ mod llms_tests {
         let text = super::llms_txt();
         assert!(text.starts_with("# Unone SDK\n\n> "));
         assert!(text.contains("`game find \"<need>\"`") && text.contains("`game api search"));
+        assert!(
+            text.contains("`game export platform --target web --development") && text.contains("request({method:'status'})"),
+            "how to see the game"
+        );
         for (path, _) in super::authoring_files().into_iter().filter(|(path, _)| path.ends_with(".md")) {
             assert_eq!(text.matches(&format!("]({path})")).count(), 1, "{path}");
         }

@@ -31,9 +31,10 @@ pub(crate) enum ExportCommand {
         #[arg(long)]
         to: PathBuf,
     },
-    /// Select a compatible precompiled runtime from a portable SDK.
+    /// Export with a finished player from the SDK: the usual way to a playable page or program.
     Platform {
-        #[arg(long)]
+        /// Which of the SDK's players to export with.
+        #[arg(long, value_parser = ["web", "windows", "android-arm64", "android-x86_64"])]
         target: String,
         #[arg(long)]
         output: PathBuf,
@@ -42,6 +43,7 @@ pub(crate) enum ExportCommand {
         #[arg(long)]
         development: bool,
     },
+    /// Export with a Web player built from the engine's source (--runtime); with an SDK use `export platform`.
     Web {
         #[arg(long)]
         output: PathBuf,
@@ -98,7 +100,25 @@ fn diff(from: &Path, to: &Path) -> EngineResult<Value> {
     }
 }
 
+/// What to run instead when no built runtime exists but an SDK with finished players does.
+fn sdk_has_players(project: &Path, sdk: Option<&Path>, output: &Path, runtime: Option<&Path>, development: bool) -> Option<String> {
+    if runtime.is_some() || export::default_runtime(project, development).join("runtime.json").is_file() {
+        return None;
+    }
+    let root = sdk::root(sdk).ok()?;
+    Some(format!(
+        "export web packs a player you built from the engine's source, and this project has none. The SDK at {} holds finished players: run `game --project \"{}\" export platform --target web{} --output \"{}\"`",
+        root.display(),
+        project.display(),
+        if development { " --development" } else { "" },
+        output.display()
+    ))
+}
+
 fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool) -> Result<ExitCode> {
+    if let Some(explanation) = sdk_has_players(&globals.project, globals.sdk.as_deref(), &output, runtime.as_deref(), development) {
+        return print_failure(Diagnostic::error("EXPORT_FAILED", "Web export failed", explanation), globals.json);
+    }
     let result = if let Some(root) = globals.sdk.as_deref() {
         sdk::template_root(Some(root))
             .and_then(|templates| export::web_with_templates(&globals.project, &output, runtime.as_deref(), development, &templates))
@@ -132,6 +152,19 @@ mod tests {
         let diagnostic = &result.diagnostics[0];
         assert_eq!((diagnostic.code.as_str(), diagnostic.summary.as_str()), ("EXPORT_FAILED", "Bundle export failed"));
         assert!(diagnostic.explanation.contains(&package.path().join("content").display().to_string()), "{}", diagnostic.explanation);
+    }
+
+    #[test]
+    fn export_web_with_an_sdk_and_no_built_player_names_the_command_that_works() {
+        let (project, sdk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let advice = |runtime: Option<&Path>| sdk_has_players(project.path(), Some(sdk.path()), Path::new("out"), runtime, true);
+        let text = advice(None).unwrap();
+        assert!(text.contains("export platform --target web --development --output \"out\""), "{text}");
+        assert_eq!(advice(Some(Path::new("built"))), None, "a named runtime is the caller's choice");
+        let built = export::default_runtime(project.path(), true);
+        fs::create_dir_all(&built).unwrap();
+        fs::write(built.join("runtime.json"), "{}").unwrap();
+        assert_eq!(advice(None), None, "a runtime built for this project is used");
     }
 
     #[test]

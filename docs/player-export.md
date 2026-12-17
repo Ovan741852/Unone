@@ -508,7 +508,9 @@ export. Low-latency presentation may permit tearing, and memory gains depend on
 the browser, graphics driver and compositor. Validate motion on the target
 display before using it. Null and non-booleans are invalid.
 
-The existing visible `UNONE_PLAYER_READY` console info includes `raster` with
+The existing visible `UNONE_PLAYER_READY` console info (the player metrics, with
+`resources` as a count; `document.body.dataset.playerMetrics` lists each resource)
+includes `raster` with
 `antialias_requested` and `context_antialias` (null when unavailable). This is
 default framebuffer/context evidence, not a claim that every pass has MSAA;
 Bloom/AO offscreen targets, texture filtering and UI/font rasterization keep

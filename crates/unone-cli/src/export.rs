@@ -42,11 +42,14 @@ pub fn web(project: &Path, output: &Path, runtime: Option<&Path>, development: b
     web_with_templates(project, output, runtime, development, &root)
 }
 
+/// The runtime `export web` packs when none is named: the one `build-web-live.ps1 -Player -Project` writes.
+pub fn default_runtime(project: &Path, development: bool) -> PathBuf {
+    project.join(if development { "dist/player-development-runtime" } else { "dist/player-runtime" })
+}
+
 pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, repo: &Path) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
-    let runtime = runtime
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| project.join(if development { "dist/player-development-runtime" } else { "dist/player-runtime" }));
+    let runtime = runtime.map(Path::to_path_buf).unwrap_or_else(|| default_runtime(project, development));
     let manifest = read_runtime_manifest(project, &runtime, development)?;
     // Select compatibility before reading/executing authored game content or
     // creating output, just as portable SDK selection does. A source exporter
