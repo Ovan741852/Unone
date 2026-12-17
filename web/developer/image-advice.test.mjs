@@ -11,10 +11,10 @@ test('images that suit the screen, small ones and ones barely seen are no findin
  assert.deepEqual(adviseOnImages(report([image('fits',1024,900),image('small',256,20),image('newborn',2048,40,{seen_frames:3}),{...image('unseen',2048,1),larger_by:null,seen_frames:0,width:null,height:null}])),[]);
 });
 test('a finding names the worst first, says what the size should be, and carries the numbers',()=>{
- const [finding,...rest]=adviseOnImages(report([image('texture://badge',1024,256),image('texture://plume',2048,256,{through_shader:true}),image('texture://card',1024,200,{seen_frames:1,drawn_in:['ui']})]));
+ const [finding,...rest]=adviseOnImages(report([image('texture://badge',1024,256),image('texture://plume',2048,256),image('texture://sheet',2048,256,{through_shader:true}),image('texture://card',1024,200,{seen_frames:1,drawn_in:['ui']})]));
  assert.deepEqual(rest,[]);assert.equal(finding.code,'IMAGES_LARGER_THAN_DRAWN');
  assert.deepEqual(finding.facts.images.map(entry=>entry.id),['texture://plume','texture://card','texture://badge'],'an interface that stands still is composed, and measured, once');
- assert.match(finding.explanation,/^3 images hold about 23\.3 MB .*texture:\/\/plume is 2048x2048, drawn at most 256x256 \(by a shader that may scale or repeat it, so look first\)/);
+ assert.match(finding.explanation,/^3 images hold about 23\.3 MB .*texture:\/\/plume is 2048x2048, drawn at most 256x256; /);assert.doesNotMatch(finding.explanation,/sheet/,'a shader may draw one frame of it at a time');
  assert.match(finding.explanation,/resize the files to about the size they are drawn\.$/);
 });
 test('copies of one image and a scene over the budget are findings of their own',()=>{
@@ -24,6 +24,8 @@ test('copies of one image and a scene over the budget are findings of their own'
  const [over]=adviseOnImages(report([image('fits',1024,900)],cache));
  assert.match(over.explanation,/need 97 MB and texture_cache\.max_bytes in player\.presentation\.json is 64 MB.*raise max_bytes above it\.$/);
  assert.deepEqual(codes(report([image('large',2048,100)],cache)),['IMAGES_LARGER_THAN_DRAWN','IMAGES_OVER_BUDGET']);
+ const [sheets]=adviseOnImages(report([image('sheet',2048,100,{through_shader:true})],cache));
+ assert.equal(sheets.code,'IMAGES_OVER_BUDGET');assert.match(sheets.explanation,/One image a shader samples is larger than the shape it is drawn on, which a shader may need: look at them in the developer API's images\. If the scene/);
  assert.deepEqual(codes(report([image('fits',1024,900)],{...cache,in_use_bytes_estimate:60<<20})),[]);
 });
 test('each renderer is measured once from its start, and an image is warned about once',()=>{
@@ -34,7 +36,8 @@ test('each renderer is measured once from its start, and an image is warned abou
  current=fit('first');advice.poll();advice.poll();advice.poll();
  assert.deepEqual(starts,[['first',EVERY]]);assert.equal(warned.length,1);assert.match(warned[0],/^IMAGES_LARGER_THAN_DRAWN: An image holds about/);
  assert.equal(advice.news().length,1);assert.equal(advice.news().length,0,'an answer carries it once');assert.equal(advice.read().length,1,'status always says it');
- images=[...images,image('texture://more',1024,100)];advice.poll();assert.equal(warned.length,2);assert.match(warned[1],/2 images hold/);
+ images=[...images,image('texture://more',1024,100)];advice.poll();assert.equal(warned.length,2);assert.equal(advice.read()[0].facts.images.length,2);assert.match(warned[1],/An image holds .*more/);assert.doesNotMatch(warned[1],/plume/,'each image once');
+ assert.deepEqual(advice.news(),[],'status carried both');images=[...images,image('texture://third',1024,100)];advice.poll();assert.deepEqual(advice.news()[0].facts.images.map(entry=>entry.id),['texture://third']);
  images=[];advice.poll();assert.deepEqual(advice.read(),[],'fixed');
  current=fit('second');advice.poll();assert.deepEqual(starts.at(-1),['second',EVERY]);
 });

@@ -12,51 +12,59 @@ const mb = bytes => `${Math.round(bytes / 1048576 * 10) / 10} MB`;
 const list = (items, text) => items.slice(0, NAMED).map(text).join('; ') + (items.length > NAMED ? `; and ${items.length - NAMED} more` : '');
 const sum = (items, value) => items.reduce((total, item) => total + value(item), 0);
 
-/** What an image fit report asks for, as diagnostics: an empty list when the images suit the screen. */
-export function adviseOnImages(report) {
+/**
+ * What an image fit report asks for, as diagnostics: an empty list when the images suit the screen. `told` holds
+ * the names (nameOf) of what was said before, which is left out.
+ */
+export function adviseOnImages(report, told = new Set()) {
   const found = [], wasted = image => image.bytes - image.bytes / Math.max(1, image.width / image.drawn_width) / Math.max(1, image.height / image.drawn_height);
-  const large = report.images.filter(image => (image.seen_frames >= SEEN || image.drawn_in.includes('ui')) && image.larger_by >= LARGER && wasted(image) >= WASTED)
+  const larger = report.images.filter(image => (image.seen_frames >= SEEN || image.drawn_in.includes('ui')) && image.larger_by >= LARGER && wasted(image) >= WASTED)
     .sort((a, b) => wasted(b) - wasted(a));
-  if (large.length) found.push({code: 'IMAGES_LARGER_THAN_DRAWN',
-    explanation: `${large.length === 1 ? 'An image holds' : `${large.length} images hold`} about ${mb(sum(large, wasted))} of GPU memory that the screen has not shown in this run: `
-      + list(large, image => `${image.id} is ${image.width}x${image.height}, drawn at most ${image.drawn_width}x${image.drawn_height}${image.through_shader ? ' (by a shader that may scale or repeat it, so look first)' : ''}`)
-      + '. Unless another scene shows them larger, resize the files to about the size they are drawn.',
-    facts: {wasted_bytes_estimate: Math.round(sum(large, wasted)), images: large.map(image => ({id: image.id, width: image.width, height: image.height, drawn_width: image.drawn_width, drawn_height: image.drawn_height,
-      larger_by: image.larger_by, wasted_bytes_estimate: Math.round(wasted(image)), through_shader: image.through_shader}))}});
+  // A shader may show one frame of a sheet at a time or repeat the image over the ground: only its author can tell
+  // whether such an image is too large, so it is counted below and not called a waste.
+  const large = larger.filter(image => !image.through_shader), unsure = larger.length - large.length;
   const again = image => image.bytes - image.bytes / image.copies, twice = report.images.filter(image => image.copies > 1 && again(image) >= WASTED).sort((a, b) => again(b) - again(a));
-  if (twice.length) found.push({code: 'IMAGES_STORED_TWICE',
-    explanation: `${twice.length === 1 ? 'An image is' : `${twice.length} images are`} in GPU memory more than once, about ${mb(sum(twice, again))} extra: ${list(twice, image => `${image.id} ${image.copies} times`)}. `
+  const news = (code, images) => images.filter(image => !told.has(nameOf(code, image)));
+  const newlyLarge = news('IMAGES_LARGER_THAN_DRAWN', large), newlyTwice = news('IMAGES_STORED_TWICE', twice);
+  if (newlyLarge.length) found.push({code: 'IMAGES_LARGER_THAN_DRAWN',
+    explanation: `${newlyLarge.length === 1 ? 'An image holds' : `${newlyLarge.length} images hold`} about ${mb(sum(newlyLarge, wasted))} of GPU memory that the screen has not shown in this run: `
+      + list(newlyLarge, image => `${image.id} is ${image.width}x${image.height}, drawn at most ${image.drawn_width}x${image.drawn_height}`)
+      + '. Unless another scene shows them larger, resize the files to about the size they are drawn.',
+    facts: {wasted_bytes_estimate: Math.round(sum(newlyLarge, wasted)), images: newlyLarge.map(image => ({id: image.id, width: image.width, height: image.height, drawn_width: image.drawn_width, drawn_height: image.drawn_height,
+      larger_by: image.larger_by, wasted_bytes_estimate: Math.round(wasted(image))}))}});
+  if (newlyTwice.length) found.push({code: 'IMAGES_STORED_TWICE',
+    explanation: `${newlyTwice.length === 1 ? 'An image is' : `${newlyTwice.length} images are`} in GPU memory more than once, about ${mb(sum(newlyTwice, again))} extra: ${list(newlyTwice, image => `${image.id} ${image.copies} times`)}. `
       + 'Each way of sampling one (as a sprite, on a mesh, in the UI) keeps its own copy: draw it one way, and release a sprite resource that nothing draws.',
-    facts: {wasted_bytes_estimate: Math.round(sum(twice, again)), images: twice.map(image => ({id: image.id, copies: image.copies, wasted_bytes_estimate: Math.round(again(image))}))}});
+    facts: {wasted_bytes_estimate: Math.round(sum(newlyTwice, again)), images: newlyTwice.map(image => ({id: image.id, copies: image.copies, wasted_bytes_estimate: Math.round(again(image))}))}});
   const {cache} = report;
-  if (cache && cache.in_use_bytes_estimate > cache.max_bytes) found.push({code: 'IMAGES_OVER_BUDGET',
+  if (cache && cache.in_use_bytes_estimate > cache.max_bytes && !told.has(nameOf('IMAGES_OVER_BUDGET'))) found.push({code: 'IMAGES_OVER_BUDGET',
     explanation: `The images on screen need ${mb(cache.in_use_bytes_estimate)} and texture_cache.max_bytes in player.presentation.json is ${mb(cache.max_bytes)}, so nothing else stays in memory and every other image loads again when it is next drawn. `
-      + (found.length ? 'Deal with the images named beside this first; if the scene still needs that much, raise max_bytes above it.' : 'No image is much larger than it is drawn, so the scene needs that much: raise max_bytes above it.'),
-    facts: {cache}});
+      + (unsure ? `${unsure === 1 ? 'One image a shader samples is' : `${unsure} images that shaders sample are`} larger than the shape ${unsure === 1 ? 'it is' : 'they are'} drawn on, which a shader may need: look at them in the developer API's images. ` : '')
+      + (large.length || twice.length ? 'Deal first with the images that are larger than drawn or stored twice; if the scene still needs that much, raise max_bytes above it.' : 'If the scene needs that much, raise max_bytes above it.'),
+    facts: {cache, shader_sampled_larger: unsure}});
   return found;
 }
+const nameOf = (code, image) => image ? `${code} ${image.id}` : code;
 
-/** Starts measuring each renderer once, and warns when an image joins a finding. `getImageFit` is null without the official renderer. */
+/** Starts measuring each renderer once, and warns of each image once. `getImageFit` is null without the official renderer. */
 export function createImageAdvice({getImageFit, warn}) {
-  const started = new WeakSet(), said = new Set();
-  let findings = [], unheard = [];
-  const key = (finding, image) => `${finding.code} ${image?.id ?? ''}`;
+  const started = new WeakSet(), warned = new Set(), answered = new Set();
+  let report = {images: []};
+  const news = told => {
+    const found = adviseOnImages(report, told);
+    for (const {code, facts} of found) for (const image of facts.images ?? [null]) told.add(nameOf(code, image));
+    return found;
+  };
   return {
     poll() {
       const fit = getImageFit(); if (!fit) return;
       if (!started.has(fit)) { started.add(fit); fit.start({every: EVERY}); return; }
-      findings = adviseOnImages(fit.report());
-      for (const finding of findings) {
-        const keys = (finding.facts.images ?? [null]).map(image => key(finding, image));
-        if (keys.every(name => said.has(name))) continue;
-        for (const name of keys) said.add(name);
-        unheard = [...unheard.filter(other => other.code !== finding.code), finding];
-        warn(`${finding.code}: ${finding.explanation}`);
-      }
+      report = fit.report();
+      for (const finding of news(warned)) warn(`${finding.code}: ${finding.explanation}`);
     },
     // Every finding there is now.
-    read() { unheard = []; return findings; },
-    // Those no answer carried yet.
-    news() { const news = unheard; unheard = []; return news; },
+    read() { news(answered); return adviseOnImages(report); },
+    // What no answer carried yet.
+    news() { return news(answered); },
   };
 }
