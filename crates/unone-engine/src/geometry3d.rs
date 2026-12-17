@@ -287,17 +287,19 @@ impl Geometry3DContent {
     fn validate_vertices(&self, stride: usize, attributes: &[ShaderAttribute]) -> Result<(), String> {
         let billboard = self.material.billboard == Geometry3DBillboard::Screen;
         let ranges: Vec<_> = (0..stride / 4).map(|field| vertex_field(field, billboard, attributes).1).collect();
+        let value = |n: &[u8]| f32::from_le_bytes(n.try_into().unwrap());
+        // Nearly every mesh is sound and a game may send hundreds a second, so that answer takes no allocation.
+        let sound = |record: &[u8]| record.chunks_exact(4).zip(&ranges).all(|(n, range)| range.contains(&value(n)));
         // The floats outside their range; NaN is inside none.
         let broken = |record: &[u8]| -> Vec<(usize, f32)> {
-            let floats = record.chunks_exact(4).map(|n| f32::from_le_bytes(n.try_into().unwrap()));
-            floats.enumerate().filter(|(field, n)| !ranges[*field].contains(n)).collect()
+            record.chunks_exact(4).map(value).enumerate().filter(|(field, n)| !ranges[*field].contains(n)).collect()
         };
         let mut records = self.vertices.chunks_exact(stride).enumerate();
-        let Some((vertex, fields)) = records.find_map(|(vertex, record)| Some((vertex, broken(record))).filter(|(_, b)| !b.is_empty()))
-        else {
+        let Some((vertex, record)) = records.find(|(_, record)| !sound(record)) else {
             return Ok(());
         };
-        let more = records.filter(|(_, record)| !broken(record).is_empty()).count();
+        let fields = broken(record);
+        let more = records.filter(|(_, record)| !sound(record)).count();
         // Every field of this vertex that broke the same limit, so that fixing the first does not only uncover the next.
         let range = &ranges[fields[0].0];
         let same: Vec<_> = fields.iter().filter(|(field, _)| ranges[*field] == *range).collect();
