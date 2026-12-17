@@ -162,7 +162,13 @@ pub(super) fn tests_step(project_root: &Path, paths: &ProjectPaths, required: bo
     let summary = match tests.value.as_ref() {
         Some(report) => {
             let passed = report.cases.iter().filter(|case| case.passed).count();
-            format!("{passed}/{} deterministic cases passed", report.cases.len())
+            let shared = match report.failures.first() {
+                Some(most) if most.count > 1 => {
+                    format!("; {} of the {} that failed share one failure", most.count, report.cases.len() - passed)
+                }
+                _ => String::new(),
+            };
+            format!("{passed}/{} deterministic cases passed{shared}", report.cases.len())
         }
         None => "the test suite could not run".to_string(),
     };
@@ -170,23 +176,12 @@ pub(super) fn tests_step(project_root: &Path, paths: &ProjectPaths, required: bo
     if let Some(report) = tests.value.as_ref()
         && !report.passed
     {
-        let failed_cases = report
-            .cases
-            .iter()
-            .filter(|case| !case.passed)
-            .map(|case| {
-                serde_json::json!({
-                    "name": &case.name,
-                    "failures": &case.failures,
-                })
-            })
-            .collect::<Vec<_>>();
         let mut diagnostic = Diagnostic::error(
             "TEST_ASSERTIONS_FAILED",
             "A deterministic test assertion failed",
-            "The test runner completed, but one or more declared assertions did not match the observed world. Fix the assertion or the game behavior before activation.",
+            "The test runner completed, but one or more cases did not load, did not run or did not see what they assert. facts.failures lists each distinct failure once with the cases that share it, the most common first: start there. Fix the assertion or the game behavior before activation.",
         );
-        diagnostic.facts = serde_json::json!({ "failed_cases": failed_cases });
+        diagnostic.facts = serde_json::json!({ "failures": report.failures });
         diagnostics.push(diagnostic);
     }
     step("tests", "game test", resolve_status(tests.ok && suite_passed, required), summary, diagnostics)

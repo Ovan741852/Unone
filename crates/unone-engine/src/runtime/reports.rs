@@ -58,7 +58,43 @@ pub struct TestCaseReport {
 pub struct TestSuiteReport {
     pub project: String,
     pub passed: bool,
+    /// The distinct failures, the one most cases share first: one broken
+    /// thing often fails hundreds of cases, which read as hundreds of
+    /// problems one case at a time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<TestFailure>,
     pub cases: Vec<TestCaseReport>,
+}
+
+/// One failure text and every case that reported it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct TestFailure {
+    pub failure: String,
+    pub count: usize,
+    pub cases: Vec<String>,
+}
+
+impl TestSuiteReport {
+    pub fn new(project: String, cases: Vec<TestCaseReport>) -> Self {
+        let mut failures: Vec<TestFailure> = Vec::new();
+        let mut places = std::collections::HashMap::new();
+        for case in cases.iter().filter(|case| !case.passed) {
+            for failure in &case.failures {
+                let place = *places.entry(failure.as_str()).or_insert_with(|| {
+                    failures.push(TestFailure { failure: failure.clone(), count: 0, cases: Vec::new() });
+                    failures.len() - 1
+                });
+                // A case may report the same text twice; it is one case.
+                if failures[place].cases.last() != Some(&case.name) {
+                    failures[place].cases.push(case.name.clone());
+                    failures[place].count += 1;
+                }
+            }
+        }
+        // Stable: failures as common as each other stay in the project's order.
+        failures.sort_by_key(|failure| std::cmp::Reverse(failure.count));
+        Self { project, passed: cases.iter().all(|case| case.passed), failures, cases }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

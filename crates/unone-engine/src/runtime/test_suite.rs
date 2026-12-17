@@ -80,8 +80,7 @@ impl EngineRuntime {
                 None => run_case(&root, case, &mut diagnostics),
             })
             .collect();
-        let passed = cases.iter().all(|case| case.passed);
-        let mut result = EngineResult::success(TestSuiteReport { project: config.name, passed, cases });
+        let mut result = EngineResult::success(TestSuiteReport::new(config.name, cases));
         result.diagnostics = test_suite_diagnostics(diagnostics);
         result
     }

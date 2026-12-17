@@ -247,8 +247,7 @@ impl<'a> Pool<'a> {
         if self.selection.rollback.is_none() {
             write_times(self.project, &cases, &self.measured);
         }
-        let passed = cases.iter().all(|case| case.passed);
-        let mut result = EngineResult::success(TestSuiteReport { project: name, passed, cases });
+        let mut result = EngineResult::success(TestSuiteReport::new(name, cases));
         result.diagnostics = unone_engine::test_suite_diagnostics(self.warnings);
         result.diagnostics.extend(self.gate.diagnostics(&self.ledger));
         result

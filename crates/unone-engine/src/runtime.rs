@@ -72,7 +72,7 @@ mod vm_metrics;
 
 #[cfg(feature = "preview-tools")]
 pub use preview::{DebugControl, DebugTab, PreviewRequest};
-pub use reports::{CheckReport, RunReport, TestCaseReport, TestSuiteReport, TraceEvent, TypeCheckReport};
+pub use reports::{CheckReport, RunReport, TestCaseReport, TestFailure, TestSuiteReport, TraceEvent, TypeCheckReport};
 pub use rollback::Checkpoint;
 #[cfg(feature = "dev-tools")]
 pub use script_modules::read_from_disk as read_script_modules;

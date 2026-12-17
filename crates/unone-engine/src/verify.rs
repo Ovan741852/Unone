@@ -153,18 +153,59 @@ fn names_with(steps: &[VerifyStep], status: StepStatus) -> Vec<String> {
 
 /// A report with failed gates: not ok, with one diagnostic naming them.
 fn failed_result(report: VerifyReport) -> EngineResult<VerifyReport> {
+    let causes = causes(&report.steps);
     let mut diagnostic = Diagnostic::error(
         "VERIFY_FAILED",
         "A verify gate failed",
-        format!("{} steps failed; each step's command field can be rerun independently.", report.failed),
+        format!("{} steps failed; each step's command field can be rerun independently.{}", report.failed, distinct_problems(&causes)),
     );
     diagnostic.facts = serde_json::json!({
         "failed_steps": names_with(&report.steps, StepStatus::Failed),
+        "causes": causes,
     });
     let mut result = EngineResult::success(report);
     result.ok = false;
     result.diagnostics.push(diagnostic);
     result
+}
+
+/// The first few `causes` in words, for a reader who sees only the text.
+fn distinct_problems(causes: &[serde_json::Value]) -> String {
+    const SHOWN: usize = 5;
+    if causes.is_empty() {
+        return String::new();
+    }
+    let problem = |cause: &serde_json::Value| {
+        let text = cause["explanation"].as_str().unwrap_or_default().lines().next().unwrap_or_default();
+        let short: String = text.chars().take(240).collect();
+        let cut = if short.len() < text.len() { "..." } else { "" };
+        let steps = cause["steps"].as_array().map_or(0, Vec::len);
+        format!("\n- {} in {steps} {}: {short}{cut}", cause["code"].as_str().unwrap_or_default(), if steps == 1 { "step" } else { "steps" })
+    };
+    let more = match causes.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        more => format!("\n- and {more} more in facts.causes"),
+    };
+    format!(" The distinct problems, the one most steps share first:{}{more}", causes.iter().take(SHOWN).map(problem).collect::<String>())
+}
+
+/// The distinct problems of the failed steps, the one most steps share first.
+/// Screens that show the same panel report the same finding each, so reading
+/// step by step turns one problem into dozens.
+fn causes(steps: &[VerifyStep]) -> Vec<serde_json::Value> {
+    let mut causes: Vec<(&Diagnostic, Vec<&str>)> = Vec::new();
+    for step in steps.iter().filter(|step| step.status == StepStatus::Failed) {
+        for diagnostic in step.diagnostics.iter().filter(|diagnostic| crate::input_actions::is_error(diagnostic)) {
+            match causes.iter_mut().find(|(seen, _)| seen.code == diagnostic.code && seen.explanation == diagnostic.explanation) {
+                Some((_, steps)) if steps.last() == Some(&step.name.as_str()) => {}
+                Some((_, steps)) => steps.push(&step.name),
+                None => causes.push((diagnostic, vec![&step.name])),
+            }
+        }
+    }
+    causes.sort_by_key(|(_, steps)| std::cmp::Reverse(steps.len()));
+    let cause = |(diagnostic, steps): (&Diagnostic, Vec<&str>)| serde_json::json!({"code": diagnostic.code, "explanation": diagnostic.explanation, "steps": steps});
+    causes.into_iter().map(cause).collect()
 }
 
 /// How many gates ran in which order, and how they ended.
@@ -254,6 +295,49 @@ return Game
         assert_eq!(report.steps.iter().find(|step| step.name == "layout").unwrap().status, StepStatus::NotApplicable);
         // Every step names the command that reproduces it alone.
         assert!(report.steps.iter().all(|step| !step.command.is_empty()));
+    }
+
+    /// One broken thing fails many cases and many screens; the verdict names it once.
+    #[test]
+    fn a_shared_failure_is_reported_once_with_everything_it_broke() {
+        let dir = tempdir().unwrap();
+        let files: Vec<String> = (1..=4).map(|n| format!("tests/{n}.test.json")).collect();
+        write_project(dir.path(), GOOD_SCRIPT, &serde_json::to_string(&files).unwrap());
+        for (n, key) in [(1, "other"), (2, "missing"), (3, "missing"), (4, "frame_ok")] {
+            fs::write(
+                dir.path().join(format!("tests/{n}.test.json")),
+                format!(
+                    r#"{{"name": "case {n}", "frames": 1, "seed": 42, "assertions": [{{"observation": {{"key": "{key}", "equals": true}}}}]}}"#
+                ),
+            )
+            .unwrap();
+        }
+        let result = verify(dir.path());
+        let report = result.value.as_ref().unwrap();
+        let tests = report.steps.iter().find(|step| step.name == "tests").unwrap();
+        assert_eq!(tests.summary, "1/4 deterministic cases passed; 2 of the 3 that failed share one failure");
+        let failures = &tests.diagnostics.iter().find(|d| d.code == "TEST_ASSERTIONS_FAILED").unwrap().facts["failures"];
+        assert_eq!((failures[0]["count"].as_u64(), failures[0]["cases"].clone()), (Some(2), serde_json::json!(["case 2", "case 3"])));
+        assert!(failures[0]["failure"].as_str().unwrap().contains("missing"));
+        assert_eq!(failures[1]["cases"], serde_json::json!(["case 1"]));
+        let text = &result.diagnostics[0].explanation;
+        assert!(text.contains("most steps share first:") && text.contains("\n- TEST_ASSERTIONS_FAILED in 1 step: "), "{text}");
+        let cause = &result.diagnostics[0].facts["causes"];
+        assert!(
+            cause.as_array().unwrap().iter().any(|c| c["code"] == "TEST_ASSERTIONS_FAILED" && c["steps"] == serde_json::json!(["tests"]))
+        );
+
+        let overlap = |detail: &str| crate::Diagnostic::error("UI_NODES_OVERLAP", "UI layout has structural problems", detail);
+        let screen = |name: &str, diagnostics| super::step(name, "game ui preview --strict", StepStatus::Failed, "", diagnostics);
+        let causes = super::causes(&[
+            screen("layout:bag", vec![overlap("a and b"), overlap("only here"), overlap("a and b")]),
+            screen("layout:shop", vec![overlap("a and b")]),
+        ]);
+        assert_eq!(causes.len(), 2);
+        assert_eq!(
+            (causes[0]["explanation"].as_str(), &causes[0]["steps"]),
+            (Some("a and b"), &serde_json::json!(["layout:bag", "layout:shop"]))
+        );
     }
 
     /// The point of the whole feature: a project decides its own order and
