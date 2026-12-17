@@ -133,11 +133,11 @@ screen cost memory for nothing it warns on the console (once for each image), in
 | --- | --- | --- |
 | `IMAGES_LARGER_THAN_DRAWN` | At least twice the size it was drawn at on each side, and 1 MB or more for nothing. | Resize the file to about the size it is drawn, unless another scene shows it larger. |
 | `IMAGES_STORED_TWICE` | The GPU holds it once for each way it is sampled, 1 MB or more extra. | Draw it one way; release a sprite resource that nothing draws. |
-| `IMAGES_OVER_BUDGET` | The images on screen need more than `texture_cache.max_bytes`. | Fix the two above first; if the scene still needs that much, raise `max_bytes`. |
+| `IMAGES_LOADED_AGAIN` | Eight times or more, an image was dropped from GPU memory while off screen and needed again within seconds. | Fix the two above first; if it goes on, raise [`texture_cache.max_idle_bytes`](texture-cache.md). |
 
 An image that a custom shader samples (`through_shader` in the `images` method) is never called larger than
 drawn: the shader may show one frame of a sheet at a time, or repeat the image over the ground. When the
-images are over the budget, the advice says how many of those there are to look at.
+images are loaded again and again, the advice says how many of those there are to look at.
 
 The numbers are what this run showed: an image that only a closer camera or another screen
 shows large is reported until that happens. It is advice, so nothing fails, and a production

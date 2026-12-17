@@ -493,7 +493,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   function profileProviders(profiler){
     if(frameDraws)profiler.provide('frame_resources',()=>frameDraws.metrics());
     profiler.provide('frame_decoder',()=>frameDecoder.metrics());
-    profiler.provide('texture_cache',()=>{const m=textureCache.metrics();return {entries:m.entries,loading:m.loading,evicted:m.evicted,decoded_texture_bytes_estimate:m.decoded_texture_bytes_estimate};});
+    profiler.provide('texture_cache',()=>{const m=textureCache.metrics();return {entries:m.entries,loading:m.loading,evicted:m.evicted,reloaded:m.reloaded,decoded_texture_bytes_estimate:m.decoded_texture_bytes_estimate};});
     profiler.provide('gl',()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures}),'after');
     profiler.provide('raster',()=>{const m=rasterCapability.metrics();return {status:m.status,context_epoch:m.context_epoch,target_generation:m.target_generation};},'after');
   }
@@ -735,7 +735,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     setBloom:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: Bloom must stay off');bloomEnabled=enabled;bloom?.setEnabled(enabled);},
     setAO:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: AO must stay off');aoEnabled=enabled;bloom?.setAO(enabled);},
     resetMeasurements:()=>bloom?.resetMeasurements(),
-    imageFit:{start:imageFit.start,stop:imageFit.stop,report:()=>{const m=textureCache.metrics();return imageFit.report(textureCache.owners(),{max_bytes:m.policy.max_bytes,max_entries:m.policy.max_entries,bytes_estimate:m.decoded_texture_bytes_estimate,in_use_bytes_estimate:m.pinned_bytes_estimate,entries:m.entries,evicted:m.evicted});}},
+    imageFit:{start:imageFit.start,stop:imageFit.stop,report:()=>{const m=textureCache.metrics();return imageFit.report(textureCache.owners(),{max_idle_bytes:m.policy.max_idle_bytes,in_use_bytes_estimate:m.pinned_bytes_estimate,idle_bytes_estimate:m.idle_bytes_estimate,entries:m.entries,evicted:m.evicted,reloaded:m.reloaded,reloaded_bytes_estimate:m.reloaded_bytes_estimate});}},
     implementation: "three.js",
     backend,
     // The drawing buffer's pixel ratio. The player keeps it in step with the browser's (capped

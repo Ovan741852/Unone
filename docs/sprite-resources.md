@@ -71,14 +71,13 @@ continues to hold the preceding complete appearance while a true cold resource
 is pending.
 
 One registered GPU texture-cache controller covers legacy world texture records
-and sprite-pool owners. Its omitted policy is 64 MiB / 128 entries / 1800 renderer
-frames, configurable through `texture_cache` in `player.presentation.json`.
+and sprite-pool owners: images that are not on screen keep up to
+`texture_cache.max_idle_bytes` of `player.presentation.json`, 64 MiB when omitted.
 Shared material variants count a physical asset/sampler/catalog/epoch texture
-owner once. Idle material/program entries are separately bounded by
-`min(texture_cache.max_entries, 4096)` and their idle TTL. Context loss retires
+owner once. Idle material/program entries are separately bounded to 256. Context loss retires
 idle cache owners while active CPU image leases remain available for restoration;
 old-epoch completions cannot restore retired resources. See the
-[texture-cache contract](texture-cache.md) for eviction and pressure semantics.
+[texture-cache contract](texture-cache.md) for what is kept and what goes.
 
 Host resource plans and scalar receipts travel outside the canonical World.
 `presentation_resources` is recorded input, containing resource and appearance

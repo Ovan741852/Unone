@@ -17,16 +17,16 @@ test('a finding names the worst first, says what the size should be, and carries
  assert.match(finding.explanation,/^3 images hold about 23\.3 MB .*texture:\/\/plume is 2048x2048, drawn at most 256x256; /);assert.doesNotMatch(finding.explanation,/sheet/,'a shader may draw one frame of it at a time');
  assert.match(finding.explanation,/resize the files to about the size they are drawn\.$/);
 });
-test('copies of one image and a scene over the budget are findings of their own',()=>{
- const cache={max_bytes:64<<20,in_use_bytes_estimate:97<<20};
+test('copies of one image and images loaded again and again are findings of their own',()=>{
+ const cache={max_idle_bytes:64<<20,in_use_bytes_estimate:97<<20,reloaded:12,reloaded_bytes_estimate:40<<20};
  const codes=value=>adviseOnImages(value).map(finding=>finding.code);
  assert.deepEqual(codes(report([image('twice',1024,900,{copies:2,bytes:2*1024*1024*4})])),['IMAGES_STORED_TWICE']);
  const [over]=adviseOnImages(report([image('fits',1024,900)],cache));
- assert.match(over.explanation,/need 97 MB and texture_cache\.max_bytes in player\.presentation\.json is 64 MB.*raise max_bytes above it\.$/);
- assert.deepEqual(codes(report([image('large',2048,100)],cache)),['IMAGES_LARGER_THAN_DRAWN','IMAGES_OVER_BUDGET']);
+ assert.match(over.explanation,/^12 times an image \(40 MB in all\).* may keep 64 MB \(97 MB more is on screen\)\. Raise texture_cache\.max_idle_bytes in player\.presentation\.json\.$/);
+ assert.deepEqual(codes(report([image('large',2048,100)],cache)),['IMAGES_LARGER_THAN_DRAWN','IMAGES_LOADED_AGAIN']);
  const [sheets]=adviseOnImages(report([image('sheet',2048,100,{through_shader:true})],cache));
- assert.equal(sheets.code,'IMAGES_OVER_BUDGET');assert.match(sheets.explanation,/One image a shader samples is larger than the shape it is drawn on, which a shader may need: look at them in the developer API's images\. If the scene/);
- assert.deepEqual(codes(report([image('fits',1024,900)],{...cache,in_use_bytes_estimate:60<<20})),[]);
+ assert.equal(sheets.code,'IMAGES_LOADED_AGAIN');assert.match(sheets.explanation,/One image a shader samples is larger than the shape it is drawn on, which a shader may need: look at them in the developer API's images\. Raise/);
+ assert.deepEqual(codes(report([image('fits',1024,900)],{...cache,reloaded:3})),[],'much on screen is no finding, and a few reloads are none');
 });
 test('each renderer is measured once from its start, and an image is warned about once',()=>{
  const starts=[],warned=[];let images=[image('texture://plume',2048,256)];

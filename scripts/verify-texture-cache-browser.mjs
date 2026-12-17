@@ -23,7 +23,7 @@ function chunk(type,data){const key=Buffer.from(type),length=Buffer.alloc(4),sum
 function png(color){const header=Buffer.alloc(13);header.writeUInt32BE(64);header.writeUInt32BE(64,4);header[8]=8;header[9]=6;
  const pixels=Buffer.alloc(64*(64*4+1));for(let y=0;y<64;y++)for(let x=0;x<64;x++){const at=y*257+1+x*4;for(let i=0;i<3;i++)pixels[at+i]=Math.min(255,color[i]+((x<8||y<8||x>55||y>55)?25:0));pixels[at+3]=255;}
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);}
-const letters=['A','B','C'],policy={max_bytes:32768,max_entries:2,idle_frames:180};
+const letters=['A','B','C'],policy={max_idle_bytes:16384};
 const script=`local Game={}
 local phase="A"
 local function publish(api)
@@ -102,22 +102,22 @@ try{
  check(first.performance.texture_cache.entries===1&&first.performance.texture_cache.pinned_bytes_estimate===16384,'A uploads one real 64x64 RGBA sprite texture and protects it');
  check(first.gpu.find(c=>c.canvas==='game').alive.join()==='A','Real WebGL texture upload corresponds to visible A');
  await key('b');const second=await capture('02-B',s=>s.observation.observations.cache_phase==='B'&&bytes(s)===32768);
- check(second.performance.texture_cache.entries===2&&second.performance.texture_cache.evicted===0,'Switching to B retains idle A during its grace period');
- await key('c');const third=await capture('03-C-pressure',s=>s.observation.observations.cache_phase==='C'&&bytes(s)===32768&&s.performance.texture_cache.evicted>=1);
- check(third.performance.texture_cache.entries===2&&third.gpu.find(c=>c.canvas==='game').alive.join()==='B,C','Count/byte pressure evicts old A while current C remains visible');
- const idle=await capture('04-C-idle',s=>s.observation.observations.cache_phase==='C'&&bytes(s)===16384&&s.performance.texture_cache.entries===1,15000);
- check(idle.performance.texture_cache.evicted>=2&&idle.gpu.find(c=>c.canvas==='game').alive.join()==='C','Idle grace expiry releases B in real WebGL without evicting current C');
+ check(second.performance.texture_cache.entries===2&&second.performance.texture_cache.evicted===0,'Switching to B keeps idle A, which fits the limit');
+ await key('c');const third=await capture('03-C-over-limit',s=>s.observation.observations.cache_phase==='C'&&bytes(s)===32768&&s.performance.texture_cache.evicted>=1);
+ check(third.performance.texture_cache.entries===2&&third.gpu.find(c=>c.canvas==='game').alive.join()==='B,C','With two idle images the older one, A, goes; current C does not count');
+ await page.waitForTimeout(3500);const idle=await capture('04-C-idle',s=>s.observation.observations.cache_phase==='C');
+ check(idle.performance.texture_cache.entries===2&&idle.performance.texture_cache.evicted===1&&idle.gpu.find(c=>c.canvas==='game').alive.join()==='B,C','Waiting drops nothing: B fits the limit');
  await key('p');const all=await capture('05-all-active',s=>s.observation.observations.cache_phase==='all'&&bytes(s)===49152);
- check(all.performance.texture_cache.entries===3&&all.performance.texture_cache.pressure_entries===1&&all.performance.texture_cache.pressure_bytes===16384,'Three active sprites report honest pressure above the two-texture budget');
+ check(all.performance.texture_cache.entries===3&&all.performance.texture_cache.idle_bytes_estimate===0&&all.performance.texture_cache.reloaded===1&&all.performance.texture_cache.reloaded_bytes_estimate===16384,'Three active sprites, and A, dropped moments ago, is counted as loaded again');
  check(all.performance.texture_cache.pinned_bytes_estimate===49152&&all.gpu.find(c=>c.canvas==='game').alive.join()==='A,B,C','All three current-frame textures stay protected and GPU-resident');
  await page.waitForTimeout(3500);const protectedState=await state();
- check(bytes(protectedState)===49152&&protectedState.gpu.find(c=>c.canvas==='game').alive.join()==='A,B,C','Visible textures remain protected beyond the idle timeout');
+ check(bytes(protectedState)===49152&&protectedState.gpu.find(c=>c.canvas==='game').alive.join()==='A,B,C','Visible textures stay, however long');
  report.activeAfterGrace=protectedState;
  await page.evaluate(()=>window.unoneDeveloper.request({method:'pause',paused:true}));
  report.adapter=await page.evaluate(async release=>{
   const {createThreeRenderer}=await import('/'+release+'web/renderer/three.js'),assets=await fetch('/'+release+'content/assets.json').then(r=>r.json());
   const canvas=document.createElement('canvas');canvas.id='cache-direct-clear';canvas.width=canvas.height=256;canvas.style.cssText='width:256px;height:256px';document.body.append(canvas);
-  let context,delay=0;const renderer=await createThreeRenderer(canvas,{kind:'three-webgl',bloom:false,ao:false,textureCache:{max_bytes:32768,max_entries:2,idle_frames:180},
+  let context,delay=0;const renderer=await createThreeRenderer(canvas,{kind:'three-webgl',bloom:false,ao:false,textureCache:{max_idle_bytes:16384},
    getAssetManifest:()=>assets,loadAssetUrl:async asset=>{if(delay)await new Promise(r=>setTimeout(r,delay));return '/'+release+'content/'+asset.source;},onReady:c=>{context=c;}});
   const snapshot={world:{frame:1,time_seconds:0,camera:{position:{x:0,y:0},view_height:4,zoom:1},entities:Object.fromEntries(['A','B','C'].map((id,i)=>[id,{id,transform:{x:(i-1)*1.2,y:0},sprite:{asset:'texture://cache/'+id,size:{x:1,y:1},visible:true,layer:1}}]))}};
   renderer.draw(snapshot);await renderer.ready();renderer.draw(snapshot);const before=renderer.metrics(),gl=context.renderer.getContext(),pixel=new Uint8Array(4);gl.readPixels(128,128,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);

@@ -1,130 +1,79 @@
-# Official Web sprite texture cache
+# Which images the GPU keeps
 
-This reusable renderer policy controls registered world asset-texture GPU
-owners, including legacy texture records, the sprite resource pool and the
-official catalog-image UI presenter. They share one controller and one
-byte/count policy. It contains no map, chunk, character or game-specific
-behavior. The decoded-image broker, data textures and render targets have
-separate ownership scopes; UI and sprite sampling of the same source image
-can use distinct GPU owners.
-
-Declare an optional policy in `player.presentation.json`:
+An image on screen stays in GPU memory, whatever it costs: the frame needs it. The
+renderer chooses only what to keep of the images that are *not* on screen, so that
+they need no second upload (2 to 12 ms each) when they come back. One optional setting in
+`player.presentation.json` says how much memory that may take:
 
 ```json
-"texture_cache": {
-  "max_bytes": 67108864,
-  "max_entries": 128,
-  "idle_frames": 1800
-}
+"texture_cache": {"max_idle_bytes": 67108864}
 ```
 
-All three fields are required positive integers. `max_bytes` is at most 1 GiB,
-`max_entries` at most 65,536, and `idle_frames` at most 36,000 rendered frames.
-Unknown fields, null, fractions and invalid ranges fail explicitly. Omission
-uses the bounded defaults shown above: 64 MiB, 128 entries and 1800 renderer
-frames. The policy is official Web only;
-custom renderers and native wgpu reject it instead of silently ignoring it.
+Left out, it is 64 MiB. It is 0 to 1 GiB; 0 keeps only what is on screen. When the
+images off screen take more, the ones unused longest go, until they fit. Nothing goes
+by age or by count, and a scene that shows 100 MB at once still keeps the full 64 MiB
+beside it.
 
-For selected asset IDs, optionally override *only* the idle GPU grace period:
+**Most games leave it out.** Raise it when the development player warns
+`IMAGES_LOADED_AGAIN`: images were dropped and needed again within seconds. Lower it
+for devices with little memory. It cannot lower what a scene shows at once; only
+smaller or fewer images do that
+([which images are larger than they are drawn](#which-images-are-larger-than-they-are-drawn)).
 
-```json
-"texture_cache": {
-  "max_bytes": 67108864, "max_entries": 128, "idle_frames": 1800,
-  "idle_overrides": [
-    {"asset_ids": ["texture://demo/tile-1", "texture://demo/tile-2"], "idle_frames": 300},
-    {"asset_prefix": "texture://demo/transient/", "idle_frames": 600}
-  ]
-}
-```
+The official Web renderer only: custom renderers and native wgpu refuse the setting
+instead of ignoring it. Until 2026-12 it was `max_bytes`, `max_entries`, `idle_frames`
+and `idle_overrides`, and images on screen counted; those names are refused with a message
+that says so. Delete them.
 
-Each rule has `idle_frames` in 1..36000 and exactly one selector. `asset_ids`
-is a nonempty list of exact catalog IDs; up to 1024 IDs total are allowed,
-with no duplicates even across rules. `asset_prefix` is a literal namespace
-prefix ending in `/` (not a glob or regex); duplicate prefixes are rejected.
-IDs and prefixes are at most 2048 UTF-8 bytes, contain `://`, and may not
-contain control characters. At most 64 rules are allowed. An exact ID wins
-over prefixes; among matching prefixes the longest wins, independent of order.
-An owner without a matching asset ID uses the global TTL. Omission and an empty
-array preserve global behavior. The rules are fixed for the renderer lifetime.
+## Three limits with different jobs
 
-This selects GPU owners by their actual asset identity, not image-group names,
-URLs, scene names or object keys. A group's unload only releases its own broker
-lease; it does not force a GPU eviction. A matching idle UI owner may retire
-while an independent active sprite owner of the same image stays pinned.
-Active, prepared and persistent owners remain protected; byte/count pressure
-still chooses global LRU victims. The shorter TTL may increase GPU uploads or
-network work after a revisit, so measure both. Renderer/catalog IDs may be
-dynamic: the configuration is syntactically validated but a nonexistent ID
-does not fail startup; `override_owner_entries` and `override_idle_expired`
-show whether matching GPU owners actually appeared and expired. A zero count
-before those images are displayed is expected.
+| Setting | What it limits | Too low | Too high |
+| --- | --- | --- | --- |
+| `texture_cache.max_idle_bytes` in `player.presentation.json` | GPU copies of images that are not on screen | They are uploaded again when they return | Memory |
+| `budget` in [`player.image-assets.json`](web-image-assets.md) | Decoded images that held image groups keep ready, and GPU images that [sprite resources](sprite-resources.md) hold at once | A group or a prepared sprite is refused, with an error | Memory |
+| `ui_text_atlas_size` in `player.presentation.json` | One page of drawn text | More pages | Memory: 2048 is 16 MB a page |
 
-Each draw protects current sprite references. Active entity leases and explicit
-prepared-resource leases pin their textures. Several material/program variants
-of the same catalog asset and sampling configuration share one physical texture
-owner in the current epoch; that owner is counted once, rather than once per
-material. A texture requested by mesh, heightfield or projected geometry remains
-conservatively protected until the owning renderer clears its shared caches.
+The same picture can count in the first two, since a decoded copy and a GPU copy are
+separate memory.
 
-An ordinary sprite's ready resource may retain an explicit idle cache owner
-after it becomes hidden or leaves the current set. Its last ordinary-sprite use
-starts the idle grace period. Managed preparation or managed entity activity
-does not create or refresh that permission. A resource used only by managed
-leases retires immediately when its final owner releases it. Pending or failed
-preparations are not promoted into ready idle entries.
+## What counts as on screen
 
-Idle GPU owners are reclaimed oldest first under the shared byte/count pressure,
-or when their idle TTL expires even without pressure. Idle material/program
-entries also have a separate count bound of `min(max_entries, 4096)` and an idle
-TTL; sharing one atlas does not permit unbounded cached shader variants. This is
-a metadata/program bound, not a second texture allocation budget.
+- A sprite, mesh, terrain or interface image of the current frame.
+- A sprite resource a game holds (`prepare`) and has not released. Released, it goes
+  at once, unless an ordinary sprite also drew it.
+- An image used by a mesh, heightfield or projected geometry, until that geometry goes.
 
-Retirement disposes the GPU allocation and releases its decoded-image lease.
-The broker may still retain that decoded image under its own policy. Pending
-loads carry generation and record identity checks: a completed load for an
-evicted, reset or disposed record cannot resurrect its old GPU owner. A real
-cold preparation remains pending; the cache does not manufacture readiness or
-replace the previous complete appearance with a partial texture/UV/uniform tuple.
-Visible textures are never evicted to satisfy a budget. If the active set alone
-exceeds the limits, metrics report pressure; the renderer does not introduce
-missing sprites or claim the limits are a hard memory cap. A texture then leaves
-as soon as one frame goes without it and is uploaded again when it returns, 2 to
-12 ms each, so give a scene with many effects at once a `max_bytes` above what it
-shows together.
+Everything else that has been drawn is idle. An interface image and a sprite of one
+file are two GPU images, sampled differently, and each is idle or not by itself.
+Shader variants of one image share its GPU copy. The compiled programs of sprites that
+are not drawn are kept too, at most 256 of them: they cost time to make, not memory.
 
-The sprite pool also retains its existing hard admission check for active,
-incoming and reserved unique textures. The official player currently takes
-those byte/count limits from the image preload plan's budget, independently of
-the idle `texture_cache` policy. Before rejecting admission, the pool can reclaim
-its eligible idle owners through the same controller. It cannot evict live
-owners, bypass admission, or raise the authored limits. This is not another idle
-texture cache; the CPU decoded-image broker's residency accounting is separate.
+Dropping an image also ends the renderer's hold on its decoded pixels; the image broker
+may keep those under its own limit. An image that failed to load is tried again once it
+has not been used for 600 frames. Context loss drops everything idle and uploads what is
+on screen again. A load that finishes after its image was dropped, or after a reset,
+is thrown away.
 
-Context loss retires idle cache owners and invalidates GPU readiness. Active
-owners retain the CPU image leases needed for restoration into the new epoch.
-Reset and disposal retire all registered owners once and fence late completions.
+## Reading it
 
-`renderer.metrics().texture_cache` reports entries, loading, releases, estimated
-decoded texture byte estimates, protected bytes, the effective default/authored
-policy, and unresolved budget pressure. Estimates count RGBA pixels and mipmaps
-for the registered GPU owners, excluding driver overhead, encoded files, browser
-decode copies, data textures, render targets and non-texture resources. A
-field named `decoded_texture_bytes_estimate` here describes this texture
-estimate; the image broker's decoded-image residency is a separate report.
-Neither is a process RSS or total GPU memory measurement.
+`renderer.metrics().texture_cache`, also in the player's performance record:
 
-`override_owner_entries` / `override_owner_bytes_estimate` describe currently
-tracked owners matched by an override; `override_owner_evicted` and
-`override_owner_released_bytes_estimate` count matching owners evicted for any
-cache reason, including pressure, while `override_idle_expired` counts only
-matching owners retired by an idle deadline. These are renderer estimates, not
-proof of immediate browser decoded-image or OS memory reclamation.
+| Field | Meaning |
+| --- | --- |
+| `entries`, `decoded_texture_bytes_estimate` | Everything held |
+| `pinned_bytes_estimate` | On screen or held by the game |
+| `idle_bytes_estimate` | The rest, which `max_idle_bytes` limits |
+| `evicted`, `released_bytes_estimate` | Dropped since the start |
+| `reloaded`, `reloaded_bytes_estimate` | Dropped and needed again within 600 frames: what a larger limit would have saved |
+| `policy`, `policy_source` | The limit in force, and whether the project set it |
+
+Bytes are estimates, width x height x 4 and mipmaps, without driver overhead, encoded
+files, the browser's decoded copies, text atlases, data textures and render targets.
 
 ## Which images are larger than they are drawn
 
-When the cache reports pressure, first find out whether the scene needs that
-memory or spends it on pixels nobody sees. A development player measures this by
-itself and names the images to fix: see
+An image far larger than it is ever drawn costs memory for pixels nobody sees. A
+development player measures this by itself and names the images to fix: see
 [images that waste memory](development-player.md#images-that-waste-memory). On any
 official Web page `window.unonePlayerImageFit` measures it on request; nothing
 runs until `start()`:
@@ -138,9 +87,9 @@ unonePlayerImageFit.stop();
 It looks at one frame in ten (`start({every})` for another rate) and, for every image on screen, compares its pixels
 with the physical pixels it covers. `report()` returns
 
-- `cache`: `max_bytes`, `max_entries`, what the cache holds now
-  (`bytes_estimate`, `entries`), what the current frame uses
-  (`in_use_bytes_estimate`) and how many images it has `evicted`.
+- `cache`: `max_idle_bytes`, what is on screen (`in_use_bytes_estimate`) and off it
+  (`idle_bytes_estimate`), `entries`, `evicted`, `reloaded` and
+  `reloaded_bytes_estimate` as above.
 - `held_bytes_estimate` and `fitted_bytes_estimate`: the measured images as they
   are, and as they would be if none were larger than drawn.
 - `images`, most memory first: `id`, `bytes`, `copies`, `width`, `height`,
@@ -157,15 +106,16 @@ Three findings and what each asks for:
   material's filter, so the same image as a sprite and on a mesh is stored twice.
   Draw it one way, and release a sprite resource that was only held to learn
   that the image had loaded.
-- **`in_use_bytes_estimate` near or above `max_bytes` with neither of those**: the
-  scene really shows that much. Raise `max_bytes` above it, with room for what the
-  player opens on top. The 64 MiB default suits a small 2D game; a single
-  3200x1664 map picture is already 20 MiB, and a full-screen 1920x1080 layer 8.
+- **Neither, and `in_use_bytes_estimate` is still high**: the scene really shows that
+  much. A 3200x1664 map picture is 20 MB and a full-screen 1920x1080 layer 8 MB, so
+  show fewer layers, or smaller ones that repeat. No setting changes it.
+
+A player draws at up to twice the page's size on a high-density screen, so
+`larger_by: 2` on an ordinary one is no waste.
 
 `through_shader: true` marks an image sampled by custom shader code that may
 scale or repeat it; its `larger_by` is a hint to look, not a measurement.
 `larger_by: null` is an image the cache holds that was not seen on screen while
 measuring. All byte counts are the estimates described above.
 
-Games should still share atlases and retire unused entities. This policy is a
-resource lifetime primitive, not a world streaming or navigation service.
+Share atlases and retire entities that are no longer used: both lower what a frame holds.

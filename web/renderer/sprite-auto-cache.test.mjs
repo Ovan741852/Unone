@@ -21,7 +21,7 @@ async function fixture(){
  const broker=createImageAssetBroker(catalog,{resolveAssetUrl:asset=>asset.source,inspectImage:async()=>({format:'png',width:2,height:2}),loadImage:async()=>{loads++;return {width:2,height:2};},unusedMaxBytes:0,unusedMaxEntries:0});
  await broker.prepareScene({entities:[{id:'declared',sprite:{asset:ASSET,visible:false}}]});
  const renderer={capabilities:{maxTextureSize:2048},initTexture(){uploads++;},compile(){compiles++;},properties:{get:()=>({currentProgram:{getUniforms(){}}})}};
- const options={getImageAssets:()=>broker,getAssetCatalog:()=>catalog,textureCache:{max_bytes:16,max_entries:1,idle_frames:3}};
+ const options={getImageAssets:()=>broker,getAssetCatalog:()=>catalog,textureCache:{max_idle_bytes:16}};
  const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(1,1),records=new Map(),textureRecords=new Map();
  function recordFor(entity){let record=records.get(entity.id);if(!record){const material=new THREE.MeshBasicMaterial(),mesh=new THREE.Mesh(geometry,material);record={mesh,material};records.set(entity.id,record);root.add(mesh);}return record;}
  const inputs={createTextureCachePolicy,textureRecords,options,backend:'webgl',linkLoss:null,createSpriteResourcePool,THREE,renderer,spriteBudget:parseSpriteResourceBudget(),root,geometry,records,recordFor,createSpritePresentation,bloom:null,drawLegacySprite(){throw Error('Unexpected readiness-bypassing legacy fallback');}};
@@ -32,11 +32,11 @@ async function fixture(){
  return {...constructed,render,counts:()=>({loads,uploads,compiles}),dispose(){constructed.pool.dispose();constructed.textureCache.clear();geometry.dispose();broker.dispose();}};
 }
 
-test('configured ordinary-sprite idle grace retains the auto GPU owner after hiding',async()=>{
- const f=await fixture();try{assert.equal(f.render(false),true);assert.equal(f.pool.metrics().texture_retired,0,'Configured idle_frames=3 must not retire the texture immediately');assert.equal(f.textureCache.metrics().entries,1,'The configured physical texture controller must account for the pool owner');}finally{f.dispose();}
+test('an ordinary sprite that is hidden keeps its GPU texture while there is room for it',async()=>{
+ const f=await fixture();try{assert.equal(f.render(false),true);assert.equal(f.pool.metrics().texture_retired,0,'16 idle bytes are allowed, which is this texture');assert.equal(f.textureCache.metrics().entries,1,'The configured physical texture controller must account for the pool owner');}finally{f.dispose();}
 });
 
-test('a scene-decoded, GPU-warmed auto sprite reappears inside cache grace without another pending frame',async()=>{
+test('a scene-decoded, GPU-warmed auto sprite reappears without another pending frame',async()=>{
  const f=await fixture();try{assert.equal(f.render(false),true);assert.equal(f.render(true),true,'The ready cached appearance must be reusable in this draw, without waiting for a Promise microtask');assert.deepEqual(f.counts(),{loads:1,uploads:1,compiles:1});}finally{f.dispose();}
 });
 

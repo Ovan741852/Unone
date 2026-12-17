@@ -7,7 +7,7 @@ export const EVERY = 15;
 // An effect is born small: an image in the world counts after it was on screen in this many measured frames. The
 // interface shows its images at their size at once, and one that stands still is measured once.
 const SEEN = 8;
-const LARGER = 2, WASTED = 1024 * 1024, NAMED = 5;
+const LARGER = 2, WASTED = 1024 * 1024, NAMED = 5, RELOADED = 8;
 const mb = bytes => `${Math.round(bytes / 1048576 * 10) / 10} MB`;
 const list = (items, text) => items.slice(0, NAMED).map(text).join('; ') + (items.length > NAMED ? `; and ${items.length - NAMED} more` : '');
 const sum = (items, value) => items.reduce((total, item) => total + value(item), 0);
@@ -36,11 +36,14 @@ export function adviseOnImages(report, told = new Set()) {
     explanation: `${newlyTwice.length === 1 ? 'An image is' : `${newlyTwice.length} images are`} in GPU memory more than once, about ${mb(sum(newlyTwice, again))} extra: ${list(newlyTwice, image => `${image.id} ${image.copies} times`)}. `
       + 'Each way of sampling one (as a sprite, on a mesh, in the UI) keeps its own copy: draw it one way, and release a sprite resource that nothing draws.',
     facts: {wasted_bytes_estimate: Math.round(sum(newlyTwice, again)), images: newlyTwice.map(image => ({id: image.id, copies: image.copies, wasted_bytes_estimate: Math.round(again(image))}))}});
+  // What too little spare memory costs is this, so it is counted and not guessed from sizes: an image dropped while
+  // off screen and wanted again moments later is uploaded again, in the frame that needs it.
   const {cache} = report;
-  if (cache && cache.in_use_bytes_estimate > cache.max_bytes && !told.has(nameOf('IMAGES_OVER_BUDGET'))) found.push({code: 'IMAGES_OVER_BUDGET',
-    explanation: `The images on screen need ${mb(cache.in_use_bytes_estimate)} and texture_cache.max_bytes in player.presentation.json is ${mb(cache.max_bytes)}, so nothing else stays in memory and every other image loads again when it is next drawn. `
+  if (cache?.reloaded >= RELOADED && !told.has(nameOf('IMAGES_LOADED_AGAIN'))) found.push({code: 'IMAGES_LOADED_AGAIN',
+    explanation: `${cache.reloaded} times an image (${mb(cache.reloaded_bytes_estimate)} in all) was dropped from GPU memory while off screen and needed again within seconds, which costs 2 to 12 ms in that frame. `
+      + `Images off screen may keep ${mb(cache.max_idle_bytes)} (${mb(cache.in_use_bytes_estimate)} more is on screen). `
       + (unsure ? `${unsure === 1 ? 'One image a shader samples is' : `${unsure} images that shaders sample are`} larger than the shape ${unsure === 1 ? 'it is' : 'they are'} drawn on, which a shader may need: look at them in the developer API's images. ` : '')
-      + (large.length || twice.length ? 'Deal first with the images that are larger than drawn or stored twice; if the scene still needs that much, raise max_bytes above it.' : 'If the scene needs that much, raise max_bytes above it.'),
+      + (large.length || twice.length ? 'Deal first with the images that are larger than drawn or stored twice; if it goes on, raise' : 'Raise') + ' texture_cache.max_idle_bytes in player.presentation.json.',
     facts: {cache, shader_sampled_larger: unsure}});
   return found;
 }

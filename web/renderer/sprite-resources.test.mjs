@@ -253,17 +253,18 @@ test('shared upload failure retires exactly once and cannot leave either materia
  }finally{f.dispose();}
 });
 
-const cacheLimits={max_bytes:64,max_entries:4,idle_frames:3};
+const cacheLimits={max_idle_bytes:64};
 function renderFrame(f,w){f.textureCache.begin();const complete=f.presenter.draw(w);f.textureCache.sweep();return complete;}
 const hidden=()=>world(entity('a',{sprite:{asset:'a',visible:false}}));
 
-test('auto idle expiry removes its material and texture, so a later true cold use remains pending',async()=>{
- const f=fixture({texturePolicy:cacheLimits});try{
+test('an idle texture over the limit leaves with its material, so a later true cold use remains pending',async()=>{
+ const f=fixture({texturePolicy:{max_idle_bytes:16}});try{
   const shown=world(entity());assert.equal(renderFrame(f,shown),false);await f.pool.ready();assert(renderFrame(f,shown));
   assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().idle_material_entries,1);assert.equal(f.textureCache.metrics().entries,1);
-  assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().texture_retired,0);
-  assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().texture_retired,1);assert.equal(f.textureCache.metrics().entries,0);assert.deepEqual(f.closed,['a']);
-  assert.equal(renderFrame(f,shown),false);await f.pool.ready();assert(renderFrame(f,shown));assert.equal(f.uploads.length,2);assert.equal(f.loads.length,2);
+  for(let i=0;i<50;i++)assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().texture_retired,0);
+  const other={};f.textureCache.trackOwner(other,{bytes:()=>16,loading:()=>false,retire(){}});f.textureCache.pinOwner(other,false);
+  assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().texture_retired,1);assert.equal(f.pool.metrics().idle_material_entries,0);assert.equal(f.textureCache.metrics().entries,1);assert.deepEqual(f.closed,['a']);
+  assert.equal(renderFrame(f,shown),false);await f.pool.ready();assert(renderFrame(f,shown));assert.equal(f.uploads.length,2);assert.equal(f.loads.length,2);f.textureCache.untrackOwner(other);
  }finally{f.dispose();}
 });
 
@@ -276,13 +277,13 @@ test('100 automatic A/B substitutions reuse both prepared tuples within one boun
  }finally{f.dispose();}
 });
 
-test('managed activity cannot refresh an expired auto idle permission or create one on last release',async()=>{
+test('a managed lease keeps no texture after its last release unless an ordinary sprite also used it',async()=>{
  const f=fixture({texturePolicy:cacheLimits});try{
   const managed=f.pool.public.prepare({id:'managed',asset:'a',material_id:'test',material:definition(.25)});await managed.readyPromise;
   assert(renderFrame(f,world(entity())));assert(renderFrame(f,hidden()));assert.equal(f.pool.metrics().idle_material_entries,1);
   for(let i=0;i<4;i++){renderFrame(f,hidden());assert.equal(managed.state,'ready');}
-  assert.equal(f.pool.metrics().idle_material_entries,0);assert.equal(f.textureCache.metrics().pinned_bytes_estimate,16);
-  managed.release();assert.equal(f.pool.metrics().texture_entries,0);assert.equal(f.textureCache.metrics().entries,0);assert.deepEqual(f.closed,['a']);
+  assert.equal(f.textureCache.metrics().pinned_bytes_estimate,16);managed.release();assert.equal(f.textureCache.metrics().pinned_bytes_estimate,0);assert.equal(f.textureCache.metrics().entries,1);
+  f.textureCache.clear();assert.equal(f.pool.metrics().texture_entries,0);assert.deepEqual(f.closed,['a']);
   const neverAuto=f.pool.public.prepare({id:'only',asset:'b'});await neverAuto.readyPromise;neverAuto.release();
   assert.equal(f.pool.metrics().idle_material_entries,0);assert.equal(f.textureCache.metrics().entries,0);assert.deepEqual(f.closed,['a','b']);
  }finally{f.dispose();}
@@ -298,16 +299,16 @@ test('switching a committed managed appearance to an ordinary sprite grants only
 });
 
 test('idle material variants are independently bounded while their one physical texture is counted once',async()=>{
- const f=fixture({texturePolicy:{...cacheLimits,max_entries:1},budget:{max_bytes:16,max_entries:1}});try{
-  const a=f.pool.acquire({asset:'a',material_id:'first',material:definition(.25)}),b=f.pool.acquire({asset:'a',material_id:'second',material:definition(.75)});
-  await Promise.all([a.readyPromise,b.readyPromise]);assert.equal(f.textureCache.metrics().entries,1);assert.equal(f.textureCache.metrics().decoded_texture_bytes_estimate,16);
-  a.release();b.release();assert.equal(f.pool.metrics().idle_material_entries,1);assert.equal(f.pool.metrics().entries,1);assert.equal(f.pool.metrics().texture_retired,0);
+ const f=fixture({texturePolicy:cacheLimits,budget:{max_bytes:16,max_entries:1}});try{
+  const leases=Array.from({length:258},(_,i)=>f.pool.acquire({asset:'a',material_id:'variant'+i,material:definition(i/258)}));
+  await Promise.all(leases.map(lease=>lease.readyPromise));assert.equal(f.textureCache.metrics().entries,1);assert.equal(f.textureCache.metrics().decoded_texture_bytes_estimate,16);
+  for(const lease of leases)lease.release();assert.equal(f.pool.metrics().idle_material_entries,256);assert.equal(f.pool.metrics().entries,256);assert.equal(f.pool.metrics().texture_retired,0);
   assert.equal(f.uploads.length,1);assert.equal(f.loads.length,1);f.textureCache.clear();assert.equal(f.pool.metrics().entries,0);assert.equal(f.pool.metrics().texture_retired,1);assert.deepEqual(f.closed,['a']);
  }finally{f.dispose();}
 });
 
 test('hard pool admission reclaims eligible idle owners through the same controller without evicting live leases',async()=>{
- const f=fixture({texturePolicy:{...cacheLimits,max_bytes:32,max_entries:2},budget:{max_bytes:16,max_entries:1}});try{
+ const f=fixture({texturePolicy:cacheLimits,budget:{max_bytes:16,max_entries:1}});try{
   const a=f.pool.acquire({asset:'a'});await a.readyPromise;a.release();assert.equal(f.pool.metrics().idle_material_entries,1);
   const b=f.pool.public.prepare({id:'next',asset:'b'});await b.readyPromise;assert.equal(b.state,'ready');assert.deepEqual(f.closed,['a']);
   assert.equal(f.textureCache.metrics().entries,1);assert.equal(f.pool.metrics().gpu_reserved_bytes_estimate,16);

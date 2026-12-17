@@ -131,7 +131,7 @@ export function createImageFit(THREE) {
       const id = active ? nameOf(texture) : null;
       if (id) note(id, texture.image, Math.hypot(...axisX) / Math.abs(uv[2] - uv[0]), Math.hypot(...axisY) / Math.abs(uv[3] - uv[1]), 'ui');
     },
-    // held: the texture cache's owners, so an image kept in memory without being drawn shows too. cache: its budget.
+    // held: the texture cache's owners, so an image kept in memory without being drawn shows too. cache: its totals.
     report(held = [], cache = null) {
       const images = new Map();
       const at = id => { let row = images.get(id); if (!row) images.set(id, row = {id, bytes: 0, copies: 0}); return row; };

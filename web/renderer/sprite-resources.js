@@ -29,12 +29,13 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  let epoch=1,disposed=false,retiring=false,available=true,reserved=0,builds=0,retired=0,textureBuilds=0,textureRetired=0;
  const stageGeometry=new THREE.PlaneGeometry(1,1),stageCamera=new THREE.PerspectiveCamera();
  const queueLimit=4096;
- const cacheDomain=Object.freeze({}),idleMaterialLimit=Math.min(textureCache.policy.max_entries,queueLimit);
+ // An idle material costs a compiled program and its uniforms, not pixels, so a count bounds them.
+ const cacheDomain=Object.freeze({}),idleMaterialLimit=256;
  let idleHead=null,idleTail=null,idleCount=0;
  function removeIdle(entry){if(!entry.cacheOwner)return;entry.cacheOwner=null;if(entry.idlePrevious)entry.idlePrevious.idleNext=entry.idleNext;else idleHead=entry.idleNext;if(entry.idleNext)entry.idleNext.idlePrevious=entry.idlePrevious;else idleTail=entry.idlePrevious;entry.idlePrevious=entry.idleNext=null;idleCount--;}
  function updatePin(owner){if(!owner||owner.retired||!owner.cacheTracked)return;let live=false;for(const entry of owner.entries)if(entry.leases.size){live=true;break;}textureCache.pinOwner(owner,live);}
  function evictIdleMaterial(entry){removeIdle(entry);if(!entry.leases.size)drop(entry);}
- function sweepIdleMaterials(){let failure;while(idleHead&&(idleCount>idleMaterialLimit||textureCache.frame-idleHead.lastAutoUse>=textureCache.policy.idle_frames))try{evictIdleMaterial(idleHead);}catch(error){failure??=error;}if(failure)throw failure;}
+ function sweepIdleMaterials(){let failure;while(idleHead&&idleCount>idleMaterialLimit)try{evictIdleMaterial(idleHead);}catch(error){failure??=error;}if(failure)throw failure;}
  function cacheAuto(entry){
   if(entry.cacheOwner||entry.retired||entry.state!=='ready'||disposed||retiring||!available)return;
   entry.cacheOwner=Object.freeze({});entry.idlePrevious=idleTail;entry.idleNext=null;if(idleTail)idleTail.idleNext=entry;else idleHead=entry;idleTail=entry;idleCount++;sweepIdleMaterials();
@@ -173,7 +174,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
    while(entries.size>=queueLimit&&idleHead)evictIdleMaterial(idleHead);
    if(entries.size>=queueLimit)throw error('SPRITE_RESOURCE_HANDLE_LIMIT');
    entry={key,textureKey,asset:spec.asset,descriptor,textureOwner:null,leases:new Set(),state:'loading',error:null,epoch,generation:0,retired:false,
-    autoRefs:0,lastAutoUse:textureCache.frame,cacheOwner:null,idlePrevious:null,idleNext:null,
+    autoRefs:0,cacheOwner:null,idlePrevious:null,idleNext:null,
     get bytes(){return this.textureOwner?.bytes??0;},get texture(){return this.textureOwner?.texture??null;}};entries.set(key,entry);
   }
   return own(entry,notify?String(spec.id):null,!notify);
@@ -182,7 +183,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   const state={entry,id,unmanaged,released:false};
   const lease=Object.freeze({get state(){return state.released?'released':entry.state;},get epoch(){return epoch;},get bytes(){return entry.bytes;},get error(){return entry.error?spriteResourceError(entry.error):null;},get readyPromise(){const expectedEpoch=epoch;const promise=Promise.resolve(entry.promise).then(()=>{if(state.released)throw error('SPRITE_RESOURCE_RELEASED');if(epoch!==expectedEpoch||entry.state!=='ready')throw error('SPRITE_RESOURCE_NOT_READY');return Object.freeze({epoch,bytes:entry.bytes});});promise.catch(()=>{});return promise;},release(){release(state);}});
   state.lease=lease;privateLeases.set(lease,state);entry.leases.add(state);
-  if(unmanaged){entry.autoRefs++;entry.lastAutoUse=textureCache.frame;removeIdle(entry);}
+  if(unmanaged){entry.autoRefs++;removeIdle(entry);}
   updatePin(entry.textureOwner);
   if(!entry.promise&&available)launch(entry);else if(id)publish(entry);
   return lease;
@@ -229,7 +230,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   return {resources,appearances};
  }
  const publicApi=Object.freeze({prepare,reset,takeUpdates});
- return {public:publicApi,acquire,beginFrame:sweepIdleMaterials,touchAuto(lease){const state=privateLeases.get(lease);if(!state||state.released||!state.unmanaged)return;state.entry.lastAutoUse=textureCache.frame;removeIdle(state.entry);if(state.entry.textureOwner)textureCache.touchOwner(state.entry.textureOwner);},read(lease){const state=privateLeases.get(lease);return state&&!state.released&&!state.entry.retired?state.entry:null;},
+ return {public:publicApi,acquire,beginFrame:sweepIdleMaterials,touchAuto(lease){const state=privateLeases.get(lease);if(!state||state.released||!state.unmanaged)return;removeIdle(state.entry);if(state.entry.textureOwner)textureCache.touchOwner(state.entry.textureOwner);},read(lease){const state=privateLeases.get(lease);return state&&!state.released&&!state.entry.retired?state.entry:null;},
   fromId(id){return requests.get(id);},retain(lease){const state=privateLeases.get(lease);if(!state||state.released||state.entry.retired)throw error('SPRITE_RESOURCE_RELEASED');return own(state.entry,null);},appearance(value){event(value.entity,value,appearanceUpdates);},
   contextLost:invalidate,contextRestored(){if(disposed||retiring||available)return;available=true;attemptAll([...entries.values()].filter(entry=>entry.leases.size).map(entry=>()=>launch(entry)));},
   // Images of sprites that are drawn now: still loading, or failed and why.

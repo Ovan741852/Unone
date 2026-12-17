@@ -505,8 +505,8 @@ Pass the URL of the running official player and the path to its SDK or Unone che
 ### Images larger than they are drawn
 
 `window.unonePlayerImageFit.start()`, play, `.report()` lists each image's pixels
-beside the size it was drawn at, its copies on the GPU and how full the texture
-cache is. Use it when `texture_cache` reports pressure or uploads show up in slow
+beside the size it was drawn at, its copies on the GPU, and how much is on screen, off
+screen and loaded again. Use it when a scene takes much memory or uploads show up in slow
 frames; [texture-cache.md](texture-cache.md#which-images-are-larger-than-they-are-drawn)
 says what each finding asks for.
 

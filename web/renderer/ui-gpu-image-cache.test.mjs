@@ -9,7 +9,7 @@ import {createSpriteResourcePool} from './sprite-resources.js';
 const A='texture://cache/a',B='texture://cache/b',C='texture://cache/c';
 const node=asset=>({kind:'image',id:asset,asset,fit:'stretch',rect:{x:0,y:0,width:20,height:20}});
 const tree=ids=>({children:ids.map(node)});
-async function fixture({policy={max_bytes:32,max_entries:2,idle_frames:3},pinDecoded=false,failUpload=false}={}){
+async function fixture({policy={max_idle_bytes:32},pinDecoded=false,failUpload=false}={}){
  let loads=0,closes=0,uploads=0,scene=null,broker,catalog,scopeRead=null;const textures=new Set(),pins=[];
  function replace(){catalog=createAssetCatalog({assets:[A,B,C].map(id=>({id,kind:'texture2d',source:id+'.png'}))});broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>a.id,loadImage:async id=>{loads++;return {id,width:2,height:2,close(){closes++;}};},unusedMaxBytes:0,unusedMaxEntries:0});return broker;}
  replace();const brokers=[broker],cache=createTextureCachePolicy(new Map(),policy);
@@ -36,32 +36,24 @@ test('a decoded-warm UI A/hide/A reuses the same GPU Texture and one upload',asy
  }finally{f.dispose();}
 });
 
-test('100 UI hide/show compositions reuse one texture and lease until actual idle TTL expires',async()=>{
+test('100 UI hide/show compositions reuse one texture and lease until something else needs the room',async()=>{
  const f=await fixture();try{
   await f.warm();for(let i=0;i<100;i++){f.draw([]);assert.equal(f.draw([A]).status,'completed');}
   assert.deepEqual(f.counts(),{loads:1,closes:0,uploads:1});assert.equal(f.gpu.metrics().image_active_owners,1);assert.equal(f.gpu.metrics().image_idle_hits,100);
   f.draw([]);assert.equal(f.gpu.metrics().image_cached_owners,1);assert.equal(f.gpu.metrics().image_textures,1);assert.equal(f.cache.metrics().entries,1);
-  for(let i=0;i<3;i++)f.draw([]);assert.equal(f.gpu.metrics().image_textures,0);assert.equal(f.cache.metrics().entries,0);assert.equal(f.counts().closes,1);
+  for(let i=0;i<50;i++)f.draw([]);assert.equal(f.gpu.metrics().image_textures,1);
+  const other={};f.cache.trackOwner(other,{bytes:()=>32,loading:()=>false,retire(){}});f.cache.pinOwner(other,false);f.draw([]);
+  assert.equal(f.gpu.metrics().image_textures,0);assert.equal(f.cache.metrics().entries,1);assert.equal(f.counts().closes,1);f.cache.untrackOwner(other);
   assert.equal(f.draw([A]).reason,'ui_assets_pending');await f.canvas.ready();assert.equal(f.draw([A]).status,'completed');assert.equal(f.counts().loads,2);assert.equal(f.counts().uploads,2);
  }finally{f.dispose();}
 });
 
-test('selected image namespace retires only after idle while unrelated and active UI remain',async()=>{
- const f=await fixture({policy:{max_bytes:1024,max_entries:20,idle_frames:100,idle_overrides:[{asset_ids:[A],idle_frames:3}]}});
- try{
-  await f.warm([A,B]);const retired=[],other={};f.cache.trackOwner(other,{assetId:'texture://other/bag',bytes:()=>16,loading:()=>false,retire:()=>retired.push('bag')});f.cache.pinOwner(other,false);
-  f.draw([B]);for(let i=0;i<4;i++)f.draw([B]);assert.equal(f.gpu.metrics().image_textures,1);assert.equal(f.gpu.metrics().image_active_owners,1);assert.equal(f.cache.metrics().override_idle_expired,1);assert.deepEqual(retired,[]);
-  assert.equal(f.draw([A,B]).reason,'ui_assets_pending');await f.canvas.ready();assert.equal(f.draw([A,B]).status,'completed');assert.equal(f.gpu.metrics().image_active_owners,2);assert.deepEqual(retired,[]);
-  f.cache.untrackOwner(other);
- }finally{f.dispose();}
-});
-
-test('one shared controller evicts idle UI under world pressure and never evicts currently active UI',async()=>{
- const f=await fixture({policy:{max_bytes:16,max_entries:1,idle_frames:100}});try{
-  await f.warm();f.draw([]);let worldRetired=0;const world={};f.cache.trackOwner(world,{bytes:()=>16,loading:()=>false,retire:()=>worldRetired++});f.cache.sweep();
+test('idle UI and world images share one limit, and active UI is never evicted',async()=>{
+ const f=await fixture({policy:{max_idle_bytes:16}});try{
+  await f.warm();f.draw([]);let worldRetired=0;const world={};f.cache.trackOwner(world,{bytes:()=>16,loading:()=>false,retire:()=>worldRetired++});f.cache.sweep();assert.equal(f.gpu.metrics().image_textures,1,'an image on screen takes no room from those that are not');f.cache.pinOwner(world,false);f.cache.sweep();
   assert.equal(f.gpu.metrics().image_textures,0);assert.equal(f.cache.metrics().entries,1);assert.equal(worldRetired,0);assert.equal(f.counts().closes,1);f.cache.untrackOwner(world);
-  await f.warm([A,B]);f.cache.sweep();assert.equal(f.gpu.metrics().image_active_owners,2);assert.equal(f.cache.metrics().pressure_bytes,16);assert.equal(f.cache.metrics().entries,2);
-  f.draw([]);f.draw([]);assert.equal(f.gpu.metrics().image_cached_owners,1);assert.equal(f.cache.metrics().entries,1);assert.equal(f.cache.metrics().pressure_bytes,0);
+  await f.warm([A,B]);f.cache.sweep();assert.equal(f.gpu.metrics().image_active_owners,2);assert.equal(f.cache.metrics().pinned_bytes_estimate,32);assert.equal(f.cache.metrics().entries,2);
+  f.draw([]);f.draw([]);assert.equal(f.gpu.metrics().image_cached_owners,1);assert.equal(f.cache.metrics().entries,1);assert.equal(f.cache.metrics().idle_bytes_estimate,16);
  }finally{f.dispose();}
 });
 
@@ -93,7 +85,7 @@ test('broker/catalog replacement fences the old scope and requires actual new re
 });
 
 test('later resource failure rolls back newly staged owners and preserves unrelated committed owners',async()=>{
- const f=await fixture({policy:{max_bytes:128,max_entries:8,idle_frames:3}});let pin;try{
+ const f=await fixture({policy:{max_idle_bytes:128}});let pin;try{
   await f.warm([C]);const committed=f.image;pin=f.broker.acquire(A);await pin.promise;
   assert.throws(()=>f.direct([A,B],new Map([[A,{image:pin.image}],[B,{image:{width:2,height:2}}]])),/LEASE_NOT_READY_OR_CHANGED/);
   assert.equal(f.gpu.metrics().image_textures,1);assert.equal(f.gpu.metrics().image_active_owners,1);assert.equal(f.cache.metrics().entries,1);assert.equal(f.gpu.metrics().image_bytes_estimate,16);
