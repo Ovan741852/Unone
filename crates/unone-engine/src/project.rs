@@ -17,6 +17,14 @@ pub struct ProjectConfig {
     pub host_time: Option<crate::HostTimeConfig>,
     #[serde(default = "default_entry_script")]
     pub entry_script: String,
+    /// The script the type check reads, when a tool writes the entry script in a
+    /// form that has lost its types: bundled, minified, or split so that it
+    /// fits Luau's limits. Give the typed text the tool starts from, outside
+    /// the entry script's folder, where every script is part of the game.
+    /// Undeclared means the entry script. Only `check --types`, `verify` and
+    /// `project prepare` read it, so an export leaves it out.
+    #[serde(default, skip_serializing)]
+    pub types_script: Option<String>,
     /// Isolated Luau job modules, keyed by operation name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_scripts: BTreeMap<String, String>,

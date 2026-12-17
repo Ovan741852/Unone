@@ -38,6 +38,19 @@ return M
 they are used. Declare shared types in a module with `export type` and refer to
 them through the required value (`Terrain.Cell`).
 
+A tool may write the entry script from sources of its own and leave it in a form
+that has lost its types: bundled, minified, or split up to fit Luau's limits.
+Name the typed text it started from in `project.unone.json`, and the type check
+reads that instead:
+
+```json
+"entry_script": "scripts/main.luau",
+"types_script": "types/main.luau"
+```
+
+Keep it outside the entry script's folder, where every `.luau` file is part of
+the game.
+
 ## Hosts
 
 A project on disk reads its modules when it loads, so hot reload sees changed

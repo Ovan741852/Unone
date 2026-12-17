@@ -17,6 +17,10 @@ pub(crate) enum SdkCommand {
         source_root: PathBuf,
         #[arg(long, required = true)]
         runtime: Vec<PathBuf>,
+        /// A luau-analyze executable to ship beside the CLI, which then checks
+        /// types without any setup.
+        #[arg(long)]
+        analyzer: Option<PathBuf>,
         #[arg(long)]
         output: PathBuf,
     },
@@ -25,7 +29,7 @@ pub(crate) enum SdkCommand {
 pub(crate) fn run(globals: &Globals, command: SdkCommand) -> Result<ExitCode> {
     let result = match command {
         SdkCommand::Inspect => sdk::inspect(globals.sdk.as_deref()),
-        SdkCommand::Pack { source_root, runtime, output } => sdk::pack(&source_root, &runtime, &output),
+        SdkCommand::Pack { source_root, runtime, analyzer, output } => sdk::pack(&source_root, &runtime, analyzer.as_deref(), &output),
     };
     print_report(result, globals.json)
 }

@@ -699,6 +699,14 @@
       },
       "type": "array"
     },
+    "types_script": {
+      "description": "The script the type check reads, when a tool writes the entry script in a\nform that has lost its types: bundled, minified, or split so that it\nfits Luau's limits. Give the typed text the tool starts from, outside\nthe entry script's folder, where every script is part of the game.\nUndeclared means the entry script. Only `check --types`, `verify` and\n`project prepare` read it, so an export leaves it out.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "writeOnly": true
+    },
     "ui_previews": {
       "default": [],
       "description": "Screens `game ui check` checks the layout of.\n\nWithout this only the opening screen is ever drawn, so a broken win or\nlose screen goes unseen. Each entry says how to reach a screen,\nthe same way `test_files` says how to reach a state worth asserting.",

@@ -10,12 +10,17 @@ use std::{
 
 use super::{File, Manifest, NAME, Runtime, descriptor_packages, hash, host, inspect, runtime_files, safe, template_files};
 
-pub fn pack(source: &Path, runtimes: &[PathBuf], output: &Path) -> Result<Value> {
+pub fn pack(source: &Path, runtimes: &[PathBuf], analyzer: Option<&Path>, output: &Path) -> Result<Value> {
     ensure!(!cfg!(debug_assertions), "SDK_CLI_NOT_RELEASE: build cargo build --release -p unone-cli first");
     ensure!(!output.exists(), "SDK_OUTPUT_EXISTS: choose a new directory");
     ensure!(!runtimes.is_empty(), "SDK_RUNTIME_REQUIRED");
     let cli = format!("bin/game{}", std::env::consts::EXE_SUFFIX);
     let mut files = sdk_files(source, &cli)?;
+    // The CLI looks for the analyzer beside itself under this name.
+    let analyzer_name = format!("bin/luau-analyze{}", std::env::consts::EXE_SUFFIX);
+    if let Some(path) = analyzer {
+        files.push((analyzer_name, fs::read(path).with_context(|| format!("SDK_ANALYZER: {}", path.display()))?));
+    }
     let entries = packed_runtimes(runtimes, &mut files)?;
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut unique = BTreeSet::new();
@@ -110,7 +115,9 @@ fn write_sdk(output: &Path, files: Vec<(String, Vec<u8>)>, manifest: &Manifest) 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(output.join(&manifest.cli), fs::Permissions::from_mode(0o755))?;
+            for file in manifest.files.iter().filter(|file| file.path.starts_with("bin/")) {
+                fs::set_permissions(output.join(&file.path), fs::Permissions::from_mode(0o755))?;
+            }
         }
         fs::write(output.join(NAME), serde_json::to_vec_pretty(&manifest)?)?;
         inspect(Some(output))
@@ -225,9 +232,10 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 61] {
+fn authoring_files() -> [(&'static str, &'static str); 62] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
+        ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
         ("docs/development-player.md", include_str!("../../../../docs/development-player.md")),
         ("docs/geometry3d.md", include_str!("../../../../docs/geometry3d.md")),
         ("docs/shader-materials.md", include_str!("../../../../docs/shader-materials.md")),

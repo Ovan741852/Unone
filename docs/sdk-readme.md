@@ -132,14 +132,14 @@ tool does not measure GPU kernels or establish a GPU speedup/crossover threshold
 
 ## Create, check and prepare a project
 
-Before strict verification, make the official **`luau-analyze` executable**
-available. The CLI discovers an analyzer beside itself; if your distribution
-does not include one, obtain an official Luau release binary separately and set
-its absolute path. Treat it as an external executable; no Luau source build is
-needed. The selected analyzer must be usable on this host.
+Type checks run **`luau-analyze`**. When this SDK carries one in `bin/`, the CLI
+finds it and there is nothing to set up. Otherwise obtain an official Luau
+release binary separately and set its absolute path in `UNONE_LUAU_ANALYZER`,
+which also replaces the packed one. The official binary gives up on a very large
+script (`LUAU_ANALYZER_LIMIT` says what to do).
 
 ```powershell
-$env:UNONE_LUAU_ANALYZER = 'D:/Tools/Luau/luau-analyze.exe' # Replace if needed.
+$env:UNONE_LUAU_ANALYZER = 'D:/Tools/Luau/luau-analyze.exe' # Only when bin/ has none.
 & $game --sdk $sdk --project $project project init --name 'My game'
 & $game --sdk $sdk --project $project --json project inspect
 & $game --sdk $sdk --project $project --json platform snapshot
@@ -278,10 +278,9 @@ By default, visible text block sizes determine whether new pages use 1024
 Additional pages and oversized text textures count separately. See
 [UI text atlas](docs/ui-text-atlas.md) for supported sizes and UI metrics.
 
-Optional `texture_cache.idle_overrides` selects a GPU idle grace period for
-exact asset IDs or namespaces without changing unrelated assets. The default
-policy stays unchanged when omitted. See [texture cache](docs/texture-cache.md)
-for ownership, validation and diagnostics.
+Optional `texture_cache.max_idle_bytes` is how much GPU memory images that are not on
+screen may keep (64 MiB when omitted). Images on screen never count. See
+[which images the GPU keeps](docs/texture-cache.md).
 
 Official WebGL additionally supports the constructor-only
 `projected_raster="upper_left_checked"` profile, with actual bounded GPU validation

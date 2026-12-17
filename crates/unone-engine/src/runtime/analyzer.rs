@@ -54,11 +54,11 @@ impl EngineRuntime {
         if !result.ok {
             return result;
         }
-        let (_, paths) = match ProjectPaths::discover(project_root) {
+        let (config, paths) = match ProjectPaths::discover(project_root) {
             Ok(value) => value,
             Err(diagnostic) => return EngineResult::failure(*diagnostic),
         };
-        match run_luau_analyzer(&paths) {
+        match typed_script(&config, &paths).and_then(|script| run_luau_analyzer_with(&analyzer_path(), &script)) {
             Ok(report) => {
                 if let Some(check) = result.value.as_mut() {
                     check.type_check = Some(report);
@@ -184,8 +184,20 @@ fn analyzer_argument(path: &Path) -> String {
     text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text)
 }
 
-fn run_luau_analyzer(paths: &ProjectPaths) -> Result<TypeCheckReport, Box<Diagnostic>> {
-    run_luau_analyzer_with(&analyzer_path(), &paths.entry_script)
+/// The script to check: the entry script, or the typed text it was generated from.
+fn typed_script(config: &ProjectConfig, paths: &ProjectPaths) -> Result<PathBuf, Box<Diagnostic>> {
+    let Some(declared) = &config.types_script else { return Ok(paths.entry_script.clone()) };
+    let path = crate::project::resolve_project_path(&paths.root, declared)?;
+    if path.is_file() {
+        return Ok(path);
+    }
+    Err(Box::new(Diagnostic::error(
+        "TYPES_SCRIPT_NOT_FOUND",
+        "The script to check types in does not exist",
+        format!(
+            "types_script in project.unone.json names {declared}, which is not there. The tool that writes the entry script writes it too: run that tool, then check again."
+        ),
+    )))
 }
 
 /// The analyzer call itself, with the tool and script named explicitly so a test
@@ -200,7 +212,7 @@ fn run_luau_analyzer_with(analyzer: &Path, entry_script: &Path) -> Result<TypeCh
             let mut diagnostic = Diagnostic::error(
                 "LUAU_ANALYZER_NOT_FOUND",
                 "Luau static analyzer not found",
-                "Type checks (`game check --types`, `game verify`, `game project prepare`) need the official luau-analyze, which the SDK does not carry. Download version 0.734 for this platform from https://github.com/luau-lang/luau/releases/tag/0.734 and set UNONE_LUAU_ANALYZER to its luau-analyze executable.",
+                "Type checks (`game check --types`, `game verify`, `game project prepare`) need luau-analyze, and this SDK does not carry it in bin/. Download version 0.734 for this platform from https://github.com/luau-lang/luau/releases/tag/0.734 and set UNONE_LUAU_ANALYZER to its luau-analyze executable.",
             );
             diagnostic.facts = serde_json::json!({
                 "requested_tool": analyzer.display().to_string(),
@@ -283,10 +295,36 @@ fn analyzer_said_nothing(tool: String, exit_code: Option<i32>, files: Vec<String
     Box::new(diagnostic)
 }
 
+/// The analyzer gives up on a script that takes more work than its fixed limit, and says so as a type error.
+fn analyzer_gave_up(tool: String, files: Vec<String>, output: String) -> Box<Diagnostic> {
+    let mut diagnostic = Diagnostic::error(
+        "LUAU_ANALYZER_LIMIT",
+        "The script is larger than the Luau analyzer works through",
+        "luau-analyze stops at a fixed amount of work per script and reports \"Code is too complex to typecheck\". Nothing was found wrong, and the types have not been checked.",
+    );
+    diagnostic.facts = serde_json::json!({"tool": tool, "files": files, "output": output});
+    diagnostic.suggested_actions = vec![
+        ActionSuggestion {
+            action: "split_script".to_string(),
+            description: "Move parts of the script into modules loaded with require: the limit is per script.".to_string(),
+            command: None,
+        },
+        ActionSuggestion {
+            action: "raise_analyzer_limit".to_string(),
+            description: "Or build luau-analyze from source with a larger LuauSolverConstraintLimit (Analysis/src/ConstraintSolver.cpp; the command line cannot set it), and name it in UNONE_LUAU_ANALYZER or pack it into the SDK with `game sdk pack --analyzer`.".to_string(),
+            command: None,
+        },
+    ];
+    Box::new(diagnostic)
+}
+
 /// What luau-analyze reported, led by its first real error.
 fn type_check_failed(output: String, tool: String, exit_code: Option<i32>, files: Vec<String>) -> Box<Diagnostic> {
     // What to read first: the first real error, not a lint line printed before it.
     let issues: Vec<AnalyzerIssue> = output.lines().filter_map(parse_analyzer_issue).collect();
+    if issues.iter().any(|issue| issue.message.contains("too complex to typecheck")) {
+        return analyzer_gave_up(tool, files, output);
+    }
     let first = issues.iter().find(|issue| issue.kind.ends_with("Error")).or(issues.first());
     let mut diagnostic = Diagnostic::error(
         "LUAU_TYPECHECK_FAILED",
@@ -390,6 +428,34 @@ mod tests {
     use std::fs;
 
     use tempfile::tempdir;
+
+    #[test]
+    fn a_generated_entry_script_is_checked_in_the_typed_text_it_names() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("scripts")).unwrap();
+        fs::write(dir.path().join("scripts/main.luau"), "return {}").unwrap();
+        let read = |config: &str| {
+            fs::write(dir.path().join("project.unone.json"), config).unwrap();
+            let (config, paths) = crate::project::ProjectPaths::discover(dir.path()).unwrap();
+            super::typed_script(&config, &paths).map(|path| path.strip_prefix(&paths.root).unwrap().to_string_lossy().replace('\\', "/"))
+        };
+        assert_eq!(read(r#"{"name":"t"}"#).unwrap(), "scripts/main.luau");
+        let declared = r#"{"name":"t","types_script":"types/main.luau"}"#;
+        assert_eq!(read(declared).unwrap_err().code, "TYPES_SCRIPT_NOT_FOUND", "a missing file must not pass for a checked one");
+        fs::create_dir(dir.path().join("types")).unwrap();
+        fs::write(dir.path().join("types/main.luau"), "return {}").unwrap();
+        assert_eq!(read(declared).unwrap(), "types/main.luau");
+        let config: crate::ProjectConfig = serde_json::from_str(declared).unwrap();
+        assert!(serde_json::to_value(&config).unwrap().get("types_script").is_none(), "an export carries no authoring setting");
+    }
+
+    #[test]
+    fn an_analyzer_that_gave_up_is_not_called_a_type_error() {
+        let output = "main.luau:1.1-1.9: TypeError: Code is too complex to typecheck! Consider simplifying the code around this area";
+        let error =
+            super::classify_analyzer_result(false, Some(1), output.into(), "luau-analyze".into(), vec!["main.luau".into()]).unwrap_err();
+        assert_eq!(error.code, "LUAU_ANALYZER_LIMIT");
+    }
 
     /// The type gate silently passed for every project because the engine handed
     /// luau-analyze a canonicalized `\\\\?\\` path it cannot open, and a tool that
