@@ -72,6 +72,15 @@ pub fn to_markdown(report: &PerformanceReport) -> String {
     }
     if let Some(presentation) = &report.presentation {
         push_ui_churn(&mut out, &presentation.ui);
+        if !presentation.meshes_rewritten.is_empty() {
+            out.push_str("\nWorld meshes rewritten with the same topology:\n");
+            for mesh in &presentation.meshes_rewritten {
+                out.push_str(&format!(
+                    "- {}: {} of {} frames, {:.0} bytes a frame\n",
+                    mesh.id, mesh.frames, presentation.ui.ticks, mesh.bytes_per_tick
+                ));
+            }
+        }
     }
     push_script_profile(&mut out, report);
     for note in &report.notes {

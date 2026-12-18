@@ -1,6 +1,17 @@
 # Timed effects (`api.fx`): proposed v1 contract
 
-**Status: design only. Nothing here is callable yet.** Revised after three blind reads: two by subagents, one by Codex.
+**Status: implemented for the Web player and headless runs; [docs/timed-fx.md](../timed-fx.md) is the contract.** Revised after three blind reads (two by subagents, one by Codex) before it was built. Where v1 differs from this proposal:
+
+- A span ribbon's end is the shape field `to` (usually `"$to"`), not a fixed parameter name.
+- Shapes take `sheet: {"columns", "rows"}`, and `frame` picks its cell.
+- `mesh` parts are not built yet.
+- Names of kinds, parts, parameters and clocks start with a letter.
+- A part with no texture draws a soft glow of its shape.
+- `over_length` applies to ribbons only.
+- Each part's program is compiled for its own shape and path (defines), not one program per shape family: one program holding every path did not compile in time on D3D-backed WebGL.
+- Custom fragment stages read `fxParam(i)` instead of an `fx_params` array.
+
+The rest of this page is the proposal as reviewed.
 
 ## The problem
 

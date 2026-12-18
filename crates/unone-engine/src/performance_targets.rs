@@ -118,6 +118,54 @@ pub fn validate(targets: Option<&PerformanceTargets>) -> Result<(), Box<Diagnost
 
 /// Compare a measurement with the project's targets.
 pub fn review(report: &PerformanceReport, targets: Option<&PerformanceTargets>, asked: Review) -> Vec<Diagnostic> {
+    let mut out = review_targets(report, targets, asked);
+    out.extend(meshes_rewritten(report));
+    out
+}
+
+/// Bytes a frame from which a mesh rewritten every frame is worth a hint.
+const MESH_REWRITE_HINT_BYTES: f64 = 4096.0;
+
+/// A hint, never a missed target: world meshes the game wrote again in nearly
+/// every frame with the same topology. A picture that follows its age is an
+/// fx kind emitted once; one that follows gameplay state stays a mesh.
+fn meshes_rewritten(report: &PerformanceReport) -> Option<Diagnostic> {
+    let presentation = report.presentation.as_ref()?;
+    let ticks = presentation.ui.ticks;
+    if ticks < 30 {
+        return None;
+    }
+    let every: Vec<&crate::performance::MeshRewrite> = presentation
+        .meshes_rewritten
+        .iter()
+        .filter(|mesh| mesh.frames as f64 >= 0.9 * ticks as f64 && mesh.bytes_per_tick >= MESH_REWRITE_HINT_BYTES)
+        .collect();
+    if every.is_empty() {
+        return None;
+    }
+    let listed =
+        every.iter().map(|mesh| format!("'{}' ({:.0} bytes a frame)", mesh.id, mesh.bytes_per_tick)).collect::<Vec<_>>().join(", ");
+    let mut diagnostic = warning(
+        "PERF_MESH_REWRITTEN_EVERY_FRAME",
+        format!(
+            "{} world mesh{} rewritten every frame with the same topology",
+            every.len(),
+            if every.len() == 1 { " is" } else { "es are" }
+        ),
+        format!(
+            "{listed}: Luau builds the vertices again each frame, and the host copies and uploads them again. If the picture follows its age (a ring that grows, a slash that fades, a shard that flies, a trail behind a moving head), declare an fx kind and emit it once: the GPU draws it from its age (api.fx, docs/timed-fx.md). Geometry rebuilt from gameplay state every frame stays an api.geometry3d mesh."
+        ),
+        json!({"frames": ticks, "meshes": every}),
+    );
+    diagnostic.suggested_actions.push(ActionSuggestion {
+        action: "use_timed_effects".to_string(),
+        description: "Read docs/timed-fx.md (game find \"effect follows its age\") and move the age-driven parts to fx_kinds.".to_string(),
+        command: Some("game api describe fx.emit".to_string()),
+    });
+    Some(diagnostic)
+}
+
+fn review_targets(report: &PerformanceReport, targets: Option<&PerformanceTargets>, asked: Review) -> Vec<Diagnostic> {
     let enough = report.frames >= MIN_COMPARED_FRAMES;
     let Some(targets) = targets else {
         return if asked == Review::Measure || enough { vec![undeclared(report)] } else { Vec::new() };
@@ -618,7 +666,10 @@ mod tests {
             ],
             unlisted_unchanged: 0,
         };
-        PerformanceReport { presentation: Some(crate::performance::PresentationChurn { ui }), ..report(frames, 12.0, profile) }
+        PerformanceReport {
+            presentation: Some(crate::performance::PresentationChurn { ui, meshes_rewritten: Vec::new() }),
+            ..report(frames, 12.0, profile)
+        }
     }
 
     #[test]

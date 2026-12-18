@@ -741,6 +741,25 @@ changes them. In a `phase-profile` build, `ui_convert_ms` and
 is no separate root per layer (scene, HUD, window): a window that changes
 leaves the frozen subtrees of the scene and the HUD reused as they are.
 
+### Meshes rebuilt every frame: `PERF_MESH_REWRITTEN_EVERY_FRAME`
+
+Also searched as: PERF_MESH_REWRITTEN_EVERY_FRAME, meshes_rewritten, geometry3d rewritten every tick, effect mesh every frame, 網格每幀重寫.
+
+The same counts list the world meshes (`api.geometry3d.set`) the game gave
+new content with the same number of indices as the frame before:
+`presentation.meshes_rewritten`, each with the frames it was rewritten in and
+the bytes a frame. A mesh that is only moved (`setTransform`) or set again
+with identical content is not counted.
+
+When a mesh is rewritten in at least 90% of 30 or more counted frames, at
+4 KB a frame or more, `perf`, `run` and the verify `performance` gate warn
+`PERF_MESH_REWRITTEN_EVERY_FRAME`, naming the meshes. It is a hint, never a
+missed target. Effects are the usual cause: a ring that grows or a slash that
+fades rebuilds every vertex in Luau each frame, and the host copies and
+uploads them again. If the picture follows its age, declare an fx kind and
+emit it once; the GPU draws it from its age ([timed effects](timed-fx.md)).
+Geometry rebuilt from gameplay state stays a mesh.
+
 ## Official production-player completion counters
 
 The opt-in Web host trace separates `observation_view`, `observation_utf8` and

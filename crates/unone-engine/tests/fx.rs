@@ -125,3 +125,82 @@ return G"#;
     assert_eq!(a.observe().fx, b.observe().fx);
     assert!(a.observe().fx.unwrap().kinds.values().any(|kind| kind.alive > 0));
 }
+
+#[test]
+fn a_mesh_rewritten_every_frame_with_the_same_topology_points_to_timed_effects() {
+    // A 128-vertex ring whose radius grows: rebuilt every frame, as age-driven effects often are. The ground is set
+    // once and only moved, which is never a rewrite.
+    let script = r#"local G = {}
+local ix = buffer.create(6 * 4)
+for i, n in {0, 1, 2, 2, 1, 3} do buffer.writeu32(ix, (i - 1) * 4, n) end
+local function ring(radius, n)
+    local v = buffer.create(n * 36)
+    for i = 0, n - 1 do
+        local a = i / n * 2 * math.pi
+        buffer.writef32(v, i * 36, math.cos(a) * radius)
+        buffer.writef32(v, i * 36 + 8, math.sin(a) * radius)
+        for c = 0, 3 do buffer.writef32(v, i * 36 + 20 + c * 4, 1) end
+    end
+    return v
+end
+function G.start(api)
+    api.geometry3d.set("ground", {vertices = ring(10, 128), indices = ix})
+end
+function G.update(api, dt)
+    G.age = (G.age or 0) + dt
+    api.geometry3d.set("burst", {vertices = ring(G.age, 128), indices = ix})
+    api.geometry3d.setTransform("ground", {position = {x = G.age, y = 0, z = 0}})
+end
+return G"#;
+    let mut runtime = runtime(script, bolt()).unwrap();
+    let run = runtime.run(60, 7);
+    let report = run.value.expect("the run completes");
+    let rewritten = &report.performance.presentation.as_ref().expect("a headless run counts presentation").meshes_rewritten;
+    assert_eq!(rewritten.len(), 1, "{rewritten:?}");
+    assert_eq!(rewritten[0].id, "burst");
+    assert!(rewritten[0].frames >= 58, "{rewritten:?}");
+    assert!(rewritten[0].bytes_per_tick > 4096.0, "{rewritten:?}");
+    let review = runtime.performance_review(&report.performance, unone_engine::PerformanceReview::Measure);
+    let hint = review.iter().find(|d| d.code == "PERF_MESH_REWRITTEN_EVERY_FRAME").expect("the hint");
+    assert!(hint.explanation.contains("'burst'") && hint.explanation.contains("docs/timed-fx.md"), "{}", hint.explanation);
+    assert!(!hint.explanation.contains("'ground'"));
+    assert!(!unone_engine::performance_targets_missed(&review), "a hint never misses a target");
+}
+
+/// Every example in docs/timed-fx.md compiles, and each kind it declares plays: emitted once at its defaults,
+/// followed for two seconds, sampled while alive.
+#[test]
+fn every_example_in_the_guide_compiles_and_plays() {
+    let guide = include_str!("../../../docs/timed-fx.md");
+    let mut examples = 0;
+    let mut blocks = guide.split("```json\n").skip(1);
+    for block in blocks.by_ref() {
+        let source = block.split("```").next().unwrap().replace("\r\n", "\n");
+        let value: serde_json::Value = serde_json::from_str(&source).unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let Some(kinds) = value.get("fx_kinds") else { continue };
+        examples += 1;
+        let names: Vec<String> = kinds.as_object().unwrap().keys().map(|name| format!("{name:?}")).collect();
+        let script = format!(
+            r#"local G = {{}}
+function G.start(api)
+    G.ids = {{}}
+    for _, kind in {{{}}} do G.ids[kind] = api.fx.emit(kind, {{at = {{x = 1, y = 0, z = 2}}, facing = 0.5}}) end
+end
+function G.update(api, dt)
+    for kind, id in G.ids do
+        local sample = api.fx.sample(id)
+        if sample then assert(sample.fade >= 0 and sample.fade <= 1, kind) end
+    end
+end
+return G"#,
+            names.join(", ")
+        );
+        let mut runtime = runtime(&script, kinds.clone()).unwrap_or_else(|e| panic!("{e:?}\n{source}"));
+        for _ in 0..120 {
+            runtime.tick().unwrap_or_else(|e| panic!("{e:?}\n{source}"));
+        }
+        let fx = runtime.observe().fx.expect("fx observed");
+        assert_eq!(fx.kinds.len(), names.len());
+    }
+    assert!(examples >= 8, "the guide's examples: {examples}");
+}

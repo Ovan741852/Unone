@@ -12,7 +12,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "presentation",
             "Create or replace a retained world-space mesh drawn by the camera on the GPU.",
             "Submit terrain, buildings or other generated geometry once, then move the camera or the mesh without rebuilding vertices in Luau.",
-            "Unlit: texture times vertex RGBA, unless material.shader names a scene shader material, whose optional vertex stage replaces the camera placement and whose declared attributes extend each vertex. material.blend 'additive' adds light for glow. A mesh whose size changes every tick can keep one large buffer and pass vertex_count and index_count: only that first part is read, checked and sent, so no new buffer is made per tick. Load an authored mesh from a data asset (api.assets.load returns its bytes as a buffer) instead of a long string in a script, which check refuses. A textured mesh draws once its image arrives; set it early with visible=false to have the image ready. The engine owns transport and GPU resources, not the meaning or generation of the mesh.",
+            "Not for an effect whose picture follows its age (a ring that grows, a slash that fades, a trail behind a moving head): declare an fx kind and emit it once (api.fx, docs/timed-fx.md); rebuilt here every tick it costs Luau, a copy and an upload each frame, and game perf reports it (PERF_MESH_REWRITTEN_EVERY_FRAME). Unlit: texture times vertex RGBA, unless material.shader names a scene shader material, whose optional vertex stage replaces the camera placement and whose declared attributes extend each vertex. material.blend 'additive' adds light for glow. A mesh whose size changes every tick can keep one large buffer and pass vertex_count and index_count: only that first part is read, checked and sent, so no new buffer is made per tick. Load an authored mesh from a data asset (api.assets.load returns its bytes as a buffer) instead of a long string in a script, which check refuses. A textured mesh draws once its image arrives; set it early with visible=false to have the image ready. The engine owns transport and GPU resources, not the meaning or generation of the mesh.",
             vec![
                 parameter("id", "string", "1..128 UTF-8 bytes"),
                 parameter(
@@ -33,7 +33,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
                 "UI_PURE_VIEW inside renderItem",
             ],
             "api.geometry3d.set('ground',{vertices=vertices,indices=indices,texture='texture://ground'})",
-            vec!["geometry3d.setTransform", "geometry3d.setVisible", "geometry3d.remove", "camera.setTransform"],
+            vec!["geometry3d.setTransform", "geometry3d.setVisible", "geometry3d.remove", "camera.setTransform", "fx.emit"],
         ),
         descriptor(
             "geometry3d.setTransform",

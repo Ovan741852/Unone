@@ -197,7 +197,7 @@ void main(){
  vec2 death;bool dies=fxDeath(r0.z,r1.x,r1.w,death);
  float born=r1.z>0.0?fxSmooth(age/r1.z):1.0,dying=1.0;
  if(dies){if(age>=death.y)dying=0.0;else if(death.y>death.x)dying=1.0-fxSmooth((age-death.x)/(death.y-death.x));else if(age>=death.x)dying=0.0;}
- float fade=born*dying;
+ float fade=age<0.0?0.0:born*dying;
  fx_age=age;fx_end=dies?death.y:-1.0;fx_seed=r0.w;fx_index=position.x;fx_slot=fxSlot;fx_u=0.0;
  unone_uv=vec2(0.0);fx_shape_uv=vec2(0.0);unone_color=vec4(0.0);
  // Ended since the last tick: nothing to draw.
@@ -316,14 +316,14 @@ const FINISH=`if(unoneColor.a<unone_alpha_cutoff)discard;
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`;
-// Without a texture or shader a part is a soft glow of its shape: round for a quad or disc, fading across a ring's
-// or ribbon's width.
+// Without a texture or shader a part is a soft glow of its shape: brightest at a quad's or disc's centre and along a
+// ring's or ribbon's middle line, falling linearly to nothing at its edge.
 const DEFAULT_FRAGMENT=`${COMMON}${VARYINGS}uniform bool fxTextured;
 uniform int fxShape;
 float fxSoft(){
  if(fxTextured)return 1.0;
- if(fxShape==0||fxShape==2){vec2 d=(fx_shape_uv-0.5)*2.0;return clamp(1.0-dot(d,d),0.0,1.0);}
- float e=abs(fx_shape_uv.y-0.5)*2.0;return clamp(1.0-e*e,0.0,1.0);
+ if(fxShape==0||fxShape==2)return clamp(1.0-length((fx_shape_uv-0.5)*2.0),0.0,1.0);
+ return clamp(1.0-abs(fx_shape_uv.y-0.5)*2.0,0.0,1.0);
 }
 void main(){
  vec4 unoneColor=texture2D(unone_texture,unone_uv)*unone_color;unoneColor.a*=fxSoft();

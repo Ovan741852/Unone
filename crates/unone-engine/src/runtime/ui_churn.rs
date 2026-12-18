@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    performance::{PresentationChurn, UiChurnGroup, UiChurnReport},
+    performance::{MeshRewrite, PresentationChurn, UiChurnGroup, UiChurnReport},
     ui::{UiNode, UiTree},
 };
 
@@ -36,7 +36,14 @@ pub(super) struct UiChurn {
     reused: u64,
     groups: HashMap<String, Group>,
     unlisted_unchanged: u64,
+    /// Each world mesh's revision and index bytes when last counted.
+    meshes: HashMap<String, (u64, usize)>,
+    /// Per mesh: frames rewritten with the same index bytes, and the bytes written.
+    rewrites: HashMap<String, (u64, u64)>,
 }
+
+/// Meshes the report lists.
+const TOP_MESHES: usize = 8;
 
 #[derive(Default, Clone, Copy)]
 struct Tally {
@@ -79,9 +86,27 @@ impl UiChurn {
         }
     }
 
-    pub fn tick(&mut self) {
-        if self.counting {
-            self.ticks += 1;
+    /// A frame completed with these world meshes.
+    pub fn tick(&mut self, meshes: &std::collections::BTreeMap<String, crate::Geometry3D>) {
+        if !self.counting {
+            return;
+        }
+        self.ticks += 1;
+        for (id, mesh) in meshes {
+            let now = (mesh.revision, mesh.indices.len());
+            let Some(seen) = self.meshes.get_mut(id) else {
+                self.meshes.insert(id.clone(), now);
+                continue;
+            };
+            if seen.0 != now.0 && seen.1 == now.1 {
+                let rewrite = self.rewrites.entry(id.clone()).or_default();
+                rewrite.0 += 1;
+                rewrite.1 += (mesh.vertices.len() + mesh.indices.len()) as u64;
+            }
+            *seen = now;
+        }
+        if self.meshes.len() > meshes.len() {
+            self.meshes.retain(|id, _| meshes.contains_key(id));
         }
     }
 
@@ -162,7 +187,19 @@ impl UiChurn {
             })
             .collect();
         let nodes = self.nodes;
+        let mut meshes: Vec<(&String, &(u64, u64))> = self.rewrites.iter().collect();
+        meshes.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(b.0)));
+        let meshes_rewritten = meshes
+            .into_iter()
+            .take(TOP_MESHES)
+            .map(|(id, (frames, bytes))| MeshRewrite {
+                id: id.clone(),
+                frames: *frames,
+                bytes_per_tick: if self.ticks > 0 { (*bytes as f64 / self.ticks as f64).round() } else { 0.0 },
+            })
+            .collect();
         Some(PresentationChurn {
+            meshes_rewritten,
             ui: UiChurnReport {
                 ticks: self.ticks,
                 publications: self.publications,
@@ -282,11 +319,11 @@ mod tests {
         churn.start_window();
         let first = tree(serde_json::json!([card("tag-1", serde_json::json!([text("tag-1-name", "Ann")])), text("title", "Town")]));
         churn.publish(None, &first, None);
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         // Same shape: the card, its name and the title are unchanged.
         let same = tree(serde_json::json!([card("tag-1", serde_json::json!([text("tag-1-name", "Ann")])), text("title", "Town")]));
         churn.publish(Some(&first), &same, None);
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         // The title changes text and moves first; the card gains a child and a sibling tag.
         let next = tree(serde_json::json!([
             text("title", "Market"),
@@ -294,7 +331,7 @@ mod tests {
             card("tag-2", serde_json::json!([text("tag-2-name", "Bo")]))
         ]));
         churn.publish(Some(&same), &next, None);
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         let report = churn.report().unwrap().ui;
         assert_eq!((report.ticks, report.publications, report.skipped_republishes), (3, 3, 0));
         // 3 new, then 3 unchanged, then title changed, tag-1 and its name unchanged, 3 new.
@@ -336,18 +373,18 @@ mod tests {
         churn.publish(None, &screen, None);
         churn.publish(Some(&screen), &screen, None);
         churn.skipped();
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         assert!(!churn.counting());
         assert_eq!(churn.report(), None);
         // A window counts from its start, and a stopped one stays as it was.
         churn.start_window();
         churn.skipped();
         churn.publish(Some(&screen), &screen, None);
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         churn.stop_window();
         churn.publish(Some(&screen), &screen, None);
         churn.skipped();
-        churn.tick();
+        churn.tick(&std::collections::BTreeMap::new());
         let report = churn.report().unwrap().ui;
         assert_eq!((report.ticks, report.publications, report.skipped_republishes, report.nodes_unchanged), (1, 1, 1, 1));
         // Once a window has been opened, a headless run leaves the counting to windows.

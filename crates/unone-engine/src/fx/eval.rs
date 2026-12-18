@@ -241,6 +241,10 @@ pub(crate) fn death(life: Option<f64>, finished: Option<f64>, fade_out: f64) -> 
 
 /// The birth and death fade at `age`; 0 once the piece has ended.
 pub(crate) fn fade(age: f64, fade_in: f64, death: Option<(f64, f64)>) -> f64 {
+    // A clock set back before a piece's birth hides it.
+    if age < 0.0 {
+        return 0.0;
+    }
     let smooth = |t: f64| ease(1, t);
     let born = if fade_in > 0.0 { smooth(age / fade_in) } else { 1.0 };
     let dying = match death {

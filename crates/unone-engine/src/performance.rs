@@ -168,6 +168,21 @@ pub struct PerformanceReport {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PresentationChurn {
     pub ui: UiChurnReport,
+    /// World meshes (`api.geometry3d.set`) given new content with the same
+    /// number of indices as before, most bytes first: a picture rebuilt over
+    /// and over, often one that follows only its age (docs/timed-fx.md).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub meshes_rewritten: Vec<MeshRewrite>,
+}
+
+/// One world mesh whose content the game wrote again with the same topology.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MeshRewrite {
+    pub id: String,
+    /// Counted frames in which it was rewritten.
+    pub frames: u64,
+    /// Vertex and index bytes written, averaged over every counted frame.
+    pub bytes_per_tick: f64,
 }
 
 /// The UI trees `api.ui.setRoot` published, node by node against the tree

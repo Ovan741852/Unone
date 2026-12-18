@@ -664,6 +664,16 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_that_follows_its_age_leads_to_timed_effects() {
+        for need in ["effect follows its age", "slash effect", "lightning", "特效每幀重建", "mesh rebuilt every tick"] {
+            let report = offline(need);
+            assert_eq!(ids(&report, "guide").first().map(String::as_str), Some("docs/timed-fx.md"), "{need}: {:?}", report.candidates);
+        }
+        let report = offline("PERF_MESH_REWRITTEN_EVERY_FRAME");
+        assert_eq!(ids(&report, "guide").first().map(String::as_str), Some("docs/profiling.md"), "{:?}", report.candidates);
+    }
+
+    #[test]
     fn a_ui_rebuilt_every_frame_leads_to_its_measurement() {
         for need in [
             "ui rebuilt every frame",

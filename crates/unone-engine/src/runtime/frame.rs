@@ -343,7 +343,7 @@ impl EngineRuntime {
         allocated_before: usize,
     ) {
         #[cfg(feature = "preview-tools")]
-        self.cells.ui_churn.borrow_mut().tick();
+        self.cells.ui_churn.borrow_mut().tick(&snapshot.geometry3d);
         #[cfg(feature = "preview-tools")]
         let record = {
             let p = profiling::state(&self.script.lua);
