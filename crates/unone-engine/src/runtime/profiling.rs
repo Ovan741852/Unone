@@ -2,6 +2,13 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+/// Distinct functions a window registers. A large game runs thousands; past
+/// this, samples and allocation that need a new function are dropped.
+const FUNCTIONS: usize = 16384;
+const STACKS: usize = 4096;
+const ALLOCATION_STACKS: usize = 8192;
+const DEPTH: usize = 32;
+
 #[derive(Default)]
 pub(super) struct Profile {
     pub id: u64,
@@ -90,7 +97,7 @@ impl Profile {
                 "boundary_metrics":{"api_calls":{"status":"not-collected","scope":"Rust binding wrapper calls, not gameplay function calls"},"table_conversion":{"status":"not-collected","scope":"Luau/Rust value conversion object and byte counts"},"rust_allocations":{"status":"not-collected","scope":"Rust allocator traffic outside Luau onallocate"}}},
             "functions":self.functions,"stacks":self.stacks.iter().map(|(stack,count)|serde_json::json!({"leaf_first":stack,"samples":count})).collect::<Vec<_>>(),
             "allocation_stacks":self.allocation_stacks_by_bytes(),
-            "limits":{"functions":1024,"stacks":4096,"allocation_stacks":4096,"depth":32,"minimum_interval_ms":1},
+            "limits":{"functions":FUNCTIONS,"stacks":STACKS,"allocation_stacks":ALLOCATION_STACKS,"depth":DEPTH,"minimum_interval_ms":1},
             "semantics":"VM-safe-point sample counts, not exact function milliseconds or call counts. Native calls and GC are not asynchronously sampled. Short functions, inlining and safe-point placement can bias attribution; compare with sampling disabled."});
         #[cfg(feature = "phase-profile")]
         {
@@ -191,7 +198,7 @@ fn sample(lua: &Lua, p: &mut Profile) {
     if stack.is_empty() {
         return;
     }
-    if !p.stacks.contains_key(&stack) && p.stacks.len() >= 4096 {
+    if !p.stacks.contains_key(&stack) && p.stacks.len() >= STACKS {
         p.dropped += 1;
         return;
     }
@@ -234,7 +241,7 @@ fn attribute_allocation(lua: &Lua, p: &mut Profile) {
     for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
         p.functions.get_mut(key).unwrap().inclusive_allocated_bytes += bytes;
     }
-    if !p.allocation_stacks.contains_key(&stack) && p.allocation_stacks.len() >= 4096 {
+    if !p.allocation_stacks.contains_key(&stack) && p.allocation_stacks.len() >= ALLOCATION_STACKS {
         p.allocation.unlisted_stack_bytes += bytes;
         return;
     }
@@ -248,7 +255,7 @@ fn attribute_allocation(lua: &Lua, p: &mut Profile) {
 /// the function limit.
 fn running_stack(lua: &Lua, p: &mut Profile) -> Option<(Vec<String>, bool)> {
     let mut stack = Vec::new();
-    for level in 0..32 {
+    for level in 0..DEPTH {
         let Some((source, line, name)) = lua.inspect_stack(level, |d| {
             let s = d.source();
             (
@@ -260,13 +267,13 @@ fn running_stack(lua: &Lua, p: &mut Profile) -> Option<(Vec<String>, bool)> {
             break;
         };
         let key = format!("{source}:{}:{name}", line.unwrap_or(0));
-        if !p.functions.contains_key(&key) && p.functions.len() >= 1024 {
+        if !p.functions.contains_key(&key) && p.functions.len() >= FUNCTIONS {
             return None;
         }
         p.functions.entry(key.clone()).or_insert(FunctionSamples { source, line, name, ..FunctionSamples::default() });
         stack.push(key);
     }
-    let truncated = stack.len() == 32;
+    let truncated = stack.len() == DEPTH;
     Some((stack, truncated))
 }
 
