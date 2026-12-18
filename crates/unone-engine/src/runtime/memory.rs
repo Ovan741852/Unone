@@ -106,11 +106,17 @@ mod tests {
     #[test]
     fn collecting_idle_vm_does_not_retain_history_in_lua() {
         let mut r = EngineRuntime::load_source("idle", "main.luau", "return {start=function()end,update=function()end}", None).unwrap();
+        // Each full collection halves the stack loading left unused, so the
+        // first few still shrink it; that is the VM settling, not history.
+        for _ in 0..4 {
+            r.memory_sample("idle", true, true).unwrap();
+        }
         for _ in 0..16 {
             r.memory_sample("idle", true, false).unwrap();
         }
         let report = r.memory_report();
-        let samples = report["samples"].as_array().unwrap();
+        let samples: Vec<&Json> = report["samples"].as_array().unwrap().iter().filter(|s| s["warmup"] == false).collect();
+        assert_eq!(samples.len(), 16);
         assert!(samples.windows(2).all(|w| w[0]["lua_used_after_bytes"] == w[1]["lua_used_after_bytes"]));
         assert_eq!(report["trends"][0]["retained_delta_bytes"], 0);
         assert_eq!(report["trends"][0]["retained_min_bytes"], report["trends"][0]["retained_max_bytes"]);
