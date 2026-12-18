@@ -128,6 +128,19 @@ pub(super) fn check_capacity(value: &Value, limit: usize) -> Result<usize, Box<U
     Ok(walk.bytes)
 }
 
+/// What `check_capacity` adds for one node, its children left out: nodes
+/// (an inline image batch's quads included) and string bytes. Refuses what
+/// the guard refuses for the node alone; the caller checks the totals, which
+/// only grow, so they pass exactly when every running count does.
+#[cfg(feature = "ui")]
+pub(super) fn node_capacity(n: &Value, depth: usize) -> Result<(usize, usize), Box<UiRejection>> {
+    let mut walk = CapacityWalk { limit: usize::MAX, indices: Vec::new(), count: 0, bytes: 0 };
+    walk.count_node(n, depth)?;
+    walk.check_depth(n, depth)?;
+    walk.count_strings(n)?;
+    Ok((walk.count, walk.bytes))
+}
+
 /// Node and byte counts only grow by saturating adds: a count that would
 /// overflow stays at `usize::MAX`, above every limit, so the tree is refused
 /// instead of the count wrapping or panicking.

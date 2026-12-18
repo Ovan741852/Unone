@@ -261,12 +261,21 @@ impl UiTree {
         Ok(())
     }
 
+    /// Shared children are copied only on the way to a count that changes.
     pub(crate) fn refresh_image_batch_counts(&mut self, resources: &Resources) {
+        fn stale(nodes: &[UiNode], resources: &Resources) -> bool {
+            nodes.iter().any(|node| match node {
+                UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count != resources[id].quads().len(),
+                _ => stale(node.children(), resources),
+            })
+        }
         fn visit(nodes: &mut [UiNode], resources: &Resources) {
             for node in nodes {
                 match node {
                     UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count = resources[id].quads().len(),
-                    UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } => visit(children, resources),
+                    UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } if stale(children, resources) => {
+                        visit(Arc::<Vec<UiNode>>::make_mut(children), resources)
+                    }
                     _ => {}
                 }
             }

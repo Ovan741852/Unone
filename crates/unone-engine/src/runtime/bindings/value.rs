@@ -4,23 +4,23 @@ use mlua::{Lua, Table, Value};
 // boundary as observations. Keep this guard above the Core UI component limit
 // (16 wrappers plus the tree/children/rect fields) so a valid reusable UI tree
 // is not rejected before UiTree validation can produce its specific diagnostic.
-const MAX_OBSERVATION_DEPTH: usize = 64;
+pub(super) const MAX_OBSERVATION_DEPTH: usize = 64;
 // Count expanded occurrences, not just distinct tables: a tiny acyclic graph
 // such as t={t,t} can otherwise expand exponentially into JSON. This admits
 // a full documented spatial result while bounding work at this shared boundary.
 const MAX_SERIALIZED_NODES: usize = 1_048_576;
 
-struct ConversionBudget {
-    remaining: usize,
-    ancestors: Vec<usize>,
+pub(super) struct ConversionBudget {
+    pub(super) remaining: usize,
+    pub(super) ancestors: Vec<usize>,
 }
 
 impl ConversionBudget {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { remaining: MAX_SERIALIZED_NODES, ancestors: Vec::new() }
     }
 
-    fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
+    pub(super) fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
         self.remaining = self
             .remaining
             .checked_sub(nodes)
@@ -28,7 +28,7 @@ impl ConversionBudget {
         Ok(())
     }
 
-    fn consume(&mut self) -> Result<(), String> {
+    pub(super) fn consume(&mut self) -> Result<(), String> {
         self.remaining = self
             .remaining
             .checked_sub(1)
@@ -120,28 +120,41 @@ struct CachedSubtree {
 }
 /// Small tables (a rectangle, a colour) convert about as fast as they clone.
 const MIN_CACHED_NODES: usize = 8;
-struct UiConversionFrame<'a> {
+pub(super) struct UiConversionFrame<'a> {
     previous: &'a mut std::collections::HashMap<usize, CachedSubtree>,
     next: std::collections::HashMap<usize, CachedSubtree>,
     // Set when a mutable table is met, so no ancestor of it is cached.
-    thawed: bool,
+    pub(super) thawed: bool,
     reused: u64,
     converted: u64,
+}
+
+impl UiConversionCache {
+    /// Runs `convert` over this cache; what it converted is kept only when it
+    /// succeeds.
+    pub(super) fn convert<T, E>(&mut self, convert: impl FnOnce(&mut UiConversionFrame<'_>) -> Result<T, E>) -> Result<T, E> {
+        let mut frame = UiConversionFrame {
+            previous: &mut self.entries,
+            next: std::collections::HashMap::new(),
+            thawed: false,
+            reused: 0,
+            converted: 0,
+        };
+        let result = convert(&mut frame);
+        if result.is_ok() {
+            let UiConversionFrame { next, reused, converted, .. } = frame;
+            self.entries = next;
+            self.reused += reused;
+            self.converted += converted;
+        }
+        result
+    }
 }
 
 /// `lua_value_to_json` for `api.ui.setRoot`, reusing unchanged frozen subtrees.
 /// The result is the same JSON the uncached conversion produces.
 pub(in crate::runtime) fn ui_value_to_json(value: Value, cache: &mut UiConversionCache) -> Result<serde_json::Value, String> {
-    let mut frame =
-        UiConversionFrame { previous: &mut cache.entries, next: std::collections::HashMap::new(), thawed: false, reused: 0, converted: 0 };
-    let result = lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), Some(&mut frame));
-    if result.is_ok() {
-        let UiConversionFrame { next, reused, converted, .. } = frame;
-        cache.entries = next;
-        cache.reused += reused;
-        cache.converted += converted;
-    }
-    result
+    cache.convert(|frame| lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), Some(frame)))
 }
 
 pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
@@ -167,7 +180,7 @@ pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> 
     lua_value_to_json_at(value, 0, true, arrays.as_ref(), &mut ConversionBudget::new(), None)
 }
 
-fn lua_value_to_json_at(
+pub(super) fn lua_value_to_json_at(
     value: Value,
     depth: usize,
     observation: bool,
@@ -313,7 +326,7 @@ fn table_to_json(
 
 /// The array index a positive integral key names, or an error when it is past
 /// the portable integer range; None when the key is not a positive integer.
-fn array_index(key: &Value) -> Option<Result<usize, String>> {
+pub(super) fn array_index(key: &Value) -> Option<Result<usize, String>> {
     match *key {
         Value::Integer(key) if key > 0 => Some(ensure_portable_integer(luau_integer_to_i64(key)).map(|key| key as usize)),
         Value::Number(key) if key.is_finite() && key.fract() == 0.0 && key > 0.0 => Some(if key > PORTABLE_INTEGER_MAX as f64 {

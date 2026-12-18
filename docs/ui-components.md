@@ -454,7 +454,11 @@ A constructor called again with the same ID and identical props returns its
 previous result, the same frozen node, while that node is still referenced (the
 published tree keeps it). A UI rebuilt in every update therefore copies and
 allocates nothing for its unchanged parts, and Core skips converting and
-validating a republished root it already built for the current viewport.
+validating a republished root it already built for the current viewport. A new
+root costs only what changed: every frozen node `setRoot` is given again at
+the same place keeps the check it passed, so one changed text converts and
+checks that text and the components above it, not the rest of the screen (see
+[what a republish costs](profiling.md#what-a-republish-costs)).
 Numbers compare exactly (0 and -0 differ), and a live virtual handle matches
 only itself. Results are remembered weakly: nothing the author dropped is kept.
 

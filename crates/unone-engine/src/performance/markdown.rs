@@ -116,14 +116,16 @@ fn push_summary(out: &mut String, report: &PerformanceReport) {
 fn push_ui_churn(out: &mut String, ui: &UiChurnReport) {
     let per_tick = |value: Option<f64>| value.map_or("-".to_string(), |value| format!("{value:.1}"));
     out.push_str(&format!(
-        "\nUI publication: {} publications ({} skipped republishes) over {} frames; {} nodes a frame, {} unchanged, {} changed, {} new\n",
+        "\nUI publication: {} publications ({} skipped republishes) over {} frames; {} nodes a frame, {} unchanged, {} changed, {} new; {} parsed, {} reused\n",
         ui.publications,
         ui.skipped_republishes,
         ui.ticks,
         per_tick(ui.nodes_published_per_tick),
         per_tick(ui.nodes_unchanged_per_tick),
         per_tick(ui.nodes_changed_per_tick),
-        per_tick(ui.nodes_new_per_tick)
+        per_tick(ui.nodes_new_per_tick),
+        per_tick(ui.nodes_parsed_per_tick),
+        per_tick(ui.nodes_reused_per_tick)
     ));
     if !ui.top_unchanged.is_empty() {
         out.push_str("\n| top-level group | example | instances | unchanged a frame |\n|---|---|---|---|\n");

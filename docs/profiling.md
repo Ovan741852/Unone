@@ -663,6 +663,7 @@ of the run's or window's report:
 | `publications` | Trees `setRoot` accepted and published |
 | `skipped_republishes` | `setRoot` calls given the frozen root already published; they cost nothing |
 | `nodes_published`, `nodes_unchanged`, `nodes_changed`, `nodes_new` | Nodes of the published trees (the screen root left out) |
+| `nodes_parsed`, `nodes_reused` | Of `nodes_published`, the nodes `setRoot` converted and checked, and the nodes it took from subtrees an earlier publication checked (see [what a republish costs](#what-a-republish-costs)) |
 | `*_per_tick` | The same divided by `ticks` (null before a frame is counted) |
 | `unchanged_share` | `nodes_unchanged / nodes_published` |
 | `top_unchanged` | The top-level groups (children of the screen) that republished the most unchanged nodes, most first |
@@ -696,6 +697,49 @@ the measured `nodes_unchanged_per_tick`. When a run averages more,
   "Labels that follow an entity" in [ui-components](ui-components.md)).
 
 Measure again and compare `nodes_unchanged_per_tick` and the groups.
+
+#### What a republish costs
+
+Also searched as: setRoot cost, ui republish cost, ui subtree reuse, ui layers, ui_convert_ms, ui_parse_validate_ms, 介面重發成本.
+
+`setRoot` costs the subtrees that changed, not the size of the tree. Each
+node of an accepted tree that is a frozen table, with everything below it
+frozen too, is kept with the result of its check. When a later publication
+holds the very same table at the same place, that subtree is taken as it was
+checked: it is not converted from Luau or parsed again. Only the changed
+nodes, the nodes above them up to the screen, and the screen's own list of
+children cost conversion and checking. `@unone/ui` nodes are frozen, and an
+identical construction returns the same node, so a screen built with the kit
+gets this without doing anything else; one text that changes costs that text
+and the components that hold it.
+
+A subtree is reusable when all of these hold:
+
+- it is the same frozen table (the same identity, not equal contents), and so
+  is everything below it; a plain mutable table anywhere below, such as a live
+  virtual list handle, makes it and every node above it convert again;
+- it sits at the same nesting depth and in the same coordinate space (stage
+  or scroll content) as when it was checked;
+- the viewport aspect has not changed (anchored rects resolve against it);
+- every retained image batch it draws (`content`) still has the revision it
+  was checked against: `api.ui.imageBatch.define` with new contents makes the
+  subtrees that draw it parse again.
+
+The checks that span the whole tree stay exact. Node, string and Lua value
+budgets add each reused subtree's stored counts; ids must still be unique
+across the whole tree, so a new node that takes an id a reused subtree holds is
+refused as before; a reused node's `background_for` that names a component
+above it is checked against its new ancestors; and a component with `follow`
+checks the reused nodes below it. A refused publication changes nothing that
+is kept, and reports the same error a full check reports.
+
+`nodes_parsed` and `nodes_reused` count both sides, so a screen whose
+`nodes_parsed_per_tick` stays high either rebuilds its nodes as new tables
+(build them with `@unone/ui`, or keep and pass the same frozen tables) or
+changes them. In a `phase-profile` build, `ui_convert_ms` and
+`ui_parse_validate_ms` follow `nodes_parsed`, not `nodes_published`. There
+is no separate root per layer (scene, HUD, window): a window that changes
+leaves the frozen subtrees of the scene and the HUD reused as they are.
 
 ## Official production-player completion counters
 

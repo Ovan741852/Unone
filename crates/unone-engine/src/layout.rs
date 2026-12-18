@@ -526,7 +526,7 @@ mod tests {
         for node in &mut tree.children {
             if let crate::ui::UiNode::Component { id, children, .. } = node {
                 *id = "owner".into();
-                if let crate::ui::UiNode::Panel { id, background_for, .. } = &mut children[0] {
+                if let crate::ui::UiNode::Panel { id, background_for, .. } = &mut std::sync::Arc::make_mut(children)[0] {
                     *id = "surface".into();
                     *background_for = Some(crate::ui::UiBackgroundScope::Component { component: "owner".into() });
                 }

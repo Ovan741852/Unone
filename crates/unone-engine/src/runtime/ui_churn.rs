@@ -32,6 +32,8 @@ pub(super) struct UiChurn {
     publications: u64,
     skipped: u64,
     nodes: Tally,
+    parsed: u64,
+    reused: u64,
     groups: HashMap<String, Group>,
     unlisted_unchanged: u64,
 }
@@ -97,20 +99,26 @@ impl UiChurn {
     }
 
     /// `next` replaces `previous` (none before the first publication).
+    /// `built` is how many nodes were parsed and how many reused, when
+    /// subtrees were reused; otherwise every node was parsed.
     #[cfg_attr(not(feature = "ui"), allow(dead_code))]
-    pub fn publish(&mut self, previous: Option<&UiTree>, next: &UiTree) {
+    pub fn publish(&mut self, previous: Option<&UiTree>, next: &UiTree, built: Option<(usize, usize)>) {
         if !self.counting {
             return;
         }
         self.publications += 1;
         let mut before = Previous { tree: previous, by_id: None };
         let siblings = previous.map_or(&[][..], |tree| &tree.children[..]);
+        let published = self.nodes.published;
         for (at, child) in next.children.iter().enumerate() {
             let mut tally = Tally::default();
             tally.walk(child, siblings.get(at), &mut before);
             self.nodes.add(tally);
             self.group(child.id(), tally);
         }
+        let (parsed, reused) = built.map_or((self.nodes.published - published, 0), |(parsed, reused)| (parsed as u64, reused as u64));
+        self.parsed += parsed;
+        self.reused += reused;
     }
 
     fn group(&mut self, id: &str, tally: Tally) {
@@ -163,11 +171,15 @@ impl UiChurn {
                 nodes_unchanged: nodes.unchanged,
                 nodes_changed: nodes.changed,
                 nodes_new: nodes.new,
+                nodes_parsed: self.parsed,
+                nodes_reused: self.reused,
                 publications_per_tick: per_tick(self.publications),
                 nodes_published_per_tick: per_tick(nodes.published),
                 nodes_unchanged_per_tick: per_tick(nodes.unchanged),
                 nodes_changed_per_tick: per_tick(nodes.changed),
                 nodes_new_per_tick: per_tick(nodes.new),
+                nodes_parsed_per_tick: per_tick(self.parsed),
+                nodes_reused_per_tick: per_tick(self.reused),
                 unchanged_share: (nodes.published > 0).then(|| (nodes.unchanged as f64 / nodes.published as f64 * 1000.0).round() / 1000.0),
                 top_unchanged,
                 unlisted_unchanged: self.unlisted_unchanged,
@@ -269,11 +281,11 @@ mod tests {
         let mut churn = UiChurn::default();
         churn.start_window();
         let first = tree(serde_json::json!([card("tag-1", serde_json::json!([text("tag-1-name", "Ann")])), text("title", "Town")]));
-        churn.publish(None, &first);
+        churn.publish(None, &first, None);
         churn.tick();
         // Same shape: the card, its name and the title are unchanged.
         let same = tree(serde_json::json!([card("tag-1", serde_json::json!([text("tag-1-name", "Ann")])), text("title", "Town")]));
-        churn.publish(Some(&first), &same);
+        churn.publish(Some(&first), &same, None);
         churn.tick();
         // The title changes text and moves first; the card gains a child and a sibling tag.
         let next = tree(serde_json::json!([
@@ -281,7 +293,7 @@ mod tests {
             card("tag-1", serde_json::json!([text("tag-1-name", "Ann"), text("tag-1-job", "smith")])),
             card("tag-2", serde_json::json!([text("tag-2-name", "Bo")]))
         ]));
-        churn.publish(Some(&same), &next);
+        churn.publish(Some(&same), &next, None);
         churn.tick();
         let report = churn.report().unwrap().ui;
         assert_eq!((report.ticks, report.publications, report.skipped_republishes), (3, 3, 0));
@@ -305,12 +317,12 @@ mod tests {
         churn.start_window();
         let before = tree(serde_json::json!([card("panel", serde_json::json!([text("hp", "10")]))]));
         let after = tree(serde_json::json!([card("panel", serde_json::json!([text("hp", "9")]))]));
-        churn.publish(Some(&before), &after);
+        churn.publish(Some(&before), &after, None);
         let report = churn.report().unwrap().ui;
         assert_eq!((report.nodes_unchanged, report.nodes_changed, report.nodes_new), (1, 1, 0));
         // A node that moved under another parent is still found by its id.
         let moved = tree(serde_json::json!([text("hp", "9"), card("panel", serde_json::json!([text("mp", "3")]))]));
-        churn.publish(Some(&after), &moved);
+        churn.publish(Some(&after), &moved, None);
         let report = churn.report().unwrap().ui;
         assert_eq!((report.nodes_unchanged, report.nodes_changed, report.nodes_new), (1 + 2, 1, 1));
         // No ticks counted: averages are unknown, not zero.
@@ -321,8 +333,8 @@ mod tests {
     fn nothing_is_counted_without_a_measurement() {
         let mut churn = UiChurn::default();
         let screen = tree(serde_json::json!([text("title", "Town")]));
-        churn.publish(None, &screen);
-        churn.publish(Some(&screen), &screen);
+        churn.publish(None, &screen, None);
+        churn.publish(Some(&screen), &screen, None);
         churn.skipped();
         churn.tick();
         assert!(!churn.counting());
@@ -330,10 +342,10 @@ mod tests {
         // A window counts from its start, and a stopped one stays as it was.
         churn.start_window();
         churn.skipped();
-        churn.publish(Some(&screen), &screen);
+        churn.publish(Some(&screen), &screen, None);
         churn.tick();
         churn.stop_window();
-        churn.publish(Some(&screen), &screen);
+        churn.publish(Some(&screen), &screen, None);
         churn.skipped();
         churn.tick();
         let report = churn.report().unwrap().ui;
@@ -438,7 +450,7 @@ mod tests {
             serde_json::json!({"kind":"screen","id":"root","node":"root","children":children,"budget":{"max_nodes":2048}}),
         )
         .unwrap();
-        churn.publish(Some(&screen), &screen);
+        churn.publish(Some(&screen), &screen, None);
         let report = churn.report().unwrap().ui;
         assert_eq!(report.nodes_unchanged, MAX_GROUPS as u64 + 1);
         assert_eq!(report.unlisted_unchanged, 1);

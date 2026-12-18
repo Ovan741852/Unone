@@ -9,6 +9,8 @@
 //!   one parser per kind;
 //! - `placement`: the design space and how a node declares its rect;
 //! - `node` and `usage`: the published node types and their inspection;
+//! - `reuse`: a republish takes the subtrees an earlier one checked when it
+//!   holds the same frozen tables, and parses only the rest;
 //! - `style`, `slice`, `slider`, `scroll`, `follow`, `background`,
 //!   `image_quad`, `image_batch` and `text_shadow`: what nodes carry, each
 //!   with its own rules.
@@ -22,6 +24,8 @@ mod node;
 mod parse;
 mod placement;
 mod raw;
+#[cfg(feature = "ui")]
+mod reuse;
 mod scroll;
 mod slice;
 mod slider;
@@ -33,12 +37,16 @@ mod usage;
 pub use background::UiBackgroundScope;
 pub use capacity::{UiBudget, UiPublishError, UiRejection, ui_contract};
 pub use follow::UiFollow;
+#[cfg(feature = "ui")]
+pub(crate) use image_batch::Resources;
 pub use image_batch::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform};
 pub use image_quad::UiImageQuad;
 pub use node::{UiImageFit, UiNode};
 pub use placement::{UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UI_REFERENCE_ASPECT, UiAnchor, UiRect};
 #[cfg(feature = "dev-tools")]
 pub(crate) use raw::RawUiTree;
+#[cfg(feature = "ui")]
+pub(crate) use reuse::{FreshNode, ReuseCounts, SourceNode, UiReuse, UiSource};
 pub use scroll::UiScroll;
 pub use slice::UiSlice;
 pub use slider::{UiSliderAxis, UiSliderDrag};

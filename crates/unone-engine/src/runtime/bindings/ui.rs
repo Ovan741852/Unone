@@ -6,7 +6,7 @@ use super::super::ui_viewport::UiViewportState;
 use super::value::{UiConversionCache, json_to_lua, lua_value_to_json};
 use super::{ApiState, Lua, Table, Value};
 use crate::error_policy::ErrorState;
-use crate::ui::{UiPublishError, UiTree};
+use crate::ui::{ReuseCounts, UiPublishError, UiReuse, UiTree};
 use crate::world::World;
 use std::cell::{Cell, RefCell};
 use std::{rc::Rc, sync::Arc};
@@ -150,6 +150,8 @@ struct Publisher {
     stamps: Cell<u64>,
     // Unchanged frozen subtrees (the UI package freezes its nodes) convert once.
     conversion: RefCell<UiConversionCache>,
+    // ...and are checked once: a republish parses only the nodes that changed.
+    reuse: RefCell<UiReuse>,
     // What each publication repeats of the one before, while measured.
     #[cfg(feature = "preview-tools")]
     churn: Rc<RefCell<super::super::ui_churn::UiChurn>>,
@@ -166,6 +168,7 @@ impl Publisher {
             published: RefCell::new(None),
             stamps: Cell::new(0_u64),
             conversion: RefCell::new(UiConversionCache::default()),
+            reuse: RefCell::new(UiReuse::default()),
             #[cfg(feature = "preview-tools")]
             churn: Rc::clone(&state.ui_churn),
         }
@@ -192,16 +195,21 @@ impl Publisher {
             self.churn.borrow_mut().skipped();
             return Ok(true);
         }
-        let value = self.convert(lua, value)?;
-        let mut tree = match self.validate(lua, value) {
-            Ok(tree) => tree,
-            Err(error) => return self.refuse(error),
+        let (mut tree, _counts) = match self.reusing(lua, &value) {
+            Some(built) => built,
+            None => {
+                let value = self.convert(lua, value)?;
+                match self.validate(lua, value) {
+                    Ok(tree) => (tree, None),
+                    Err(error) => return self.refuse(error),
+                }
+            }
         };
         #[cfg(feature = "preview-tools")]
         {
             let mut churn = self.churn.borrow_mut();
             if churn.counting() {
-                churn.publish(self.ui.borrow().as_deref(), &tree);
+                churn.publish(self.ui.borrow().as_deref(), &tree, _counts.map(|counts| (counts.parsed, counts.reused)));
             }
         }
         self.stamps.set(self.stamps.get() + 1);
@@ -234,6 +242,27 @@ impl Publisher {
             return true;
         }
         false
+    }
+
+    // The tree built from the root with the subtrees the last tree built here
+    // checked (`UiReuse`), when that can be proven to be the tree the full
+    // conversion and check below build; None sends the root to them.
+    fn reusing(&self, _lua: &Lua, value: &Value) -> Option<(UiTree, Option<ReuseCounts>)> {
+        let Value::Table(root) = value else { return None };
+        let aspect = self.viewport.borrow().aspect;
+        let world = self.world.borrow();
+        let resources = &world.ui_image_batches;
+        let walk = || super::ui_source::ui_source(root, &self.reuse.borrow(), &mut self.conversion.borrow_mut(), aspect, resources);
+        #[cfg(feature = "phase-profile")]
+        let source = phase_profile::measure(_lua, Phase::UiConvert, walk)?;
+        #[cfg(not(feature = "phase-profile"))]
+        let source = walk()?;
+        let build = || self.reuse.borrow_mut().build(source, aspect, resources);
+        #[cfg(feature = "phase-profile")]
+        let (tree, counts) = phase_profile::measure(_lua, Phase::UiValidate, build)?;
+        #[cfg(not(feature = "phase-profile"))]
+        let (tree, counts) = build()?;
+        Some((tree, Some(counts)))
     }
 
     fn convert(&self, _lua: &Lua, value: Value) -> mlua::Result<serde_json::Value> {

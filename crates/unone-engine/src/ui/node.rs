@@ -1,4 +1,6 @@
 //! The node types of a published tree and their accessors.
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use super::{UiBackgroundScope, UiFollow, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle};
@@ -128,17 +130,19 @@ pub enum UiNode {
     /// validates its children, while the host decides how the component is
     /// styled. Children retain the same screen design space as the existing
     /// flat nodes, so adding nesting does not introduce a second layout system.
+    /// Children are shared: a publication that reuses an unchanged subtree
+    /// holds the same allocation, and an edit copies only what it changes.
     #[serde(rename = "component")]
     Component {
         id: String,
         rect: UiRect,
         component: String,
-        children: Vec<UiNode>,
+        children: Arc<Vec<UiNode>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         follow: Option<UiFollow>,
     },
     #[serde(rename = "scroll_view")]
-    ScrollView { id: String, rect: UiRect, scroll: UiScroll, children: Vec<UiNode> },
+    ScrollView { id: String, rect: UiRect, scroll: UiScroll, children: Arc<Vec<UiNode>> },
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -244,7 +248,7 @@ impl UiNode {
 
     pub fn children(&self) -> &[UiNode] {
         match self {
-            Self::Component { children, .. } | Self::ScrollView { children, .. } => children,
+            Self::Component { children, .. } | Self::ScrollView { children, .. } => children.as_slice(),
             _ => &[],
         }
     }
@@ -267,24 +271,28 @@ impl UiNode {
         }
     }
 
+    /// The node with `id` here or below, for an edit. Only the children on
+    /// the way to it are copied out of a shared subtree.
     pub fn find_mut(&mut self, id: &str) -> Option<&mut Self> {
         if self.id() == id {
             return Some(self);
         }
         if let Self::Component { children, .. } | Self::ScrollView { children, .. } = self {
-            for child in children {
-                if let Some(found) = child.find_mut(id) {
-                    return Some(found);
-                }
-            }
+            let index = children.iter().position(|child| child.contains(id))?;
+            return Arc::make_mut(children)[index].find_mut(id);
         }
         None
+    }
+
+    /// Whether this node or one below it has `id`.
+    pub fn contains(&self, id: &str) -> bool {
+        self.id() == id || self.children().iter().any(|child| child.contains(id))
     }
 
     pub fn leaf_nodes<'a>(&'a self, output: &mut Vec<&'a Self>) {
         match self {
             Self::Component { children, .. } => {
-                for child in children {
+                for child in children.iter() {
                     child.leaf_nodes(output);
                 }
             }
@@ -328,7 +336,7 @@ impl UiNode {
             Self::Component { rect, children, .. } => {
                 rect.x += dx;
                 rect.y += dy;
-                for child in children {
+                for child in Arc::make_mut(children) {
                     child.translate(dx, dy);
                 }
             }

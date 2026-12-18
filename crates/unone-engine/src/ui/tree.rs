@@ -106,7 +106,7 @@ impl UiTree {
     }
 }
 
-fn checked_aspect(viewport_aspect: f64) -> Result<f64, String> {
+pub(super) fn checked_aspect(viewport_aspect: f64) -> Result<f64, String> {
     if viewport_aspect.is_finite() && viewport_aspect > 0.0 {
         Ok(viewport_aspect)
     } else {

@@ -67,6 +67,8 @@ pub(crate) mod script_watchdog;
 mod test_suite;
 #[cfg(feature = "preview-tools")]
 mod ui_churn;
+#[cfg(all(test, feature = "ui", feature = "preview-tools"))]
+mod ui_reuse_tests;
 #[cfg(all(test, feature = "ui"))]
 mod ui_snapshot_tests;
 #[cfg(feature = "preview-tools")]

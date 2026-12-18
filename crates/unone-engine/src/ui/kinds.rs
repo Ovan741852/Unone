@@ -29,6 +29,8 @@
 //! The catch-all error and the unsupported-kind error are derived from
 //! `accepts` and `Kind::ALL`, so they cannot drift. The shared rules in
 //! `parse` name the kinds they allow by hand.
+use std::sync::Arc;
+
 use super::follow::check_following_children;
 use super::parse::{Parser, Scope, ensure_asset_id, ensure_non_empty};
 use super::raw::{Fields, RawUiNode};
@@ -361,7 +363,7 @@ fn component(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, scope: Scope
     if follow.is_some() {
         check_following_children(&children, &id)?;
     }
-    Ok(UiNode::Component { id, rect, component, children, follow })
+    Ok(UiNode::Component { id, rect, component, children: Arc::new(children), follow })
 }
 
 fn scroll_view(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, scope: Scope) -> Result<UiNode, String> {
@@ -369,7 +371,7 @@ fn scroll_view(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, scope: Sco
     let scroll = raw.scroll.ok_or_else(|| format!("UI_SCROLL_SPEC: '{id}' requires scroll"))?;
     scroll.validate(&id, rect, scope.local, raw.children.as_ref().map_or(0, Vec::len))?;
     let children = parser.nodes(raw.children.unwrap_or_default(), scope.scroll_content())?;
-    Ok(UiNode::ScrollView { id, rect, scroll, children })
+    Ok(UiNode::ScrollView { id, rect, scroll, children: Arc::new(children) })
 }
 
 #[cfg(test)]

@@ -101,7 +101,7 @@ pub(crate) struct RawUiTree {
     pub(super) budget: Option<UiBudget>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawUiNode {
@@ -169,9 +169,21 @@ pub(super) struct RawUiNode {
     pub(super) background_for: Option<UiBackgroundScope>,
     #[serde(default)]
     pub(super) decorative_overlay: Option<bool>,
+    /// A subtree an earlier publication checked, standing in for this node
+    /// (`reuse`). Never read from a script's tree.
+    #[cfg(feature = "ui")]
+    #[serde(skip)]
+    #[cfg_attr(feature = "dev-tools", schemars(skip))]
+    pub(super) reused: Option<std::rc::Rc<super::reuse::Checked>>,
 }
 
 impl RawUiNode {
+    /// The stand-in for a reused subtree.
+    #[cfg(feature = "ui")]
+    pub(super) fn reused(checked: std::rc::Rc<super::reuse::Checked>) -> Self {
+        Self { reused: Some(checked), ..Self::default() }
+    }
+
     /// Whether the node declares any part of an anchored placement.
     pub(super) fn uses_anchor_placement(&self) -> bool {
         self.anchor.is_some() || self.pivot.is_some() || self.offset.is_some() || self.size.is_some()
@@ -206,7 +218,12 @@ macro_rules! kind_specific_keys {
         impl RawUiNode {
             /// Which kind-specific keys this node carries.
             pub(super) fn fields(&self) -> Fields {
-                let Self { kind: _, id: _, rect: _, viewport: _, anchor: _, pivot: _, offset: _, size: _, $($field),+ } = self;
+                let Self {
+                    kind: _, id: _, rect: _, viewport: _, anchor: _, pivot: _, offset: _, size: _,
+                    #[cfg(feature = "ui")]
+                    reused: _,
+                    $($field),+
+                } = self;
                 Fields::NONE $(| Fields::$name.when($field.is_some()))+
             }
         }

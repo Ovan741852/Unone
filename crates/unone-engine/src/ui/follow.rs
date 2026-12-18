@@ -1,4 +1,6 @@
 //! Components that follow an entity, moved by the hosts every frame.
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use super::{UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UiNode, UiTree};
@@ -79,7 +81,8 @@ impl UiTree {
                         id: id.clone(),
                         rect: *rect,
                         component: component.clone(),
-                        children: walk(children, point),
+                        // A subtree with no following component is shared as it is.
+                        children: if any_follow(children) { Arc::new(walk(children, point)) } else { Arc::clone(children) },
                         follow: None,
                     }),
                     other => out.push(other.clone()),
@@ -93,15 +96,16 @@ impl UiTree {
     }
     /// Whether any component follows an entity.
     pub fn has_follow(&self) -> bool {
-        fn any(nodes: &[UiNode]) -> bool {
-            nodes.iter().any(|node| match node {
-                UiNode::Component { follow: Some(_), .. } => true,
-                UiNode::Component { children, .. } => any(children),
-                _ => false,
-            })
-        }
-        any(&self.children)
+        any_follow(&self.children)
     }
+}
+
+fn any_follow(nodes: &[UiNode]) -> bool {
+    nodes.iter().any(|node| match node {
+        UiNode::Component { follow: Some(_), .. } => true,
+        UiNode::Component { children, .. } => any_follow(children),
+        _ => false,
+    })
 }
 
 /// Refuses what a following component cannot hold: hosts move a following

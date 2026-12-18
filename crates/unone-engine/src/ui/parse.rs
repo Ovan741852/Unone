@@ -26,7 +26,8 @@ use super::{UiNode, ui_contract};
 pub(super) struct Parser<'a> {
     aspect: f64,
     resources: &'a Resources,
-    ids: BTreeSet<String>,
+    /// None when the caller proves ids unique itself (`reuse`).
+    ids: Option<BTreeSet<String>>,
 }
 
 /// Where a node sits: its nesting depth (top-level nodes are 1) and whether
@@ -53,7 +54,14 @@ impl Scope {
 
 impl<'a> Parser<'a> {
     pub(super) fn new(aspect: f64, resources: &'a Resources) -> Self {
-        Self { aspect, resources, ids: BTreeSet::new() }
+        Self { aspect, resources, ids: Some(BTreeSet::new()) }
+    }
+
+    /// A parser for a tree that holds reused subtrees (`reuse`), which checks
+    /// the uniqueness of ids across the tree itself.
+    #[cfg(feature = "ui")]
+    pub(super) fn reusing(aspect: f64, resources: &'a Resources) -> Self {
+        Self { aspect, resources, ids: None }
     }
 
     /// Retained image batch contents, by id.
@@ -71,6 +79,10 @@ impl<'a> Parser<'a> {
     }
 
     fn node(&mut self, raw: RawUiNode, scope: Scope) -> Result<UiNode, String> {
+        #[cfg(feature = "ui")]
+        if let Some(checked) = &raw.reused {
+            return checked.node_at(self.aspect, scope).cloned().ok_or_else(|| "a reused subtree does not fit its place".to_owned());
+        }
         let kind = Kind::named(&raw.kind);
         let spec = kind.map(Kind::spec);
         self.claim_id(&raw, kind, scope.depth)?;
@@ -99,7 +111,9 @@ impl<'a> Parser<'a> {
             ));
         }
         ensure_non_empty("node id", &raw.id)?;
-        if !self.ids.insert(raw.id.clone()) {
+        if let Some(ids) = &mut self.ids
+            && !ids.insert(raw.id.clone())
+        {
             return Err(format!("ui.setRoot node id '{}' is duplicated", raw.id));
         }
         Ok(())

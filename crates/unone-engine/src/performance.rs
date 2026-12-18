@@ -188,12 +188,19 @@ pub struct UiChurnReport {
     pub nodes_changed: u64,
     /// Nodes whose id the tree before did not have.
     pub nodes_new: u64,
+    /// Nodes `setRoot` converted and parsed. The rest of `nodes_published`
+    /// came from subtrees an earlier publication checked: frozen tables it
+    /// was given again at the same place, which cost no conversion or parse.
+    pub nodes_parsed: u64,
+    pub nodes_reused: u64,
     /// Averages over `ticks`; null before a frame is counted.
     pub publications_per_tick: Option<f64>,
     pub nodes_published_per_tick: Option<f64>,
     pub nodes_unchanged_per_tick: Option<f64>,
     pub nodes_changed_per_tick: Option<f64>,
     pub nodes_new_per_tick: Option<f64>,
+    pub nodes_parsed_per_tick: Option<f64>,
+    pub nodes_reused_per_tick: Option<f64>,
     /// `nodes_unchanged / nodes_published`, 0..1; null before a node is published.
     pub unchanged_share: Option<f64>,
     /// The top-level groups that republished the most unchanged nodes, most first.
