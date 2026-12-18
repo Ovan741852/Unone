@@ -119,3 +119,40 @@ end,update=function()end}"#;
     assert_eq!(json["geometry3d_placements"]["person"]["transforms"][2]["position"]["x"], 128.0);
     assert_eq!(json["geometry3d"]["person"]["material"]["billboard"], "screen");
 }
+
+const COUNTED: &str = r#"
+-- One quad written into buffers with room for three: the counts name the quad.
+local function quad(v,ix)
+  for i,p in {{0,0},{1,0},{0,1},{1,1}} do
+    local o=(i-1)*36
+    buffer.writef32(v,o,p[1]);buffer.writef32(v,o+8,p[2])
+    buffer.writef32(v,o+12,p[1]);buffer.writef32(v,o+16,p[2])
+    for c=0,3 do buffer.writef32(v,o+20+c*4,1) end
+  end
+  for i,n in {0,2,1,1,2,3} do buffer.writeu32(ix,(i-1)*4,n) end
+end
+return {start=function(api)
+  local v,ix=buffer.create(12*36),buffer.create(18*4)
+  quad(v,ix)
+  -- Bytes past the counts are not read: not even checked.
+  buffer.writef32(v,4*36+20,7);buffer.writeu32(ix,6*4,99)
+  api.geometry3d.set('counted',{vertices=v,indices=ix,vertex_count=4,index_count=6})
+  local ev,eix=buffer.create(4*36),buffer.create(6*4)
+  quad(ev,eix)
+  api.geometry3d.set('exact',{vertices=ev,indices=eix})
+  assert(not pcall(api.geometry3d.set,'counted',{vertices=v,indices=ix,vertex_count=13,index_count=6}))
+  assert(not pcall(api.geometry3d.set,'counted',{vertices=v,indices=ix,vertex_count=4,index_count=19}))
+  assert(not pcall(api.geometry3d.set,'counted',{vertices=v,indices=ix,vertex_count=4.5,index_count=6}))
+  assert(not pcall(api.geometry3d.set,'counted',{vertices=v,indices=ix,vertex_count=-4,index_count=6}))
+end,update=function(api) end}"#;
+
+#[test]
+fn counts_make_a_mesh_of_the_first_part_of_larger_buffers() {
+    let runtime = EngineRuntime::load_source("counted", "main.luau", COUNTED, None).unwrap();
+    let snapshot = runtime.observe();
+    let (counted, exact) = (&snapshot.geometry3d["counted"], &snapshot.geometry3d["exact"]);
+    assert_eq!((counted.vertex_count(), counted.index_count()), (4, 6));
+    assert_eq!(counted.format(), exact.format());
+    assert_eq!(*counted.vertices, *exact.vertices, "only the counted vertices are kept");
+    assert_eq!(*counted.indices, *exact.indices, "only the counted indices are kept");
+}

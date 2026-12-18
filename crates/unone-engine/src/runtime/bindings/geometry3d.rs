@@ -18,8 +18,10 @@ fn transform(value: Value) -> mlua::Result<crate::Transform3DData> {
 }
 
 pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.change("set", |sim, (id, Content(content)): (String, Content)| {
-        sim.world_mut().set_geometry3d(id, content).map_err(mlua::Error::RuntimeError)
+    ns.change("set", |sim, (id, Content(mut content, vertices)): (String, Content)| {
+        let mut world = sim.world_mut();
+        content.vertices = vertices.exact(world.geometry3d_vertex_bytes(&content.material).map_err(mlua::Error::RuntimeError)?)?;
+        world.set_geometry3d(id, content).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setTransform", |sim, (id, Transform(transform)): (String, Transform)| {
         sim.world_mut().set_geometry3d_transform(&id, transform).map_err(mlua::Error::RuntimeError)
@@ -33,41 +35,114 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("remove", |sim, id: String| sim.world_mut().remove_geometry3d(&id).map_err(mlua::Error::RuntimeError))
 }
 
-/// The mesh of `set`, read after its keys are checked.
-struct Content(crate::Geometry3DContent);
+/// The mesh of `set`, read after its keys are checked, and its vertices.
+struct Content(crate::Geometry3DContent, Vertices);
+
+/// The vertex bytes read from the VM. With `vertex_count` only the first part is read: as
+/// many bytes as that many vertices can take, since a shader material's attributes, and
+/// so the exact vertex size, are known only to the world; `exact` cuts them to size there.
+struct Vertices {
+    bytes: Vec<u8>,
+    count: Option<usize>,
+    /// The length of the game's buffer.
+    held: usize,
+}
+
+impl Vertices {
+    fn read(buffer: mlua::Buffer, count: Option<usize>, material: &crate::Geometry3DMaterial) -> mlua::Result<Self> {
+        let held = buffer.len();
+        let Some(count) = count else { return Ok(Vertices { bytes: buffer.to_vec(), count, held }) };
+        let largest = match (material.billboard, &material.shader) {
+            (crate::Geometry3DBillboard::Screen, _) => crate::GEOMETRY3D_BILLBOARD_VERTEX_BYTES,
+            (_, None) => crate::GEOMETRY3D_VERTEX_BYTES,
+            (_, Some(_)) => MAX_GEOMETRY3D_VERTEX_BYTES,
+        };
+        Ok(Vertices { bytes: prefix(buffer, (count * largest).min(held))?, count: Some(count), held })
+    }
+
+    fn exact(mut self, stride: usize) -> mlua::Result<Vec<u8>> {
+        let Some(count) = self.count else { return Ok(self.bytes) };
+        let bytes = count * stride;
+        if bytes > self.held {
+            return Err(error(format!(
+                "vertex_count {count} needs {bytes} bytes of {stride}-byte vertices; the vertices buffer holds {}",
+                self.held
+            )));
+        }
+        self.bytes.truncate(bytes);
+        Ok(self.bytes)
+    }
+}
+
+/// The first `bytes` of a buffer, without copying the rest out of the VM.
+fn prefix(buffer: mlua::Buffer, bytes: usize) -> mlua::Result<Vec<u8>> {
+    let mut out = vec![0; bytes];
+    std::io::Read::read_exact(&mut buffer.cursor(), &mut out).map_err(error)?;
+    Ok(out)
+}
+
+/// An optional count: absent, or a whole number of 0 or more.
+fn count(t: &Table, key: &str) -> mlua::Result<Option<usize>> {
+    match t.get::<Value>(key)? {
+        Value::Nil => Ok(None),
+        Value::Integer(n) if n >= 0 => Ok(Some(n as usize)),
+        Value::Number(n) if n >= 0.0 && n.fract() == 0.0 && n <= f64::from(u32::MAX) => Ok(Some(n as usize)),
+        _ => Err(error(format!("{key} must be a whole number of 0 or more"))),
+    }
+}
 
 impl Arg for Content {
     type Raw = Table;
     fn decode(t: Table) -> mlua::Result<Self> {
-        super::reject_unknown_keys(&t, &["vertices", "indices", "texture", "transform", "material", "visible"], "geometry3d.set")?;
+        super::reject_unknown_keys(
+            &t,
+            &["vertices", "indices", "vertex_count", "index_count", "texture", "transform", "material", "visible"],
+            "geometry3d.set",
+        )?;
         let vertices: mlua::Buffer = t.get("vertices").map_err(|_| error("vertices buffer required"))?;
         let indices: mlua::Buffer = t.get("indices").map_err(|_| error("indices buffer required"))?;
-        // Reject oversized buffers before copying them out of the VM.
-        if vertices.len() > MAX_GEOMETRY3D_VERTEX_BYTES * MAX_GEOMETRY3D_VERTICES || indices.len() > 4 * MAX_GEOMETRY3D_INDICES {
+        let vertex_count = count(&t, "vertex_count")?;
+        let index_count = count(&t, "index_count")?;
+        // Reject oversized meshes before copying them out of the VM; counts name the part that is copied.
+        let vertex_limit =
+            vertex_count.map_or(vertices.len() > MAX_GEOMETRY3D_VERTEX_BYTES * MAX_GEOMETRY3D_VERTICES, |n| n > MAX_GEOMETRY3D_VERTICES);
+        let index_limit = index_count.map_or(indices.len() > 4 * MAX_GEOMETRY3D_INDICES, |n| n > MAX_GEOMETRY3D_INDICES);
+        if vertex_limit || index_limit {
             return Err(mlua::Error::RuntimeError("GEOMETRY3D_LIMIT: at most 262144 vertices and 1572864 indices per mesh".into()));
         }
+        let indices = match index_count {
+            None => indices.to_vec(),
+            Some(n) if n * 4 <= indices.len() => prefix(indices, n * 4)?,
+            Some(n) => {
+                return Err(error(format!("index_count {n} needs {} bytes; the indices buffer holds {}", n * 4, indices.len())));
+            }
+        };
         let texture = match t.get::<Value>("texture")? {
             Value::Nil => None,
             Value::String(s) => Some(s.to_str()?.to_owned()),
             _ => return Err(error("texture must be an asset ID string")),
         };
-        let material = match t.get::<Value>("material")? {
+        let material: crate::Geometry3DMaterial = match t.get::<Value>("material")? {
             Value::Nil => Default::default(),
             value => json(value, "material")?,
         };
+        let vertices = Vertices::read(vertices, vertex_count, &material)?;
         let visible = match t.get::<Value>("visible")? {
             Value::Nil => true,
             Value::Boolean(visible) => visible,
             _ => return Err(error("visible must be a boolean")),
         };
-        Ok(Content(crate::Geometry3DContent {
-            texture,
-            material,
-            transform: transform(t.get("transform")?)?,
-            visible,
-            vertices: vertices.to_vec(),
-            indices: indices.to_vec(),
-        }))
+        Ok(Content(
+            crate::Geometry3DContent {
+                texture,
+                material,
+                transform: transform(t.get("transform")?)?,
+                visible,
+                vertices: Vec::new(),
+                indices,
+            },
+            vertices,
+        ))
     }
 }
 

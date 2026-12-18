@@ -25,6 +25,21 @@ api.geometry3d.setVisible("terrain", false)
 -- api.geometry3d.remove("terrain")
 ```
 
+A mesh whose size changes every tick, such as an effect whose particles come
+and go, keeps one buffer as large as it ever needs and says how much of it is
+the mesh:
+
+```luau
+api.geometry3d.set("sparks", {vertices = vertices, indices = indices,
+    vertex_count = live * 4, index_count = live * 6})
+```
+
+Only the first `vertex_count` vertices and `index_count` indices are read,
+checked and sent; the rest of each buffer is not looked at. Without them the
+whole buffer is the mesh, and the game has to make a new buffer of exactly the
+right size each time the count changes, which is garbage the Luau collector then
+has to clear. Identical content keeps its revision either way.
+
 `api.geometry3d.setTransforms(id, transforms)` draws one mesh at up to 4096
 transforms as GPU instances, for wrapping terrain tiles or identical props,
 without duplicating its vertices. `setTransform` is the one-transform case.

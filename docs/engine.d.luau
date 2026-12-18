@@ -108,6 +108,9 @@ export type Geometry3D = {
     --36B f32LE vertex: position.xyz, uv (v0 bottom), linear RGBA 0..1; u32LE triangle indices.
     vertices: buffer, indices: buffer, texture: string?, transform: Transform3D?,
     material: Geometry3DMaterial?, visible: boolean?,
+    -- Only the first vertex_count vertices and index_count indices form the mesh; the rest of
+    -- each buffer is not read. Keep one large buffer for a mesh whose size changes every tick.
+    vertex_count: number?, index_count: number?,
 }
 export type Geometry3DApi = {
     -- Retained world-space mesh placed by the camera on the GPU, curvature included.

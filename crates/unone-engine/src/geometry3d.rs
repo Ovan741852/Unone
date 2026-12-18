@@ -365,11 +365,9 @@ impl Serialize for Geometry3D {
 }
 
 impl crate::world::World {
-    pub(crate) fn set_geometry3d(&mut self, id: String, content: Geometry3DContent) -> Result<(), String> {
-        validate_id(&id)?;
-        // Scene materials are fixed until the next scene, which clears meshes,
-        // so the layout resolved here stays valid for the mesh's lifetime.
-        let attributes = match &content.material.shader {
+    /// The attributes a material's shader adds to each vertex (none without a shader).
+    fn geometry3d_attributes(&self, material: &Geometry3DMaterial) -> Result<&[ShaderAttribute], String> {
+        Ok(match &material.shader {
             None => &[][..],
             Some(shader) => {
                 &self
@@ -378,7 +376,20 @@ impl crate::world::World {
                     .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?
                     .attributes
             }
-        };
+        })
+    }
+
+    /// Bytes per vertex of a mesh drawn with `material`.
+    pub(crate) fn geometry3d_vertex_bytes(&self, material: &Geometry3DMaterial) -> Result<usize, String> {
+        let attributes = self.geometry3d_attributes(material)?;
+        Ok(material.layout(attributes.iter().map(|a| usize::from(a.size)).sum()).0)
+    }
+
+    pub(crate) fn set_geometry3d(&mut self, id: String, content: Geometry3DContent) -> Result<(), String> {
+        validate_id(&id)?;
+        // Scene materials are fixed until the next scene, which clears meshes,
+        // so the layout resolved here stays valid for the mesh's lifetime.
+        let attributes = self.geometry3d_attributes(&content.material)?;
         // The call is often one shared function, so its line does not say which mesh: the error does.
         content.validate(attributes).map_err(|error| match error.strip_prefix("GEOMETRY3D_INVALID: ") {
             Some(reason) => invalid(format!("mesh \"{id}\": {reason}")),
