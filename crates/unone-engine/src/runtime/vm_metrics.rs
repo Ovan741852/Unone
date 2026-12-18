@@ -23,6 +23,9 @@ struct Counters {
     interrupt: Option<Interrupt>,
     bytes: Cell<u64>,
     events: Cell<u64>,
+    // Growth since the profiler last attributed it to the running function.
+    pending_bytes: Cell<u64>,
+    pending_events: Cell<u64>,
     gc_start: Cell<Option<Instant>>,
     gc_steps: Cell<u64>,
     gc_ms: Cell<f64>,
@@ -80,6 +83,8 @@ impl Probe {
                 interrupt: (*callbacks).interrupt,
                 bytes: Cell::new(0),
                 events: Cell::new(0),
+                pending_bytes: Cell::new(0),
+                pending_events: Cell::new(0),
                 gc_start: Cell::new(None),
                 gc_steps: Cell::new(0),
                 gc_ms: Cell::new(0.0),
@@ -140,12 +145,41 @@ unsafe extern "C-unwind" fn on_allocate(state: *mut ffi::lua_State, old: usize, 
     if new > old {
         c.bytes.set(c.bytes.get().saturating_add((new - old) as u64));
         c.events.set(c.events.get().saturating_add(1));
+        c.pending_bytes.set(c.pending_bytes.get().saturating_add((new - old) as u64));
+        c.pending_events.set(c.pending_events.get().saturating_add(1));
     }
     if let Some(previous) = c.allocate {
         unsafe {
             previous(state, old, new);
         }
     }
+}
+/// The callbacks of `lua`, which identify its probe; 0 when they cannot be read.
+#[cfg(not(feature = "phase-profile"))]
+pub(super) fn callbacks_of(lua: &Lua) -> usize {
+    let mut callbacks = 0;
+    // SAFETY: exec_raw provides a live state; no Lua stack is modified.
+    let _ = unsafe { lua.exec_raw::<()>((), |state| callbacks = ffi::lua_callbacks(state) as usize) };
+    callbacks
+}
+
+/// Allocation growth (bytes, requests) since the last call, for the probe of the
+/// VM whose callbacks are `callbacks`. Nothing when no update is being measured.
+/// The allocation callback cannot walk the stack: it runs inside the allocator,
+/// even while the stack itself is being moved. The sampler takes this at the
+/// next VM safe point instead, where the stack is whole.
+#[cfg(not(feature = "phase-profile"))]
+pub(super) fn take_pending(callbacks: usize) -> (u64, u64) {
+    let mut cursor = ACTIVE.with(Cell::get);
+    while !cursor.is_null() {
+        // SAFETY: active scopes own their boxes and drop in stack order.
+        let c = unsafe { &*cursor };
+        if c.callbacks as usize == callbacks {
+            return (c.pending_bytes.replace(0), c.pending_events.replace(0));
+        }
+        cursor = c.previous;
+    }
+    (0, 0)
 }
 #[cfg(not(feature = "phase-profile"))]
 unsafe extern "C-unwind" fn on_interrupt(state: *mut ffi::lua_State, gc: i32) {

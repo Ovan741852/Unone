@@ -105,7 +105,7 @@ fixed and the page reloaded.
 | `console` | Game trace and Web console/error events. Browser entries and returned game logs retain the latest 200; engine trace is bounded to roughly 512 and individual game messages to 8192 bytes. |
 | `network` | Last 200 resource timings, sizes, available status codes. No request bodies/headers. Zero transfer size is ambiguous (cache/restricted timing). |
 | `profile` | Lightweight cached core counters and bounded Lua function samples, without a world snapshot/digest. Host CPU window and separate rolling renderer/GPU counters. |
-| `profile.start` | Begin a fresh measurement window between ticks. Optional `sampling: true` enables automatic Luau function/stack sampling. An already active window is an explicit error. |
+| `profile.start` | Begin a fresh measurement window between ticks. Optional `sampling: true` enables automatic Luau function/stack sampling and says which functions allocate ([profiling](profiling.md#which-functions-allocate)). An already active window is an explicit error. |
 | `profile.stop` | Freeze the core and host measurement windows and remove the Lua interrupt hook; does not pause gameplay. |
 | `instances.transport` | Web-only A/B control: `mode: "memory"` or `"json"`. Republish and redraw the same frame without advancing gameplay. |
 | `memory` | Luau used bytes; Web WASM capacity and optional JS heap separately. WASM capacity is not live usage. No invented native RSS or GPU byte totals. |

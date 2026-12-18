@@ -15,6 +15,13 @@ pub(super) struct Profile {
     pub truncated: u64,
     pub functions: BTreeMap<String, FunctionSamples>,
     pub stacks: BTreeMap<Vec<String>, u64>,
+    /// Luau allocation growth credited to the stack that was running when it
+    /// happened, leaf first; filled only while sampling.
+    allocation_stacks: BTreeMap<Vec<String>, AllocationStack>,
+    allocation: Allocation,
+    /// The VM's callbacks, which name the update's allocation counters (0: none).
+    #[cfg_attr(feature = "phase-profile", allow(dead_code))]
+    callbacks: usize,
     last_sample: Option<Instant>,
     hooks: u64,
     vm_frames: std::collections::VecDeque<super::vm_metrics::Frame>,
@@ -30,6 +37,26 @@ pub(super) struct FunctionSamples {
     name: String,
     self_samples: u64,
     inclusive_samples: u64,
+    /// Luau allocation growth while this function was the running one.
+    allocated_bytes: u64,
+    allocations: u64,
+    /// The same while it was anywhere on the stack: itself and what it called.
+    inclusive_allocated_bytes: u64,
+}
+#[derive(Default, Clone, Copy)]
+struct AllocationStack {
+    bytes: u64,
+    allocations: u64,
+}
+#[derive(Default)]
+struct Allocation {
+    bytes: u64,
+    allocations: u64,
+    /// Growth not credited because a new function would pass the function limit.
+    dropped_bytes: u64,
+    truncated_stacks: u64,
+    /// Credited to functions, but not kept as a stack: the stack limit was reached.
+    unlisted_stack_bytes: u64,
 }
 impl Profile {
     #[cfg(not(feature = "phase-profile"))]
@@ -62,7 +89,8 @@ impl Profile {
                 "measurement_overhead":"includes VM allocation and interrupt instrumentation; compare with sampling disabled",
                 "boundary_metrics":{"api_calls":{"status":"not-collected","scope":"Rust binding wrapper calls, not gameplay function calls"},"table_conversion":{"status":"not-collected","scope":"Luau/Rust value conversion object and byte counts"},"rust_allocations":{"status":"not-collected","scope":"Rust allocator traffic outside Luau onallocate"}}},
             "functions":self.functions,"stacks":self.stacks.iter().map(|(stack,count)|serde_json::json!({"leaf_first":stack,"samples":count})).collect::<Vec<_>>(),
-            "limits":{"functions":1024,"stacks":4096,"depth":32,"minimum_interval_ms":1},
+            "allocation_stacks":self.allocation_stacks_by_bytes(),
+            "limits":{"functions":1024,"stacks":4096,"allocation_stacks":4096,"depth":32,"minimum_interval_ms":1},
             "semantics":"VM-safe-point sample counts, not exact function milliseconds or call counts. Native calls and GC are not asynchronously sampled. Short functions, inlining and safe-point placement can bias attribution; compare with sampling disabled."});
         #[cfg(feature = "phase-profile")]
         {
@@ -89,7 +117,26 @@ impl Profile {
         {
             report["core_phases"] = serde_json::Value::Null;
         }
+        report["vm"]["allocation_attribution"] = self.allocation_attribution();
         report
+    }
+    fn allocation_stacks_by_bytes(&self) -> Vec<serde_json::Value> {
+        let mut stacks: Vec<_> = self.allocation_stacks.iter().collect();
+        stacks.sort_by(|a, b| b.1.bytes.cmp(&a.1.bytes).then_with(|| a.0.cmp(b.0)));
+        stacks.into_iter().map(|(stack, s)| serde_json::json!({"leaf_first":stack,"bytes":s.bytes,"allocations":s.allocations})).collect()
+    }
+    fn allocation_attribution(&self) -> serde_json::Value {
+        if cfg!(feature = "phase-profile") || !self.sampling {
+            return serde_json::json!({"status":"not-collected","reason":if cfg!(feature = "phase-profile") {
+                "phase-profile installs no allocation callback"} else {"start the profile with sampling:true"}});
+        }
+        let a = &self.allocation;
+        serde_json::json!({"status":"measured",
+            "method":"each update's Luau allocation growth (as allocation_growth_bytes) is credited at the next VM safe point to the running stack: allocated_bytes and allocations to its leaf, inclusive_allocated_bytes to every function on it",
+            "attributed_bytes":a.bytes,"attributed_allocations":a.allocations,
+            "unattributed_bytes":self.vm_total.allocation_growth_bytes.saturating_sub(a.bytes),
+            "unattributed_reason":"growth after an update's last safe point (its last native calls) or credited to no function (dropped_bytes)",
+            "dropped_bytes":a.dropped_bytes,"truncated_stacks":a.truncated_stacks,"unlisted_stack_bytes":a.unlisted_stack_bytes})
     }
 }
 pub(super) fn state(lua: &Lua) -> Rc<RefCell<Profile>> {
@@ -108,6 +155,10 @@ pub(super) fn start(lua: &Lua, frame: u64, sampling: bool) {
     if !sampling {
         return;
     }
+    #[cfg(not(feature = "phase-profile"))]
+    {
+        shared.borrow_mut().callbacks = super::vm_metrics::callbacks_of(lua);
+    }
     lua.set_interrupt(move |lua| {
         sample(lua, &mut shared.borrow_mut());
         Ok(mlua::VmState::Continue)
@@ -120,6 +171,8 @@ fn sample(lua: &Lua, p: &mut Profile) {
     if p.sampling_suspended {
         return;
     }
+    #[cfg(not(feature = "phase-profile"))]
+    attribute_allocation(lua, p);
     p.hooks += 1;
     // Clock checks themselves have a cost, especially through WASM.
     if !p.hooks.is_multiple_of(64) {
@@ -130,9 +183,11 @@ fn sample(lua: &Lua, p: &mut Profile) {
         return;
     }
     p.last_sample = Some(now);
-    let Some(stack) = sampled_stack(lua, p) else {
+    let Some((stack, truncated)) = running_stack(lua, p) else {
+        p.dropped += 1;
         return;
     };
+    p.truncated += u64::from(truncated);
     if stack.is_empty() {
         return;
     }
@@ -148,10 +203,50 @@ fn sample(lua: &Lua, p: &mut Profile) {
     *p.stacks.entry(stack).or_default() += 1;
 }
 
-/// The running stack, leaf first and at most 32 deep, with every function on
-/// it registered. None (and a dropped sample) when a new function would pass
+/// Credits the allocation growth since the last safe point to the running
+/// stack: to its leaf as its own, to every function on it as inclusive. Growth
+/// happens between safe points, so a function's own share includes what the
+/// engine calls it made returned to it (their tables, strings and buffers).
+#[cfg(not(feature = "phase-profile"))]
+fn attribute_allocation(lua: &Lua, p: &mut Profile) {
+    let (bytes, allocations) = super::vm_metrics::take_pending(p.callbacks);
+    if bytes == 0 {
+        return;
+    }
+    let walk = Instant::now();
+    let running = running_stack(lua, p).filter(|(stack, _)| !stack.is_empty());
+    // The time sampler's clock stands still while the stack is walked here, so
+    // its samples are not drawn toward the functions that allocate.
+    if let Some(last) = p.last_sample.as_mut() {
+        *last += walk.elapsed();
+    }
+    let Some((stack, truncated)) = running else {
+        p.allocation.dropped_bytes += bytes;
+        return;
+    };
+    let a = &mut p.allocation;
+    a.bytes += bytes;
+    a.allocations += allocations;
+    a.truncated_stacks += u64::from(truncated);
+    let leaf = p.functions.get_mut(&stack[0]).unwrap();
+    leaf.allocated_bytes += bytes;
+    leaf.allocations += allocations;
+    for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
+        p.functions.get_mut(key).unwrap().inclusive_allocated_bytes += bytes;
+    }
+    if !p.allocation_stacks.contains_key(&stack) && p.allocation_stacks.len() >= 4096 {
+        p.allocation.unlisted_stack_bytes += bytes;
+        return;
+    }
+    let entry = p.allocation_stacks.entry(stack).or_default();
+    entry.bytes += bytes;
+    entry.allocations += allocations;
+}
+
+/// The running stack, leaf first and at most 32 deep (true when cut there),
+/// with every function on it registered. None when a new function would pass
 /// the function limit.
-fn sampled_stack(lua: &Lua, p: &mut Profile) -> Option<Vec<String>> {
+fn running_stack(lua: &Lua, p: &mut Profile) -> Option<(Vec<String>, bool)> {
     let mut stack = Vec::new();
     for level in 0..32 {
         let Some((source, line, name)) = lua.inspect_stack(level, |d| {
@@ -166,16 +261,13 @@ fn sampled_stack(lua: &Lua, p: &mut Profile) -> Option<Vec<String>> {
         };
         let key = format!("{source}:{}:{name}", line.unwrap_or(0));
         if !p.functions.contains_key(&key) && p.functions.len() >= 1024 {
-            p.dropped += 1;
             return None;
         }
         p.functions.entry(key.clone()).or_insert(FunctionSamples { source, line, name, ..FunctionSamples::default() });
         stack.push(key);
     }
-    if stack.len() == 32 {
-        p.truncated += 1;
-    }
-    Some(stack)
+    let truncated = stack.len() == 32;
+    Some((stack, truncated))
 }
 
 #[cfg(all(test, not(feature = "phase-profile")))]
@@ -261,6 +353,56 @@ return {start=function()end,update=function(api) api.observation.set('sum',hot()
         for key in ["frames", "phases", "observation_bytes", "luau_positive_heap_delta_bytes_per_frame"] {
             assert_eq!(later["performance"][key], stopped["performance"][key], "{key}");
         }
+    }
+    #[test]
+    fn allocation_is_credited_to_the_function_that_made_it() {
+        let mut r = EngineRuntime::load_source(
+            "allocation",
+            "alloc.luau",
+            r#"
+local kept={}
+local function churn() local made={};for i=1,200 do made[i]={i,i+1,i+2} end;return #made end
+local function count() local sum=0;for i=1,20000 do sum+=i%7 end;return sum end
+local function frame() return churn()+count() end
+return {start=function()end,update=function(api)
+ local ok,value=pcall(frame)
+ assert(ok)
+ kept[1]=value
+ api.observation.set('value',value)
+end}
+"#,
+            None,
+        )
+        .unwrap();
+        r.preview_request(PreviewRequest::ProfileStart { sampling: true }).unwrap();
+        for _ in 0..3 {
+            r.tick().unwrap();
+        }
+        let window = r.preview_request(PreviewRequest::ProfileStop {}).unwrap()["window"].clone();
+        let functions = window["functions"].as_object().unwrap();
+        let named = |name: &str| functions.values().find(|f| f["name"] == name).unwrap_or_else(|| panic!("{name}: {functions:?}"));
+        let (churn, count, frame) = (named("churn"), named("count"), named("frame"));
+        // 200 three-slot tables a tick, each a table and its array part.
+        assert!(churn["allocations"].as_u64().unwrap() >= 3 * 200 * 2, "{churn}");
+        assert!(churn["allocated_bytes"].as_u64().unwrap() > 50 * count["allocated_bytes"].as_u64().unwrap().max(1), "{churn} {count}");
+        assert!(frame["inclusive_allocated_bytes"].as_u64().unwrap() >= churn["allocated_bytes"].as_u64().unwrap());
+        let attribution = &window["vm"]["allocation_attribution"];
+        assert_eq!(attribution["status"], "measured");
+        let total = window["vm"]["allocation_growth_bytes"].as_u64().unwrap();
+        let credited = attribution["attributed_bytes"].as_u64().unwrap();
+        assert_eq!(credited + attribution["unattributed_bytes"].as_u64().unwrap(), total);
+        assert!(credited * 10 >= total * 9, "{attribution}");
+        let top = &window["allocation_stacks"][0];
+        assert_eq!(top["leaf_first"][0], churn_key(functions, "churn"));
+        // Without sampling nothing is credited, and the report says so.
+        r.preview_request(PreviewRequest::ProfileStart { sampling: false }).unwrap();
+        r.tick().unwrap();
+        let plain = r.preview_request(PreviewRequest::ProfileStop {}).unwrap()["window"].clone();
+        assert_eq!(plain["vm"]["allocation_attribution"]["status"], "not-collected");
+        assert_eq!(plain["allocation_stacks"].as_array().unwrap().len(), 0);
+    }
+    fn churn_key(functions: &serde_json::Map<String, serde_json::Value>, name: &str) -> String {
+        functions.iter().find(|(_, f)| f["name"] == name).unwrap().0.clone()
     }
     #[test]
     fn errors_end_sampling_and_typo_is_rejected() {

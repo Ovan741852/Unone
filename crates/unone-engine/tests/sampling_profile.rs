@@ -47,6 +47,9 @@ end}
     assert_eq!(window["vm"]["tick_count"], 3);
     assert_eq!(window["vm"]["availability"]["allocation_growth"], "measured");
     assert!(window["vm"]["allocation_growth_events"].as_u64().unwrap() > 0);
+    assert_eq!(window["vm"]["allocation_attribution"]["status"], "measured");
+    assert!(window["vm"]["allocation_attribution"]["attributed_bytes"].as_u64().unwrap() > 0);
+    assert!(window["allocation_stacks"][0]["bytes"].as_u64().unwrap() > 0);
     assert!(window["core_phases"].is_null());
     sampled.tick().unwrap();
     assert_eq!(sampled.preview_request(PreviewRequest::Profile {}).unwrap()["window"], *window);

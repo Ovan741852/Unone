@@ -946,6 +946,27 @@ Function attribution needs no game instrumentation. The profiler samples Luau st
 
 These are **sample counts, not exact milliseconds or call counts**. Safe-point distribution, short functions, inlining, native calls and garbage collection can bias attribution. There is no asynchronous sampling inside native execution. The hook itself has overhead, even when no sample is retained. Use sampling to locate candidates, then disable it for performance comparisons. No clock or timing result is exposed to gameplay or added to observation digests. Production players have no profiling request ABI or installed sampling hook.
 
+### Which functions allocate
+
+A window started with `sampling:true` also says which Luau functions allocate.
+Every byte counted in `vm.allocation_growth_bytes` is credited, at the next VM
+safe point, to the stack running there: `allocated_bytes` and `allocations` go
+to its leaf function, `inclusive_allocated_bytes` to every function on it.
+`allocation_stacks` lists the stacks that allocated, largest first, leaf first,
+with their `bytes` and `allocations`. Unlike time samples these are not
+sampled: each update's growth is credited in full, except what happens after
+its last safe point, which `vm.allocation_attribution.unattributed_bytes`
+reports (with `dropped_bytes` and `unlisted_stack_bytes` when a limit is reached).
+
+A function's own share includes what the engine calls it made returned to it:
+tables, strings and buffers made by `api` functions are Luau allocations of
+the caller. An allocation just before a call can land on the callee's first
+safe point. Every safe point after an allocation walks the stack, which slows
+the update; the time sampler's clock stands still during those walks, so time
+samples are not drawn toward allocating functions, but compare timings with
+sampling off. Without sampling, `vm.allocation_attribution.status` is
+`not-collected` and the lists are empty.
+
 For a repeatable exported-WASM CPU experiment:
 
 ```powershell
