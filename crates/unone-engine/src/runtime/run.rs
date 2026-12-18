@@ -23,6 +23,9 @@ impl EngineRuntime {
     }
 
     fn run_internal(&mut self, frames: u64, seed: u64, input_sequence: Option<&[InputFrame]>) -> EngineResult<RunReport> {
+        // A headless run is a measurement, so it counts what its UI republishes.
+        #[cfg(feature = "dev-tools")]
+        self.cells.ui_churn.borrow_mut().measure_run();
         #[cfg(feature = "dev-tools")]
         let mut actions = crate::input_actions::RunActions::new(self.cells.input.borrow().down.keys(), input_sequence);
         // A sequence shorter than the run feeds empty frames after its end.
@@ -118,6 +121,10 @@ impl EngineRuntime {
             self.performance.report(self.performance_counts, self.script.lua.used_memory(), std::time::Duration::from_secs_f64(FIXED_DT));
         report.startup = Some(self.startup);
         self.cells.script_profile.borrow().apply(&mut report);
+        #[cfg(feature = "preview-tools")]
+        {
+            report.presentation = self.cells.ui_churn.borrow().report();
+        }
         report
     }
 

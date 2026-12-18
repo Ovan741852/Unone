@@ -70,6 +70,9 @@ pub fn to_markdown(report: &PerformanceReport) -> String {
             startup.imports_ms, startup.project_ms, startup.script_ms, startup.start_ms, startup.luau_heap_after_start_bytes
         ));
     }
+    if let Some(presentation) = &report.presentation {
+        push_ui_churn(&mut out, &presentation.ui);
+    }
     push_script_profile(&mut out, report);
     for note in &report.notes {
         out.push_str(&format!("\n> {note}\n"));
@@ -105,6 +108,33 @@ fn push_summary(out: &mut String, report: &PerformanceReport) {
         for frame in &report.slowest_frames {
             out.push_str(&format!("- frame {}: {:.3} ms (script {:.3})\n", frame.frame, frame.total_ms, frame.script_ms));
             push_frame_spans(out, frame);
+        }
+    }
+}
+
+/// What the UI republished, and the groups that republished most unchanged.
+fn push_ui_churn(out: &mut String, ui: &UiChurnReport) {
+    let per_tick = |value: Option<f64>| value.map_or("-".to_string(), |value| format!("{value:.1}"));
+    out.push_str(&format!(
+        "\nUI publication: {} publications ({} skipped republishes) over {} frames; {} nodes a frame, {} unchanged, {} changed, {} new\n",
+        ui.publications,
+        ui.skipped_republishes,
+        ui.ticks,
+        per_tick(ui.nodes_published_per_tick),
+        per_tick(ui.nodes_unchanged_per_tick),
+        per_tick(ui.nodes_changed_per_tick),
+        per_tick(ui.nodes_new_per_tick)
+    ));
+    if !ui.top_unchanged.is_empty() {
+        out.push_str("\n| top-level group | example | instances | unchanged a frame |\n|---|---|---|---|\n");
+        for group in &ui.top_unchanged {
+            out.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                group.group,
+                group.example,
+                group.instances,
+                per_tick(group.nodes_unchanged_per_tick)
+            ));
         }
     }
 }

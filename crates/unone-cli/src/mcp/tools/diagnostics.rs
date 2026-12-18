@@ -25,7 +25,7 @@ pub(super) static VERIFY: ToolSpec = ToolSpec {
 pub(super) static PERF: ToolSpec = ToolSpec {
     name: "unone_perf",
     title: "Measure frame cost",
-    description: "Run the project and report where a frame's time goes: script, physics and observe phases with their share, mean/median/p95 frame time, the slowest frames with the game spans each ran, how many frames missed the fixed timestep budget, the Luau heap size, and what a frame contained. Timings are wall clock and never enter the observation digest, so measuring cannot change what a run means. The engine does not guess what fast enough is: with targets declared in project.unone.json `performance` it warns for each one missed (PERF_*_OVER_TARGET) and names the phase and game spans to start with; without them it warns that none are declared (PERF_TARGETS_UNDECLARED).",
+    description: "Run the project and report where a frame's time goes: script, physics and observe phases with their share, mean/median/p95 frame time, the slowest frames with the game spans each ran, how many frames missed the fixed timestep budget, the Luau heap size, what a frame contained, and how many UI nodes each frame republished unchanged (presentation.ui, with the screen parts that did it). Timings are wall clock and never enter the observation digest, so measuring cannot change what a run means. The engine does not guess what fast enough is: with targets declared in project.unone.json `performance` it warns for each one missed (PERF_*_OVER_TARGET) and names the phase and game spans to start with; without them it warns that none are declared (PERF_TARGETS_UNDECLARED).",
     input_schema: || {
         object_schema(json!({
             "properties": {

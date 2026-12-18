@@ -362,6 +362,14 @@
             "number",
             "null"
           ]
+        },
+        "ui_unchanged_nodes_per_frame": {
+          "description": "Most UI nodes a frame may republish unchanged, on average: nodes\n`api.ui.setRoot` publishes again with the same id and the same content.\nA count, so it is compared in debug builds and short runs too.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"

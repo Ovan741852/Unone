@@ -270,6 +270,8 @@ impl EngineRuntime {
             // Shared live and not put back: profile marks and recovered-error
             // counts that a failed `onReload` made stay.
             script_profile: _,
+            #[cfg(feature = "preview-tools")]
+                ui_churn: _,
             errors: _,
         } = &self.cells;
         ReloadRollbackState {

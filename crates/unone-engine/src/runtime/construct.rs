@@ -87,6 +87,8 @@ impl ApiState {
             save_payload: Rc::new(RefCell::new(SaveState::new(restored_save))),
             data_assets,
             script_profile: Rc::new(RefCell::new(crate::performance::ScriptProfile::default())),
+            #[cfg(feature = "preview-tools")]
+            ui_churn: Rc::new(RefCell::new(super::ui_churn::UiChurn::default())),
             pure_view: Rc::new(std::cell::Cell::new(0)),
             errors,
         })

@@ -114,6 +114,8 @@ impl EngineRuntime {
             // (docs/rollback.md).
             trace: _,
             script_profile: _,
+            #[cfg(feature = "preview-tools")]
+                ui_churn: _,
             ui_viewport: _,
             errors: _,
             #[cfg(feature = "preview-tools")]

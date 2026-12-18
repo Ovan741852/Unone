@@ -249,6 +249,24 @@ impl UiNode {
         }
     }
 
+    /// Whether this node carries the same content as `other`, its children
+    /// left out: they are compared on their own.
+    pub fn same_own_content(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Component { id, rect, component, follow, children: _ },
+                Self::Component { id: other_id, rect: other_rect, component: other_component, follow: other_follow, children: _ },
+            ) => id == other_id && rect == other_rect && component == other_component && follow == other_follow,
+            (
+                Self::ScrollView { id, rect, scroll, children: _ },
+                Self::ScrollView { id: other_id, rect: other_rect, scroll: other_scroll, children: _ },
+            ) => id == other_id && rect == other_rect && scroll == other_scroll,
+            (Self::Component { .. } | Self::ScrollView { .. }, _) | (_, Self::Component { .. } | Self::ScrollView { .. }) => false,
+            // Every other kind is a leaf.
+            _ => self == other,
+        }
+    }
+
     pub fn find_mut(&mut self, id: &str) -> Option<&mut Self> {
         if self.id() == id {
             return Some(self);

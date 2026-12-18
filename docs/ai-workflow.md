@@ -733,7 +733,12 @@ Declare the game's targets in `project.unone.json` `performance` (see
 [profiling](profiling.md#performance-targets-when-to-optimise-and-where)) and
 `perf`, `run` and `verify` warn when one is missed (`PERF_*_OVER_TARGET`),
 naming the phase and the game spans to optimise first. Without targets they warn
-`PERF_TARGETS_UNDECLARED` instead of judging.
+`PERF_TARGETS_UNDECLARED` instead of judging. The report's
+`presentation.ui` counts the UI nodes each frame republished unchanged; a game
+that rebuilds its whole screen every frame shows it there, and
+`ui_unchanged_nodes_per_frame` turns it into a target
+(`PERF_UI_UNCHANGED_OVER_TARGET`, see
+[UI rebuilt every frame](profiling.md#ui-rebuilt-every-frame-perf_ui_unchanged_over_target)).
 
 Two properties are important:
 

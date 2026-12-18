@@ -664,6 +664,14 @@ mod tests {
     }
 
     #[test]
+    fn a_ui_rebuilt_every_frame_leads_to_its_measurement() {
+        for need in ["ui rebuilt every frame", "setRoot every frame", "UI 每幀重建", "PERF_UI_UNCHANGED_OVER_TARGET"] {
+            let report = offline(need);
+            assert_eq!(ids(&report, "guide").first().map(String::as_str), Some("docs/profiling.md"), "{need}: {:?}", report.candidates);
+        }
+    }
+
+    #[test]
     fn partial_word_matches_are_weak_and_flagged() {
         let directory = tempfile::tempdir().unwrap();
         let result = find(directory.path(), "pathfinding for units", None, Marketplace::Off("offline"));

@@ -157,6 +157,69 @@ pub struct PerformanceReport {
     /// Milestones the game declared with `api.profile.mark`, in the order they happened.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<ProfileMark>,
+    /// What the game republished that it had already published: counted in
+    /// headless runs and developer profile windows, absent elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<PresentationChurn>,
+}
+
+/// How much of what the game publishes for presentation repeats what it
+/// published before. Counts, not times: the same run counts the same.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PresentationChurn {
+    pub ui: UiChurnReport,
+}
+
+/// The UI trees `api.ui.setRoot` published, node by node against the tree
+/// published before each. A node is unchanged when that tree held a node with
+/// the same id and the same own content (children are compared on their own).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct UiChurnReport {
+    /// Completed frames counted.
+    pub ticks: u64,
+    /// Trees accepted and published.
+    pub publications: u64,
+    /// `setRoot` calls given the frozen root already published, which cost nothing.
+    pub skipped_republishes: u64,
+    /// Nodes of the published trees, the screen root left out.
+    pub nodes_published: u64,
+    pub nodes_unchanged: u64,
+    /// Nodes whose id was published before, with different content.
+    pub nodes_changed: u64,
+    /// Nodes whose id the tree before did not have.
+    pub nodes_new: u64,
+    /// Averages over `ticks`; null before a frame is counted.
+    pub publications_per_tick: Option<f64>,
+    pub nodes_published_per_tick: Option<f64>,
+    pub nodes_unchanged_per_tick: Option<f64>,
+    pub nodes_changed_per_tick: Option<f64>,
+    pub nodes_new_per_tick: Option<f64>,
+    /// `nodes_unchanged / nodes_published`, 0..1; null before a node is published.
+    pub unchanged_share: Option<f64>,
+    /// The top-level groups that republished the most unchanged nodes, most first.
+    pub top_unchanged: Vec<UiChurnGroup>,
+    /// Unchanged nodes of groups past the group limit, which no group lists.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unlisted_unchanged: u64,
+}
+
+/// The top-level nodes (children of the screen) whose ids differ only in
+/// trailing number segments, such as `tag-12` and `tag-13` in group `tag`,
+/// with every node under them.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct UiChurnGroup {
+    pub group: String,
+    /// One top-level id of the group, as published.
+    pub example: String,
+    /// Most top-level nodes of this group in one publication.
+    pub instances: u64,
+    pub nodes_published: u64,
+    pub nodes_unchanged: u64,
+    pub nodes_unchanged_per_tick: Option<f64>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// Loading a project, phase by phase. `imports` and `project` are zero for a

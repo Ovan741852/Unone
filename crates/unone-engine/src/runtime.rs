@@ -65,6 +65,8 @@ mod replay_adapter;
 pub(crate) mod script_watchdog;
 #[cfg(feature = "dev-tools")]
 mod test_suite;
+#[cfg(feature = "preview-tools")]
+mod ui_churn;
 #[cfg(all(test, feature = "ui"))]
 mod ui_snapshot_tests;
 #[cfg(feature = "preview-tools")]
@@ -195,6 +197,9 @@ struct ApiState {
     data_assets: Rc<RefCell<crate::data_assets::DataAssets>>,
     /// What the game measured with api.profile.
     script_profile: Rc<RefCell<crate::performance::ScriptProfile>>,
+    /// How much of each published UI tree repeats the one before, while measured.
+    #[cfg(feature = "preview-tools")]
+    ui_churn: Rc<RefCell<ui_churn::UiChurn>>,
     /// Depth of host-driven UI view callbacks (virtual renderItem). Simulation
     /// mutators refuse to run while it is nonzero.
     pure_view: Rc<std::cell::Cell<usize>>,
@@ -236,6 +241,7 @@ impl ApiState {
             save_payload: Rc::clone(&self.save_payload),
             data_assets: Rc::clone(&self.data_assets),
             script_profile: Rc::clone(&self.script_profile),
+            ui_churn: Rc::clone(&self.ui_churn),
             pure_view: Rc::new(std::cell::Cell::new(0)),
             errors: Rc::clone(&self.errors),
         }

@@ -250,8 +250,13 @@ pub(super) fn performance_step(
     let review = runtime.performance_review(&report.performance, PerformanceReview::Measure);
     let missed = crate::performance_targets_missed(&review);
     let performance = &report.performance;
+    let ui = performance
+        .presentation
+        .as_ref()
+        .and_then(|presentation| presentation.ui.nodes_unchanged_per_tick)
+        .map_or(String::new(), |unchanged| format!(", {unchanged:.1} unchanged UI nodes a frame"));
     let summary = format!(
-        "{}: p95 {:.3} ms over {} frames, heap {} bytes ({} build)",
+        "{}: p95 {:.3} ms over {} frames, heap {} bytes{ui} ({} build)",
         if missed { "a target was missed" } else { "within the declared targets" },
         performance.p95_frame_ms,
         performance.frames,

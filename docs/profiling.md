@@ -598,6 +598,7 @@ judges a measurement on its own. A project states its targets in
   "luau_heap_bytes": 67108864,
   "heap_growth_bytes_per_frame": 4096,
   "span_p95_ms": {"ai.pathfind": 1.5},
+  "ui_unchanged_nodes_per_frame": 20,
   "frames": 600,
   "input_sequence": "tests/inputs/battle.json"
 }
@@ -606,7 +607,9 @@ judges a measurement on its own. A project states its targets in
 `p95_frame_ms` covers the engine's own frame work (script, physics, observe);
 host rendering comes on top, so leave it room inside the 16.667 ms fixed step.
 `startup_ms` is the sum of the `performance.startup` phases, `span_p95_ms`
-holds per-call targets for `api.profile.span` names. `frames` and
+holds per-call targets for `api.profile.span` names.
+`ui_unchanged_nodes_per_frame` caps how many UI nodes a frame may republish
+unchanged, on average (see the next section). `frames` and
 `input_sequence` choose the run `verify` measures, so it measures play rather
 than an idle opening screen. New projects start with `p95_frame_ms`
 16.667; zero, negative or non-finite targets are refused
@@ -616,21 +619,83 @@ With targets declared, `game perf` (MCP `unone_perf`), `game run` (MCP
 `unone_run`) and the `performance` gate of `game verify` warn for each one
 missed: `PERF_FRAME_OVER_TARGET`, `PERF_STARTUP_OVER_TARGET`,
 `PERF_SPAN_OVER_TARGET`, `PERF_HEAP_OVER_TARGET`,
-`PERF_HEAP_GROWTH_OVER_TARGET`. Each names where to start: the frame phase
-with the largest share and the game's costliest spans, the slowest startup
-phase, or the spans that grew the heap most, with a suggested next step in
+`PERF_HEAP_GROWTH_OVER_TARGET`, `PERF_UI_UNCHANGED_OVER_TARGET`. Each names
+where to start: the frame phase with the largest share and the game's costliest
+spans, the slowest startup phase, the spans that grew the heap most, or the
+parts of the screen republished unchanged, with a suggested next step in
 `suggested_actions`. A span target the measured run never recorded is
 `PERF_SPAN_UNMEASURED` (a typo, or play that never reaches it). The verify gate
 fails when a target is missed; declare it advisory in `verify.steps` to report
 without failing.
 
 Timings mean nothing in a debug build or over fewer than 60 frames, so then
-only heap targets are compared, and `perf`/`verify` say why
-(`PERF_TARGETS_DEBUG_BUILD`, `PERF_TARGETS_TOO_FEW_FRAMES`). Without any
-targets, `perf`, and `run` over 60 frames or more, warn
-`PERF_TARGETS_UNDECLARED` with the measured numbers to choose from, and the
-verify gate is not applicable. `game test` never compares: its runs are short
-and share the machine.
+only heap and UI targets are compared, and `perf`/`verify` say why
+(`PERF_TARGETS_DEBUG_BUILD`, `PERF_TARGETS_TOO_FEW_FRAMES`). The UI target is
+a count, the same in any build and over any number of frames, so it is always
+compared. Without any targets, `perf`, and `run` over 60 frames or more, warn
+`PERF_TARGETS_UNDECLARED` with the measured numbers to choose from (UI ones
+included), and the verify gate is not applicable. `game test` never compares:
+its runs are short and share the machine.
+
+### UI rebuilt every frame: `PERF_UI_UNCHANGED_OVER_TARGET`
+
+Also searched as: ui rebuilt every frame, rebuild ui every tick, setRoot every frame, retained ui, virtual dom, ui churn, unchanged ui nodes, republish ui, UI 每幀重建, 介面每幀重建, 每幀 setRoot.
+
+A game that builds its whole UI tree in every `Game.update` and publishes it
+with `api.ui.setRoot` (the web/virtual-DOM habit) makes the engine convert,
+check and send the same nodes again each frame. The function profiler shows
+that as slow view functions, which invites making the rebuild faster. The
+cheaper fix is not to rebuild what did not change. So the engine counts it.
+
+Every headless run (`game run`, `game perf`, the verify `performance` gate)
+and every developer profile window counts, for each tree `setRoot` publishes,
+how its nodes compare with the tree published before it. A node is
+**unchanged** when that tree had a node with the same id and the same own
+content: kind, rect, text, style and the other fields, its children left out
+(they are compared on their own). A node whose id was there with other content
+is **changed**; one whose id was not there is **new**. An image batch counts
+as one node whatever its quads. The counts are in `performance.presentation.ui`
+of the run's or window's report:
+
+| Field | Meaning |
+|---|---|
+| `ticks` | Frames counted |
+| `publications` | Trees `setRoot` accepted and published |
+| `skipped_republishes` | `setRoot` calls given the frozen root already published; they cost nothing |
+| `nodes_published`, `nodes_unchanged`, `nodes_changed`, `nodes_new` | Nodes of the published trees (the screen root left out) |
+| `*_per_tick` | The same divided by `ticks` (null before a frame is counted) |
+| `unchanged_share` | `nodes_unchanged / nodes_published` |
+| `top_unchanged` | The top-level groups (children of the screen) that republished the most unchanged nodes, most first |
+
+A group joins top-level ids that differ only in trailing number segments
+(`settlement-tag-557` and `settlement-tag-558` are group `settlement-tag`), so
+copies made per entity or per slot add up. Each lists an `example` id,
+`instances` (most top-level nodes of the group in one publication),
+`nodes_published`, `nodes_unchanged` and `nodes_unchanged_per_tick`. They are
+counts, not times: the same run counts the same, in any build. Players and
+development players count nothing outside a profile window.
+
+Declare `performance.ui_unchanged_nodes_per_frame` with a number chosen from
+the measured `nodes_unchanged_per_tick`. When a run averages more,
+`PERF_UI_UNCHANGED_OVER_TARGET` names the average and the top groups. Then:
+
+- **Static scene content** (ground, buildings, props, map art, shadows) drawn
+  as UI nodes belongs in retained world objects: entities with sprites,
+  `api.geometry3d`, `api.instances3d`, or a retained image batch
+  (`api.ui.imageBatch.define` once, then a node naming it with `content`; see
+  [ui-components](ui-components.md)). Created once, they stay until changed.
+- **Republish UI only when its model changes.** Keep the root `@unone/ui`
+  built (`ui.screen`, frozen) from the last model and pass that same root to
+  `setRoot` until something on screen changes: a root already published is not
+  converted or checked again (`skipped_republishes` counts these calls). An
+  identical `@unone/ui` construction returns the previous frozen node, so
+  rebuild only the part whose data changed and the rest is reused.
+- **Labels that track entities** (name tags, health bars) go in components
+  with `follow={entity=id}`: the host moves them with their entity every frame,
+  and the game publishes them again only when their text changes (see
+  "Labels that follow an entity" in [ui-components](ui-components.md)).
+
+Measure again and compare `nodes_unchanged_per_tick` and the groups.
 
 ## Official production-player completion counters
 
@@ -939,6 +1004,8 @@ Web development players and the native developer endpoint accept the same strict
 ```
 
 Start after warmup and scenario reset; stop before resetting again. `sampling` defaults to false. Each start creates a new ID and clears core counters; starting while active fails. The first/last frame delimit the measured completed ticks. Stop freezes the window, removes the interrupt callback and leaves gameplay running. Lua update failure also ends sampling. Cached counts carry a separate current frame: counts can change after a window is stopped.
+
+A window also counts what the UI republished: `performance.presentation.ui` holds the window's publications, skipped republishes and published, unchanged, changed and new nodes, per tick and in total, with the top-level groups that republished the most unchanged nodes. These are counts, not times, and only a window counts them in a player (a publication outside one pays a flag check). A high `nodes_unchanged_per_tick` means the game rebuilds UI that did not change; see [UI rebuilt every frame](#ui-rebuilt-every-frame-perf_ui_unchanged_over_target) for what to do.
 
 `profile` and `memory` no longer require a full world snapshot or observation digest. Core counts include packed instance count and unencoded instance bytes. Core frame percentiles retain at most 1,024 samples, while totals span the window. Web host CPU distributions retain at most 2,048 samples, expose total tick/render counts, and separate input transfer, WASM tick/publication, JSON decode and rendering. Native currently returns `host_window: null`; its runtime windows and Lua samples are available, but renderer CPU data is a last-frame value. GPU metrics use their own asynchronous rolling window and are not added to CPU times. The legacy `bridge_ms` includes WASM execution and must not be interpreted as pure transport.
 

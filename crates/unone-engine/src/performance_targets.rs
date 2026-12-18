@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic},
-    performance::{PerformanceReport, SpanCost},
+    performance::{PerformanceReport, SpanCost, UiChurnReport},
 };
 
 /// What a project's measurements must stay under. Every target is optional;
@@ -45,6 +45,11 @@ pub struct PerformanceTargets {
     /// at the 95th percentile, by span name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub span_p95_ms: BTreeMap<String, f64>,
+    /// Most UI nodes a frame may republish unchanged, on average: nodes
+    /// `api.ui.setRoot` publishes again with the same id and the same content.
+    /// A count, so it is compared in debug builds and short runs too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_unchanged_nodes_per_frame: Option<f64>,
     /// Frames `verify` measures; undeclared means 600.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames: Option<NonZeroU64>,
@@ -85,6 +90,7 @@ pub fn validate(targets: Option<&PerformanceTargets>) -> Result<(), Box<Diagnost
     };
     milliseconds("p95_frame_ms".into(), targets.p95_frame_ms);
     milliseconds("startup_ms".into(), targets.startup_ms);
+    milliseconds("ui_unchanged_nodes_per_frame".into(), targets.ui_unchanged_nodes_per_frame);
     for (name, value) in &targets.span_p95_ms {
         milliseconds(format!("span_p95_ms.{name}"), Some(*value));
     }
@@ -161,6 +167,14 @@ pub fn review(report: &PerformanceReport, targets: Option<&PerformanceTargets>, 
     {
         out.push(growth_over(report, target));
     }
+    // Counts, not times: the same in any build and over any number of frames.
+    if let Some(target) = targets.ui_unchanged_nodes_per_frame
+        && let Some(ui) = ui_churn(report)
+        && let Some(measured) = ui.nodes_unchanged_per_tick
+        && measured > target
+    {
+        out.push(ui_unchanged_over(ui, measured, target));
+    }
     out
 }
 
@@ -192,11 +206,44 @@ fn top_spans(report: &PerformanceReport, key: impl Fn(&SpanCost) -> f64) -> Vec<
     spans
 }
 
+/// The UI churn the run counted, when it counted any.
+fn ui_churn(report: &PerformanceReport) -> Option<&UiChurnReport> {
+    report.presentation.as_ref().map(|presentation| &presentation.ui)
+}
+
+/// Where the unchanged UI nodes came from, most first: "'settlement-tag' (40
+/// top-level nodes like 'settlement-tag-557'): 120.0 a frame".
+fn unchanged_groups(ui: &UiChurnReport) -> String {
+    ui.top_unchanged
+        .iter()
+        .map(|group| {
+            let per_frame = group.nodes_unchanged_per_tick.map_or(String::new(), |count| format!(": {count:.1} a frame"));
+            match group.instances {
+                1 => format!("'{}'{per_frame}", group.group),
+                instances => format!("'{}' ({instances} top-level nodes like '{}'){per_frame}", group.group, group.example),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn undeclared(report: &PerformanceReport) -> Diagnostic {
+    let mut explanation = "The engine measured this run but does not know what fast enough is for this game, so it cannot say when to optimise. Declare `performance` in project.unone.json (p95_frame_ms, startup_ms, luau_heap_bytes, heap_growth_bytes_per_frame, span_p95_ms, ui_unchanged_nodes_per_frame) and perf, run and verify warn when a measurement misses one, naming where the time goes.".to_string();
+    let ui = ui_churn(report);
+    if let Some(ui) = ui
+        && let (Some(published), Some(unchanged)) = (ui.nodes_published_per_tick, ui.nodes_unchanged_per_tick)
+    {
+        explanation.push_str(&format!(
+            " The UI republished {published:.1} nodes a frame, {unchanged:.1} of them unchanged from the frame before."
+        ));
+        if !ui.top_unchanged.is_empty() {
+            explanation.push_str(&format!(" Most unchanged: {}.", unchanged_groups(ui)));
+        }
+    }
     let mut diagnostic = warning(
         "PERF_TARGETS_UNDECLARED",
         "No performance targets are declared".to_string(),
-        "The engine measured this run but does not know what fast enough is for this game, so it cannot say when to optimise. Declare `performance` in project.unone.json (p95_frame_ms, startup_ms, luau_heap_bytes, heap_growth_bytes_per_frame, span_p95_ms) and perf, run and verify warn when a measurement misses one, naming where the time goes.".to_string(),
+        explanation,
         json!({
             "frames": report.frames,
             "profile": report.profile,
@@ -204,6 +251,9 @@ fn undeclared(report: &PerformanceReport) -> Diagnostic {
             "startup_ms": startup_total(report),
             "luau_heap_bytes": report.luau_memory_bytes,
             "heap_growth_bytes_per_frame": report.luau_positive_heap_delta_bytes_per_frame,
+            "ui_nodes_published_per_frame": ui.and_then(|ui| ui.nodes_published_per_tick),
+            "ui_unchanged_nodes_per_frame": ui.and_then(|ui| ui.nodes_unchanged_per_tick),
+            "ui_top_unchanged": ui.map(|ui| &ui.top_unchanged),
         }),
     );
     diagnostic.suggested_actions.push(ActionSuggestion {
@@ -374,6 +424,47 @@ fn growth_over(report: &PerformanceReport, target: u64) -> Diagnostic {
     diagnostic
 }
 
+fn ui_unchanged_over(ui: &UiChurnReport, measured: f64, target: f64) -> Diagnostic {
+    let mut explanation = format!(
+        "Each frame republishes {:.1} UI nodes on average and {measured:.1} of them are the same as the frame before ({:.0}% of what it publishes, {} publications over {} frames).",
+        ui.nodes_published_per_tick.unwrap_or(0.0),
+        ui.unchanged_share.unwrap_or(0.0) * 100.0,
+        ui.publications,
+        ui.ticks
+    );
+    if !ui.top_unchanged.is_empty() {
+        explanation.push_str(&format!(" Most come from {}.", unchanged_groups(ui)));
+    }
+    explanation.push_str(
+        " Rebuilding what did not change is work the frame need not do: making the rebuild faster does not remove it, not rebuilding does.",
+    );
+    let mut diagnostic = warning(
+        "PERF_UI_UNCHANGED_OVER_TARGET",
+        format!("{measured:.1} unchanged UI nodes a frame is over the {target} target"),
+        explanation,
+        json!({"ui_unchanged_nodes_per_frame": measured, "target": target, "ui": ui}),
+    );
+    diagnostic.likely_causes.push("the game rebuilds its whole UI tree every frame and publishes it with api.ui.setRoot".to_string());
+    diagnostic.likely_causes.push("static scene art or entity labels are drawn as UI nodes".to_string());
+    for (action, description) in [
+        (
+            "retain_scene_content",
+            "Draw static scene content (ground, buildings, props, map art) as retained world objects: entities with sprites, api.geometry3d, api.instances3d, or a retained image batch (api.ui.imageBatch.define once, then a node that names it with `content`), instead of UI nodes rebuilt every frame.",
+        ),
+        (
+            "publish_on_change",
+            "Republish UI only when its model changes. Keep the frozen root @unone/ui built (ui.screen) and pass that same root to api.ui.setRoot until something on screen changes: a root already published is not converted or checked again (skipped_republishes counts it). Rebuild only the part whose data changed; identical @unone/ui constructions return the previous frozen nodes.",
+        ),
+        (
+            "follow_entities",
+            "Move labels and bars that track entities (name tags, health bars) to components with `follow = {entity = id}`: the host moves them with their entity every frame, so the game does not republish them while things move.",
+        ),
+    ] {
+        diagnostic.suggested_actions.push(suggestion(action, description.to_string()));
+    }
+    diagnostic
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +508,7 @@ mod tests {
             }],
             counters: Vec::new(),
             marks: Vec::new(),
+            presentation: None,
         }
     }
 
@@ -491,16 +583,96 @@ mod tests {
         assert_eq!(codes(&review(&report(5, 12.0, "release"), None, Review::Measure)), vec!["PERF_TARGETS_UNDECLARED"]);
     }
 
+    /// A report whose UI republished 300 nodes a frame, 290 of them unchanged.
+    fn churning(frames: u64, profile: &'static str) -> PerformanceReport {
+        let group = |group: &str, example: &str, instances: u64, unchanged: u64| crate::performance::UiChurnGroup {
+            group: group.to_string(),
+            example: example.to_string(),
+            instances,
+            nodes_published: unchanged,
+            nodes_unchanged: unchanged,
+            nodes_unchanged_per_tick: Some(unchanged as f64 / frames as f64),
+        };
+        let per_tick = |count: u64| Some(count as f64 / frames as f64);
+        let ui = UiChurnReport {
+            ticks: frames,
+            publications: frames,
+            skipped_republishes: 0,
+            nodes_published: 300 * frames,
+            nodes_unchanged: 290 * frames,
+            nodes_changed: 10 * frames,
+            nodes_new: 0,
+            publications_per_tick: per_tick(frames),
+            nodes_published_per_tick: per_tick(300 * frames),
+            nodes_unchanged_per_tick: per_tick(290 * frames),
+            nodes_changed_per_tick: per_tick(10 * frames),
+            nodes_new_per_tick: Some(0.0),
+            unchanged_share: Some(290.0 / 300.0),
+            top_unchanged: vec![
+                group("settlement-tag", "settlement-tag-557", 40, 120 * frames),
+                group("main-nav-dock", "main-nav-dock", 1, 31 * frames),
+            ],
+            unlisted_unchanged: 0,
+        };
+        PerformanceReport { presentation: Some(crate::performance::PresentationChurn { ui }), ..report(frames, 12.0, profile) }
+    }
+
+    #[test]
+    fn unchanged_ui_over_its_target_says_what_to_retain_in_any_build_and_run() {
+        let targets = PerformanceTargets { ui_unchanged_nodes_per_frame: Some(50.0), ..Default::default() };
+        // Counts mean the same in a debug build and over a few frames.
+        for (frames, profile, asked) in
+            [(600, "release", Review::Measure), (10, "debug", Review::Measure), (10, "release", Review::Run), (1, "debug", Review::Run)]
+        {
+            let found = review(&churning(frames, profile), Some(&targets), asked);
+            let ui = found.iter().find(|d| d.code == "PERF_UI_UNCHANGED_OVER_TARGET").unwrap_or_else(|| panic!("{found:?}"));
+            assert!(missed(&found));
+            assert_eq!(ui.facts["ui_unchanged_nodes_per_frame"], json!(290.0));
+            assert!(ui.summary.starts_with("290.0 unchanged UI nodes a frame"), "{}", ui.summary);
+            assert!(
+                ui.explanation.contains("'settlement-tag' (40 top-level nodes like 'settlement-tag-557'): 120.0 a frame"),
+                "{}",
+                ui.explanation
+            );
+            assert!(ui.explanation.contains("'main-nav-dock': 31.0 a frame"), "{}", ui.explanation);
+            let actions: Vec<&str> = ui.suggested_actions.iter().map(|action| action.action.as_str()).collect();
+            assert_eq!(actions, ["retain_scene_content", "publish_on_change", "follow_entities"]);
+            assert!(ui.suggested_actions[0].description.contains("api.instances3d"));
+        }
+        // Under the target, or not measured: nothing to say.
+        let met = PerformanceTargets { ui_unchanged_nodes_per_frame: Some(300.0), ..Default::default() };
+        assert!(review(&churning(600, "release"), Some(&met), Review::Measure).is_empty());
+        assert!(review(&report(600, 12.0, "release"), Some(&targets), Review::Measure).is_empty());
+    }
+
+    #[test]
+    fn an_undeclared_project_is_shown_its_ui_churn() {
+        let found = review(&churning(600, "release"), None, Review::Measure);
+        assert_eq!(codes(&found), vec!["PERF_TARGETS_UNDECLARED"]);
+        assert_eq!(found[0].facts["ui_unchanged_nodes_per_frame"], json!(290.0));
+        assert_eq!(found[0].facts["ui_nodes_published_per_frame"], json!(300.0));
+        assert_eq!(found[0].facts["ui_top_unchanged"][0]["group"], "settlement-tag");
+        assert!(found[0].explanation.contains("300.0 nodes a frame, 290.0 of them unchanged"), "{}", found[0].explanation);
+        assert!(found[0].explanation.contains("ui_unchanged_nodes_per_frame"), "{}", found[0].explanation);
+        // Without counts the facts say so instead of guessing.
+        let plain = review(&report(600, 12.0, "release"), None, Review::Measure);
+        assert_eq!(plain[0].facts["ui_unchanged_nodes_per_frame"], serde_json::Value::Null);
+    }
+
     #[test]
     fn unreachable_targets_are_refused() {
         assert!(validate(None).is_ok());
         assert!(validate(Some(&PerformanceTargets { p95_frame_ms: Some(8.0), ..Default::default() })).is_ok());
+        assert!(validate(Some(&PerformanceTargets { ui_unchanged_nodes_per_frame: Some(0.5), ..Default::default() })).is_ok());
         for bad in [
             PerformanceTargets { p95_frame_ms: Some(0.0), ..Default::default() },
             PerformanceTargets { startup_ms: Some(-1.0), ..Default::default() },
             PerformanceTargets { luau_heap_bytes: Some(0), ..Default::default() },
             PerformanceTargets { span_p95_ms: BTreeMap::from([(String::new(), 1.0)]), ..Default::default() },
             PerformanceTargets { span_p95_ms: BTreeMap::from([("ai".to_string(), f64::NAN)]), ..Default::default() },
+            PerformanceTargets { ui_unchanged_nodes_per_frame: Some(0.0), ..Default::default() },
+            PerformanceTargets { ui_unchanged_nodes_per_frame: Some(-3.0), ..Default::default() },
+            PerformanceTargets { ui_unchanged_nodes_per_frame: Some(f64::INFINITY), ..Default::default() },
         ] {
             assert_eq!(validate(Some(&bad)).unwrap_err().code, "PERFORMANCE_TARGET_INVALID", "{bad:?}");
         }

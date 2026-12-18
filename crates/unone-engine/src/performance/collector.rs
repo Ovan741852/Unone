@@ -148,6 +148,7 @@ impl PerformanceCollector {
             spans: Vec::new(),
             counters: Vec::new(),
             marks: Vec::new(),
+            presentation: None,
         }
     }
 
@@ -212,6 +213,7 @@ fn empty_report(counts: FrameCounts, luau_memory_bytes: usize, budget_ms: f64) -
         spans: Vec::new(),
         counters: Vec::new(),
         marks: Vec::new(),
+        presentation: None,
     }
 }
 

@@ -150,6 +150,9 @@ struct Publisher {
     stamps: Cell<u64>,
     // Unchanged frozen subtrees (the UI package freezes its nodes) convert once.
     conversion: RefCell<UiConversionCache>,
+    // What each publication repeats of the one before, while measured.
+    #[cfg(feature = "preview-tools")]
+    churn: Rc<RefCell<super::super::ui_churn::UiChurn>>,
 }
 
 impl Publisher {
@@ -163,6 +166,8 @@ impl Publisher {
             published: RefCell::new(None),
             stamps: Cell::new(0_u64),
             conversion: RefCell::new(UiConversionCache::default()),
+            #[cfg(feature = "preview-tools")]
+            churn: Rc::clone(&state.ui_churn),
         }
     }
 
@@ -183,6 +188,8 @@ impl Publisher {
             _ => None,
         };
         if self.is_published(root.as_ref()) {
+            #[cfg(feature = "preview-tools")]
+            self.churn.borrow_mut().skipped();
             return Ok(true);
         }
         let value = self.convert(lua, value)?;
@@ -190,6 +197,13 @@ impl Publisher {
             Ok(tree) => tree,
             Err(error) => return self.refuse(error),
         };
+        #[cfg(feature = "preview-tools")]
+        {
+            let mut churn = self.churn.borrow_mut();
+            if churn.counting() {
+                churn.publish(self.ui.borrow().as_deref(), &tree);
+            }
+        }
         self.stamps.set(self.stamps.get() + 1);
         tree.publication = self.stamps.get();
         *self.published.borrow_mut() = root.map(|root| (root, self.stamps.get()));

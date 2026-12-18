@@ -207,6 +207,7 @@ impl EngineRuntime {
         if !update_returned {
             self.script.lua.remove_interrupt();
             profiling::state(&self.script.lua).borrow_mut().active = false;
+            self.cells.ui_churn.borrow_mut().stop_window();
         }
         let script = self.apply_error_policy(script);
         if let Err(error) = &script {
@@ -331,6 +332,8 @@ impl EngineRuntime {
         started: Instant,
         allocated_before: usize,
     ) {
+        #[cfg(feature = "preview-tools")]
+        self.cells.ui_churn.borrow_mut().tick();
         #[cfg(feature = "preview-tools")]
         let record = {
             let p = profiling::state(&self.script.lua);

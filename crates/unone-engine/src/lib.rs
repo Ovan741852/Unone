@@ -205,7 +205,8 @@ pub use layout::{
 };
 pub use performance::{
     CounterTotal, FrameCounts, FrameSpan, MAX_FRAME_SPANS, MAX_PROFILE_MARKS, MAX_SLOWEST_FRAMES, PerformanceReport, PhaseCost,
-    ProfileMark, ProfileMarksUpdate, SlowestFrame, SpanCost, StartupCost, to_markdown as performance_markdown,
+    PresentationChurn, ProfileMark, ProfileMarksUpdate, SlowestFrame, SpanCost, StartupCost, UiChurnGroup, UiChurnReport,
+    to_markdown as performance_markdown,
 };
 pub use performance_targets::{
     DEFAULT_MEASURED_FRAMES, MIN_COMPARED_FRAMES, PerformanceTargets, Review as PerformanceReview, missed as performance_targets_missed,

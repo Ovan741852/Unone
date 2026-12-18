@@ -175,6 +175,7 @@ impl EngineRuntime {
             )));
         }
         self.performance = PerformanceCollector::default();
+        self.cells.ui_churn.borrow_mut().start_window();
         #[cfg(feature = "jobs")]
         self.cells.jobs.borrow_mut().profile_start();
         profiling::start(&self.script.lua, self.cells.world.borrow().frame, sampling);
@@ -186,6 +187,7 @@ impl EngineRuntime {
         self.cells.jobs.borrow_mut().profile_stop();
         self.script.lua.remove_interrupt();
         profiling::state(&self.script.lua).borrow_mut().active = false;
+        self.cells.ui_churn.borrow_mut().stop_window();
     }
 
     /// The measurement window, the frame costs and what build measured them.
