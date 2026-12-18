@@ -84,5 +84,116 @@
         }
       ]
     }
+  },
+  "fx_kinds": {
+    "parity_ring": {
+      "clock": "engine",
+      "max_alive": 4,
+      "life": 0.6,
+      "fade": {
+        "in": 0.04,
+        "out": 0.25
+      },
+      "params": {
+        "reach": 3,
+        "to": [
+          1,
+          0,
+          0
+        ]
+      },
+      "parts": {
+        "ring": {
+          "shape": {
+            "kind": "ring",
+            "segments": 24,
+            "ripple_count": 5
+          },
+          "radius": {
+            "keys": [
+              [
+                0,
+                0.2
+              ],
+              [
+                0.45,
+                "$reach",
+                "ease_out"
+              ]
+            ],
+            "wave": {
+              "amount": 0.05,
+              "period": 0.2
+            }
+          },
+          "width": {
+            "keys": [
+              [
+                0,
+                0.4
+              ],
+              [
+                0.6,
+                0.05
+              ]
+            ]
+          },
+          "ripple": {
+            "value": 0.1,
+            "jitter": {
+              "amount": 0.05,
+              "every": 0.05
+            }
+          },
+          "color": [
+            0.6,
+            0.9,
+            1.6
+          ],
+          "material": {
+            "blend": "additive"
+          }
+        },
+        "dart": {
+          "shape": {
+            "kind": "ribbon",
+          "source": "trail",
+            "stations": 8
+          },
+          "path": {
+            "kind": "throw",
+            "to": "$to",
+            "arrive": 0.5,
+            "height": 1
+          },
+          "width": {
+            "value": 0.1,
+            "over_length": [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                0
+              ]
+            ]
+          },
+          "alpha": {
+            "keys": [
+              [
+                0,
+                0
+              ],
+              [
+                0.1,
+                1,
+                "smooth"
+              ]
+            ]
+          }
+        }
+      }
+    }
   }
 }

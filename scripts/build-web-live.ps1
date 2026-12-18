@@ -121,6 +121,12 @@ if ($Player) {
     $featureArgs = @('--no-default-features')
     if ($features.Count) { $featureArgs += @('--features', ($features -join ',')) }
     $env:RUSTFLAGS = (($exports | ForEach-Object { "-C link-arg=--export=unone_web_$_" }) -join ' ') + ' -C link-arg=-sENVIRONMENT=web -C link-arg=-sALLOW_MEMORY_GROWTH=1 -C link-arg=-sASSERTIONS=1'
+    # Emscripten's default stack is 64 KiB and lies just above static data, so an overflow silently overwrites
+    # vtables and fails later as "null function or function signature mismatch". Reading one large scene took
+    # 35 KiB before fx_kinds and more than 64 KiB with one (2026-12-19). The development player also checks every
+    # stack move, so an overflow there stops at once and says so.
+    $env:RUSTFLAGS += ' -C link-arg=-sSTACK_SIZE=1048576'
+    if ($Development) { $env:RUSTFLAGS += ' -C link-arg=-sSTACK_OVERFLOW_CHECK=2' }
     cargo build --manifest-path (Join-Path $repoRoot 'crates/unone-player/Cargo.toml') --target-dir (Join-Path $repoRoot 'target/player') --release --target wasm32-unknown-emscripten @featureArgs
     if ($LASTEXITCODE -ne 0) { throw 'Player release build failed; no debug fallback is allowed.' }
     $releaseRoot = Join-Path $repoRoot 'target/player/wasm32-unknown-emscripten/release'
