@@ -828,6 +828,11 @@ local zeroed=ui.text(props)
 props.rect={x=0,y=-0,width=4,height=2}
 assert(ui.text(props).rect~=zeroed.rect,'-0 is not 0 when sharing either')
 assert(ui.text({id='other',text='12',rect=props.rect,style=props.style}).style~=faded.style,'another id shares nothing')
+local dropped=ui.text({id='moving',text='12',rect={x=0,y=0,width=4,height=2}})
+assert(dropped.style.color==nil and dropped.style.padding==nil and dropped.style.font_size==2,
+ 'a key the props no longer have is gone from the rebuilt node')
+local trimmed=ui.text({id='moving',text='12',rect={x=0,y=0,width=4}})
+assert(trimmed.rect.height==nil and trimmed.rect.width==4,'and so is one gone from a nested table')
 -- A copy stopped by a failed check leaves nothing behind for the next one.
 local cyclic={1,1,1};cyclic[4]=cyclic
 local ok,problem=pcall(ui.text,{id='bad',rect=R,style={color=cyclic}})

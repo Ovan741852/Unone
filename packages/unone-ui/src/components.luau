@@ -200,10 +200,12 @@ local function copyVisit(item: any, depth: number, hint: any): (any, number, boo
     if isManagedNode(item) then return item,0,true end
     assert(not copyActive[item], "UI_COMPONENT_COPY: cyclic UI data")
     copyActive[item] = true
-    local result: any = {}
+    -- The last result's table here usually has the same keys: start from a
+    -- copy of it, already sized for them, rather than grow a table key by key.
+    local hints = if type(hint)=="table" then hint else nil
+    local result: any = if hints~=nil then table.clone(hints) else {}
     local childDepth = depth+1
     local height,managed = 0,false
-    local hints = if type(hint)=="table" then hint else nil
     for key, child in pairs(item) do
         assert(type(key)=="string" or type(key)=="number", "UI_COMPONENT_COPY: invalid table key")
         if key=="children" then dense(child,"children") end
@@ -222,6 +224,11 @@ local function copyVisit(item: any, depth: number, hint: any): (any, number, boo
                 "UI_COMPONENT_COPY: only portable UI data can be copied")
             result[key] = child
             height=math.max(height,1)
+        end
+    end
+    if hints~=nil then
+        for key in pairs(result) do
+            if rawget(item,key)==nil then result[key] = nil end
         end
     end
     copyActive[item] = nil
