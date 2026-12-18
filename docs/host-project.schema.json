@@ -219,6 +219,16 @@
       ],
       "type": "string"
     },
+    "BytecodeEncoding": {
+      "description": "How a bytecode file is stored.",
+      "oneOf": [
+        {
+          "const": "zlib",
+          "description": "zlib (RFC 1950); core inflates it to `byte_length` bytes.",
+          "type": "string"
+        }
+      ]
+    },
     "Camera2DData": {
       "additionalProperties": false,
       "properties": {
@@ -1982,9 +1992,21 @@
       "description": "Declares the precompiled entry script in a host payload in place of `script`.",
       "properties": {
         "byte_length": {
+          "description": "Length of the bytecode itself, after any decoding.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BytecodeEncoding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the file is stored; absent: the bytecode as it is."
         },
         "format": {
           "description": "Compiler identity; must equal the loading runtime's `script_bytecode_format`.",
@@ -2021,9 +2043,21 @@
       "description": "Declares precompiled modules in a host payload in place of `script_modules`.\nOne file holds every module's chunk, back to back in key order.",
       "properties": {
         "byte_length": {
+          "description": "Length of the bytecode itself, after any decoding.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BytecodeEncoding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the file is stored; absent: the bytecode as it is."
         },
         "format": {
           "description": "Compiler identity; must equal the loading runtime's `script_bytecode_format`.",

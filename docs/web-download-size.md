@@ -12,6 +12,7 @@ the startup images plus what the game draws, not the whole export directory.
 | Download before the first frame | Fewer or smaller images in the main scene, its particle effects and the image plan's `startup` groups | |
 | Decoded memory | Smaller image dimensions: every decoded pixel costs 4 bytes whatever the file format | WebP, bundles |
 | Audio | `.mp3` or `.flac` sources ([import pipeline](import-pipeline.md)) | |
+| Script bytecode | Nothing: a production export stores it zlib-compressed and core inflates it ([script modules](script-modules.md#hosts)) | |
 
 The official players have no GPU-compressed textures (KTX2, Basis).
 

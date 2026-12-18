@@ -36,9 +36,9 @@ Development exports keep source for hot reload and script digests. Bytecode keep
 line information, so runtime errors name the same chunk and line as source.
 Measured on Populous R18 (84 MB source, 62 MB bytecode): compiling took 1.5 s
 natively at every load, and the JSON payload parse alone peaked at +206 MB.
-The local measurement server supports gzip transport; production hosting must
-configure compression itself. Compression reduces transfer size, not script
-computation cost.
+Both files are stored zlib-compressed and core inflates them, so they download
+compressed from any host (a host sends `.luaubc` as an unknown type, without
+compression). Compression reduces transfer size, not script computation cost.
 
 The important release guarantees are the selected production feature set,
 absence of developer ABI/UI, hash-verified files, actual exported-host replay

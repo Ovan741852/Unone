@@ -536,7 +536,11 @@ mod tests {
         assert_eq!(payload["config"]["runtime_packages"], serde_json::to_value(&packages).unwrap());
         // A production export ships production bytecode instead of entry source.
         assert!(payload.get("script").is_none());
-        let bytecode = fs::read(output.join("content").join(payload["script_bytecode"]["source"].as_str().unwrap())).unwrap();
+        // Stored zlib-compressed: hosts send it as it is, and core inflates it.
+        let stored = fs::read(output.join("content").join(payload["script_bytecode"]["source"].as_str().unwrap())).unwrap();
+        assert_eq!(payload["script_bytecode"]["encoding"], "zlib");
+        let bytecode = miniz_oxide::inflate::decompress_to_vec_zlib(&stored).unwrap();
+        assert!(stored.len() < bytecode.len());
         assert_eq!(payload["script_bytecode"]["byte_length"], bytecode.len());
         assert!(payload["script_bytecode"]["format"].as_str().unwrap().contains("/o2/t0/"));
 
@@ -587,7 +591,10 @@ mod tests {
         let payload = serde_json::from_slice::<Value>(&fs::read(output.join("content/project.json")).unwrap()).unwrap();
         assert!(payload.get("script_modules").is_none());
         let decl = &payload["script_module_bytecode"];
-        let bytes = fs::read(output.join("content").join(decl["source"].as_str().unwrap())).unwrap();
+        assert_eq!(decl["encoding"], "zlib");
+        let bytes =
+            miniz_oxide::inflate::decompress_to_vec_zlib(&fs::read(output.join("content").join(decl["source"].as_str().unwrap())).unwrap())
+                .unwrap();
         assert_eq!(decl["byte_length"], bytes.len());
         assert_eq!(decl["format"], payload["script_bytecode"]["format"]);
         let lengths = decl["modules"].as_object().unwrap();

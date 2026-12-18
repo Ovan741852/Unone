@@ -211,8 +211,7 @@ impl HostProject {
                 let bytes = data.remove(crate::SCRIPT_BYTECODE_DATA_ID).ok_or_else(|| {
                     invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_BYTECODE_DATA_ID))
                 })?;
-                crate::script_bytecode::admit(decl, &bytes).map_err(invalid)?;
-                Ok(Some(bytes))
+                Ok(Some(crate::script_bytecode::admit(decl, bytes).map_err(invalid)?))
             }
             None if data.contains_key(crate::SCRIPT_BYTECODE_DATA_ID) => {
                 Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged bytecode needs a script_bytecode declaration".into()))
@@ -232,7 +231,7 @@ impl HostProject {
                 let bytes = data.remove(crate::SCRIPT_MODULE_BYTECODE_DATA_ID).ok_or_else(|| {
                     invalid(format!("SCRIPT_BYTECODE_MISSING: stage {} as {}", decl.source, crate::SCRIPT_MODULE_BYTECODE_DATA_ID))
                 })?;
-                crate::script_bytecode::admit_modules(decl, &bytes).map_err(invalid)
+                crate::script_bytecode::admit_modules(decl, bytes).map_err(invalid)
             }
             None if data.contains_key(crate::SCRIPT_MODULE_BYTECODE_DATA_ID) => {
                 Err(invalid("SCRIPT_BYTECODE_UNDECLARED: staged module bytecode needs a script_module_bytecode declaration".into()))

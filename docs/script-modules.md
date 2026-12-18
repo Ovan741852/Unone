@@ -70,9 +70,16 @@ path order, and declares it in place of `script_modules`:
   "source": "script-modules.luaubc",
   "format": "<same compiler identity as script_bytecode>",
   "byte_length": 18342,
-  "modules": {"shared.luau": 412, "world/terrain.luau": 17930}
+  "modules": {"shared.luau": 412, "world/terrain.luau": 17930},
+  "encoding": "zlib"
 }
 ```
+
+Both bytecode files are stored zlib-compressed (`"encoding": "zlib"`), because
+static hosts send a file of unknown type uncompressed and bytecode shrinks to
+about a third. `byte_length` and the module lengths count the bytecode itself.
+Hosts stage the file as it is; core inflates it and checks it inflates to
+exactly `byte_length`. A declaration without `encoding` means plain bytecode.
 
 The player stages the file beside the payload as `unone:script-module-bytecode`
 (hosts list what to stage with `HostProject::staged_files` or, on the Web,

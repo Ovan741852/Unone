@@ -235,10 +235,15 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
     let mut sources = json!({"entry_sha256": digest(source.as_bytes())});
     let compiled = unone_engine::compile_production_script(&source, native_codegen)
         .map_err(|error| anyhow::anyhow!(coded!("SCRIPT_COMPILE_FAILED", "{error}")))?;
-    let decl =
-        unone_engine::ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len() };
+    // Shipped zlib-compressed: hosts send `.luaubc` uncompressed, and core inflates it.
+    let decl = unone_engine::ScriptBytecodeDecl {
+        source: "script.luaubc".into(),
+        format: compiled.format,
+        byte_length: compiled.bytes.len(),
+        encoding: Some(unone_engine::BytecodeEncoding::Zlib),
+    };
     payload["script_bytecode"] = serde_json::to_value(&decl)?;
-    let mut bytecode_files = vec![(decl.source, compiled.bytes)];
+    let mut bytecode_files = vec![(decl.source, unone_engine::encode_bytecode(&compiled.bytes))];
     if let Some(modules) = payload.as_object_mut().and_then(|p| p.remove("script_modules")) {
         let modules: std::collections::BTreeMap<String, String> = serde_json::from_value(modules)?;
         sources["modules"] =
@@ -250,9 +255,10 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
             format: compiled.format,
             byte_length: compiled.bytes.len(),
             modules: compiled.modules,
+            encoding: Some(unone_engine::BytecodeEncoding::Zlib),
         };
         payload["script_module_bytecode"] = serde_json::to_value(&decl)?;
-        bytecode_files.push((decl.source, compiled.bytes));
+        bytecode_files.push((decl.source, unone_engine::encode_bytecode(&compiled.bytes)));
     }
     let encoded = serde_json::to_vec(&payload)?;
     unone_engine::HostProject::parse(&encoded).map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;

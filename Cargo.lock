@@ -3227,6 +3227,7 @@ dependencies = [
  "clap",
  "jsonschema",
  "libc",
+ "miniz_oxide 0.8.9",
  "png",
  "pollster",
  "resvg",
@@ -3247,6 +3248,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64",
+ "miniz_oxide 0.8.9",
  "mlua",
  "mp3lame-encoder",
  "png",

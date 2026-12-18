@@ -15,8 +15,9 @@ pub use script_data::string_literal_texts;
 mod input_actions;
 mod suggest;
 pub use script_bytecode::{
-    MAX_SCRIPT_BYTECODE_BYTES, SCRIPT_BYTECODE_DATA_ID, SCRIPT_MODULE_BYTECODE_DATA_ID, ScriptBytecode, ScriptBytecodeDecl,
-    ScriptModuleBytecode, ScriptModuleBytecodeDecl, compile_production_modules, compile_production_script, script_bytecode_format,
+    BytecodeEncoding, MAX_SCRIPT_BYTECODE_BYTES, SCRIPT_BYTECODE_DATA_ID, SCRIPT_MODULE_BYTECODE_DATA_ID, ScriptBytecode,
+    ScriptBytecodeDecl, ScriptModuleBytecode, ScriptModuleBytecodeDecl, compile_production_modules, compile_production_script,
+    encode_bytecode, script_bytecode_format,
 };
 mod shader;
 mod sprite_appearance;

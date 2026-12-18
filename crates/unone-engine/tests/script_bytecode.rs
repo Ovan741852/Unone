@@ -3,12 +3,12 @@
 //! length. Production parity runs on a production feature set:
 //! cargo test -p unone-engine --no-default-features --features all-systems --test script_bytecode
 use std::collections::BTreeMap;
+#[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
+use unone_engine::{BytecodeEncoding, InputFrame, encode_bytecode, observation_digest};
 use unone_engine::{
     HostProject, SCRIPT_BYTECODE_DATA_ID, SCRIPT_MODULE_BYTECODE_DATA_ID, ScriptBytecodeDecl, ScriptModuleBytecodeDecl,
     compile_production_modules, compile_production_script,
 };
-#[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
-use unone_engine::{InputFrame, observation_digest};
 
 const SCRIPT: &str = "local n=0\nreturn {start=function(api) api.observation.set('n',0) end,\nupdate=function(api,dt)\n n=n+dt*3.5\n for i=1,10 do n=(n*1.000001+i)%1000 end\n api.observation.set('n',n)\n if n>990 then error('overflow') end\nend}";
 
@@ -42,7 +42,12 @@ fn a_leading_tab_is_source_text_not_bytecode() {
 #[test]
 fn undeclared_or_doubly_declared_bytecode_is_rejected() {
     let compiled = compile_production_script(SCRIPT, false).unwrap();
-    let decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format.clone(), byte_length: compiled.bytes.len() };
+    let decl = ScriptBytecodeDecl {
+        source: "script.luaubc".into(),
+        format: compiled.format.clone(),
+        byte_length: compiled.bytes.len(),
+        encoding: None,
+    };
     assert!(error(load(SCRIPT, None, staged(&compiled.bytes))).contains("SCRIPT_BYTECODE_UNDECLARED"));
     assert!(error(load(SCRIPT, Some(&decl), staged(&compiled.bytes))).contains("declare either script or script_bytecode"));
     assert!(error(load("", Some(&decl), BTreeMap::new())).contains("SCRIPT_BYTECODE_MISSING"));
@@ -53,7 +58,8 @@ fn undeclared_or_doubly_declared_bytecode_is_rejected() {
 fn developer_and_preview_players_load_source_only() {
     assert_eq!(unone_engine::script_bytecode_format(), None);
     let compiled = compile_production_script(SCRIPT, false).unwrap();
-    let decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len() };
+    let decl =
+        ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format, byte_length: compiled.bytes.len(), encoding: None };
     assert!(error(load("", Some(&decl), staged(&compiled.bytes))).contains("SCRIPT_BYTECODE_UNSUPPORTED"));
 }
 
@@ -62,7 +68,12 @@ fn developer_and_preview_players_load_source_only() {
 fn precompiled_entry_matches_source_every_frame_including_errors() {
     let compiled = compile_production_script(SCRIPT, cfg!(feature = "native-codegen")).unwrap();
     assert_eq!(unone_engine::script_bytecode_format().as_deref(), Some(compiled.format.as_str()));
-    let decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format.clone(), byte_length: compiled.bytes.len() };
+    let decl = ScriptBytecodeDecl {
+        source: "script.luaubc".into(),
+        format: compiled.format.clone(),
+        byte_length: compiled.bytes.len(),
+        encoding: None,
+    };
     let mut source = load(SCRIPT, None, BTreeMap::new()).ok().expect("load");
     let mut bytecode = load("", Some(&decl), staged(&compiled.bytes)).ok().expect("load");
     let idle = InputFrame::default();
@@ -82,7 +93,12 @@ fn precompiled_entry_matches_source_every_frame_including_errors() {
 #[test]
 fn players_reject_bytecode_from_another_compiler_or_a_truncated_download() {
     let compiled = compile_production_script(SCRIPT, cfg!(feature = "native-codegen")).unwrap();
-    let decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: compiled.format.clone(), byte_length: compiled.bytes.len() };
+    let decl = ScriptBytecodeDecl {
+        source: "script.luaubc".into(),
+        format: compiled.format.clone(),
+        byte_length: compiled.bytes.len(),
+        encoding: None,
+    };
     let other = ScriptBytecodeDecl { format: compiled.format.replace("/o2/", "/o1/"), ..decl.clone() };
     assert!(error(load("", Some(&other), staged(&compiled.bytes))).contains("SCRIPT_BYTECODE_INCOMPATIBLE"));
     assert!(error(load("", Some(&decl), staged(&compiled.bytes[..compiled.bytes.len() - 1]))).contains("SCRIPT_BYTECODE_INVALID"));
@@ -120,6 +136,7 @@ fn compiled_modules() -> (ScriptModuleBytecodeDecl, Vec<u8>) {
         format: compiled.format,
         byte_length: compiled.bytes.len(),
         modules: compiled.modules,
+        encoding: None,
     };
     (decl, compiled.bytes)
 }
@@ -143,7 +160,7 @@ fn modules_compile_back_to_back_in_key_order_and_name_a_broken_module() {
 #[test]
 fn a_payload_names_every_file_its_host_stages() {
     let (decl, _) = compiled_modules();
-    let entry = ScriptBytecodeDecl { source: "script.luaubc".into(), format: decl.format.clone(), byte_length: 1 };
+    let entry = ScriptBytecodeDecl { source: "script.luaubc".into(), format: decl.format.clone(), byte_length: 1, encoding: None };
     let mut value = modules_payload(Some(&entry), false, Some(&decl));
     value["data_assets"] = serde_json::json!([{"id":"map","source":"data/map.bin","loader":"bytes"}]);
     let project = HostProject::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
@@ -177,7 +194,8 @@ fn developer_and_preview_players_load_module_source_only() {
 #[test]
 fn precompiled_modules_match_source_every_frame_including_errors() {
     let entry = compile_production_script(MAIN, cfg!(feature = "native-codegen")).unwrap();
-    let entry_decl = ScriptBytecodeDecl { source: "script.luaubc".into(), format: entry.format.clone(), byte_length: entry.bytes.len() };
+    let entry_decl =
+        ScriptBytecodeDecl { source: "script.luaubc".into(), format: entry.format.clone(), byte_length: entry.bytes.len(), encoding: None };
     let (decl, bytes) = compiled_modules();
     let mut data = staged(&entry.bytes);
     data.extend(staged_modules(&bytes));
@@ -215,4 +233,41 @@ fn players_reject_module_bytecode_from_another_compiler_or_a_bad_layout() {
     empty.modules.insert("world/counter.luau".into(), bytes.len());
     let message = rejected(&empty, &bytes);
     assert!(message.contains("SCRIPT_BYTECODE_INVALID") && message.contains("shared.luau"), "{message}");
+}
+
+#[cfg(not(any(feature = "dev-tools", feature = "preview-tools")))]
+#[test]
+fn zlib_stored_bytecode_runs_as_the_bytecode_it_holds() {
+    let entry = compile_production_script(MAIN, cfg!(feature = "native-codegen")).unwrap();
+    let plain =
+        ScriptBytecodeDecl { source: "script.luaubc".into(), format: entry.format.clone(), byte_length: entry.bytes.len(), encoding: None };
+    let zlib = ScriptBytecodeDecl { encoding: Some(BytecodeEncoding::Zlib), ..plain.clone() };
+    let (modules, module_bytes) = compiled_modules();
+    let zlib_modules = ScriptModuleBytecodeDecl { encoding: Some(BytecodeEncoding::Zlib), ..modules.clone() };
+    let (stored, stored_modules) = (encode_bytecode(&entry.bytes), encode_bytecode(&module_bytes));
+    let mut plain_data = staged(&entry.bytes);
+    plain_data.extend(staged_modules(&module_bytes));
+    let mut zlib_data = staged(&stored);
+    zlib_data.extend(staged_modules(&stored_modules));
+    let mut expected = load_value(&modules_payload(Some(&plain), false, Some(&modules)), plain_data).ok().expect("load");
+    let mut actual = load_value(&modules_payload(Some(&zlib), false, Some(&zlib_modules)), zlib_data).ok().expect("load");
+    let idle = InputFrame::default();
+    let mut ticks = 0;
+    loop {
+        let (a, b) = (expected.tick_with_input(&idle), actual.tick_with_input(&idle));
+        assert_eq!(a.as_ref().err().map(|d| &d.explanation), b.as_ref().err().map(|d| &d.explanation));
+        if a.is_err() {
+            break;
+        }
+        assert_eq!(observation_digest(&expected.observe()).unwrap(), observation_digest(&actual.observe()).unwrap());
+        ticks += 1;
+    }
+    assert!(ticks > 5, "the fixture runs a while before its scripted error");
+    // Bytes that are not what the declaration says are refused, not run.
+    let mut both = staged(&entry.bytes);
+    both.extend(staged_modules(&stored_modules));
+    assert!(error(load_value(&modules_payload(Some(&zlib), false, Some(&zlib_modules)), both)).contains("SCRIPT_BYTECODE_INVALID"));
+    let mut both = staged(&stored);
+    both.extend(staged_modules(&stored_modules[..stored_modules.len() - 1]));
+    assert!(error(load_value(&modules_payload(Some(&zlib), false, Some(&zlib_modules)), both)).contains("SCRIPT_BYTECODE_INVALID"));
 }

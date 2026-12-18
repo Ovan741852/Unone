@@ -597,7 +597,8 @@ mod tests {
             let payload: Value = serde_json::from_slice(&fs::read(output.join("content/project.json")).unwrap()).unwrap();
             assert!(payload.get("script").is_none() && payload.get("script_modules").is_none());
             assert!(payload["script_bytecode"]["format"].as_str().unwrap().contains(level));
-            let modules = fs::read(output.join("content/script-modules.luaubc")).unwrap();
+            let modules =
+                miniz_oxide::inflate::decompress_to_vec_zlib(&fs::read(output.join("content/script-modules.luaubc")).unwrap()).unwrap();
             assert_eq!(payload["script_module_bytecode"]["modules"], json!({"a.luau": modules.len()}));
             // The package manifest lists the bytecode, so the player verifies and loads it.
             let manifest: Value = serde_json::from_slice(&fs::read(output.join("export.json")).unwrap()).unwrap();
