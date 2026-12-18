@@ -459,8 +459,27 @@ root costs only what changed: every frozen node `setRoot` is given again at
 the same place keeps the check it passed, so one changed text converts and
 checks that text and the components above it, not the rest of the screen (see
 [what a republish costs](profiling.md#what-a-republish-costs)).
-Numbers compare exactly (0 and -0 differ), and a live virtual handle matches
-only itself. Results are remembered weakly: nothing the author dropped is kept.
+Results are remembered weakly: nothing the author dropped is kept.
+
+What makes a node come back unchanged: the same constructor, the same ID, and
+props equal to the last ones for that ID. Numbers compare exactly (0 and -0
+differ), plain tables by their contents, and a node from the kit by identity
+(the same frozen node). A live virtual handle matches only itself (rawequal),
+never a table with the same contents. `virtualList` and `virtualGrid` called
+again with the same ID, keys, sizes and options, whose visible rows render
+the same, return the very same handle; later rows render with the latest
+call's `items` and `renderItem`. So a window holding a list, and the screen
+holding the window, come back unchanged too, and the game can skip `setRoot`.
+Other keys, sizes, options or visible rows make a new handle, and so a new
+holder. `scrollView` comes back like any other constructor.
+
+A node that holds a live handle is frozen, but Core never takes it as
+unchanged: every publication converts the path from the screen down to the
+handle (the frozen subtrees beside it are reused), so what is shown is what the
+handle holds now. Scrolling needs nothing from the game: when the host asks
+for other rows, the helper renders them into the handle and publishes the last
+root itself. Publish whenever the root you built is another table: a handle
+that was built but never published does not receive scrolled rows.
 
 When the props for that ID did change, the new node still shares every table
 that did not: text that moves in every update gets a new node and rectangle,

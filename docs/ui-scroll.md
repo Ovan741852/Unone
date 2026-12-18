@@ -134,6 +134,12 @@ api.ui.setRoot(ui.screen({id="skill_screen",node="skills",children={grid}}))
 
 - `enabled=false`: retain offset but disable scroll input and content actions;
   use while a foreground modal blocks the collection.
+- Calling `virtualList`/`virtualGrid` again with the same ID, keys, sizes and
+  options, whose visible rows render the same, returns the same live node, so a
+  view rebuilt every update with `@unone/ui` comes back unchanged and need not
+  be published again. Scrolled rows still appear: the helper renders them into
+  that node and publishes the last root itself. Anything else returns a new
+  node; publish the root that holds it.
 - `resetKey="filter-name"`: change to explicitly return to the beginning.
   Otherwise, the same node ID retains its position: unchanged data retains the
   numeric offset; edits retain the first visible key where possible, then clamp.

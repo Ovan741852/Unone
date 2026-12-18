@@ -73,6 +73,29 @@ local function materialize(entry,first,last)
  end
  return #children>0 and children or nil
 end
+-- Whether two portable values publish the same (0 and -0 differ).
+local function equal(a,b,depth)
+ if type(a)=="number" then return type(b)=="number" and a==b and (a~=0 or 1/a==1/b) end
+ if rawequal(a,b) then return true end
+ if type(a)~="table" or type(b)~="table" or depth>64 then return false end
+ for k,v in pairs(a) do if not equal(v,rawget(b,k),depth+1) then return false end end
+ for k in pairs(b) do if rawget(a,k)==nil then return false end end
+ return true
+end
+-- Whether a handle just built shows what the registered one shows; the keys
+-- were compared already.
+local function sameView(node,old)
+ if not (equal(node.viewport,old.viewport,0) and equal(node.children,old.children,0)) then return false end
+ local a,b=node.scroll,old.scroll
+ for _,k in ipairs({"axis","enabled","inertia","deceleration","reset_key","wheel_rect"}) do
+  if not equal(a[k],b[k],0) then return false end
+ end
+ local va,vb=a.virtual_items,b.virtual_items
+ for _,k in ipairs({"row_height","column_width","columns","gap_x","gap_y","revision","first","last"}) do
+  if not equal(va[k],vb[k],0) then return false end
+ end
+ return true
+end
 local function virtual(s,grid)
  check(s,{id=true,viewport=true,items=true,key=true,renderItem=true,rowHeight=true,columnWidth=true,
   columns=true,gapX=true,gapY=true,enabled=true,inertia=true,deceleration=true,resetKey=true,wheelRect=true})
@@ -100,11 +123,19 @@ local function virtual(s,grid)
  if not same then revision+=1 end
  local first=#keys==0 and 0 or (same and math.min(old.first,#keys) or 1)
  local last=#keys==0 and 0 or (same and math.min(old.last,#keys) or math.min(#keys,(math.ceil(positive(s.viewport.height,"viewport.height")/(height+gy))+1)*columns))
- local node=scrollView({id=s.id,viewport=s.viewport,enabled=s.enabled,inertia=s.inertia,deceleration=s.deceleration,resetKey=s.resetKey,wheelRect=s.wheelRect})
+ -- The handle owns its viewport: a caller's table edited later must not move it.
+ local node=scrollView({id=s.id,viewport=table.clone(s.viewport),enabled=s.enabled,inertia=s.inertia,deceleration=s.deceleration,resetKey=s.resetKey,wheelRect=s.wheelRect})
  node.scroll.virtual_items={keys=keys,row_height=height,column_width=width,columns=columns,gap_x=gx,gap_y=gy,
   revision=same and old.revision or revision,first=first,last=last}
  local entry={spec=s,node=node,keys=keys,signature=signature,revision=node.scroll.virtual_items.revision,first=first,last=last}
  node.children=first>0 and materialize(entry,first,last) or nil
+ -- An identical call keeps the live handle: a tree holding it is then the
+ -- same tree (the UI package returns its previous node), and the game need
+ -- not publish it again. Later rows render with this call's options.
+ if same and sameView(node,old.node) then
+  old.spec=s
+  return old.node
+ end
  registry[s.id]=entry
  return node
 end

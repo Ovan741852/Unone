@@ -102,6 +102,11 @@ end
 type OwnedStats = {work: number, height: number}
 type OwnedGrant = number | OwnedStats
 local immutableOwned: {[any]: OwnedGrant} = setmetatable({}, {__mode="k"}) :: any
+-- Frozen results that hold a live virtual handle below them, with the same
+-- grants. They are not owned: the handle is engine-owned mutable state, so
+-- Core never trusts them and copies still walk into them. Only memo reads
+-- them, to see that an identical construction holds the same handle.
+local heldOwned: {[any]: OwnedGrant} = setmetatable({}, {__mode="k"}) :: any
 -- Eight low bits hold height; common grants need no allocation of their own.
 -- Keep the original numeric record fallback rather than add an admission bound
 -- if future generated nodes exceed this private representation's exact range.
@@ -110,15 +115,26 @@ local function statsGrant(work: number, height: number): OwnedGrant
     return {work=work,height=height}
 end
 
--- Copy work (tables and scalars) of an owned immutable subtree.
-local function ownedWork(item: any): number?
-    local grant = immutableOwned[item]
+local function grantWork(grant: OwnedGrant?): number?
     if grant==nil then return nil end
     if type(grant)=="number" then
         local packed = grant :: number
         return (packed-packed%256)/256
     end
     return (grant :: OwnedStats).work
+end
+
+-- Copy work (tables and scalars) of an owned immutable subtree.
+local function ownedWork(item: any): number?
+    return grantWork(immutableOwned[item])
+end
+
+-- Copy work of a result memo may hand back: owned, held, or a live virtual
+-- handle, which counts as one (it is passed through, never copied).
+local function resultWork(item: any): number?
+    local grant = immutableOwned[item] or heldOwned[item]
+    if grant~=nil then return grantWork(grant) end
+    return if isManagedNode(item) then 1 else nil
 end
 
 -- Copy work of author props when every key in them equals the same key in the
@@ -128,14 +144,18 @@ end
 -- total work then rules out keys the copy has and the props lack.
 local function within(value: any, copied: any, depth: number): number?
     if depth>64 or getmetatable(value)~=nil then return nil end
-    -- Cached copies never hold a live virtual handle, which is mutable.
-    if depth>0 and rawget(value,"id")~=nil and isManagedNode(value) then return nil end
+    -- A live virtual handle matches only itself (below); its contents are
+    -- engine-owned and change, so they are never compared.
+    if depth>0 and (rawget(value,"id")~=nil and isManagedNode(value)
+        or rawget(copied,"id")~=nil and isManagedNode(copied)) then return nil end
     local work = 1
     for key, child in pairs(value) do
         local other = rawget(copied,key)
         if rawequal(child,other) then
             if type(child)=="table" then
-                local shared = ownedWork(child)
+                -- The same live handle is the same node, whatever rows it
+                -- shows now: it counts one, as copy and finish count it.
+                local shared = ownedWork(child) or (if isManagedNode(child) then 1 else nil)
                 if shared==nil then return nil end
                 work += shared
             elseif child==0 and 1/child~=1/other then
@@ -256,6 +276,12 @@ end
 -- account for them too, without retroactively changing input-copy boundaries.
 local function finishVisit(item: any): (number, number, boolean)
     if type(item)~="table" then return 1,0,false end
+    local held=heldOwned[item]
+    if held~=nil then
+        local work=grantWork(held) :: number
+        local height=if type(held)=="number" then (held :: number)%256 else (held :: OwnedStats).height
+        return work,height,true
+    end
     local grant=immutableOwned[item]
     if grant~=nil then
         if type(grant)=="number" then
@@ -275,7 +301,7 @@ local function finishVisit(item: any): (number, number, boolean)
     table.freeze(item)
     -- A frozen envelope containing a mutable virtual handle is not a pure
     -- immutable subtree. Revisit that branch when composing future views.
-    if not managed then immutableOwned[item]=statsGrant(work,height) end
+    if managed then heldOwned[item]=statsGrant(work,height) else immutableOwned[item]=statsGrant(work,height) end
     return work,height,managed
 end
 local function finish(value: any): any
@@ -287,12 +313,13 @@ end
 -- can never change. Core may then keep the tree it already built from it.
 helpers.trust(function(root: any): boolean return immutableOwned[root]~=nil end)
 
--- Work of a private props copy whose nested tables are all owned immutable.
+-- Work of a private props copy whose nested tables are all owned immutable,
+-- held (finished, holding live handles) or live handles.
 local function sourceWork(source: any): number?
     local work = 1
     for _, child in pairs(source) do
         if type(child)=="table" then
-            local nested = ownedWork(child)
+            local nested = resultWork(child)
             if nested==nil then return nil end
             work += nested
         else
@@ -674,8 +701,9 @@ local function makeKit(theme: any?): any
     -- every unchanged table (a style, a colour, a padding) with the previous
     -- node: text that moves every update copies only its new rectangle.
     -- Nodes are remembered weakly: the published tree keeps them, and nothing
-    -- the author dropped is retained. Only pure nodes (no live virtual
-    -- handle) are remembered.
+    -- the author dropped is retained. A node holding a live virtual handle
+    -- comes back only for the very same handle (rawequal), which the scroll
+    -- helper returns again for an identical virtualList/virtualGrid call.
     local memos: {[string]: any} = setmetatable({}, {__mode="v"}) :: any
     -- A node that is its props' copy plus `kind` is its own source; others
     -- keep the copy they were built from, and its work, here.
@@ -697,7 +725,7 @@ local function makeKit(theme: any?): any
                     if within(props,source,0)==works[previous] then return previous end
                     hint = source
                 else
-                    local work = ownedWork(previous)
+                    local work = resultWork(previous)
                     if work~=nil and within(props,previous,0)==work-1 then return previous end
                     hint = previous
                 end
@@ -705,7 +733,7 @@ local function makeKit(theme: any?): any
                 previous = nil
             end
             local node, source = build(props,hint,previous)
-            if source==false or immutableOwned[node]==nil then return node end
+            if source==false or (immutableOwned[node]==nil and heldOwned[node]==nil) then return node end
             if source==nil then
                 memos[id] = node
             else
@@ -899,7 +927,12 @@ local function makeKit(theme: any?): any
             surfaceProps.id = identifier(props.id,"surface")
             surfaceProps.background_for = {component=props.id}
             for key in pairs(placement) do surfaceProps[key] = copy(props[key]) end
-            if immutableOwned[children]~=nil then children=table.clone(children) end
+            -- The node gets its own array; the copy of props keeps the
+            -- authored children, finished so memo can compare with it.
+            if rawequal(children,source.children) then
+                if immutableOwned[children]==nil then finish(children) end
+                children=table.clone(children)
+            end
             table.insert(children,1,finish(leaf(surface.kind,surfaceProps)))
         end
         node.children = if #children>0 then children else nil
@@ -916,11 +949,15 @@ local function makeKit(theme: any?): any
     -- Forward the original helper options, including renderItem/key functions.
     -- These helpers own registration, materialization and live node identity;
     -- portable-data copying here would break their established lifecycle.
-    kit.scrollView = function(options: any): any
+    kit.scrollView = memo("scroll_view",function(props: any, hint: any): (any, any)
         available()
-        fields(options,scrollFields,"scrollView")
-        return finish(copy(helpers.scrollView(options)))
-    end
+        fields(props,scrollFields,"scrollView")
+        local source = copy(props,nil,nil,hint)
+        -- Content holding a live handle stays mutable in the copy; finish it
+        -- so memo can compare with it.
+        if type(source.content)=="table" and immutableOwned[source.content]==nil then finish(source.content) end
+        return finish(copy(helpers.scrollView(source))), source
+    end)
     kit.virtualList = function(options: any): any
         available()
         fields(options,virtualFields,"virtualList")

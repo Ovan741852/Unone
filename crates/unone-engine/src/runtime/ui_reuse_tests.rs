@@ -292,3 +292,113 @@ fn a_subtree_moved_into_scroll_content_is_checked_for_its_new_space() {
     let error = h.publish(&h.screen(vec![scroll, text])).unwrap_err();
     assert!(error.starts_with("UI_SCROLL_LOCAL_RECT"), "{error}");
 }
+
+/// A view built with the UI package as a game rebuilds it every update, and
+/// an update that publishes it only when it is another table.
+const PACKAGE_VIEW: &str = r#"
+local api = ...
+local ui = api.ui.components.create()
+local V = {title = 'Bag', published = 0}
+local items = {}
+for i = 1, 100 do items[i] = {key = 'k' .. i, name = 'Item ' .. i} end
+function V.view()
+  local list = ui.virtualList({id = 'bag', viewport = {left = 10, top = 10, width = 40, height = 20}, items = items, key = 'key',
+    rowHeight = 4, renderItem = function(item)
+      return {ui.text({id = 'row-' .. item.key, text = item.name, rect = {x = 0, y = 0, width = 40, height = 4}})}
+    end})
+  local window = ui.component({id = 'window', component = 'window', rect = {x = 5, y = 5, width = 50, height = 80},
+    children = {ui.text({id = 'title', text = V.title, rect = {x = 6, y = 80, width = 20, height = 4}}), list}})
+  return ui.screen({id = 'screen', node = 'screen',
+    children = {ui.text({id = 'hud', text = 'HUD', rect = {x = 80, y = 90, width = 10, height = 5}}), window}})
+end
+function V.update()
+  local root = V.view()
+  if root ~= V.last then
+    api.ui.setRoot(root)
+    V.last = root
+    V.published += 1
+  end
+  return root
+end
+return V
+"#;
+
+fn package_runtime() -> EngineRuntime {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../../packages/unone-ui/package.unone.json")).unwrap();
+    let config = serde_json::json!({"name":"reuse","entry_script":"main.luau","systems":{"ui":true},
+        "runtime_packages":{"@unone/ui":manifest["version"]}});
+    let runtime = EngineRuntime::load_source_project(super::SourceProject {
+        config: serde_json::from_value(config).unwrap(),
+        source: "return {start=function()end,update=function()end}".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    runtime.cells.ui_churn.borrow_mut().start_window();
+    runtime
+}
+
+/// The committed tree, after checking it is the one the full conversion and
+/// check build from `root` as it is now; and the ids of the rows it shows.
+fn committed_rows(runtime: &EngineRuntime, root: &Table) -> (serde_json::Value, Vec<String>) {
+    let value = lua_value_to_json(Value::Table(root.clone())).unwrap();
+    let expected = {
+        let world = runtime.cells.world.borrow();
+        UiTree::try_from_json_for_viewport_with_resources(value, runtime.viewport_aspect(), &world.ui_image_batches).unwrap()
+    };
+    let committed = runtime.cells.ui.borrow().clone().unwrap();
+    assert_eq!(*committed, expected);
+    let json = serde_json::to_value(&*committed).unwrap();
+    let list = &json["children"][1]["children"][1];
+    assert_eq!(list["id"], "bag");
+    let rows = list["children"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect();
+    (json, rows)
+}
+
+#[test]
+fn a_scroll_while_the_game_is_not_republishing_shows_the_scrolled_rows() {
+    let mut runtime = package_runtime();
+    let view: Table = runtime.script.lua.load(PACKAGE_VIEW).call(runtime.script.api.clone()).unwrap();
+    let update: Function = view.get("update").unwrap();
+    let root: Table = update.call(()).unwrap();
+    for _ in 0..5 {
+        let again: Table = update.call(()).unwrap();
+        assert_eq!(again.to_pointer(), root.to_pointer(), "an identical view holding the same live list is the same root");
+    }
+    assert_eq!(view.get::<u32>("published").unwrap(), 1);
+    let (json, rows) = committed_rows(&runtime, &root);
+    assert_eq!(rows.first().map(String::as_str), Some("bag::k1"));
+    let revision = json["children"][1]["children"][1]["scroll"]["virtual_items"]["revision"].clone();
+
+    // The host asks for rows further down: the helper renders them into the
+    // live list and publishes the last root itself.
+    runtime.ui_request(serde_json::json!({"id":"bag","revision":revision,"first":50,"last":57})).unwrap();
+    let (_, rows) = committed_rows(&runtime, &root);
+    assert_eq!((rows.first().map(String::as_str), rows.len()), (Some("bag::k50"), 8));
+    for _ in 0..5 {
+        let again: Table = update.call(()).unwrap();
+        assert_eq!(again.to_pointer(), root.to_pointer(), "the scrolled list is still the same live list");
+    }
+    assert_eq!(view.get::<u32>("published").unwrap(), 1);
+    assert_eq!(committed_rows(&runtime, &root).1, rows);
+
+    // Published again, the tree shows the rows the list holds now: no cache
+    // serves the rows it held when it was first published.
+    let before = runtime.cells.ui_churn.borrow().report().unwrap().ui;
+    runtime.script.api.get::<Table>("ui").unwrap().get::<Function>("setRoot").unwrap().call::<bool>(root.clone()).unwrap();
+    assert_eq!(committed_rows(&runtime, &root).1, rows);
+    let after = runtime.cells.ui_churn.borrow().report().unwrap().ui;
+    assert_eq!(after.skipped_republishes, before.skipped_republishes, "a root holding a live list is never trusted unchanged");
+    assert_eq!(after.nodes_reused - before.nodes_reused, 2, "the hud and the title are reused; the path to the list is not");
+
+    // Scrolled again, then the title changes: the new root holds the same
+    // list, still showing where it was scrolled to.
+    runtime.ui_request(serde_json::json!({"id":"bag","revision":revision,"first":90,"last":97})).unwrap();
+    assert_eq!(committed_rows(&runtime, &root).1.first().map(String::as_str), Some("bag::k90"));
+    view.set("title", "Chest").unwrap();
+    let renamed: Table = update.call(()).unwrap();
+    assert_ne!(renamed.to_pointer(), root.to_pointer());
+    assert_eq!(view.get::<u32>("published").unwrap(), 2);
+    let (json, rows) = committed_rows(&runtime, &renamed);
+    assert_eq!(json["children"][1]["children"][0]["text"], "Chest");
+    assert_eq!(rows.first().map(String::as_str), Some("bag::k90"));
+}

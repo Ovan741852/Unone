@@ -11,7 +11,10 @@ Version 0.6 returns recursively frozen ordinary nodes and composed styles.
 Authored props remain mutable borrowed inputs; retain and reuse owned immutable
 subtrees, and construct a new result when values change; rebuilding an
 unchanged node returns the previous one, so per-update UI code stays cheap. Registered virtual
-handles remain helper-owned live state with readonly public types. See the
+handles remain helper-owned live state with readonly public types; an identical
+`virtualList`/`virtualGrid` call returns the same handle, and a node holding the
+same handle comes back unchanged too ([what makes a node come back
+unchanged](../../docs/ui-components.md#theme-copying-and-surfaces)). See the
 [ownership and migration contract](../../docs/ui-components.md#theme-copying-and-surfaces)
 for mutable input descriptors, readonly child iteration and runtime enforcement.
 The [full component guide](../../docs/ui-components.md), style contract and

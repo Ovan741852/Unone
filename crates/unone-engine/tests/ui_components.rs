@@ -805,7 +805,10 @@ local rows={{key='a'}}
 local function list() return ui.virtualList({id='rows',viewport={left=0,top=0,width=10,height=10},items=rows,key='key',rowHeight=2,
  renderItem=function(row) return {c.text({id='row-'..row.key,text=row.key,rect={x=0,y=0,width=5,height=2}})} end}) end
 local holder=ui.component({id='holder',component='list',rect=R,children={list()}})
-assert(ui.component({id='holder',component='list',rect=R,children={list()}})~=holder,'live virtual handles never compare equal')
+assert(ui.component({id='holder',component='list',rect=R,children={list()}})==holder,'the same live handle comes back in the same holder')
+rows={{key='a'},{key='b'}}
+local grown=ui.component({id='holder',component='list',rect=R,children={list()}})
+assert(grown~=holder and grown.children[1]~=holder.children[1],'other rows are a new handle in a new holder')
 -- The published tree keeps its nodes for the next rebuild.
 local function published() return ui.screen({id='g',node='g',children={ui.text({id='kept',rect=R})}}) end
 api.ui.setRoot(published())
@@ -842,6 +845,61 @@ api.observation.set('memo',true)
 "#,
     );
     assert_eq!(values["memo"], true);
+}
+
+#[test]
+fn an_identical_construction_holding_the_same_live_handle_returns_the_same_node() {
+    let values = observed(
+        r#"
+local c=api.ui.components
+local ui=c.create({text={font_size=2}})
+local items={}
+for i=1,40 do items[i]={key='k'..i,name='Item '..i} end
+local view={title='Bag',items=items,enabled=true,top=10}
+local function screen()
+ -- A new renderItem and new option tables every time, as a view rebuilt each update makes them.
+ local list=ui.virtualGrid({id='bag',viewport={left=10,top=view.top,width=40,height=20},items=view.items,key='key',
+  columns=2,columnWidth=20,rowHeight=4,enabled=view.enabled,
+  renderItem=function(item) return {ui.button({id='slot-'..item.key,text=item.name,action='Pick',rect={x=0,y=0,width=20,height=4}})} end})
+ local reading=ui.scrollView({id='reading',viewport={left=60,top=10,width=30,height=20},content={
+  ui.text({id='line',text='Read me',rect={x=0,y=0,width=30,height=4}})}})
+ local window=ui.component({id='window',component='window',rect={x=5,y=5,width=90,height=70},
+  surface={kind='panel'},children={ui.text({id='title',text=view.title,rect={x=6,y=70,width=20,height=4}}),list,reading}})
+ return ui.screen({id='s',node='s',children={ui.text({id='hud',text='HUD',rect={x=80,y=90,width=10,height=5}}),window}})
+end
+local first=screen()
+local list=first.children[2].children[3]
+assert(first.children[2].children[1].kind=='panel' and list.kind=='scroll_view' and list.scroll.virtual_items)
+assert(table.isfrozen(first) and not table.isfrozen(list),'the handle stays live inside a frozen tree')
+assert(screen()==first,'the same handle: the same screen, window and list')
+assert(screen().children[2].children[4]==first.children[2].children[4],'an identical plain scroll view comes back too')
+view.title='Chest'
+local renamed=screen()
+assert(renamed~=first and renamed.children[2].children[3]==list,'a changed title rebuilds its holders around the same handle')
+assert(renamed.children[1]==first.children[1],'and keeps the siblings')
+assert(screen()==renamed)
+view.enabled=false
+local disabled=screen()
+assert(disabled.children[2].children[3]~=list and disabled~=renamed,'changed options make a new handle')
+view.enabled=true
+local back=screen()
+assert(back.children[2].children[3]~=list,'a retired handle never comes back')
+local again=screen()
+assert(again==back)
+local more=table.clone(items);more[41]={key='k41',name='Item 41'}
+view.items=more
+local current=screen()
+assert(current.children[2].children[3]~=back.children[2].children[3],'other keys make a new handle')
+-- A plain table that looks like the live handle is not the handle.
+local handle=current.children[2].children[3]
+assert(not table.isfrozen(handle))
+local lookalike=table.clone(handle)
+assert(ui.component({id='box',component='box',rect={x=0,y=0,width=1,height=1},children={handle}})
+ ~=ui.component({id='box',component='box',rect={x=0,y=0,width=1,height=1},children={lookalike}}))
+api.observation.set('same',true)
+"#,
+    );
+    assert_eq!(values["same"], true);
 }
 
 #[test]
