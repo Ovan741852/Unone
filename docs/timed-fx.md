@@ -206,6 +206,11 @@ Each kind names a clock. Every name exists from the start at time 0 and rate
   tick. Native particles are not affected.
 - `api.fx.clock("battle", {time = t})` sets it now. Live pieces show their age
   at that time; a piece younger than 0 is hidden.
+- **A clock that follows a timer the game already keeps** (a presentation
+  clock that pauses, slows and replays with the fight) is set from it every
+  drawn frame: `api.fx.clock("spell", {rate = 0, time = myClock})`. Rate 0
+  keeps the engine from moving it between frames; setting a clock costs
+  nothing. Pieces emitted afterwards are born at that time.
 - `api.fx.time("battle")` reads it. Gameplay that must land with the picture
   (the damage of a thrown rock) times itself on this clock, so slow motion
   and pauses cannot make them drift.
