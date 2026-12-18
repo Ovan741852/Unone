@@ -458,6 +458,13 @@ validating a republished root it already built for the current viewport.
 Numbers compare exactly (0 and -0 differ), and a live virtual handle matches
 only itself. Results are remembered weakly: nothing the author dropped is kept.
 
+When the props for that ID did change, the new node still shares every table
+that did not: text that moves in every update gets a new node and rectangle,
+and keeps the style, colour and padding of its previous node. Since props are
+copied, one set of mutable tables can carry many such nodes; set its fields
+and call the constructor again for each. Props that inherit through a
+metatable are not remembered.
+
 Use `UiRectInput`, `UiStyleInput`, `UiImageQuadInput` and
 `UiImageBatchDefinitionInput` for mutable authored builders. Constructor parameters
 accept these mutable values and existing readonly styles/children. For example:

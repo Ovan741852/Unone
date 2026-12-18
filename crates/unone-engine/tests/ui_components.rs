@@ -810,6 +810,29 @@ assert(ui.component({id='holder',component='list',rect=R,children={list()}})~=ho
 local function published() return ui.screen({id='g',node='g',children={ui.text({id='kept',rect=R})}}) end
 api.ui.setRoot(published())
 assert(published()==published(),'a republished UI is the same tree')
+-- Text that moves every update is rebuilt, sharing what did not change with its last node.
+local props={id='moving',text='12',rect={x=0,y=0,width=4,height=2},style={color={1,1,1,1},padding={left=0,right=0}}}
+local before=ui.text(props)
+props.rect.y=1
+local moved=ui.text(props)
+assert(moved~=before and moved.rect.y==1 and before.rect.y==0,'a moved node is a new node')
+assert(moved.style==before.style,'an unchanged style is the last node\'s style')
+props.style={color={1,1,1,.5},padding={left=0,right=0}}
+local faded=ui.text(props)
+assert(faded.style~=moved.style and faded.style.color[4]==.5 and moved.style.color[4]==1,'a changed colour is copied')
+assert(faded.style.padding==moved.style.padding,'its unchanged padding is shared')
+assert(faded.rect==moved.rect,'and so is its unchanged rectangle')
+assert(table.isfrozen(faded.style) and table.isfrozen(faded.rect))
+props.rect={x=0,y=0,width=4,height=2}
+local zeroed=ui.text(props)
+props.rect={x=0,y=-0,width=4,height=2}
+assert(ui.text(props).rect~=zeroed.rect,'-0 is not 0 when sharing either')
+assert(ui.text({id='other',text='12',rect=props.rect,style=props.style}).style~=faded.style,'another id shares nothing')
+-- A copy stopped by a failed check leaves nothing behind for the next one.
+local cyclic={1,1,1};cyclic[4]=cyclic
+local ok,problem=pcall(ui.text,{id='bad',rect=R,style={color=cyclic}})
+assert(not ok and string.find(tostring(problem),'cyclic',1,true),tostring(problem))
+assert(ui.text({id='after-bad',rect=R,style={padding={left=1}}}).style.padding.left==1)
 api.observation.set('memo',true)
 "#,
     );

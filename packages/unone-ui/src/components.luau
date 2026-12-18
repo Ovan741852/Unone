@@ -110,113 +110,6 @@ local function statsGrant(work: number, height: number): OwnedGrant
     return {work=work,height=height}
 end
 
--- Clone borrowed author data with the original expanded depth/work accounting.
--- A shared immutable DAG still charges every occurrence, not just unique nodes.
--- Registered virtual nodes keep their separate mutable, engine-owned identity.
-local function copy(value: any, mutableRoot: boolean?, sealChildren: boolean?): any
-    local active: {[any]: boolean} = {}
-    local remaining = 131072
-    local function visit(item: any, depth: number): (any, number, boolean)
-        remaining -= 1
-        assert(remaining>=0 and depth<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
-        local startRemaining = remaining
-        local kind = type(item)
-        if kind~="table" then
-            assert(kind=="nil" or kind=="string" or kind=="number" or kind=="boolean",
-                "UI_COMPONENT_COPY: only portable UI data can be copied")
-            return item,0,false
-        end
-        local grant = immutableOwned[item]
-        if grant~=nil then
-            local work: number,height: number
-            if type(grant)=="number" then
-                local packed=grant :: number
-                height=packed%256;work=(packed-height)/256
-            else
-                local stats=grant :: OwnedStats
-                work=stats.work;height=stats.height
-            end
-            remaining -= work-1
-            assert(remaining>=0 and depth+height<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
-            return if depth==0 and mutableRoot then table.clone(item) else item,height,false
-        end
-        if isManagedNode(item) then return item,0,true end
-        assert(not active[item], "UI_COMPONENT_COPY: cyclic UI data")
-        active[item] = true
-        local result: any = {}
-        local childDepth = depth+1
-        local height,managed = 0,false
-        for key, child in pairs(item) do
-            assert(type(key)=="string" or type(key)=="number", "UI_COMPONENT_COPY: invalid table key")
-            if key=="children" then dense(child,"children") end
-            local childKind = type(child)
-            if childKind=="table" then
-                local copied,childHeight,childManaged = visit(child,childDepth)
-                result[key] = copied
-                height=math.max(height,childHeight+1);managed=managed or childManaged
-            else
-                -- Scalars need validation and one work unit, not another Lua
-                -- call. Allocate only visited entries so sparse source-table
-                -- capacity cannot bypass the bounded portable-data copy.
-                remaining -= 1
-                assert(remaining>=0 and childDepth<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
-                assert(childKind=="nil" or childKind=="string" or childKind=="number" or childKind=="boolean",
-                    "UI_COMPONENT_COPY: only portable UI data can be copied")
-                result[key] = child
-                height=math.max(height,1)
-            end
-        end
-        active[item] = nil
-        -- Detachment already visited and validated every raw descendant. Seal
-        -- pure children here so finish only visits the still-mutable envelope
-        -- and generated fields. Managed-containing branches stay mutable until
-        -- finish; the actual managed handle is never frozen or granted.
-        if depth>0 and sealChildren~=false and not managed then
-            table.freeze(result)
-            immutableOwned[result]=statsGrant(startRemaining-remaining+1,height)
-        end
-        return result,height,managed
-    end
-    return (visit(value,0))
-end
-
--- Finalize only detached construction results, after all kind/style/drag and
--- surface edits. The copied inputs already passed their admission bounds.
--- Generated fields contribute to cached output cost, so later parent copies
--- account for them too, without retroactively changing input-copy boundaries.
-local function finish(value: any): any
-    local function visit(item: any): (number, number, boolean)
-        if type(item)~="table" then return 1,0,false end
-        local grant=immutableOwned[item]
-        if grant~=nil then
-            if type(grant)=="number" then
-                local packed=grant :: number
-                local height=packed%256
-                return (packed-height)/256,height,false
-            end
-            local stats=grant :: OwnedStats
-            return stats.work,stats.height,false
-        end
-        if isManagedNode(item) then return 1,0,true end
-        local work,height,managed=1,0,false
-        for _,child in pairs(item) do
-            local childWork,childHeight,childManaged=visit(child)
-            work+=childWork;height=math.max(height,childHeight+1);managed=managed or childManaged
-        end
-        table.freeze(item)
-        -- A frozen envelope containing a mutable virtual handle is not a pure
-        -- immutable subtree. Revisit that branch when composing future views.
-        if not managed then immutableOwned[item]=statsGrant(work,height) end
-        return work,height,managed
-    end
-    visit(value)
-    return value
-end
-
--- A root this package froze, with no live virtual handle anywhere below it,
--- can never change. Core may then keep the tree it already built from it.
-helpers.trust(function(root: any): boolean return immutableOwned[root]~=nil end)
-
 -- Copy work (tables and scalars) of an owned immutable subtree.
 local function ownedWork(item: any): number?
     local grant = immutableOwned[item]
@@ -261,6 +154,131 @@ local function within(value: any, copied: any, depth: number): number?
     end
     return work
 end
+
+-- Clone borrowed author data with the original expanded depth/work accounting.
+-- A shared immutable DAG still charges every occurrence, not just unique nodes.
+-- Registered virtual nodes keep their separate mutable, engine-owned identity.
+-- One copy runs at a time (nothing below calls copy), so its working state is
+-- kept here instead of being allocated again for every constructor call.
+local copyActive: {[any]: boolean} = {}
+local copyRemaining = 0
+local copyMutableRoot: boolean? = nil
+local copySeal: boolean? = nil
+-- `hint` is what the same place held in the previous result for the same id.
+-- An author table equal to an owned hint is that hint, charged as a copy:
+-- a result rebuilt every update shares its unchanged parts with the last one.
+local function copyVisit(item: any, depth: number, hint: any): (any, number, boolean)
+    copyRemaining -= 1
+    assert(copyRemaining>=0 and depth<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
+    local startRemaining = copyRemaining
+    local kind = type(item)
+    if kind~="table" then
+        assert(kind=="nil" or kind=="string" or kind=="number" or kind=="boolean",
+            "UI_COMPONENT_COPY: only portable UI data can be copied")
+        return item,0,false
+    end
+    local grant = immutableOwned[item]
+    if grant==nil and depth>0 and type(hint)=="table" and not rawequal(hint,item) then
+        local hinted = immutableOwned[hint]
+        if hinted~=nil and within(item,hint,depth)==ownedWork(hint) then
+            item,grant = hint,hinted
+        end
+    end
+    if grant~=nil then
+        local work: number,height: number
+        if type(grant)=="number" then
+            local packed=grant :: number
+            height=packed%256;work=(packed-height)/256
+        else
+            local stats=grant :: OwnedStats
+            work=stats.work;height=stats.height
+        end
+        copyRemaining -= work-1
+        assert(copyRemaining>=0 and depth+height<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
+        return if depth==0 and copyMutableRoot then table.clone(item) else item,height,false
+    end
+    if isManagedNode(item) then return item,0,true end
+    assert(not copyActive[item], "UI_COMPONENT_COPY: cyclic UI data")
+    copyActive[item] = true
+    local result: any = {}
+    local childDepth = depth+1
+    local height,managed = 0,false
+    local hints = if type(hint)=="table" then hint else nil
+    for key, child in pairs(item) do
+        assert(type(key)=="string" or type(key)=="number", "UI_COMPONENT_COPY: invalid table key")
+        if key=="children" then dense(child,"children") end
+        local childKind = type(child)
+        if childKind=="table" then
+            local copied,childHeight,childManaged = copyVisit(child,childDepth,if hints then rawget(hints,key) else nil)
+            result[key] = copied
+            height=math.max(height,childHeight+1);managed=managed or childManaged
+        else
+            -- Scalars need validation and one work unit, not another Lua
+            -- call. Allocate only visited entries so sparse source-table
+            -- capacity cannot bypass the bounded portable-data copy.
+            copyRemaining -= 1
+            assert(copyRemaining>=0 and childDepth<=64, "UI_COMPONENT_COPY: data exceeds copy limits")
+            assert(childKind=="nil" or childKind=="string" or childKind=="number" or childKind=="boolean",
+                "UI_COMPONENT_COPY: only portable UI data can be copied")
+            result[key] = child
+            height=math.max(height,1)
+        end
+    end
+    copyActive[item] = nil
+    -- Detachment already visited and validated every raw descendant. Seal
+    -- pure children here so finish only visits the still-mutable envelope
+    -- and generated fields. Managed-containing branches stay mutable until
+    -- finish; the actual managed handle is never frozen or granted.
+    if depth>0 and copySeal~=false and not managed then
+        table.freeze(result)
+        immutableOwned[result]=statsGrant(startRemaining-copyRemaining+1,height)
+    end
+    return result,height,managed
+end
+local function copy(value: any, mutableRoot: boolean?, sealChildren: boolean?, hint: any?): any
+    -- A copy stopped by a failed check leaves no state behind for the next one.
+    table.clear(copyActive)
+    copyRemaining = 131072
+    copyMutableRoot,copySeal = mutableRoot,sealChildren
+    return (copyVisit(value,0,hint))
+end
+
+-- Finalize only detached construction results, after all kind/style/drag and
+-- surface edits. The copied inputs already passed their admission bounds.
+-- Generated fields contribute to cached output cost, so later parent copies
+-- account for them too, without retroactively changing input-copy boundaries.
+local function finishVisit(item: any): (number, number, boolean)
+    if type(item)~="table" then return 1,0,false end
+    local grant=immutableOwned[item]
+    if grant~=nil then
+        if type(grant)=="number" then
+            local packed=grant :: number
+            local height=packed%256
+            return (packed-height)/256,height,false
+        end
+        local stats=grant :: OwnedStats
+        return stats.work,stats.height,false
+    end
+    if isManagedNode(item) then return 1,0,true end
+    local work,height,managed=1,0,false
+    for _,child in pairs(item) do
+        local childWork,childHeight,childManaged=finishVisit(child)
+        work+=childWork;height=math.max(height,childHeight+1);managed=managed or childManaged
+    end
+    table.freeze(item)
+    -- A frozen envelope containing a mutable virtual handle is not a pure
+    -- immutable subtree. Revisit that branch when composing future views.
+    if not managed then immutableOwned[item]=statsGrant(work,height) end
+    return work,height,managed
+end
+local function finish(value: any): any
+    finishVisit(value)
+    return value
+end
+
+-- A root this package froze, with no live virtual handle anywhere below it,
+-- can never change. Core may then keep the tree it already built from it.
+helpers.trust(function(root: any): boolean return immutableOwned[root]~=nil end)
 
 -- Work of a private props copy whose nested tables are all owned immutable.
 local function sourceWork(source: any): number?
@@ -645,53 +663,84 @@ local function makeKit(theme: any?): any
     kit.createResponsiveLayout = function(options: any): any available();return responsiveLayout(options) end
     -- An identical construction returns the previous frozen node for its id,
     -- so a UI rebuilt in every update allocates, copies and republishes
-    -- nothing for its unchanged parts. Nodes are remembered weakly: the
-    -- published tree keeps them, and nothing the author dropped is retained.
-    -- Only pure nodes (no live virtual handle) are remembered.
+    -- nothing for its unchanged parts. A changed one is built anew, sharing
+    -- every unchanged table (a style, a colour, a padding) with the previous
+    -- node: text that moves every update copies only its new rectangle.
+    -- Nodes are remembered weakly: the published tree keeps them, and nothing
+    -- the author dropped is retained. Only pure nodes (no live virtual
+    -- handle) are remembered.
     local memos: {[string]: any} = setmetatable({}, {__mode="v"}) :: any
+    -- A node that is its props' copy plus `kind` is its own source; others
+    -- keep the copy they were built from, and its work, here.
     local sources: {[any]: any} = setmetatable({}, {__mode="k"}) :: any
     local works: {[any]: number} = setmetatable({}, {__mode="k"}) :: any
-    local function memo(kind: string, build: (any) -> (any, any)): (any) -> any
+    -- build(props, hint, previous) returns the node and the private copy of
+    -- props it was built from: nil when the node is that copy plus `kind`,
+    -- false when the node also holds what props inherit through a metatable,
+    -- which a later comparison of raw props cannot see (not remembered).
+    local function memo(kind: string, build: (any, any, any) -> (any, any)): (any) -> any
         return function(props: any): any
             local id = if type(props)=="table" and getmetatable(props)==nil then rawget(props,"id") else nil
-            if type(id)~="string" then return (build(props)) end
+            if type(id)~="string" then return (build(props,nil,nil)) end
             local previous = memos[id]
+            local hint = nil
             if previous~=nil and previous.kind==kind then
                 local source = sources[previous]
-                if source~=nil and within(props,source,0)==works[previous] then return previous end
+                if source~=nil then
+                    if within(props,source,0)==works[previous] then return previous end
+                    hint = source
+                else
+                    local work = ownedWork(previous)
+                    if work~=nil and within(props,previous,0)==work-1 then return previous end
+                    hint = previous
+                end
+            else
+                previous = nil
             end
-            local node, source = build(props)
-            local work = if immutableOwned[node]~=nil then sourceWork(source) else nil
-            if work~=nil then
+            local node, source = build(props,hint,previous)
+            if source==false or immutableOwned[node]==nil then return node end
+            if source==nil then
                 memos[id] = node
-                sources[node] = source
-                works[node] = work
+            else
+                local work = sourceWork(source)
+                if work~=nil then
+                    memos[id] = node
+                    sources[node] = source
+                    works[node] = work
+                end
             end
             return node
         end
     end
-    -- Returns the node and the private copy of props it was built from.
-    local function leaf(kind: string, props: any): (any, any)
+    -- Returns the node and what memo keeps to compare later props with (see memo).
+    local function leaf(kind: string, props: any, hint: any?, previous: any?): (any, any)
         available()
         fields(props,leafFields[kind],kind)
         style(props.style,kind..".style")
-        local source = copy(props)
-        local node = table.clone(source)
+        local node = copy(props,true,nil,hint)
+        local authored = node.style
         node.kind = kind
         if defaults[kind]~=nil or props.style~=nil then
             if getmetatable(props)==nil and (props.style==nil or getmetatable(props.style)==nil) then
-                node.style = mergeOwnedStyle(defaults[kind],node.style)
+                -- The same authored style over the same defaults: the style merged last time.
+                node.style = if previous~=nil and rawequal(authored,rawget(hint,"style")) then previous.style
+                    else mergeOwnedStyle(defaults[kind],node.style)
             else
                 -- A root metatable may supply inherited style. copy(props)
                 -- intentionally contains raw fields only, so retain compose.
                 node.style = compose(defaults[kind],props.style)
+                return node, false
             end
         end
+        if rawequal(node.style,authored) then return node, nil end
+        local source = table.clone(node)
+        source.kind = nil
+        source.style = authored
         return node, source
     end
     local function leafKind(kind: string): (any) -> any
-        return memo(kind,function(props: any): (any, any)
-            local node, source = leaf(kind,props)
+        return memo(kind,function(props: any, hint: any, previous: any): (any, any)
+            local node, source = leaf(kind,props,hint,previous)
             return finish(node), source
         end)
     end
@@ -804,7 +853,7 @@ local function makeKit(theme: any?): any
     kit.combobox = leafKind("combobox")
     kit.panel = leafKind("panel")
     kit.image = leafKind("image")
-    kit.imageBatch = memo("image_batch",function(props: any): (any, any)
+    kit.imageBatch = memo("image_batch",function(props: any, hint: any, previous: any): (any, any)
         available()
         fields(props,leafFields.image_batch,"imageBatch")
         assert(props.pixel_snap==nil or type(props.pixel_snap)=="boolean","UI_IMAGE_BATCH_PIXEL_SNAP: pixel_snap must be a boolean")
@@ -821,14 +870,14 @@ local function makeKit(theme: any?): any
                 if quad.source~=nil then fields(quad.source,rectFields,"imageBatch.quad.source") end
             end
         end
-        local node, source = leaf("image_batch",props)
+        local node, source = leaf("image_batch",props,hint,previous)
         return finish(node), source
     end)
-    kit.component = memo("component",function(props: any): (any, any)
+    kit.component = memo("component",function(props: any, hint: any): (any, any)
         available()
         fields(props,componentFields,"component")
         if props.children~=nil then dense(props.children,"component.children") end
-        local source = copy(props)
+        local source = copy(props,nil,nil,hint)
         local node = table.clone(source)
         node.kind = "component"
         node.surface = nil
@@ -849,14 +898,13 @@ local function makeKit(theme: any?): any
         node.children = if #children>0 then children else nil
         return finish(node), source
     end)
-    kit.screen = memo("screen",function(props: any): (any, any)
+    kit.screen = memo("screen",function(props: any, hint: any): (any, any)
         available()
         fields(props,screenFields,"screen")
         dense(props.children,"screen.children")
-        local source = copy(props)
-        local node = table.clone(source)
+        local node = copy(props,true,nil,hint)
         node.kind = "screen"
-        return finish(node), source
+        return finish(node), nil
     end)
     -- Forward the original helper options, including renderItem/key functions.
     -- These helpers own registration, materialization and live node identity;
