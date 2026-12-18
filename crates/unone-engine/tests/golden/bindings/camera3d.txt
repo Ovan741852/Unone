@@ -1,8 +1,8 @@
 # What every Luau binding does today (camera3d): written by tests/bindings_golden.rs, read its module doc. Do not edit; do not regenerate during the binding refactor.
 ## baselines and namespaces (keys in next order; reading an unknown member)
 baseline update state 5d0b2488fe38
-ns update api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table texture:table network:table audio:table projected:table effect:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
-ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, geometry3d, heightfield. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
+ns update api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns update api.animation []
 ns update api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns update api.application [requestQuit:function presenting:function setEscapeBehavior:function]
@@ -27,6 +27,8 @@ ns update api.effect []
 ns update api.effect.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'effekseer' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns update api.entity [despawn:function setVelocity:function getTransform2D:function getTransform3D:function getSpriteFrame:function playSpriteAnimation:function setSpriteFrame:function setTransform3D:function setSprite:function setSpriteVisible:function setPosition:function getPosition:function getVelocity:function setTransform2D:function spawn:function]
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
+ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
 ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
@@ -76,8 +78,8 @@ ns update api.texture.goldenUnknownMember -> err error "runtime error: API_UNKNO
 ns update api.ui []
 ns update api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 baseline off state 5d0b2488fe38
-ns off api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table texture:table network:table audio:table projected:table effect:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
-ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, geometry3d, heightfield. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
+ns off api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns off api.animation []
 ns off api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns off api.application [requestQuit:function presenting:function setEscapeBehavior:function]
@@ -102,6 +104,8 @@ ns off api.effect []
 ns off api.effect.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'effekseer' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns off api.entity [despawn:function setVelocity:function getTransform2D:function getTransform3D:function getSpriteFrame:function playSpriteAnimation:function setSpriteFrame:function setTransform3D:function setSprite:function setSpriteVisible:function setPosition:function getPosition:function getVelocity:function setTransform2D:function spawn:function]
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
+ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
 ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
@@ -150,7 +154,7 @@ ns off api.texture [remove:function update:function set:function]
 ns off api.texture.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.texture.goldenUnknownMember does not exist. api.texture has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.ui []
 ns off api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
-## functions (130; excluded: [])
+## functions (139; excluded: [])
 update application.presenting() -> ok (true)
 update application.presenting(nil) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
 update application.presenting(int) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
@@ -3782,6 +3786,557 @@ off entity.spawn(int, int, int) -> err error "runtime error: ENTITY_COMPONENTS_I
 off entity:spawn() -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#cf58b0f9
 off entity.spawn(int) -> ok ("3") | state cb9eb1c01e89
 off entity.spawn(int, extra) -> ok ("3") | state cb9eb1c01e89
+update fx.clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(nil, nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(float, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(numstr, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(true, true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty, empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy, proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(nil, nil, nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(float, float, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(numstr, numstr, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id, id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(true, true, true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty, empty, empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy, proxy, proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn, fn, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(buf) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.clock(id, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, true) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.clock(id, empty) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.clock(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(id, fn) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.clock(id, buf) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.clock(id3) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(id3, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(id, numstr, proxy) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id, proxy) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, proxy, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(proxy, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(empty, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(nil, id) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(numstr, buf) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.clock(boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.rate" tb#68966d84 | log boom2.rate
+update fx.clock(boom, boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:clock(id) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock no call succeeded
+off fx.clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.clock(id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.clock(proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.clock(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+off fx.clock(boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.clock(int, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(nil, nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(float, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(numstr, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(true, true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty, empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy, proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(nil, nil, nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(float, float, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(numstr, numstr, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id, id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(true, true, true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty, empty, empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy, proxy, proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn, fn, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(buf) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.emit(id, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, true) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.emit(id, empty) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9
+update fx.emit(id, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(id, fn) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.emit(id, buf) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emit(id3) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(id3, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(id, numstr, proxy) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id, proxy) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, proxy, fn) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(proxy, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(empty, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(nil, id) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(numstr, buf) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emit(boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.at" tb#68966d84 | log boom2.at
+update fx.emit(boom, boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emit(id) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit no call succeeded
+off fx.emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.emit(id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.emit(proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emit(id, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+off fx.emit(boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emit(int, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(nil, nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(float, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(numstr, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(true, true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty, empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy, proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(nil, nil, nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(float, float, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(numstr, numstr, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id, id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(true, true, true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty, empty, empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy, proxy, proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn, fn, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(buf) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.emitMany(id, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, true) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.emitMany(id, empty) -> ok ()
+update fx.emitMany(id, proxy) -> ok ()
+update fx.emitMany(id, fn) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.emitMany(id, buf) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emitMany(id3) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(id3, proxy) -> ok ()
+update fx.emitMany(id, numstr, proxy) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id, proxy) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, proxy, fn) -> ok ()
+update fx.emitMany(proxy, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(empty, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(nil, id) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(numstr, buf) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emitMany(boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(id, boom) -> ok ()
+update fx.emitMany(boom, boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(id, empty, extra) -> ok ()
+off fx.emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.emitMany(proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(id, proxy) -> ok ()
+off fx.emitMany(boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(int, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(id, empty) -> ok ()
+off fx.emitMany(id, empty, extra) -> ok ()
+update fx.finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int) -> ok (false)
+update fx.finish(float) -> ok (false)
+update fx.finish(numstr) -> ok (false)
+update fx.finish(id) -> ok (false)
+update fx.finish(true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(nil, nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int, int) -> ok (false)
+update fx.finish(float, float) -> ok (false)
+update fx.finish(numstr, numstr) -> ok (false)
+update fx.finish(id, id) -> ok (false)
+update fx.finish(true, true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty, empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy, proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(nil, nil, nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int, int, int) -> ok (false)
+update fx.finish(float, float, float) -> ok (false)
+update fx.finish(numstr, numstr, numstr) -> ok (false)
+update fx.finish(id, id, id) -> ok (false)
+update fx.finish(true, true, true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty, empty, empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy, proxy, proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn, fn, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(buf) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.finish(id, int) -> ok (false)
+update fx.finish(id, float) -> ok (false)
+update fx.finish(id, numstr) -> ok (false)
+update fx.finish(id, true) -> ok (false)
+update fx.finish(id, empty) -> ok (false)
+update fx.finish(id, proxy) -> ok (false)
+update fx.finish(id, fn) -> ok (false)
+update fx.finish(id, buf) -> ok (false)
+update fx.finish(id3) -> ok (false)
+update fx.finish(id3, proxy) -> ok (false)
+update fx.finish(id, numstr, proxy) -> ok (false)
+update fx.finish(id, id, proxy) -> ok (false)
+update fx.finish(id, int, int) -> ok (false)
+update fx.finish(id, proxy, fn) -> ok (false)
+update fx.finish(proxy, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(empty, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(nil, id) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(numstr, buf) -> ok (false)
+update fx.finish(boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(id, boom) -> ok (false)
+update fx.finish(boom, boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:finish(id) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(int, extra) -> ok (false)
+off fx.finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.finish(id) -> ok (false)
+off fx.finish(proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(id, proxy) -> ok (false)
+off fx.finish(boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(int, int, int) -> ok (false)
+off fx:finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(int) -> ok (false)
+off fx.finish(int, extra) -> ok (false)
+update fx.sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int) -> ok (nil)
+update fx.sample(float) -> ok (nil)
+update fx.sample(numstr) -> ok (nil)
+update fx.sample(id) -> ok (nil)
+update fx.sample(true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int, int) -> ok (nil)
+update fx.sample(float, float) -> ok (nil)
+update fx.sample(numstr, numstr) -> ok (nil)
+update fx.sample(id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(nil, nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int, int, int) -> ok (nil)
+update fx.sample(float, float, float) -> ok (nil)
+update fx.sample(numstr, numstr, numstr) -> ok (nil)
+update fx.sample(id, id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(true, true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty, empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy, proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn, fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(buf) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.sample(id, int) -> ok (nil)
+update fx.sample(id, float) -> ok (nil)
+update fx.sample(id, numstr) -> ok (nil)
+update fx.sample(id, true) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got boolean" tb#cf58b0f9
+update fx.sample(id, empty) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got function" tb#cf58b0f9
+update fx.sample(id, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#cf58b0f9
+update fx.sample(id3) -> ok (nil)
+update fx.sample(id3, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, numstr, proxy) -> ok (nil)
+update fx.sample(id, id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(id, int, int) -> ok (nil)
+update fx.sample(id, proxy, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(proxy, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(empty, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(nil, id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(numstr, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#cf58b0f9
+update fx.sample(boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(id, boom) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(boom, boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:sample(id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(int, extra) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+off fx.sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.sample(id) -> ok (nil)
+off fx.sample(proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+off fx.sample(boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(int, int, int) -> ok (nil)
+off fx:sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(int) -> ok (nil)
+off fx.sample(int, extra) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.stats() -> ok ({max=8192, dropped=0, by_kind={}, alive=0})
+update fx.stats(nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(int) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(float) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(true) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(nil, nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(int, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(float, float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(numstr, numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(true, true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(empty, empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(proxy, proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(fn, fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id3) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id3, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, numstr, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(empty, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(nil, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(numstr, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(boom, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx:stats() -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx:stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(extra) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats() -> ok ({max=8192, dropped=0, by_kind={}, alive=0})
+off fx.stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+off fx.stats(boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(int, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+off fx:stats() -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(extra) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int) -> ok (false)
+update fx.stop(float) -> ok (false)
+update fx.stop(numstr) -> ok (false)
+update fx.stop(id) -> ok (false)
+update fx.stop(true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(nil, nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int, int) -> ok (false)
+update fx.stop(float, float) -> ok (false)
+update fx.stop(numstr, numstr) -> ok (false)
+update fx.stop(id, id) -> ok (false)
+update fx.stop(true, true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty, empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy, proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(nil, nil, nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int, int, int) -> ok (false)
+update fx.stop(float, float, float) -> ok (false)
+update fx.stop(numstr, numstr, numstr) -> ok (false)
+update fx.stop(id, id, id) -> ok (false)
+update fx.stop(true, true, true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty, empty, empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy, proxy, proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn, fn, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(buf) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.stop(id, int) -> ok (false)
+update fx.stop(id, float) -> ok (false)
+update fx.stop(id, numstr) -> ok (false)
+update fx.stop(id, true) -> ok (false)
+update fx.stop(id, empty) -> ok (false)
+update fx.stop(id, proxy) -> ok (false)
+update fx.stop(id, fn) -> ok (false)
+update fx.stop(id, buf) -> ok (false)
+update fx.stop(id3) -> ok (false)
+update fx.stop(id3, proxy) -> ok (false)
+update fx.stop(id, numstr, proxy) -> ok (false)
+update fx.stop(id, id, proxy) -> ok (false)
+update fx.stop(id, int, int) -> ok (false)
+update fx.stop(id, proxy, fn) -> ok (false)
+update fx.stop(proxy, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(empty, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(nil, id) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(numstr, buf) -> ok (false)
+update fx.stop(boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(id, boom) -> ok (false)
+update fx.stop(boom, boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:stop(id) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(int, extra) -> ok (false)
+off fx.stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.stop(id) -> ok (false)
+off fx.stop(proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(id, proxy) -> ok (false)
+off fx.stop(boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(int, int, int) -> ok (false)
+off fx:stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(int) -> ok (false)
+off fx.stop(int, extra) -> ok (false)
+update fx.time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(nil, nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float, float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr, numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true, true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty, empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy, proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn, fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(buf) -> err error "runtime error: api.fx.time: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.time(id, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, true) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, empty) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id3) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id3, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, numstr, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, proxy, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(proxy, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(empty, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(nil, id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(numstr, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(id, boom) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(boom, boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:time(id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time no call succeeded
+off fx.time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.time(id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx.time(proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.time(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx.time(boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.time(int, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx:time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(nil, nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(float, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(numstr, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(true, true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty, empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy, proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(nil, nil, nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(float, float, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(numstr, numstr, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id, id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(true, true, true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty, empty, empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy, proxy, proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn, fn, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(buf) -> err error "runtime error: api.fx.update: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.update(id, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, true) -> err error "runtime error: api.fx.update: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.update(id, empty) -> ok (false)
+update fx.update(id, proxy) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(id, fn) -> err error "runtime error: api.fx.update: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.update(id, buf) -> err error "runtime error: api.fx.update: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.update(id3) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(id3, proxy) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(id, numstr, proxy) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id, proxy) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, proxy, fn) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(proxy, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(empty, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(nil, id) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(numstr, buf) -> err error "runtime error: api.fx.update: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.update(boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.at" tb#68966d84 | log boom2.at
+update fx.update(boom, boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:update(id) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(id, empty, extra) -> ok (false)
+off fx.update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.update(id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.update(proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(id, proxy) -> ok (false) | log p2.at p2.facing p2.params
+off fx.update(boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(int, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(id, empty) -> ok (false)
+off fx.update(id, empty, extra) -> ok (false)
 update geometry3d.remove() -> err error "runtime error: api.geometry3d.remove: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.remove(nil) -> err error "runtime error: api.geometry3d.remove: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.remove(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9

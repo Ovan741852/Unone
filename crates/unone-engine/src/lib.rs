@@ -255,6 +255,9 @@ pub use systems::{inspect as inspect_systems, set as set_system};
 /// Player binaries assert this is false at compile time.
 pub const DEV_TOOLS_ENABLED: bool = cfg!(feature = "dev-tools");
 
+pub mod fx;
+pub use fx::{FxKind, FxSettings};
+
 mod particle;
 pub use particle::{
     ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleLimits, ParticleSnapshot, ParticleSpriteShape,

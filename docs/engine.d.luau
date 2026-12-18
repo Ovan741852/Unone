@@ -123,6 +123,31 @@ export type Geometry3DApi = {
     remove: (id: string) -> (),
 }
 
+-- Timed effects. Kinds (shapes, paths, channels over age) are scene data in fx_kinds, see docs/timed-fx.md;
+-- a piece is emitted once and the engine draws it from its age.
+export type FxParams = {[string]: number | Vec3}
+export type FxEmit = {at: Vec3, facing: number?, params: FxParams?, seed: number?}
+export type FxPartSample = {point: Vec3, alpha: number, [string]: number | Vec3}
+export type FxSample = {age: number, ended_at: number?, fade: number, parts: {[string]: FxPartSample}}
+export type FxStats = {alive: number, max: number, dropped: number, by_kind: {[string]: {alive: number, dropped: number}}}
+export type FxApi = {
+    -- facing: radians anticlockwise about the project's up (fx.up), 0 along +x. Returns an id like "fx:3:0".
+    emit: (kind: string, piece: FxEmit) -> string,
+    emitMany: (kind: string, pieces: {FxEmit}) -> (),
+    -- Moves, turns or re-parameterises a live piece; false once it has ended.
+    update: (id: string, change: {at: Vec3?, facing: number?, params: FxParams?}) -> boolean,
+    -- Death fade now, then gone; false once it has ended. A finished piece starts no "then".
+    finish: (id: string) -> boolean,
+    -- Gone this frame, without a fade.
+    stop: (id: string) -> boolean,
+    -- Every clock a kind names starts at time 0, rate 1. rate 0 pauses.
+    clock: (clock: string, change: {rate: number?, time: number?}) -> (),
+    time: (clock: string) -> number,
+    -- The numbers the GPU draws, for tests: nil once the piece has ended.
+    sample: (id: string, age: number?) -> FxSample?,
+    stats: () -> FxStats,
+}
+
 export type Instances3DApi = {
     -- Packed little-endian f32 records: position.xyz, quaternion.xyzw, scale.xyz (40 bytes).
     -- Replaces a complete batch atomically; max 262144 instances / 256 batches per world.
@@ -1159,6 +1184,7 @@ export type EngineApi = {
     projected: ProjectedApi,
     heightfield: HeightfieldApi,
     geometry3d: Geometry3DApi,
+    fx: FxApi,
     texture: TextureApi,
     debug: DebugApi,
     profile: ProfileApi,

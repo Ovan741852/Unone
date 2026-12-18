@@ -12,6 +12,7 @@ mod bytes;
 mod camera;
 mod debug;
 mod entity;
+mod fx;
 mod geometry3d;
 mod heightfield;
 mod host_time;
@@ -74,6 +75,7 @@ pub(super) fn build_api(lua: &Lua, state: &ApiState, systems: &SystemSettings) -
     api.set("network", Namespace::ungated(lua, state, systems, "network")?.with(network::network)?)?;
     api.set("heightfield", Namespace::ungated(lua, state, systems, "heightfield")?.with(heightfield::heightfield)?)?;
     api.set("geometry3d", Namespace::ungated(lua, state, systems, "geometry3d")?.with(geometry3d::geometry3d)?)?;
+    api.set("fx", Namespace::ungated(lua, state, systems, "fx")?.with(fx::fx)?)?;
     api.set("texture", Namespace::ungated(lua, state, systems, "texture")?.with(texture::texture)?)?;
     api.set("projected", projected::bind(lua, state)?)?;
     api.set("shader", Namespace::ungated(lua, state, systems, "shader")?.with(shader::shader)?)?;

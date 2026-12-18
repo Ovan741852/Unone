@@ -20,6 +20,9 @@ pub struct SceneFile {
     pub physics3d: Option<crate::rigid3d::Physics3DScene>,
     #[cfg_attr(feature = "dev-tools", schemars(default))]
     pub particle_effects: BTreeMap<String, crate::ParticleDefinition>,
+    /// Timed effect kinds `api.fx.emit` names (docs/timed-fx.md).
+    #[cfg_attr(feature = "dev-tools", schemars(default))]
+    pub fx_kinds: BTreeMap<String, crate::FxKind>,
     #[cfg_attr(feature = "dev-tools", schemars(default))]
     pub shader_materials: BTreeMap<String, crate::ShaderMaterialDefinition>,
     #[cfg_attr(feature = "dev-tools", schemars(default))]
@@ -74,6 +77,9 @@ impl Serialize for SceneFile {
         }
         if !self.particle_effects.is_empty() {
             object.insert("particle_effects".into(), serde_json::to_value(&self.particle_effects).map_err(S::Error::custom)?);
+        }
+        if !self.fx_kinds.is_empty() {
+            object.insert("fx_kinds".into(), serde_json::to_value(&self.fx_kinds).map_err(S::Error::custom)?);
         }
         if !self.shader_materials.is_empty() {
             object.insert("shader_materials".into(), serde_json::to_value(&self.shader_materials).map_err(S::Error::custom)?);
@@ -142,6 +148,8 @@ struct SceneFileWire {
     #[serde(default)]
     particle_effects: BTreeMap<String, crate::ParticleDefinition>,
     #[serde(default)]
+    fx_kinds: BTreeMap<String, crate::FxKind>,
+    #[serde(default)]
     shader_materials: BTreeMap<String, crate::ShaderMaterialDefinition>,
     #[serde(default)]
     entities: Vec<SceneEntity>,
@@ -167,6 +175,7 @@ impl<'de> Deserialize<'de> for SceneFile {
         Ok(Self {
             physics3d: wire.physics3d,
             particle_effects: wire.particle_effects,
+            fx_kinds: wire.fx_kinds,
             shader_materials: wire.shader_materials,
             entities: wire.entities,
             physics: wire.physics,

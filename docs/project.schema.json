@@ -96,6 +96,32 @@
       ],
       "type": "object"
     },
+    "FxSettings": {
+      "additionalProperties": false,
+      "description": "How much of the world's effects may exist at once, and which way is up for them (`fx` in project.unone.json).",
+      "properties": {
+        "max_pieces": {
+          "default": 8192,
+          "description": "Pieces of all kinds alive at once. Undeclared means 8192.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "up": {
+          "$ref": "#/$defs/FxUp",
+          "default": "y",
+          "description": "`\"y\"` (default) or `\"z\"`: the axis ground planes are perpendicular to and gravity pulls against."
+        }
+      },
+      "type": "object"
+    },
+    "FxUp": {
+      "enum": [
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
     "HostTimeConfig": {
       "oneOf": [
         {
@@ -593,6 +619,17 @@
     "entry_script": {
       "default": "scripts/main.luau",
       "type": "string"
+    },
+    "fx": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FxSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Which way is up for timed effects, and how many pieces may be alive at once. Undeclared means y up and\n8192 pieces; `api.fx.stats` reads the limit and its use."
     },
     "host_time": {
       "anyOf": [

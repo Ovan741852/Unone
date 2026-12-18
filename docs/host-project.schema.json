@@ -445,6 +445,983 @@
       },
       "type": "object"
     },
+    "FxAlign": {
+      "enum": [
+        "path"
+      ],
+      "type": "string"
+    },
+    "FxAnchor": {
+      "enum": [
+        "center",
+        "bottom"
+      ],
+      "type": "string"
+    },
+    "FxChannel": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^\\$",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "type": "array"
+        },
+        {
+          "type": "object"
+        }
+      ],
+      "description": "A number or colour over age: a number, \"$param\", [x, y, z], {\"random\": [min, max]}, or {\"value\" | \"keys\" | \"speed\": ..., \"loop\"?, \"wave\"?, \"jitter\"?, \"over_length\"?}. Keys are [[age in seconds, value, ease?], ...]."
+    },
+    "FxEase": {
+      "oneOf": [
+        {
+          "enum": [
+            "linear"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "smooth",
+          "description": "Smoothstep: slow at both ends.",
+          "type": "string"
+        },
+        {
+          "const": "ease_in",
+          "description": "Cubic, slow first.",
+          "type": "string"
+        },
+        {
+          "const": "ease_out",
+          "description": "Cubic, fast first.",
+          "type": "string"
+        },
+        {
+          "const": "ease_back",
+          "description": "Past the end by a little, then back: a stamp or a pop.",
+          "type": "string"
+        },
+        {
+          "const": "arch",
+          "description": "A bow: there and back, highest halfway.",
+          "type": "string"
+        },
+        {
+          "const": "step",
+          "description": "Holds, then jumps at the key.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxFade": {
+      "additionalProperties": false,
+      "properties": {
+        "in": {
+          "format": "double",
+          "type": "number"
+        },
+        "out": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "in",
+        "out"
+      ],
+      "type": "object"
+    },
+    "FxKind": {
+      "additionalProperties": false,
+      "description": "One effect: parts drawn together that share one id, one clock and one life.",
+      "properties": {
+        "clock": {
+          "description": "`\"engine\"` (simulation time) or a clock of the game's own, such as `\"battle\"`, which `api.fx.clock` can pause,\nslow or set.",
+          "type": "string"
+        },
+        "fade": {
+          "$ref": "#/$defs/FxFade",
+          "description": "Seconds of birth and death fade; every part is multiplied by it."
+        },
+        "life": {
+          "$ref": "#/$defs/FxLife",
+          "description": "Seconds of age, `\"$param\"`, or `\"held\"` (until `api.fx.finish`)."
+        },
+        "max_alive": {
+          "description": "The most pieces of this kind alive at once. When full, an emit stops the oldest piece of the kind.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FxParam"
+          },
+          "description": "Parameters `\"$name\"` reads: a number or a vector `[x, y, z]`, with its default. At most 32 floats.",
+          "type": "object"
+        },
+        "parts": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FxPart"
+          },
+          "type": "object"
+        },
+        "then": {
+          "description": "A kind emitted where this one is when its fixed life ends by itself (not after finish or stop).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "clock",
+        "max_alive",
+        "life",
+        "fade",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "FxLife": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "`\"held\"` or `\"$param\"`.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxMaterial": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/Geometry3DAddress"
+        },
+        "alpha_cutoff": {
+          "format": "float",
+          "type": "number"
+        },
+        "blend": {
+          "$ref": "#/$defs/Geometry3DBlend"
+        },
+        "depth_bias": {
+          "format": "float",
+          "type": "number"
+        },
+        "double_sided": {
+          "type": "boolean"
+        },
+        "filter": {
+          "$ref": "#/$defs/Geometry3DFilter"
+        },
+        "order": {
+          "description": "Draw order among transparent and additive meshes and effects.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "shader": {
+          "description": "A scene shader material whose fragment stage shades this part.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uniforms": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ShaderUniform"
+          },
+          "description": "Values of that material's uniforms for this part.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "FxParam": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ]
+    },
+    "FxPart": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxAlign"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`\"path\"` turns the part with its point's direction of motion."
+        },
+        "alpha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linear RGB, `[r, g, b]` or keys of them; above 1 glows under additive blending."
+        },
+        "count": {
+          "description": "Instances of this part, each with its own `random` values (at most 256).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Flipbook cell of the shape's `sheet`, counted from 0."
+        },
+        "height": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "length": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "material": {
+          "$ref": "#/$defs/FxMaterial"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the part sits relative to the piece's point."
+        },
+        "path": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ripple": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roll": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shape": {
+          "$ref": "#/$defs/FxShape"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "space": {
+          "$ref": "#/$defs/FxSpace"
+        },
+        "spin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "texture": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tilt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uv_scroll": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Texture scroll `[u, v]` in texture widths."
+        },
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "type": "object"
+    },
+    "FxPath": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "still",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reaches `to` at `arrive` seconds, then stays.",
+          "properties": {
+            "arrive": {
+              "$ref": "#/$defs/FxChannel"
+            },
+            "ease": {
+              "$ref": "#/$defs/FxEase"
+            },
+            "kind": {
+              "const": "line",
+              "type": "string"
+            },
+            "to": {
+              "$ref": "#/$defs/FxPoint"
+            }
+          },
+          "required": [
+            "kind",
+            "to",
+            "arrive"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A parabola `height` high that lands exactly on `to` at `arrive`.",
+          "properties": {
+            "arrive": {
+              "$ref": "#/$defs/FxChannel"
+            },
+            "height": {
+              "$ref": "#/$defs/FxChannel"
+            },
+            "kind": {
+              "const": "throw",
+              "type": "string"
+            },
+            "to": {
+              "$ref": "#/$defs/FxPoint"
+            }
+          },
+          "required": [
+            "kind",
+            "to",
+            "arrive",
+            "height"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "arrive": {
+              "$ref": "#/$defs/FxChannel"
+            },
+            "c1": {
+              "$ref": "#/$defs/FxPoint"
+            },
+            "c2": {
+              "$ref": "#/$defs/FxPoint"
+            },
+            "ease": {
+              "$ref": "#/$defs/FxEase"
+            },
+            "kind": {
+              "const": "bezier",
+              "type": "string"
+            },
+            "to": {
+              "$ref": "#/$defs/FxPoint"
+            }
+          },
+          "required": [
+            "kind",
+            "c1",
+            "c2",
+            "to",
+            "arrive"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Around `center` (default: the part's start), at `radius`, at `angle` radians.",
+          "properties": {
+            "angle": {
+              "$ref": "#/$defs/FxChannel"
+            },
+            "center": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxPoint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "const": "circle",
+              "type": "string"
+            },
+            "radius": {
+              "$ref": "#/$defs/FxChannel"
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "angle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ballistic from `velocity` (units per second), falling at `gravity`, slowed by `drag` per second.",
+          "properties": {
+            "drag": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxChannel"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gravity": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxChannel"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "const": "fall",
+              "type": "string"
+            },
+            "velocity": {
+              "$ref": "#/$defs/FxPoint"
+            }
+          },
+          "required": [
+            "kind",
+            "velocity"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FxPlane": {
+      "oneOf": [
+        {
+          "const": "ground",
+          "description": "Perpendicular to the up axis.",
+          "type": "string"
+        },
+        {
+          "const": "upright",
+          "description": "Stands on the up axis, turned to the camera.",
+          "type": "string"
+        },
+        {
+          "const": "camera",
+          "description": "Faces the camera.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxPoint": {
+      "anyOf": [
+        {
+          "pattern": "^\\$",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "forward": {},
+            "left": {},
+            "up": {}
+          },
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "angle": {},
+            "distance": {},
+            "up": {}
+          },
+          "type": "object"
+        }
+      ],
+      "description": "\"$param\" (a Vec3 parameter in world space), or relative to the piece: {\"forward\", \"left\", \"up\"} or {\"angle\", \"distance\", \"up\"}, each a channel."
+    },
+    "FxRibbonSource": {
+      "oneOf": [
+        {
+          "const": "trail",
+          "description": "The part's own point over the last `length` seconds of its clock.",
+          "type": "string"
+        },
+        {
+          "const": "span",
+          "description": "From the part's point to the shape's `to`.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxSettings": {
+      "additionalProperties": false,
+      "description": "How much of the world's effects may exist at once, and which way is up for them (`fx` in project.unone.json).",
+      "properties": {
+        "max_pieces": {
+          "default": 8192,
+          "description": "Pieces of all kinds alive at once. Undeclared means 8192.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "up": {
+          "$ref": "#/$defs/FxUp",
+          "default": "y",
+          "description": "`\"y\"` (default) or `\"z\"`: the axis ground planes are perpendicular to and gravity pulls against."
+        }
+      },
+      "type": "object"
+    },
+    "FxShape": {
+      "description": "What is fixed for the kind. Channels (`radius`, `width`...) are fields of the part, not of the shape.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "anchor": {
+              "$ref": "#/$defs/FxAnchor"
+            },
+            "kind": {
+              "const": "quad",
+              "type": "string"
+            },
+            "plane": {
+              "$ref": "#/$defs/FxPlane"
+            },
+            "sheet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxSheet"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "plane"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ring",
+              "type": "string"
+            },
+            "plane": {
+              "$ref": "#/$defs/FxPlane",
+              "default": "ground"
+            },
+            "ripple_count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "segments": {
+              "default": 32,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sheet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxSheet"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sweep_from": {
+              "$ref": "#/$defs/FxSweepFrom"
+            },
+            "uv": {
+              "$ref": "#/$defs/FxUv"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "disc",
+              "type": "string"
+            },
+            "plane": {
+              "$ref": "#/$defs/FxPlane",
+              "default": "ground"
+            },
+            "segments": {
+              "default": 32,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sheet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxSheet"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sweep_from": {
+              "$ref": "#/$defs/FxSweepFrom"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bend_every": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "ribbon",
+              "type": "string"
+            },
+            "sheet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxSheet"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source": {
+              "$ref": "#/$defs/FxRibbonSource"
+            },
+            "stations": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxPoint"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where a `span` ribbon ends; it starts at the part's point."
+            },
+            "uv": {
+              "$ref": "#/$defs/FxUv"
+            }
+          },
+          "required": [
+            "kind",
+            "stations",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FxSheet": {
+      "additionalProperties": false,
+      "description": "A texture of equal cells, for the `frame` channel.",
+      "properties": {
+        "columns": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "FxSpace": {
+      "oneOf": [
+        {
+          "const": "piece",
+          "description": "Follows the piece when `api.fx.update` moves or turns it.",
+          "type": "string"
+        },
+        {
+          "const": "world",
+          "description": "Stays where the piece was born.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxSweepFrom": {
+      "oneOf": [
+        {
+          "const": "start",
+          "description": "Anticlockwise from `start`, which is relative to the facing.",
+          "type": "string"
+        },
+        {
+          "const": "middle",
+          "description": "Equally to both sides of the facing; `start` is not read.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxUp": {
+      "enum": [
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
+    "FxUv": {
+      "oneOf": [
+        {
+          "const": "stretch",
+          "description": "The texture once along the ribbon or around the ring.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The texture once every this many world units.",
+          "properties": {
+            "tile": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "tile"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Geometry3DAddress": {
+      "enum": [
+        "clamp",
+        "repeat"
+      ],
+      "type": "string"
+    },
+    "Geometry3DBlend": {
+      "oneOf": [
+        {
+          "const": "opaque",
+          "description": "Writes depth; texture alpha is ignored.",
+          "type": "string"
+        },
+        {
+          "const": "cutout",
+          "description": "Writes depth; discards fragments whose alpha is below `alpha_cutoff`.",
+          "type": "string"
+        },
+        {
+          "const": "transparent",
+          "description": "Alpha-blended over earlier draws without writing depth, in `order`.",
+          "type": "string"
+        },
+        {
+          "const": "additive",
+          "description": "Adds color times alpha to earlier draws without writing depth, in\n`order`: light, glow and energy that only ever brighten the picture.",
+          "type": "string"
+        }
+      ]
+    },
+    "Geometry3DFilter": {
+      "enum": [
+        "nearest",
+        "linear"
+      ],
+      "type": "string"
+    },
     "HemisphereLight": {
       "additionalProperties": false,
       "properties": {
@@ -1473,6 +2450,17 @@
           "default": "scripts/main.luau",
           "type": "string"
         },
+        "fx": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which way is up for timed effects, and how many pieces may be alive at once. Undeclared means y up and\n8192 pieces; `api.fx.stats` reads the limit and its use."
+        },
         "host_time": {
           "anyOf": [
             {
@@ -1934,6 +2922,14 @@
             "$ref": "#/$defs/SceneEntity"
           },
           "type": "array"
+        },
+        "fx_kinds": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FxKind"
+          },
+          "default": {},
+          "description": "Timed effect kinds `api.fx.emit` names (docs/timed-fx.md).",
+          "type": "object"
         },
         "lighting": {
           "anyOf": [

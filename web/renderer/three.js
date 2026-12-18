@@ -6,6 +6,7 @@ import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import { meshGeometry, validateMesh } from "./mesh.js";
 import {createInstanceRenderer} from './instances3d.js';
 import {createGeometry3DRenderer} from './geometry3d.js';
+import {createFxRenderer} from './fx.js';
 import {createDataTextures} from './data-textures.js';
 import {createWorldCurvature} from './world-curvature.js';
 import {createMeshEntityRenderer} from './mesh-entities.js';
@@ -290,6 +291,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     renderer.setViewport(x,y,w,h);renderer.setScissor(x,y,w,h);renderer.setScissorTest(true);renderer.autoClear=false;
     try{render();}finally{renderer.autoClear=autoClear;renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,size.y);}
   }
+  // Timed effects (api.fx): drawn on the GPU from each piece's age.
+  const fx = createFxRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory});
   // A mesh shader reads no lights, but three.js puts the number of lights in every program's key: each number would
   // build the same program again. So it is compiled in an empty scene and marked as up to date, which is also what
   // three.js does with a material it has drawn once. three.js also builds a program per output (the canvas or a
@@ -485,7 +488,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     instances.contextLost(retire);
     particles.contextLost(retire);
     heightfields.contextLost(retire);
-    geometry3d.contextLost(retire);dataTextures.contextLost(retire);
+    geometry3d.contextLost(retire);fx.contextLost(retire);dataTextures.contextLost(retire);
     bloom?.contextLost(retire);
   }
 
@@ -590,6 +593,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     heightfields.draw(worldVisible?terrain:[],specs);
     dataTextures.sync(world.data_textures);
     if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world))assetRequestPending=true;
+    if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
     particles.draw(worldVisible?world.particles:[], activeCamera);
     profile?.mark('subrenderer_prepare');
@@ -654,7 +658,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     uiImageBatchPrefix.clear();
     ui?.clear();
     heightfields.clear();
-    geometry3d.clear();dataTextures.clear();
+    geometry3d.clear();fx.clear();dataTextures.clear();
     meshEntities.clear();
     for (const record of meshAssets.values()) { record.discarded=true;record.geometry?.dispose(); record.material?.dispose(); record.litMaterial?.dispose(); }
     meshAssets.clear();
@@ -742,7 +746,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     // at 2) when the device pixel ratio changes; one a presentation hook set is left alone.
     pixelRatio: () => renderer.getPixelRatio(),
     setPixelRatio: ratio => renderer.setPixelRatio(ratio),
-      metrics: () => ({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronizedPreparation,backend),sprite_resources:spriteResources?{...spriteResources.metrics(),legacy_fallback_sprites:spritePresentation.legacyEntities().size}:{supported:false},texture_cache:textureCache.metrics(),world_image_leases:{enabled:!!options.getImageAssets?.(),active:[...textureRecords.values()].filter(r=>r.imageLease).length},raster:rasterMetrics(),ui_image_batches:uiImageBatchPrefix.metrics(),shader_materials:shaderMaterials.count,link_loss:linkLoss.metrics(),instances:instances.count,...instances.metrics(),mesh_entities:meshEntities.count,mesh_entity_batches:meshEntities.batches,...heightfields.metrics(),...geometry3d.metrics(),...dataTextures.metrics(),curvature:curvature.curvature,...projected.metrics(),...(frameDraws?frameDraws.metrics():{}),draw_calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, textures:renderer.info.memory.textures, geometries:renderer.info.memory.geometries, particles:particles.count,particle_pool:particles.metrics(),particle_batches:particles.debugBatches,effects:effects?.count??0,...bloom?.metrics()}),
+      metrics: () => ({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronizedPreparation,backend),sprite_resources:spriteResources?{...spriteResources.metrics(),legacy_fallback_sprites:spritePresentation.legacyEntities().size}:{supported:false},texture_cache:textureCache.metrics(),world_image_leases:{enabled:!!options.getImageAssets?.(),active:[...textureRecords.values()].filter(r=>r.imageLease).length},raster:rasterMetrics(),ui_image_batches:uiImageBatchPrefix.metrics(),shader_materials:shaderMaterials.count,link_loss:linkLoss.metrics(),instances:instances.count,...instances.metrics(),mesh_entities:meshEntities.count,mesh_entity_batches:meshEntities.batches,...heightfields.metrics(),...geometry3d.metrics(),...fx.metrics(),...dataTextures.metrics(),curvature:curvature.curvature,...projected.metrics(),...(frameDraws?frameDraws.metrics():{}),draw_calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, textures:renderer.info.memory.textures, geometries:renderer.info.memory.geometries, particles:particles.count,particle_pool:particles.metrics(),particle_batches:particles.debugBatches,effects:effects?.count??0,...bloom?.metrics()}),
   };
 }
 

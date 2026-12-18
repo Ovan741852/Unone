@@ -16,6 +16,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "renderer/ui-text-atlas-policy.js",
     "renderer/mesh-entities.js",
     "renderer/geometry3d.js",
+    "renderer/fx.js",
     "renderer/mesh-programs.js",
     "renderer/data-textures.js",
     "renderer/world-curvature.js",

@@ -591,6 +591,37 @@ mod tests {
         assert!(output()["world"]["geometry3d"]["tri"]["vertices"].is_string());
     }
     #[test]
+    fn timed_effects_publish_their_rows_beside_the_world_and_resend_nothing_while_they_age() {
+        let script = r#"return {start=function(api)api.fx.emit('ring',{at={x=1,y=0,z=0}})end,update=function()end}"#;
+        let kinds = serde_json::json!({"ring": {"clock": "engine", "max_alive": 4, "life": "held", "fade": {"in": 0.1, "out": 0.2},
+            "parts": {"p": {"shape": {"kind": "ring"}, "radius": {"speed": 1}}}}});
+        let bytes = serde_json::to_vec(
+            &serde_json::json!({"config":{"name":"fx","entry_script":"main.luau"},"script":script,"scene":{"fx_kinds":kinds}}),
+        )
+        .unwrap();
+        assert_eq!(unsafe { unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        let full = output();
+        assert!(full["world"]["fx_draw"]["rows"]["data"].is_string(), "base64 without memory views");
+        assert_eq!(full["world"]["fx"]["kinds"]["ring"]["alive"], 1);
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        let wire = output();
+        let draw = &wire["world"]["fx_draw"];
+        assert_eq!(draw["format"], "fx-rows-v1");
+        assert_eq!(wire["observation_digest"], full["observation_digest"], "the draw data is not observed");
+        let read = |view: &serde_json::Value| {
+            let pointer = view["offset"].as_u64().unwrap() as usize as *const u8;
+            unsafe { std::slice::from_raw_parts(pointer, view["byte_length"].as_u64().unwrap() as usize) }.to_vec()
+        };
+        let row = read(&draw["rows"]["memory"]);
+        let x = f32::from_le_bytes(row[32..36].try_into().unwrap());
+        assert_eq!(x, 1.0, "the piece's point");
+        assert_eq!(super::super::unone_web_tick(), 0);
+        let later = output();
+        assert_eq!(later["world"]["fx_draw"]["rows"], draw["rows"], "aging resends nothing");
+        assert!(later["world"]["fx_draw"]["clocks"][0].as_f64().unwrap() > draw["clocks"][0].as_f64().unwrap());
+        assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
+    }
+    #[test]
     fn data_textures_publish_texels_beside_their_canonical_shape() {
         let script = r#"local t=buffer.create(16);for i=0,3 do buffer.writei32(t,i*4,-i) end
    return {start=function(api)api.texture.set('heights',{width=2,height=2,format='r32i',data=t})end,

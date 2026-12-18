@@ -89,6 +89,10 @@ pub struct ProjectConfig {
     /// reads both limits and how much of them is in use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub particles: Option<crate::ParticleLimits>,
+    /// Which way is up for timed effects, and how many pieces may be alive at once. Undeclared means y up and
+    /// 8192 pieces; `api.fx.stats` reads the limit and its use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx: Option<crate::FxSettings>,
     /// What the game's measurements must stay under. The engine measures but
     /// cannot know what fast enough is for a game; declared here, `perf`,
     /// `run` and `verify` warn when a measurement misses a target and say

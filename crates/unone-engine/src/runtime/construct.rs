@@ -116,6 +116,9 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
         pipeline.validate().map_err(|error| Box::new(Diagnostic::error("RENDER_PIPELINE_INVALID", "Invalid render pipeline", error)))?;
         world.borrow_mut().render_pipeline = Some(pipeline.clone());
     }
+    if let Some(settings) = config.fx {
+        world.borrow_mut().fx.settings = settings;
+    }
     if let Some(limits) = config.particles {
         world.borrow_mut().particles.limits = limits;
     }

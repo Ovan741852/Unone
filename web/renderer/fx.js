@@ -1,0 +1,499 @@
+// Timed effects (api.fx). The engine compiles the scene's fx_kinds into one table of float4 texels and keeps a row of
+// numbers per live piece (crates/unone-engine/src/fx). Both cross as bytes that change only when the game emits, moves
+// or ends a piece; every frame adds just the clocks. The vertex stage below reads the table the way the engine's CPU
+// evaluator does (fx/eval.rs), so a piece moves on the GPU from its age with no work per frame here.
+// One mesh per part, drawing every live piece of its kind as an instance.
+import {blendState,applyMeshShaderValues,fragmentSource} from './shader-materials.js';
+import {cloneTexture} from './texture-cache-policy.js';
+
+const FORMAT='fx-rows-v1',LAYOUT=1,WIDTH=1024,ROW_TEXELS=13,RECORD=64,PART_HEADER=3,POINTS=7,SLOTS=24+3*POINTS,MAX_CLOCKS=16,MAX_PARTS=8;
+const invalid=message=>{throw Error(`FX_TRANSPORT_INVALID: ${message}`);};
+
+const COMMON=`precision highp float;
+precision highp int;
+uniform highp sampler2D fxTable;
+uniform highp sampler2D fxRows;
+uniform int fxWidth;
+vec4 fxFetch(highp sampler2D t,int i){return texelFetch(t,ivec2(i-(i/fxWidth)*fxWidth,i/fxWidth),0);}
+`;
+const PARAM=`float fxParamOf(int row,int i){vec4 t=fxFetch(fxRows,row*${ROW_TEXELS}+5+i/4);int c=i-(i/4)*4;return c==0?t.x:c==1?t.y:c==2?t.z:t.w;}
+`;
+
+// The vertex stage: fx/eval.rs in GLSL. Slot and point numbers are those of fx/layout.rs. A part's shape, path and
+// flags are compile-time defines (FX_SHAPE, FX_PATH, ...), so each program holds only its own code; every channel is
+// read by one loop over the slots (fxEval), so the compiler inlines one copy of a channel, not one per use.
+export const FX_VERTEX=`${COMMON}uniform highp sampler2D fxRecords;
+uniform vec2 fxClocks[${MAX_CLOCKS}];
+uniform bool fxUpZ;
+uniform int fxPart;
+uniform int fxPartNumber;
+uniform int fxSlots;
+uniform float fxDepthBias;
+attribute float fxSlot;
+varying vec2 unone_uv;
+varying vec4 unone_color;
+varying vec2 fx_shape_uv;
+varying float fx_age;
+varying float fx_end;
+varying float fx_u;
+flat varying float fx_seed;
+flat varying float fx_index;
+flat varying float fx_slot;
+${PARAM}
+int gRow;uint gSeed;uint gIndex;
+vec3 gCamRight;vec3 gCamUp;vec3 gCamPos;
+float C[${SLOTS}];
+struct FxFrame{vec3 o;vec3 f;vec3 l;vec3 u;};
+float fxParam(int i){return fxParamOf(gRow,i);}
+uint fxMix(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;return x^(x>>16u);}
+float fxRandom(uint salt,uint bucket){
+ uint x=fxMix(gSeed^fxMix(uint(fxPartNumber)*0x9e3779b9u+gIndex)^fxMix(salt+bucket*0x85ebca6bu));
+ return float(x>>8u)/16777216.0;
+}
+float fxEase(int k,float t){
+ t=clamp(t,0.0,1.0);
+ if(k==1)return t*t*(3.0-2.0*t);
+ if(k==2)return t*t*t;
+ if(k==3){float s=1.0-t;return 1.0-s*s*s;}
+ if(k==4){float v=t-1.0;return 1.0+2.70158*v*v*v+1.70158*v*v;}
+ if(k==5)return max(sin(3.141592653589793*t),0.0);
+ if(k==6)return t>=1.0?1.0:0.0;
+ return t;
+}
+float fxValue(vec4 t){
+ if(t.x==1.0)return fxParam(int(t.y));
+ if(t.x==2.0)return t.y+(t.z-t.y)*fxRandom(uint(t.w),0u);
+ return t.y;
+}
+float fxAlong(int first,int n,float u){
+ vec4 p=fxFetch(fxTable,first);
+ if(u<=p.x)return p.y;
+ for(int k=1;k<n;k++){
+  vec4 q=fxFetch(fxTable,first+k);
+  if(u<=q.x){float s=q.x-p.x;float t=s>0.0?(u-p.x)/s:1.0;return p.y+(q.y-p.y)*t;}
+  p=q;
+ }
+ return p.y;
+}
+float fxChannel(int slot,float age,float u){
+ vec4 entry=fxFetch(fxTable,fxPart+${PART_HEADER + POINTS}+slot);
+ if(entry.x<0.0)return entry.y;
+ int block=int(entry.x);vec4 h=fxFetch(fxTable,block);int mods=int(h.w);int at=block+1;
+ vec4 wave=vec4(0.0);if((mods&1)!=0){wave=fxFetch(fxTable,at);at++;}
+ vec4 jitter=vec4(0.0);if((mods&2)!=0){jitter=fxFetch(fxTable,at);at++;}
+ int overFirst=0,overN=0;if((mods&4)!=0){overN=int(fxFetch(fxTable,at).x);overFirst=at+1;at+=1+overN;}
+ float v;
+ if(h.x==1.0){
+  float a=h.z>0.0?mod(age,h.z):age;int count=int(h.y);
+  float pa=fxFetch(fxTable,at).x;float pv=fxValue(fxFetch(fxTable,at+1));v=pv;
+  for(int k=1;k<count;k++){
+   vec4 key=fxFetch(fxTable,at+2*k);float value=fxValue(fxFetch(fxTable,at+2*k+1));
+   if(a<=key.x){float s=key.x-pa;float t=s>0.0?(a-pa)/s:1.0;v=pv+(value-pv)*fxEase(int(key.y),t);break;}
+   v=value;pa=key.x;pv=value;
+  }
+ }else if(h.x==2.0)v=fxValue(fxFetch(fxTable,at))*age;
+ else v=fxValue(fxFetch(fxTable,at));
+ if((mods&1)!=0)v+=wave.x*sin(6.283185307179586*age/wave.y+wave.z);
+ if((mods&2)!=0){float bucket=max(floor(age/jitter.y),0.0);v+=jitter.x*(2.0*fxRandom(uint(jitter.z),uint(bucket))-1.0);}
+ if(overN>0)v*=fxAlong(overFirst,overN,u);
+ return v;
+}
+// Every channel at one age. Shape channels read u (a ribbon's over_length); length, path and point channels read 0,
+// as the CPU's sample does.
+void fxEval(float age,float u){
+ for(int s=0;s<fxSlots;s++)C[s]=fxChannel(s,age,s<16||s==17?u:0.0);
+}
+FxFrame fxFrameAt(vec3 o,float facing){
+ float s=sin(facing),c=cos(facing);FxFrame f;f.o=o;
+ if(fxUpZ){f.f=vec3(c,s,0.0);f.l=vec3(-s,c,0.0);f.u=vec3(0.0,0.0,1.0);}
+ else{f.f=vec3(c,0.0,-s);f.l=vec3(-s,0.0,-c);f.u=vec3(0.0,1.0,0.0);}
+ return f;
+}
+vec3 fxDir(FxFrame f,vec3 v){return f.f*v.x+f.l*v.y+f.u*v.z;}
+vec3 fxPointRaw(int point,out float mode){
+ vec4 m=fxFetch(fxTable,fxPart+${PART_HEADER}+point);mode=m.x;int s=24+point*3;
+ if(m.x==1.0)return vec3(C[s],C[s+1],C[s+2]);
+ if(m.x==2.0)return vec3(C[s+1]*cos(C[s]),C[s+1]*sin(C[s]),C[s+2]);
+ if(m.x==3.0){int at=int(m.y);return vec3(fxParam(at),fxParam(at+1),fxParam(at+2));}
+ return vec3(0.0);
+}
+vec3 fxPoint(int point,FxFrame f){float mode;vec3 raw=fxPointRaw(point,mode);return mode==3.0?raw:f.o+fxDir(f,raw);}
+vec3 fxVector(int point,FxFrame f){float mode;vec3 raw=fxPointRaw(point,mode);return mode==3.0?raw:fxDir(f,raw);}
+float fxProgress(float age){float arrive=C[18];return arrive>0.0?clamp(age/arrive,0.0,1.0):1.0;}
+// Where the part's point is at age; C must hold the channels at that age.
+vec3 fxPath(float age,FxFrame f){
+ vec3 start=fxPoint(0,f);
+#if FX_PATH==1
+ vec3 to=fxPoint(1,f);return start+(to-start)*fxEase(FX_EASE,fxProgress(age));
+#elif FX_PATH==2
+ vec3 to=fxPoint(1,f);float k=fxProgress(age);return start+(to-start)*k+f.u*(C[19]*4.0*k*(1.0-k));
+#elif FX_PATH==3
+ vec3 c1=fxPoint(2,f),c2=fxPoint(3,f),to=fxPoint(1,f);
+ float t=fxEase(FX_EASE,fxProgress(age)),s=1.0-t;
+ return start*(s*s*s)+c1*(3.0*s*s*t)+c2*(3.0*s*t*t)+to*(t*t*t);
+#elif FX_PATH==4
+ vec3 center=fxFetch(fxTable,fxPart+${PART_HEADER}+4).x==4.0?start:fxPoint(4,f);
+ return center+fxDir(f,vec3(C[20]*cos(C[21]),C[20]*sin(C[21]),0.0));
+#elif FX_PATH==5
+ vec3 velocity=fxVector(5,f);float g=C[22],drag=C[23];
+ float moved=age,fallen=0.5*g*age*age;
+ if(drag>1e-6){float decay=1.0-exp(-drag*age);moved=decay/drag;fallen=g*(age/drag-decay/(drag*drag));}
+ return start+velocity*moved-f.u*fallen;
+#else
+ return start;
+#endif
+}
+#if FX_SHAPE==3&&!FX_SPAN
+vec3 fxRecordPoint(int record,int n,float a,float age,vec3 now){
+ int base=record*${RECORD};vec4 p=fxFetch(fxRecords,base);
+ if(a<=p.x)return p.yzw;
+ for(int j=1;j<n;j++){
+  vec4 e=fxFetch(fxRecords,base+j);
+  if(a<=e.x){float s=e.x-p.x;float t=s>0.0?(a-p.x)/s:1.0;return mix(p.yzw,e.yzw,t);}
+  p=e;
+ }
+ float s=age-p.x;return mix(p.yzw,now,s>0.0?clamp((a-p.x)/s,0.0,1.0):1.0);
+}
+#endif
+#if FX_SHAPE==3&&FX_SPAN
+// A span station: u of the way from the part's point to the shape's "to", bent by a random offset that is drawn
+// again every bend_every seconds, with the ends held still. C must hold the channels at (age, u).
+vec3 fxSpan(int station,float u,float age,FxFrame f,float every){
+ vec3 a=fxPath(age,f),b=fxPoint(6,f),p=mix(a,b,u);
+ float bend=C[17];
+ if(bend!=0.0){
+  vec3 d=b-a;vec3 side=cross(d,gCamPos-p);side=length(side)>1e-6?normalize(side):gCamRight;
+  vec3 up=cross(side,d);up=length(up)>1e-6?normalize(up):gCamUp;
+  float bucket=floor(max(age,0.0)/every);
+  float r1=fxRandom(uint(16384+station),uint(bucket)),r2=fxRandom(uint(16448+station),uint(bucket));
+  p+=(side*(2.0*r1-1.0)+up*(2.0*r2-1.0))*bend*sin(3.141592653589793*u);
+ }
+ return p;
+}
+#endif
+vec2 fxTurn(vec2 v,float a){float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}
+bool fxDeath(float life,float finished,float fadeOut,out vec2 d){
+ if(life>=0.0&&finished>=0.0&&finished<life-fadeOut){d=vec2(finished,min(finished+fadeOut,life));return true;}
+ if(life>=0.0){d=vec2(max(life-fadeOut,0.0),life);return true;}
+ if(finished>=0.0){d=vec2(finished,finished+fadeOut);return true;}
+ return false;
+}
+float fxSmooth(float t){t=clamp(t,0.0,1.0);return t*t*(3.0-2.0*t);}
+void main(){
+ gRow=int(fxSlot+0.5);gIndex=uint(position.x+0.5);
+ vec4 r0=fxFetch(fxRows,gRow*${ROW_TEXELS}),r1=fxFetch(fxRows,gRow*${ROW_TEXELS}+1),r4=fxFetch(fxRows,gRow*${ROW_TEXELS}+4);
+#if FX_WORLD
+ vec4 origin=fxFetch(fxRows,gRow*${ROW_TEXELS}+3);
+#else
+ vec4 origin=fxFetch(fxRows,gRow*${ROW_TEXELS}+2);
+#endif
+ gSeed=uint(r0.w+0.5);
+ mat3 view=mat3(modelViewMatrix);
+ gCamRight=normalize(vec3(view[0][0],view[1][0],view[2][0]));gCamUp=normalize(vec3(view[0][1],view[1][1],view[2][1]));
+ gCamPos=-(transpose(view)*modelViewMatrix[3].xyz);
+ vec4 h0=fxFetch(fxTable,fxPart),h1=fxFetch(fxTable,fxPart+1);
+ vec2 clock=fxClocks[int(r4.x+0.5)];
+ float age=(clock.x-r0.x)+(clock.y-r0.y);
+ vec2 death;bool dies=fxDeath(r0.z,r1.x,r1.w,death);
+ float born=r1.z>0.0?fxSmooth(age/r1.z):1.0,dying=1.0;
+ if(dies){if(age>=death.y)dying=0.0;else if(death.y>death.x)dying=1.0-fxSmooth((age-death.x)/(death.y-death.x));else if(age>=death.x)dying=0.0;}
+ float fade=born*dying;
+ fx_age=age;fx_end=dies?death.y:-1.0;fx_seed=r0.w;fx_index=position.x;fx_slot=fxSlot;fx_u=0.0;
+ unone_uv=vec2(0.0);fx_shape_uv=vec2(0.0);unone_color=vec4(0.0);
+ // Ended since the last tick: nothing to draw.
+ if(fade<=0.0){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+ FxFrame f=fxFrameAt(origin.xyz,origin.w);
+ vec3 p;vec2 uv;float u=0.0;
+#if FX_SHAPE==0
+#if FX_ALIGN
+ vec3 ends[2];
+ for(int k=0;k<2;k++){float a=k==0?age+0.008:max(age-0.008,0.0);fxEval(a,0.0);ends[k]=fxPath(a,f);}
+ vec3 tangent=ends[0]-ends[1];
+#endif
+ fxEval(age,0.0);
+ float w=C[7],h=C[8],spin=C[9],tilt=C[10],roll=C[11];
+ vec3 c=fxPath(age,f);
+#if FX_ANCHOR_BOTTOM
+ vec2 corner=vec2((position.y-0.5)*w,position.z*h);
+#else
+ vec2 corner=vec2((position.y-0.5)*w,(position.z-0.5)*h);
+#endif
+#if FX_PLANE==2
+#if FX_ALIGN
+ if(length(tangent)>1e-6)roll+=atan(dot(tangent,gCamUp),dot(tangent,gCamRight))-1.5707963267948966;
+#endif
+ corner=fxTurn(corner,roll);p=c+gCamRight*corner.x+gCamUp*corner.y;
+#else
+ vec3 F=f.f,L=f.l;
+#if FX_ALIGN
+ vec3 t=tangent-f.u*dot(tangent,f.u);if(length(t)>1e-6){F=normalize(t);L=cross(f.u,F);}
+#endif
+ float cs=cos(spin),sn=sin(spin);vec3 F2=F*cs+L*sn,L2=L*cs-F*sn;
+ corner=fxTurn(corner,roll);
+ // Ground: width across, height ahead, as seen from above; upright: width across, height up, as seen from in front.
+#if FX_PLANE==0
+ p=c-L2*corner.x+(F2*cos(tilt)+f.u*sin(tilt))*corner.y;
+#else
+ p=c+L2*corner.x+(f.u*cos(tilt)+F2*sin(tilt))*corner.y;
+#endif
+#endif
+ uv=position.yz;
+#elif FX_SHAPE==1||FX_SHAPE==2
+ float segments=h0.z,k=position.y/segments;u=k;
+ fxEval(age,k);
+ float r=C[12],start=C[13],sweep=C[14];
+#if FX_SWEEP_MIDDLE
+ float th=start-sweep*0.5+sweep*k;
+#else
+ float th=start+sweep*k;
+#endif
+#if FX_PLANE==0
+ vec3 a=f.f,b=f.l;
+#elif FX_PLANE==1
+ vec3 a=f.u,b=f.l;
+#else
+ vec3 a=gCamUp,b=-gCamRight;
+#endif
+ vec3 dir=a*cos(th)+b*sin(th),c=fxPath(age,f);
+#if FX_SHAPE==1
+ float rr=r+C[15]*sin(h1.y*th)+(position.z-0.5)*C[7];
+ p=c+dir*rr;uv=h1.w>0.0?vec2(k*sweep*r/h1.w,position.z):vec2(k,position.z);
+#else
+ p=c+dir*r*position.z;uv=vec2(0.5)+0.5*vec2(cos(th),sin(th))*position.z;
+#endif
+#else
+ float stations=h0.z;int station=int(position.y+0.5);float step=1.0/(stations-1.0);u=float(station)*step;
+ vec3 S[3];
+#if FX_SPAN
+ for(int k=0;k<3;k++){int s=clamp(station+k-1,0,int(stations)-1);float us=float(s)*step;fxEval(age,us);S[k]=fxSpan(s,us,age,f,h1.z);}
+#else
+ fxEval(age,0.0);
+ float len=C[16];int record=int(r4.z);
+#if FX_WORLD
+ int n=0;
+#else
+ int n=int(r4.w);
+#endif
+ for(int k=0;k<3;k++){
+  float uk=clamp(u+float(k-1)*step,0.0,1.0),a=max(age-uk*len,0.0);
+  fxEval(a,0.0);FxFrame g=f;if(n>0)g.o=fxRecordPoint(record,n,a,age,f.o);S[k]=fxPath(a,g);
+ }
+#endif
+ fxEval(age,u);
+ vec3 side=cross(S[0]-S[2],gCamPos-S[1]);side=length(side)>1e-6?normalize(side):gCamRight;
+ p=S[1]+side*(position.z-0.5)*C[7];
+ uv=vec2(h1.w>0.0?u*length(S[2]-S[0])/max(2.0*step,1e-6)/h1.w:u,position.z);
+#endif
+ fx_shape_uv=uv;fx_u=u;
+#if FX_SHEET
+ {vec4 h2=fxFetch(fxTable,fxPart+2);float cells=h2.z*h2.w,cell=mod(floor(C[6]),cells);
+ uv=(vec2(mod(cell,h2.z),h2.w-1.0-floor(cell/h2.z))+uv)/h2.zw;}
+#endif
+ uv+=vec2(C[4],C[5]);
+ unone_uv=uv;
+ unone_color=vec4(C[1],C[2],C[3],C[0]*fade);
+ if(fxDepthBias!=0.0)p+=normalize(gCamPos-p)*fxDepthBias;
+ vec3 transformed=p;
+#include <project_vertex>
+}`;
+
+const VARYINGS=`varying vec2 unone_uv;
+varying vec4 unone_color;
+varying vec2 fx_shape_uv;
+varying float fx_age;
+varying float fx_end;
+varying float fx_u;
+flat varying float fx_seed;
+flat varying float fx_index;
+flat varying float fx_slot;
+uniform sampler2D unone_texture;
+uniform float unone_alpha_cutoff;
+uniform float unone_time;
+uniform float unone_frame;
+`;
+const FINISH=`if(unoneColor.a<unone_alpha_cutoff)discard;
+ gl_FragColor=unoneColor;
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}`;
+// Without a texture or shader a part is a soft glow of its shape: round for a quad or disc, fading across a ring's
+// or ribbon's width.
+const DEFAULT_FRAGMENT=`${COMMON}${VARYINGS}uniform bool fxTextured;
+uniform int fxShape;
+float fxSoft(){
+ if(fxTextured)return 1.0;
+ if(fxShape==0||fxShape==2){vec2 d=(fx_shape_uv-0.5)*2.0;return clamp(1.0-dot(d,d),0.0,1.0);}
+ float e=abs(fx_shape_uv.y-0.5)*2.0;return clamp(1.0-e*e,0.0,1.0);
+}
+void main(){
+ vec4 unoneColor=texture2D(unone_texture,unone_uv)*unone_color;unoneColor.a*=fxSoft();
+ ${FINISH}`;
+// A scene shader material shades a part through its unoneShade(uv, color), color being texture times the part's
+// color and alpha. It also reads the piece's age, end, place along a ribbon, seed, instance and parameters.
+export function fxFragmentSource(id,definition){
+  fragmentSource(id,definition);
+  if(definition.vertex||definition.attributes?.length||definition.varyings?.length||Object.keys(definition.samplers??{}).length)
+    throw Error(`FX_SHADER_UNSUPPORTED: ${id} must be fragment-only`);
+  const uniforms=Object.entries(definition.uniforms??{}).map(([name,value])=>`uniform ${['','float','vec2','vec3','vec4'][Array.isArray(value)?value.length:1]} ${name};`).join('\n');
+  return `// UNONE_MATERIAL:${id}
+${COMMON}${VARYINGS}${PARAM}float fxParam(int i){return fxParamOf(int(fx_slot+0.5),i);}
+${uniforms}
+${definition.fragment}
+void main(){
+ vec4 unoneColor=unoneShade(unone_uv,texture2D(unone_texture,unone_uv)*unone_color);
+ ${FINISH}`;
+}
+
+// What a part's program is compiled for, from its header (fx/layout.rs): shape, path, plane and flags.
+export function fxPartDefines(texels,address){
+  const at=(row,i)=>texels[(address+row)*4+i],flags=at(0,3);
+  return {FX_SHAPE:at(0,0),FX_PLANE:at(1,0),FX_PATH:at(2,0),FX_EASE:at(2,1),FX_SHEET:+(at(2,2)>0),
+    FX_WORLD:+!!(flags&1),FX_ALIGN:+!!(flags&2),FX_SWEEP_MIDDLE:+!!(flags&4),FX_ANCHOR_BOTTOM:+!!(flags&8),FX_SPAN:+!!(flags&16)};
+}
+// The vertices of one part: per instance, `position` is (instance, a, b), and the index joins them into triangles.
+// quad: corner (a, b) in 0..1; ring: segment a, side b; disc: rim point a, b 0 at the centre; ribbon: station a, side b.
+export function fxPartGeometry(shape,count,resolution){
+  const positions=[],indices=[];
+  for(let i=0;i<count;i++){
+    const first=positions.length/3,v=(a,b)=>positions.push(i,a,b);
+    if(shape===0){v(0,0);v(1,0);v(1,1);v(0,1);indices.push(first,first+1,first+2,first,first+2,first+3);}
+    else if(shape===2){
+      v(0,0);for(let s=0;s<=resolution;s++)v(s,1);
+      for(let s=0;s<resolution;s++)indices.push(first,first+1+s,first+2+s);
+    }else{
+      const n=shape===1?resolution+1:resolution;
+      for(let s=0;s<n;s++){v(s,0);v(s,1);}
+      for(let s=0;s<n-1;s++){const a=first+2*s;indices.push(a,a+2,a+1,a+1,a+2,a+3);}
+    }
+  }
+  return {positions:new Float32Array(positions),indices:new Uint32Array(indices)};
+}
+
+function viewBytes(entry,memory,name){
+  if(entry?.memory){
+    const view=entry.memory,buffer=memory?.({memory:view});
+    if(!(buffer instanceof ArrayBuffer)||!Number.isSafeInteger(view.offset)||view.offset<0||!Number.isSafeInteger(view.byte_length)||view.byte_length%4
+      ||view.offset+view.byte_length>buffer.byteLength)invalid(`${name} memory view`);
+    return new Uint8Array(buffer,view.offset,view.byte_length);
+  }
+  if(typeof entry?.data!=='string')invalid(`${name} bytes`);
+  const raw=atob(entry.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  if(bytes.length%4)invalid(`${name} bytes`);
+  return bytes;
+}
+
+export function createFxRenderer(THREE,scene,{textureFor,memory}){
+  const uniforms={fxTable:{value:null},fxRows:{value:null},fxRecords:{value:null},fxWidth:{value:WIDTH},fxSlots:{value:SLOTS},
+    fxClocks:{value:Array.from({length:MAX_CLOCKS},()=>new THREE.Vector2())},fxUpZ:{value:false},unone_time:{value:0},unone_frame:{value:0}};
+  const tables={texels:{},rows:{},records:{}};
+  let program=null,parts=[],members=new Float32Array(0),membersRevision=null,uploads=0,builds=0;
+  let white=null;const blank=()=>{if(!white){white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;}return white;};
+  const samplers=new Map();
+  // A float texture holding `bytes`, WIDTH texels wide, grown to the next power of two rows.
+  function upload(table,entry,name,uniform){
+    const revision=String(entry?.revision);
+    if(table.revision===revision)return table.floats;
+    const bytes=viewBytes(entry,memory,name),texels=Math.max(1,Math.ceil(bytes.byteLength/16));
+    const rows=2**Math.ceil(Math.log2(Math.ceil(texels/WIDTH)));
+    if(!table.texture||table.rows<rows){
+      table.texture?.dispose();
+      table.data=new Float32Array(WIDTH*rows*4);table.rows=rows;
+      const texture=new THREE.DataTexture(table.data,WIDTH,rows,THREE.RGBAFormat,THREE.FloatType);
+      texture.minFilter=texture.magFilter=THREE.NearestFilter;texture.generateMipmaps=false;texture.flipY=false;texture.colorSpace=THREE.NoColorSpace;
+      table.texture=texture;uniforms[uniform].value=texture;
+    }
+    const target=new Uint8Array(table.data.buffer);target.set(bytes);target.fill(0,bytes.byteLength);
+    table.texture.needsUpdate=true;table.revision=revision;table.floats=new Float32Array(table.data.buffer,0,bytes.byteLength/4);uploads++;
+    return table.floats;
+  }
+  function sampled(source,filter,address){
+    let group=samplers.get(source);
+    if(!group){group=new Map();samplers.set(source,group);
+      source.addEventListener('dispose',()=>{for(const t of group.values())t.dispose();samplers.delete(source);});}
+    const key=filter+':'+address;let texture=group.get(key);
+    if(!texture){
+      texture=cloneTexture(source);texture.source=source.source;
+      texture.minFilter=texture.magFilter=filter==='nearest'?THREE.NearestFilter:THREE.LinearFilter;texture.generateMipmaps=false;
+      texture.wrapS=texture.wrapT=address==='repeat'?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;texture.needsUpdate=true;group.set(key,texture);
+    }
+    return texture;
+  }
+  function dispose(part){scene.remove(part.mesh);part.mesh.geometry.dispose();part.mesh.material.dispose();}
+  // One mesh per part, from the table's directory and the scene's kinds, in the same order.
+  function build(texels,kinds,materials){
+    for(const part of parts)dispose(part);parts=[];
+    if(texels[0]!==LAYOUT)invalid(`layout ${texels[0]}, this player reads ${LAYOUT}`);
+    const names=Object.entries(kinds??{}).map(([name,kind])=>[name,Object.entries(kind.parts??{})]);
+    if(texels[2]!==names.length)invalid('kinds do not match the table');
+    for(let e=1;e<=texels[1];e++){
+      const address=texels[e*4],kind=texels[e*4+1],place=texels[e*4+2];
+      const [kindName,kindParts]=names[kind]??invalid('directory'),[partName,definition]=kindParts[place]??invalid('directory');
+      const shape=texels[address*4],count=texels[address*4+1],resolution=texels[address*4+2],flags=texels[address*4+3];
+      const {positions,indices}=fxPartGeometry(shape,count,resolution);
+      const geometry=new THREE.InstancedBufferGeometry();
+      geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.setIndex(new THREE.BufferAttribute(indices,1));
+      const slots=new THREE.InstancedBufferAttribute(new Float32Array(16),1);slots.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('fxSlot',slots);geometry.instanceCount=0;
+      const m=definition.material??{},blend=m.blend??'transparent',shader=m.shader;
+      const own={fxPart:{value:address},fxPartNumber:{value:kind*MAX_PARTS+place},fxDepthBias:{value:m.depth_bias??0},fxShape:{value:shape},
+        fxTextured:{value:!!definition.texture},unone_texture:{value:blank()},unone_alpha_cutoff:{value:blend==='cutout'?(m.alpha_cutoff??.5):-1}};
+      if(shader){
+        const custom=materials?.[shader]??invalid(`shader material ${shader}`);
+        for(const [name,value]of Object.entries(custom.uniforms??{}))own[name]={value:Array.isArray(value)?[...value]:value};
+      }
+      const material=new THREE.ShaderMaterial({name:`unone-fx:${kindName}.${partName}`,uniforms:{...uniforms,...own},vertexShader:FX_VERTEX,
+        defines:fxPartDefines(texels,address),
+        fragmentShader:shader?fxFragmentSource(shader,materials[shader]):DEFAULT_FRAGMENT,side:m.double_sided===false?THREE.FrontSide:THREE.DoubleSide,
+        ...blendState(THREE,blend)});
+      if(!material.transparent)material.blending=THREE.NoBlending;
+      const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=material.transparent?(m.order??0):0;
+      scene.add(mesh);parts.push({mesh,kind,definition,shader,slots});builds++;
+    }
+  }
+  // Returns true while a part's texture is still loading.
+  function draw(world,specs){
+    const wire=world?.fx_draw;
+    if(!wire){for(const part of parts)part.mesh.visible=false;return false;}
+    if(wire.format!==FORMAT)invalid(`format ${wire.format}`);
+    const texels=upload(tables.texels,wire.texels,'texels','fxTable');
+    upload(tables.rows,wire.rows,'rows','fxRows');upload(tables.records,wire.records,'records','fxRecords');
+    if(program!==tables.texels.revision){build(texels,world.fx_kinds,world.shader_materials);program=tables.texels.revision;}
+    if(membersRevision!==String(wire.members.revision)){
+      members=new Float32Array(viewBytes(wire.members,memory,'members').slice().buffer);membersRevision=String(wire.members.revision);
+      for(const part of parts){
+        const first=members[2*part.kind],count=members[2*part.kind+1],start=2*(texels[2])+first;
+        let array=part.slots.array;
+        if(array.length<count){array=new Float32Array(2**Math.ceil(Math.log2(count)));part.slots=new THREE.InstancedBufferAttribute(array,1);
+          part.slots.setUsage(THREE.DynamicDrawUsage);part.mesh.geometry.setAttribute('fxSlot',part.slots);}
+        array.set(members.subarray(start,start+count));part.slots.needsUpdate=true;part.mesh.geometry.instanceCount=count;
+      }
+    }
+    const clocks=wire.clocks??[];if(!Array.isArray(clocks)||clocks.length>MAX_CLOCKS)invalid('clocks');
+    clocks.forEach((time,i)=>{const hi=Math.fround(time);uniforms.fxClocks.value[i].set(hi,time-hi);});
+    uniforms.fxUpZ.value=!!wire.z_up;uniforms.unone_time.value=Number(world.time_seconds??0);uniforms.unone_frame.value=Number(world.frame??0);
+    let pending=false;
+    for(const part of parts){
+      const {mesh,definition,shader}=part,material=mesh.material;let ready=true;
+      if(shader){applyMeshShaderValues(material,world.shader_materials[shader]);
+        for(const [name,value]of Object.entries(definition.material?.uniforms??{}))material.uniforms[name].value=Array.isArray(value)?[...value]:value;}
+      if(definition.texture){
+        const spec=specs?.get(definition.texture);if(spec?.kind!=='texture2d')throw Error(`FX_TEXTURE_MISSING: ${definition.texture}`);
+        const loaded=textureFor(spec);if(!loaded)throw Error(`FX_TEXTURE_LOADER_MISSING: ${definition.texture}`);if(loaded.error)throw loaded.error;
+        if(loaded.state==='ready')material.uniforms.unone_texture.value=sampled(loaded.texture,definition.material?.filter??'linear',definition.material?.address??'clamp');
+        else{ready=false;pending=true;}
+      }
+      mesh.visible=ready&&mesh.geometry.instanceCount>0;
+    }
+    return pending;
+  }
+  return {draw,
+    contextLost(retire){for(const part of parts){retire(part.mesh.geometry);retire(part.mesh.material);}
+      for(const table of Object.values(tables))if(table.texture)retire(table.texture);
+      for(const group of samplers.values())for(const texture of group.values())retire(texture);if(white)retire(white);
+      for(const table of Object.values(tables))table.revision=undefined;program=null;membersRevision=null;},
+    clear(){for(const part of parts)dispose(part);parts=[];for(const table of Object.values(tables)){table.texture?.dispose();table.texture=null;table.revision=undefined;}
+      for(const group of samplers.values())for(const texture of group.values())texture.dispose();samplers.clear();
+      program=null;membersRevision=null;white?.dispose();white=null;},
+    metrics:()=>({fx_parts:parts.length,fx_pieces:parts.reduce((sum,part)=>sum+part.mesh.geometry.instanceCount,0),fx_uploads:uploads,fx_builds:builds}),
+  };
+}

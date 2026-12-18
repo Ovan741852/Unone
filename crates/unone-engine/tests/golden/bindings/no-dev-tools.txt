@@ -1,8 +1,8 @@
 # What every Luau binding does today (no-dev-tools): written by tests/bindings_golden.rs, read its module doc. Do not edit; do not regenerate during the binding refactor.
 ## baselines and namespaces (keys in next order; reading an unknown member)
 baseline update state 6ec120ee80e9
-ns update api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table texture:table network:table audio:table projected:table effect:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
-ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, geometry3d, heightfield. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
+ns update api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns update api.animation [play:function stop:function]
 ns update api.animation.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.animation.goldenUnknownMember does not exist. api.animation has: play, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.application [requestQuit:function presenting:function setEscapeBehavior:function]
@@ -27,6 +27,8 @@ ns update api.effect [stop:function spawn:function]
 ns update api.effect.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.effect.goldenUnknownMember does not exist. api.effect has: spawn, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.entity [despawn:function setVelocity:function getTransform2D:function getTransform3D:function getSpriteFrame:function playSpriteAnimation:function setSpriteFrame:function setTransform3D:function setSprite:function setSpriteVisible:function setPosition:function getPosition:function getVelocity:function setTransform2D:function spawn:function]
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
+ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
 ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
@@ -81,8 +83,8 @@ ns update api.ui.imageBatch [remove:function define:function]
 ns update api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 baseline view state 6ec120ee80e9
 baseline off state 5d0b2488fe38
-ns off api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table texture:table network:table audio:table projected:table effect:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
-ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, geometry3d, heightfield. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
+ns off api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns off api.animation [play:function stop:function]
 ns off api.animation.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.animation.goldenUnknownMember does not exist. api.animation has: play, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.application [requestQuit:function presenting:function setEscapeBehavior:function]
@@ -107,6 +109,8 @@ ns off api.effect [stop:function spawn:function]
 ns off api.effect.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.effect.goldenUnknownMember does not exist. api.effect has: spawn, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.entity [despawn:function setVelocity:function getTransform2D:function getTransform3D:function getSpriteFrame:function playSpriteAnimation:function setSpriteFrame:function setTransform3D:function setSprite:function setSpriteVisible:function setPosition:function getPosition:function getVelocity:function setTransform2D:function spawn:function]
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
+ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
 ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
@@ -159,7 +163,7 @@ ns off api.ui.components [createResponsiveLayout:function screen:function imageB
 ns off api.ui.components.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.components.goldenUnknownMember does not exist. api.ui.components has: button, combobox, component, composeStyle, create, createResponsiveLayout, createSlider, id, image, imageBatch, info, inputRegion. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.ui.imageBatch [define:function remove:function]
 ns off api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
-## functions (216; excluded: [])
+## functions (225; excluded: [])
 update animation.play() -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#cf58b0f9
 update animation.play(nil) -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#cf58b0f9
 update animation.play(int) -> err error "runtime error: api.animation.play: argument 2: expected a string, got nil" tb#cf58b0f9
@@ -8995,6 +8999,1031 @@ off entity.spawn(int, int, int) -> err error "runtime error: ENTITY_COMPONENTS_I
 off entity:spawn() -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#cf58b0f9
 off entity.spawn(int) -> ok ("3") | state cb9eb1c01e89
 off entity.spawn(int, extra) -> ok ("3") | state cb9eb1c01e89
+update fx.clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(nil, nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(float, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(numstr, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(true, true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty, empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy, proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(nil, nil, nil) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(int, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(float, float, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(numstr, numstr, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id, id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(true, true, true) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.clock(empty, empty, empty) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(proxy, proxy, proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(fn, fn, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.clock(buf) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.clock(id, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, float) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, numstr) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, true) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.clock(id, empty) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.clock(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(id, fn) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.clock(id, buf) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.clock(id3) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.clock(id3, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(id, numstr, proxy) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, id, proxy) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.clock(id, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.clock(id, proxy, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+update fx.clock(proxy, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(empty, fn) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(nil, id) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.clock(numstr, buf) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.clock(boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.rate" tb#68966d84 | log boom2.rate
+update fx.clock(boom, boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:clock(id) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.clock no call succeeded
+view fx.clock() -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.clock(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:clock() -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:clock(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.clock changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.clock(id) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.clock(proxy) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.clock(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9 | log p2.rate p2.time
+off fx.clock(boom) -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.clock(int, int, int) -> err error "runtime error: api.fx.clock: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:clock() -> err error "runtime error: api.fx.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(nil, nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(float, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(numstr, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(true, true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty, empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy, proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(nil, nil, nil) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(int, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(float, float, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(numstr, numstr, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id, id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(true, true, true) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emit(empty, empty, empty) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(proxy, proxy, proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(fn, fn, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emit(buf) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.emit(id, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, float) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, numstr) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, true) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.emit(id, empty) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9
+update fx.emit(id, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(id, fn) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.emit(id, buf) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emit(id3) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emit(id3, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(id, numstr, proxy) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, id, proxy) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emit(id, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emit(id, proxy, fn) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+update fx.emit(proxy, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(empty, fn) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(nil, id) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emit(numstr, buf) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emit(boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.at" tb#68966d84 | log boom2.at
+update fx.emit(boom, boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emit(id) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emit no call succeeded
+view fx.emit() -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emit(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:emit() -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:emit(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.emit(id) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.emit(proxy) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emit(id, proxy) -> err error "runtime error: FX_INVALID: fx.emit needs at = {x, y, z}" tb#cf58b0f9 | log p2.at
+off fx.emit(boom) -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emit(int, int, int) -> err error "runtime error: api.fx.emit: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:emit() -> err error "runtime error: api.fx.emit: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(nil, nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(float, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(numstr, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(true, true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty, empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy, proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(nil, nil, nil) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(int, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(float, float, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(numstr, numstr, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id, id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(true, true, true) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.emitMany(empty, empty, empty) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(proxy, proxy, proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(fn, fn, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.emitMany(buf) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.emitMany(id, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, float) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, numstr) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, true) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.emitMany(id, empty) -> ok ()
+update fx.emitMany(id, proxy) -> ok ()
+update fx.emitMany(id, fn) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.emitMany(id, buf) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emitMany(id3) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.emitMany(id3, proxy) -> ok ()
+update fx.emitMany(id, numstr, proxy) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, id, proxy) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.emitMany(id, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.emitMany(id, proxy, fn) -> ok ()
+update fx.emitMany(proxy, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(empty, fn) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(nil, id) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.emitMany(numstr, buf) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.emitMany(boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(id, boom) -> ok ()
+update fx.emitMany(boom, boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.emitMany(id, empty, extra) -> ok ()
+view fx.emitMany() -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:emitMany() -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:emitMany(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.emitMany(id, empty, extra) -> err error "runtime error: UI_PURE_VIEW: api.fx.emitMany changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.emitMany(id) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.emitMany(proxy) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(id, proxy) -> ok ()
+off fx.emitMany(boom) -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(int, int, int) -> err error "runtime error: api.fx.emitMany: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:emitMany() -> err error "runtime error: api.fx.emitMany: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.emitMany(id, empty) -> ok ()
+off fx.emitMany(id, empty, extra) -> ok ()
+update fx.finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int) -> ok (false)
+update fx.finish(float) -> ok (false)
+update fx.finish(numstr) -> ok (false)
+update fx.finish(id) -> ok (false)
+update fx.finish(true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(nil, nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int, int) -> ok (false)
+update fx.finish(float, float) -> ok (false)
+update fx.finish(numstr, numstr) -> ok (false)
+update fx.finish(id, id) -> ok (false)
+update fx.finish(true, true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty, empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy, proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(nil, nil, nil) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(int, int, int) -> ok (false)
+update fx.finish(float, float, float) -> ok (false)
+update fx.finish(numstr, numstr, numstr) -> ok (false)
+update fx.finish(id, id, id) -> ok (false)
+update fx.finish(true, true, true) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.finish(empty, empty, empty) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(proxy, proxy, proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(fn, fn, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.finish(buf) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.finish(id, int) -> ok (false)
+update fx.finish(id, float) -> ok (false)
+update fx.finish(id, numstr) -> ok (false)
+update fx.finish(id, true) -> ok (false)
+update fx.finish(id, empty) -> ok (false)
+update fx.finish(id, proxy) -> ok (false)
+update fx.finish(id, fn) -> ok (false)
+update fx.finish(id, buf) -> ok (false)
+update fx.finish(id3) -> ok (false)
+update fx.finish(id3, proxy) -> ok (false)
+update fx.finish(id, numstr, proxy) -> ok (false)
+update fx.finish(id, id, proxy) -> ok (false)
+update fx.finish(id, int, int) -> ok (false)
+update fx.finish(id, proxy, fn) -> ok (false)
+update fx.finish(proxy, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(empty, fn) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(nil, id) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.finish(numstr, buf) -> ok (false)
+update fx.finish(boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(id, boom) -> ok (false)
+update fx.finish(boom, boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:finish(id) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.finish(int, extra) -> ok (false)
+view fx.finish() -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:finish() -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:finish(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.finish(int, extra) -> err error "runtime error: UI_PURE_VIEW: api.fx.finish changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.finish(id) -> ok (false)
+off fx.finish(proxy) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(id, proxy) -> ok (false)
+off fx.finish(boom) -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(int, int, int) -> ok (false)
+off fx:finish() -> err error "runtime error: api.fx.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.finish(int) -> ok (false)
+off fx.finish(int, extra) -> ok (false)
+update fx.sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int) -> ok (nil)
+update fx.sample(float) -> ok (nil)
+update fx.sample(numstr) -> ok (nil)
+update fx.sample(id) -> ok (nil)
+update fx.sample(true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int, int) -> ok (nil)
+update fx.sample(float, float) -> ok (nil)
+update fx.sample(numstr, numstr) -> ok (nil)
+update fx.sample(id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(nil, nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(int, int, int) -> ok (nil)
+update fx.sample(float, float, float) -> ok (nil)
+update fx.sample(numstr, numstr, numstr) -> ok (nil)
+update fx.sample(id, id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(true, true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.sample(empty, empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(proxy, proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(fn, fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.sample(buf) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.sample(id, int) -> ok (nil)
+update fx.sample(id, float) -> ok (nil)
+update fx.sample(id, numstr) -> ok (nil)
+update fx.sample(id, true) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got boolean" tb#cf58b0f9
+update fx.sample(id, empty) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got function" tb#cf58b0f9
+update fx.sample(id, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#cf58b0f9
+update fx.sample(id3) -> ok (nil)
+update fx.sample(id3, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(id, numstr, proxy) -> ok (nil)
+update fx.sample(id, id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#cf58b0f9
+update fx.sample(id, int, int) -> ok (nil)
+update fx.sample(id, proxy, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(proxy, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(empty, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(nil, id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.sample(numstr, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#cf58b0f9
+update fx.sample(boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(id, boom) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.sample(boom, boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:sample(id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.sample(int, extra) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+view fx.sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.sample(nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.sample(int) -> ok (nil)
+view fx.sample(float) -> ok (nil)
+view fx.sample(numstr) -> ok (nil)
+view fx.sample(id) -> ok (nil)
+view fx.sample(true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.sample(empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.sample(nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.sample(int, int) -> ok (nil)
+view fx.sample(float, float) -> ok (nil)
+view fx.sample(numstr, numstr) -> ok (nil)
+view fx.sample(id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#ad29b5f8
+view fx.sample(true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.sample(empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.sample(nil, nil, nil) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.sample(int, int, int) -> ok (nil)
+view fx.sample(float, float, float) -> ok (nil)
+view fx.sample(numstr, numstr, numstr) -> ok (nil)
+view fx.sample(id, id, id) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#ad29b5f8
+view fx.sample(true, true, true) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.sample(empty, empty, empty) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(proxy, proxy, proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(fn, fn, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.sample(buf) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got buffer" tb#ad29b5f8
+view fx.sample(id, int) -> ok (nil)
+view fx.sample(id, float) -> ok (nil)
+view fx.sample(id, numstr) -> ok (nil)
+view fx.sample(id, true) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got boolean" tb#ad29b5f8
+view fx.sample(id, empty) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+view fx.sample(id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+view fx.sample(id, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got function" tb#ad29b5f8
+view fx.sample(id, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#ad29b5f8
+view fx.sample(id3) -> ok (nil)
+view fx.sample(id3, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+view fx.sample(id, numstr, proxy) -> ok (nil)
+view fx.sample(id, id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got string" tb#ad29b5f8
+view fx.sample(id, int, int) -> ok (nil)
+view fx.sample(id, proxy, fn) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+view fx.sample(proxy, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(empty, fn) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(nil, id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.sample(numstr, buf) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got buffer" tb#ad29b5f8
+view fx.sample(boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(id, boom) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+view fx.sample(boom, boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx:sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx:sample(id) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.sample(int, extra) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#ad29b5f8
+off fx.sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.sample(id) -> ok (nil)
+off fx.sample(proxy) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(id, proxy) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+off fx.sample(boom) -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(int, int, int) -> ok (nil)
+off fx:sample() -> err error "runtime error: api.fx.sample: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.sample(int) -> ok (nil)
+off fx.sample(int, extra) -> err error "runtime error: api.fx.sample: argument 2: expected a number, got table" tb#cf58b0f9
+update fx.stats() -> ok ({max=8192, dropped=0, by_kind={}, alive=0})
+update fx.stats(nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(int) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(float) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(true) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(nil, nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(int, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(float, float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(numstr, numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(true, true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(empty, empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(proxy, proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(fn, fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id3) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id3, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(id, numstr, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(id, proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+update fx.stats(proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(empty, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(nil, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(numstr, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stats(id, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(boom, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx:stats() -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx:stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+update fx.stats(extra) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+view fx.stats() -> ok ({max=8192, dropped=0, by_kind={}, alive=0})
+view fx.stats(nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(int) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(float) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(true) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(nil, nil, nil) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(int, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(float, float, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(numstr, numstr, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(id, id, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(true, true, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(empty, empty, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(proxy, proxy, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(fn, fn, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(id, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, float) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, numstr) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, true) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, empty) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id3) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(id3, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(id, numstr, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(id, id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(id, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(id, proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#ad29b5f8
+view fx.stats(proxy, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(empty, fn) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(nil, id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(numstr, buf) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx.stats(id, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(boom, boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx:stats() -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+view fx:stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#ad29b5f8
+view fx.stats(extra) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#ad29b5f8
+off fx.stats() -> ok ({max=8192, dropped=0, by_kind={}, alive=0})
+off fx.stats(id) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(id, proxy) -> err error "runtime error: api.fx.stats: takes no arguments, got 2" tb#cf58b0f9
+off fx.stats(boom) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(int, int, int) -> err error "runtime error: api.fx.stats: takes no arguments, got 3" tb#cf58b0f9
+off fx:stats() -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+off fx.stats(extra) -> err error "runtime error: api.fx.stats: takes no arguments, got 1" tb#cf58b0f9
+update fx.stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int) -> ok (false)
+update fx.stop(float) -> ok (false)
+update fx.stop(numstr) -> ok (false)
+update fx.stop(id) -> ok (false)
+update fx.stop(true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(nil, nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int, int) -> ok (false)
+update fx.stop(float, float) -> ok (false)
+update fx.stop(numstr, numstr) -> ok (false)
+update fx.stop(id, id) -> ok (false)
+update fx.stop(true, true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty, empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy, proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(nil, nil, nil) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(int, int, int) -> ok (false)
+update fx.stop(float, float, float) -> ok (false)
+update fx.stop(numstr, numstr, numstr) -> ok (false)
+update fx.stop(id, id, id) -> ok (false)
+update fx.stop(true, true, true) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.stop(empty, empty, empty) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(proxy, proxy, proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(fn, fn, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.stop(buf) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.stop(id, int) -> ok (false)
+update fx.stop(id, float) -> ok (false)
+update fx.stop(id, numstr) -> ok (false)
+update fx.stop(id, true) -> ok (false)
+update fx.stop(id, empty) -> ok (false)
+update fx.stop(id, proxy) -> ok (false)
+update fx.stop(id, fn) -> ok (false)
+update fx.stop(id, buf) -> ok (false)
+update fx.stop(id3) -> ok (false)
+update fx.stop(id3, proxy) -> ok (false)
+update fx.stop(id, numstr, proxy) -> ok (false)
+update fx.stop(id, id, proxy) -> ok (false)
+update fx.stop(id, int, int) -> ok (false)
+update fx.stop(id, proxy, fn) -> ok (false)
+update fx.stop(proxy, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(empty, fn) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(nil, id) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.stop(numstr, buf) -> ok (false)
+update fx.stop(boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(id, boom) -> ok (false)
+update fx.stop(boom, boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:stop(id) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.stop(int, extra) -> ok (false)
+view fx.stop() -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:stop() -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:stop(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.stop(int, extra) -> err error "runtime error: UI_PURE_VIEW: api.fx.stop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.stop(id) -> ok (false)
+off fx.stop(proxy) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(id, proxy) -> ok (false)
+off fx.stop(boom) -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(int, int, int) -> ok (false)
+off fx:stop() -> err error "runtime error: api.fx.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.stop(int) -> ok (false)
+off fx.stop(int, extra) -> ok (false)
+update fx.time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(nil, nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(int, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(float, float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(numstr, numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(true, true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.time(empty, empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(proxy, proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(fn, fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.time(buf) -> err error "runtime error: api.fx.time: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.time(id, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, true) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, empty) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id3) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id3, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, numstr, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(id, proxy, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(proxy, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(empty, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(nil, id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.time(numstr, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time(id, boom) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+update fx.time(boom, boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:time(id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.time no call succeeded
+view fx.time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.time(nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.time(int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.time(empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.time(nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.time(int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.time(empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.time(nil, nil, nil) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.time(int, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(float, float, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(numstr, numstr, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, id, id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(true, true, true) -> err error "runtime error: api.fx.time: argument 1: expected a string, got boolean" tb#ad29b5f8
+view fx.time(empty, empty, empty) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(proxy, proxy, proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(fn, fn, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got function" tb#ad29b5f8
+view fx.time(buf) -> err error "runtime error: api.fx.time: argument 1: expected a string, got buffer" tb#ad29b5f8
+view fx.time(id, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, float) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, numstr) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, true) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, empty) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id3) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id3, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, numstr, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(id, proxy, fn) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(proxy, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(empty, fn) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(nil, id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#ad29b5f8
+view fx.time(numstr, buf) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx.time(id, boom) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#ad29b5f8
+view fx.time(boom, boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx:time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+view fx:time(id) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#ad29b5f8
+off fx.time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.time(id) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx.time(proxy) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.time(id, proxy) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx.time(boom) -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.time(int, int, int) -> err error "runtime error: FX_KIND_UNKNOWN: the scene declares no fx_kinds, so it has no effect clocks" tb#cf58b0f9
+off fx:time() -> err error "runtime error: api.fx.time: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(nil, nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(float, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(numstr, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(true, true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty, empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy, proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(nil, nil, nil) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(int, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(float, float, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(numstr, numstr, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id, id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(true, true, true) -> err error "runtime error: api.fx.update: argument 1: expected a string, got boolean" tb#cf58b0f9
+update fx.update(empty, empty, empty) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(proxy, proxy, proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(fn, fn, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got function" tb#cf58b0f9
+update fx.update(buf) -> err error "runtime error: api.fx.update: argument 1: expected a string, got buffer" tb#cf58b0f9
+update fx.update(id, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, float) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, numstr) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, true) -> err error "runtime error: api.fx.update: argument 2: expected a table, got boolean" tb#cf58b0f9
+update fx.update(id, empty) -> ok (false)
+update fx.update(id, proxy) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(id, fn) -> err error "runtime error: api.fx.update: argument 2: expected a table, got function" tb#cf58b0f9
+update fx.update(id, buf) -> err error "runtime error: api.fx.update: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.update(id3) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+update fx.update(id3, proxy) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(id, numstr, proxy) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, id, proxy) -> err error "runtime error: api.fx.update: argument 2: expected a table, got string" tb#cf58b0f9
+update fx.update(id, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+update fx.update(id, proxy, fn) -> ok (false) | log p2.at p2.facing p2.params
+update fx.update(proxy, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(empty, fn) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(nil, id) -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+update fx.update(numstr, buf) -> err error "runtime error: api.fx.update: argument 2: expected a table, got buffer" tb#cf58b0f9
+update fx.update(boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.at" tb#68966d84 | log boom2.at
+update fx.update(boom, boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx:update(id) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+update fx.update(id, empty, extra) -> ok (false)
+view fx.update() -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(int) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(float) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(true) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, float) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, true) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id3) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:update() -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx:update(id) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+view fx.update(id, empty, extra) -> err error "runtime error: UI_PURE_VIEW: api.fx.update changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#ad29b5f8
+off fx.update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got nil" tb#cf58b0f9
+off fx.update(id) -> err error "runtime error: api.fx.update: argument 2: expected a table, got nil" tb#cf58b0f9
+off fx.update(proxy) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(id, proxy) -> ok (false) | log p2.at p2.facing p2.params
+off fx.update(boom) -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(int, int, int) -> err error "runtime error: api.fx.update: argument 2: expected a table, got number" tb#cf58b0f9
+off fx:update() -> err error "runtime error: api.fx.update: argument 1: expected a string, got table" tb#cf58b0f9
+off fx.update(id, empty) -> ok (false)
+off fx.update(id, empty, extra) -> ok (false)
 update geometry3d.remove() -> err error "runtime error: api.geometry3d.remove: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.remove(nil) -> err error "runtime error: api.geometry3d.remove: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.remove(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9

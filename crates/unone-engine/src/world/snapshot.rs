@@ -117,6 +117,16 @@ pub struct WorldSnapshot {
     pub particle_effects: crate::Shared<BTreeMap<String, crate::ParticleDefinition>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub particles: Vec<crate::ParticleSnapshot>,
+    /// The scene's effect kinds, shared with the world like the particle registry.
+    #[serde(default, skip_serializing_if = "shared_map_is_empty")]
+    pub fx_kinds: crate::Shared<BTreeMap<String, crate::FxKind>>,
+    /// Effect clocks and, per kind, how many pieces live and a hash of their inputs. The pieces themselves reach the
+    /// official Web player as rows of numbers, not here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx: Option<crate::fx::FxObservation>,
+    /// What the official Web player draws effects from; never in observations or their digest.
+    #[serde(skip)]
+    pub fx_draw: Option<crate::fx::FxDraw>,
     pub frame: u64,
     pub time_seconds: f64,
     pub camera: Camera2DData,
@@ -212,6 +222,9 @@ impl World {
             particles: self.particles.snapshot(self.frame),
             #[cfg(not(feature = "particle"))]
             particles: Vec::new(),
+            fx_kinds: self.fx.kinds.clone(),
+            fx: self.fx.observation(),
+            fx_draw: self.fx.draw(),
             effects: self.effects.iter().map(EffectInstance::observed).collect(),
             contacts: self.physics2d.contacts.iter().map(Contact::observed).collect(),
             ground_contacts: self.physics2d.ground_contacts.clone(),

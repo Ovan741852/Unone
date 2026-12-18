@@ -111,7 +111,8 @@ export class InstanceTransfer {
   report(){return {...this.metrics,pooled_bytes:this.poolBytes,pooled_buffers:this.pool.length};}
 }
 // World fields whose entries carry memory views: named parts, or one view.
-const BYTE_FIELDS=[['geometry3d',['vertices','indices']],['data_textures',null]];
+// fx_draw holds one view each for the effect table, rows, records and members, beside plain values (format, clocks).
+const BYTE_FIELDS=[['geometry3d',['vertices','indices']],['data_textures',null],['fx_draw',null]];
 export class InstanceReceiver {
   constructor(){this.buffers=new Map();this.recycled=[];this.images=new Map();this.save=null;this.ui=null;this.fields=new Map();}
   clear(){this.buffers.clear();this.recycled=[];this.images.clear();this.save=null;this.ui=null;this.fields.clear();}

@@ -1,7 +1,7 @@
 //! The canonical world serialized through a top-level field filter: the
 //! canonical encoding with each field's byte span, the retained wire's
 //! presented world, and the instance world of complete-JSON publications.
-use super::byte_transport::{DataTextureTransport, Geometry3DTransport, InstanceTransport};
+use super::byte_transport::{DataTextureTransport, FxTransport, Geometry3DTransport, InstanceTransport};
 use super::*;
 use std::cell::Cell;
 // Delegate the complete canonical struct and filter only its top-level
@@ -159,6 +159,13 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
             && let Some(world) = self.fields.instances
         {
             self.serializer.serialize_field(key, &DataTextureTransport(world))
+        } else if key == "fx"
+            && let Some(world) = self.fields.instances
+            && let Some(draw) = &world.fx_draw
+        {
+            // The presented world also carries what effects are drawn from.
+            self.serializer.serialize_field(key, value)?;
+            self.serializer.serialize_field("fx_draw", &FxTransport(draw))
         } else {
             self.serializer.serialize_field(key, value)
         }

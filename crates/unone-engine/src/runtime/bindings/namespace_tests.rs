@@ -15,6 +15,7 @@ const MIGRATED: &[(&str, &str, &[&str])] = &[
     ("audio.rs", include_str!("audio.rs"), &["audio"]),
     ("camera.rs", include_str!("camera.rs"), &["camera", "camera3d"]),
     ("entity.rs", include_str!("entity.rs"), &["entity"]),
+    ("fx.rs", include_str!("fx.rs"), &["fx"]),
     ("geometry3d.rs", include_str!("geometry3d.rs"), &["geometry3d"]),
     ("heightfield.rs", include_str!("heightfield.rs"), &["heightfield"]),
     ("host_time.rs", include_str!("host_time.rs"), &["hostTime"]),

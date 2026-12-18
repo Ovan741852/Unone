@@ -105,6 +105,8 @@ fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<
     }
     validate_shader_materials(scene, source)?;
     validate_particle_effects(scene, source)?;
+    crate::fx::compile(&scene.fx_kinds, &scene.shader_materials)
+        .map_err(|message| scene_error(source, "FX_KIND_INVALID", "Invalid effect kind", message))?;
     if scene.camera.zoom <= 0.0 || !scene.camera.zoom.is_finite() {
         return Err(scene_error(
             source,

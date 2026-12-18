@@ -308,6 +308,16 @@ impl EngineRuntime {
             world.frame += 1;
             world.ticking = false;
             world.time_seconds = world.frame as f64 / 60.0;
+            world.fx.advance(FIXED_DT);
+            let dropped = world.fx.take_warnings();
+            if !dropped.is_empty() {
+                let frame = world.frame;
+                drop(world);
+                let mut trace = self.cells.trace.borrow_mut();
+                for message in dropped {
+                    trace.push(super::TraceEvent { frame, event: "fx_dropped".into(), details: serde_json::json!({"message": message}) });
+                }
+            }
         }
         {
             let mut world = self.cells.world.borrow_mut();

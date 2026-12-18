@@ -141,6 +141,55 @@ impl Serialize for DataTextureTransport<'_> {
         map.end()
     }
 }
+// Timed effects: the compiled table and the pieces' rows, as views or base64
+// with the revision each changes with, and this frame's clocks. Only the
+// presented world carries them; observations hold counts and a hash.
+pub(super) struct FxTransport<'a>(pub(super) &'a unone_engine::fx::FxDraw);
+impl Serialize for FxTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct View {
+            offset: usize,
+            byte_length: usize,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            revision: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<View>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a str>,
+        }
+        #[derive(Serialize)]
+        struct Wire<'a> {
+            format: &'static str,
+            z_up: bool,
+            clocks: &'a [f64],
+            texels: Entry<'a>,
+            rows: Entry<'a>,
+            records: Entry<'a>,
+            members: Entry<'a>,
+        }
+        let memory = INSTANCE_MEMORY.with(|m| m.get());
+        let bytes = &self.0.bytes;
+        let encoded = (!memory).then(|| bytes.encoded());
+        let entry = |revision: u64, view: &[u8], index: usize| Entry {
+            revision,
+            memory: memory.then_some(View { offset: view.as_ptr() as usize, byte_length: view.len() }),
+            data: encoded.map(|encoded| encoded[index].as_str()),
+        };
+        Wire {
+            format: "fx-rows-v1",
+            z_up: self.0.z_up,
+            clocks: &self.0.clocks,
+            texels: entry(bytes.program_revision, &bytes.texels, 0),
+            rows: entry(bytes.revision, &bytes.rows, 1),
+            records: entry(bytes.revision, &bytes.records, 2),
+            members: entry(bytes.revision, &bytes.members, 3),
+        }
+        .serialize(serializer)
+    }
+}
 /// Packed instance, mesh and texel bytes the published memory views point
 /// into; kept alive until the next complete publication.
 pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u8]>> {
@@ -153,9 +202,13 @@ pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u
         .map(|batch| batch.packed.clone())
         .chain(snapshot.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
         .chain(snapshot.data_textures.values().map(|texture| texture.bytes.clone()))
+        .chain(snapshot.fx_draw.iter().flat_map(|draw| {
+            let bytes = &draw.bytes;
+            [bytes.texels.clone(), bytes.rows.clone(), bytes.records.clone(), bytes.members.clone()]
+        }))
         .collect()
 }
 /// Whether the world has presentation bytes that travel beside the canonical JSON.
 pub(super) fn has_byte_transport(snapshot: &WorldSnapshot) -> bool {
-    !(snapshot.instances3d.is_empty() && snapshot.geometry3d.is_empty() && snapshot.data_textures.is_empty())
+    !(snapshot.instances3d.is_empty() && snapshot.geometry3d.is_empty() && snapshot.data_textures.is_empty() && snapshot.fx_draw.is_none())
 }

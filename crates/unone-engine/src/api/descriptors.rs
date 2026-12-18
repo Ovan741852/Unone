@@ -15,6 +15,7 @@ mod bytes;
 mod camera;
 mod debug;
 mod entity;
+mod fx;
 mod geometry3d;
 mod heightfield;
 mod host_time;
@@ -82,6 +83,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     result.extend(sprite::descriptors());
     result.extend(heightfield::descriptors());
     result.extend(geometry3d::descriptors());
+    result.extend(fx::descriptors());
     result.extend(texture::descriptors());
     result.extend(profile::descriptors());
     result.extend(shader::set_texture());
