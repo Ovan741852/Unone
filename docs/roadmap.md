@@ -76,6 +76,8 @@ decision are planned, not currently implemented or a 60 FPS acceptance claim.
 4. Extend the implemented [AI-native particle v1](native-particles.md) alongside Effekseer. Keep Spine
    as an external format/runtime integration. Do not promise deterministic pixels
    from external renderers or force external formats into an invented DSL.
+5. Implement [timed effects](proposals/timed-fx-v1.md) (`api.fx`): effect kinds declared as scene data and
+   drawn from their age by the engine, so Luau writes an effect once instead of rewriting its mesh every tick.
 
 Audio decisions and Web/native playback exist; Android playback and native
 feature parity remain open. Android Canvas is currently a limited 2D adapter,
