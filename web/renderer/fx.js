@@ -382,11 +382,18 @@ function viewBytes(entry,memory,name){
   return bytes;
 }
 
-export function createFxRenderer(THREE,scene,{textureFor,memory}){
+// Drivers compile on several threads; more programs at once would only make one a part needs now wait behind others.
+const AT_ONCE=4;
+// compile(mesh), when given, starts the program of the mesh's material without waiting and returns {ready(), finish()}
+// (mesh-programs.js): prepare() then compiles every part's program in the background as soon as the table has the
+// part, so the first piece of a kind is not drawn while its program compiles (a driver takes 50 to 300 ms).
+export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
   const uniforms={fxTable:{value:null},fxRows:{value:null},fxRecords:{value:null},fxWidth:{value:WIDTH},fxSlots:{value:SLOTS},
     fxClocks:{value:Array.from({length:MAX_CLOCKS},()=>new THREE.Vector2())},fxUpZ:{value:false},unone_time:{value:0},unone_frame:{value:0}};
   const tables={texels:{},rows:{},records:{}};
   let program=null,parts=[],members=new Float32Array(0),membersRevision=null,uploads=0,builds=0;
+  // Parts whose program is not started yet, and those compiling; prepared counts the finished ones.
+  let unprepared=[],compiling=[],prepared=0;
   let white=null;const blank=()=>{if(!white){white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;}return white;};
   const samplers=new Map();
   // A float texture holding `bytes`, WIDTH texels wide, grown to the next power of two rows.
@@ -421,7 +428,7 @@ export function createFxRenderer(THREE,scene,{textureFor,memory}){
   function dispose(part){scene.remove(part.mesh);part.mesh.geometry.dispose();part.mesh.material.dispose();}
   // One mesh per part, from the table's directory and the scene's kinds, in the same order.
   function build(texels,kinds,materials){
-    for(const part of parts)dispose(part);parts=[];
+    for(const part of parts)dispose(part);parts=[];compiling=[];
     if(texels[0]!==LAYOUT)invalid(`layout ${texels[0]}, this player reads ${LAYOUT}`);
     const names=Object.entries(kinds??{}).map(([name,kind])=>[name,Object.entries(kind.parts??{})]);
     if(texels[2]!==names.length)invalid('kinds do not match the table');
@@ -447,7 +454,24 @@ export function createFxRenderer(THREE,scene,{textureFor,memory}){
         ...blendState(THREE,blend)});
       if(!material.transparent)material.blending=THREE.NoBlending;
       const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=material.transparent?(m.order??0):0;
-      scene.add(mesh);parts.push({mesh,kind,definition,shader,slots});builds++;
+      scene.add(mesh);parts.push({mesh,kind,definition,shader,slots,drawn:false});builds++;
+    }
+    unprepared=compile?[...parts]:[];
+  }
+  // Finishes the programs that are ready and starts at most one, while fewer than AT_ONCE compile. A part drawn before
+  // its program is started is left to three.js, which compiles it in that draw as before. Call it after each draw.
+  function prepare(){
+    compiling=compiling.filter(job=>{
+      if(!job.program.ready())return true;
+      // A program that failed is reported by the part's own draw.
+      if(job.program.finish())prepared++;
+      return false;
+    });
+    while(compiling.length<AT_ONCE&&unprepared.length){
+      const part=unprepared.shift();
+      if(part.drawn)continue;
+      const started=compile(part.mesh);
+      if(started){compiling.push({part,program:started});return;}
     }
   }
   // Returns true while a part's texture is still loading.
@@ -483,17 +507,18 @@ export function createFxRenderer(THREE,scene,{textureFor,memory}){
         else{ready=false;pending=true;}
       }
       mesh.visible=ready&&mesh.geometry.instanceCount>0;
+      if(mesh.visible)part.drawn=true;
     }
     return pending;
   }
-  return {draw,
+  return {draw,prepare,
     contextLost(retire){for(const part of parts){retire(part.mesh.geometry);retire(part.mesh.material);}
       for(const table of Object.values(tables))if(table.texture)retire(table.texture);
       for(const group of samplers.values())for(const texture of group.values())retire(texture);if(white)retire(white);
-      for(const table of Object.values(tables))table.revision=undefined;program=null;membersRevision=null;},
+      for(const table of Object.values(tables))table.revision=undefined;program=null;membersRevision=null;unprepared=[];compiling=[];},
     clear(){for(const part of parts)dispose(part);parts=[];for(const table of Object.values(tables)){table.texture?.dispose();table.texture=null;table.revision=undefined;}
       for(const group of samplers.values())for(const texture of group.values())texture.dispose();samplers.clear();
-      program=null;membersRevision=null;white?.dispose();white=null;},
-    metrics:()=>({fx_parts:parts.length,fx_pieces:parts.reduce((sum,part)=>sum+part.mesh.geometry.instanceCount,0),fx_uploads:uploads,fx_builds:builds}),
+      program=null;membersRevision=null;white?.dispose();white=null;unprepared=[];compiling=[];},
+    metrics:()=>({fx_parts:parts.length,fx_programs_prepared:prepared,fx_pieces:parts.reduce((sum,part)=>sum+part.mesh.geometry.instanceCount,0),fx_uploads:uploads,fx_builds:builds}),
   };
 }

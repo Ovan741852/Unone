@@ -292,7 +292,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     try{render();}finally{renderer.autoClear=autoClear;renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,size.y);}
   }
   // Timed effects (api.fx): drawn on the GPU from each piece's age.
-  const fx = createFxRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory});
+  const fx = createFxRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,compile:compileMesh});
   // A mesh shader reads no lights, but three.js puts the number of lights in every program's key: each number would
   // build the same program again. So it is compiled in an empty scene and marked as up to date, which is also what
   // three.js does with a material it has drawn once. three.js also builds a program per output (the canvas or a
@@ -313,7 +313,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   // other: where a later frame may draw the world, when the game can turn post-processing on and off.
   function prepareMeshPrograms(world,output,other){
     meshPrograms.outputs=other===undefined?[output]:[other,output];
-    if(compilesInBackground)geometry3d.prepare(world,other===undefined?(output?'post':'canvas'):'both');
+    if(compilesInBackground){geometry3d.prepare(world,other===undefined?(output?'post':'canvas'):'both');fx.prepare();}
   }
   // An explicit immutable catalog grant (getAssetCatalog) reuses one index across draws; callers that only
   // pass getAssetManifest keep the exact legacy per-draw rebuild, so their in-place edits stay visible.

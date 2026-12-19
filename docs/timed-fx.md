@@ -511,6 +511,11 @@ api.fx.finish(hero.aura)
 - **Web player.** One draw per part, of every live piece of its kind. The
   table and the pieces' rows cross to the GPU only when they change; each
   frame adds the clocks. A part's program holds only its shape and path.
+  Where the browser compiles in the background (`KHR_parallel_shader_compile`),
+  every part's program is compiled as soon as the scene's kinds reach the
+  player, a few at a time, so the first piece of a kind does not wait 50 to
+  300 ms for its shader; `fx_programs_prepared` in the renderer metrics counts
+  them. A part drawn before its program is started still waits, as before.
 - **Headless runs and tests.** Pieces are evaluated on the CPU only when read
   (`sample`). Observations carry each kind's alive count and a hash of its
   pieces' inputs, so replay and refactor checks cover effects.

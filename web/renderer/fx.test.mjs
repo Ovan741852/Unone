@@ -45,6 +45,24 @@ test('each part draws its kind\'s pieces as instances, and unchanged bytes are n
   fx.clear();assert.equal(scene.children.length,0);
 });
 
+test('every part\'s program is compiled in the background before its first piece, one started a call',()=>{
+  const started=[],done=new Set();
+  const compile=mesh=>{started.push(mesh);return {ready:()=>done.has(mesh),finish:()=>true};};
+  const scene=new THREE.Scene(),fx=createFxRenderer(THREE,scene,{textureFor:()=>null,compile});
+  fx.draw(world({members:[0,0,0,0],membersRevision:1}),new Map());
+  const [quad,ring]=scene.children;
+  assert.ok(!quad.visible&&!ring.visible,'no pieces yet');
+  fx.prepare();assert.deepEqual(started,[quad],'one program started a call');
+  fx.prepare();assert.deepEqual(started,[quad,ring]);
+  done.add(quad);fx.prepare();assert.equal(fx.metrics().fx_programs_prepared,1);
+  done.add(ring);fx.prepare();fx.prepare();assert.equal(fx.metrics().fx_programs_prepared,2);assert.equal(started.length,2,'each once');
+  // A part three.js already drew compiles itself; a new table starts over.
+  const again=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null,compile});
+  started.length=0;again.draw(world(),new Map());again.prepare();assert.deepEqual(started,[],'both parts were drawn first');
+  const none=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null});
+  none.draw(world(),new Map());none.prepare();assert.equal(none.metrics().fx_programs_prepared,0,'without compile nothing is prepared');
+});
+
 test('a table of another layout is refused, and only fragment-only shader materials shade parts',()=>{
   const fx=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null});
   assert.throws(()=>fx.draw(world({layout:2}),new Map()),/FX_TRANSPORT_INVALID: layout 2/);
