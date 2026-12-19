@@ -1,7 +1,9 @@
 //! api.geometry3d: retained world-space meshes that the camera places on the GPU.
-use super::namespace::{Arg, Namespace, Ungated};
+use super::namespace::{Arg, Args, Decode, Integer, Namespace, Ungated};
 use super::{Table, Value};
-use crate::{MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES};
+use crate::{
+    GEOMETRY3D_INSTANCE_BYTES, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
+};
 
 fn error(message: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::RuntimeError(format!("GEOMETRY3D_INVALID: {message}"))
@@ -29,6 +31,9 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setTransforms", |sim, (id, Transforms(transforms), colors): (String, Transforms, Option<Colors>)| {
         let colors = colors.map(|Colors(colors)| colors).unwrap_or_default();
         sim.world_mut().set_geometry3d_transforms(&id, transforms, colors).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setInstances", |sim, Packed { id, bytes }: Packed| {
+        sim.world_mut().set_geometry3d_instances(&id, bytes).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setVisible", |sim, (id, visible): (String, bool)| {
         sim.world_mut().set_geometry3d_visible(&id, visible).map_err(mlua::Error::RuntimeError)
@@ -144,6 +149,30 @@ impl Arg for Content {
             },
             vertices,
         ))
+    }
+}
+
+/// The arguments of `setInstances`: the count is checked against the buffer, then only that many records are copied
+/// out of the VM, so one large buffer can serve a count that changes every tick.
+struct Packed {
+    id: String,
+    bytes: Vec<u8>,
+}
+
+impl Args for Packed {
+    type Raw = (String, mlua::Buffer, Integer<usize>);
+    fn decode((id, buffer, Integer(count)): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
+        if count > MAX_GEOMETRY3D_INSTANCES {
+            return Err(mlua::Error::RuntimeError("GEOMETRY3D_LIMIT: at most 4096 instances per mesh".into()));
+        }
+        let bytes = count * GEOMETRY3D_INSTANCE_BYTES;
+        if bytes > buffer.len() {
+            return Err(error(format!(
+                "count {count} needs {bytes} bytes of {GEOMETRY3D_INSTANCE_BYTES}-byte instances; the buffer holds {}",
+                buffer.len()
+            )));
+        }
+        Ok(Packed { id, bytes: prefix(buffer, bytes)? })
     }
 }
 

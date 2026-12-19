@@ -622,6 +622,48 @@ mod tests {
         assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
     }
     #[test]
+    fn packed_mesh_copies_publish_their_bytes_beside_their_canonical_count() {
+        let script = r#"local v=buffer.create(3*36);local ix=buffer.create(12)
+   for i=0,2 do buffer.writef32(v,i*36,i);for c=0,3 do buffer.writef32(v,i*36+20+c*4,1) end;buffer.writeu32(ix,i*4,i) end
+   local b=buffer.create(256)
+   for i,f in {2,0,0, .5,1,0, 0,0,1, 3,0,0, 1,1,1,.5} do buffer.writef32(b,(i-1)*4,f) end
+   local n=0
+   return {start=function(api)api.geometry3d.set('tri',{vertices=v,indices=ix});api.geometry3d.setInstances('tri',b,1)end,
+    update=function(api)n+=1;buffer.writef32(b,36,n);api.geometry3d.setInstances('tri',b,1)end}"#;
+        let bytes =
+            serde_json::to_vec(&serde_json::json!({"config":{"name":"copies","entry_script":"main.luau"},"script":script})).unwrap();
+        assert_eq!(unsafe { unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        let full = output();
+        let inline = full["world"]["geometry3d_instances"]["tri"].clone();
+        assert_eq!((inline["count"].as_u64(), inline["format"].as_str()), (Some(1), Some("f32le-axes3-p3-rgba4-v1")));
+        let snapshot = RUNTIME.with(|r| r.borrow().as_ref().unwrap().observe());
+        let owned = snapshot.geometry3d_instances["tri"].clone();
+        assert_eq!(owned.bytes.len(), 64, "only count records are kept");
+        assert_eq!(inline["data"].as_str(), Some(owned.data()));
+        assert!(serde_json::to_value(&owned).unwrap().get("data").is_none(), "canonical copies carry no bytes");
+        assert_eq!(unone_web_set_ui_transport(1), 0);
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        let wire = output();
+        let copies = &wire["world"]["geometry3d_instances"]["tri"];
+        assert!(copies.get("data").is_none());
+        assert_eq!(wire["observation_digest"], full["observation_digest"]);
+        let view = &copies["memory"];
+        let pointer = view["offset"].as_u64().unwrap() as usize as *const u8;
+        assert_eq!(unsafe { std::slice::from_raw_parts(pointer, view["byte_length"].as_u64().unwrap() as usize) }, &owned.bytes[..]);
+        assert!(
+            wire.get("world_transport").is_none_or(|t| t["fields"].get("geometry3d_instances").is_none()),
+            "copies are never leased as JSON"
+        );
+        assert_eq!(super::super::unone_web_tick(), 0);
+        let moved = output();
+        assert_ne!(moved["world"]["geometry3d_instances"]["tri"]["revision"], copies["revision"]);
+        assert_eq!(
+            moved["world"]["geometry3d"]["tri"]["revision"], wire["world"]["geometry3d"]["tri"]["revision"],
+            "the mesh is untouched"
+        );
+        assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
+    }
+    #[test]
     fn data_textures_publish_texels_beside_their_canonical_shape() {
         let script = r#"local t=buffer.create(16);for i=0,3 do buffer.writei32(t,i*4,-i) end
    return {start=function(api)api.texture.set('heights',{width=2,height=2,format='r32i',data=t})end,

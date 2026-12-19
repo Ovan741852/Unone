@@ -122,6 +122,7 @@ mod tests {
             heightfields: Default::default(),
             geometry3d: Default::default(),
             geometry3d_placements: Default::default(),
+            geometry3d_instances: Default::default(),
             data_textures: Default::default(),
             shader_materials: Default::default(),
             jobs: None,

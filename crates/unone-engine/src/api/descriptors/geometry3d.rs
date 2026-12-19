@@ -75,7 +75,40 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "Keeps the mesh revision; hosts update only instance matrices and colours.",
             vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
             "api.geometry3d.setTransforms('terrain',{{position={x=-128,y=0,z=0}},{position={x=0,y=0,z=0}},{position={x=128,y=0,z=0}}},{{},{opacity=.5},{tint={1,.8,.3}}})",
-            vec!["geometry3d.set", "geometry3d.setTransform"],
+            vec!["geometry3d.set", "geometry3d.setTransform", "geometry3d.setInstances"],
+        ),
+        descriptor(
+            "geometry3d.setInstances",
+            "presentation",
+            "Draw one retained mesh once per packed record of a buffer: any affine pose plus a tint and opacity per copy.",
+            "Move, stretch, shear or mirror many copies of one fixed mesh every tick (blades, shards, glyphs, hands) by \
+             writing 64 bytes per copy instead of rewriting their vertices or building a table per copy. A vertex \
+             (x, y, z) of the mesh draws at position + x*xAxis + y*yAxis + z*zAxis, so vertex code of that form \
+             converts exactly: the axes may be any length and need not be square to each other.",
+            "Not for a piece whose vertices move relative to each other (a bending trail, a part pressed onto the \
+             ground): only the whole copy's pose changes. Not for an effect whose picture follows only its age: \
+             declare an fx kind (api.fx). A mirrored copy of a single-sided mesh shows its back; give mirrored copies a \
+             double_sided material.",
+            vec![
+                parameter("id", "string", "Existing mesh ID"),
+                parameter(
+                    "instances",
+                    "buffer",
+                    "16 little-endian f32 per copy (format f32le-axes3-p3-rgba4-v1): x axis xyz, y axis xyz, z axis \
+                     xyz, position xyz, then tint r, g, b and opacity, each 0..1, multiplying the vertex colours; longer \
+                     buffers are fine",
+                ),
+                parameter("count", "number", "Whole number of copies to read from the start of the buffer, 0..4096; 0 draws nothing"),
+            ],
+            "nil",
+            vec!["Change mesh placements"],
+            "Replaces the placements of setTransform and setTransforms, which in turn replace these. Keeps the mesh \
+             revision; identical bytes keep their own revision, and hosts receive the records as bytes.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
+            "local b=buffer.create(64)\n-- x axis twice as long, y axis leaning along x (a shear), z axis up, at (3,0,0), half faded\n\
+             for i,v in {2,0,0, .5,1,0, 0,0,1, 3,0,0, 1,1,1,.5} do buffer.writef32(b,(i-1)*4,v) end\n\
+             api.geometry3d.setInstances('blade',b,1)",
+            vec!["geometry3d.set", "geometry3d.setTransforms"],
         ),
         descriptor(
             "geometry3d.setVisible",

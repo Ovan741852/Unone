@@ -99,6 +99,9 @@ pub struct WorldSnapshot {
     /// Placement of each runtime mesh, apart from its content.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub geometry3d_placements: BTreeMap<String, crate::Geometry3DPlacement>,
+    /// Packed copies of runtime meshes (`geometry3d.setInstances`) by count and revision; their bytes travel on the wire.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub geometry3d_instances: BTreeMap<String, crate::Geometry3DInstances>,
     /// Runtime data textures by shape and revision; texels travel on the wire.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub data_textures: BTreeMap<String, crate::DataTexture>,
@@ -199,6 +202,7 @@ impl World {
             heightfields: self.heightfields.clone(),
             geometry3d: self.geometry3d.clone(),
             geometry3d_placements: self.geometry3d.iter().map(|(id, mesh)| (id.clone(), mesh.placement())).collect(),
+            geometry3d_instances: self.geometry3d.iter().filter_map(|(id, mesh)| Some((id.clone(), mesh.instances.clone()?))).collect(),
             data_textures: self.data_textures.clone(),
             shader_materials: self.shader_materials.clone(),
             jobs: None,

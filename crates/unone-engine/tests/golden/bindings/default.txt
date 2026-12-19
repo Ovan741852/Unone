@@ -29,8 +29,8 @@ ns update api.entity [despawn:function setVelocity:function getTransform2D:funct
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
-ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
+ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
 ns update api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.hostTime [sample:function]
@@ -111,8 +111,8 @@ ns off api.entity [despawn:function setVelocity:function getTransform2D:function
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
-ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
+ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
 ns off api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.hostTime [sample:function]
@@ -163,7 +163,7 @@ ns off api.ui.components [createResponsiveLayout:function screen:function imageB
 ns off api.ui.components.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.components.goldenUnknownMember does not exist. api.ui.components has: button, combobox, component, composeStyle, create, createResponsiveLayout, createSlider, id, image, imageBatch, info, inputRegion. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.ui.imageBatch [define:function remove:function]
 ns off api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
-## functions (225; excluded: [])
+## functions (226; excluded: [])
 update animation.play() -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(nil) -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(int) -> err error "runtime error: api.animation.play: argument 2: expected a string, got nil" tb#9278abd5
@@ -10248,6 +10248,118 @@ off geometry3d.set(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: v
 off geometry3d.set(boom) -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#9278abd5
 off geometry3d.set(int, int, int) -> err error "runtime error: api.geometry3d.set: argument 2: expected a table, got number" tb#9278abd5
 off geometry3d:set() -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setInstances(nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setInstances(int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+update geometry3d.setInstances(float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+update geometry3d.setInstances(numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+update geometry3d.setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+update geometry3d.setInstances(true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setInstances(empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setInstances(nil, nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setInstances(int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(float, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(numstr, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(id, id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(true, true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setInstances(empty, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(proxy, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(fn, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setInstances(nil, nil, nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setInstances(int, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(float, float, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(numstr, numstr, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(id, id, id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(true, true, true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setInstances(empty, empty, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(proxy, proxy, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(fn, fn, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setInstances(buf) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got buffer" tb#9278abd5
+update geometry3d.setInstances(id, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(id, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(id, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(id, true) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got boolean" tb#9278abd5
+update geometry3d.setInstances(id, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+update geometry3d.setInstances(id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+update geometry3d.setInstances(id, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got function" tb#9278abd5
+update geometry3d.setInstances(id, buf) -> err error "runtime error: api.geometry3d.setInstances: argument 3: expected an integer, got nil" tb#9278abd5
+update geometry3d.setInstances(id3) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+update geometry3d.setInstances(id3, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+update geometry3d.setInstances(id, numstr, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(id, id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#9278abd5
+update geometry3d.setInstances(id, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+update geometry3d.setInstances(id, proxy, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+update geometry3d.setInstances(proxy, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(empty, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(nil, id) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setInstances(numstr, buf) -> err error "runtime error: api.geometry3d.setInstances: argument 3: expected an integer, got nil" tb#9278abd5
+update geometry3d.setInstances(boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances(id, boom) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+update geometry3d.setInstances(boom, boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d:setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d:setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setInstances no call succeeded
+view geometry3d.setInstances() -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(float, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(true, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id3) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setInstances(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d:setInstances() -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d:setInstances(id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setInstances changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off geometry3d.setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#9278abd5
+off geometry3d.setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#9278abd5
+off geometry3d.setInstances(proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+off geometry3d.setInstances(id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#9278abd5
+off geometry3d.setInstances(boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
+off geometry3d.setInstances(int, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#9278abd5
+off geometry3d:setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#9278abd5
 update geometry3d.setTransform() -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#9278abd5
 update geometry3d.setTransform(nil) -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#9278abd5
 update geometry3d.setTransform(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5

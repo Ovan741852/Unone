@@ -241,6 +241,44 @@ test('curvature patches world materials lazily and bends in view space around th
   curvature.prepare(scene,{...flat,curvature:0.01});assert.equal(own.version,version,'and keep their program');
 });
 
+test('packed copies place each instance by its own axes, position and colour, and give way to transforms',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
+  // A sheared, mirrored copy and a plain faded one.
+  const records=new Float32Array([2,0,0, .5,-1,0, 0,0,1, 3,0,0, 1,.75,.25,1, 1,0,0, 0,1,0, 0,0,1, 0,0,5, 1,1,1,.5]);
+  const packed=revision=>({format:'f32le-axes3-p3-rgba4-v1',count:2,revision,data:base64(new Uint8Array(records.buffer))});
+  const material={material:{blend:'transparent',double_sided:true}};
+  renderer.draw({blades:mesh(1,material)},{blades:{transforms:[],visible:true}},new Map(),{geometry3d_instances:{blades:packed(7)}});
+  const blades=scene.children[0],matrix=new THREE.Matrix4(),point=new THREE.Vector3();
+  assert.equal(blades.count,2);assert.equal(blades.visible,true);
+  blades.getMatrixAt(0,matrix);point.set(1,1,1).applyMatrix4(matrix);
+  assert.deepEqual(point.toArray(),[3+2+.5,-1,1],'vertex (1,1,1) lands at position + x axis + y axis + z axis');
+  assert.ok(matrix.determinant()<0,'a mirrored copy keeps its mirror');
+  const colorOf=i=>[...blades.geometry.getAttribute('unone_instance_color').array.slice(i*4,i*4+4)];
+  assert.deepEqual([colorOf(0),colorOf(1)],[[1,.75,.25,1],[1,1,1,.5]]);
+  // Unaligned heap bytes are copied; a wrong length is refused.
+  const heap=new ArrayBuffer(260);new Uint8Array(heap).set(new Uint8Array(records.buffer),3);
+  const view={format:'f32le-axes3-p3-rgba4-v1',count:2,revision:8,memory:{offset:3,byte_length:128}};
+  const fromHeap=createGeometry3DRenderer(THREE,new THREE.Scene(),{textureFor:()=>null,curvature:createWorldCurvature(),memory:()=>heap});
+  fromHeap.draw({blades:mesh(1,material)},{blades:{transforms:[],visible:true}},new Map(),{geometry3d_instances:{blades:view}});
+  assert.throws(()=>fromHeap.draw({blades:mesh(1,material)},{blades:{transforms:[],visible:true}},new Map(),
+    {geometry3d_instances:{blades:{...view,revision:9,count:3}}}),/instance byte count/);
+  // Zero copies draw nothing; transforms afterwards rewrite matrices and turn the colours white again.
+  renderer.draw({blades:mesh(1,material)},{blades:{transforms:[],visible:true}},new Map(),{geometry3d_instances:{blades:{...packed(9),count:0,data:''}}});
+  assert.equal(blades.visible,false);
+  renderer.draw({blades:mesh(1,material)},{blades:{transforms:[placement],visible:true}},new Map(),{});
+  blades.getMatrixAt(0,matrix);assert.ok(matrix.equals(new THREE.Matrix4()));
+  assert.deepEqual(colorOf(0),[1,1,1,1]);assert.equal(blades.visible,true);
+});
+
+test('the worker sends packed copies once per revision',()=>{
+  const sender=new InstanceTransfer(),heap=new ArrayBuffer(256);
+  const world=revision=>({world:{frame:revision,geometry3d_instances:{blades:{format:'f32le-axes3-p3-rgba4-v1',count:2,revision,memory:{offset:64,byte_length:128}}}}});
+  assert.equal(sender.encode(world(1),heap).updates.length,1);
+  assert.equal(sender.encode(world(1),heap).updates.length,0,'an unchanged revision transfers nothing');
+  assert.equal(sender.encode(world(2),heap).updates.length,1);
+  assert.deepEqual(sender.encode({world:{frame:3}},heap).removed,['geometry3d_instances:blades']);
+});
+
 test('the worker sends mesh bytes once per revision and the receiver resolves them',()=>{
   const sender=new InstanceTransfer(),receiver=new InstanceReceiver(),t=triangle(1),heap=new ArrayBuffer(1024);
   new Uint8Array(heap).set(t.vertices,0);new Uint8Array(heap).set(t.indices,200);

@@ -25,6 +25,10 @@ pub const MAX_GEOMETRY3D_INDICES: usize = 1_572_864;
 pub const MAX_WORLD_GEOMETRY3D_VERTICES: usize = 2_097_152;
 /// Placements per mesh, drawn as GPU instances of one mesh.
 pub const MAX_GEOMETRY3D_INSTANCES: usize = 4096;
+pub const GEOMETRY3D_INSTANCE_FORMAT: &str = "f32le-axes3-p3-rgba4-v1";
+/// One copy of `setInstances`: where the mesh's local x, y and z axes land (three xyz columns of an affine matrix,
+/// so any pose, sheared or mirrored), its position, then tint r, g, b and opacity in 0..1.
+pub const GEOMETRY3D_INSTANCE_BYTES: usize = 64;
 const MAX_COORDINATE: f32 = 1_000_000.0;
 const MAX_UV: f32 = 65_536.0;
 const MAX_PIXEL_OFFSET: f32 = 65_536.0;
@@ -143,6 +147,8 @@ pub struct Geometry3D {
     /// One colour per transform (tint r, g, b, then opacity) that multiplies the vertex colours of that instance;
     /// empty while every instance is white and opaque.
     pub colors: Vec<[f32; 4]>,
+    /// Packed copies from `setInstances`, drawn in place of `transforms` (then empty).
+    pub instances: Option<Geometry3DInstances>,
     pub visible: bool,
     pub vertices: Arc<[u8]>,
     pub indices: Arc<[u8]>,
@@ -150,6 +156,58 @@ pub struct Geometry3D {
     /// Floats per vertex the shader material declares after the color.
     attribute_floats: usize,
     encoded: Arc<OnceLock<[String; 2]>>,
+}
+
+/// The packed copies of one mesh (`setInstances`). Like mesh bytes, they never enter observations or their digest:
+/// the canonical form is their count and a revision that changes exactly when the bytes change, and hosts receive the
+/// bytes through their transport.
+#[derive(Debug, Clone)]
+pub struct Geometry3DInstances {
+    pub count: usize,
+    pub bytes: Arc<[u8]>,
+    pub revision: u64,
+    encoded: Arc<OnceLock<String>>,
+}
+
+impl Geometry3DInstances {
+    /// Base64 bytes for hosts without memory views, encoded once per revision.
+    pub fn data(&self) -> &str {
+        self.encoded.get_or_init(|| base64::engine::general_purpose::STANDARD.encode(&self.bytes))
+    }
+}
+
+impl Serialize for Geometry3DInstances {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut s = serializer.serialize_struct("Geometry3DInstances", 3)?;
+        s.serialize_field("format", GEOMETRY3D_INSTANCE_FORMAT)?;
+        s.serialize_field("count", &self.count)?;
+        s.serialize_field("revision", &self.revision)?;
+        s.end()
+    }
+}
+
+/// Checks packed copies: axes and position finite within +/-1000000, tint and opacity in 0..1. A mirrored or
+/// singular matrix is allowed; mirrored copies of a single-sided mesh show its back.
+fn validate_instances(bytes: &[u8]) -> Result<(), String> {
+    for (copy, record) in bytes.chunks_exact(GEOMETRY3D_INSTANCE_BYTES).enumerate() {
+        for (float, value) in record.chunks_exact(4).enumerate() {
+            let value = f32::from_le_bytes(value.try_into().expect("four bytes"));
+            let (fits, rule) = match float {
+                0..12 => (value.is_finite() && value.abs() <= MAX_COORDINATE, "finite within +/-1000000"),
+                _ => ((0.0..=1.0).contains(&value), "in 0..1"),
+            };
+            if !fits {
+                let part = ["x axis", "y axis", "z axis", "position", "color"][(float / 3).min(4)];
+                let axis = if float < 12 { ["x", "y", "z"][float % 3] } else { ["r", "g", "b", "a"][float - 12] };
+                return Err(invalid(format!(
+                    "instance {copy} (bytes {}..{}): {part}.{axis} is {value}; it must be {rule}",
+                    copy * GEOMETRY3D_INSTANCE_BYTES,
+                    (copy + 1) * GEOMETRY3D_INSTANCE_BYTES
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Where a mesh draws. Canonical observations publish placements apart from
@@ -408,6 +466,7 @@ impl crate::world::World {
             // Placement-only change: keep the mesh generation and its encoding.
             current.transforms = vec![content.transform];
             current.colors.clear();
+            current.instances = None;
             current.visible = content.visible;
             return Ok(());
         }
@@ -428,6 +487,7 @@ impl crate::world::World {
                 material: content.material,
                 transforms: vec![content.transform],
                 colors: Vec::new(),
+                instances: None,
                 visible: content.visible,
                 vertices: content.vertices.into(),
                 indices: content.indices.into(),
@@ -469,6 +529,33 @@ impl crate::world::World {
         let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
         mesh.transforms = transforms;
         mesh.colors = colors;
+        mesh.instances = None;
+        Ok(())
+    }
+
+    /// Draws one mesh once per packed record of `GEOMETRY3D_INSTANCE_BYTES`, as GPU instances, in place of its
+    /// transforms. Identical bytes keep the revision, so hosts reread nothing.
+    pub(crate) fn set_geometry3d_instances(&mut self, id: &str, bytes: Vec<u8>) -> Result<(), String> {
+        if bytes.len() % GEOMETRY3D_INSTANCE_BYTES != 0 {
+            return Err(invalid(format!("instances need whole {GEOMETRY3D_INSTANCE_BYTES}-byte records, got {} bytes", bytes.len())));
+        }
+        let count = bytes.len() / GEOMETRY3D_INSTANCE_BYTES;
+        if count > MAX_GEOMETRY3D_INSTANCES {
+            return Err("GEOMETRY3D_LIMIT: at most 4096 instances per mesh".into());
+        }
+        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        validate_instances(&bytes).map_err(|error| match error.strip_prefix("GEOMETRY3D_INVALID: ") {
+            Some(reason) => invalid(format!("mesh \"{id}\": {reason}")),
+            None => error,
+        })?;
+        mesh.transforms.clear();
+        mesh.colors.clear();
+        if mesh.instances.as_ref().is_some_and(|current| *current.bytes == *bytes) {
+            return Ok(());
+        }
+        let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
+        self.geometry3d_revision = revision;
+        mesh.instances = Some(Geometry3DInstances { count, bytes: bytes.into(), revision, encoded: Arc::new(OnceLock::new()) });
         Ok(())
     }
 
@@ -504,6 +591,55 @@ mod tests {
             vertices,
             indices,
         }
+    }
+    fn records(copies: &[[f32; 16]]) -> Vec<u8> {
+        copies.iter().flatten().flat_map(|f| f.to_le_bytes()).collect()
+    }
+    #[test]
+    fn packed_instances_replace_transforms_keep_their_revision_while_unchanged_and_refuse_bad_values() {
+        let mut world = crate::world::World::default();
+        let (vertices, indices) = quad();
+        world.set_geometry3d("blade".into(), content(vertices, indices)).unwrap();
+        let mesh_revision = world.geometry3d["blade"].revision;
+        // A sheared, mirrored copy and a faded one.
+        let sheared = [2., 0., 0., 0.5, -1., 0., 0., 0., 1., 3., 0., 0., 1., 1., 1., 1.];
+        let faded = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0.8, 0.3, 0.5];
+        world.set_geometry3d_instances("blade", records(&[sheared, faded])).unwrap();
+        let mesh = &world.geometry3d["blade"];
+        let first = mesh.instances.clone().unwrap();
+        assert_eq!((first.count, mesh.revision, mesh.transforms.len()), (2, mesh_revision, 0));
+        let snapshot = world.snapshot();
+        assert_eq!(
+            serde_json::to_value(&snapshot.geometry3d_instances["blade"]).unwrap(),
+            serde_json::json!({
+            "format": GEOMETRY3D_INSTANCE_FORMAT, "count": 2, "revision": first.revision})
+        );
+        assert_eq!(serde_json::to_value(&snapshot.geometry3d_placements["blade"]).unwrap()["transforms"], serde_json::json!([]));
+        world.set_geometry3d_instances("blade", records(&[sheared, faded])).unwrap();
+        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().revision, first.revision, "same bytes, same revision");
+        world.set_geometry3d_instances("blade", records(&[faded])).unwrap();
+        assert!(world.geometry3d["blade"].instances.as_ref().unwrap().revision > first.revision);
+        world.set_geometry3d_instances("blade", Vec::new()).unwrap();
+        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().count, 0, "zero copies draw nothing");
+        // Each refusal names the mesh, the copy and the field, and leaves the copies as they were.
+        let mut bad = faded;
+        bad[4] = f32::NAN;
+        let error = world.set_geometry3d_instances("blade", records(&[sheared, bad])).unwrap_err();
+        assert!(error.contains("mesh \"blade\": instance 1 (bytes 64..128): y axis.y is NaN"), "{error}");
+        bad = faded;
+        bad[15] = 1.5;
+        let error = world.set_geometry3d_instances("blade", records(&[bad])).unwrap_err();
+        assert!(error.contains("color.a is 1.5; it must be in 0..1"), "{error}");
+        assert!(world.set_geometry3d_instances("blade", vec![0; 63]).unwrap_err().contains("whole 64-byte records"));
+        assert!(world.set_geometry3d_instances("blade", vec![0; 64 * 4097]).unwrap_err().starts_with("GEOMETRY3D_LIMIT"));
+        assert!(world.set_geometry3d_instances("missing", records(&[faded])).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().count, 0);
+        // Transforms replace the copies, and the copies replace transforms.
+        world.set_geometry3d_transforms("blade", vec![Transform3DData::default()], Vec::new()).unwrap();
+        assert!(world.geometry3d["blade"].instances.is_none());
+        assert!(world.snapshot().geometry3d_instances.is_empty());
+        world.set_geometry3d_instances("blade", records(&[sheared])).unwrap();
+        assert!(world.geometry3d["blade"].transforms.is_empty());
     }
     #[test]
     fn placement_changes_keep_the_mesh_generation_and_content_changes_advance_it() {

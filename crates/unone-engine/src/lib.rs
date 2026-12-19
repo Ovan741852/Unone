@@ -44,9 +44,9 @@ pub use data_texture::{
 };
 pub use geometry3d::{
     GEOMETRY3D_ATTRIBUTE_FORMAT, GEOMETRY3D_BILLBOARD_FORMAT, GEOMETRY3D_BILLBOARD_VERTEX_BYTES, GEOMETRY3D_FORMAT,
-    GEOMETRY3D_VERTEX_BYTES, Geometry3D, Geometry3DAddress, Geometry3DBillboard, Geometry3DBlend, Geometry3DContent, Geometry3DFilter,
-    Geometry3DMaterial, Geometry3DPlacement, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_MESHES,
-    MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
+    GEOMETRY3D_INSTANCE_BYTES, GEOMETRY3D_INSTANCE_FORMAT, GEOMETRY3D_VERTEX_BYTES, Geometry3D, Geometry3DAddress, Geometry3DBillboard,
+    Geometry3DBlend, Geometry3DContent, Geometry3DFilter, Geometry3DInstances, Geometry3DMaterial, Geometry3DPlacement,
+    MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_MESHES, MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
 };
 pub use heightfield::{Heightfield, HeightfieldDefinition, HeightfieldPatch};
 mod projected;

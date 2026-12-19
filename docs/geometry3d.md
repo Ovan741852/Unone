@@ -58,6 +58,41 @@ the `color` it hands `unoneShade`.
 api.geometry3d.setTransforms("blades", {a, b, c}, {{}, {opacity = .5}, {tint = {1, .8, .3}}})
 ```
 
+`api.geometry3d.setInstances(id, instances, count)` draws one mesh once per
+64-byte record of a buffer, for the first `count` records (0..4096; 0 draws
+nothing). Each record is 16 little-endian f32 (format `f32le-axes3-p3-rgba4-v1`):
+
+| floats | meaning |
+| --- | --- |
+| 0..2 | x axis: where the mesh's local x = 1 lands, relative to the position |
+| 3..5 | y axis |
+| 6..8 | z axis |
+| 9..11 | position |
+| 12..15 | tint r, g, b and opacity, each 0..1, multiplying the vertex colours |
+
+A vertex `(x, y, z)` of the mesh draws at `position + x*xAxis + y*yAxis + z*zAxis`.
+The axes may have any length and need not be square to each other, so a piece
+that the game used to rebuild every tick as "point plus along times this plus
+across times that" converts exactly: build its vertices once in local
+coordinates, then write those vectors as the axes. Shear, non-uniform scale and
+mirroring all work; a mirrored copy of a single-sided mesh shows its back, so
+give mirrored copies a `double_sided` material. Keep one buffer large enough
+for the most copies and pass the count: only that part is read, and identical
+bytes keep their revision. The records replace the placements of
+`setTransform`/`setTransforms`, and either of those replaces them.
+
+```luau
+-- One copy: x axis twice as long, y axis leaning along x (a shear), at (3,0,0), half faded.
+local b = buffer.create(64)
+for i, v in {2,0,0, .5,1,0, 0,0,1, 3,0,0, 1,1,1,.5} do buffer.writef32(b, (i - 1) * 4, v) end
+api.geometry3d.setInstances("blade", b, 1)
+```
+
+Use it when the whole piece only moves as one. A piece whose vertices move
+relative to each other (a bending trail, a part pressed flat onto the ground)
+is still rebuilt, and a piece whose picture follows only its age belongs to
+`api.fx`.
+
 A `billboard = "screen"` material switches the vertex layout to 44 bytes:
 anchor position.xyz, pixel offset.xy (+x right, +y down), uv, RGBA. Each corner
 lands at its anchor's projected point plus its offset in drawing-buffer pixels,

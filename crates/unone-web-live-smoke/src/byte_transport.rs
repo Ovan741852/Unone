@@ -141,6 +141,45 @@ impl Serialize for DataTextureTransport<'_> {
         map.end()
     }
 }
+// Packed mesh copies (`geometry3d.setInstances`) carry count and revision
+// canonically; the wire adds their bytes as a memory view or base64 encoded
+// once per revision, like data textures.
+pub(super) struct Geometry3DInstanceTransport<'a>(pub(super) &'a WorldSnapshot);
+impl Serialize for Geometry3DInstanceTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        #[derive(Serialize)]
+        struct View {
+            offset: usize,
+            byte_length: usize,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            format: &'static str,
+            count: usize,
+            revision: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<View>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a str>,
+        }
+        let memory = INSTANCE_MEMORY.with(|m| m.get());
+        let mut map = serializer.serialize_map(Some(self.0.geometry3d_instances.len()))?;
+        for (id, instances) in &self.0.geometry3d_instances {
+            map.serialize_entry(
+                id,
+                &Entry {
+                    format: unone_engine::GEOMETRY3D_INSTANCE_FORMAT,
+                    count: instances.count,
+                    revision: instances.revision,
+                    memory: memory.then(|| View { offset: instances.bytes.as_ptr() as usize, byte_length: instances.bytes.len() }),
+                    data: (!memory).then(|| instances.data()),
+                },
+            )?;
+        }
+        map.end()
+    }
+}
 // Timed effects: the compiled table and the pieces' rows, as views or base64
 // with the revision each changes with, and this frame's clocks. Only the
 // presented world carries them; observations hold counts and a hash.
@@ -201,6 +240,7 @@ pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u
         .values()
         .map(|batch| batch.packed.clone())
         .chain(snapshot.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
+        .chain(snapshot.geometry3d_instances.values().map(|instances| instances.bytes.clone()))
         .chain(snapshot.data_textures.values().map(|texture| texture.bytes.clone()))
         .chain(snapshot.fx_draw.iter().flat_map(|draw| {
             let bytes = &draw.bytes;

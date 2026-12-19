@@ -43,6 +43,25 @@ function sameTransforms(a,b){
   return true;
 }
 const invalid=message=>{throw Error(`GEOMETRY3D_INVALID: ${message}`);};
+// Packed copies (geometry3d.setInstances): 16 f32 each, x/y/z axes and position as the first three rows of the
+// matrix's columns, then tint r, g, b and opacity.
+const INSTANCE_FORMAT='f32le-axes3-p3-rgba4-v1',INSTANCE_FLOATS=16,MAX_INSTANCES=4096;
+// The bytes are only read here, so a heap view serves when aligned; otherwise copy them.
+function instanceFloats(entry,memory){
+  const count=entry.count;
+  if(entry.format!==INSTANCE_FORMAT)throw Error('GEOMETRY3D_FORMAT_UNSUPPORTED: '+entry.format);
+  if(!Number.isSafeInteger(count)||count<0||count>MAX_INSTANCES)invalid('instance count');
+  let bytes;
+  if(entry.memory){
+    const view=entry.memory,buffer=memory?.({memory:view});
+    if(!(buffer instanceof ArrayBuffer)||!Number.isSafeInteger(view.offset)||view.offset<0||!Number.isSafeInteger(view.byte_length)||view.offset+view.byte_length>buffer.byteLength)invalid('instance memory view');
+    bytes=new Uint8Array(buffer,view.offset,view.byte_length);
+  }else bytes=decodeBase64(entry.data??'');
+  if(bytes.byteLength!==count*INSTANCE_FLOATS*4)invalid('instance byte count');
+  return bytes.byteOffset%4===0?new Float32Array(bytes.buffer,bytes.byteOffset,count*INSTANCE_FLOATS):new Float32Array(bytes.slice().buffer);
+}
+// Unique keys for a record placed from packed copies, so transform and colour lists always rewrite after one.
+const PACKED_COLORS=Symbol('packed colours');
 function decodeBase64(text){const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;}
 // Interleaved layout of one mesh: the declared attributes of its shader
 // material follow the color in the attribute format.
@@ -290,16 +309,17 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // Undo the host's left-handed root mirror (world3d scale z = -1) for game shaders.
     shared.unone_handedness.value.makeScale(1,1,world.camera3d?.handedness==='left'?-1:1);
     for(const [id,mesh]of Object.entries(meshes??{})){
-      alive.add(id);const placement=placements?.[id],transforms=placement?.transforms??AT_ORIGIN;
+      alive.add(id);const placement=placements?.[id],packed=world.geometry3d_instances?.[id]??null;
+      const transforms=packed?null:placement?.transforms??AT_ORIGIN,count=packed?packed.count:transforms.length;
       const shader=mesh.material?.shader,definition=materials?.[shader];
       const vertex=definition?.vertex??null,fragment=definition?.fragment??null;
       const layout=shaderInterface(definition,leasedMaterials);
       const shape=JSON.stringify([mesh.format,mesh.texture??null,mesh.material??null]);
       const revision=String(mesh.revision);
       let record=records.get(id);
-      if(!record||record.capacity<transforms.length||record.shape!==shape||record.layout!==layout||
+      if(!record||record.capacity<count||record.shape!==shape||record.layout!==layout||
           record.vertex!==vertex||record.fragment!==fragment){
-        const capacity=2**Math.ceil(Math.log2(Math.max(1,transforms.length)));
+        const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
         const previous=record;
         const source=shader?{shader,layout,vertex,fragment,side:null}:null;
         record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null};
@@ -312,26 +332,43 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==mesh.index_count){
         update(id,record,mesh,materials);record.revision=revision;
       }
-      const instanced=record.mesh,key=leasedPlacements?transforms:JSON.stringify(transforms);
+      const instanced=record.mesh;
       let ready=true;
       if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(!bindSamplers(instanced.material,materials[shader],specs)){ready=false;pending=true;}}
-      if(record.placement!==key){
-        if(!leasedPlacements||!Array.isArray(record.placement)||!sameTransforms(record.placement,transforms)){
-          transforms.forEach((t,i)=>{object.position.set(t.position.x,t.position.y,t.position.z);object.rotation.set(t.rotation.x,t.rotation.y,t.rotation.z);
-            object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();instanced.setMatrixAt(i,object.matrix);});
-          instanced.count=transforms.length;instanced.instanceMatrix.needsUpdate=true;
+      if(packed){
+        // Each record is the matrix's first three rows by column; the bottom row is 0,0,0,1.
+        const key=`packed:${packed.revision}`;
+        if(record.placement!==key){
+          const f=instanceFloats(packed,memory),m=instanced.instanceMatrix.array,attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),c=attribute.array;
+          for(let i=0;i<count;i++){
+            const s=i*INSTANCE_FLOATS;
+            m[s]=f[s];m[s+1]=f[s+1];m[s+2]=f[s+2];m[s+3]=0;m[s+4]=f[s+3];m[s+5]=f[s+4];m[s+6]=f[s+5];m[s+7]=0;
+            m[s+8]=f[s+6];m[s+9]=f[s+7];m[s+10]=f[s+8];m[s+11]=0;m[s+12]=f[s+9];m[s+13]=f[s+10];m[s+14]=f[s+11];m[s+15]=1;
+            c[i*4]=f[s+12];c[i*4+1]=f[s+13];c[i*4+2]=f[s+14];c[i*4+3]=f[s+15];
+          }
+          instanced.count=count;instanced.instanceMatrix.needsUpdate=true;attribute.needsUpdate=true;
+          record.placement=key;record.colors=PACKED_COLORS;record.tinted=true;
         }
-        record.placement=key;
-      }
-      // Colours follow their transforms by index; none means every instance white and opaque.
-      const colors=placement?.colors??null,colorKey=leasedPlacements?colors:JSON.stringify(colors);
-      if(record.colors!==colorKey){
-        if(!leasedPlacements||!sameColors(record.colors,colors)){
-          const attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),array=attribute.array;
-          if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;attribute.needsUpdate=true;}
-          else if(record.tinted){array.fill(1);record.tinted=false;attribute.needsUpdate=true;}
+      }else{
+        const key=leasedPlacements?transforms:JSON.stringify(transforms);
+        if(record.placement!==key){
+          if(!leasedPlacements||!Array.isArray(record.placement)||!sameTransforms(record.placement,transforms)){
+            transforms.forEach((t,i)=>{object.position.set(t.position.x,t.position.y,t.position.z);object.rotation.set(t.rotation.x,t.rotation.y,t.rotation.z);
+              object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();instanced.setMatrixAt(i,object.matrix);});
+            instanced.count=transforms.length;instanced.instanceMatrix.needsUpdate=true;
+          }
+          record.placement=key;
         }
-        record.colors=colorKey;
+        // Colours follow their transforms by index; none means every instance white and opaque.
+        const colors=placement?.colors??null,colorKey=leasedPlacements?colors:JSON.stringify(colors);
+        if(record.colors!==colorKey){
+          if(!leasedPlacements||!sameColors(record.colors,colors)){
+            const attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),array=attribute.array;
+            if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;attribute.needsUpdate=true;}
+            else if(record.tinted){array.fill(1);record.tinted=false;attribute.needsUpdate=true;}
+          }
+          record.colors=colorKey;
+        }
       }
       if(mesh.texture){
         const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);
@@ -343,7 +380,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         else pending=true;
       }
       // An untextured mesh draws at once; a textured one waits for its image.
-      instanced.visible=placement?.visible!==false&&ready&&transforms.length>0;
+      instanced.visible=placement?.visible!==false&&ready&&count>0;
     }
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);

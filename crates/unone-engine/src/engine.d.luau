@@ -122,6 +122,11 @@ export type Geometry3DApi = {
     -- Draws the mesh once per transform as GPU instances (at most 4096). colors, when given, has one entry
     -- per transform; without it every instance is white and opaque.
     setTransforms: (id: string, transforms: {Transform3D}, colors: {Geometry3DInstanceColor}?) -> (),
+    -- Draws the mesh once per 64-byte record, the first count of them (at most 4096): 16 little-endian f32,
+    -- where the mesh's local x axis lands (xyz), its y axis, its z axis, the position, then tint r, g, b and
+    -- opacity (0..1, multiplying vertex colours). Vertex (x,y,z) draws at position + x*xAxis + y*yAxis + z*zAxis,
+    -- so any affine pose works, sheared or mirrored. Replaces setTransform(s) placements, and they replace these.
+    setInstances: (id: string, instances: buffer, count: number) -> (),
     setVisible: (id: string, visible: boolean) -> (),
     remove: (id: string) -> (),
 }
