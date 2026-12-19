@@ -32,6 +32,20 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  // An idle material costs a compiled program and its uniforms, not pixels, so a count bounds them.
  const cacheDomain=Object.freeze({}),idleMaterialLimit=256;
  let idleHead=null,idleTail=null,idleCount=0;
+ // three.js deletes a program as soon as no material uses it, and a ShaderMaterial's program is then lost for good:
+ // the next material of the same source gets new shader ids, so three.js links a new one, and a link makes the frame
+ // wait (up to about 8 ms in a browser). An effect that comes and goes would link its shader every time it came. So
+ // the compiled material of the last resource of each material layout stays, without its picture, until the pool is
+ // reset or the context is lost. A kept material holds programs and uniforms, not pixels, so a count bounds them.
+ const keptLayouts=new Map(),keptLayoutLimit=64;
+ function keepLayout(entry,material){
+  if(entry.state!=='ready'||disposed||retiring||!available||keptLayouts.has(entry.descriptor.signature))return false;
+  if(material.uniforms?.unone_texture)material.uniforms.unone_texture.value=null;material.map=null;
+  keptLayouts.set(entry.descriptor.signature,material);
+  for(const [signature,oldest] of keptLayouts){if(keptLayouts.size<=keptLayoutLimit)break;keptLayouts.delete(signature);oldest.dispose();}
+  return true;
+ }
+ function clearKeptLayouts(){const materials=[...keptLayouts.values()];keptLayouts.clear();attemptAll(materials.map(material=>()=>material.dispose()));}
  function removeIdle(entry){if(!entry.cacheOwner)return;entry.cacheOwner=null;if(entry.idlePrevious)entry.idlePrevious.idleNext=entry.idleNext;else idleHead=entry.idleNext;if(entry.idleNext)entry.idleNext.idlePrevious=entry.idlePrevious;else idleTail=entry.idlePrevious;entry.idlePrevious=entry.idleNext=null;idleCount--;}
  function updatePin(owner){if(!owner||owner.retired||!owner.cacheTracked)return;let live=false;for(const entry of owner.entries)if(entry.leases.size){live=true;break;}textureCache.pinOwner(owner,live);}
  function evictIdleMaterial(entry){removeIdle(entry);if(!entry.leases.size)drop(entry);}
@@ -51,7 +65,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  function event(id,value,map=updates){if(!map.has(id)&&map.size>=queueLimit)throw error('SPRITE_RECEIPT_QUEUE_FULL');map.set(id,value);}
  function publish(entry){for(const lease of entry.leases)if(lease.id&&!lease.released)event(lease.id,{id:lease.id,state:entry.state,epoch,bytes:entry.bytes,...(entry.error?{error:spriteResourceError(entry.error)}:{})});}
  function attemptAll(actions){let failure;for(const action of actions)try{action();}catch(error){failure??=error;}if(failure)throw failure;}
- function destroyMaterial(entry){const material=entry.material;entry.material=null;material?.dispose();}
+ function destroyMaterial(entry){const material=entry.material;entry.material=null;if(material&&!keepLayout(entry,material))material.dispose();}
  function destroyTextureBinding(owner){const texture=owner.texture;owner.texture=null;if(texture)textureRetired++;texture?.dispose();}
  function dropTexture(owner){
   if(owner.retired)return;owner.retired=true;owner.generation++;owner.state='released';
@@ -208,6 +222,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   for(const entry of values){entry.generation++;entry.state='loading';entry.error=null;entry.promise=null;entry.epoch=epoch;}
   for(const owner of owners){owner.generation++;owner.state='loading';owner.promise=null;owner.epoch=epoch;}
   let failure;try{clearIdleMaterials();}catch(error){failure=error;}
+  try{clearKeptLayouts();}catch(error){failure??=error;}
   try{attemptAll([...values.map(entry=>()=>{if(!entry.retired)attemptAll([()=>destroyMaterial(entry),()=>publish(entry)]);}),...owners.map(owner=>()=>{if(!owner.retired)destroyTextureBinding(owner);})]);}catch(error){failure??=error;}finally{retiring=false;}
   if(failure)throw failure;
  }
@@ -217,7 +232,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   for(const entry of values){for(const state of entry.leases)state.released=true;entry.leases.clear();}
   requests.clear();updates.clear();appearanceUpdates.clear();
   let failure;try{onReset();}catch(error){failure=error;}
-  try{attemptAll([...values.map(entry=>()=>drop(entry)),...[...textures.values()].map(owner=>()=>dropTexture(owner))]);}catch(error){failure??=error;}finally{entries.clear();textures.clear();retiring=false;}
+  try{attemptAll([clearKeptLayouts,...values.map(entry=>()=>drop(entry)),...[...textures.values()].map(owner=>()=>dropTexture(owner))]);}catch(error){failure??=error;}finally{entries.clear();textures.clear();retiring=false;}
   idleHead=idleTail=null;idleCount=0;
   if(failure)throw failure;
  }
@@ -239,6 +254,6 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   async ready(){await Promise.all([...entries.values()].filter(entry=>[...entry.leases].some(lease=>!lease.id)).map(entry=>entry.promise?.catch(error=>{
    if(error.message.startsWith('IMAGE_ASSET_DIMENSIONS_UNAVAILABLE')&&[...entry.leases].some(lease=>lease.unmanaged))return;throw error;
   })));},
-  metrics(){let liveTextures=0,images=0,pending=0,ready=0,errors=0;for(const owner of textures.values()){if(owner.texture)liveTextures++;if(owner.imageLease)images++;}for(const e of entries.values()){if(e.state==='loading')pending++;if(e.state==='ready')ready++;if(e.state==='error')errors++;}return {supported:true,epoch,entries:entries.size,texture_entries:textures.size,handles:requests.size,live_textures:liveTextures,image_leases:images,pending,ready,errors,cpu_reserved_bytes_estimate:reserved,gpu_reserved_bytes_estimate:reserved,builds,retired,texture_builds:textureBuilds,texture_retired:textureRetired,idle_material_entries:idleCount,idle_material_limit:idleMaterialLimit,limits,scope:'Unique sprite asset/sampler texture reservations with the existing hard admission limit. Automatic idle owners share the renderer texture_cache controller; broker/browser copies and other renderer allocations are separate.'};},
+  metrics(){let liveTextures=0,images=0,pending=0,ready=0,errors=0;for(const owner of textures.values()){if(owner.texture)liveTextures++;if(owner.imageLease)images++;}for(const e of entries.values()){if(e.state==='loading')pending++;if(e.state==='ready')ready++;if(e.state==='error')errors++;}return {supported:true,epoch,entries:entries.size,texture_entries:textures.size,handles:requests.size,live_textures:liveTextures,image_leases:images,pending,ready,errors,cpu_reserved_bytes_estimate:reserved,gpu_reserved_bytes_estimate:reserved,builds,retired,texture_builds:textureBuilds,texture_retired:textureRetired,idle_material_entries:idleCount,idle_material_limit:idleMaterialLimit,kept_layouts:keptLayouts.size,limits,scope:'Unique sprite asset/sampler texture reservations with the existing hard admission limit. Automatic idle owners share the renderer texture_cache controller; broker/browser copies and other renderer allocations are separate.'};},
   dispose(){if(disposed)return;if(retiring)throw error('SPRITE_RESOURCES_RETIRING');try{reset();}finally{disposed=true;stageGeometry.dispose();if(!sharedLinkLoss)linkLoss.dispose();}},get epoch(){return epoch;}};
 }

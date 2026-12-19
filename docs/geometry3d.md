@@ -233,11 +233,15 @@ official WebGL2 player keeps that wait out of play:
 - Lighting, camera curvature and the blend mode are not part of the program.
   Opaque, cutout and transparent meshes of one shader share it.
 - When a mesh leaves, its material stays for the next mesh of the same shader
-  and culling mode, until the scene drops the shader.
+  and culling mode, until the scene drops the shader. A mesh without a shader
+  does the same: its material stays for the next mesh of the same blend,
+  culling, billboard and texturing, so a mesh that comes and goes keeps its
+  program linked (a link makes a browser frame wait, up to about 8 ms).
 
 A mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile
 is reported when a mesh draws it, not while it is prepared. Renderer
 diagnostics count the programs ready for the current scene and output in
 `geometry3d_programs_prepared` and the kept materials in
-`geometry3d_idle_materials`.
+`geometry3d_idle_materials` (shader meshes) and `geometry3d_idle_plain_materials`
+(meshes without a shader).

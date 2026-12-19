@@ -50,6 +50,28 @@ test('public lease is opaque, shared by12 slots with independent uniforms, calle
  }finally{f.dispose();}
 });
 
+test('the compiled material of a layout outlives its last resource, without its picture, until reset or loss',async()=>{
+ const f=fixture();try{
+  const watch=material=>{const seen={disposed:0};material.addEventListener('dispose',()=>seen.disposed++);return seen;};
+  const first=f.pool.public.prepare({id:'1',asset:'a',material_id:'test',material:definition(.25)});await first.readyPromise;
+  const kept=f.compiles.at(-1),keptSeen=watch(kept);assert.ok(kept.uniforms.unone_texture.value,'compiled with its picture');
+  first.release();
+  assert.equal(keptSeen.disposed,0,'three.js would delete its program with its last material');
+  assert.equal(kept.uniforms.unone_texture.value,null,'a kept material holds no picture');assert.equal(f.pool.metrics().kept_layouts,1);
+  assert.equal(f.pool.metrics().entries,0,'the resource itself is gone');
+  const second=f.pool.public.prepare({id:'2',asset:'b',material_id:'test',material:definition(.5)});await second.readyPromise;
+  const other=f.compiles.at(-1),otherSeen=watch(other);second.release();
+  assert.equal(otherSeen.disposed,1,'one material a layout is kept');assert.equal(f.pool.metrics().kept_layouts,1);
+  const plain=f.pool.public.prepare({id:'3',asset:'a'});await plain.readyPromise;plain.release();
+  assert.equal(f.pool.metrics().kept_layouts,2,'another layout keeps its own');
+  f.pool.contextLost();assert.equal(keptSeen.disposed,1,'a lost context takes the programs');assert.equal(f.pool.metrics().kept_layouts,0);
+  f.pool.contextRestored();
+  const again=f.pool.public.prepare({id:'4',asset:'a',material_id:'test',material:definition(.25)});await again.readyPromise;again.release();
+  const keptAgain=f.compiles.at(-1),againSeen=watch(keptAgain);assert.equal(f.pool.metrics().kept_layouts,1);
+  f.pool.public.reset();assert.equal(againSeen.disposed,1,'a reset lets them go');assert.equal(f.pool.metrics().kept_layouts,0);
+ }finally{f.dispose();}
+});
+
 test('hard admission rejects incoming payload BEFORE decode and preserves old active resource',async()=>{
  const f=fixture({budget:{max_bytes:16,max_entries:2}});try{
   const a=f.pool.public.prepare({id:'1',asset:'a'});await a.readyPromise;

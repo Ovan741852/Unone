@@ -70,6 +70,14 @@ loads and failed preparation do not become ready cache entries. The renderer
 continues to hold the preceding complete appearance while a true cold resource
 is pending.
 
+A resource that retires takes its picture with it but not its shader program.
+The Web host keeps the compiled material of the last resource of each material
+layout (shader source and uniform types), without a texture, so preparing that
+layout again links nothing. In a browser a link makes the frame wait, up to
+about 8 ms, and an effect pool that released its pages whenever it fell quiet
+linked its shader once a second. Kept layouts are bounded to 64, counted in
+`kept_layouts` of the sprite resource metrics, and go on reset and context loss.
+
 One registered GPU texture-cache controller covers legacy world texture records
 and sprite-pool owners: images that are not on screen keep up to
 `texture_cache.max_idle_bytes` of `player.presentation.json`, 64 MiB when omitted.

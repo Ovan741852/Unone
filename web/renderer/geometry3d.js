@@ -173,9 +173,20 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   }
   const programs=createMeshPrograms(THREE,{blank,compile:compileMesh,
     create:(shader,definition,side)=>createMeshShaderMaterial(THREE,shader,definition,{shared,texture:blank(),side})});
+  // A plain material whose mesh is gone stays, one per look, and serves the next mesh of that look. three.js deletes a
+  // program as soon as no material uses it, and linking it again makes the frame wait (up to about 8 ms in a browser),
+  // so an effect mesh that came and went would link its program every time it came. Shader meshes have the same in
+  // mesh-programs.js.
+  const spareLooks=new Map(),looks=new WeakMap();
+  function spare(material){
+    const look=looks.get(material);
+    if(look===undefined||spareLooks.has(look)){material.dispose();return;}
+    material.map=null; // a material no mesh uses holds no image
+    spareLooks.set(look,material);
+  }
   function dispose(record){
     scene.remove(record.mesh);releaseSampler(record);record.mesh.geometry.dispose();record.mesh.dispose();
-    if(record.source)programs.release(record.source,record.mesh.material);else record.mesh.material.dispose();
+    if(record.source)programs.release(record.source,record.mesh.material);else spare(record.mesh.material);
   }
   // Compare shader source strings directly. Serializing both stages per mesh
   // per draw used to escape thousands of unchanged characters each time.
@@ -264,9 +275,12 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // Screen billboards face the viewer by construction, so they never cull.
     const side=m.double_sided||billboard?THREE.DoubleSide:THREE.FrontSide;
     if(source){source.side=side;return blendMeshShaderMaterial(THREE,programs.acquire(source,definition),blend,m.alpha_cutoff??.5);}
+    const look=JSON.stringify([blend,side,billboard,blend==='cutout'?(m.alpha_cutoff??.5):0,billboard?(m.depth_bias??0):0,Boolean(mesh.texture)]);
+    const kept=spareLooks.get(look);if(kept){spareLooks.delete(look);return kept;}
     const basic=instanceColored(new THREE.MeshBasicMaterial({vertexColors:true,...blendState(THREE,blend),
       alphaTest:blend==='cutout'?(m.alpha_cutoff??.5):0,side}));
     if(billboard)curvature.billboard(basic,m.depth_bias??0);
+    looks.set(basic,look);
     return basic;
   }
   function buildGeometry(mesh,views,vertexCapacity,indexCapacity,previousBounds){
@@ -397,11 +411,12 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     viewport(x,y,width,height){const v=shared.unone_viewport.value;v[0]=x;v[1]=y;v[2]=Math.max(1,width);v[3]=Math.max(1,height);},
     contextLost(retire){
       for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);}
+      for(const material of spareLooks.values())retire(material);spareLooks.clear();
       for(const group of variants.values())for(const sample of group.samples.values())retire(sample.texture);
       programs.contextLost(retire);if(white)retire(white);},
-    clear(){for(const record of records.values())dispose(record);records.clear();for(const group of [...variants.values()])retireSamplers(group);programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
+    clear(){for(const record of records.values())dispose(record);records.clear();for(const material of spareLooks.values())material.dispose();spareLooks.clear();for(const group of [...variants.values()])retireSamplers(group);programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
     metrics:()=>({geometry3d_meshes:records.size,geometry3d_rebuilds:rebuilds,geometry3d_updates:updates,geometry3d_buffer_growths:bufferGrowths,
       geometry3d_pending_buffer_trims:pendingTrims.size,geometry3d_buffer_trims:bufferTrims,geometry3d_trimmed_bytes:trimmedBytes,
-      geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes,
+      geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes,geometry3d_idle_plain_materials:spareLooks.size,
       ...programs.metrics()})};
 }

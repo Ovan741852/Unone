@@ -68,6 +68,30 @@ test('additive meshes add light over the opaque ones, in order, with and without
   renderer.clear();
 });
 
+test('a plain material whose mesh is gone serves the next mesh of its look, so its program stays linked',()=>{
+  const scene=new THREE.Scene(),loaded={state:'ready',texture:new THREE.Texture()};
+  const renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>loaded,curvature:createWorldCurvature()});
+  const specs=new Map([['texture://spark',{kind:'texture2d'}]]),spark=revision=>mesh(revision,{texture:'texture://spark',material:{blend:'additive'}});
+  const idle=()=>renderer.metrics().geometry3d_idle_plain_materials;
+  renderer.draw({a:spark(1)},{},specs);
+  const material=scene.children[0].material;let disposed=0;material.addEventListener('dispose',()=>disposed++);
+  assert.ok(material.map,'drawn with its image');
+  renderer.draw({},{},specs);
+  assert.equal(scene.children.length,0);assert.equal(disposed,0,'three.js would delete its program with its last material');
+  assert.equal(material.map,null,'a material no mesh uses holds no image');assert.equal(idle(),1);
+  renderer.draw({b:spark(2)},{},specs);
+  assert.equal(scene.children[0].material,material,'the next mesh of the look takes it');assert.equal(idle(),0);
+  assert.ok(material.map,'and draws its own image');
+  renderer.draw({c:mesh(3,{material:{blend:'additive'}})},{},specs);
+  assert.notEqual(scene.children[0].material,material,'another look builds its own');assert.equal(idle(),1);
+  renderer.draw({d:spark(4),e:spark(5)},{},specs);
+  const second=scene.children.map(o=>o.material).find(m=>m!==material);assert.equal(idle(),1,'one of them took it back');
+  let secondDisposed=0;second.addEventListener('dispose',()=>secondDisposed++);
+  renderer.draw({},{},specs);
+  assert.equal(idle(),2,'one spare a look');assert.equal(disposed+secondDisposed,1,'the other goes');
+  renderer.clear();assert.equal(idle(),0);assert.equal(disposed+secondDisposed,2,'clearing lets the spares go');
+});
+
 test('mesh sampler textures outlive their meshes and leave with their image',()=>{
   const scene=new THREE.Scene(),textures=new Map(),specs=new Map(),disposed=[];
   const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:spec=>({state:'ready',texture:textures.get(spec.id)})});
@@ -308,7 +332,7 @@ test('same-shape revisions upload heap bytes into the existing buffers without a
   assert.deepEqual(renderer.metrics(),{geometry3d_meshes:1,geometry3d_rebuilds:1,geometry3d_updates:2,geometry3d_buffer_growths:0,
     geometry3d_pending_buffer_trims:0,geometry3d_buffer_trims:0,geometry3d_trimmed_bytes:0,
     geometry3d_sampler_variants:0,geometry3d_sampler_builds:0,geometry3d_sampler_disposes:0,
-    geometry3d_programs_prepared:0,geometry3d_idle_materials:0});
+    geometry3d_idle_plain_materials:0,geometry3d_programs_prepared:0,geometry3d_idle_materials:0});
 });
 
 test('retained topology reserves on growth and draws only the current vertices and indices',()=>{
