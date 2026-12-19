@@ -284,7 +284,7 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
   const authoredDimensions=id=>plan?.dimensions&&Object.hasOwn(plan.dimensions,id)?plan.dimensions[id]:null;
   // Scene preparation and groups read sizes the same way: authored plan dimensions first, then a bounded header prefix.
   const rasterInspector=inspectImage===inspectPngImage?inspectRasterImage:inspectImage;
-  const entries = new Map(), imageOwners = new Map(), queue = []; let running = 0, stamp = 0, disposed = false, planEpoch = 0, planController = null, sceneLeases = new Map(), preparation = null;
+  const entries = new Map(), imageOwners = new Map(), queue = []; let running = 0, stamp = 0, disposed = false, planEpoch = 0, planController = null, sceneLeases = new Map(), preparation = null, deferredPreparation = null, deferredSettled = Promise.resolve(null);
   let loads = 0, reuses = 0, evictions = 0, closedImages = 0, releasedBytes = 0;
   const loadTimings=[];let loadingTotalMs=0,completedLoads=0,failedLoads=0,cancelledLoads=0;
   function recordLoad(entry,state,error){
@@ -398,56 +398,84 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     });
   }
   function freezePreparation(value) { for (const key of ['unsupported','budget_skipped','errors']) { value[key].forEach(Object.freeze); Object.freeze(value[key]); } return Object.freeze(value); }
+  // Inspects candidates (in declaration order), admits what fits maxBytes and leases and decodes it into next, the
+  // plan's scene leases. onStep counts the work as prepareScene's onProgress does.
+  async function admit(candidates, { controller, epoch, next, maxBytes, required = null, onStep = null }) {
+    const outcome = { admitted_entries: 0, ready_entries: 0, required_ready_entries: 0, reserved_bytes: 0, unsupported: [], budget_skipped: [], errors: [], cancelled: false, selected: [] };
+    const inspected = new Array(candidates.length); let position = 0, inspectedCount = 0, settledCount = 0, rejectedCount = 0;
+    const step = () => { if (onStep && candidates.length) try { onStep({ done: (inspectedCount + settledCount + rejectedCount) / 2, total: candidates.length }); } catch {} };
+    const worker = async work => { while (!controller.signal.aborted && position < candidates.length) { const index = position++; await work(candidates[index], index); } };
+    const inspect = async (id, index) => {
+      try { const asset = specFor(id), known = entries.get(id); const metadata = known?.reservation ?? authoredDimensions(id) ?? await schedule(async () => rasterInspector(await resolveAssetUrl(asset), { signal: controller.signal, asset }), controller.signal);
+        // Any raster whose size is known is admitted; the decoder still has to produce exactly that size.
+        if (!metadata || !['png','jpeg','webp'].includes(metadata.format)) { inspected[index] = { id, unsupported: true }; return; }
+        const dimensions = imageDimensions(metadata); inspected[index] = { id, ...dimensions, format: metadata.format };
+      } catch (error) { inspected[index] = { id, error }; }
+      inspectedCount++; step();
+    };
+    await Promise.all(Array.from({ length: maxConcurrentTasks }, () => worker(inspect)));
+    if (controller.signal.aborted || epoch !== planEpoch || disposed) { outcome.cancelled = true; return outcome; }
+    const selected = outcome.selected;
+    for (const item of inspected) {
+      if (item.error) { outcome.errors.push({ id: item.id, message: String(item.error.message ?? item.error) }); continue; }
+      if (item.unsupported) { outcome.unsupported.push({ id: item.id, reason: 'unknown_bounded_dimensions_or_non_png' }); continue; }
+      if (outcome.reserved_bytes + item.bytes > maxBytes) { outcome.budget_skipped.push({ id: item.id, reason: 'scene_byte_budget' }); continue; }
+      selected.push(item); outcome.reserved_bytes += item.bytes;
+    }
+    const candidateIds = new Set(candidates), selectedIds = new Set(selected.map(item => item.id));
+    for (const [id, lease] of next) if (candidateIds.has(id) && !selectedIds.has(id)) { next.delete(id); lease.release(); }
+    outcome.admitted_entries = selected.length; position = 0; rejectedCount = candidates.length - selected.length; step();
+    const decode = async () => { while (!controller.signal.aborted && position < selected.length) { const item = selected[position++]; let lease;
+      try { lease = next.get(item.id); if (!lease) { lease = leaseFor(item.id, 'scene', item); next.set(item.id, lease); } await lease.promise; if (lease.state === 'ready') { outcome.ready_entries++; if (required?.has(item.id)) outcome.required_ready_entries++; } else throw lease.error;
+      } catch (error) {
+        outcome.errors.push({ id: item.id, message: String(error?.message ?? error) });
+        // A speculative failure must not poison the later required load. A
+        // superseded plan must also never release a lease transferred to its successor.
+        if (lease && epoch === planEpoch && sceneLeases === next && next.get(item.id) === lease) { next.delete(item.id); lease.release(); }
+      }
+      settledCount++; step();
+    } };
+    await Promise.all(Array.from({ length: maxConcurrentTasks }, () => decode()));
+    outcome.cancelled = controller.signal.aborted || epoch !== planEpoch || disposed;
+    if (!outcome.cancelled) { outcome.admitted_entries = selected.filter(item => next.has(item.id)).length; outcome.reserved_bytes = selected.reduce((bytes, item) => bytes + (next.has(item.id) ? item.bytes : 0), 0); }
+    return outcome;
+  }
   // onProgress({done,total}) counts the work entries: half an entry for its inspection, half for its
   // decode, a whole one when inspection rejects it. A startup screen reads it; it never fails preparation.
   async function prepareScene(scene, { onProgress = null } = {}) {
     if (disposed) throw imageError('IMAGE_ASSET_BROKER_DISPOSED');
     planController?.abort(); const controller = new AbortController(); planController = controller; const epoch = ++planEpoch;
-    // Scene sprites and image particles (emitter texture) are admitted before READY.
+    // The startup groups and the scene's sprites are admitted before READY. Its image particles (emitter texture)
+    // are admitted after it, in the background, as far as the same budget reaches: a game whose effects play
+    // through the first seconds would otherwise wait for every effect image before its first frame. Until one is
+    // ready its particles draw sprite_shape; a startup group that names it makes it ready before READY.
     const entities = scene?.entities ?? [], particleIds = Object.values(scene?.particle_effects ?? {}).flatMap(effect => (effect?.emitters ?? []).flatMap(emitter => typeof emitter?.texture === 'string' && emitter.texture ? [emitter.texture] : []));
-    const sceneIds = [...(Array.isArray(entities) ? entities : Object.values(entities)).flatMap(entity => typeof entity?.sprite?.asset === 'string' ? [entity.sprite.asset] : []), ...particleIds];
-    const startupIds = plan ? plan.startup.flatMap(name => plan.groups[name]) : [], requiredIds = new Set(startupIds), ids = [...new Set([...startupIds, ...sceneIds])];
-    const previous = sceneLeases, next = new Map(); sceneLeases = next;
-    for (const [id, lease] of previous) { if (ids.includes(id)) next.set(id, lease); else lease.release(); }
-    const result = { declared_entries: ids.length, scene_declared_entries: new Set(sceneIds).size, startup_entries: requiredIds.size, required_entries: requiredIds.size, required_ready_entries: 0, startup_groups: plan?.startup ?? Object.freeze([]), duplicate_references: startupIds.length + sceneIds.length - ids.length, admitted_entries: 0, ready_entries: 0, reserved_bytes: 0, partial: false, unsupported: [], budget_skipped: [], errors: [], cancelled: false };
-    const candidates = ids.slice(0, sceneMaxEntries), inspected = new Array(candidates.length); let position = 0, inspectedCount = 0, settledCount = 0, rejectedCount = 0;
-    const progress = () => { if (onProgress && candidates.length) try { onProgress({ done: (inspectedCount + settledCount + rejectedCount) / 2, total: candidates.length }); } catch {} };
+    const spriteIds = (Array.isArray(entities) ? entities : Object.values(entities)).flatMap(entity => typeof entity?.sprite?.asset === 'string' ? [entity.sprite.asset] : []);
+    const startupIds = plan ? plan.startup.flatMap(name => plan.groups[name]) : [], requiredIds = new Set(startupIds), ids = [...new Set([...startupIds, ...spriteIds])];
+    const blocking = new Set(ids), laterIds = [...new Set(particleIds)].filter(id => !blocking.has(id));
+    const candidates = ids.slice(0, sceneMaxEntries), room = Math.max(0, sceneMaxEntries - candidates.length), laterCandidates = laterIds.slice(0, room);
+    const kept = new Set([...candidates, ...laterCandidates]), previous = sceneLeases, next = new Map(); sceneLeases = next;
+    for (const [id, lease] of previous) { if (kept.has(id)) next.set(id, lease); else lease.release(); }
+    const result = { declared_entries: ids.length, scene_declared_entries: new Set([...spriteIds, ...particleIds]).size, deferred_entries: laterIds.length, startup_entries: requiredIds.size, required_entries: requiredIds.size, required_ready_entries: 0, startup_groups: plan?.startup ?? Object.freeze([]), duplicate_references: startupIds.length + spriteIds.length - ids.length, admitted_entries: 0, ready_entries: 0, reserved_bytes: 0, partial: false, unsupported: [], budget_skipped: [], errors: [], cancelled: false };
     for (const id of ids.slice(sceneMaxEntries)) result.budget_skipped.push({ id, reason: 'scene_entry_budget' });
-    const worker = async work => { while (!controller.signal.aborted && position < candidates.length) { const index = position++; await work(candidates[index], index); } };
-    const inspect = async (id, index) => {
-      try { const asset = specFor(id), known = entries.get(id); const metadata = known?.reservation ?? authoredDimensions(id) ?? await schedule(async () => rasterInspector(await resolveAssetUrl(asset), { signal: controller.signal, asset }), controller.signal);
-        // Any raster whose size is known is admitted before READY; the decoder still has to produce exactly that size.
-        if (!metadata || !['png','jpeg','webp'].includes(metadata.format)) { inspected[index] = { id, unsupported: true }; return; }
-        const dimensions = imageDimensions(metadata); inspected[index] = { id, ...dimensions, format: metadata.format };
-      } catch (error) { inspected[index] = { id, error }; }
-      inspectedCount++; progress();
-    };
-    await Promise.all(Array.from({ length: maxConcurrentTasks }, () => worker(inspect)));
-    if (controller.signal.aborted || epoch !== planEpoch || disposed) { result.cancelled = result.partial = true; return freezePreparation(result); }
-    const selected = [];
-    for (const item of inspected) {
-      if (item.error) { result.errors.push({ id: item.id, message: String(item.error.message ?? item.error) }); continue; }
-      if (item.unsupported) { result.unsupported.push({ id: item.id, reason: 'unknown_bounded_dimensions_or_non_png' }); continue; }
-      if (result.reserved_bytes + item.bytes > sceneMaxBytes) { result.budget_skipped.push({ id: item.id, reason: 'scene_byte_budget' }); continue; }
-      selected.push(item); result.reserved_bytes += item.bytes;
-    }
-    const selectedIds = new Set(selected.map(item => item.id)); for (const [id, lease] of next) if (!selectedIds.has(id)) { next.delete(id); lease.release(); }
-    result.admitted_entries = selected.length; position = 0; rejectedCount = candidates.length - selected.length; progress();
-    const decode = async () => { while (!controller.signal.aborted && position < selected.length) { const item = selected[position++]; let lease;
-      try { lease = next.get(item.id); if (!lease) { lease = leaseFor(item.id, 'scene', item); next.set(item.id, lease); } await lease.promise; if (lease.state === 'ready') { result.ready_entries++; if (requiredIds.has(item.id)) result.required_ready_entries++; } else throw lease.error;
-      } catch (error) {
-        result.errors.push({ id: item.id, message: String(error?.message ?? error) });
-        // A speculative failure must not poison the later required load. A
-        // superseded plan must also never release a lease transferred to its successor.
-        if (lease && epoch === planEpoch && sceneLeases === next && next.get(item.id) === lease) { next.delete(item.id); lease.release(); }
-      }
-      settledCount++; progress();
-    } };
-    await Promise.all(Array.from({ length: maxConcurrentTasks }, () => decode()));
-    result.cancelled = controller.signal.aborted || epoch !== planEpoch || disposed;
-    if (!result.cancelled) { result.admitted_entries = next.size; result.reserved_bytes = selected.reduce((bytes, item) => bytes + (next.has(item.id) ? item.bytes : 0), 0); }
+    const now = await admit(candidates, { controller, epoch, next, maxBytes: sceneMaxBytes, required: requiredIds, onStep: onProgress });
+    for (const key of ['admitted_entries', 'ready_entries', 'required_ready_entries', 'reserved_bytes']) result[key] = now[key];
+    for (const key of ['unsupported', 'budget_skipped', 'errors']) result[key].push(...now[key]);
+    result.cancelled = now.cancelled;
     result.partial = result.cancelled || result.ready_entries !== result.declared_entries;
     if (!result.cancelled) preparation = freezePreparation(result); else freezePreparation(result);
+    if (!result.cancelled) {
+      const later = { declared_entries: laterIds.length, admitted_entries: 0, ready_entries: 0, reserved_bytes: 0, partial: false, unsupported: [], budget_skipped: laterIds.slice(room).map(id => ({ id, reason: 'scene_entry_budget' })), errors: [], cancelled: false, settled: false };
+      deferredPreparation = Object.freeze({ ...later, unsupported: Object.freeze([]), budget_skipped: Object.freeze([...later.budget_skipped]), errors: Object.freeze([]) });
+      deferredSettled = admit(laterCandidates, { controller, epoch, next, maxBytes: Math.max(0, sceneMaxBytes - result.reserved_bytes) }).then(outcome => {
+        for (const key of ['admitted_entries', 'ready_entries', 'reserved_bytes']) later[key] = outcome[key];
+        for (const key of ['unsupported', 'budget_skipped', 'errors']) later[key].push(...outcome[key]);
+        later.cancelled = outcome.cancelled; later.partial = later.cancelled || later.ready_entries !== later.declared_entries; later.settled = true;
+        const frozen = freezePreparation(later);
+        if (!later.cancelled) deferredPreparation = frozen;
+        return frozen;
+      });
+    }
     return result;
   }
   const metadataInspector = createImageMetadataInspector({specFor, entries, dimensions:plan?.dimensions,resolveAssetUrl, inspectImage:rasterInspector, schedule,
@@ -455,11 +483,13 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
   const groups=createImageAssetGroups({catalog,plan,inspect:metadataInspector.inspect,acquire:leaseFor,isReady:id=>entries.get(id)?.state==='ready',evict:ids=>{for(const id of ids){const entry=entries.get(id);if(entry&&!entry.external&&!entry.scene)forget(entry);}}});
   return Object.freeze({
     acquire: id => leaseFor(id, 'external', null, true), prepareScene, inspect: metadataInspector.inspect,
+    // The latest preparation's background admission (image particles), settled: its frozen report, or null.
+    deferredScene: () => deferredSettled,
     groups,
     report({includeTimings=false}={}) {
       let residentBytes = 0, activeBytes = 0, sceneBytes = 0, unusedBytes = 0, activeEntries = 0, sceneEntries = 0, unusedEntries = 0, loading = 0;
       for (const entry of entries.values()) { residentBytes += entry.bytes; if (entry.state === 'loading') loading++; if (entry.external) { activeEntries++; activeBytes += entry.bytes; } if (entry.scene) { sceneEntries++; sceneBytes += entry.bytes; } if (!entry.external && !entry.scene) { unusedEntries++; unusedBytes += entry.bytes; } }
-      return { catalog_generation: catalog.generation, disposed, limits, preload_plan: planSummary,groups:groups.snapshot(),loading_metrics:{visible_queue_supported:true,completed:completedLoads,failed:failedLoads,cancelled:cancelledLoads,total_elapsed_ms:loadingTotalMs,recent_capacity:128,...(includeTimings?{recent:loadTimings.slice()}:{}),scope:'Queue and image readiness wall time; load_event includes browser fetch/event wait. Resource Timing values are nullable, zero transfer is ambiguous. The HTML image loader reports decode_ms as the remaining wait after the load event; decoding may overlap the fetch.'}, resident_entries: entries.size, resident_bytes_estimate: residentBytes, active_entries: activeEntries, active_bytes_estimate: activeBytes, scene_entries: sceneEntries, scene_bytes_estimate: sceneBytes, unused_entries: unusedEntries, unused_bytes_estimate: unusedBytes, loading, active_tasks: running, queued_tasks: queue.length, loads, reuses, evictions, closed_images: closedImages, released_bytes_estimate: releasedBytes, pressure_bytes: Math.max(0, residentBytes - sceneMaxBytes - unusedMaxBytes), pressure_entries: Math.max(0, entries.size - sceneMaxEntries - unusedMaxEntries), preparation, scope: 'Decoded image RGBA estimate; scene, active and group sets may overlap. GPU textures, encoded bytes, browser copies and render targets are separate. Active leases are never evicted. closed_images counts logical final image-ownership retirement; released_bytes_estimate is retired decoded payload, not native-memory reclamation.' };
+      return { catalog_generation: catalog.generation, disposed, limits, preload_plan: planSummary,groups:groups.snapshot(),loading_metrics:{visible_queue_supported:true,completed:completedLoads,failed:failedLoads,cancelled:cancelledLoads,total_elapsed_ms:loadingTotalMs,recent_capacity:128,...(includeTimings?{recent:loadTimings.slice()}:{}),scope:'Queue and image readiness wall time; load_event includes browser fetch/event wait. Resource Timing values are nullable, zero transfer is ambiguous. The HTML image loader reports decode_ms as the remaining wait after the load event; decoding may overlap the fetch.'}, resident_entries: entries.size, resident_bytes_estimate: residentBytes, active_entries: activeEntries, active_bytes_estimate: activeBytes, scene_entries: sceneEntries, scene_bytes_estimate: sceneBytes, unused_entries: unusedEntries, unused_bytes_estimate: unusedBytes, loading, active_tasks: running, queued_tasks: queue.length, loads, reuses, evictions, closed_images: closedImages, released_bytes_estimate: releasedBytes, pressure_bytes: Math.max(0, residentBytes - sceneMaxBytes - unusedMaxBytes), pressure_entries: Math.max(0, entries.size - sceneMaxEntries - unusedMaxEntries), preparation, deferred_preparation: deferredPreparation, scope: 'Decoded image RGBA estimate; scene, active and group sets may overlap. GPU textures, encoded bytes, browser copies and render targets are separate. Active leases are never evicted. closed_images counts logical final image-ownership retirement; released_bytes_estimate is retired decoded payload, not native-memory reclamation.' };
     },
     dispose() { if (disposed) return; disposed = true;groups.dispose(); metadataInspector.dispose(); planEpoch++; planController?.abort(); for (const lease of sceneLeases.values()) lease.release(); sceneLeases.clear(); for (const entry of entries.values()) if (entry.state === 'loading') entry.controller.abort(); sweep(); },
   });

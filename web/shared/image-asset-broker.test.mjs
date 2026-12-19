@@ -191,8 +191,40 @@ test('default loader abort clears image handlers/source and unknown headers do n
  try{broker=createImageAssetBroker(createAssetCatalog({assets:[spec('a')]}),{resolveAssetUrl:asset=>asset.source});assert.equal((await broker.prepareScene(scene(['a']))).unsupported.length,1);assert.equal(instances.length,0);const lease=broker.acquire('a');await tick();broker.dispose();await assert.rejects(lease.promise,/CANCELLED/);assert.equal(instances[0].onload,null);assert.equal(instances[0].onerror,null);assert.equal(instances[0].removed,1);lease.release();}
  finally{broker?.dispose();globalThis.Image=priorImage;globalThis.fetch=priorFetch;}
 });
-test('image particle textures in the scene are admitted before READY with its sprites',async()=>{
- const f=fixture(['a','heart','spark']);
- const result=await f.broker.prepareScene({entities:{id:{sprite:{asset:'a'}}},particle_effects:{heal:{emitters:[{id:'hearts',texture:'heart'},{id:'ring'}]},gift:{emitters:[{id:'s',texture:'spark'},{id:'h',texture:'heart'}]}}});
- assert.equal(result.partial,false);assert.equal(result.declared_entries,3);assert.equal(result.ready_entries,3);assert.deepEqual(f.loads.sort(),['a','heart','spark']);f.broker.dispose();
+test('image particle textures in the scene load after READY, in the background, unless a startup group names them',async()=>{
+ const gate=deferred(),loads=[];
+ const preloadPlan={version:1,groups:{title:['star']},startup:['title'],budget:{max_bytes:1024,max_entries:16},
+   dimensions:Object.fromEntries(['a','heart','spark','star'].map(id=>[id,{format:'png',width:2,height:2}]))};
+ const f=fixture(['a','heart','spark','star'],{preloadPlan,loadImage:async(_url,{asset})=>{loads.push(asset.id);if(asset.id!=='a'&&asset.id!=='star')await gate.promise;return image(asset.id);}});
+ const scene={entities:{id:{sprite:{asset:'a'}}},particle_effects:{heal:{emitters:[{id:'hearts',texture:'heart'},{id:'ring'}]},
+   gift:{emitters:[{id:'s',texture:'spark'},{id:'h',texture:'heart'},{id:'t',texture:'star'}]}}};
+ // READY waits for the startup group and the sprite only; the particle images are still decoding.
+ const result=await f.broker.prepareScene(scene);
+ assert.equal(result.partial,false);assert.equal(result.declared_entries,2);assert.equal(result.ready_entries,2);
+ assert.equal(result.deferred_entries,2);assert.equal(result.required_ready_entries,1);assert.equal(result.scene_declared_entries,4);
+ assert.deepEqual(f.broker.report().deferred_preparation,{declared_entries:2,admitted_entries:0,ready_entries:0,reserved_bytes:0,partial:false,unsupported:[],budget_skipped:[],errors:[],cancelled:false,settled:false});
+ assert.equal(f.broker.acquire('heart').state,'loading');
+ gate.resolve();
+ const later=await f.broker.deferredScene();
+ assert.equal(later.settled,true);assert.equal(later.ready_entries,2);assert.equal(later.partial,false);assert.equal(later.reserved_bytes,32);
+ assert.equal(f.broker.report().deferred_preparation,later);
+ assert.deepEqual(loads.sort(),['a','heart','spark','star']);
+ // Particle images are scene leases, held like the scene's sprites.
+ assert.equal(f.broker.report().scene_entries,4);
+ f.broker.dispose();
+});
+
+test('a new scene preparation cancels the background admission of the last one and keeps what both declare',async()=>{
+ const gate=deferred();
+ const preloadPlan={version:1,groups:{},startup:[],budget:{max_bytes:1024,max_entries:16},
+   dimensions:Object.fromEntries(['a','heart','spark'].map(id=>[id,{format:'png',width:2,height:2}]))};
+ const f=fixture(['a','heart','spark'],{maxConcurrentTasks:1,preloadPlan,loadImage:async(_url,{asset})=>{if(asset.id==='heart')await gate.promise;return image(asset.id);}});
+ const first={entities:[{sprite:{asset:'a'}}],particle_effects:{fx:{emitters:[{id:'h',texture:'heart'},{id:'s',texture:'spark'}]}}};
+ await f.broker.prepareScene(first);const old=f.broker.deferredScene();
+ await f.broker.prepareScene({entities:[{sprite:{asset:'a'}}],particle_effects:{fx:{emitters:[{id:'s',texture:'spark'}]}}});
+ gate.resolve();
+ assert.equal((await old).cancelled,true);
+ const current=await f.broker.deferredScene();
+ assert.equal(current.cancelled,false);assert.equal(current.ready_entries,1);assert.equal(f.broker.report().scene_entries,2);
+ f.broker.dispose();
 });

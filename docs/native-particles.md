@@ -42,7 +42,7 @@ Set an emitter's `texture` to a `texture2d` asset id from the project's asset ma
  "sprite_shape": "diamond", "texture": "asset://game/fx-heart"}
 ```
 
-Image particles are scene asset references: `game assets inspect` reports a missing id as `ASSET_REFERENCE_MISSING`, packaging keeps the image, and the official web player admits it before READY like scene sprites. Both official players draw them (web Three and native wgpu); until an image is resident the particles draw `sprite_shape`, so choose a fitting silhouette there.
+Image particles are scene asset references: `game assets inspect` reports a missing id as `ASSET_REFERENCE_MISSING`, packaging keeps the image, and the official web player loads it in the background right after READY (a `startup` group in the image plan makes it ready before READY). Both official players draw them (web Three and native wgpu); until an image is resident the particles draw `sprite_shape`, so choose a fitting silhouette there.
 
 ## Motion, curves and variety
 
