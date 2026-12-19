@@ -70,6 +70,12 @@ nothing). Each record is 16 little-endian f32 (format `f32le-axes3-p3-rgba4-v1`)
 | 9..11 | position |
 | 12..15 | tint r, g, b and opacity, each 0..1, multiplying the vertex colours |
 
+A shader material receives the product as the `color` it hands `unoneShade`, as
+with `setTransforms`; so a shader that reads a seed or an age from a colour
+channel gets each copy its own when the mesh holds 1 there. An opacity under 1
+shows through a `transparent` or `additive` material; a `cutout` one drops what
+falls under its `alpha_cutoff`, and an `opaque` one ignores it.
+
 A vertex `(x, y, z)` of the mesh draws at `position + x*xAxis + y*yAxis + z*zAxis`.
 The axes may have any length and need not be square to each other, so a piece
 that the game used to rebuild every tick as "point plus along times this plus
