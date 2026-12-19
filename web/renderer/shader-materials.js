@@ -59,9 +59,11 @@ uniform mat4 unone_handedness;
 #define unone_view (viewMatrix*unone_handedness)
 #define unone_projection projectionMatrix
 ${(definition.attributes??[]).map(a=>`attribute ${vecType(a.size)} ${a.name};`).join('\n')}
+// Each instance's tint and opacity (geometry3d.setTransforms colors).
+attribute vec4 unone_instance_color;
 ${vertex}
 void main(){
- unone_uv=uv;unone_color=color;
+ unone_uv=uv;unone_color=color*unone_instance_color;
  mat4 unone_model=unone_handedness*modelMatrix;
 #ifdef USE_INSTANCING
  unone_model=unone_model*instanceMatrix;

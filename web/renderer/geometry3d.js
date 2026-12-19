@@ -14,7 +14,24 @@ const MAX_VERTICES=262144,MAX_INDICES=1572864;
 const MIN_TRIM_BYTES=256*1024,TRIM_IDLE_MS=30000,TRIM_INTERVAL_MS=1000;
 const IDENTITY={position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}};
 const AT_ORIGIN=[IDENTITY];
+// Per-instance tint and opacity (setTransforms colors), multiplying the vertex colours. Every mesh carries one, white
+// and opaque until a placement names colours.
+const INSTANCE_COLOR='unone_instance_color';
 function sameVector(a,b){return a.x===b.x&&a.y===b.y&&a.z===b.z;}
+function sameColors(a,b){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++){const l=a[i],r=b[i];if(l[0]!==r[0]||l[1]!==r[1]||l[2]!==r[2]||l[3]!==r[3])return false;}
+  return true;
+}
+// A plain material multiplies its vertex colour by the instance's; shader materials do it in their generated stage.
+function instanceColored(material){
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader=`attribute vec4 ${INSTANCE_COLOR};\n`+shader.vertexShader.replace('#include <color_vertex>',
+      `#include <color_vertex>\n#ifdef USE_COLOR_ALPHA\n\tvColor*=${INSTANCE_COLOR};\n#elif defined(USE_COLOR)\n\tvColor*=${INSTANCE_COLOR}.rgb;\n#endif`);
+  };
+  material.customProgramCacheKey=()=>'unone-instance-color';
+  return material;
+}
 // A new immutable placement publication can change just one mesh. Compare
 // only the matrix inputs when two different frozen arrays reach this mesh.
 function sameTransforms(a,b){
@@ -178,8 +195,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const vertexCapacity=interleaved.array.length/interleaved.stride,indexCapacity=index.array.length;
     const topologyChanged=interleaved.count!==mesh.vertex_count||index.count!==mesh.index_count;
     if(mesh.vertex_count>vertexCapacity||mesh.index_count>indexCapacity){
-      record.mesh.geometry=buildGeometry(mesh,views,growCapacity(vertexCapacity,mesh.vertex_count,MAX_VERTICES),
-        growCapacity(indexCapacity,mesh.index_count,MAX_INDICES));
+      record.mesh.geometry=setInstanceColors(buildGeometry(mesh,views,growCapacity(vertexCapacity,mesh.vertex_count,MAX_VERTICES),
+        growCapacity(indexCapacity,mesh.index_count,MAX_INDICES)),record.capacity,geometry);
       geometry.dispose();bufferGrowths++;
     }else{
       const {vertices,indices}=views;
@@ -219,7 +236,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const mesh=meshes[id],views={...layoutOf(mesh,materials),aliased:true,
       vertices:new Uint8Array(v.array.buffer,v.array.byteOffset,v.count*v.stride*4),
       indices:new Uint8Array(index.array.buffer,index.array.byteOffset,index.count*4)};
-    record.mesh.geometry=buildGeometry(mesh,views,vertexCapacity,indexCapacity,geometry);
+    record.mesh.geometry=setInstanceColors(buildGeometry(mesh,views,vertexCapacity,indexCapacity,geometry),record.capacity,geometry);
     trimmedBytes+=v.array.byteLength+index.array.byteLength-(vertexCapacity*v.stride+indexCapacity)*4;
     bufferTrims++;pendingTrims.delete(id);nextTrim=time+TRIM_INTERVAL_MS;geometry.dispose();
   }
@@ -228,8 +245,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // Screen billboards face the viewer by construction, so they never cull.
     const side=m.double_sided||billboard?THREE.DoubleSide:THREE.FrontSide;
     if(source){source.side=side;return blendMeshShaderMaterial(THREE,programs.acquire(source,definition),blend,m.alpha_cutoff??.5);}
-    const basic=new THREE.MeshBasicMaterial({vertexColors:true,...blendState(THREE,blend),
-      alphaTest:blend==='cutout'?(m.alpha_cutoff??.5):0,side});
+    const basic=instanceColored(new THREE.MeshBasicMaterial({vertexColors:true,...blendState(THREE,blend),
+      alphaTest:blend==='cutout'?(m.alpha_cutoff??.5):0,side}));
     if(billboard)curvature.billboard(basic,m.depth_bias??0);
     return basic;
   }
@@ -248,8 +265,15 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     else geometry.computeBoundingSphere();
     return geometry;
   }
+  // The instance colours of a new geometry: those of the one it replaces, or white and opaque.
+  function setInstanceColors(geometry,capacity,previous){
+    const kept=previous?.getAttribute(INSTANCE_COLOR),array=new Float32Array(capacity*4).fill(1);
+    if(kept)array.set(kept.array.subarray(0,Math.min(kept.array.length,array.length)));
+    geometry.setAttribute(INSTANCE_COLOR,new THREE.InstancedBufferAttribute(array,4).setUsage(THREE.DynamicDrawUsage));
+    return geometry;
+  }
   function build(mesh,capacity,materials,source){
-    const views=geometry3dViews(mesh,memory,materials),geometry=buildGeometry(mesh,views,mesh.vertex_count,mesh.index_count);
+    const views=geometry3dViews(mesh,memory,materials),geometry=setInstanceColors(buildGeometry(mesh,views,mesh.vertex_count,mesh.index_count),capacity);
     const {billboard}=views;
     const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,materials?.[m.shader],source),capacity);
     instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
@@ -278,7 +302,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         const capacity=2**Math.ceil(Math.log2(Math.max(1,transforms.length)));
         const previous=record;
         const source=shader?{shader,layout,vertex,fragment,side:null}:null;
-        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,sampler:null};
+        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null};
         if(previous){
           pendingTrims.delete(id);
           if(mesh.texture){record.sampler=previous.sampler;previous.sampler=null;}
@@ -298,6 +322,16 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
           instanced.count=transforms.length;instanced.instanceMatrix.needsUpdate=true;
         }
         record.placement=key;
+      }
+      // Colours follow their transforms by index; none means every instance white and opaque.
+      const colors=placement?.colors??null,colorKey=leasedPlacements?colors:JSON.stringify(colors);
+      if(record.colors!==colorKey){
+        if(!leasedPlacements||!sameColors(record.colors,colors)){
+          const attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),array=attribute.array;
+          if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;attribute.needsUpdate=true;}
+          else if(record.tinted){array.fill(1);record.tinted=false;attribute.needsUpdate=true;}
+        }
+        record.colors=colorKey;
       }
       if(mesh.texture){
         const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);

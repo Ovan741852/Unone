@@ -40,9 +40,23 @@ whole buffer is the mesh, and the game has to make a new buffer of exactly the
 right size each time the count changes, which is garbage the Luau collector then
 has to clear. Identical content keeps its revision either way.
 
-`api.geometry3d.setTransforms(id, transforms)` draws one mesh at up to 4096
-transforms as GPU instances, for wrapping terrain tiles or identical props,
+`api.geometry3d.setTransforms(id, transforms, colors)` draws one mesh at up to
+4096 transforms as GPU instances, for wrapping terrain tiles or identical props,
 without duplicating its vertices. `setTransform` is the one-transform case.
+
+`colors` is optional: one entry per transform, `{tint = {r, g, b}, opacity = a}`,
+each value in 0..1 and each key optional (white, 1). It multiplies the vertex
+colours of that instance, so a swarm of identical blades, shards or props can
+fade, flash or change colour one by one while a tick sends only their
+placements and colours, never their vertices. Leaving `colors` out makes every
+instance white and opaque again; placements of a mesh whose instances are all
+white and opaque publish no colours. A shader material receives the product as
+the `color` it hands `unoneShade`.
+
+```luau
+-- Three blades of one mesh: the second half faded, the third gilded.
+api.geometry3d.setTransforms("blades", {a, b, c}, {{}, {opacity = .5}, {tint = {1, .8, .3}}})
+```
 
 A `billboard = "screen"` material switches the vertex layout to 44 bytes:
 anchor position.xyz, pixel offset.xy (+x right, +y down), uv, RGBA. Each corner

@@ -4559,7 +4559,7 @@ update geometry3d.setTransforms(id3, proxy) -> err error "runtime error: GEOMETR
 update geometry3d.setTransforms(id, numstr, proxy) -> err error "runtime error: api.geometry3d.setTransforms: argument 2: expected a table, got string" tb#cf58b0f9
 update geometry3d.setTransforms(id, id, proxy) -> err error "runtime error: api.geometry3d.setTransforms: argument 2: expected a table, got string" tb#cf58b0f9
 update geometry3d.setTransforms(id, int, int) -> err error "runtime error: api.geometry3d.setTransforms: argument 2: expected a table, got number" tb#cf58b0f9
-update geometry3d.setTransforms(id, proxy, fn) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setTransforms(id, proxy, fn) -> err error "runtime error: api.geometry3d.setTransforms: argument 3: expected a table, got function" tb#cf58b0f9
 update geometry3d.setTransforms(proxy, fn) -> err error "runtime error: api.geometry3d.setTransforms: argument 1: expected a string, got table" tb#cf58b0f9
 update geometry3d.setTransforms(empty, fn) -> err error "runtime error: api.geometry3d.setTransforms: argument 1: expected a string, got table" tb#cf58b0f9
 update geometry3d.setTransforms(nil, id) -> err error "runtime error: api.geometry3d.setTransforms: argument 1: expected a string, got nil" tb#cf58b0f9

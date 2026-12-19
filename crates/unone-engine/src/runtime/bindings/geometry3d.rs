@@ -26,8 +26,9 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setTransform", |sim, (id, Transform(transform)): (String, Transform)| {
         sim.world_mut().set_geometry3d_transform(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("setTransforms", |sim, (id, Transforms(transforms)): (String, Transforms)| {
-        sim.world_mut().set_geometry3d_transforms(&id, transforms).map_err(mlua::Error::RuntimeError)
+    ns.change("setTransforms", |sim, (id, Transforms(transforms), colors): (String, Transforms, Option<Colors>)| {
+        let colors = colors.map(|Colors(colors)| colors).unwrap_or_default();
+        sim.world_mut().set_geometry3d_transforms(&id, transforms, colors).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setVisible", |sim, (id, visible): (String, bool)| {
         sim.world_mut().set_geometry3d_visible(&id, visible).map_err(mlua::Error::RuntimeError)
@@ -174,5 +175,56 @@ impl Arg for Transforms {
             return Err(error("transforms must be a dense array"));
         }
         Ok(Transforms(transforms))
+    }
+}
+
+/// The colours of `setTransforms`, one per transform: `{tint = {r, g, b}?, opacity = a?}`, white and opaque when left
+/// out. The engine checks that there is one per transform and that every value is in 0..1.
+struct Colors(Vec<[f32; 4]>);
+
+impl Arg for Colors {
+    type Raw = Table;
+    fn decode(list: Table) -> mlua::Result<Self> {
+        let count = list.raw_len();
+        if count > MAX_GEOMETRY3D_INSTANCES {
+            return Err(mlua::Error::RuntimeError("GEOMETRY3D_LIMIT: at most 4096 colors per mesh".into()));
+        }
+        let mut colors = Vec::with_capacity(count);
+        for value in list.sequence_values::<Value>() {
+            let Value::Table(entry) = value? else { return Err(error("each color is a table {tint={r,g,b}?, opacity=a?}")) };
+            for pair in entry.pairs::<Value, Value>() {
+                let (key, _) = pair?;
+                if !matches!(&key, Value::String(name) if matches!(name.to_str()?.as_ref(), "tint" | "opacity")) {
+                    return Err(error("a color has only tint and opacity"));
+                }
+            }
+            let number = |value: Value, what: &str| -> mlua::Result<f32> {
+                match value {
+                    Value::Integer(n) => Ok(n as f32),
+                    Value::Number(n) if n.is_finite() => Ok(n as f32),
+                    _ => Err(error(format!("{what} must be a number in 0..1"))),
+                }
+            };
+            let opacity = match entry.raw_get::<Value>("opacity")? {
+                Value::Nil => 1.0,
+                value => number(value, "opacity")?,
+            };
+            let [r, g, b] = match entry.raw_get::<Value>("tint")? {
+                Value::Nil => [1.0; 3],
+                Value::Table(tint) if tint.raw_len() == 3 => {
+                    let mut rgb = [0.0; 3];
+                    for (slot, value) in rgb.iter_mut().zip(tint.sequence_values::<Value>()) {
+                        *slot = number(value?, "tint")?;
+                    }
+                    rgb
+                }
+                _ => return Err(error("tint is exactly three r, g, b numbers in 0..1")),
+            };
+            colors.push([r, g, b, opacity]);
+        }
+        if colors.len() != count {
+            return Err(error("colors must be a dense array"));
+        }
+        Ok(Colors(colors))
     }
 }

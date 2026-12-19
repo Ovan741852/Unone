@@ -140,6 +140,9 @@ pub struct Geometry3D {
     pub material: Geometry3DMaterial,
     /// One transform per drawn instance of the mesh.
     pub transforms: Vec<Transform3DData>,
+    /// One colour per transform (tint r, g, b, then opacity) that multiplies the vertex colours of that instance;
+    /// empty while every instance is white and opaque.
+    pub colors: Vec<[f32; 4]>,
     pub visible: bool,
     pub vertices: Arc<[u8]>,
     pub indices: Arc<[u8]>,
@@ -154,6 +157,9 @@ pub struct Geometry3D {
 #[derive(Debug, Clone, Serialize)]
 pub struct Geometry3DPlacement {
     pub transforms: Vec<Transform3DData>,
+    /// Per transform: tint r, g, b and opacity. Left out while every instance is white and opaque.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<[f32; 4]>,
     pub visible: bool,
 }
 
@@ -340,7 +346,7 @@ impl Geometry3D {
         })
     }
     pub fn placement(&self) -> Geometry3DPlacement {
-        Geometry3DPlacement { transforms: self.transforms.clone(), visible: self.visible }
+        Geometry3DPlacement { transforms: self.transforms.clone(), colors: self.colors.clone(), visible: self.visible }
     }
 }
 
@@ -401,6 +407,7 @@ impl crate::world::World {
         {
             // Placement-only change: keep the mesh generation and its encoding.
             current.transforms = vec![content.transform];
+            current.colors.clear();
             current.visible = content.visible;
             return Ok(());
         }
@@ -420,6 +427,7 @@ impl crate::world::World {
                 texture: content.texture,
                 material: content.material,
                 transforms: vec![content.transform],
+                colors: Vec::new(),
                 visible: content.visible,
                 vertices: content.vertices.into(),
                 indices: content.indices.into(),
@@ -432,18 +440,35 @@ impl crate::world::World {
     }
 
     pub(crate) fn set_geometry3d_transform(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
-        self.set_geometry3d_transforms(id, vec![transform])
+        self.set_geometry3d_transforms(id, vec![transform], Vec::new())
     }
 
-    /// Draws one mesh at every transform, as GPU instances.
-    pub(crate) fn set_geometry3d_transforms(&mut self, id: &str, transforms: Vec<Transform3DData>) -> Result<(), String> {
+    /// Draws one mesh at every transform, as GPU instances. `colors` is empty (every instance white and opaque) or
+    /// holds one tint r, g, b and opacity per transform, each in 0..1.
+    pub(crate) fn set_geometry3d_transforms(
+        &mut self,
+        id: &str,
+        transforms: Vec<Transform3DData>,
+        mut colors: Vec<[f32; 4]>,
+    ) -> Result<(), String> {
         if transforms.len() > MAX_GEOMETRY3D_INSTANCES {
             return Err("GEOMETRY3D_LIMIT: at most 4096 transforms per mesh".into());
         }
         for transform in &transforms {
             validate_transform(transform)?;
         }
-        self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.transforms = transforms;
+        if !colors.is_empty() && colors.len() != transforms.len() {
+            return Err(invalid(format!("{} colors for {} transforms; give one per transform", colors.len(), transforms.len())));
+        }
+        if colors.iter().flatten().any(|c| !(0.0..=1.0).contains(c)) {
+            return Err(invalid("tint and opacity must be in 0..1"));
+        }
+        if colors.iter().all(|c| *c == [1.0; 4]) {
+            colors.clear();
+        }
+        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        mesh.transforms = transforms;
+        mesh.colors = colors;
         Ok(())
     }
 
@@ -499,9 +524,11 @@ mod tests {
                 t
             })
             .collect();
-        world.set_geometry3d_transforms("ground", tiles).unwrap();
+        world.set_geometry3d_transforms("ground", tiles, Vec::new()).unwrap();
         assert_eq!((world.geometry3d["ground"].transforms.len(), world.geometry3d["ground"].revision), (9, first.revision));
-        assert!(world.set_geometry3d_transforms("ground", vec![Transform3DData::default(); MAX_GEOMETRY3D_INSTANCES + 1]).is_err());
+        assert!(
+            world.set_geometry3d_transforms("ground", vec![Transform3DData::default(); MAX_GEOMETRY3D_INSTANCES + 1], Vec::new()).is_err()
+        );
         let mut changed = vertices.clone();
         changed[0..4].copy_from_slice(&2f32.to_le_bytes());
         world.set_geometry3d("ground".into(), content(changed, indices)).unwrap();

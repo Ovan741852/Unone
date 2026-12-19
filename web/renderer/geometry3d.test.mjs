@@ -203,6 +203,29 @@ test('placements draw as instances and screen billboards carry pixel offsets',()
   const again=projecting();billboard.material.onBeforeCompile(again);assert.match(again.vertexShader,/unoneBiased/);
 });
 
+test('each instance multiplies its vertex colours by its own tint and opacity, white and opaque when none is given',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
+  const three=[0,1,2].map(x=>({...placement,position:{x,y:0,z:0}})),colorOf=(mesh,i)=>[...mesh.geometry.getAttribute('unone_instance_color').array.slice(i*4,i*4+4)];
+  renderer.draw({blades:mesh(1,{material:{blend:'transparent'}})},{blades:{transforms:three,visible:true}},new Map());
+  const blades=scene.children[0];
+  assert.deepEqual(colorOf(blades,2),[1,1,1,1],'untinted instances are white and opaque');
+  renderer.draw({blades:mesh(1,{material:{blend:'transparent'}})},{blades:{transforms:three,colors:[[1,1,1,1],[1,1,1,.5],[1,.75,.25,1]],visible:true}},new Map());
+  assert.deepEqual([colorOf(blades,1),colorOf(blades,2)],[[1,1,1,.5],[1,.75,.25,1]]);
+  // A grown instance capacity keeps working colours; dropping them turns every instance white again.
+  const six=[...three,...three],tinted=six.map((_,i)=>[1,1,1,i/10]);
+  renderer.draw({blades:mesh(1,{material:{blend:'transparent'}})},{blades:{transforms:six,colors:tinted,visible:true}},new Map());
+  assert.deepEqual(colorOf(scene.children[0],5),[1,1,1,Math.fround(.5)]);
+  renderer.draw({blades:mesh(1,{material:{blend:'transparent'}})},{blades:{transforms:six,visible:true}},new Map());
+  assert.deepEqual(colorOf(scene.children[0],5),[1,1,1,1]);
+  // The plain material multiplies three's vertex colour; shader materials multiply the colour they hand unoneShade.
+  const stage={uniforms:{},vertexShader:'void main(){\n#include <color_vertex>\n}'};scene.children[0].material.onBeforeCompile(stage);
+  assert.match(stage.vertexShader,/attribute vec4 unone_instance_color;/);assert.match(stage.vertexShader,/vColor\*=unone_instance_color;/);
+  const shaded={fragment:'vec4 unoneShade(vec2 uv, vec4 color){return color;}'};
+  renderer.draw({shaded:{...mesh(2),material:{shader:'shaded'}}},{},new Map(),{shader_materials:{shaded}});
+  const material=scene.children.find(o=>o.material.isShaderMaterial).material;
+  assert.ok(material.vertexShader.includes('unone_color=color*unone_instance_color;'));
+});
+
 test('curvature patches world materials lazily and bends in view space around the target',()=>{
   const scene=new THREE.Scene(),material=new THREE.MeshBasicMaterial(),object=new THREE.Mesh(new THREE.BufferGeometry(),material);scene.add(object);
   const curvature=createWorldCurvature(),flat={position:{x:0,y:3,z:4},target:{x:0,y:0,z:0}};

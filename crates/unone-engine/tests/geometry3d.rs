@@ -120,6 +120,34 @@ end,update=function()end}"#;
     assert_eq!(json["geometry3d"]["person"]["material"]["billboard"], "screen");
 }
 
+#[test]
+fn instances_carry_their_own_tint_and_opacity() {
+    let script = r#"
+local v=buffer.create(3*36)
+for i=0,2 do buffer.writef32(v,i*36,i);for c=0,3 do buffer.writef32(v,i*36+20+c*4,1) end end
+local ix=buffer.create(12)
+for i=0,2 do buffer.writeu32(ix,i*4,i) end
+return {start=function(api)
+  api.geometry3d.set('blades',{vertices=v,indices=ix})
+  local three={{position={x=0,y=0,z=0}},{position={x=1,y=0,z=0}},{position={x=2,y=0,z=0}}}
+  api.geometry3d.setTransforms('blades',three,{{},{opacity=.5},{tint={1,.75,.25}}})
+  -- One colour per transform, each value in 0..1, and only tint and opacity.
+  assert(not pcall(api.geometry3d.setTransforms,'blades',three,{{},{}}))
+  assert(not pcall(api.geometry3d.setTransforms,'blades',three,{{},{opacity=2},{}}))
+  assert(not pcall(api.geometry3d.setTransforms,'blades',three,{{},{tint={1,1}},{}}))
+  assert(not pcall(api.geometry3d.setTransforms,'blades',three,{{},{alpha=.5},{}}))
+  api.geometry3d.set('plain',{vertices=v,indices=ix})
+  api.geometry3d.setTransforms('plain',three,{{},{},{}})
+end,update=function()end}"#;
+    let runtime = EngineRuntime::load_source("tints", "main.luau", script, None).unwrap();
+    let snapshot = runtime.observe();
+    assert_eq!(snapshot.geometry3d["blades"].colors, vec![[1., 1., 1., 1.], [1., 1., 1., 0.5], [1., 0.75, 0.25, 1.]]);
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(json["geometry3d_placements"]["blades"]["colors"][1][3], 0.5);
+    // White, opaque instances publish no colours, so placements of games that never tint are unchanged.
+    assert!(json["geometry3d_placements"]["plain"].get("colors").is_none());
+}
+
 const COUNTED: &str = r#"
 -- One quad written into buffers with room for three: the counts name the quad.
 local function quad(v,ix)

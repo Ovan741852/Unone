@@ -112,13 +112,16 @@ export type Geometry3D = {
     -- each buffer is not read. Keep one large buffer for a mesh whose size changes every tick.
     vertex_count: number?, index_count: number?,
 }
+-- One instance's colour for setTransforms: tint r, g, b and opacity, each 0..1, multiplying its vertex colours.
+export type Geometry3DInstanceColor = { tint: {number}?, opacity: number? }
 export type Geometry3DApi = {
     -- Retained world-space mesh placed by the camera on the GPU, curvature included.
     -- Identical content keeps its revision; transform/visibility changes resend no vertices.
     set: (id: string, geometry: Geometry3D) -> (),
     setTransform: (id: string, transform: Transform3D) -> (),
-    -- Draws the mesh once per transform as GPU instances (at most 4096).
-    setTransforms: (id: string, transforms: {Transform3D}) -> (),
+    -- Draws the mesh once per transform as GPU instances (at most 4096). colors, when given, has one entry
+    -- per transform; without it every instance is white and opaque.
+    setTransforms: (id: string, transforms: {Transform3D}, colors: {Geometry3DInstanceColor}?) -> (),
     setVisible: (id: string, visible: boolean) -> (),
     remove: (id: string) -> (),
 }

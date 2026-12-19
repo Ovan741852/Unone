@@ -55,18 +55,26 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
         descriptor(
             "geometry3d.setTransforms",
             "presentation",
-            "Draw one retained mesh at several transforms as GPU instances.",
-            "Repeat a mesh, such as wrapping terrain tiles or identical props, without duplicating its vertices.",
-            "Replaces every placement of the mesh; an empty list draws nothing. The engine does not choose the placements.",
+            "Draw one retained mesh at several transforms as GPU instances, each with its own tint and opacity.",
+            "Repeat a mesh, such as wrapping terrain tiles, identical props or a swarm of blades that fade on their own, \
+             without duplicating its vertices.",
+            "Replaces every placement of the mesh and its colours; an empty list draws nothing. Without colors every \
+             instance is white and opaque. The engine does not choose the placements.",
             vec![
                 parameter("id", "string", "Existing mesh ID"),
                 parameter("transforms", "{Transform3D}", "Dense array of at most 4096 transforms"),
+                parameter(
+                    "colors",
+                    "{Geometry3DInstanceColor}?",
+                    "One per transform: tint {r,g,b} and opacity, each in 0..1 (default white, 1), multiplying the \
+                     instance's vertex colours",
+                ),
             ],
             "nil",
             vec!["Change mesh placements"],
-            "Keeps the mesh revision; hosts update only instance matrices.",
+            "Keeps the mesh revision; hosts update only instance matrices and colours.",
             vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
-            "api.geometry3d.setTransforms('terrain',{{position={x=-128,y=0,z=0}},{position={x=0,y=0,z=0}},{position={x=128,y=0,z=0}}})",
+            "api.geometry3d.setTransforms('terrain',{{position={x=-128,y=0,z=0}},{position={x=0,y=0,z=0}},{position={x=128,y=0,z=0}}},{{},{opacity=.5},{tint={1,.8,.3}}})",
             vec!["geometry3d.set", "geometry3d.setTransform"],
         ),
         descriptor(
