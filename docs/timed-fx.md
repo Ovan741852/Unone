@@ -105,7 +105,7 @@ one life. A scene may declare 256 kinds of up to 8 parts each.
 | `quad` | A rectangle | `plane` (`ground`, `upright`, `camera`), `anchor` (`center`, `bottom`), `sheet` | `size`, or `width` and `height`; `spin`, `tilt`, `roll` |
 | `ring` | A band around the point | `segments` (default 32, at most 128), `plane` (default `ground`), `sweep_from` (`start`, `middle`), `ripple_count`, `uv`, `sheet` | `radius`, `width`, `start`, `sweep`, `ripple` |
 | `disc` | A filled circle or fan | `segments`, `plane`, `sweep_from`, `sheet` | `radius`, `start`, `sweep` |
-| `ribbon` | A strip of `stations` points (at most 64), facing the camera or lying on the ground | `source` (`trail`, `span`), `plane` (`camera` default, `ground`), `to`, `bend_every` (default 0.05), `jag`, `segment_length`, `min_segments` (the last four: span), `uv`, `sheet` | `width`; `length` (trail); `bend`, `reveal`, `lift` (span; lift with a jag) |
+| `ribbon` | A strip of `stations` points (at most 64), facing the camera or lying on the ground | `source` (`trail`, `span`), `plane` (`camera` default, `ground`), `to`, `bend_every` (default 0.05; 0 draws once), `jag`, `segment_length`, `min_segments` (the last five: span), `uv`, `sheet` | `width`; `length` (trail); `bend`, `reveal`, `lift` (span; lift with a jag) |
 | `layer` | Part `of`'s shape again, with its own look | `of` | its leader's |
 
 Every shape also reads `alpha`, `color`, `uv_scroll` (texture widths) and
@@ -122,8 +122,8 @@ the shapes that read it.
   path and every `update` that moved the piece.
 - **Span ribbons** (`"source": "span"`) draw from the part's point to the
   shape's `to`, usually `"$to"`. `bend` scatters the inner stations both ways
-  as seen from the camera, drawn again every `bend_every` seconds, with both
-  ends held still: a wobbling beam. A `jag` makes lightning of it (below).
+  as seen from the camera, drawn again every `bend_every` seconds (0: drawn
+  once, as a crack should be), with both ends held still: a wobbling beam. A `jag` makes lightning of it (below).
   `reveal` (0 to 1, default 1) draws only that share of the line from its
   start; the stations past it sit on the front, so a crack grows without its
   kinks sliding.
@@ -144,41 +144,60 @@ jags instead of wobbling:
 "jag": {"swing": [0.4, 1], "lift": [0.5, 1], "slide": 0.47, "swell": 0.75, "floor": 0.04}
 ```
 
-- Kink k swings across the line on the ground (odd kinks to the left, even to
-  the right) by `bend`, times a share drawn in `swing` for each kink, and
-  rises along the lift axis (up, for a level line) by `lift`, times a share
-  drawn in `lift`. A line near vertical swings along the frame's left and
-  lifts across it, so a bolt from the sky jags too. All of them are drawn
-  again every `bend_every` seconds.
-- `slide` moves each kink along the line by up to half that share of a
-  segment, so they are not evenly spaced. `swell` is the power of
-  `sin(pi * u)` that holds the ends still (below 1 is fuller). `floor` keeps
-  every kink at least that high on the project's up axis.
+| Field | Default | What it does |
+| --- | --- | --- |
+| `swing` | `[0.4, 1]` | Each kink swings across the line by the `bend` channel times a share drawn in this range |
+| `lift` | `swing` | Each kink rises by the `lift` channel times a share drawn in this range |
+| `slide` | 0 | Moves each kink along the line, either way, by up to half this share of a segment |
+| `swell` | 1 | The power of `sin(pi * u)` that holds both ends still; below 1 is fuller |
+| `floor` | none | A world height on the project's up axis that no kink goes below |
+
+- A line of n segments has n + 1 stations, its two ends and n - 1 kinks.
+  Kink 1 swings to the line's left, kink 2 to its right, and so on. Left is
+  across the line on the ground: for a level line, the swing is sideways and
+  the lift is straight up. The closer a line comes to vertical, the more its
+  swing follows the piece's left (turned by its `facing`), with the lift
+  across both, so a bolt from the sky jags the same way from any camera.
+  All the shares are drawn again every `bend_every` seconds; 0 draws them
+  once.
+- `bend` and `lift` are world units, like every channel: a jag that should
+  scale with the hop takes its amplitude as a parameter. `lift` is read only
+  with a jag; on any other ribbon it is refused. A negative `bend` or `lift`
+  mirrors the jag.
 - `segment_length` gives a line `ceil(length / segment_length)` segments,
-  from `min_segments` to `stations - 1`, counted from its ends as they are
-  now: a short hop has a few kinks, a long one many. Without it every station
-  is used.
+  from `min_segments` (default 1) to `stations - 1`, counted from its ends as
+  they are now: a short hop has few kinks, a long one many. Without it every
+  station is used. The stations a line does not use sit on its end and draw
+  nothing.
 - The CPU places a jag's stations as the GPU does: `api.fx.sample` reports
-  them as the part's `stations` (its first instance).
+  the n + 1 it uses, from start to end, as the part's `stations` (its first
+  instance).
 
 **Layers.** `"shape": {"kind": "layer", "of": "core"}` draws part `core`
 again: the same shape, path, place and random values, so a wide soft halo
 stays on a thin bright core however it jags. The layer starts from its
 leader's look and replaces what it gives: `alpha`, `color`, `uv_scroll`,
-`frame`, `size`, `width`, `height`, `texture`, `material`. Its random values
-are its leader's: a `width` with per-station jitter varies along the halo
-where it varies along the core. Any shape can be layered.
+`frame`, `size`, `width`, `height`, `texture`, `material`; any other field
+is refused, since it would move the line. Its random values are its
+leader's: a `width` with per-station jitter varies along the halo where it
+varies along the core. Any part can be a leader except another layer, and a
+layer cannot be a branch's parent.
 
 **Branches.** `"branch": {"of": "core", "at": 0.5}` starts a part at a
-station of span ribbon `core`, which must have a jag and no path: station
-`round(at * n)` of its n segments, 0 its start and 1 its end. The part's
-relative points are measured from there along that line: forward along it,
-left the side that kink swings to (so a fork turns outward), up its lift
-axis. `at` is a channel: `{"spread": [0.2, 1]}` or `{"random": [0.2, 0.9]}`
-puts each of `count` forks at its own kink, and instance i leaves from the
-parent's instance i (modulo its count). A branch takes no `offset` or `path`;
-it waits, hidden, until the parent's `reveal` reaches its kink. Any shape can
-branch: a flare at the tip is a quad with `"at": 1`.
+station of span ribbon `core`, which must have a jag and no path and must not
+itself be a branch: station `round(at * n)` of its n segments, 0 its start
+and 1 its end. The part's relative points are measured from there: forward
+along the whole parent line (start to end), left the side that kink swings
+to (so a fork turns outward), up the parent's lift axis. As n changes with
+the parent's length, a fork can land on a kink of the other side and turn
+with it. `at` is a channel: `{"spread": [0.2, 1]}` or
+`{"random": [0.2, 0.9]}` puts each of `count` forks at its own kink, and
+instance i leaves from the parent's instance i (modulo its count). A branch
+has its parent's space and takes no `offset`, `path` or `space` of its own.
+It is hidden until the parent's `reveal` reaches its kink, then drawn whole;
+its channels still follow the piece's age. Any shape can branch: a flare at
+the tip is a quad with `"at": 1`. `api.fx.sample` gives a branch's root as
+its `point`, and alpha 0 while it is hidden.
 
 ## Lifecycle
 
@@ -203,8 +222,9 @@ A channel is a number (or a colour) over age. Its value is one of:
 
 - **A value:** `0.18`, `"$radius"`, `[r, g, b]`, or `{"random": [min, max]}`,
   fixed for the piece and different for each `count` instance;
-  `{"spread": [a, b]}` gives instance i of n `a + (b - a) * i / n`, so four
-  forks at `{"spread": [0, 6.2832]}` point four ways.
+  `{"spread": [a, b]}` gives instance i of n `a + (b - a) * i / n`: b itself
+  is never reached, so four forks at `{"spread": [0, 6.2832]}` point four
+  ways without two on the same angle.
 - **Keys:** `{"keys": [[age, value, ease?], ...]}`, at most 16. The ease
   shapes the segment that ends at that key. Before the first key the first
   value holds; after the last, the last.
@@ -221,7 +241,7 @@ Any form may add:
   station of a ribbon (each segment end of a ring), so a bolt's width varies
   along it;
 - `"over_length": [[0, 1], [1, 0]]` (ribbons only) multiplies the channel
-  from head (0) to tail (1).
+  from head (0) to tail (1); a span's head is its start, its tail its `to`.
 
 Eases, for `t` in 0..1, so gameplay can compute the same number:
 
@@ -235,8 +255,8 @@ Eases, for `t` in 0..1, so gameplay can compute the same number:
 | `arch` | `sin(πt)`: 0 → 1 → 0 |
 | `step` | 0 until `t` reaches 1 |
 
-Defaults: `alpha`, `color`, `size`/`width`/`height` and `radius` are 1;
-`sweep` is a full turn; others are 0.
+Defaults: `alpha`, `color`, `size`/`width`/`height`, `radius` and `reveal`
+are 1; `sweep` is a full turn; others are 0.
 
 ## Paths
 
@@ -423,8 +443,8 @@ api.fx.update(bolt, {at = caster.hand, params = {to = foe.chest}})
 
 ### Chain lightning: a jagged core, its halo and forks
 
-A hop from the caster to a foe, drawn again 29 times a second: four kinks for
-a short hop, up to seventeen for a long one, the tip thinner, forks turning
+A hop from the caster to a foe, drawn again 29 times a second: four segments
+for a short hop, up to seventeen for a long one, the tip thinner, forks turning
 out of its kinks and a flare where it lands.
 
 ```json

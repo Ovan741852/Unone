@@ -99,6 +99,9 @@ const READERS: &[(&str, &str)] = &[
     ("reveal", "span ribbons (source \"span\")"),
 ];
 
+/// The `bend_every` written for 0: no piece lives long enough to see a second draw.
+const DRAWN_ONCE: f64 = 1.0e9;
+
 /// The fields a layer may give: its look. Everything else is its leader's.
 const LOOK: &str = "alpha, color, uv_scroll, frame, size, width, height, texture and material";
 
@@ -386,7 +389,8 @@ fn compile_kind(
     for index in 0..parts.len() {
         let Some(branch) = &effective[index].branch else { continue };
         let name = parts[index].name.clone();
-        let parent = place(&branch.of).ok_or_else(|| format!("parts.{name}: branch of \"{}\", which is not a part of this kind", branch.of))?;
+        let parent =
+            place(&branch.of).ok_or_else(|| format!("parts.{name}: branch of \"{}\", which is not a part of this kind", branch.of))?;
         let line = &effective[parent];
         let ok = matches!(&line.shape, FxShape::Ribbon { source: FxRibbonSource::Span, jag: Some(_), .. });
         if !ok || parent == index {
@@ -532,8 +536,8 @@ fn compile_part(
             (SHAPE_DISC, *segments, *plane, 0, 0.0, FxUv::Stretch, false, None)
         }
         FxShape::Ribbon { stations, source, to, bend_every, plane, jag, segment_length, min_segments, uv, .. } => {
-            if !(*bend_every > 0.0 && bend_every.is_finite()) {
-                return Err("bend_every is seconds above 0".into());
+            if !(*bend_every >= 0.0 && bend_every.is_finite()) {
+                return Err("bend_every is seconds above 0, or 0 to draw the line once".into());
             }
             if !matches!(plane, FxPlane::Camera | FxPlane::Ground) {
                 return Err("a ribbon's plane is \"camera\" (facing it) or \"ground\" (lying on it)".into());
@@ -593,7 +597,9 @@ fn compile_part(
             if !(2..=MAX_FX_STATIONS).contains(stations) {
                 return Err(format!("stations is 2 to {MAX_FX_STATIONS}"));
             }
-            (SHAPE_RIBBON, *stations, *plane, 0, *bend_every, *uv, !span, to.clone())
+            // 0 draws the line once: one draw lasts longer than any piece.
+            let every = if *bend_every == 0.0 { DRAWN_ONCE } else { *bend_every };
+            (SHAPE_RIBBON, *stations, *plane, 0, every, *uv, !span, to.clone())
         }
     };
     if matches!(shape, SHAPE_RING | SHAPE_DISC) && !(3..=MAX_FX_SEGMENTS).contains(&resolution) {

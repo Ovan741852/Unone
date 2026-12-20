@@ -63,10 +63,11 @@ float fxEase(int k,float t){
  return t;
 }
 float fxValue(vec4 t){
- if(t.x==1.0)return fxParam(int(t.y));
- if(t.x==2.0)return t.y+(t.z-t.y)*fxRandom(uint(t.w),0u);
- if(t.x==3.0)return t.y+(t.z-t.y)*float(gIndex)/max(gCount,1.0);
- return t.y;
+ float v=t.y;
+ if(t.x==1.0)v=fxParam(int(t.y));
+ else if(t.x==2.0)v=t.y+(t.z-t.y)*fxRandom(uint(t.w),0u);
+ else if(t.x==3.0)v=t.y+(t.z-t.y)*float(gIndex)/max(gCount,1.0);
+ return v;
 }
 float fxAlong(int first,int n,float u){
  vec4 p=fxFetch(fxTable,first);

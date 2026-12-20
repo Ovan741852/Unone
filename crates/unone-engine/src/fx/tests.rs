@@ -525,10 +525,16 @@ fn spread_values_share_a_range_between_instances() {
     let mut w = world(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "count": 4, "size": {"spread": [0, 4]}})));
     let id = w.emit("k", &at(0.0, 0.0, 0.0)).unwrap();
     assert!(close(channel(&w, &id, 0.0, "width"), 0.0), "instance 0 of 4 starts the spread");
-    let compiled = compile(&kinds(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "count": 4, "size": {"spread": [0, 4]}}))), &BTreeMap::new()).unwrap();
+    let compiled = compile(
+        &kinds(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "count": 4, "size": {"spread": [0, 4]}}))),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     let table = eval::Table(&compiled.texels);
     let part = compiled.kinds[0].parts[0].address;
-    let sizes: Vec<f64> = (0..4).map(|index| table.channel(part, layout::S_WIDTH, 0.0, 0.0, &eval::Instance { params: &[], seed: 1, part: 0, index, count: 4 })).collect();
+    let sizes: Vec<f64> = (0..4)
+        .map(|index| table.channel(part, layout::S_WIDTH, 0.0, 0.0, &eval::Instance { params: &[], seed: 1, part: 0, index, count: 4 }))
+        .collect();
     assert_eq!(sizes, vec![0.0, 1.0, 2.0, 3.0]);
 }
 
@@ -551,7 +557,9 @@ fn jags_layers_and_branches_explain_what_is_wrong() {
     assert!(error.contains("min_segments is 1 to stations - 1"), "{error}");
     let error = compile_error(one(json!({"shape": span(json!({"plane": "upright"}))})));
     assert!(error.contains("\"camera\" (facing it) or \"ground\""), "{error}");
-    let error = compile_error(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "size": {"value": 1, "jitter": {"amount": 1, "every": 1, "per_station": true}}})));
+    let error = compile_error(one(
+        json!({"shape": {"kind": "quad", "plane": "camera"}, "size": {"value": 1, "jitter": {"amount": 1, "every": 1, "per_station": true}}}),
+    ));
     assert!(error.contains("this shape has none"), "{error}");
     let two = |a: Value, b: Value| json!({"k": {"clock": "engine", "max_alive": 1, "life": 1.0, "fade": {"in": 0, "out": 0}, "parts": {"a": a, "b": b}}});
     let line = json!({"shape": span(json!({"jag": {}})), "bend": 0.3});
@@ -559,8 +567,27 @@ fn jags_layers_and_branches_explain_what_is_wrong() {
     assert!(error.contains("\"bend\" is the leader's"), "{error}");
     let error = compile_error(two(line.clone(), json!({"shape": {"kind": "layer", "of": "c"}})));
     assert!(error.contains("not a part of this kind"), "{error}");
-    let error = compile_error(two(json!({"shape": span(json!({}))}), json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}})));
+    let error = compile_error(two(
+        json!({"shape": span(json!({}))}),
+        json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}}),
+    ));
     assert!(error.contains("with a \"jag\""), "{error}");
-    let error = compile_error(two(line, json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}, "offset": {"up": 1}})));
+    let error = compile_error(two(
+        line,
+        json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}, "offset": {"up": 1}}),
+    ));
     assert!(error.contains("takes no \"offset\""), "{error}");
+}
+
+#[test]
+fn a_bend_every_of_zero_draws_the_line_once() {
+    let mut w = bolt(json!({"core": {"shape": {"kind": "ribbon", "source": "span", "stations": 9, "to": "$to", "bend_every": 0,
+        "jag": {}}, "bend": 0.4}}));
+    let id = emit_to(&mut w, "chain", 4.0);
+    let first = sample(&w, &id, 0.01).parts["core"].2.clone().unwrap();
+    assert_eq!(first, sample(&w, &id, 0.99).parts["core"].2.clone().unwrap());
+    assert!(first[3].y.abs() > 1e-3, "still jagged");
+    let error =
+        compile_error(one(json!({"shape": {"kind": "ribbon", "source": "span", "stations": 9, "to": {"forward": 2}, "bend_every": -1}})));
+    assert!(error.contains("0 to draw the line once"), "{error}");
 }
