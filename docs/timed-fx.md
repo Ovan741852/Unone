@@ -630,9 +630,13 @@ api.fx.finish(hero.aura)
   frame adds the clocks. A part's program holds only its shape and path.
   Where the browser compiles in the background (`KHR_parallel_shader_compile`),
   every part's program is compiled as soon as the scene's kinds reach the
-  player, a few at a time, so the first piece of a kind does not wait 50 to
-  300 ms for its shader; `fx_programs_prepared` in the renderer metrics counts
-  them. A part drawn before its program is started still waits, as before.
+  player, a few at a time, so the first piece of a kind does not wait for its
+  shader; `fx_programs_prepared` in the renderer metrics counts them and
+  `fx_programs_waiting` those not compiled yet, for a page that would rather
+  wait for 0 before play starts. A part drawn before its program is ready
+  waits for it in that draw. Direct3D (Windows) takes 0.2 to 1 s for a
+  program: the vertex shader reads the channels at one place, as a driver
+  that inlines copies every call.
 - **Headless runs and tests.** Pieces are evaluated on the CPU only when read
   (`sample`). Observations carry each kind's alive count and a hash of its
   pieces' inputs, so replay and refactor checks cover effects.

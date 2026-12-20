@@ -332,7 +332,7 @@ test('same-shape revisions upload heap bytes into the existing buffers without a
   assert.deepEqual(renderer.metrics(),{geometry3d_meshes:1,geometry3d_rebuilds:1,geometry3d_updates:2,geometry3d_buffer_growths:0,
     geometry3d_pending_buffer_trims:0,geometry3d_buffer_trims:0,geometry3d_trimmed_bytes:0,
     geometry3d_sampler_variants:0,geometry3d_sampler_builds:0,geometry3d_sampler_disposes:0,
-    geometry3d_idle_plain_materials:0,geometry3d_programs_prepared:0,geometry3d_idle_materials:0});
+    geometry3d_idle_plain_materials:0,geometry3d_programs_prepared:0,geometry3d_programs_waiting:0,geometry3d_idle_materials:0});
 });
 
 test('retained topology reserves on growth and draws only the current vertices and indices',()=>{

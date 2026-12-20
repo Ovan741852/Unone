@@ -20,13 +20,17 @@ const PARAM=`float fxParamOf(int row,int i){vec4 t=fxFetch(fxRows,row*${ROW_TEXE
 `;
 
 // The vertex stage: fx/eval.rs in GLSL. Slot and point numbers are those of fx/layout.rs. A part's shape, path and
-// flags are compile-time defines (FX_SHAPE, FX_PATH, ...), so each program holds only its own code; every channel is
-// read by one loop over the slots (fxEval), so the compiler inlines one copy of a channel, not one per use.
+// flags are compile-time defines (FX_SHAPE, FX_PATH, ...), so each program holds only its own code. A driver that
+// inlines every call (Direct3D) copies fxEval at each place it is called, so main calls it at one place: in a loop over
+// the probes a part needs (a branch's root, a span's ends and stations, a trail's past points, the vertex's own place).
+// At a dozen places a jagged branch took Direct3D nine seconds to compile; at one it takes a few hundred milliseconds.
+// fxZero is 0: a bound the compiler cannot know keeps the loop from being unrolled into a copy per probe.
 export const FX_VERTEX=`${COMMON}uniform highp sampler2D fxRecords;
 uniform vec2 fxClocks[${MAX_CLOCKS}];
 uniform bool fxUpZ;
 uniform int fxPart;
 uniform int fxSlots;
+uniform int fxZero;
 uniform float fxDepthBias;
 attribute float fxSlot;
 varying vec2 unone_uv;
@@ -86,17 +90,16 @@ float fxChannel(int slot,float age,float u,int station){
  vec4 wave=vec4(0.0);if((mods&1)!=0){wave=fxFetch(fxTable,at);at++;}
  vec4 jitter=vec4(0.0);if((mods&2)!=0){jitter=fxFetch(fxTable,at);at++;}
  int overFirst=0,overN=0;if((mods&4)!=0){overN=int(fxFetch(fxTable,at).x);overFirst=at+1;at+=1+overN;}
- float v;
- if(h.x==1.0){
-  float a=h.z>0.0?mod(age,h.z):age;int count=int(h.y);
-  float pa=fxFetch(fxTable,at).x;float pv=fxValue(fxFetch(fxTable,at+1));v=pv;
-  for(int k=1;k<count;k++){
-   vec4 key=fxFetch(fxTable,at+2*k);float value=fxValue(fxFetch(fxTable,at+2*k+1));
-   if(a<=key.x){float s=key.x-pa;float t=s>0.0?(a-pa)/s:1.0;v=pv+(value-pv)*fxEase(int(key.y),t);break;}
-   v=value;pa=key.x;pv=value;
-  }
- }else if(h.x==2.0)v=fxValue(fxFetch(fxTable,at))*age;
- else v=fxValue(fxFetch(fxTable,at));
+ // A constant or rate is one value; keys are (time, ease) and value pairs. fxValue is read at one place.
+ bool keyed=h.x==1.0;int count=keyed?max(int(h.y),1):1;
+ float a=keyed&&h.z>0.0?mod(age,h.z):age;
+ float v=0.0,pa=0.0,pv=0.0;
+ for(int k=0;k<count;k++){
+  vec4 key=keyed?fxFetch(fxTable,at+2*k):vec4(0.0);float value=fxValue(fxFetch(fxTable,keyed?at+2*k+1:at));
+  if(k>0&&a<=key.x){float s=key.x-pa;float t=s>0.0?(a-pa)/s:1.0;v=pv+(value-pv)*fxEase(int(key.y),t);break;}
+  v=value;pa=key.x;pv=value;
+ }
+ if(h.x==2.0)v*=age;
  if((mods&1)!=0)v+=wave.x*sin(6.283185307179586*age/wave.y+wave.z);
  if((mods&2)!=0){float bucket=max(floor(age/jitter.y),0.0);uint salt=uint(jitter.z)+((mods&8)!=0?65536u*uint(station+1):0u);
   v+=jitter.x*(2.0*fxRandom(salt,uint(bucket))-1.0);}
@@ -160,22 +163,6 @@ vec3 fxRecordPoint(int record,int n,float a,float age,vec3 now){
  float s=age-p.x;return mix(p.yzw,now,s>0.0?clamp((a-p.x)/s,0.0,1.0):1.0);
 }
 #endif
-#if FX_SHAPE==3&&FX_SPAN
-// A span station: u of the way from the part's point to the shape's "to", bent by a random offset that is drawn
-// again every bend_every seconds, with the ends held still. C must hold the channels at (age, u).
-vec3 fxSpan(int station,float u,float age,FxFrame f,float every){
- vec3 a=fxPath(age,f),b=fxPoint(6,f),p=mix(a,b,u);
- float bend=C[17];
- if(bend!=0.0){
-  vec3 d=b-a;vec3 side=cross(d,gCamPos-p);side=length(side)>1e-6?normalize(side):gCamRight;
-  vec3 up=cross(side,d);up=length(up)>1e-6?normalize(up):gCamUp;
-  float bucket=floor(max(age,0.0)/every);
-  float r1=fxRandom(uint(16384+station),uint(bucket)),r2=fxRandom(uint(16448+station),uint(bucket));
-  p+=(side*(2.0*r1-1.0)+up*(2.0*r2-1.0))*bend*sin(3.141592653589793*u);
- }
- return p;
-}
-#endif
 #if (FX_SHAPE==3&&FX_SPAN)||FX_BRANCH
 // fx/eval.rs: segments, place, jag_axes, kink. They read gPart's table and draw gPart's randoms.
 int fxSegments(vec3 a,vec3 b){
@@ -197,31 +184,32 @@ void fxJagAxes(vec3 d,FxFrame f,out vec3 s,out vec3 l){
  s=length(across)>1e-6?normalize(across):f.l;
  vec3 c=cross(d,s);l=length(c)>1e-6?normalize(c):gWorldUp;
 }
-// Station k of n of a jag on its whole line: swung to alternate sides and lifted, each by a share drawn per kink.
-vec3 fxKink(int k,int n,float age,FxFrame f){
- float t=fxPlace(k,n,age);
- fxEval(age,t,k);
- vec3 a=fxPath(age,f),b=fxPoint(6,f);
- if(k<=0)return a;
- if(k>=n)return b;
- vec3 d=b-a,s,l;fxJagAxes(d,f,s,l);
- uint bucket=fxBucket(age);vec4 h4=fxFetch(fxTable,gPart+4),h5=fxFetch(fxTable,gPart+5);
- float swell=pow(max(sin(3.141592653589793*t),0.0),h5.z);
- float swing=C[17]*swell*(h4.y+(h4.z-h4.y)*fxRandom(16384u+uint(k),bucket));
- float lift=C[24]*swell*(h5.x+(h5.y-h5.x)*fxRandom(16448u+uint(k),bucket));
- vec3 p=a+d*t+s*((k-(k/2)*2)==1?swing:-swing)+l*lift;
- float h=dot(p,gWorldUp);if(h<h5.w)p+=gWorldUp*(h5.w-h);
+// Station k of n of a line, C holding the channels at the station (fx/eval.rs): with kinked, a jag's kink at t, swung to
+// alternate sides and lifted, each by a share drawn per kink; otherwise the place t of the way from a to b, bent by a
+// random offset drawn again every bend_every seconds, with the ends held still.
+vec3 fxLineStation(bool kinked,int k,int n,float t,float age,vec3 a,vec3 b,FxFrame f){
+ if(kinked){
+  if(k<=0)return a;
+  if(k>=n)return b;
+  vec3 d=b-a,s,l;fxJagAxes(d,f,s,l);
+  uint bucket=fxBucket(age);vec4 h4=fxFetch(fxTable,gPart+4),h5=fxFetch(fxTable,gPart+5);
+  float swell=pow(max(sin(3.141592653589793*t),0.0),h5.z);
+  float swing=C[17]*swell*(h4.y+(h4.z-h4.y)*fxRandom(16384u+uint(k),bucket));
+  float lift=C[24]*swell*(h5.x+(h5.y-h5.x)*fxRandom(16448u+uint(k),bucket));
+  vec3 p=a+d*t+s*((k-(k/2)*2)==1?swing:-swing)+l*lift;
+  float h=dot(p,gWorldUp);if(h<h5.w)p+=gWorldUp*(h5.w-h);
+  return p;
+ }
+ vec3 p=mix(a,b,t);
+ float bend=C[17];
+ if(bend!=0.0){
+  vec3 d=b-a;vec3 side=cross(d,gCamPos-p);side=length(side)>1e-6?normalize(side):gCamRight;
+  vec3 up=cross(side,d);up=length(up)>1e-6?normalize(up):gCamUp;
+  float bucket=floor(max(age,0.0)/fxFetch(fxTable,gPart+1).z);
+  float r1=fxRandom(uint(16384+k),uint(bucket)),r2=fxRandom(uint(16448+k),uint(bucket));
+  p+=(side*(2.0*r1-1.0)+up*(2.0*r2-1.0))*bend*sin(3.141592653589793*t);
+ }
  return p;
-}
-#endif
-#if FX_SHAPE==3&&FX_SPAN
-// Station k of n of the part's span ribbon: a jag's kink, or an even place bent as seen from the camera.
-vec3 fxStation(int k,int n,float age,FxFrame f){
-#if FX_JAG
- return fxKink(k,n,age,f);
-#else
- float us=float(k)/float(n);fxEval(age,us,k);return fxSpan(k,us,age,f,fxFetch(fxTable,gPart+1).z);
-#endif
 }
 #endif
 vec2 fxTurn(vec2 v,float a){float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}
@@ -257,31 +245,121 @@ void main(){
  // Ended since the last tick: nothing to draw.
  if(fade<=0.0){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
  FxFrame f=fxFrameAt(origin.xyz,origin.w);
-#if FX_BRANCH
- // A branch is measured from its parent's station (fx/eval.rs branch_frame), and waits for the parent's reveal.
- {vec4 h3=fxFetch(fxTable,gPart+3);int parent=int(h3.y+0.5);uint count=uint(max(h3.z,1.0)+0.5);
-  fxEval(age,0.0,0);float at=clamp(C[26],0.0,1.0);
-  int ownPart=gPart;uint ownRand=gRand,ownIndex=gIndex;float ownCount=gCount;
-  gPart=parent;gRand=uint(fxFetch(fxTable,parent+3).x+0.5);gIndex=ownIndex-(ownIndex/count)*count;gCount=float(count);
-  fxEval(age,0.0,0);vec3 a=fxPath(age,f),b=fxPoint(6,f);
-  int n=fxSegments(a,b),k=int(floor(at*float(n)+0.5));
-  bool hidden=fxPlace(k,n,age)>clamp(C[25],0.0,1.0)+1e-6;
-  vec3 d=b-a,s,l;fxJagAxes(d,f,s,l);
-  vec3 root=fxKink(k,n,age,f);
-  gPart=ownPart;gRand=ownRand;gIndex=ownIndex;gCount=ownCount;
-  if(hidden){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
-  FxFrame g;g.o=root;g.f=length(d)>1e-6?normalize(d):f.f;g.l=(k>0&&k<n&&(k-(k/2)*2)==0)?-s:s;g.u=l;f=g;}
-#endif
  vec3 p;vec2 uv;float u=0.0;
+ // The probes, in order: a branch's three (its own place along the parent, the parent's ends, the root kink), then the
+ // shape's. Each sets the age, place u and station to read the channels at, fxEval reads them, and the probe takes
+ // what it needs; the last probe is the vertex's own, so C holds its channels after the loop.
+#if FX_BRANCH
+#define FX_FB 3
+ float bAt=0.0;int bN=1,bK=0;bool bHidden=false;vec3 bD=vec3(0.0),bS=vec3(0.0),bL=vec3(0.0);
+ int ownPart=gPart;uint ownRand=gRand,ownIndex=gIndex;float ownCount=gCount;
+#else
+#define FX_FB 0
+#endif
 #if FX_SHAPE==0
 #if FX_ALIGN
+#define FX_FS 3
  vec3 ends[2];
- for(int k=0;k<2;k++){float a=k==0?age+0.008:max(age-0.008,0.0);fxEval(a,0.0,0);ends[k]=fxPath(a,f);}
+#else
+#define FX_FS 1
+#endif
+#elif FX_SHAPE==1||FX_SHAPE==2
+#define FX_FS 1
+ float segments=h0.z,k=position.y/segments;u=k;
+#else
+ float stations=h0.z;int station=int(position.y+0.5);float step=1.0/(stations-1.0);u=float(station)*step;
+ vec3 S[3];int at=station;
+#if FX_SPAN
+ // n segments from the current ends; stations past n are station n. Stations past the reveal sit on the front, which
+ // lies on the whole line (fx/eval.rs stations).
+#define FX_FS 7
+ int n=1,shown=0;float front=1.0,tipL=0.0,tipR=0.0;bool needTip=false;vec3 tip=vec3(0.0),tipA=vec3(0.0);
+#else
+#define FX_FS 5
+ float len=0.0;int record=int(r4.z);
+#if FX_WORLD
+ int rn=0;
+#else
+ int rn=int(r4.w);
+#endif
+#endif
+#endif
+ vec3 c=vec3(0.0);
+#if FX_FB+FX_FS==1
+ for(int q=0;q<1;q++){
+#else
+ for(int q=0;q<FX_FB+FX_FS+fxZero;q++){
+#endif
+  int sp=q-FX_FB;float ea=age,eu=0.0;int es=0;FxFrame pf=f;
+  bool line=false,kinked=false;int lk=0,ln=1;float lt=0.0;
+#if FX_BRANCH
+  // A branch is measured from its parent's station (fx/eval.rs branch_frame), and waits for the parent's reveal.
+  if(q==1){vec4 h3=fxFetch(fxTable,gPart+3);int parent=int(h3.y+0.5);uint count=uint(max(h3.z,1.0)+0.5);
+   gPart=parent;gRand=uint(fxFetch(fxTable,parent+3).x+0.5);gIndex=ownIndex-(ownIndex/count)*count;gCount=float(count);}
+  if(q==2){line=true;kinked=true;lk=bK;ln=bN;lt=fxPlace(bK,bN,age);eu=lt;es=bK;}
+#endif
+#if FX_SHAPE==0
+#if FX_ALIGN
+  if(sp==0||sp==1)ea=sp==0?age+0.008:max(age-0.008,0.0);
+#endif
+#elif FX_SHAPE==1||FX_SHAPE==2
+  // A ring's last point draws what its first does, so a full ring closes.
+  if(sp==0){eu=k;es=int(position.y+0.5)-int(position.y+0.5)/int(segments)*int(segments);}
+#elif FX_SPAN
+  if(sp==1||sp==2){if(!needTip)continue;line=true;lk=shown+sp-1;}
+  if(sp>=3&&sp<=5){int s=clamp(at+sp-4,0,n);if(s>shown){S[sp-3]=tip;continue;}line=true;lk=s;}
+  if(sp>0&&sp<6){ln=n;
+#if FX_JAG
+   kinked=true;lt=fxPlace(lk,n,age);
+#else
+   lt=float(lk)/float(n);
+#endif
+   eu=lt;es=lk;}
+  if(sp==6){eu=u;es=at;}
+#else
+  if(sp>=1&&sp<=3){float uk=clamp(u+float(sp-2)*step,0.0,1.0);ea=max(age-uk*len,0.0);if(rn>0)pf.o=fxRecordPoint(record,rn,ea,age,f.o);}
+  if(sp==4){eu=u;es=at;}
+#endif
+  fxEval(ea,eu,es);
+  vec3 pa=fxPath(ea,pf);
+#if (FX_SHAPE==3&&FX_SPAN)||FX_BRANCH
+  vec3 pb=fxPoint(6,pf);
+  vec3 got=line?fxLineStation(kinked,lk,ln,lt,ea,pa,pb,pf):pa;
+#endif
+#if FX_BRANCH
+  if(q==0)bAt=clamp(C[26],0.0,1.0);
+  if(q==1){bN=fxSegments(pa,pb);bK=int(floor(bAt*float(bN)+0.5));bHidden=fxPlace(bK,bN,age)>clamp(C[25],0.0,1.0)+1e-6;
+   bD=pb-pa;fxJagAxes(bD,f,bS,bL);}
+  if(q==2){gPart=ownPart;gRand=ownRand;gIndex=ownIndex;gCount=ownCount;
+   if(bHidden){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+   FxFrame g;g.o=got;g.f=length(bD)>1e-6?normalize(bD):f.f;g.l=(bK>0&&bK<bN&&(bK-(bK/2)*2)==0)?-bS:bS;g.u=bL;f=g;}
+#endif
+#if FX_SHAPE==0
+#if FX_ALIGN
+  if(sp==0||sp==1)ends[sp]=pa;
+#endif
+  if(sp==FX_FS-1)c=pa;
+#elif FX_SHAPE==1||FX_SHAPE==2
+  if(sp==0)c=pa;
+#elif FX_SPAN
+  if(sp==0){n=fxSegments(pa,pb);front=clamp(C[25],0.0,1.0);
+   for(int s=1;s<=n;s++){if(fxPlace(s,n,age)>front)break;shown=s;}
+   at=min(station,n);step=1.0/float(n);tip=pb;
+   needTip=shown<n&&at+1>shown;if(needTip){tipL=fxPlace(shown,n,age);tipR=fxPlace(shown+1,n,age);}
+   u=at<=shown?fxPlace(at,n,age):front;}
+  if(sp==1)tipA=got;
+  if(sp==2)tip=mix(tipA,got,tipR>tipL?(front-tipL)/(tipR-tipL):0.0);
+  if(sp>=3&&sp<=5)S[sp-3]=got;
+#else
+  if(sp==0)len=C[16];
+  if(sp>=1&&sp<=3)S[sp-1]=pa;
+#endif
+ }
+#if FX_SHAPE==0
+#if FX_ALIGN
  vec3 tangent=ends[0]-ends[1];
 #endif
- fxEval(age,0.0,0);
  float w=C[7],h=C[8],spin=C[9],tilt=C[10],roll=C[11];
- vec3 c=fxPath(age,f);
 #if FX_ANCHOR_BOTTOM
  vec2 corner=vec2((position.y-0.5)*w,position.z*h);
 #else
@@ -308,9 +386,6 @@ void main(){
 #endif
  uv=position.yz;
 #elif FX_SHAPE==1||FX_SHAPE==2
- float segments=h0.z,k=position.y/segments;u=k;
- // A ring's last point draws what its first does, so a full ring closes.
- fxEval(age,k,int(position.y+0.5)-int(position.y+0.5)/int(segments)*int(segments));
  float r=C[12],start=C[13],sweep=C[14];
 #if FX_SWEEP_MIDDLE
  float th=start-sweep*0.5+sweep*k;
@@ -324,7 +399,7 @@ void main(){
 #else
  vec3 a=gCamUp,b=-gCamRight;
 #endif
- vec3 dir=a*cos(th)+b*sin(th),c=fxPath(age,f);
+ vec3 dir=a*cos(th)+b*sin(th);
 #if FX_SHAPE==1
  float rr=r+C[15]*sin(h1.y*th)+(position.z-0.5)*C[7];
  p=c+dir*rr;uv=h1.w>0.0?vec2(k*sweep*r/h1.w,position.z):vec2(k,position.z);
@@ -332,34 +407,6 @@ void main(){
  p=c+dir*r*position.z;uv=vec2(0.5)+0.5*vec2(cos(th),sin(th))*position.z;
 #endif
 #else
- float stations=h0.z;int station=int(position.y+0.5);float step=1.0/(stations-1.0);u=float(station)*step;
- vec3 S[3];int at=station;
-#if FX_SPAN
- // n segments from the current ends; stations past n are station n. Stations past the reveal sit on the front, which
- // lies on the whole line (fx/eval.rs stations).
- {fxEval(age,0.0,0);vec3 a=fxPath(age,f),b=fxPoint(6,f);
-  int n=fxSegments(a,b);float front=clamp(C[25],0.0,1.0);
-  int shown=0;for(int k=1;k<=${64};k++){if(k>n||fxPlace(k,n,age)>front)break;shown=k;}
-  at=min(station,n);step=1.0/float(n);
-  vec3 tip=b;
-  if(shown<n&&at+1>shown){float l=fxPlace(shown,n,age),r=fxPlace(shown+1,n,age);
-   tip=mix(fxStation(shown,n,age,f),fxStation(shown+1,n,age,f),r>l?(front-l)/(r-l):0.0);}
-  for(int k=0;k<3;k++){int s=clamp(at+k-1,0,n);S[k]=s<=shown?fxStation(s,n,age,f):tip;}
-  u=at<=shown?fxPlace(at,n,age):front;}
-#else
- fxEval(age,0.0,0);
- float len=C[16];int record=int(r4.z);
-#if FX_WORLD
- int n=0;
-#else
- int n=int(r4.w);
-#endif
- for(int k=0;k<3;k++){
-  float uk=clamp(u+float(k-1)*step,0.0,1.0),a=max(age-uk*len,0.0);
-  fxEval(a,0.0,0);FxFrame g=f;if(n>0)g.o=fxRecordPoint(record,n,a,age,f.o);S[k]=fxPath(a,g);
- }
-#endif
- fxEval(age,u,at);
 #if FX_PLANE==0
  vec3 side=cross(gWorldUp,S[2]-S[0]);side=length(side)>1e-6?normalize(side):gCamRight;
 #else
@@ -468,12 +515,12 @@ function viewBytes(entry,memory,name){
 }
 
 // Drivers compile on several threads; more programs at once would only make one a part needs now wait behind others.
-const AT_ONCE=4;
+const AT_ONCE=4,SHARED_AT_ONCE=8;
 // compile(mesh), when given, starts the program of the mesh's material without waiting and returns {ready(), finish()}
 // (mesh-programs.js): prepare() then compiles every part's program in the background as soon as the table has the
 // part, so the first piece of a kind is not drawn while its program compiles (a driver takes 50 to 300 ms).
 export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
-  const uniforms={fxTable:{value:null},fxRows:{value:null},fxRecords:{value:null},fxWidth:{value:WIDTH},fxSlots:{value:SLOTS},
+  const uniforms={fxTable:{value:null},fxRows:{value:null},fxRecords:{value:null},fxWidth:{value:WIDTH},fxSlots:{value:SLOTS},fxZero:{value:0},
     fxClocks:{value:Array.from({length:MAX_CLOCKS},()=>new THREE.Vector2())},fxUpZ:{value:false},unone_time:{value:0},unone_frame:{value:0}};
   const tables={texels:{},rows:{},records:{}};
   let program=null,parts=[],members=new Float32Array(0),membersRevision=null,uploads=0,builds=0;
@@ -541,10 +588,14 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
       const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=material.transparent?(m.order??0):0;
       scene.add(mesh);parts.push({mesh,kind,definition,shader,slots,drawn:false});builds++;
     }
-    unprepared=compile?[...parts]:[];
+    // A ribbon's program takes Direct3D up to a second, a quad's or ring's a fifth of that: ribbons start first, so the
+    // last to finish is not one of them.
+    unprepared=compile?[...parts.filter(part=>part.mesh.material.defines.FX_SHAPE===3),...parts.filter(part=>part.mesh.material.defines.FX_SHAPE!==3)]:[];
   }
-  // Finishes the programs that are ready and starts at most one, while fewer than AT_ONCE compile. A part drawn before
-  // its program is started is left to three.js, which compiles it in that draw as before. Call it after each draw.
+  // Finishes the programs that are ready and starts at most one, while fewer than AT_ONCE compile; a part whose program
+  // another part already built is ready at once, and the next starts in the same call (up to SHARED_AT_ONCE). A part
+  // drawn before its program is started is left to three.js, which compiles it in that draw as before. Call it after
+  // each draw.
   function prepare(){
     compiling=compiling.filter(job=>{
       if(!job.program.ready())return true;
@@ -552,11 +603,13 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
       if(job.program.finish())prepared++;
       return false;
     });
-    while(compiling.length<AT_ONCE&&unprepared.length){
+    for(let shared=0;compiling.length<AT_ONCE&&unprepared.length&&shared<SHARED_AT_ONCE;){
       const part=unprepared.shift();
       if(part.drawn)continue;
       const started=compile(part.mesh);
-      if(started){compiling.push({part,program:started});return;}
+      if(!started)continue;
+      if(started.ready()){if(started.finish())prepared++;shared++;continue;}
+      compiling.push({part,program:started});return;
     }
   }
   // Returns true while a part's texture is still loading.
@@ -604,6 +657,8 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
     clear(){for(const part of parts)dispose(part);parts=[];for(const table of Object.values(tables)){table.texture?.dispose();table.texture=null;table.revision=undefined;}
       for(const group of samplers.values())for(const texture of group.values())texture.dispose();samplers.clear();
       program=null;membersRevision=null;white?.dispose();white=null;unprepared=[];compiling=[];},
-    metrics:()=>({fx_parts:parts.length,fx_programs_prepared:prepared,fx_pieces:parts.reduce((sum,part)=>sum+part.mesh.geometry.instanceCount,0),fx_uploads:uploads,fx_builds:builds}),
+    // waiting: parts whose program is not yet compiled in the background; drawing one now waits for it in that draw.
+    metrics:()=>({fx_parts:parts.length,fx_programs_prepared:prepared,
+      fx_programs_waiting:compiling.length+unprepared.reduce((n,part)=>n+(part.drawn?0:1),0),fx_pieces:parts.reduce((sum,part)=>sum+part.mesh.geometry.instanceCount,0),fx_uploads:uploads,fx_builds:builds}),
   };
 }

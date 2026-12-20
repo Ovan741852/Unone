@@ -242,6 +242,8 @@ A mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile
 is reported when a mesh draws it, not while it is prepared. Renderer
 diagnostics count the programs ready for the current scene and output in
-`geometry3d_programs_prepared` and the kept materials in
+`geometry3d_programs_prepared`, those not yet compiled in
+`geometry3d_programs_waiting` (a page can wait for 0 before it starts play
+that needs them), and the kept materials in
 `geometry3d_idle_materials` (shader meshes) and `geometry3d_idle_plain_materials`
 (meshes without a shader).

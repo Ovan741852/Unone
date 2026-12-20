@@ -36,6 +36,7 @@ test('nothing compiles ahead until the game has a shader mesh',()=>{
   lab.draw({plain:mesh(null)});
   for(let i=0;i<5;i++)lab.prepare();
   assert.deepEqual(lab.names(),[]);
+  assert.equal(lab.renderer.metrics().geometry3d_programs_waiting,0,'nothing to wait for');
 });
 
 test('a few shaders compile at once and the next starts when one is ready',()=>{
@@ -43,6 +44,7 @@ test('a few shaders compile at once and the next starts when one is ready',()=>{
   lab.draw({fire:mesh('a')});
   for(let i=0;i<9;i++)lab.prepare();
   assert.deepEqual(lab.names(),['a','b','c','d']);
+  assert.equal(lab.renderer.metrics().geometry3d_programs_waiting,7,'four compiling, three to start');
   lab.started[2].done=true;lab.prepare();lab.prepare();
   assert.deepEqual(lab.names(),['a','b','c','d','e']);
   assert.equal(lab.renderer.metrics().geometry3d_programs_prepared,1);
@@ -58,6 +60,7 @@ test('the scene shaders compile without waiting, for the culling in use',()=>{
   assert.deepEqual(lab.names(),['glow','smoke','water']);
   assert(lab.started.every(job=>job.material.side===THREE.DoubleSide));
   assert.equal(lab.renderer.metrics().geometry3d_programs_prepared,3);
+  assert.equal(lab.renderer.metrics().geometry3d_programs_waiting,0,'all compiled');
   lab.draw({fire:mesh('glow'),sea:mesh('water',{double_sided:false})});
   for(let i=0;i<8;i++){lab.prepare();lab.started.at(-1).done=true;}
   assert.deepEqual(lab.names().slice(3),['glow','smoke','water'],'a new culling needs programs of its own');

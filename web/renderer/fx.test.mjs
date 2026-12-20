@@ -53,15 +53,20 @@ test('every part\'s program is compiled in the background before its first piece
   fx.draw(world({members:[0,0,0,0],membersRevision:1}),new Map());
   const [quad,ring]=scene.children;
   assert.ok(!quad.visible&&!ring.visible,'no pieces yet');
+  assert.equal(fx.metrics().fx_programs_waiting,2,'both still to compile');
   fx.prepare();assert.deepEqual(started,[quad],'one program started a call');
   fx.prepare();assert.deepEqual(started,[quad,ring]);
   done.add(quad);fx.prepare();assert.equal(fx.metrics().fx_programs_prepared,1);
+  assert.equal(fx.metrics().fx_programs_waiting,1);
   done.add(ring);fx.prepare();fx.prepare();assert.equal(fx.metrics().fx_programs_prepared,2);assert.equal(started.length,2,'each once');
+  assert.equal(fx.metrics().fx_programs_waiting,0);
   // A part three.js already drew compiles itself; a new table starts over.
   const again=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null,compile});
   started.length=0;again.draw(world(),new Map());again.prepare();assert.deepEqual(started,[],'both parts were drawn first');
+  assert.equal(again.metrics().fx_programs_waiting,0,'a part drawn first is not waited for');
   const none=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null});
   none.draw(world(),new Map());none.prepare();assert.equal(none.metrics().fx_programs_prepared,0,'without compile nothing is prepared');
+  assert.equal(none.metrics().fx_programs_waiting,0,'and nothing waits');
 });
 
 test('a table of another layout is refused, and only fragment-only shader materials shade parts',()=>{
@@ -81,6 +86,10 @@ test('each part compiles only its own shape, path and flags',()=>{
   const scene=new THREE.Scene();createFxRenderer(THREE,scene,{textureFor:()=>null}).draw(world(),new Map());
   assert.equal(scene.children[0].material.defines.FX_SHAPE,0);assert.equal(scene.children[1].material.defines.FX_SHAPE,1);
   assert.match(FX_VERTEX,/for\(int s=0;s<fxSlots;s\+\+\)C\[s\]=fxChannel/,'one channel call, in a loop the compiler keeps');
+  // Direct3D copies a function at every call: at a dozen calls of fxEval a jagged branch took nine seconds to compile.
+  assert.equal(FX_VERTEX.match(/fxEval\(/g).length,2,'fxEval is defined once and called once');
+  assert.equal(FX_VERTEX.match(/fxValue\(/g).length,2,'fxValue is defined once and called once');
+  assert.match(FX_VERTEX,/q<FX_FB\+FX_FS\+fxZero/,'the probes are a loop the compiler cannot unroll');
 });
 
 test('part geometry joins every instance\'s vertices into triangles',()=>{
