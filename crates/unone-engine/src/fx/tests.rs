@@ -418,3 +418,149 @@ fn names_start_with_a_letter() {
         "parts": {"p": {"shape": {"kind": "disc"}}}}}));
     assert!(error.contains("start with a letter"), "{error}");
 }
+
+/// A chain bolt along +x in a z-up world: a core with a jag, a halo layer and four forks from its kinks.
+fn bolt(extra: Value) -> FxWorld {
+    let mut parts = json!({
+        "core": {"shape": {"kind": "ribbon", "source": "span", "stations": 18, "to": "$to", "segment_length": 0.5,
+            "min_segments": 4, "bend_every": 0.05, "jag": {"swing": [0.4, 1], "lift": [0.5, 1], "slide": 0.47, "floor": 0.05}},
+            "bend": 0.4, "lift": 0.2, "width": {"value": 0.1, "jitter": {"amount": 0.03, "every": 0.05, "per_station": true}}},
+        "halo": {"shape": {"kind": "layer", "of": "core"}, "width": {"value": 0.3, "jitter": {"amount": 0.09, "every": 0.05, "per_station": true}}, "alpha": 0.5},
+        "forks": {"count": 4, "branch": {"of": "core", "at": {"spread": [0.2, 1.0]}},
+            "shape": {"kind": "ribbon", "source": "span", "stations": 5, "to": {"forward": 0.5, "left": 0.3},
+                "jag": {}}, "bend": 0.1, "lift": 0.05}
+    });
+    if let (Value::Object(parts), Value::Object(extra)) = (&mut parts, extra) {
+        parts.extend(extra);
+    }
+    let mut w = world(json!({"chain": {"clock": "engine", "max_alive": 4, "life": 1.0, "fade": {"in": 0, "out": 0},
+        "params": {"to": [0, 0, 0]}, "parts": parts}}));
+    w.settings.up = FxUp::Z;
+    w
+}
+
+fn emit_to(w: &mut FxWorld, kind: &str, x: f64) -> String {
+    let mut inputs = at(0.0, 0.0, 0.5);
+    inputs.params = vec![("to".into(), vec![x, 0.0, 0.5])];
+    w.emit(kind, &inputs).unwrap()
+}
+
+#[test]
+fn a_jag_swings_its_kinks_to_alternate_sides_and_holds_its_ends() {
+    let mut w = bolt(json!({}));
+    let id = emit_to(&mut w, "chain", 4.0);
+    let parts = sample(&w, &id, 0.02).parts;
+    let stations = parts["core"].2.clone().expect("a jag's stations are placed on the CPU");
+    assert_eq!(stations.len(), 9, "4 units at 0.5 a segment: 8 segments, 9 stations");
+    assert!(near(stations[0], Vec3 { x: 0.0, y: 0.0, z: 0.5 }) && near(stations[8], Vec3 { x: 4.0, y: 0.0, z: 0.5 }));
+    for k in 1..8 {
+        let swing = stations[k].y;
+        let side = if k % 2 == 1 { 1.0 } else { -1.0 };
+        assert!(swing * side > 0.0, "kink {k} swings to its side: {swing}");
+        assert!(stations[k].z > 0.5, "kink {k} lifts: {}", stations[k].z);
+        assert!(stations[k].x > stations[k - 1].x, "kinks stay in order along the line");
+    }
+    let later = sample(&w, &id, 0.07).parts["core"].2.clone().unwrap();
+    assert!(!near(later[3], stations[3]), "drawn again every bend_every");
+    let short = emit_to(&mut w, "chain", 1.0);
+    assert_eq!(sample(&w, &short, 0.0).parts["core"].2.as_ref().unwrap().len(), 5, "at least min_segments");
+    let long = emit_to(&mut w, "chain", 40.0);
+    assert_eq!(sample(&w, &long, 0.0).parts["core"].2.as_ref().unwrap().len(), 18, "at most stations");
+}
+
+#[test]
+fn a_layer_draws_its_leaders_line_and_randoms_with_its_own_look() {
+    let mut w = bolt(json!({}));
+    let id = emit_to(&mut w, "chain", 4.0);
+    let parts = sample(&w, &id, 0.03).parts;
+    assert_eq!(parts["core"].2, parts["halo"].2, "one bolt, two layers");
+    assert!(close(parts["halo"].1["alpha"], 0.5) && close(parts["core"].1["alpha"], 1.0));
+    let compiled = compile(&kinds(json!({"chain": {"clock": "engine", "max_alive": 1, "life": 1.0, "fade": {"in": 0, "out": 0},
+        "params": {"to": [0, 0, 0]}, "parts": {
+            "a": {"shape": {"kind": "ribbon", "source": "span", "stations": 6, "to": "$to", "jag": {}}, "bend": 0.4,
+                "width": {"value": 0.1, "jitter": {"amount": 0.05, "every": 0.1, "per_station": true}}},
+            "b": {"shape": {"kind": "layer", "of": "a"}, "width": {"value": 0.3, "jitter": {"amount": 0.15, "every": 0.1, "per_station": true}}}}}})),
+        &BTreeMap::new()).unwrap();
+    let table = eval::Table(&compiled.texels);
+    let parts = &compiled.kinds[0].parts;
+    assert_eq!(parts[0].random_part, parts[1].random_part);
+    let instance = |part: u32| eval::Instance { params: &[], seed: 7, part, index: 0, count: 1 };
+    for station in 0..6 {
+        let a = table.channel_at(parts[0].address, layout::S_WIDTH, 0.3, 0.5, station, &instance(parts[0].random_part));
+        let b = table.channel_at(parts[1].address, layout::S_WIDTH, 0.3, 0.5, station, &instance(parts[1].random_part));
+        assert!(close(a * 3.0, b), "station {station}: the layer's width jitters with the core's ({a}, {b})");
+    }
+}
+
+#[test]
+fn branches_leave_from_their_parents_kinks_in_the_frame_of_that_line() {
+    let mut w = bolt(json!({}));
+    let id = emit_to(&mut w, "chain", 4.0);
+    let parts = sample(&w, &id, 0.02).parts;
+    let core = parts["core"].2.clone().unwrap();
+    // Instance 0 of the forks: at 0.2 of 8 segments, kink 2 (round 1.6), which swings to -y.
+    let fork = parts["forks"].2.clone().unwrap();
+    assert!(near(fork[0], core[2]), "{:?} {:?}", fork[0], core[2]);
+    assert!(near(parts["forks"].0, core[2]), "a branch's point is its root");
+    let tip = fork[fork.len() - 1];
+    assert!(close(tip.x - core[2].x, 0.5) && close(tip.y - core[2].y, -0.3), "left is the side its kink swings to: {tip:?}");
+}
+
+#[test]
+fn a_reveal_folds_the_stations_past_its_front_without_moving_the_kinks() {
+    let mut w = bolt(json!({"core": {"shape": {"kind": "ribbon", "source": "span", "stations": 9, "to": "$to", "bend_every": 1,
+        "jag": {"slide": 0.4}}, "bend": 0.4, "reveal": {"keys": [[0, 0], [1, 1]]}}}));
+    let id = emit_to(&mut w, "chain", 4.0);
+    let whole = sample(&w, &id, 0.999).parts["core"].2.clone().unwrap();
+    let half = sample(&w, &id, 0.5).parts["core"].2.clone().unwrap();
+    assert!(near(half[1], whole[1]) && near(half[3], whole[3]), "kinks behind the front stay where they are");
+    assert!(near(half[5], half[8]), "stations past the front sit on it");
+    assert!(half[8].x > whole[3].x && half[8].x < whole[5].x + 0.5, "the front is about halfway: {:?}", half[8]);
+    let forks = sample(&w, &id, 0.1).parts;
+    assert!(close(forks["forks"].1["alpha"], 0.0), "a branch waits for the reveal to reach its root");
+}
+
+#[test]
+fn spread_values_share_a_range_between_instances() {
+    let mut w = world(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "count": 4, "size": {"spread": [0, 4]}})));
+    let id = w.emit("k", &at(0.0, 0.0, 0.0)).unwrap();
+    assert!(close(channel(&w, &id, 0.0, "width"), 0.0), "instance 0 of 4 starts the spread");
+    let compiled = compile(&kinds(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "count": 4, "size": {"spread": [0, 4]}}))), &BTreeMap::new()).unwrap();
+    let table = eval::Table(&compiled.texels);
+    let part = compiled.kinds[0].parts[0].address;
+    let sizes: Vec<f64> = (0..4).map(|index| table.channel(part, layout::S_WIDTH, 0.0, 0.0, &eval::Instance { params: &[], seed: 1, part: 0, index, count: 4 })).collect();
+    assert_eq!(sizes, vec![0.0, 1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn jags_layers_and_branches_explain_what_is_wrong() {
+    let span = |extra: Value| {
+        let mut shape = json!({"kind": "ribbon", "source": "span", "stations": 8, "to": {"forward": 2}});
+        if let (Value::Object(shape), Value::Object(extra)) = (&mut shape, extra) {
+            shape.extend(extra);
+        }
+        shape
+    };
+    let error = compile_error(one(json!({"shape": span(json!({})), "lift": 0.2})));
+    assert!(error.contains("give the shape a \"jag\""), "{error}");
+    let error = compile_error(one(json!({"shape": {"kind": "ribbon", "source": "trail", "stations": 8, "jag": {}}})));
+    assert!(error.contains("shape a span ribbon"), "{error}");
+    let error = compile_error(one(json!({"shape": span(json!({"jag": {"swing": [1, 0.5]}}))})));
+    assert!(error.contains("min at most max"), "{error}");
+    let error = compile_error(one(json!({"shape": span(json!({"min_segments": 8}))})));
+    assert!(error.contains("min_segments is 1 to stations - 1"), "{error}");
+    let error = compile_error(one(json!({"shape": span(json!({"plane": "upright"}))})));
+    assert!(error.contains("\"camera\" (facing it) or \"ground\""), "{error}");
+    let error = compile_error(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "size": {"value": 1, "jitter": {"amount": 1, "every": 1, "per_station": true}}})));
+    assert!(error.contains("this shape has none"), "{error}");
+    let two = |a: Value, b: Value| json!({"k": {"clock": "engine", "max_alive": 1, "life": 1.0, "fade": {"in": 0, "out": 0}, "parts": {"a": a, "b": b}}});
+    let line = json!({"shape": span(json!({"jag": {}})), "bend": 0.3});
+    let error = compile_error(two(line.clone(), json!({"shape": {"kind": "layer", "of": "a"}, "bend": 0.1})));
+    assert!(error.contains("\"bend\" is the leader's"), "{error}");
+    let error = compile_error(two(line.clone(), json!({"shape": {"kind": "layer", "of": "c"}})));
+    assert!(error.contains("not a part of this kind"), "{error}");
+    let error = compile_error(two(json!({"shape": span(json!({}))}), json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}})));
+    assert!(error.contains("with a \"jag\""), "{error}");
+    let error = compile_error(two(line, json!({"shape": {"kind": "quad", "plane": "camera"}, "branch": {"of": "a", "at": 0.5}, "offset": {"up": 1}})));
+    assert!(error.contains("takes no \"offset\""), "{error}");
+}

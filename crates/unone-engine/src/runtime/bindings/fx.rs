@@ -108,9 +108,16 @@ impl IntoLua for Sample {
         table.set("ended_at", sample.ended_at)?;
         table.set("fade", sample.fade)?;
         let parts = lua.create_table()?;
-        for (name, (point, channels)) in sample.parts {
+        for (name, (point, channels, stations)) in sample.parts {
             let part = lua.create_table()?;
             part.set("point", Xyz(point))?;
+            if let Some(stations) = stations {
+                let list = lua.create_table()?;
+                for (i, station) in stations.into_iter().enumerate() {
+                    list.set(i + 1, Xyz(station))?;
+                }
+                part.set("stations", list)?;
+            }
             for (channel, value) in channels {
                 part.set(channel, value)?;
             }

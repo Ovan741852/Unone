@@ -8,9 +8,11 @@ use crate::Vec3;
 pub(crate) struct Instance<'a> {
     pub params: &'a [f64],
     pub seed: u32,
-    /// The part's number among all kinds' parts (`kind * MAX_FX_PARTS + part`).
+    /// The part number its random values are drawn with (`kind * MAX_FX_PARTS + part`; a layer's leader's).
     pub part: u32,
     pub index: u32,
+    /// The part's instance count, for spread values.
+    pub count: u32,
 }
 
 /// The piece's frame: its point, and forward, left and up as world directions.
@@ -20,6 +22,8 @@ pub(crate) struct Frame {
     pub forward: Vec3,
     pub left: Vec3,
     pub up: Vec3,
+    /// The project's up, which a branch's frame does not turn.
+    pub world_up: Vec3,
 }
 
 pub(crate) fn add(a: Vec3, b: Vec3) -> Vec3 {
@@ -31,16 +35,45 @@ pub(crate) fn sub(a: Vec3, b: Vec3) -> Vec3 {
 pub(crate) fn scale(a: Vec3, k: f64) -> Vec3 {
     Vec3 { x: a.x * k, y: a.y * k, z: a.z * k }
 }
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+fn mix(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+    add(a, scale(sub(b, a), t))
+}
+/// `v` made one long, or `fallback` when it is too short to have a direction.
+fn unit(v: Vec3, fallback: Vec3) -> Vec3 {
+    let length = dot(v, v).sqrt();
+    if length > 1e-6 { scale(v, 1.0 / length) } else { fallback }
+}
+
+/// Random salts of a jag's kink k: its swing share, its lift share and its slide.
+const SALT_SWING: u32 = 16384;
+const SALT_LIFT: u32 = 16448;
+const SALT_SLIDE: u32 = 16512;
+
+/// A jag's axes for the line `d`: the swing across it on the ground (the frame's left as it nears vertical) and the
+/// lift, which is up for a level line.
+pub(crate) fn jag_axes(d: Vec3, frame: &Frame) -> (Vec3, Vec3) {
+    let across = add(cross(frame.world_up, d), scale(frame.left, 0.05 * dot(d, d).sqrt()));
+    let swing = unit(across, frame.left);
+    (swing, unit(cross(d, swing), frame.world_up))
+}
 
 impl Frame {
     /// `facing` radians anticlockwise about up, 0 along +x.
     pub fn new(origin: Vec3, facing: f64, z_up: bool) -> Self {
         let (s, c) = facing.sin_cos();
         if z_up {
-            Self { origin, forward: Vec3 { x: c, y: s, z: 0.0 }, left: Vec3 { x: -s, y: c, z: 0.0 }, up: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }
+            let up = Vec3 { x: 0.0, y: 0.0, z: 1.0 };
+            Self { origin, forward: Vec3 { x: c, y: s, z: 0.0 }, left: Vec3 { x: -s, y: c, z: 0.0 }, up, world_up: up }
         } else {
             // up × forward, with forward turning from +x toward -z.
-            Self { origin, forward: Vec3 { x: c, y: 0.0, z: -s }, left: Vec3 { x: -s, y: 0.0, z: -c }, up: Vec3 { x: 0.0, y: 1.0, z: 0.0 } }
+            let up = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+            Self { origin, forward: Vec3 { x: c, y: 0.0, z: -s }, left: Vec3 { x: -s, y: 0.0, z: -c }, up, world_up: up }
         }
     }
     pub fn direction(&self, forward: f64, left: f64, up: f64) -> Vec3 {
@@ -60,12 +93,18 @@ impl Table<'_> {
         match texel[0] as u32 {
             1 => instance.params.get(texel[1] as usize).copied().unwrap_or(0.0),
             2 => texel[1] + (texel[2] - texel[1]) * random(instance.seed, instance.part, instance.index, texel[3] as u32, 0),
+            3 => texel[1] + (texel[2] - texel[1]) * f64::from(instance.index) / f64::from(instance.count.max(1)),
             _ => texel[1],
         }
     }
 
     /// A scalar channel of the part at `address`, at `age` seconds and `u` along a ribbon (0 head, 1 tail).
     pub fn channel(&self, part: usize, slot: usize, age: f64, u: f64, instance: &Instance) -> f64 {
+        self.channel_at(part, slot, age, u, 0, instance)
+    }
+
+    /// The same at station `station` of a ribbon or ring, which per-station jitter draws for.
+    pub fn channel_at(&self, part: usize, slot: usize, age: f64, u: f64, station: u32, instance: &Instance) -> f64 {
         let entry = self.texel(part + PART_HEADER + POINTS + slot);
         if entry[0] < 0.0 {
             return entry[1];
@@ -116,7 +155,8 @@ impl Table<'_> {
         }
         if let Some([amount, every, salt, _]) = jitter {
             let bucket = (age / every).floor().max(0.0) as u32;
-            v += amount * (2.0 * random(instance.seed, instance.part, instance.index, salt as u32, bucket) - 1.0);
+            let salt = if mods & MOD_PER_STATION != 0 { salt as u32 + 65536 * (station + 1) } else { salt as u32 };
+            v += amount * (2.0 * random(instance.seed, instance.part, instance.index, salt, bucket) - 1.0);
         }
         if let Some((first, n)) = over {
             v *= self.along(first, n, u);
@@ -226,6 +266,112 @@ impl Table<'_> {
             return sub(add(start, scale(velocity, moved)), scale(frame.up, fallen));
         }
         start
+    }
+
+    /// The segments of span ribbon `part` between `start` and `to`: `stations - 1`, or by `segment_length`.
+    pub fn segments(&self, part: usize, start: Vec3, to: Vec3) -> u32 {
+        let most = (self.header(part, 0)[2] as u32).saturating_sub(1).max(1);
+        let length = self.header(part, 3)[3];
+        if length <= 0.0 {
+            return most;
+        }
+        let least = (self.header(part, 4)[0] as u32).clamp(1, most);
+        let d = sub(to, start);
+        ((dot(d, d).sqrt() / length).ceil() as u32).clamp(least, most)
+    }
+
+    fn bucket(&self, part: usize, age: f64) -> u32 {
+        (age.max(0.0) / self.header(part, 1)[2]).floor() as u32
+    }
+
+    /// How far along its line station k of n sits, 0 to 1: a jag's kinks slide by `jag.slide`, others are even.
+    pub fn place(&self, part: usize, k: u32, n: u32, age: f64, instance: &Instance) -> f64 {
+        if k == 0 {
+            return 0.0;
+        }
+        if k >= n {
+            return 1.0;
+        }
+        let slide = if self.header(part, 0)[3] as u32 & FLAG_JAG != 0 { self.header(part, 4)[3] } else { 0.0 };
+        let r = random(instance.seed, instance.part, instance.index, SALT_SLIDE + k, self.bucket(part, age));
+        (f64::from(k) + (r - 0.5) * slide) / f64::from(n)
+    }
+
+    /// Station k of n of a jagged span ribbon on its whole line (a reveal does not move it).
+    pub fn kink(&self, part: usize, k: u32, n: u32, age: f64, instance: &Instance, frame: &Frame) -> Vec3 {
+        let start = self.path(part, age, instance, frame);
+        let to = self.point(part, POINT_SPAN_TO, age, instance, frame);
+        if k == 0 {
+            return start;
+        }
+        if k >= n {
+            return to;
+        }
+        let t = self.place(part, k, n, age, instance);
+        let d = sub(to, start);
+        let (swing, lift_axis) = jag_axes(d, frame);
+        let bucket = self.bucket(part, age);
+        let share = |row: [f64; 4], first: usize, salt: u32| {
+            row[first] + (row[first + 1] - row[first]) * random(instance.seed, instance.part, instance.index, salt + k, bucket)
+        };
+        let [_, swing_min, swing_max, _] = self.header(part, 4);
+        let lift_row = self.header(part, 5);
+        let swell = (std::f64::consts::PI * t).sin().max(0.0).powf(lift_row[2]);
+        let side = if k % 2 == 1 { 1.0 } else { -1.0 };
+        let bend = self.channel_at(part, S_BEND, age, t, k, instance) * swell * share([0.0, swing_min, swing_max, 0.0], 1, SALT_SWING);
+        let lift = self.channel_at(part, S_LIFT, age, t, k, instance) * swell * share(lift_row, 0, SALT_LIFT);
+        let mut p = add(add(add(start, scale(d, t)), scale(swing, side * bend)), scale(lift_axis, lift));
+        let height = dot(p, frame.world_up);
+        if height < lift_row[3] {
+            p = add(p, scale(frame.world_up, lift_row[3] - height));
+        }
+        p
+    }
+
+    /// The stations a span ribbon is drawn through, when the CPU can place them: with a jag, or with no bend. Stations
+    /// past its `reveal` sit on the front.
+    pub fn stations(&self, part: usize, age: f64, instance: &Instance, frame: &Frame) -> Option<Vec<Vec3>> {
+        let flags = self.header(part, 0)[3] as u32;
+        if flags & FLAG_SPAN == 0 {
+            return None;
+        }
+        let jag = flags & FLAG_JAG != 0;
+        if !jag && self.texel(part + PART_HEADER + POINTS + S_BEND)[0] >= 0.0 {
+            return None;
+        }
+        let start = self.path(part, age, instance, frame);
+        let to = self.point(part, POINT_SPAN_TO, age, instance, frame);
+        let n = self.segments(part, start, to);
+        let station = |k: u32| if jag { self.kink(part, k, n, age, instance, frame) } else { mix(start, to, f64::from(k) / f64::from(n)) };
+        let front = self.channel(part, S_REVEAL, age, 0.0, instance).clamp(0.0, 1.0);
+        let places: Vec<f64> = (0..=n).map(|k| self.place(part, k, n, age, instance)).collect();
+        let shown = places.iter().rposition(|place| *place <= front).unwrap_or(0) as u32;
+        let tip = if shown >= n {
+            to
+        } else {
+            let (a, b) = (places[shown as usize], places[shown as usize + 1]);
+            mix(station(shown), station(shown + 1), if b > a { (front - a) / (b - a) } else { 0.0 })
+        };
+        Some((0..=n).map(|k| if k <= shown { station(k) } else { tip }).collect())
+    }
+
+    /// The frame a branch is measured in: at its parent's station, along the parent's line, its left the side that
+    /// station swings to and its up the parent's lift axis; and whether the parent's reveal has not reached it yet.
+    pub fn branch_frame(&self, part: usize, age: f64, instance: &Instance, frame: &Frame) -> (Frame, bool) {
+        let [_, parent, count, _] = self.header(part, 3);
+        let parent = parent as usize;
+        let count = (count as u32).max(1);
+        let line = Instance { part: self.header(parent, 3)[0] as u32, index: instance.index % count, count, ..*instance };
+        let start = self.path(parent, age, &line, frame);
+        let to = self.point(parent, POINT_SPAN_TO, age, &line, frame);
+        let n = self.segments(parent, start, to);
+        let k = (self.channel(part, S_AT, age, 0.0, instance).clamp(0.0, 1.0) * f64::from(n)).round() as u32;
+        let hidden = self.place(parent, k, n, age, &line) > self.channel(parent, S_REVEAL, age, 0.0, &line).clamp(0.0, 1.0) + 1e-9;
+        let d = sub(to, start);
+        let (swing, lift) = jag_axes(d, frame);
+        let left = if k > 0 && k < n && k.is_multiple_of(2) { scale(swing, -1.0) } else { swing };
+        let root = self.kink(parent, k, n, age, &line, frame);
+        (Frame { origin: root, forward: unit(d, frame.forward), left, up: lift, world_up: frame.world_up }, hidden)
     }
 }
 

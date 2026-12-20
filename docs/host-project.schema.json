@@ -458,6 +458,23 @@
       ],
       "type": "string"
     },
+    "FxBranch": {
+      "additionalProperties": false,
+      "description": "A part that leaves from a station of span ribbon `of`: station `round(at * n)` of its n segments (0 its start, 1 its\nend). The part's relative points are measured from there, in the frame of that line.",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/FxChannel"
+        },
+        "of": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "of",
+        "at"
+      ],
+      "type": "object"
+    },
     "FxChannel": {
       "anyOf": [
         {
@@ -479,7 +496,7 @@
           "type": "object"
         }
       ],
-      "description": "A number or colour over age: a number, \"$param\", [x, y, z], {\"random\": [min, max]}, or {\"value\" | \"keys\" | \"speed\": ..., \"loop\"?, \"wave\"?, \"jitter\"?, \"over_length\"?}. Keys are [[age in seconds, value, ease?], ...]."
+      "description": "A number or colour over age: a number, \"$param\", [x, y, z], {\"random\": [min, max]}, {\"spread\": [first, end]}, or {\"value\" | \"keys\" | \"speed\": ..., \"loop\"?, \"wave\"?, \"jitter\"?, \"over_length\"?}. Keys are [[age in seconds, value, ease?], ...]."
     },
     "FxEase": {
       "oneOf": [
@@ -537,6 +554,60 @@
         "in",
         "out"
       ],
+      "type": "object"
+    },
+    "FxJag": {
+      "additionalProperties": false,
+      "description": "A span ribbon whose kinks swing to alternate sides, and lift, each by a random share drawn per kink.",
+      "properties": {
+        "floor": {
+          "description": "The lowest height a kink may have along the project's up axis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lift": {
+          "description": "The share of `lift` each kink lifts by, drawn in [min, max] (default: `swing`).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "slide": {
+          "description": "How far a kink may slide along the line, as a share of a segment (0 to 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "swell": {
+          "description": "The power of the swell `sin(pi * u)` that holds the ends still (default 1; below 1 is fuller).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "swing": {
+          "description": "The share of `bend` each kink swings by, drawn in [min, max] (default [0.4, 1]).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "FxKind": {
@@ -699,6 +770,17 @@
             }
           ]
         },
+        "branch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxBranch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Starts the part at a station of another span ribbon of the kind."
+        },
         "color": {
           "anyOf": [
             {
@@ -747,6 +829,17 @@
             }
           ]
         },
+        "lift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far a jag lifts its kinks along its lift axis (span ribbons with a `jag`)."
+        },
         "material": {
           "$ref": "#/$defs/FxMaterial"
         },
@@ -780,6 +873,17 @@
               "type": "null"
             }
           ]
+        },
+        "reveal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxChannel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of a span ribbon is drawn, 0 to 1 from its start; the rest folds onto the front."
         },
         "ripple": {
           "anyOf": [
@@ -1259,9 +1363,37 @@
               "format": "double",
               "type": "number"
             },
+            "jag": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FxJag"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Kinks that swing to alternate sides (span ribbons); without it `bend` scatters them as seen from the camera."
+            },
             "kind": {
               "const": "ribbon",
               "type": "string"
+            },
+            "min_segments": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "plane": {
+              "$ref": "#/$defs/FxPlane",
+              "description": "`camera` (default) or `ground`: the width lies across the line on the ground."
+            },
+            "segment_length": {
+              "description": "A span ribbon of `ceil(length / segment_length)` segments, from `min_segments` to `stations - 1`.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "sheet": {
               "anyOf": [
@@ -1300,6 +1432,24 @@
             "kind",
             "stations",
             "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Another part's shape, drawn again with its own look: the same line or outline, path and random values.",
+          "properties": {
+            "kind": {
+              "const": "layer",
+              "type": "string"
+            },
+            "of": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "of"
           ],
           "type": "object"
         }

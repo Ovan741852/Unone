@@ -53,8 +53,10 @@ pub struct FxSample {
     pub age: f64,
     pub ended_at: Option<f64>,
     pub fade: f64,
-    /// Per part: its point, and the channels its shape reads, by name.
-    pub parts: BTreeMap<String, (Vec3, BTreeMap<&'static str, f64>)>,
+    /// Per part: its point, the channels its shape reads, by name, and a span ribbon's stations when the CPU can place
+    /// them (with a jag, or with no bend): those of its first instance.
+    #[allow(clippy::type_complexity)]
+    pub parts: BTreeMap<String, (Vec3, BTreeMap<&'static str, f64>, Option<Vec<Vec3>>)>,
 }
 
 /// Per kind: how many pieces live, and a hash of their inputs.
@@ -499,19 +501,29 @@ impl FxWorld {
         let fade = eval::fade(age, kind.fade_in, death);
         let table = Table(&self.program.texels);
         let mut parts = BTreeMap::new();
-        for (index, part) in kind.parts.iter().enumerate() {
-            let instance = Instance { params: &piece.params, seed: piece.seed, part: (piece.kind * MAX_FX_PARTS + index) as u32, index: 0 };
+        for part in &kind.parts {
+            let count = table.header(part.address, 0)[1] as u32;
+            let instance = Instance { params: &piece.params, seed: piece.seed, part: part.random_part, index: 0, count };
             let (origin, facing) = if part.world { (piece.birth_point, piece.birth_facing) } else { (piece.point, piece.facing) };
-            let frame = Frame::new(origin, facing, self.z_up());
+            let mut frame = Frame::new(origin, facing, self.z_up());
+            let mut shown = 1.0;
+            if part.parent.is_some() {
+                let (branch, hidden) = table.branch_frame(part.address, age, &instance, &frame);
+                frame = branch;
+                if hidden {
+                    shown = 0.0;
+                }
+            }
             let point = table.path(part.address, age, &instance, &frame);
             let mut channels = BTreeMap::new();
             for (name, slot) in sampled_channels(part.shape) {
                 channels.insert(*name, table.channel(part.address, *slot, age, 0.0, &instance));
             }
             if let Some(alpha) = channels.get_mut("alpha") {
-                *alpha *= fade;
+                *alpha *= fade * shown;
             }
-            parts.insert(part.name.clone(), (point, channels));
+            let stations = table.stations(part.address, age, &instance, &frame);
+            parts.insert(part.name.clone(), (point, channels, stations));
         }
         Ok(Some(FxSample { age, ended_at: death.map(|(_, end)| end), fade, parts }))
     }
@@ -703,6 +715,6 @@ fn sampled_channels(shape: u32) -> &'static [(&'static str, usize)] {
             &[("alpha", S_ALPHA), ("radius", S_RADIUS), ("width", S_WIDTH), ("start", S_START), ("sweep", S_SWEEP), ("ripple", S_RIPPLE)]
         }
         s if s == SHAPE_DISC => &[("alpha", S_ALPHA), ("radius", S_RADIUS), ("start", S_START), ("sweep", S_SWEEP)],
-        _ => &[("alpha", S_ALPHA), ("width", S_WIDTH), ("length", S_LENGTH), ("bend", S_BEND)],
+        _ => &[("alpha", S_ALPHA), ("width", S_WIDTH), ("length", S_LENGTH), ("bend", S_BEND), ("lift", S_LIFT), ("reveal", S_REVEAL)],
     }
 }

@@ -6,13 +6,13 @@ import {InstanceTransfer,InstanceReceiver} from '../shared/instance-transfer.mjs
 
 const base64=floats=>Buffer.from(new Float32Array(floats).buffer).toString('base64');
 // A table with two kinds: "a" has a quad part of two instances at texel 3, "b" a ring of 16 segments at texel 60.
-function table(layout=1){
+function table(layout=2){
   const texels=new Array(64*4).fill(0);
   texels.splice(0,12,layout,2,2,0, 3,0,0,0, 60,1,0,0);
   texels.splice(3*4,4,0,2,1,0);texels.splice(60*4,4,1,1,16,0);
   return texels;
 }
-function world({members=[0,2,2,1,0,2,1],membersRevision=1,clocks=[1.5,2],layout=1}={}){
+function world({members=[0,2,2,1,0,2,1],membersRevision=1,clocks=[1.5,2],layout=2}={}){
   return {time_seconds:1,frame:60,
     fx_kinds:{a:{parts:{glow:{shape:{kind:'quad',plane:'camera'}}}},b:{parts:{ring:{shape:{kind:'ring'},material:{blend:'additive'}}}}},
     fx_draw:{format:'fx-rows-v1',z_up:false,clocks,
@@ -30,7 +30,8 @@ test('each part draws its kind\'s pieces as instances, and unchanged bytes are n
   assert.equal(quad.geometry.attributes.position.count,8,'two instances of four corners');
   assert.equal(ring.geometry.attributes.position.count,34,'17 segment edges, inner and outer');
   assert.equal(ring.material.blending,THREE.AdditiveBlending);assert.equal(quad.material.blending,THREE.NormalBlending);
-  assert.equal(quad.material.uniforms.fxPart.value,3);assert.equal(ring.material.uniforms.fxPartNumber.value,8,'kind 1, part 0');
+  assert.equal(quad.material.uniforms.fxPart.value,3);assert.equal(ring.material.uniforms.fxPart.value,60);
+  assert.equal(ring.material.uniforms.fxPartNumber,undefined,'the random part is read from the table: a layer draws its leader\'s');
   assert.equal(quad.material.uniforms.fxClocks.value[1].x,2);
   assert.ok(quad.visible&&ring.visible);
   const before=fx.metrics();
@@ -65,7 +66,7 @@ test('every part\'s program is compiled in the background before its first piece
 
 test('a table of another layout is refused, and only fragment-only shader materials shade parts',()=>{
   const fx=createFxRenderer(THREE,new THREE.Scene(),{textureFor:()=>null});
-  assert.throws(()=>fx.draw(world({layout:2}),new Map()),/FX_TRANSPORT_INVALID: layout 2/);
+  assert.throws(()=>fx.draw(world({layout:1}),new Map()),/FX_TRANSPORT_INVALID: layout 1/);
   const fragment='vec4 unoneShade(vec2 uv, vec4 color){return color*fxParam(0)*fx_age;}';
   assert.match(fxFragmentSource('glow',{fragment,uniforms:{power:1}}),/uniform float power;/);
   assert.throws(()=>fxFragmentSource('glow',{fragment,vertex:'vec4 unoneVertex(vec3 p, mat4 m){return vec4(p,1.0);}'}),/FX_SHADER_UNSUPPORTED/);
@@ -74,7 +75,9 @@ test('a table of another layout is refused, and only fragment-only shader materi
 
 test('each part compiles only its own shape, path and flags',()=>{
   const texels=table();texels.splice(60*4+3,1,16+1);texels.splice(62*4,2,4,3);
-  assert.deepEqual(fxPartDefines(texels,60),{FX_SHAPE:1,FX_PLANE:0,FX_PATH:4,FX_EASE:3,FX_SHEET:0,FX_WORLD:1,FX_ALIGN:0,FX_SWEEP_MIDDLE:0,FX_ANCHOR_BOTTOM:0,FX_SPAN:1});
+  assert.deepEqual(fxPartDefines(texels,60),{FX_SHAPE:1,FX_PLANE:0,FX_PATH:4,FX_EASE:3,FX_SHEET:0,FX_WORLD:1,FX_ALIGN:0,FX_SWEEP_MIDDLE:0,FX_ANCHOR_BOTTOM:0,FX_SPAN:1,FX_JAG:0,FX_BRANCH:0});
+  texels.splice(60*4+3,1,16+32+64);
+  assert.deepEqual([fxPartDefines(texels,60).FX_JAG,fxPartDefines(texels,60).FX_BRANCH],[1,1],'a jag and a branch have code of their own');
   const scene=new THREE.Scene();createFxRenderer(THREE,scene,{textureFor:()=>null}).draw(world(),new Map());
   assert.equal(scene.children[0].material.defines.FX_SHAPE,0);assert.equal(scene.children[1].material.defines.FX_SHAPE,1);
   assert.match(FX_VERTEX,/for\(int s=0;s<fxSlots;s\+\+\)C\[s\]=fxChannel/,'one channel call, in a loop the compiler keeps');

@@ -120,6 +120,47 @@ pub struct FxPart {
     pub length: Option<FxChannel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bend: Option<FxChannel>,
+    /// How far a jag lifts its kinks along its lift axis (span ribbons with a `jag`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<FxChannel>,
+    /// How much of a span ribbon is drawn, 0 to 1 from its start; the rest folds onto the front.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal: Option<FxChannel>,
+    /// Starts the part at a station of another span ribbon of the kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<FxBranch>,
+}
+
+/// A part that leaves from a station of span ribbon `of`: station `round(at * n)` of its n segments (0 its start, 1 its
+/// end). The part's relative points are measured from there, in the frame of that line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FxBranch {
+    pub of: String,
+    pub at: FxChannel,
+}
+
+/// A span ribbon whose kinks swing to alternate sides, and lift, each by a random share drawn per kink.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FxJag {
+    /// The share of `bend` each kink swings by, drawn in [min, max] (default [0.4, 1]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<[f64; 2]>,
+    /// The share of `lift` each kink lifts by, drawn in [min, max] (default: `swing`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<[f64; 2]>,
+    /// How far a kink may slide along the line, as a share of a segment (0 to 1).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub slide: f64,
+    /// The power of the swell `sin(pi * u)` that holds the ends still (default 1; below 1 is fuller).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swell: Option<f64>,
+    /// The lowest height a kink may have along the project's up axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor: Option<f64>,
 }
 
 fn one() -> u32 {
@@ -257,11 +298,31 @@ pub enum FxShape {
         to: Option<FxPoint>,
         #[serde(default = "bend_every", skip_serializing_if = "is_bend_every")]
         bend_every: f64,
+        /// `camera` (default) or `ground`: the width lies across the line on the ground.
+        #[serde(default = "camera", skip_serializing_if = "is_camera")]
+        plane: FxPlane,
+        /// Kinks that swing to alternate sides (span ribbons); without it `bend` scatters them as seen from the camera.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jag: Option<FxJag>,
+        /// A span ribbon of `ceil(length / segment_length)` segments, from `min_segments` to `stations - 1`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segment_length: Option<f64>,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        min_segments: u32,
         #[serde(default, skip_serializing_if = "is_default")]
         uv: FxUv,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<FxSheet>,
     },
+    /// Another part's shape, drawn again with its own look: the same line or outline, path and random values.
+    Layer { of: String },
+}
+
+fn camera() -> FxPlane {
+    FxPlane::Camera
+}
+fn is_camera(plane: &FxPlane) -> bool {
+    *plane == FxPlane::Camera
 }
 
 fn segments() -> u32 {
@@ -287,11 +348,13 @@ impl FxShape {
             Self::Ring { .. } => "ring",
             Self::Disc { .. } => "disc",
             Self::Ribbon { .. } => "ribbon",
+            Self::Layer { .. } => "layer",
         }
     }
     pub fn sheet(&self) -> Option<FxSheet> {
         match self {
             Self::Quad { sheet, .. } | Self::Ring { sheet, .. } | Self::Disc { sheet, .. } | Self::Ribbon { sheet, .. } => *sheet,
+            Self::Layer { .. } => None,
         }
     }
 }
@@ -447,6 +510,8 @@ pub enum FxValue {
     Param(String),
     Vector(Vec<f64>),
     Random(f64, f64),
+    /// From the first to the second by instance: `a + (b - a) * index / count`.
+    Spread(f64, f64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -475,6 +540,8 @@ pub struct FxWave {
 pub struct FxJitter {
     pub amount: f64,
     pub every: f64,
+    /// Drawn again at every station of a ribbon (every segment end of a ring), not once for the part.
+    pub per_station: bool,
 }
 
 /// A number (or colour) over age, as `parse` read it; `source` is what the scene wrote.
@@ -489,7 +556,7 @@ pub struct FxChannel {
     pub over_length: Option<Vec<(f64, f64)>>,
 }
 
-const CHANNEL_FORMS: &str = "a channel is a number, \"$param\", [x, y, z], {\"random\": [min, max]}, or an object with one of \
+const CHANNEL_FORMS: &str = "a channel is a number, \"$param\", [x, y, z], {\"random\": [min, max]}, {\"spread\": [first, end]}, or an object with one of \
 \"value\", \"keys\" or \"speed\" and optional \"loop\", \"wave\", \"jitter\", \"over_length\"";
 
 fn number(value: &Value, what: &str) -> Result<f64, String> {
@@ -514,6 +581,10 @@ impl FxValue {
                 let pair = object["random"].as_array().filter(|pair| pair.len() == 2).ok_or("\"random\" takes [min, max]")?;
                 Ok(Self::Random(number(&pair[0], "random's min")?, number(&pair[1], "random's max")?))
             }
+            Value::Object(object) if object.len() == 1 && object.contains_key("spread") => {
+                let pair = object["spread"].as_array().filter(|pair| pair.len() == 2).ok_or("\"spread\" takes [first, past last]")?;
+                Ok(Self::Spread(number(&pair[0], "spread's first")?, number(&pair[1], "spread's end")?))
+            }
             _ => Err(CHANNEL_FORMS.to_string()),
         }
     }
@@ -523,7 +594,7 @@ impl FxChannel {
     pub fn parse(source: &Value) -> Result<Self, String> {
         let plain = |base| Self { source: source.clone(), base, looped: None, wave: None, jitter: None, over_length: None };
         let Value::Object(object) = source else { return Ok(plain(FxBase::Value(FxValue::parse(source)?))) };
-        if object.contains_key("random") {
+        if object.contains_key("random") || object.contains_key("spread") {
             return Ok(plain(FxBase::Value(FxValue::parse(source)?)));
         }
         if let Some(key) =
@@ -607,16 +678,21 @@ impl FxChannel {
         let jitter = match object.get("jitter") {
             None => None,
             Some(Value::Object(jitter)) => {
-                if let Some(key) = jitter.keys().find(|key| !["amount", "every"].contains(&key.as_str())) {
-                    return Err(format!("jitter has amount and every, not \"{key}\""));
+                if let Some(key) = jitter.keys().find(|key| !["amount", "every", "per_station"].contains(&key.as_str())) {
+                    return Err(format!("jitter has amount, every and per_station, not \"{key}\""));
                 }
                 let every = field(jitter, "every", None, "jitter")?;
                 if every <= 0.0 {
                     return Err("jitter.every is seconds and must be above 0".into());
                 }
-                Some(FxJitter { amount: field(jitter, "amount", None, "jitter")?, every })
+                let per_station = match jitter.get("per_station") {
+                    None => false,
+                    Some(Value::Bool(on)) => *on,
+                    Some(other) => return Err(format!("jitter.per_station is true or false, not {other}")),
+                };
+                Some(FxJitter { amount: field(jitter, "amount", None, "jitter")?, every, per_station })
             }
-            Some(_) => return Err("\"jitter\" takes {\"amount\", \"every\"}".into()),
+            Some(_) => return Err("\"jitter\" takes {\"amount\", \"every\", \"per_station\"?}".into()),
         };
         let over_length = match object.get("over_length") {
             None => None,
@@ -675,7 +751,7 @@ impl schemars::JsonSchema for FxChannel {
     }
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
-            "description": "A number or colour over age: a number, \"$param\", [x, y, z], {\"random\": [min, max]}, or {\"value\" | \"keys\" | \"speed\": ..., \"loop\"?, \"wave\"?, \"jitter\"?, \"over_length\"?}. Keys are [[age in seconds, value, ease?], ...].",
+            "description": "A number or colour over age: a number, \"$param\", [x, y, z], {\"random\": [min, max]}, {\"spread\": [first, end]}, or {\"value\" | \"keys\" | \"speed\": ..., \"loop\"?, \"wave\"?, \"jitter\"?, \"over_length\"?}. Keys are [[age in seconds, value, ease?], ...].",
             "anyOf": [
                 {"type": "number"},
                 {"type": "string", "pattern": "^\\$"},

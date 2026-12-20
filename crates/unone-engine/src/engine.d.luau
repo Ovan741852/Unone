@@ -135,7 +135,7 @@ export type Geometry3DApi = {
 -- a piece is emitted once and the engine draws it from its age.
 export type FxParams = {[string]: number | Vec3}
 export type FxEmit = {at: Vec3, facing: number?, params: FxParams?, seed: number?}
-export type FxPartSample = {point: Vec3, alpha: number, [string]: number | Vec3}
+export type FxPartSample = {point: Vec3, alpha: number, stations: {Vec3}?, [string]: number | Vec3 | {Vec3}}
 export type FxSample = {age: number, ended_at: number?, fade: number, parts: {[string]: FxPartSample}}
 export type FxStats = {alive: number, max: number, dropped: number, by_kind: {[string]: {alive: number, dropped: number}}}
 export type FxApi = {

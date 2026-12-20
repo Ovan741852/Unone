@@ -26,6 +26,10 @@ pub(crate) struct CompiledPart {
     pub shape: u32,
     pub trail: bool,
     pub world: bool,
+    /// The part number its random values are drawn with: its own, or its leader's for a layer.
+    pub random_part: u32,
+    /// For a branch, the place of its parent among the kind's parts.
+    pub parent: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,7 +77,7 @@ fn reads(shape: &FxShape, channel: &str) -> bool {
         "radius" | "start" | "sweep" => matches!(shape, FxShape::Ring { .. } | FxShape::Disc { .. }),
         "ripple" => matches!(shape, FxShape::Ring { .. }),
         "length" => matches!(shape, FxShape::Ribbon { source: FxRibbonSource::Trail, .. }),
-        "bend" => matches!(shape, FxShape::Ribbon { source: FxRibbonSource::Span, .. }),
+        "bend" | "reveal" | "lift" => matches!(shape, FxShape::Ribbon { source: FxRibbonSource::Span, .. }),
         _ => false,
     }
 }
@@ -91,13 +95,76 @@ const READERS: &[(&str, &str)] = &[
     ("ripple", "ring"),
     ("length", "trail ribbons (source \"trail\")"),
     ("bend", "span ribbons (source \"span\")"),
+    ("lift", "span ribbons with a \"jag\""),
+    ("reveal", "span ribbons (source \"span\")"),
 ];
+
+/// The fields a layer may give: its look. Everything else is its leader's.
+const LOOK: &str = "alpha, color, uv_scroll, frame, size, width, height, texture and material";
+
+/// The part a layer draws: its leader with the layer's look.
+fn layered(layer: &FxPart, leader: &FxPart) -> Result<FxPart, String> {
+    let line = [
+        ("offset", layer.offset.is_some()),
+        ("path", layer.path.is_some()),
+        ("align", layer.align.is_some()),
+        ("branch", layer.branch.is_some()),
+        ("count", layer.count != 1),
+        ("space", layer.space != FxSpace::Piece),
+        ("spin", layer.spin.is_some()),
+        ("tilt", layer.tilt.is_some()),
+        ("roll", layer.roll.is_some()),
+        ("radius", layer.radius.is_some()),
+        ("start", layer.start.is_some()),
+        ("sweep", layer.sweep.is_some()),
+        ("ripple", layer.ripple.is_some()),
+        ("length", layer.length.is_some()),
+        ("bend", layer.bend.is_some()),
+        ("lift", layer.lift.is_some()),
+        ("reveal", layer.reveal.is_some()),
+    ];
+    if let Some((field, _)) = line.iter().find(|(_, given)| *given) {
+        return Err(format!("a layer draws its leader's shape, path and place; \"{field}\" is the leader's. A layer gives only {LOOK}"));
+    }
+    let mut part = leader.clone();
+    for (mine, theirs) in [
+        (&layer.alpha, &mut part.alpha),
+        (&layer.color, &mut part.color),
+        (&layer.uv_scroll, &mut part.uv_scroll),
+        (&layer.frame, &mut part.frame),
+    ] {
+        if mine.is_some() {
+            *theirs = mine.clone();
+        }
+    }
+    if layer.size.is_some() {
+        (part.size, part.width, part.height) = (layer.size.clone(), None, None);
+    }
+    if layer.width.is_some() || layer.height.is_some() {
+        part.size = None;
+        if layer.width.is_some() {
+            part.width = layer.width.clone();
+        }
+        if layer.height.is_some() {
+            part.height = layer.height.clone();
+        }
+    }
+    if layer.texture.is_some() {
+        part.texture = layer.texture.clone();
+    }
+    if layer.material != FxMaterial::default() {
+        part.material = layer.material.clone();
+    }
+    Ok(part)
+}
 
 struct Emitter<'a> {
     texels: &'a mut Vec<[f32; 4]>,
     params: &'a BTreeMap<String, Param>,
     life: Option<f64>,
     ribbon: bool,
+    /// A ribbon or a ring: it has stations for per-station jitter.
+    stations: bool,
 }
 
 impl Emitter<'_> {
@@ -111,6 +178,7 @@ impl Emitter<'_> {
             FxValue::Number(n) => [VALUE_CONST, finite(*n, "a value")?, 0.0, 0.0],
             FxValue::Vector(items) => [VALUE_CONST, finite(items[component], "a vector component")?, 0.0, 0.0],
             FxValue::Random(min, max) => [VALUE_RANDOM, finite(*min, "random's min")?, finite(*max, "random's max")?, salt],
+            FxValue::Spread(first, end) => [VALUE_SPREAD, finite(*first, "spread's first")?, finite(*end, "spread's end")?, 0.0],
             FxValue::Param(name) => {
                 let param = self.params.get(name).ok_or_else(|| {
                     format!("\"${name}\" is not a parameter of this kind; declare it in the kind's \"params\" with its default")
@@ -128,6 +196,14 @@ impl Emitter<'_> {
         if channel.over_length.is_some() && !self.ribbon {
             return Err("\"over_length\" multiplies along a ribbon; this shape is not one".into());
         }
+        if channel.jitter.is_some_and(|jitter| jitter.per_station) {
+            if !self.stations {
+                return Err("jitter.per_station draws a value at each station of a ribbon or ring; this shape has none".into());
+            }
+            if !(slot < S_LENGTH || slot == S_BEND || slot == S_LIFT) {
+                return Err("jitter.per_station is for channels read along the shape (width, alpha, color, bend, lift...)".into());
+            }
+        }
         let salt = |key: usize| (slot * 64 + key * 4 + component + 1) as f64;
         let (form, count) = match &channel.base {
             FxBase::Value(_) => (FORM_VALUE, 0),
@@ -144,7 +220,8 @@ impl Emitter<'_> {
         }
         let mods = channel.wave.map_or(0, |_| MOD_WAVE)
             | channel.jitter.map_or(0, |_| MOD_JITTER)
-            | channel.over_length.as_ref().map_or(0, |_| MOD_OVER_LENGTH);
+            | channel.over_length.as_ref().map_or(0, |_| MOD_OVER_LENGTH)
+            | channel.jitter.filter(|jitter| jitter.per_station).map_or(0, |_| MOD_PER_STATION);
         let address = self.push([form, count as f64, channel.looped.unwrap_or(0.0), mods as f64]);
         if let Some(wave) = channel.wave {
             self.push([wave.amount, wave.period, wave.phase, 0.0]);
@@ -280,14 +357,57 @@ fn compile_kind(
         Life::Seconds(seconds) => Some(seconds),
         _ => None,
     };
-    let mut parts = Vec::new();
-    for (part_name, part) in &kind.parts {
+    let kind_index = program.kinds.len();
+    let place = |name: &str| kind.parts.keys().position(|part| part == name);
+    let mut parts: Vec<CompiledPart> = Vec::new();
+    let mut effective: Vec<FxPart> = Vec::new();
+    for (index, (part_name, part)) in kind.parts.iter().enumerate() {
         if !identifier(part_name) {
             return Err(format!("part \"{part_name}\" must start with a letter, then letters, digits, '_' and '-'"));
         }
-        let compiled = compile_part(part_name, part, &params, key_life, &mut program.texels, shaders)
+        let (drawn, random_place) = match &part.shape {
+            FxShape::Layer { of } => {
+                let at = place(of).ok_or_else(|| format!("parts.{part_name}: layer of \"{of}\", which is not a part of this kind"))?;
+                let leader = &kind.parts[of];
+                if matches!(leader.shape, FxShape::Layer { .. }) {
+                    return Err(format!("parts.{part_name}: \"{of}\" is a layer itself; layer the part it draws"));
+                }
+                (layered(part, leader).map_err(|message| format!("parts.{part_name}: {message}"))?, at)
+            }
+            _ => (part.clone(), index),
+        };
+        let random_part = (kind_index * MAX_FX_PARTS + random_place) as u32;
+        let compiled = compile_part(part_name, &drawn, &params, key_life, &mut program.texels, shaders, random_part)
             .map_err(|message| format!("parts.{part_name}: {message}"))?;
         parts.push(compiled);
+        effective.push(drawn);
+    }
+    // A branch leaves from a jagged span ribbon of the kind, known once every part has its address.
+    for index in 0..parts.len() {
+        let Some(branch) = &effective[index].branch else { continue };
+        let name = parts[index].name.clone();
+        let parent = place(&branch.of).ok_or_else(|| format!("parts.{name}: branch of \"{}\", which is not a part of this kind", branch.of))?;
+        let line = &effective[parent];
+        let ok = matches!(&line.shape, FxShape::Ribbon { source: FxRibbonSource::Span, jag: Some(_), .. });
+        if !ok || parent == index {
+            return Err(format!(
+                "parts.{name}: a branch leaves from a span ribbon with a \"jag\", whose kinks the CPU can place too; \"{}\" is not one",
+                branch.of
+            ));
+        }
+        if line.branch.is_some() || matches!(kind.parts[&branch.of].shape, FxShape::Layer { .. }) {
+            return Err(format!("parts.{name}: \"{}\" is a branch or a layer; a branch leaves from a line of its own", branch.of));
+        }
+        if line.path.is_some() {
+            return Err(format!("parts.{name}: \"{}\" has a path; a branch leaves from a line that stays where its piece is", branch.of));
+        }
+        if line.space != effective[index].space {
+            return Err(format!("parts.{name}: a branch has its parent's space"));
+        }
+        let address = parts[index].address;
+        program.texels[address + 3][1] = parts[parent].address as f32;
+        program.texels[address + 3][2] = line.count as f32;
+        parts[index].parent = Some(parent);
     }
     let records = parts.iter().any(|part| part.trail && !part.world);
     Ok(CompiledKind {
@@ -320,11 +440,15 @@ fn compile_part(
     life: Option<f64>,
     texels: &mut Vec<[f32; 4]>,
     shaders: &BTreeMap<String, crate::ShaderMaterialDefinition>,
+    random_part: u32,
 ) -> Result<CompiledPart, String> {
     if part.count == 0 || part.count > MAX_FX_COUNT {
         return Err(format!("count is 1 to {MAX_FX_COUNT}"));
     }
-    let channels: [(&str, &Option<FxChannel>); 16] = [
+    if part.branch.is_some() && (part.offset.is_some() || part.path.is_some()) {
+        return Err("a branch starts at its parent's station; it takes no \"offset\" or \"path\"".into());
+    }
+    let channels: [(&str, &Option<FxChannel>); 18] = [
         ("alpha", &part.alpha),
         ("color", &part.color),
         ("uv_scroll", &part.uv_scroll),
@@ -341,6 +465,8 @@ fn compile_part(
         ("ripple", &part.ripple),
         ("length", &part.length),
         ("bend", &part.bend),
+        ("lift", &part.lift),
+        ("reveal", &part.reveal),
     ];
     for (channel, value) in channels {
         if value.is_some() && !reads(&part.shape, channel) {
@@ -383,7 +509,10 @@ fn compile_part(
     if part.align.is_some() {
         flags |= FLAG_ALIGN_PATH;
     }
+    // Header +3 to +5: random part, branch parent (patched by the kind), segment length; min segments, jag.
+    let mut line = [[random_part as f64, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, NO_FLOOR]];
     let (shape, resolution, plane, ripple_count, bend, uv, trail, span_to) = match &part.shape {
+        FxShape::Layer { .. } => return Err("a layer is drawn as the part it names".into()),
         FxShape::Quad { plane, anchor, .. } => {
             if *anchor == FxAnchor::Bottom {
                 flags |= FLAG_ANCHOR_BOTTOM;
@@ -402,9 +531,53 @@ fn compile_part(
             }
             (SHAPE_DISC, *segments, *plane, 0, 0.0, FxUv::Stretch, false, None)
         }
-        FxShape::Ribbon { stations, source, to, bend_every, uv, .. } => {
+        FxShape::Ribbon { stations, source, to, bend_every, plane, jag, segment_length, min_segments, uv, .. } => {
             if !(*bend_every > 0.0 && bend_every.is_finite()) {
                 return Err("bend_every is seconds above 0".into());
+            }
+            if !matches!(plane, FxPlane::Camera | FxPlane::Ground) {
+                return Err("a ribbon's plane is \"camera\" (facing it) or \"ground\" (lying on it)".into());
+            }
+            let spanned = *source == FxRibbonSource::Span;
+            if !spanned && (jag.is_some() || segment_length.is_some() || *min_segments != 1) {
+                return Err("jag, segment_length and min_segments shape a span ribbon (source \"span\")".into());
+            }
+            if let Some(length) = segment_length {
+                if !(*length > 0.0 && length.is_finite()) {
+                    return Err("segment_length is world units above 0".into());
+                }
+                line[0][3] = *length;
+            }
+            if *min_segments < 1 || *min_segments + 1 > *stations {
+                return Err(format!("min_segments is 1 to stations - 1 ({})", stations.saturating_sub(1)));
+            }
+            line[1][0] = *min_segments as f64;
+            if let Some(jag) = jag {
+                flags |= FLAG_JAG;
+                let range = |pair: Option<[f64; 2]>, default: [f64; 2], what: &str| -> Result<[f64; 2], String> {
+                    let [min, max] = pair.unwrap_or(default);
+                    if !(min.is_finite() && max.is_finite() && min <= max) {
+                        return Err(format!("jag.{what} is [min, max] with min at most max"));
+                    }
+                    Ok([min, max])
+                };
+                let swing = range(jag.swing, [0.4, 1.0], "swing")?;
+                let lift = range(jag.lift, swing, "lift")?;
+                if !(0.0..=1.0).contains(&jag.slide) {
+                    return Err("jag.slide is a share of a segment, 0 to 1".into());
+                }
+                let swell = jag.swell.unwrap_or(1.0);
+                if !(swell > 0.0 && swell.is_finite()) {
+                    return Err("jag.swell is a power above 0".into());
+                }
+                let floor = match jag.floor {
+                    Some(floor) => finite(floor, "jag.floor")?,
+                    None => NO_FLOOR,
+                };
+                line[1][1..4].copy_from_slice(&[swing[0], swing[1], jag.slide]);
+                line[2] = [lift[0], lift[1], swell, floor];
+            } else if part.lift.is_some() {
+                return Err("lift raises a jag's kinks; give the shape a \"jag\"".into());
             }
             let span = *source == FxRibbonSource::Span;
             if span {
@@ -420,7 +593,7 @@ fn compile_part(
             if !(2..=MAX_FX_STATIONS).contains(stations) {
                 return Err(format!("stations is 2 to {MAX_FX_STATIONS}"));
             }
-            (SHAPE_RIBBON, *stations, FxPlane::Camera, 0, *bend_every, *uv, !span, to.clone())
+            (SHAPE_RIBBON, *stations, *plane, 0, *bend_every, *uv, !span, to.clone())
         }
     };
     if matches!(shape, SHAPE_RING | SHAPE_DISC) && !(3..=MAX_FX_SEGMENTS).contains(&resolution) {
@@ -454,14 +627,14 @@ fn compile_part(
         [plane, ripple_count as f64, bend, tile],
         [path, ease.index() as f64, sheet_columns, sheet_rows],
     ];
-    for texel in header {
+    for texel in header.into_iter().chain(line) {
         texels.push(texel.map(|v| v as f32));
     }
     let points_at = texels.len();
     texels.extend(std::iter::repeat_n([POINT_ZERO as f32, 0.0, 0.0, 0.0], POINTS));
     let slots_at = texels.len();
     texels.extend(SLOT_DEFAULTS.iter().map(|default| [-1.0, *default as f32, 0.0, 0.0]));
-    let mut emitter = Emitter { texels, params, life, ribbon: shape == SHAPE_RIBBON };
+    let mut emitter = Emitter { texels, params, life, ribbon: shape == SHAPE_RIBBON, stations: matches!(shape, SHAPE_RIBBON | SHAPE_RING) };
     // Scalar and vector channels.
     let scalar = |emitter: &mut Emitter, channel: &Option<FxChannel>, slot: usize, label: &str| -> Result<(), String> {
         let Some(channel) = channel else { return Ok(()) };
@@ -492,8 +665,13 @@ fn compile_part(
         (&part.ripple, S_RIPPLE, "ripple"),
         (&part.length, S_LENGTH, "length"),
         (&part.bend, S_BEND, "bend"),
+        (&part.lift, S_LIFT, "lift"),
+        (&part.reveal, S_REVEAL, "reveal"),
     ] {
         scalar(&mut emitter, channel, slot, label)?;
+    }
+    if let Some(branch) = &part.branch {
+        scalar(&mut emitter, &Some(branch.at.clone()), S_AT, "branch.at")?;
     }
     for (channel, slot, width, label) in [(&part.color, S_COLOR, 3, "color"), (&part.uv_scroll, S_UV, 2, "uv_scroll")] {
         let Some(channel) = channel else { continue };
@@ -579,5 +757,16 @@ fn compile_part(
             path_number(&mut emitter, drag.as_ref(), S_DRAG, "path.drag")?;
         }
     }
-    Ok(CompiledPart { name: name.to_string(), address, shape: shape as u32, trail, world: part.space == FxSpace::World })
+    if part.branch.is_some() {
+        emitter.texels[address][3] = (flags | FLAG_BRANCH) as f32;
+    }
+    Ok(CompiledPart {
+        name: name.to_string(),
+        address,
+        shape: shape as u32,
+        trail,
+        world: part.space == FxSpace::World,
+        random_part,
+        parent: None,
+    })
 }

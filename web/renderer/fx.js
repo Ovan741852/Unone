@@ -6,7 +6,7 @@
 import {blendState,applyMeshShaderValues,fragmentSource} from './shader-materials.js';
 import {cloneTexture} from './texture-cache-policy.js';
 
-const FORMAT='fx-rows-v1',LAYOUT=1,WIDTH=1024,ROW_TEXELS=13,RECORD=64,PART_HEADER=3,POINTS=7,SLOTS=24+3*POINTS,MAX_CLOCKS=16,MAX_PARTS=8;
+const FORMAT='fx-rows-v1',LAYOUT=2,WIDTH=1024,ROW_TEXELS=13,RECORD=64,PART_HEADER=6,POINTS=7,P_FIRST=27,SLOTS=P_FIRST+3*POINTS,MAX_CLOCKS=16,MAX_PARTS=8;
 const invalid=message=>{throw Error(`FX_TRANSPORT_INVALID: ${message}`);};
 
 const COMMON=`precision highp float;
@@ -26,7 +26,6 @@ export const FX_VERTEX=`${COMMON}uniform highp sampler2D fxRecords;
 uniform vec2 fxClocks[${MAX_CLOCKS}];
 uniform bool fxUpZ;
 uniform int fxPart;
-uniform int fxPartNumber;
 uniform int fxSlots;
 uniform float fxDepthBias;
 attribute float fxSlot;
@@ -40,14 +39,17 @@ flat varying float fx_seed;
 flat varying float fx_index;
 flat varying float fx_slot;
 ${PARAM}
-int gRow;uint gSeed;uint gIndex;
+// The part whose table the functions read, its random part, instance and count: the part drawn, or a branch's parent
+// while its frame is found.
+int gRow;uint gSeed;uint gIndex;int gPart;uint gRand;float gCount;
+vec3 gWorldUp;
 vec3 gCamRight;vec3 gCamUp;vec3 gCamPos;
 float C[${SLOTS}];
 struct FxFrame{vec3 o;vec3 f;vec3 l;vec3 u;};
 float fxParam(int i){return fxParamOf(gRow,i);}
 uint fxMix(uint x){x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;return x^(x>>16u);}
 float fxRandom(uint salt,uint bucket){
- uint x=fxMix(gSeed^fxMix(uint(fxPartNumber)*0x9e3779b9u+gIndex)^fxMix(salt+bucket*0x85ebca6bu));
+ uint x=fxMix(gSeed^fxMix(gRand*0x9e3779b9u+gIndex)^fxMix(salt+bucket*0x85ebca6bu));
  return float(x>>8u)/16777216.0;
 }
 float fxEase(int k,float t){
@@ -63,6 +65,7 @@ float fxEase(int k,float t){
 float fxValue(vec4 t){
  if(t.x==1.0)return fxParam(int(t.y));
  if(t.x==2.0)return t.y+(t.z-t.y)*fxRandom(uint(t.w),0u);
+ if(t.x==3.0)return t.y+(t.z-t.y)*float(gIndex)/max(gCount,1.0);
  return t.y;
 }
 float fxAlong(int first,int n,float u){
@@ -75,8 +78,8 @@ float fxAlong(int first,int n,float u){
  }
  return p.y;
 }
-float fxChannel(int slot,float age,float u){
- vec4 entry=fxFetch(fxTable,fxPart+${PART_HEADER + POINTS}+slot);
+float fxChannel(int slot,float age,float u,int station){
+ vec4 entry=fxFetch(fxTable,gPart+${PART_HEADER + POINTS}+slot);
  if(entry.x<0.0)return entry.y;
  int block=int(entry.x);vec4 h=fxFetch(fxTable,block);int mods=int(h.w);int at=block+1;
  vec4 wave=vec4(0.0);if((mods&1)!=0){wave=fxFetch(fxTable,at);at++;}
@@ -94,14 +97,15 @@ float fxChannel(int slot,float age,float u){
  }else if(h.x==2.0)v=fxValue(fxFetch(fxTable,at))*age;
  else v=fxValue(fxFetch(fxTable,at));
  if((mods&1)!=0)v+=wave.x*sin(6.283185307179586*age/wave.y+wave.z);
- if((mods&2)!=0){float bucket=max(floor(age/jitter.y),0.0);v+=jitter.x*(2.0*fxRandom(uint(jitter.z),uint(bucket))-1.0);}
+ if((mods&2)!=0){float bucket=max(floor(age/jitter.y),0.0);uint salt=uint(jitter.z)+((mods&8)!=0?65536u*uint(station+1):0u);
+  v+=jitter.x*(2.0*fxRandom(salt,uint(bucket))-1.0);}
  if(overN>0)v*=fxAlong(overFirst,overN,u);
  return v;
 }
-// Every channel at one age. Shape channels read u (a ribbon's over_length); length, path and point channels read 0,
-// as the CPU's sample does.
-void fxEval(float age,float u){
- for(int s=0;s<fxSlots;s++)C[s]=fxChannel(s,age,s<16||s==17?u:0.0);
+// Every channel at one age, at a station of a ribbon or ring (per-station jitter). Shape channels, bend and lift
+// read u (a ribbon's over_length); length, path and point channels read 0, as the CPU's sample does.
+void fxEval(float age,float u,int station){
+ for(int s=0;s<fxSlots;s++)C[s]=fxChannel(s,age,s<16||s==17||s==24?u:0.0,station);
 }
 FxFrame fxFrameAt(vec3 o,float facing){
  float s=sin(facing),c=cos(facing);FxFrame f;f.o=o;
@@ -111,7 +115,7 @@ FxFrame fxFrameAt(vec3 o,float facing){
 }
 vec3 fxDir(FxFrame f,vec3 v){return f.f*v.x+f.l*v.y+f.u*v.z;}
 vec3 fxPointRaw(int point,out float mode){
- vec4 m=fxFetch(fxTable,fxPart+${PART_HEADER}+point);mode=m.x;int s=24+point*3;
+ vec4 m=fxFetch(fxTable,gPart+${PART_HEADER}+point);mode=m.x;int s=${P_FIRST}+point*3;
  if(m.x==1.0)return vec3(C[s],C[s+1],C[s+2]);
  if(m.x==2.0)return vec3(C[s+1]*cos(C[s]),C[s+1]*sin(C[s]),C[s+2]);
  if(m.x==3.0){int at=int(m.y);return vec3(fxParam(at),fxParam(at+1),fxParam(at+2));}
@@ -132,7 +136,7 @@ vec3 fxPath(float age,FxFrame f){
  float t=fxEase(FX_EASE,fxProgress(age)),s=1.0-t;
  return start*(s*s*s)+c1*(3.0*s*s*t)+c2*(3.0*s*t*t)+to*(t*t*t);
 #elif FX_PATH==4
- vec3 center=fxFetch(fxTable,fxPart+${PART_HEADER}+4).x==4.0?start:fxPoint(4,f);
+ vec3 center=fxFetch(fxTable,gPart+${PART_HEADER}+4).x==4.0?start:fxPoint(4,f);
  return center+fxDir(f,vec3(C[20]*cos(C[21]),C[20]*sin(C[21]),0.0));
 #elif FX_PATH==5
  vec3 velocity=fxVector(5,f);float g=C[22],drag=C[23];
@@ -171,6 +175,54 @@ vec3 fxSpan(int station,float u,float age,FxFrame f,float every){
  return p;
 }
 #endif
+#if (FX_SHAPE==3&&FX_SPAN)||FX_BRANCH
+// fx/eval.rs: segments, place, jag_axes, kink. They read gPart's table and draw gPart's randoms.
+int fxSegments(vec3 a,vec3 b){
+ vec4 h0=fxFetch(fxTable,gPart),h3=fxFetch(fxTable,gPart+3);int most=max(int(h0.z+0.5)-1,1);
+ if(h3.w<=0.0)return most;
+ int least=clamp(int(fxFetch(fxTable,gPart+4).x+0.5),1,most);
+ return clamp(int(ceil(length(b-a)/h3.w)),least,most);
+}
+uint fxBucket(float age){return uint(floor(max(age,0.0)/fxFetch(fxTable,gPart+1).z));}
+bool fxJagged(){return (int(fxFetch(fxTable,gPart).w+0.5)&32)!=0;}
+float fxPlace(int k,int n,float age){
+ if(k<=0)return 0.0;
+ if(k>=n)return 1.0;
+ float slide=fxJagged()?fxFetch(fxTable,gPart+4).w:0.0;
+ return (float(k)+(fxRandom(16512u+uint(k),fxBucket(age))-0.5)*slide)/float(n);
+}
+void fxJagAxes(vec3 d,FxFrame f,out vec3 s,out vec3 l){
+ vec3 across=cross(gWorldUp,d)+f.l*(0.05*length(d));
+ s=length(across)>1e-6?normalize(across):f.l;
+ vec3 c=cross(d,s);l=length(c)>1e-6?normalize(c):gWorldUp;
+}
+// Station k of n of a jag on its whole line: swung to alternate sides and lifted, each by a share drawn per kink.
+vec3 fxKink(int k,int n,float age,FxFrame f){
+ float t=fxPlace(k,n,age);
+ fxEval(age,t,k);
+ vec3 a=fxPath(age,f),b=fxPoint(6,f);
+ if(k<=0)return a;
+ if(k>=n)return b;
+ vec3 d=b-a,s,l;fxJagAxes(d,f,s,l);
+ uint bucket=fxBucket(age);vec4 h4=fxFetch(fxTable,gPart+4),h5=fxFetch(fxTable,gPart+5);
+ float swell=pow(max(sin(3.141592653589793*t),0.0),h5.z);
+ float swing=C[17]*swell*(h4.y+(h4.z-h4.y)*fxRandom(16384u+uint(k),bucket));
+ float lift=C[24]*swell*(h5.x+(h5.y-h5.x)*fxRandom(16448u+uint(k),bucket));
+ vec3 p=a+d*t+s*((k-(k/2)*2)==1?swing:-swing)+l*lift;
+ float h=dot(p,gWorldUp);if(h<h5.w)p+=gWorldUp*(h5.w-h);
+ return p;
+}
+#endif
+#if FX_SHAPE==3&&FX_SPAN
+// Station k of n of the part's span ribbon: a jag's kink, or an even place bent as seen from the camera.
+vec3 fxStation(int k,int n,float age,FxFrame f){
+#if FX_JAG
+ return fxKink(k,n,age,f);
+#else
+ float us=float(k)/float(n);fxEval(age,us,k);return fxSpan(k,us,age,f,fxFetch(fxTable,gPart+1).z);
+#endif
+}
+#endif
 vec2 fxTurn(vec2 v,float a){float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}
 bool fxDeath(float life,float finished,float fadeOut,out vec2 d){
  if(life>=0.0&&finished>=0.0&&finished<life-fadeOut){d=vec2(finished,min(finished+fadeOut,life));return true;}
@@ -180,7 +232,8 @@ bool fxDeath(float life,float finished,float fadeOut,out vec2 d){
 }
 float fxSmooth(float t){t=clamp(t,0.0,1.0);return t*t*(3.0-2.0*t);}
 void main(){
- gRow=int(fxSlot+0.5);gIndex=uint(position.x+0.5);
+ gRow=int(fxSlot+0.5);gIndex=uint(position.x+0.5);gPart=fxPart;
+ gWorldUp=fxUpZ?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0);
  vec4 r0=fxFetch(fxRows,gRow*${ROW_TEXELS}),r1=fxFetch(fxRows,gRow*${ROW_TEXELS}+1),r4=fxFetch(fxRows,gRow*${ROW_TEXELS}+4);
 #if FX_WORLD
  vec4 origin=fxFetch(fxRows,gRow*${ROW_TEXELS}+3);
@@ -191,7 +244,7 @@ void main(){
  mat3 view=mat3(modelViewMatrix);
  gCamRight=normalize(vec3(view[0][0],view[1][0],view[2][0]));gCamUp=normalize(vec3(view[0][1],view[1][1],view[2][1]));
  gCamPos=-(transpose(view)*modelViewMatrix[3].xyz);
- vec4 h0=fxFetch(fxTable,fxPart),h1=fxFetch(fxTable,fxPart+1);
+ vec4 h0=fxFetch(fxTable,gPart),h1=fxFetch(fxTable,gPart+1);gRand=uint(fxFetch(fxTable,gPart+3).x+0.5);gCount=h0.y;
  vec2 clock=fxClocks[int(r4.x+0.5)];
  float age=(clock.x-r0.x)+(clock.y-r0.y);
  vec2 death;bool dies=fxDeath(r0.z,r1.x,r1.w,death);
@@ -203,14 +256,29 @@ void main(){
  // Ended since the last tick: nothing to draw.
  if(fade<=0.0){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
  FxFrame f=fxFrameAt(origin.xyz,origin.w);
+#if FX_BRANCH
+ // A branch is measured from its parent's station (fx/eval.rs branch_frame), and waits for the parent's reveal.
+ {vec4 h3=fxFetch(fxTable,gPart+3);int parent=int(h3.y+0.5);uint count=uint(max(h3.z,1.0)+0.5);
+  fxEval(age,0.0,0);float at=clamp(C[26],0.0,1.0);
+  int ownPart=gPart;uint ownRand=gRand,ownIndex=gIndex;float ownCount=gCount;
+  gPart=parent;gRand=uint(fxFetch(fxTable,parent+3).x+0.5);gIndex=ownIndex-(ownIndex/count)*count;gCount=float(count);
+  fxEval(age,0.0,0);vec3 a=fxPath(age,f),b=fxPoint(6,f);
+  int n=fxSegments(a,b),k=int(floor(at*float(n)+0.5));
+  bool hidden=fxPlace(k,n,age)>clamp(C[25],0.0,1.0)+1e-6;
+  vec3 d=b-a,s,l;fxJagAxes(d,f,s,l);
+  vec3 root=fxKink(k,n,age,f);
+  gPart=ownPart;gRand=ownRand;gIndex=ownIndex;gCount=ownCount;
+  if(hidden){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+  FxFrame g;g.o=root;g.f=length(d)>1e-6?normalize(d):f.f;g.l=(k>0&&k<n&&(k-(k/2)*2)==0)?-s:s;g.u=l;f=g;}
+#endif
  vec3 p;vec2 uv;float u=0.0;
 #if FX_SHAPE==0
 #if FX_ALIGN
  vec3 ends[2];
- for(int k=0;k<2;k++){float a=k==0?age+0.008:max(age-0.008,0.0);fxEval(a,0.0);ends[k]=fxPath(a,f);}
+ for(int k=0;k<2;k++){float a=k==0?age+0.008:max(age-0.008,0.0);fxEval(a,0.0,0);ends[k]=fxPath(a,f);}
  vec3 tangent=ends[0]-ends[1];
 #endif
- fxEval(age,0.0);
+ fxEval(age,0.0,0);
  float w=C[7],h=C[8],spin=C[9],tilt=C[10],roll=C[11];
  vec3 c=fxPath(age,f);
 #if FX_ANCHOR_BOTTOM
@@ -240,7 +308,8 @@ void main(){
  uv=position.yz;
 #elif FX_SHAPE==1||FX_SHAPE==2
  float segments=h0.z,k=position.y/segments;u=k;
- fxEval(age,k);
+ // A ring's last point draws what its first does, so a full ring closes.
+ fxEval(age,k,int(position.y+0.5)-int(position.y+0.5)/int(segments)*int(segments));
  float r=C[12],start=C[13],sweep=C[14];
 #if FX_SWEEP_MIDDLE
  float th=start-sweep*0.5+sweep*k;
@@ -263,11 +332,21 @@ void main(){
 #endif
 #else
  float stations=h0.z;int station=int(position.y+0.5);float step=1.0/(stations-1.0);u=float(station)*step;
- vec3 S[3];
+ vec3 S[3];int at=station;
 #if FX_SPAN
- for(int k=0;k<3;k++){int s=clamp(station+k-1,0,int(stations)-1);float us=float(s)*step;fxEval(age,us);S[k]=fxSpan(s,us,age,f,h1.z);}
+ // n segments from the current ends; stations past n are station n. Stations past the reveal sit on the front, which
+ // lies on the whole line (fx/eval.rs stations).
+ {fxEval(age,0.0,0);vec3 a=fxPath(age,f),b=fxPoint(6,f);
+  int n=fxSegments(a,b);float front=clamp(C[25],0.0,1.0);
+  int shown=0;for(int k=1;k<=${64};k++){if(k>n||fxPlace(k,n,age)>front)break;shown=k;}
+  at=min(station,n);step=1.0/float(n);
+  vec3 tip=b;
+  if(shown<n&&at+1>shown){float l=fxPlace(shown,n,age),r=fxPlace(shown+1,n,age);
+   tip=mix(fxStation(shown,n,age,f),fxStation(shown+1,n,age,f),r>l?(front-l)/(r-l):0.0);}
+  for(int k=0;k<3;k++){int s=clamp(at+k-1,0,n);S[k]=s<=shown?fxStation(s,n,age,f):tip;}
+  u=at<=shown?fxPlace(at,n,age):front;}
 #else
- fxEval(age,0.0);
+ fxEval(age,0.0,0);
  float len=C[16];int record=int(r4.z);
 #if FX_WORLD
  int n=0;
@@ -276,17 +355,21 @@ void main(){
 #endif
  for(int k=0;k<3;k++){
   float uk=clamp(u+float(k-1)*step,0.0,1.0),a=max(age-uk*len,0.0);
-  fxEval(a,0.0);FxFrame g=f;if(n>0)g.o=fxRecordPoint(record,n,a,age,f.o);S[k]=fxPath(a,g);
+  fxEval(a,0.0,0);FxFrame g=f;if(n>0)g.o=fxRecordPoint(record,n,a,age,f.o);S[k]=fxPath(a,g);
  }
 #endif
- fxEval(age,u);
+ fxEval(age,u,at);
+#if FX_PLANE==0
+ vec3 side=cross(gWorldUp,S[2]-S[0]);side=length(side)>1e-6?normalize(side):gCamRight;
+#else
  vec3 side=cross(S[0]-S[2],gCamPos-S[1]);side=length(side)>1e-6?normalize(side):gCamRight;
+#endif
  p=S[1]+side*(position.z-0.5)*C[7];
  uv=vec2(h1.w>0.0?u*length(S[2]-S[0])/max(2.0*step,1e-6)/h1.w:u,position.z);
 #endif
  fx_shape_uv=uv;fx_u=u;
 #if FX_SHEET
- {vec4 h2=fxFetch(fxTable,fxPart+2);float cells=h2.z*h2.w,cell=mod(floor(C[6]),cells);
+ {vec4 h2=fxFetch(fxTable,gPart+2);float cells=h2.z*h2.w,cell=mod(floor(C[6]),cells);
  uv=(vec2(mod(cell,h2.z),h2.w-1.0-floor(cell/h2.z))+uv)/h2.zw;}
 #endif
  uv+=vec2(C[4],C[5]);
@@ -348,7 +431,8 @@ void main(){
 export function fxPartDefines(texels,address){
   const at=(row,i)=>texels[(address+row)*4+i],flags=at(0,3);
   return {FX_SHAPE:at(0,0),FX_PLANE:at(1,0),FX_PATH:at(2,0),FX_EASE:at(2,1),FX_SHEET:+(at(2,2)>0),
-    FX_WORLD:+!!(flags&1),FX_ALIGN:+!!(flags&2),FX_SWEEP_MIDDLE:+!!(flags&4),FX_ANCHOR_BOTTOM:+!!(flags&8),FX_SPAN:+!!(flags&16)};
+    FX_WORLD:+!!(flags&1),FX_ALIGN:+!!(flags&2),FX_SWEEP_MIDDLE:+!!(flags&4),FX_ANCHOR_BOTTOM:+!!(flags&8),FX_SPAN:+!!(flags&16),
+    FX_JAG:+!!(flags&32),FX_BRANCH:+!!(flags&64)};
 }
 // The vertices of one part: per instance, `position` is (instance, a, b), and the index joins them into triangles.
 // quad: corner (a, b) in 0..1; ring: segment a, side b; disc: rim point a, b 0 at the centre; ribbon: station a, side b.
@@ -442,7 +526,7 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
       const slots=new THREE.InstancedBufferAttribute(new Float32Array(16),1);slots.setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute('fxSlot',slots);geometry.instanceCount=0;
       const m=definition.material??{},blend=m.blend??'transparent',shader=m.shader;
-      const own={fxPart:{value:address},fxPartNumber:{value:kind*MAX_PARTS+place},fxDepthBias:{value:m.depth_bias??0},fxShape:{value:shape},
+      const own={fxPart:{value:address},fxDepthBias:{value:m.depth_bias??0},fxShape:{value:shape},
         fxTextured:{value:!!definition.texture},unone_texture:{value:blank()},unone_alpha_cutoff:{value:blend==='cutout'?(m.alpha_cutoff??.5):-1}};
       if(shader){
         const custom=materials?.[shader]??invalid(`shader material ${shader}`);

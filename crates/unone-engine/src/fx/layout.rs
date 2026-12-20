@@ -8,6 +8,9 @@
 //!   +0 shape, count, segments or stations, flags
 //!   +1 plane, ripple_count, bend_every, uv tile (0: stretch)
 //!   +2 path, path ease, sheet columns, sheet rows
+//!   +3 random part, branch parent's address (-1: none), parent's count, segment_length (0: none)
+//!   +4 min_segments, jag swing min, swing max, slide
+//!   +5 jag lift min, lift max, swell, floor (NO_FLOOR: none)
 //!   +3 .. +3+POINTS        one header per point: mode, parameter offset, 0, 0
 //!   +3+POINTS .. +SLOTS    one entry per scalar channel: block address or -1, default, 0, 0
 //! A channel's block:
@@ -15,8 +18,9 @@
 //!   then [wave: amount, period, phase, 0] [jitter: amount, every, salt, 0] [over_length: n, then n of u, multiplier]
 //!   then for a value or speed one value texel, for keys per key (age, ease, 0, 0) and a value texel.
 //! A value texel: kind, a, b, salt. Constant: a. Parameter: the piece's parameter float at offset a. Random: from a to
-//! b, drawn from the piece's seed, the part, the instance and the salt.
-pub const FX_LAYOUT: u32 = 1;
+//! b, drawn from the piece's seed, the part, the instance and the salt. Spread: from a toward b by instance / count.
+//! The random part is the part's own number, or its leader's for a layer, so a layer draws what its leader draws.
+pub const FX_LAYOUT: u32 = 2;
 
 pub const MAX_FX_KINDS: usize = 256;
 pub const MAX_FX_PARTS: usize = 8;
@@ -51,6 +55,10 @@ pub const FLAG_ALIGN_PATH: u32 = 2;
 pub const FLAG_SWEEP_MIDDLE: u32 = 4;
 pub const FLAG_ANCHOR_BOTTOM: u32 = 8;
 pub const FLAG_SPAN: u32 = 16;
+pub const FLAG_JAG: u32 = 32;
+pub const FLAG_BRANCH: u32 = 64;
+/// No floor under a jag's kinks.
+pub const NO_FLOOR: f64 = -1.0e30;
 
 pub const FORM_VALUE: f64 = 0.0;
 pub const FORM_KEYS: f64 = 1.0;
@@ -59,10 +67,12 @@ pub const FORM_SPEED: f64 = 2.0;
 pub const MOD_WAVE: u32 = 1;
 pub const MOD_JITTER: u32 = 2;
 pub const MOD_OVER_LENGTH: u32 = 4;
+pub const MOD_PER_STATION: u32 = 8;
 
 pub const VALUE_CONST: f64 = 0.0;
 pub const VALUE_PARAM: f64 = 1.0;
 pub const VALUE_RANDOM: f64 = 2.0;
+pub const VALUE_SPREAD: f64 = 3.0;
 
 pub const POINT_ZERO: f64 = 0.0;
 pub const POINT_CARTESIAN: f64 = 1.0;
@@ -101,10 +111,14 @@ pub const S_PATH_RADIUS: usize = 20;
 pub const S_PATH_ANGLE: usize = 21;
 pub const S_GRAVITY: usize = 22;
 pub const S_DRAG: usize = 23;
+pub const S_LIFT: usize = 24;
+pub const S_REVEAL: usize = 25;
+/// A branch's place along its parent, 0 to 1.
+pub const S_AT: usize = 26;
 /// Three slots per point, in point order: forward, left, up (or angle, distance, up).
-pub const P_FIRST: usize = 24;
+pub const P_FIRST: usize = 27;
 pub const SLOTS: usize = P_FIRST + 3 * POINTS;
-pub const PART_HEADER: usize = 3;
+pub const PART_HEADER: usize = 6;
 
 /// What a channel is when the part does not give it.
 pub const SLOT_DEFAULTS: [f64; SLOTS] = {
@@ -122,6 +136,7 @@ pub const SLOT_DEFAULTS: [f64; SLOTS] = {
     d[S_PATH_HEIGHT] = 1.0;
     d[S_PATH_RADIUS] = 1.0;
     d[S_GRAVITY] = 9.8;
+    d[S_REVEAL] = 1.0;
     d
 };
 

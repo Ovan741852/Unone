@@ -83,8 +83,8 @@ one life. A scene may declare 256 kinds of up to 8 parts each.
 | Level | Fields |
 | --- | --- |
 | Kind | `clock`, `max_alive`, `life`, `fade` (all required); `params`, `then`, `parts` |
-| Part | `shape`, `count`, `space`, `offset`, `path`, `align`, `texture`, `material`, and channels |
-| `shape` | `kind`, then what is fixed for that shape: `plane`, `anchor`, `segments`, `sweep_from`, `ripple_count`, `stations`, `source`, `to`, `bend_every`, `uv`, `sheet` |
+| Part | `shape`, `count`, `space`, `offset`, `path`, `align`, `branch`, `texture`, `material`, and channels |
+| `shape` | `kind`, then what is fixed for that shape: `plane`, `anchor`, `segments`, `sweep_from`, `ripple_count`, `stations`, `source`, `to`, `bend_every`, `jag`, `segment_length`, `min_segments`, `uv`, `sheet`; or `of` for a layer |
 
 - `clock` is `"engine"` (simulation time) or a clock of the game's, such as
   `"battle"` (see Clocks).
@@ -105,7 +105,8 @@ one life. A scene may declare 256 kinds of up to 8 parts each.
 | `quad` | A rectangle | `plane` (`ground`, `upright`, `camera`), `anchor` (`center`, `bottom`), `sheet` | `size`, or `width` and `height`; `spin`, `tilt`, `roll` |
 | `ring` | A band around the point | `segments` (default 32, at most 128), `plane` (default `ground`), `sweep_from` (`start`, `middle`), `ripple_count`, `uv`, `sheet` | `radius`, `width`, `start`, `sweep`, `ripple` |
 | `disc` | A filled circle or fan | `segments`, `plane`, `sweep_from`, `sheet` | `radius`, `start`, `sweep` |
-| `ribbon` | A camera-facing strip of `stations` points (at most 64) | `source` (`trail`, `span`), `to` (span), `bend_every` (span, default 0.05), `uv`, `sheet` | `width`; `length` (trail); `bend` (span) |
+| `ribbon` | A strip of `stations` points (at most 64), facing the camera or lying on the ground | `source` (`trail`, `span`), `plane` (`camera` default, `ground`), `to`, `bend_every` (default 0.05), `jag`, `segment_length`, `min_segments` (the last four: span), `uv`, `sheet` | `width`; `length` (trail); `bend`, `reveal`, `lift` (span; lift with a jag) |
+| `layer` | Part `of`'s shape again, with its own look | `of` | its leader's |
 
 Every shape also reads `alpha`, `color`, `uv_scroll` (texture widths) and
 `frame` (a cell of the shape's `sheet: {"columns": c, "rows": r}`, counted
@@ -120,13 +121,64 @@ the shapes that read it.
   the last `length` seconds (default 0.2), newest at the head. They follow its
   path and every `update` that moved the piece.
 - **Span ribbons** (`"source": "span"`) draw from the part's point to the
-  shape's `to`, usually `"$to"`. `bend` jags the inner stations sideways, drawn
-  again every `bend_every` seconds, with both ends held still.
+  shape's `to`, usually `"$to"`. `bend` scatters the inner stations both ways
+  as seen from the camera, drawn again every `bend_every` seconds, with both
+  ends held still: a wobbling beam. A `jag` makes lightning of it (below).
+  `reveal` (0 to 1, default 1) draws only that share of the line from its
+  start; the stations past it sit on the front, so a crack grows without its
+  kinks sliding.
 - **`uv`** is `"stretch"` (default) or `{"tile": <world units>}`, along a
   ribbon or around a ring.
+- **`"plane": "ground"`** lays a ribbon's width across its line on the ground
+  (a crack, a skid mark) instead of turning it to the camera.
 - **No texture** draws a soft glow of the shape: brightest at a quad's or
   disc's centre and along a ring's or ribbon's middle line, falling linearly
   to nothing at its edge.
+
+### Jagged lines: lightning, arcs, cracks
+
+A span ribbon with a `jag` swings its kinks to alternate sides, so the line
+jags instead of wobbling:
+
+```text
+"jag": {"swing": [0.4, 1], "lift": [0.5, 1], "slide": 0.47, "swell": 0.75, "floor": 0.04}
+```
+
+- Kink k swings across the line on the ground (odd kinks to the left, even to
+  the right) by `bend`, times a share drawn in `swing` for each kink, and
+  rises along the lift axis (up, for a level line) by `lift`, times a share
+  drawn in `lift`. A line near vertical swings along the frame's left and
+  lifts across it, so a bolt from the sky jags too. All of them are drawn
+  again every `bend_every` seconds.
+- `slide` moves each kink along the line by up to half that share of a
+  segment, so they are not evenly spaced. `swell` is the power of
+  `sin(pi * u)` that holds the ends still (below 1 is fuller). `floor` keeps
+  every kink at least that high on the project's up axis.
+- `segment_length` gives a line `ceil(length / segment_length)` segments,
+  from `min_segments` to `stations - 1`, counted from its ends as they are
+  now: a short hop has a few kinks, a long one many. Without it every station
+  is used.
+- The CPU places a jag's stations as the GPU does: `api.fx.sample` reports
+  them as the part's `stations` (its first instance).
+
+**Layers.** `"shape": {"kind": "layer", "of": "core"}` draws part `core`
+again: the same shape, path, place and random values, so a wide soft halo
+stays on a thin bright core however it jags. The layer starts from its
+leader's look and replaces what it gives: `alpha`, `color`, `uv_scroll`,
+`frame`, `size`, `width`, `height`, `texture`, `material`. Its random values
+are its leader's: a `width` with per-station jitter varies along the halo
+where it varies along the core. Any shape can be layered.
+
+**Branches.** `"branch": {"of": "core", "at": 0.5}` starts a part at a
+station of span ribbon `core`, which must have a jag and no path: station
+`round(at * n)` of its n segments, 0 its start and 1 its end. The part's
+relative points are measured from there along that line: forward along it,
+left the side that kink swings to (so a fork turns outward), up its lift
+axis. `at` is a channel: `{"spread": [0.2, 1]}` or `{"random": [0.2, 0.9]}`
+puts each of `count` forks at its own kink, and instance i leaves from the
+parent's instance i (modulo its count). A branch takes no `offset` or `path`;
+it waits, hidden, until the parent's `reveal` reaches its kink. Any shape can
+branch: a flare at the tip is a quad with `"at": 1`.
 
 ## Lifecycle
 
@@ -150,7 +202,9 @@ calls `stop`.
 A channel is a number (or a colour) over age. Its value is one of:
 
 - **A value:** `0.18`, `"$radius"`, `[r, g, b]`, or `{"random": [min, max]}`,
-  fixed for the piece and different for each `count` instance.
+  fixed for the piece and different for each `count` instance;
+  `{"spread": [a, b]}` gives instance i of n `a + (b - a) * i / n`, so four
+  forks at `{"spread": [0, 6.2832]}` point four ways.
 - **Keys:** `{"keys": [[age, value, ease?], ...]}`, at most 16. The ease
   shapes the segment that ends at that key. Before the first key the first
   value holds; after the last, the last.
@@ -163,7 +217,9 @@ Any form may add:
 - `"wave": {"amount": a, "period": p, "phase": f}` adds
   `a·sin(2π·age/p + f)`;
 - `"jitter": {"amount": a, "every": s}` adds a random offset in ±a, drawn
-  again every `s` seconds;
+  again every `s` seconds; with `"per_station": true` it is drawn for each
+  station of a ribbon (each segment end of a ring), so a bolt's width varies
+  along it;
 - `"over_length": [[0, 1], [1, 0]]` (ribbons only) multiplies the channel
   from head (0) to tail (1).
 
@@ -225,7 +281,7 @@ api.fx.finish(id)                            -- death fade now; false once ended
 api.fx.stop(id)                              -- gone now, no fade
 api.fx.clock(name, {rate = n?, time = n?})
 api.fx.time(name)
-api.fx.sample(id, age?)   -- {age, ended_at, fade, parts = {[part] = {point, alpha, width, ...}}}, or nil
+api.fx.sample(id, age?)   -- {age, ended_at, fade, parts = {[part] = {point, alpha, width, ..., stations?}}}, or nil
 api.fx.stats()            -- {alive, max, dropped, by_kind = {[kind] = {alive, dropped}}}
 ```
 
@@ -363,6 +419,47 @@ api.fx.finish(dart.fx)
 local bolt = api.fx.emit("chain_lightning", {at = caster.hand, params = {to = foe.chest}})
 -- each tick while channelling:
 api.fx.update(bolt, {at = caster.hand, params = {to = foe.chest}})
+```
+
+### Chain lightning: a jagged core, its halo and forks
+
+A hop from the caster to a foe, drawn again 29 times a second: four kinks for
+a short hop, up to seventeen for a long one, the tip thinner, forks turning
+out of its kinks and a flare where it lands.
+
+```json
+{
+  "fx_kinds": {
+    "chain_hop": {
+      "clock": "battle", "max_alive": 96, "life": 0.22, "fade": {"in": 0, "out": 0.16},
+      "params": {"to": [3, 0, 0.6], "amp": 0.35},
+      "parts": {
+        "core": {
+          "shape": {"kind": "ribbon", "source": "span", "to": "$to", "stations": 18, "segment_length": 0.32,
+            "min_segments": 4, "bend_every": 0.0345, "jag": {"swing": [0.38, 1], "lift": [0.48, 1], "slide": 0.47, "swell": 0.73, "floor": 0.04}},
+          "bend": "$amp", "lift": 0.21,
+          "width": {"value": 0.2, "jitter": {"amount": 0.04, "every": 0.0345, "per_station": true}, "over_length": [[0, 1], [0.85, 1], [1, 0.36]]},
+          "color": [1.3, 1.7, 3.2], "material": {"blend": "additive", "order": 17}
+        },
+        "halo": {"shape": {"kind": "layer", "of": "core"}, "width": {"value": 0.5, "jitter": {"amount": 0.1, "every": 0.0345, "per_station": true}},
+          "alpha": 0.5, "color": [0.5, 0.8, 2.2], "material": {"blend": "additive", "order": 13}},
+        "forks": {
+          "count": 3, "branch": {"of": "core", "at": {"spread": [0.25, 0.85]}},
+          "shape": {"kind": "ribbon", "source": "span", "stations": 5, "bend_every": 0.0345, "jag": {},
+            "to": {"angle": {"random": [0.5, 1.1]}, "distance": 0.45, "up": -0.2}},
+          "bend": 0.1, "lift": 0.08, "width": {"value": 0.05, "over_length": [[0, 1], [1, 0.3]]},
+          "color": [1.3, 1.7, 3.2], "material": {"blend": "additive", "order": 17}
+        },
+        "flare": {"branch": {"of": "core", "at": 1}, "shape": {"kind": "quad", "plane": "camera"},
+          "size": {"keys": [[0, 0.5], [0.1, 0.8, "ease_out"]]}, "color": [1.3, 1.7, 3.2], "material": {"blend": "additive", "order": 12}}
+      }
+    }
+  }
+}
+```
+
+```luau
+api.fx.emit("chain_hop", {at = caster.hand, params = {to = foe.chest, amp = math.clamp(distance * 0.115, 0.16, 0.57)}})
 ```
 
 ### A slash arc
