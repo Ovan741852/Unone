@@ -8,9 +8,10 @@ use std::{cell::RefCell, collections::BTreeMap, sync::Arc};
 
 /// Smaller fields stay inline: a descriptor costs about as much as they do.
 pub(super) const MIN_LEASED_BYTES: usize = 1024;
-/// Fields with their own presentation transport are never leased here.
+/// Fields with their own presentation transport are never leased here. `fx` carries the effect draw rows beside
+/// it (`fx_draw`), which a leased span would leave out.
 pub(super) fn leasable(key: &str) -> bool {
-    !matches!(key, "ui" | "ui_image_batches" | "instances3d" | "geometry3d" | "geometry3d_instances" | "data_textures")
+    !matches!(key, "ui" | "ui_image_batches" | "instances3d" | "geometry3d" | "geometry3d_instances" | "data_textures" | "fx")
 }
 
 #[derive(Clone)]

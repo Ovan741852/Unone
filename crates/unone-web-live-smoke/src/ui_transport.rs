@@ -622,6 +622,35 @@ mod tests {
         assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
     }
     #[test]
+    fn timed_effects_reach_the_player_however_many_kinds_a_scene_declares() {
+        // Past a kilobyte the fx observation would be leased as JSON, and the draw rows that ride beside it lost.
+        let script = r#"return {start=function(api)api.fx.emit('k0',{at={x=1,y=0,z=0}})end,update=function()end}"#;
+        let kinds: serde_json::Map<String, serde_json::Value> = (0..60)
+            .map(|i| {
+                let kind = serde_json::json!({"clock": "engine", "max_alive": 4, "life": "held", "fade": {"in": 0, "out": 0},
+                    "parts": {"p": {"shape": {"kind": "ring"}}}});
+                (format!("k{i}"), kind)
+            })
+            .collect();
+        let bytes = serde_json::to_vec(
+            &serde_json::json!({"config":{"name":"fx","entry_script":"main.luau"},"script":script,"scene":{"fx_kinds":kinds}}),
+        )
+        .unwrap();
+        assert_eq!(unsafe { unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        assert!(serde_json::to_string(&output()["world"]["fx"]).unwrap().len() > super::super::world_transport::MIN_LEASED_BYTES);
+        assert_eq!(unone_web_set_ui_transport(1), 0);
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        for _ in 0..2 {
+            let wire = output();
+            assert!(wire["world"]["fx_draw"]["rows"]["memory"].is_object(), "the rows reach the player");
+            assert_eq!(wire["world"]["fx"]["kinds"]["k0"]["alive"], 1);
+            assert!(wire.get("world_transport").is_none_or(|t| t["fields"].get("fx").is_none()), "fx is never leased as JSON");
+            assert_eq!(super::super::unone_web_tick(), 0);
+        }
+        assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
+        assert_eq!(unone_web_set_ui_transport(0), 0);
+    }
+    #[test]
     fn packed_mesh_copies_publish_their_bytes_beside_their_canonical_count() {
         let script = r#"local v=buffer.create(3*36);local ix=buffer.create(12)
    for i=0,2 do buffer.writef32(v,i*36,i);for c=0,3 do buffer.writef32(v,i*36+20+c*4,1) end;buffer.writeu32(ix,i*4,i) end
