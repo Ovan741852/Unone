@@ -14,11 +14,14 @@ export function inspectHostSnapshot(root){
  requireThat(list,'WEB_REFRESH_HOST_CONTRACT','Rust WEB_FILES not found');
  const names=[...list[1].matchAll(/"([^"\r\n]+)"/g)].map(m=>'web/'+m[1]);
  requireThat(names.length>80&&new Set(names).size===names.length,'WEB_REFRESH_HOST_CONTRACT','WEB_FILES inventory');
- const optional=['effekseer.js','effekseer.wasm','LICENSE'].map(name=>'web/vendor/effekseer/'+name).filter(name=>fs.existsSync(root+'/'+name));
+ const ktx2=exporter.match(/pub\(crate\) const KTX2_FILES: &\[&str\] =\s*&\[([\s\S]*?)\];/);
+ requireThat(ktx2,'WEB_REFRESH_HOST_CONTRACT','Rust KTX2_FILES not found');
+ const ktx2Files=[...ktx2[1].matchAll(/"([^"\r\n]+)"/g)].map(m=>'web/'+m[1]);
+ const optional=[...['effekseer.js','effekseer.wasm','LICENSE'].map(name=>'web/vendor/effekseer/'+name).filter(name=>fs.existsSync(root+'/'+name)),...ktx2Files];
  // The exporter and the host contract are pinned whole: export.rs with export/, hosts.rs with hosts/.
  const all=[...names,...optional,'web/player/index.html',...moduleFiles(root,'crates/unone-cli/src/export'),'crates/unone-engine/src/systems.rs',...moduleFiles(root,'crates/unone-cli/src/hosts')].sort(order);
  const files=all.map(name=>fileRecord(sourceFile(root,name),name));
- return{sha256:sha(Buffer.from(JSON.stringify(files.map(f=>[f.path,f.sha256])))),files,web_files:names};
+ return{sha256:sha(Buffer.from(JSON.stringify(files.map(f=>[f.path,f.sha256])))),files,web_files:names,ktx2_files:ktx2Files};
 }
 export function resolveSystems(root,declared={}){
  const source=text(sourceFile(root,'crates/unone-engine/src/systems.rs')),defaults=new Map();
@@ -32,7 +35,8 @@ export function resolveSystems(root,declared={}){
 function replace(text,from,to){requireThat(text.split(from).length===2,'WEB_REFRESH_HOST_CONTRACT',from);return text.replace(from,to);}
 const disabledUi=new Set(['shared/ui-tree.js','shared/canvas-ui.mjs','shared/ui-text-input.mjs','shared/ui-cursor.mjs','shared/ui-style.mjs','shared/ui-presentation.mjs','shared/ui-image-batch.mjs','shared/ui-scroll.mjs','shared/ui-follow.mjs','shared/ui-contract.mjs','shared/ui-geometry.mjs','renderer/ui-gpu.js']);
 const profileMarkers=['PROFILE_IMPORT','PROFILE_INIT','PROFILE_FRAME','PROFILE_INPUT','PROFILE_TICK_END','PROFILE_TICK','PROFILE_POST_TICK','PROFILE_WAKE','PROFILE_ERROR','DEVELOPER_IMPORT','DEVELOPER_FAIL','DEVELOPER_CONNECT'];
-function player(source,on){
+function player(source,on,ktx2){
+ if(!ktx2)source=replace(source,"import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';",'const KTX2_IMAGE_SUPPORT = null;');
  if(!on.has('ui')){
   source=replace(source,"import {createCanvasUi,loadPresentationFonts} from '../shared/canvas-ui.mjs';","const disabledUiCompleted=Object.freeze({status:'completed'});const createCanvasUi=()=>({draw:()=>disabledUiCompleted,ready:async()=>{},pointer(){return false},hitTest(){return null},releaseAll(){},setFont(){},setAssetObserver(){},assetDiagnostics:()=>null,report:()=>({backend:'disabled',nodes:0,render_regions:0,assets:[],diagnostics:[]})});const loadPresentationFonts=async()=>{};");
   source=replace(source,"import {createUiTextInputHost} from '../shared/ui-text-input.mjs';","const createUiTextInputHost=()=>({draw:s=>s,pointer:()=>false,routeKey:()=>false,setExternalInput(){},suspend(){},dispose(){}});");
@@ -49,14 +53,17 @@ function player(source,on){
 }
 export function assembleHost(root,inspection,enabled,runtime,assets){
  const on=new Set(enabled),files=new Map(),pins=new Map(inspection.files.map(f=>[f.path,f]));
+ // As export.rs uses_ktx2: the Basis transcoder ships only with a KTX2 asset.
+ const ktx2=assets.assets.some(a=>a.encoding?.format==='ktx2'||String(a.source??'').toLowerCase().endsWith('.ktx2'));
  for(const name of inspection.web_files){const short=name.slice(4);if(short==='shared/profile-window.js'||!on.has('audio')&&short==='shared/audio-playback.js'||!on.has('ui')&&disabledUi.has(short)||!on.has('effekseer')&&short==='renderer/effekseer.js'||short==='vendor/rapier/LICENSE'&&!runtime.compiled_systems.includes('physics3d'))continue;
   let bytes=fs.readFileSync(sourceFile(root,name));
   requireThat(sha(bytes)===pins.get(name)?.sha256&&bytes.length===pins.get(name)?.bytes,'WEB_REFRESH_HOST_CHANGED',name);
   if(short==='renderer/three.js'){let value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!on.has('particle'))value=replace(value,'import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";','const createParticleRenderer=()=>({draw(){},clear(){},contextLost(_retire){},dispose(){},count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});');if(!on.has('effekseer'))value=replace(value,"import {createEffects} from './effekseer.js';",'const createEffects=async()=>null;');if(!on.has('ui'))value=replace(value,"import {createGpuUi} from './ui-gpu.js';",'const createGpuUi=()=>null;');bytes=Buffer.from(value.replaceAll('../vendor/three/three.module.js','../vendor/three/three.player.min.js'));}
-  if(short==='player/main.js')bytes=Buffer.from(player(new TextDecoder('utf-8',{fatal:true}).decode(bytes),on));
+  if(short==='player/main.js')bytes=Buffer.from(player(new TextDecoder('utf-8',{fatal:true}).decode(bytes),on,ktx2));
   put(files,dataRecord(name,bytes));
  }
  if(on.has('effekseer')||assets.assets.some(a=>a.kind==='effekseer'))for(const name of ['effekseer.js','effekseer.wasm','LICENSE']){const rel='web/vendor/effekseer/'+name;put(files,fileRecord(sourceFile(root,rel),rel));}
+ if(ktx2)for(const rel of inspection.ktx2_files){const bytes=fs.readFileSync(sourceFile(root,rel));requireThat(sha(bytes)===pins.get(rel)?.sha256,'WEB_REFRESH_HOST_CHANGED',rel);put(files,dataRecord(rel,bytes));}
  let html=text(sourceFile(root,'web/player/index.html'));requireThat(!/<base\b/i.test(html)&&html.split('<head>').length===2&&html.split('</head>').length===2,'WEB_REFRESH_HTML_CONTRACT');html=replace(html,'__RUNTIME_JS__',runtime.javascript);
  return{files,html};
 }

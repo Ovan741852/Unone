@@ -17,7 +17,7 @@ use std::{
 pub(crate) use content::{content, native_shader_gate, precompile_scripts};
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
-pub(crate) use templates::WEB_FILES;
+pub(crate) use templates::{KTX2_FILES, WEB_FILES};
 use templates::{patch_player_template, patch_renderer_template, template_unused};
 
 fn digest(bytes: &[u8]) -> String {
@@ -63,12 +63,16 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
     let compiled = export.compiled_systems(&game.settings)?;
     let player = export.push_presentation(&game.assets, game_text)?;
     export.files.push(("runtime/runtime.json".into(), serde_json::to_vec(&manifest)?));
-    export.push_player_templates(&game.settings, compiled)?;
+    let ktx2 = uses_ktx2(&game.assets);
+    export.push_player_templates(&game.settings, compiled, ktx2)?;
     if development {
         export.push_developer_files(&game.config)?;
     }
     if uses_effekseer(&game.settings, &game.assets) {
         export.push_effekseer_vendor()?;
+    }
+    if ktx2 {
+        export.push_web_files(KTX2_FILES)?;
     }
     let index = export.player_index(&player.presentation, &game.config.name)?;
     let module_dependencies = crate::web_dependencies::validate(&export.files)?;
@@ -198,7 +202,7 @@ impl<'a> WebExport<'a> {
     }
 
     /// Ships the player and renderer modules the enabled systems use, each patched for them.
-    fn push_player_templates(&mut self, settings: &unone_engine::SystemSettings, compiled: &[Value]) -> Result<()> {
+    fn push_player_templates(&mut self, settings: &unone_engine::SystemSettings, compiled: &[Value], ktx2: bool) -> Result<()> {
         for &path in WEB_FILES {
             if template_unused(path, settings, compiled, self.development) {
                 continue;
@@ -215,7 +219,7 @@ impl<'a> WebExport<'a> {
                 bytes = patch_renderer_template(bytes, settings)?;
             }
             if path == "player/main.js" {
-                bytes = patch_player_template(bytes, settings, self.development)?;
+                bytes = patch_player_template(bytes, settings, self.development, ktx2)?;
             }
             self.files.push((format!("web/{path}"), bytes));
         }
@@ -227,6 +231,13 @@ impl<'a> WebExport<'a> {
         self.files.push(("content/asset-usages.json".into(), serde_json::to_vec(&development_asset_usage_index(self.project, config)?)?));
         for path in ["main.js", "api.js", "asset-usages.js", "image-advice.js", "panel.js", "panel.css"] {
             self.files.push((format!("web/developer/{path}"), fs::read(self.repo.join("web/developer").join(path))?));
+        }
+        Ok(())
+    }
+
+    fn push_web_files(&mut self, paths: &[&str]) -> Result<()> {
+        for path in paths {
+            self.files.push((format!("web/{path}"), fs::read(self.repo.join("web").join(path))?));
         }
         Ok(())
     }
@@ -285,6 +296,14 @@ fn ensure_on_demand_data_exports(assets: &Value, manifest: &Value) -> Result<()>
 /// Effekseer's vendor files ship when the system is enabled or any asset is an Effekseer effect.
 fn uses_effekseer(settings: &unone_engine::SystemSettings, assets: &Value) -> bool {
     settings.is_enabled("effekseer") || assets["assets"].as_array().unwrap().iter().any(|a| a["kind"] == "effekseer")
+}
+
+/// The Basis transcoder (about 600 KB) ships only when an asset is a KTX2 texture.
+fn uses_ktx2(assets: &Value) -> bool {
+    assets["assets"].as_array().unwrap().iter().any(|asset| {
+        asset["encoding"]["format"] == "ktx2"
+            || asset["source"].as_str().is_some_and(|source| source.to_ascii_lowercase().ends_with(".ktx2"))
+    })
 }
 
 fn web_export_report(
@@ -442,6 +461,22 @@ fn seal_web_generation(files: Vec<(String, Vec<u8>)>, index: &str) -> Result<Web
 mod tests {
     use super::*;
     use unone_engine::MeshAsset as StaticMesh;
+
+    #[test]
+    fn the_basis_transcoder_ships_only_with_a_ktx2_asset() {
+        let png = json!({"id":"texture://a","kind":"texture2d","source":"a.png"});
+        assert!(!uses_ktx2(&json!({"assets":[png.clone()]})));
+        assert!(uses_ktx2(&json!({"assets":[png.clone(),{"id":"texture://b","kind":"texture2d","source":"art/B.KTX2"}]})));
+        assert!(uses_ktx2(&json!({"assets":[{"id":"texture://c","kind":"texture2d","source":"c","encoding":{"format":"ktx2"}}]})));
+        assert!(KTX2_FILES.iter().all(|path| !WEB_FILES.contains(path)));
+        // Without KTX2 assets the player keeps no import of the transcoder module it does not ship.
+        let main = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/player/main.js")).unwrap();
+        let settings = unone_engine::SystemSettings::default();
+        let without = String::from_utf8(patch_player_template(main.clone(), &settings, false, false).unwrap()).unwrap();
+        assert!(without.contains("const KTX2_IMAGE_SUPPORT = null;") && !without.contains("ktx2-transcoder.mjs"));
+        let with = String::from_utf8(patch_player_template(main, &settings, false, true).unwrap()).unwrap();
+        assert!(with.contains("../shared/ktx2-transcoder.mjs"));
+    }
     #[test]
     fn package_metadata_gate_uses_generic_exact_versions_and_validates_present_maps() {
         use std::collections::BTreeMap;

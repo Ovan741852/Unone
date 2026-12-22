@@ -55,8 +55,9 @@ A KTX2 file must store its bottom row first (the `KTXorientation` key `ru`), bec
 flip a compressed upload. `game asset ktx2` writes files that way; a file from another tool that
 stores the top row first fails with `IMAGE_ASSET_KTX2_ORIENTATION`. Convert it again from the PNG.
 
-The page loads the transcoder (about 580 KB) the first time a KTX2 image is shown, not before.
-A game without KTX2 images never downloads it.
+The page loads the transcoder (about 580 KB, 260 KB compressed) the first time a KTX2 image is
+shown, not before. An export contains it only when an asset source is `.ktx2`: after adding the
+first one, export again rather than refreshing the content of an old export.
 
 Under WebGPU the formats come from the device's features. If the GPU lacks one the file was
 transcoded for, the texture fails with `IMAGE_ASSET_KTX2_TARGET_UNSUPPORTED`; select the

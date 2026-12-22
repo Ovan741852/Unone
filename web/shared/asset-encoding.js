@@ -268,7 +268,7 @@ const WEBP_DIMENSIONS_PREFIX_BYTES=64; // RIFF header, first chunk header and it
 // many header bytes to request: the bytes themselves still decide the format.
 function loadAssetImage(url, options = {}) {
   if (rasterFormat(options.asset) !== 'ktx2') return loadDecodedImage(url, options);
-  if (!ktx2Images) return Promise.reject(imageError('IMAGE_ASSET_KTX2_UNAVAILABLE', 'this page did not install KTX2 support (installKtx2Images)'));
+  if (!ktx2Images) return Promise.reject(imageError('IMAGE_ASSET_KTX2_UNAVAILABLE', 'this export has no KTX2 transcoder: it ships only when an asset source is .ktx2 at export time, so export again'));
   return ktx2Images.load(url, options);
 }
 function rasterFormat(asset){const declared=asset?.encoding?.format;if(declared)return declared;const ext=/\.([a-z0-9]+)$/i.exec(String(asset?.source??''))?.[1]?.toLowerCase();return ext==='jpg'?'jpeg':ext;}

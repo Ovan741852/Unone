@@ -366,6 +366,7 @@ pub fn template_root(explicit: Option<&Path>) -> Result<PathBuf> {
 }
 fn template_files() -> Vec<&'static str> {
     let mut files = crate::export::WEB_FILES.to_vec();
+    files.extend(crate::export::KTX2_FILES);
     files.extend([
         "player/index.html",
         "developer/main.js",

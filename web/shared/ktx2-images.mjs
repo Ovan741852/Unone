@@ -15,7 +15,7 @@ export const KTX2_TRANSCODER_FORMATS = Object.freeze({ etc2: 1, bc3: 3, bc7: 6, 
 const EXTENSIONS = Object.freeze({ bc7: 'EXT_texture_compression_bptc', astc: 'WEBGL_compressed_texture_astc', etc2: 'WEBGL_compressed_texture_etc', bc3: 'WEBGL_compressed_texture_s3tc' });
 const WEBGPU_FEATURES = Object.freeze({ bc7: 'texture-compression-bc', astc: 'texture-compression-astc', etc2: 'texture-compression-etc2', bc3: 'texture-compression-bc' });
 
-const ktx2Error = (code, detail) => { const error = new Error(`${code}: ${detail}`); error.code = code; return error; };
+export const ktx2Error = (code, detail) => { const error = new Error(`${code}: ${detail}`); error.code = code; return error; };
 
 export function isKtx2Bytes(bytes) { return bytes?.length >= 12 && KTX2_SIGNATURE.every((value, i) => bytes[i] === value); }
 
@@ -101,43 +101,9 @@ export function setKtx2Targets(targets) {
 }
 export function resetKtx2TargetsForTests() { supportedTargets = null; }
 
-// One Worker transcodes every file; it starts with the first KTX2 load and loads the transcoder then.
-export function createKtx2Transcoder({ WorkerClass = globalThis.Worker, workerUrl = new URL('./ktx2-worker.js', import.meta.url),
-  transcoderUrl = new URL('../vendor/basis/basis_transcoder.js', import.meta.url), wasmUrl = new URL('../vendor/basis/basis_transcoder.wasm', import.meta.url) } = {}) {
-  let worker = null, next = 0; const pending = new Map();
-  function start() {
-    if (worker) return worker;
-    if (typeof WorkerClass !== 'function') throw ktx2Error('IMAGE_ASSET_KTX2_TRANSCODER', 'this browser has no Worker');
-    worker = new WorkerClass(workerUrl);
-    worker.onmessage = ({ data }) => {
-      const job = pending.get(data?.id); if (!job) return; pending.delete(data.id);
-      if (data.error) job.reject(ktx2Error(data.code ?? 'IMAGE_ASSET_KTX2_TRANSCODER', data.error)); else job.resolve(data);
-    };
-    worker.onerror = event => {
-      const error = ktx2Error('IMAGE_ASSET_KTX2_TRANSCODER', String(event?.message ?? 'the transcoder Worker failed'));
-      for (const job of pending.values()) job.reject(error); pending.clear(); worker?.terminate?.(); worker = null;
-    };
-    worker.postMessage({ type: 'init', transcoderUrl: String(transcoderUrl), wasmUrl: String(wasmUrl) });
-    return worker;
-  }
-  return Object.freeze({
-    transcode(bytes, target, { signal } = {}) {
-      return new Promise((resolve, reject) => {
-        const id = ++next, buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-        const abort = () => { pending.delete(id); const error = new Error('IMAGE_ASSET_CANCELLED'); error.name = 'AbortError'; reject(error); };
-        if (signal?.aborted) { abort(); return; }
-        signal?.addEventListener('abort', abort, { once: true });
-        pending.set(id, { resolve: value => { signal?.removeEventListener('abort', abort); resolve(value); }, reject: error => { signal?.removeEventListener('abort', abort); reject(error); } });
-        try { start().postMessage({ type: 'transcode', id, bytes: buffer, target, format: KTX2_TRANSCODER_FORMATS[target] }, [buffer]); } catch (error) { pending.delete(id); reject(error); }
-      });
-    },
-    dispose() { worker?.terminate?.(); worker = null; for (const job of pending.values()) job.reject(ktx2Error('IMAGE_ASSET_KTX2_TRANSCODER', 'disposed')); pending.clear(); },
-  });
-}
-
-let sharedTranscoder = null;
 /** Loads one KTX2 image for the image broker: fetch, check, transcode in the Worker. */
-export async function loadKtx2Image(url, { signal, onTiming, fetchImpl = globalThis.fetch, transcoder = (sharedTranscoder ??= createKtx2Transcoder()), targets = ktx2SupportedTargets() } = {}) {
+export async function loadKtx2Image(url, { signal, onTiming, fetchImpl = globalThis.fetch, transcoder, targets = ktx2SupportedTargets() } = {}) {
+  if (typeof transcoder?.transcode !== 'function') throw ktx2Error('IMAGE_ASSET_KTX2_TRANSCODER', 'no transcoder (ktx2-transcoder.mjs)');
   const started = globalThis.performance?.now?.() ?? Date.now();
   const response = await fetchImpl(url, { signal });
   if (!response.ok) throw ktx2Error('IMAGE_ASSET_LOAD_FAILED', `${url} (${response.status})`);
@@ -153,12 +119,6 @@ export async function loadKtx2Image(url, { signal, onTiming, fetchImpl = globalT
   try { onTiming?.({ load_event_ms: Math.max(0, loaded - started), decode_ms: Math.max(0, (globalThis.performance?.now?.() ?? Date.now()) - loaded) }); } catch {}
   return createKtx2Image(header.width, header.height, target, data, result.hasAlpha === true);
 }
-
-/** What the image broker needs (asset-encoding.js installKtx2Images): loading, and the bytes a size will upload. */
-export const KTX2_IMAGE_SUPPORT = Object.freeze({
-  load: (url, options) => loadKtx2Image(url, options),
-  uploadBytes: (width, height) => ktx2UploadBytes(width, height, ktx2TargetFor(width, height, ktx2SupportedTargets())),
-});
 
 /** The decoded image object a lease carries; `close` drops its pixels once the broker releases it. */
 export function createKtx2Image(width, height, format, data, hasAlpha = true) {

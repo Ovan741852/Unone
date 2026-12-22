@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import * as ThreeCore from '../vendor/three/three.core.js';
 import {inspectImageDimensions} from './image-dimensions.mjs';
 import {createAssetCatalog,createImageAssetBroker,installKtx2Images} from './asset-encoding.js';
-import {createKtx2Transcoder,createKtx2Image,flipRgbaRows,inspectKtx2Dimensions,ktx2KeyValues,ktx2TargetFor,ktx2UploadBytes,
+import {createKtx2Transcoder,KTX2_IMAGE_SUPPORT} from './ktx2-transcoder.mjs';
+import {createKtx2Image,flipRgbaRows,inspectKtx2Dimensions,ktx2KeyValues,ktx2TargetFor,ktx2UploadBytes,
   loadKtx2Image,refuseKtx2Image,requireKtx2Orientation,resetKtx2TargetsForTests,setKtx2Targets,webglKtx2Targets,webgpuKtx2Targets} from './ktx2-images.mjs';
 import {imageTexture} from '../renderer/image-textures.js';
 import {textureBytes} from '../renderer/texture-cache-policy.js';
@@ -82,8 +83,9 @@ test('the broker loads a KTX2 asset through the installed support and counts its
   const asset = { id: 'tex', kind: 'texture2d', source: 'tex.ktx2', encoding: { format: 'ktx2', mime: 'image/ktx2', decoder: 'image' } };
   const broker = () => createImageAssetBroker(createAssetCatalog({ assets: [asset] }), { resolveAssetUrl: a => a.source });
   t.after(() => installKtx2Images(null));
+  assert.deepEqual(Object.keys(KTX2_IMAGE_SUPPORT), ['load', 'uploadBytes']);
   const missing = broker(), unavailable = missing.acquire('tex');
-  await assert.rejects(unavailable.promise, /IMAGE_ASSET_KTX2_UNAVAILABLE/);
+  await assert.rejects(unavailable.promise, /IMAGE_ASSET_KTX2_UNAVAILABLE: .*export again/);
   unavailable.release(); missing.dispose();
   installKtx2Images({ load: (url, options) => loadKtx2Image(url, { ...options, fetchImpl: fetchFixture('top-red-8x8.ktx2'), transcoder, targets: ['astc', 'rgba'] }), uploadBytes: (w, h) => ktx2UploadBytes(w, h, 'astc') });
   const ready = broker(), lease = ready.acquire('tex');

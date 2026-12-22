@@ -70,3 +70,14 @@ test('official export inventory contains the policy and has complete static modu
   assert(host.files.has('web/shared/presentation-policy.mjs'));
   assert(validateDependencies(host.files)>50);
 });
+
+test('the Basis transcoder ships only with a KTX2 asset, and the player keeps no import of a module it lacks',()=>{
+  const root=fileURLToPath(new URL('../../',import.meta.url)),snapshot=inspectHostSnapshot(root);
+  const enabled=resolveSystems(root,{effekseer:false}),runtime={javascript:'engine.js',compiled_systems:enabled};
+  const plain=assembleHost(root,snapshot,enabled,runtime,{assets:[{id:'texture://a',kind:'texture2d',source:'a.png'}]});
+  const ktx2=assembleHost(root,snapshot,enabled,runtime,{assets:[{id:'texture://b',kind:'texture2d',source:'b.ktx2'}]});
+  for(const name of ['web/shared/ktx2-transcoder.mjs','web/shared/ktx2-worker.js','web/vendor/basis/basis_transcoder.wasm']){
+    assert(!plain.files.has(name),name);assert(ktx2.files.has(name),name);
+  }
+  assert(validateDependencies(plain.files)>50);assert(validateDependencies(ktx2.files)>50);
+});

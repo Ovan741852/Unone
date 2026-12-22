@@ -5,6 +5,10 @@ use serde_json::Value;
 
 use super::replace_required;
 
+/// The KTX2 Worker and Basis transcoder, shipped only when an asset is a KTX2 texture.
+pub(crate) const KTX2_FILES: &[&str] =
+    &["shared/ktx2-transcoder.mjs", "shared/ktx2-worker.js", "vendor/basis/basis_transcoder.js", "vendor/basis/basis_transcoder.wasm", "vendor/basis/LICENSE"];
+
 pub(crate) const WEB_FILES: &[&str] = &[
     "player/main.js",
     "renderer/three.js",
@@ -103,12 +107,8 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/audio-playback.js",
     "shared/asset-encoding.js",
     "shared/image-dimensions.mjs",
-    // KTX2 textures; the Worker and transcoder load only when a KTX2 image does.
+    // KTX2 textures. Its Worker and transcoder ship only with KTX2 assets: see KTX2_FILES.
     "shared/ktx2-images.mjs",
-    "shared/ktx2-worker.js",
-    "vendor/basis/basis_transcoder.js",
-    "vendor/basis/basis_transcoder.wasm",
-    "vendor/basis/LICENSE",
     "shared/load-project.js",
     "shared/fixed-step-scheduler.mjs",
     "shared/async-scheduler.mjs",
@@ -180,8 +180,11 @@ pub(super) fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::S
 
 /// Stubs the player's imports of disabled systems and fills its profiling and
 /// developer hooks for this variant.
-pub(super) fn patch_player_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings, development: bool) -> Result<Vec<u8>> {
+pub(super) fn patch_player_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings, development: bool, ktx2: bool) -> Result<Vec<u8>> {
     let mut text = String::from_utf8(bytes)?;
+    if !ktx2 {
+        text = replace_required(text, "import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';", "const KTX2_IMAGE_SUPPORT = null;")?;
+    }
     if !settings.is_enabled("ui") {
         text = stub_player_ui(text)?;
     }

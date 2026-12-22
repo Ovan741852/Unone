@@ -19,7 +19,7 @@ import {fetchProjectData,playerSeed,textureCatalog} from '../shared/load-project
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createAudioPlayback} from '../shared/audio-playback.js';
 import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups,installKtx2Images,IMAGE_PRELOAD_PLAN_MAX_BYTES} from '../shared/asset-encoding.js';
-import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-images.mjs';
+import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';
 import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.js';
 import {createNetworkHost} from '../shared/network-host.mjs';
 import {publishRasterState,assertRasterReady,createPlayerProfiler,playerProfileOptions} from '../shared/raster-diagnostics.mjs';
