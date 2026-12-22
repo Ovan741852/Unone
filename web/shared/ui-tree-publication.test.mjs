@@ -37,6 +37,47 @@ test('UI publication grants only freshly decoded deeply frozen data and retains 
  assert.throws(()=>createUiTreePublication(' '.repeat(UI_TREE_MAX_ENCODED_BYTES+1)),/UI_TREE_PUBLICATION_LIMIT/);
 });
 
+test('changed ABI trees share only equal children and accept jumps, inserts, removals and new epochs',()=>{
+ const r=runtime(),source=tree(),first=source.children[0];
+ source.id='繁體😀"root';
+ source.children=Array.from({length:35},(_,i)=>({...structuredClone(first),id:'row'+i,text:'標籤 }{ ],"children":[ \\'.repeat(18)+i}));
+ const submit=(src,revision,epoch='1')=>{
+  const text=JSON.stringify(src);r.publish({text,revision,epoch});
+  const ui=readObservation(r.module).world.ui,entry=uiTreePublication(ui);
+  assert.deepEqual(ui,JSON.parse(text));assert.equal(entry.text,text);
+  assert.equal(entry.bytes,encoder.encode(text).length);
+  return ui;
+ };
+ const a=submit(source,'1'),changed=structuredClone(source);
+ changed.children[3].style.padding.left=34;
+ changed.children[12].text='不同的文字😀';
+ const b=submit(changed,'9');
+ assert.notEqual(uiTreeGeneration(a),uiTreeGeneration(b));
+ assert.equal(a.children[5],b.children[5]);assert.notEqual(a.children[3],b.children[3]);
+ assert.equal(a.children[3].style.padding.left,1);assert(Object.isFrozen(b.children[3].style.padding));
+ changed.children.splice(6,2,structuredClone(changed.children[11]));
+ const c=submit(changed,'10');assert.notEqual(c.children[6],b.children[6]);
+ changed.children.reverse();submit(changed,'11');
+ changed.budget={max_nodes:4096};submit(changed,'12');
+ const d=submit(source,'1','2');assert.notEqual(d.children[5],a.children[5]);
+});
+
+test('a torn or malformed changed child cannot publish a partially reused tree',()=>{
+ const r=runtime(),source=tree(),node=source.children[0];
+ source.children=Array.from({length:30},(_,i)=>({...node,id:'node'+i,text:'unchanged'.repeat(50)}));
+ const text=JSON.stringify(source);
+ r.publish({text});const original=readObservation(r.module).world.ui;
+ for(const invalid of [text.replace('"node14"','not_a_string'),text.replace('"node14"','"node14"}'),
+  text.replace('},{"kind"', '},,{"kind"'),text.slice(0,-2)+',]}']){
+  r.publish({text:invalid,revision:'2'});assert.throws(()=>readObservation(r.module),/UI_TREE_TRANSPORT_INVALID/);
+ }
+ r.publish({text});assert.equal(readObservation(r.module).world.ui,original);
+ // Different root fields and formatting still use the complete JSON contract.
+ const alternate={...source,extra:{children:[{id:'extra'}]}};
+ r.publish({text:JSON.stringify(alternate,null,1),revision:'3'});
+ assert.deepEqual(readObservation(r.module).world.ui,alternate);
+});
+
 test('UI memory lease reuses one private publication for120 ticks, including moved and grown heaps',()=>{
  const r=runtime();r.publish();const first=readObservation(r.module),ui=first.world.ui,publication=uiTreePublication(ui);
  assert.equal(first.ui_tree_transport,undefined);

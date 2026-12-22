@@ -4,6 +4,16 @@ import fs from 'node:fs';
 import {uiUsage,slicePatches,validateSlice,UI_CONTRACT} from './ui-geometry.mjs';
 import {createCanvasUi,flattenUi} from './canvas-ui.mjs';
 const rect={x:0,y:0,width:100,height:100},slice={left:2,top:3,right:4,bottom:5,pixels_per_unit:2};
+test('UI string budget counts exact UTF-8 bytes across root and leaf fields',()=>{
+ const limit=UI_CONTRACT.max_string_bytes;
+ for(const label of ['魏'.repeat(256),'魏'.repeat(257),'城🏯\ud800\udc00\udfffX\ud800','']){
+  const bytes=Buffer.byteLength(label);
+  const tree={id:'x'.repeat(limit-bytes-4),children:[{kind:'text',text:label}]};
+  assert.equal(uiUsage(tree).leaf_nodes,1);
+  tree.children[0].text+='!';
+  assert.throws(()=>uiUsage(tree),new RegExp('UI_STRING_LIMIT: root.children\\[0\\]; used='+(limit+1)));
+ }
+});
 test('generated contract matches Core, >256 succeeds, explicit budget is bounded and diagnosed',()=>{
  assert.deepEqual(UI_CONTRACT,JSON.parse(fs.readFileSync(new URL('../../crates/unone-engine/src/ui-contract.json',import.meta.url))));
  const tree={children:Array.from({length:3000},(_,i)=>({kind:'text',id:'n'+i,rect,text:'x'}))};

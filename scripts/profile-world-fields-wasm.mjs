@@ -14,12 +14,13 @@ const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==
 const valueHash=value=>value===undefined?null:sha(JSON.stringify(stable(value)));
 const utf8=new TextDecoder('utf-8',{fatal:true});
 const usage=`node scripts/profile-world-fields-wasm.mjs --runtime <directory|runtime.json> --payload <project.json> --input-sequence <InputFrame[].json> --out <fresh-directory>
-  [--data-dir <content-directory>] [--frames <1..10000>] [--warmup <initial ticks to exclude from summaries>]
+  [--data-dir <content-directory>] [--asset-manifest <assets.json>] [--frames <1..10000>] [--warmup <initial ticks to exclude from summaries>]
   [--seed <u64, default42>] [--expected-runtime <sha256>] [--expected-wasm <sha256>]
   [--expected-javascript <sha256>] [--expected-source <commit>]
 The sequence is unmodified; --frames pads its tail with empty input frames.
 The first --warmup ticks are still recorded, then excluded from summaries.
-Data sources include declared binary assets and exported precompiled scripts.
+Data sources include declared binary assets and exported precompiled scripts. For a production
+export the adjacent assets.json supplies the same texture catalog as the official player.
 No GPU/image decode, host-ready injection, forced GC or Core developer profiler.`;
 
 function integer(value,label,min,max){assert(/^(0|[1-9][0-9]*)$/.test(value??''),`Invalid ${label}`);const number=Number(value);assert(Number.isSafeInteger(number)&&number>=min&&number<=max,`Invalid ${label}`);return number;}
@@ -95,7 +96,7 @@ function summarize(rows){
 }
 
 export async function main(args=process.argv.slice(2)){
- const {values}=parseArgs({args,options:Object.fromEntries(['runtime','payload','input-sequence','out','data-dir','frames','warmup','seed','expected-runtime','expected-wasm','expected-javascript','expected-source'].map(key=>[key,{type:'string'}]).concat([['help',{type:'boolean'}]]))});
+ const {values}=parseArgs({args,options:Object.fromEntries(['runtime','payload','input-sequence','out','data-dir','asset-manifest','frames','warmup','seed','expected-runtime','expected-wasm','expected-javascript','expected-source'].map(key=>[key,{type:'string'}]).concat([['help',{type:'boolean'}]]))});
  if(values.help){console.log(usage);return;}
  for(const key of ['runtime','payload','input-sequence','out'])assert(values[key],`Missing --${key}\n${usage}`);
  const selected=fs.realpathSync(values.runtime),runtime=fs.statSync(selected).isDirectory()?selected:path.dirname(selected);
@@ -118,7 +119,13 @@ export async function main(args=process.argv.slice(2)){
   const warmup=integer(values.warmup??'0','warmup',0,frames-1),seed=values.seed??'42';assert(/^(0|[1-9][0-9]{0,19})$/.test(seed)&&BigInt(seed)<=18446744073709551615n,'Invalid seed');
   const host=hostSources(path.join(repo,'web/shared/runtime-core.mjs'));pins.push(...host.map(value=>({label:'host_source',...value})));
   const {createRuntimeCore}=await import(pathToFileURL(path.join(repo,'web/shared/runtime-core.mjs')));
-  const {payloadDataSources,worldFieldPublication}=await import(pathToFileURL(path.join(repo,'web/shared/load-project.js'))).then(async loader=>({...loader,...await import(pathToFileURL(path.join(repo,'web/shared/world-field-publication.mjs')))}));
+  const {payloadDataSources,textureCatalog,worldFieldPublication}=await import(pathToFileURL(path.join(repo,'web/shared/load-project.js'))).then(async loader=>({...loader,...await import(pathToFileURL(path.join(repo,'web/shared/world-field-publication.mjs')))}));
+  const adjacentManifest=path.join(path.dirname(payloadFile),'assets.json');
+  const manifestFile=values['asset-manifest']??(!payload.asset_catalog&&payload.script_bytecode&&fs.existsSync(adjacentManifest)?adjacentManifest:null);
+  if(manifestFile){
+   const catalog=textureCatalog(readPinnedJSON(fs.realpathSync(manifestFile),64*1024*1024,pin,'asset_manifest'));
+   if(catalog.length)payload.asset_catalog=catalog;
+  }
   unchanged(pins);const data=dataAssets(payload,values['data-dir']??path.dirname(payloadFile),payloadDataSources,pin);
   report.options={frames,warmup,seed,data_sources:data.length,data_dir:fs.realpathSync(values['data-dir']??path.dirname(payloadFile))};
   fs.mkdirSync(out);created=true;fs.writeFileSync(path.join(out,'verification-script.mjs'),scriptBytes);

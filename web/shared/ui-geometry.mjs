@@ -3,6 +3,16 @@ import {validateInputRegion} from './ui-presentation.mjs';
 import {createImageBatchResolver} from './ui-image-batch.mjs';
 export {UI_CONTRACT};
 
+const stringEncoder = new TextEncoder();
+const shortStringUnits = 256;
+// Even a lone UTF-16 surrogate encodes to at most three bytes per code unit.
+// Reuse the destination for short labels and identifiers on each publication.
+const stringScratch = new Uint8Array(shortStringUnits * 3);
+function uiStringBytes(value) {
+  if (value.length <= shortStringUnits) return stringEncoder.encodeInto(value, stringScratch).written;
+  return stringEncoder.encode(value).length;
+}
+
 export function uiBudget(tree) {
  const b=tree?.budget;
  const max=b===undefined?UI_CONTRACT.default_max_nodes:b?.max_nodes;
@@ -13,14 +23,14 @@ export function uiBudget(tree) {
 export function validateImageBatch(node,imageBatches){return createImageBatchResolver().resolve(node,imageBatches).definition.quads;}
 export function uiUsage(tree,{imageBatches,imageBatchResolver=createImageBatchResolver(),resolvedBatches}={}){
  const max=uiBudget(tree),out={logical_nodes:0,leaf_nodes:0,render_regions_upper_bound:0,max_nodes:max,host_max_nodes:UI_CONTRACT.host_max_nodes,limit_source:tree?.budget?'screen.budget':'contract.default',subtrees:[]};
- let bytes=0;const encoder=new TextEncoder();
- for(const v of Object.values(tree??{}))if(typeof v==='string')bytes+=encoder.encode(v).length;
+ let bytes=0;
+ for(const v of Object.values(tree??{}))if(typeof v==='string')bytes+=uiStringBytes(v);
  if(bytes>UI_CONTRACT.max_string_bytes)throw Error(`UI_STRING_LIMIT: root; used=${bytes}, limit=${UI_CONTRACT.max_string_bytes}`);
  function visit(n,path,depth,local=false){
   if(!n||typeof n!=='object')throw Error(`UI_NODE_INVALID: ${path}`);
   if(++out.logical_nodes>max)throw Error(`UI_NODE_LIMIT: path=${path}, node=${n.id}, used=${out.logical_nodes}, limit=${max}, host_max_nodes=${UI_CONTRACT.host_max_nodes}; raise screen.budget.max_nodes within the host limit or use one image with slice`);
   if(depth>UI_CONTRACT.max_component_depth+1||(n.kind==='component'&&depth>UI_CONTRACT.max_component_depth))throw Error(`UI_DEPTH_LIMIT: ${path}; maximum ${UI_CONTRACT.max_component_depth} component wrappers`);
-  for(const v of Object.values(n))if(typeof v==='string')bytes+=encoder.encode(v).length;
+  for(const v of Object.values(n))if(typeof v==='string')bytes+=uiStringBytes(v);
   if(bytes>UI_CONTRACT.max_string_bytes)throw Error(`UI_STRING_LIMIT: ${path}; used=${bytes}, limit=${UI_CONTRACT.max_string_bytes}`);
   const before=out.logical_nodes;
   if(n.kind==='image_batch'){
