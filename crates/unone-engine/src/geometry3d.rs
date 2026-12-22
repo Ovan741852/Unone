@@ -536,7 +536,7 @@ impl crate::world::World {
     /// Draws one mesh once per packed record of `GEOMETRY3D_INSTANCE_BYTES`, as GPU instances, in place of its
     /// transforms. Identical bytes keep the revision, so hosts reread nothing.
     pub(crate) fn set_geometry3d_instances(&mut self, id: &str, bytes: Vec<u8>) -> Result<(), String> {
-        if bytes.len() % GEOMETRY3D_INSTANCE_BYTES != 0 {
+        if !bytes.len().is_multiple_of(GEOMETRY3D_INSTANCE_BYTES) {
             return Err(invalid(format!("instances need whole {GEOMETRY3D_INSTANCE_BYTES}-byte records, got {} bytes", bytes.len())));
         }
         let count = bytes.len() / GEOMETRY3D_INSTANCE_BYTES;

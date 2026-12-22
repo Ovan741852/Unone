@@ -38,6 +38,26 @@ function quotedList(value){
  assert(words.length&&value.replace(/'([a-z][a-z0-9_]*)'|[\s,]/g,'')==='','Invalid official export list');
  return words;
 }
+const linkerSettings="'((?: -C link-arg=-s[A-Z_]+=[A-Za-z0-9]+)+)'";
+// The settings a release player links with: the list beside the exports and the additions that follow it. Those of the
+// development player (`if ($Development)`) are known but not used here: no variant of this builder is one.
+function officialLinker(source){
+ const rows=(pattern,flags='g')=>[...source.matchAll(new RegExp(pattern,flags))];
+ const base=rows(String.raw`\$env:RUSTFLAGS\s*=\s*\(\(\$exports[^\n]*\+\s*${linkerSettings}`);
+ assert.equal(base.length,1,'Expected one official player linker setting list');
+ // Additions right after the list, comments between them, are unconditional.
+ const addition=String.raw`\$env:RUSTFLAGS\s*\+=\s*${linkerSettings}`;
+ const afterBase=source.slice(base[0].index+base[0][0].length);
+ const block=new RegExp(String.raw`^(?:\s*(?:#[^\n]*|${addition}))*`).exec(afterBase)[0];
+ const additions=[...block.matchAll(new RegExp(addition,'g'))];
+ const development=rows(String.raw`if\s*\(\$Development\)\s*\{\s*${addition}\s*\}`);
+ assert.equal(rows(linkerSettings).length,1+additions.length+development.length,'Unexpected conditional official linker setting');
+ const linker=[base[0],...additions].flatMap(row=>row[1].trim().split(' '));
+ const names=linker.filter(word=>word!=='-C').map(word=>word.split('=')[1]);
+ assert.equal(new Set(names).size,names.length,'Duplicate official linker setting');
+ assert(linker.includes('link-arg=-sENVIRONMENT=web'),'Player must use the official Web environment');
+ return linker;
+}
 export function officialPlayerContract(source,{diagnostic=false,particle=true}={}){
  const base=[...source.matchAll(/\$exports\s*=\s*@\(([^)]*)\)/g)];
  assert.equal(base.length,1,'Expected one official player ABI list');
@@ -54,11 +74,7 @@ export function officialPlayerContract(source,{diagnostic=false,particle=true}={
  const exports=[...quotedList(base[0][1]),...unconditional.flatMap(row=>quotedList(row[1])),
   ...(diagnostic?[diagnosticRows[0][1]]:[]),...(particle?quotedList(particleRows[0][1]):[])];
  assert.equal(new Set(exports).size,exports.length,'Duplicate official ABI');
- const settings=[...source.matchAll(/'((?: -C link-arg=-s[A-Z_]+=[A-Za-z0-9]+)+)'/g)];
- assert.equal(settings.length,1,'Expected one official player linker setting list');
- const linker=settings[0][1].trim().split(' ');
- assert(linker.includes('link-arg=-sENVIRONMENT=web'),'Player must use the official Web environment');
- return {exports,linker};
+ return {exports,linker:officialLinker(source)};
 }
 
 export function selectedSystems(report){

@@ -30,7 +30,16 @@ test('extracts the existing official player ABI, conditional particle ABI and li
  assert(!production.exports.includes('developer_request'));
  assert(diagnostic.exports.includes('developer_request'));
  assert(!officialPlayerContract(ps,{particle:false}).exports.includes('particle_sample'));
- assert.deepEqual(production.linker,['-C','link-arg=-sENVIRONMENT=web','-C','link-arg=-sALLOW_MEMORY_GROWTH=1','-C','link-arg=-sASSERTIONS=1']);
+ assert.deepEqual(production.linker,['-C','link-arg=-sENVIRONMENT=web','-C','link-arg=-sALLOW_MEMORY_GROWTH=1','-C','link-arg=-sASSERTIONS=1','-C','link-arg=-sSTACK_SIZE=1048576']);
+ assert.deepEqual(diagnostic.linker,production.linker,'the stack check belongs to the development player only');
+});
+test('linker settings follow the official list, and only additions this builder understands',()=>{
+ const stack=" -C link-arg=-sSTACK_SIZE=1048576",line=`$env:RUSTFLAGS += '${stack}'`;
+ assert(ps.includes(line));
+ const older=ps.replace(line,'').replace(/if \(\$Development\) \{ \$env:RUSTFLAGS[^}]*\}/,'');
+ assert.deepEqual(officialPlayerContract(older).linker.filter(word=>word.includes('STACK')),[],'a source from before the additions still builds');
+ assert.throws(()=>officialPlayerContract(ps.replace(line,`if ($PhaseProfile) { ${line} }`)),/Unexpected conditional official linker/);
+ assert.throws(()=>officialPlayerContract(ps.replace(line,`${line}\n    ${line}`)),/Duplicate official linker/);
 });
 test('contract extraction rejects ambiguous future arrays rather than silently building an old ABI',()=>{
  assert.throws(()=>officialPlayerContract(ps+"\n$exports = @('typo')"),/one official/);
