@@ -120,7 +120,26 @@ function sameBytes(a,b){
   return true;
 }
 
-export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,now=()=>performance.now()}){
+// three.js uploads a picture inside the first draw that samples it, and a 1024x1024 one holds that draw for 6 to 8 ms.
+// Meshes that appear together bring theirs together: a battle that opens with a dozen new pictures would hold one
+// frame for 100 ms. So a picture is uploaded ahead of its first draw, as many a frame as fit UPLOAD_MS and one at
+// least; until its turn it counts as still loading, and its mesh waits for it. No uploadTexture: always ready.
+const UPLOAD_MS=4;
+function createUploadPace(uploadTexture,now){
+  let uploaded=new WeakSet(),spent=0;
+  return {
+    begin(){spent=0;},
+    ready(texture){
+      if(!uploadTexture||uploaded.has(texture))return true;
+      if(spent>=UPLOAD_MS)return false;
+      const start=now();uploadTexture(texture);spent+=now()-start;uploaded.add(texture);return true;
+    },
+    reset(){uploaded=new WeakSet();},
+  };
+}
+// uploadTexture(texture): puts it on the GPU now (WebGLRenderer.initTexture).
+export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,uploadTexture=null,now=()=>performance.now()}){
+  const uploads=createUploadPace(uploadTexture,now);
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
   // Engine values every mesh shader reads; materials share these objects.
@@ -213,7 +232,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       }else if(source?.asset!==undefined){
         const spec=specs.get(source.asset);if(spec?.kind!=='texture2d')throw Error(`SHADER_TEXTURE_MISSING: ${source.asset}`);
         const loaded=textureFor(spec);if(!loaded)throw Error(`SHADER_TEXTURE_LOADER_MISSING: ${source.asset}`);if(loaded.error)throw loaded.error;
-        if(loaded.state==='ready')texture=loaded.texture;else ready=false;
+        if(loaded.state==='ready'&&uploads.ready(loaded.texture))texture=loaded.texture;else ready=false;
       }
       material.uniforms[name].value=texture;
     }
@@ -317,7 +336,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock.
   function draw(meshes,placements,specs,world={}){
-    let pending=false;const alive=new Set(),materials=world.shader_materials;
+    let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin();
     const leasedMaterials=worldFieldPublication(materials),leasedPlacements=worldFieldPublication(placements);
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);
     // Undo the host's left-handed root mirror (world3d scale z = -1) for game shaders.
@@ -387,8 +406,9 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       if(mesh.texture){
         const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);
         const texture=textureFor(spec);if(!texture)throw Error(`GEOMETRY3D_TEXTURE_LOADER_MISSING: ${mesh.texture}`);if(texture.error)throw texture.error;
-        const loaded=texture.state==='ready';ready&&=loaded;
-        if(loaded){const m=mesh.material??{},map=sampled(record,texture.texture,m.filter??'linear',m.address??'clamp');
+        const m=mesh.material??{},map=texture.state==='ready'?sampled(record,texture.texture,m.filter??'linear',m.address??'clamp'):null;
+        const loaded=map!==null&&uploads.ready(map);ready&&=loaded;
+        if(loaded){
           if(shader)instanced.material.uniforms.unone_texture.value=map;
           else if(instanced.material.map!==map){instanced.material.map=map;instanced.material.needsUpdate=true;}}
         else pending=true;
@@ -413,7 +433,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);}
       for(const material of spareLooks.values())retire(material);spareLooks.clear();
       for(const group of variants.values())for(const sample of group.samples.values())retire(sample.texture);
-      programs.contextLost(retire);if(white)retire(white);},
+      programs.contextLost(retire);if(white)retire(white);uploads.reset();},
     clear(){for(const record of records.values())dispose(record);records.clear();for(const material of spareLooks.values())material.dispose();spareLooks.clear();for(const group of [...variants.values()])retireSamplers(group);programs.clear();pendingTrims.clear();nextTrim=0;white?.dispose();white=null;},
     metrics:()=>({geometry3d_meshes:records.size,geometry3d_rebuilds:rebuilds,geometry3d_updates:updates,geometry3d_buffer_growths:bufferGrowths,
       geometry3d_pending_buffer_trims:pendingTrims.size,geometry3d_buffer_trims:bufferTrims,geometry3d_trimmed_bytes:trimmedBytes,

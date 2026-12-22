@@ -573,7 +573,7 @@ How to read it:
 - A long task is not always one slow frame. When its split shows several ticks,
   the scheduler ran more than one fixed step in that RAF (up to five): a display
   slower than the step does it every RAF (30 Hz runs two 60 Hz steps), and so
-  does catching up, after ticks that ran past the step if they are the cost
+  does catching up (as many as fit two steps of time), after ticks that ran past the step if they are the cost
   (`tick` p95 against the step, then the slowest; `game perf` or the development
   build's `runtime.slowest_frames` says what ran in them) or after something
   else held the page if the ticks are cheap (look at the task before it). A

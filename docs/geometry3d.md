@@ -238,6 +238,11 @@ official WebGL2 player keeps that wait out of play:
   culling, billboard and texturing, so a mesh that comes and goes keeps its
   program linked (a link makes a browser frame wait, up to about 8 ms).
 
+Pictures reach the GPU ahead of the draw that needs them too, as many a frame
+as fit 4 ms and one at least: a 1024×1024 picture takes 6 to 8 ms, and a scene
+that opens with a dozen would hold one frame for 100 ms. A mesh whose picture
+waits its turn is not drawn yet, as while the picture loads.
+
 A mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile
 is reported when a mesh draws it, not while it is prepared. Renderer

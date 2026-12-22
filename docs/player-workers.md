@@ -27,6 +27,12 @@ tick may borrow time from its short neighbours. That is one more frame from inpu
 to picture, and it ends after 120 shorter ticks in a row. It cannot help when the
 average tick is longer than a step.
 
+When ticks run late, a RAF makes up as many as take two steps of time at the pace
+of the last ones, from one to five, in both orders. Ticks that take longer than a
+step cannot be made up at all, so the game runs slower for as long as they last
+and keeps showing a frame per tick. Five at a time would show a fifth of the
+frames for the same lateness.
+
 To compare in one export, open it with
 `?backend=worker&ahead=1` and `?backend=worker&ahead=0`, or `?backend=main`.
 

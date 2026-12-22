@@ -281,7 +281,8 @@ export async function createThreeRenderer(canvas, options = {}) {
   const curvature = createWorldCurvature(),rectSize = new THREE.Vector2();
   const dataTextures = createDataTextures(THREE,{memory:options.instanceMemory});
   const meshPrograms = {outputs:[null],scene:new THREE.Scene(),camera:new THREE.Camera()};
-  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures,compileMesh});
+  const uploadTexture = backend==='webgl'&&typeof renderer.initTexture==='function'?texture=>renderer.initTexture(texture):null;
+  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures,compileMesh,uploadTexture});
   // A camera rect (normalized, lower-left origin) renders the world into part of
   // the surface; the rest of the surface is still cleared.
   function drawInRect(rect,render){

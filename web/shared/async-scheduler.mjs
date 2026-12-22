@@ -14,6 +14,12 @@
 // waits in `shown` (tick's third argument) until the accepted one is drawn.
 // That is one more RAF from input to screen, given back after LEAD_HOLD short
 // ticks. A display faster than the ticks keeps the plain order.
+//
+// Late ticks are made up only as far as they fit: a wake runs as many as take
+// CATCH_UP_STEPS steps of time at the pace of the last ones, and one at least.
+// Ticks that outlast their own step cannot be made up, and trying would show a
+// frame only every maxCatchUpSteps ticks: 10 a second instead of 50. The game
+// runs slower for as long as they do instead.
 export function createAsyncScheduler({
  tick,render,onError=console.error,onVisibilityChange=()=>{},onWake=null,onWakeDiagnostic=null,
  onRafEnd=null,onPreparationStart=null,onPreparationEnd=null,
@@ -31,11 +37,14 @@ export function createAsyncScheduler({
  let diagnosticGeneration=null,diagnosticFailures=0;
  // ahead: the command that runs, the accepted one no RAF has drawn yet, and what lets the running one be accepted.
  let flight=null,landed=null,show=null;
- const LEAD_HOLD=120,slowMs=stepMs*.8;
+ const LEAD_HOLD=120,slowMs=stepMs*.8,CATCH_UP_STEPS=2;
  let lead=0,interval=0,early=0;
+ // What one of the last ticks took. A single slow one only puts the rest of the debt off to the next wake.
+ let pace=0;
+ const stepLimit=()=>pace>0?Math.min(maxCatchUpSteps,Math.max(1,Math.floor(CATCH_UP_STEPS*stepMs/pace))):maxCatchUpSteps;
  const hidden=()=>visibilityTarget?.hidden===true||visibilityTarget?.visibilityState==='hidden';
  function release(){const resolve=show;show=null;resolve?.();}
- function resetClock(){last=now();acc=0;lead=0;early=0;generation++;release();}
+ function resetClock(){last=now();acc=0;lead=0;early=0;pace=0;generation++;release();}
  function cancelFrame(){if(frame!==null){cancelRaf(frame);frame=null;}}
  function schedule(){if(started&&!hidden()&&!busy&&frame===null)frame=raf(draw);}
  function stop(){started=false;resetClock();cancelFrame();if(attached){visibilityTarget?.removeEventListener?.('visibilitychange',visibility);attached=false;}}
@@ -69,8 +78,9 @@ export function createAsyncScheduler({
    const end=now(),took=error||!workMs?end-start:workMs();
    flight=null;landed={token,tag,start,end,took,steps:count,error};
    if(error||!running(token))return;
+   pace=took/count;
    if(took>=slowMs)lead=LEAD_HOLD;else if(lead>0)lead--;
-   if(!busy&&leads())launch(Math.min(maxCatchUpSteps,Math.max(1,dueSteps())),token);
+   if(!busy&&leads())launch(Math.min(stepLimit(),Math.max(1,dueSteps())),token);
   };
   flight=work.then(()=>finish(null),error=>finish({cause:error}));
  }
@@ -96,7 +106,7 @@ export function createAsyncScheduler({
     acc+=elapsed;const due=dueSteps(),lost=Math.max(0,due-maxCatchUpSteps);
     if(diagnostic)diagnostic.acc_after_elapsed_ms=acc;
     dropped+=lost;acc-=lost*stepMs;
-    const count=Math.min(maxCatchUpSteps,dueSteps());
+    const count=Math.min(stepLimit(),dueSteps());
     if(diagnostic){diagnostic.due=due;diagnostic.admitted=count;diagnostic.lost=lost;diagnostic.acc_after_ms=acc;}
     if(ahead){
      const starting=flight?0:count>0?count:leads()?1:0;
@@ -114,7 +124,8 @@ export function createAsyncScheduler({
     // The originating browser RAF timestamp survives awaits. Only this known
     // synchronous submission continuation contributes callback_sync_wall;
     // worker/job waits belong to preparation_wall, never sync CPU/wall work.
-    submissionStart=now();try{render(at,submissionStart,false,'scheduler_raf',stepMs);}finally{submissionEnd=now();}
+    submissionStart=now();if(!ahead&&steps>0)pace=(submissionStart-preparationStart)/steps;
+    try{render(at,submissionStart,false,'scheduler_raf',stepMs);}finally{submissionEnd=now();}
    }
   }catch(cause){
    if(diagnostic)diagnostic.error=String(cause?.message??cause);

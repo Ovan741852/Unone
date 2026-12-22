@@ -133,8 +133,10 @@ test('a delayed worker has one originating RAF continuation and cannot overlap o
  resolve();await flush();assert.deepEqual(h.seen,[1]);assert.equal(h.frames.size,1);assert.equal(h.scheduler.busy,false);
  const pair=h.metrics.snapshot({includeRafSamples:true}).raf_diagnostics.samples[0];assert.equal(pair.raf_time_ms,10);assert.equal(pair.start_ms,30);assert.equal(pair.end_ms,30);assert.equal(pair.callback_end_ms,30);assert.equal(h.metrics.snapshot().preparation_wall.max_ms,20);assert.equal(h.metrics.snapshot().callback_sync_wall.max_ms,0);
  await h.frame(40);assert.equal(h.counts().ticks,2);assert.deepEqual(h.seen,[1]);
- resolve();await flush();assert.equal(h.counts().ticks,3,'catch-up remains sequential');assert.deepEqual(h.seen,[1]);
- resolve();await flush();resolve();await flush();assert.deepEqual(h.seen,[1,4]);assert.equal(h.metrics.snapshot().presented_frame_changes,2,'three catch-up ticks are one presentation');h.scheduler.stop();
+ resolve();await flush();assert.deepEqual(h.seen,[1,2],'the last tick took two steps, so one is made up');
+ await h.frame(41);assert.equal(h.counts().ticks,3);assert.deepEqual(h.seen,[1,2]);
+ resolve();await flush();assert.equal(h.counts().ticks,4,'catch-up remains sequential');assert.deepEqual(h.seen,[1,2]);
+ resolve();await flush();assert.deepEqual(h.seen,[1,2,4]);assert.equal(h.metrics.snapshot().presented_frame_changes,3,'two catch-up ticks are one presentation');h.scheduler.stop();
 });
 
 test('RAF timestamp rounding does not alternate duplicate and skipped frames; early debt is retained',async()=>{
@@ -277,7 +279,7 @@ function aheadFixture(){
 test('ahead starts the due ticks as one command before the draw and draws without waiting for them',async()=>{
  const h=aheadFixture();h.scheduler.start();await h.frame(10);
  assert.deepEqual(h.runs.map(r=>[r.presenting,r.count]),[[true,1]]);assert.equal(h.counts().draws,1,'the frame is drawn while its successor is simulated');
- h.runs[0].resolve();await h.frame(40);
+ h.runs[0].resolve();await flush();await h.frame(40);
  assert.deepEqual(h.runs.map(r=>r.count),[1,3],'a late RAF asks for every due tick at once');assert.equal(h.counts().draws,2);
  const raf=h.metrics.snapshot({includeRafSamples:true}).raf_diagnostics;assert.equal(raf.preparations,1);assert.equal(raf.preparation_steps,1);
  h.scheduler.stop();
@@ -325,4 +327,21 @@ test('ahead gives the tick in hand back after a run of short ones and never take
 test('ahead lets a waiting tick go when the clock stops',async()=>{
  const h=leadFixture();h.scheduler.start();await h.frame(10);await h.settle(0,9,19);assert.equal(h.runs[1].shown,false);
  h.scheduler.pause();await flush();assert.equal(h.runs[1].shown,true);await h.settle(1,9,25);assert.equal(h.runs.length,2);assert.deepEqual(h.errors,[]);h.scheduler.stop();
+});
+// Late ticks are made up only as far as two steps of time hold them.
+test('ticks that outlast their step cost frames their own time, not a burst of catch-up',async()=>{
+ const h=fixture({tick:()=>h.setTime(h.getTime()+15)});h.scheduler.start();
+ let at=10;for(let i=0;i<20;i++){await h.frame(at);at=Math.max(at+10,Math.ceil(h.getTime()/10)*10);}
+ assert.deepEqual(h.seen,Array.from({length:20},(_,i)=>i+1),'every tick reaches the screen');
+ assert.equal(at,410,'a frame every two RAFs; five ticks at a time would show one every eight');h.scheduler.stop();
+});
+test('one slow tick puts the debt off by a wake and drops none of it',async()=>{
+ let slow=0;const h=fixture({tick:n=>{h.setTime(h.getTime()+(n===2?slow=35:1));}});h.scheduler.start();
+ await h.frame(10);await h.frame(20);assert.equal(slow,35);await h.frame(60);assert.deepEqual(h.seen,[1,2,3]);
+ await h.frame(70);assert.deepEqual(h.seen,[1,2,3,7]);assert.equal(h.scheduler.totalDroppedSteps,0);h.scheduler.stop();
+});
+test('ahead asks for as many late ticks as the last ones say fit',async()=>{
+ const h=leadFixture();h.scheduler.start();await h.frame(10);await h.settle(0,7,17);
+ await h.frame(50);assert.equal(h.runs[1].count,2,'four are due and two fit');
+ await h.settle(1,30,80);await h.frame(80);assert.equal(h.runs.at(-1).count,1);h.scheduler.stop();
 });

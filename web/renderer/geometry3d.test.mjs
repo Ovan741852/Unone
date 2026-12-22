@@ -117,6 +117,22 @@ test('mesh sampler textures outlive their meshes and leave with their image',()=
   assert.equal(disposed.length,32);
 });
 
+test('pictures that arrive together reach the GPU a few a frame, and their meshes wait for them',()=>{
+  const scene=new THREE.Scene(),specs=new Map(),textures=new Map(),uploaded=[];let time=0;
+  const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),now:()=>time,
+    uploadTexture:texture=>{uploaded.push(texture);time+=texture.image.width/200;},textureFor:spec=>({state:'ready',texture:textures.get(spec.id)})});
+  const meshes={plain:mesh(1)};
+  // 1024 wide: 5 ms each, one a frame. 200 wide: 1 ms each, so four fit the 4 ms.
+  for(const [id,width]of [['a',1024],['b',1024],['c',200],['d',200],['e',200],['f',200],['g',200]]){
+    specs.set(id,{id,kind:'texture2d'});textures.set(id,new THREE.Texture({width,height:width}));meshes[id]=mesh(1,{texture:id});
+  }
+  const shown=()=>{const pending=renderer.draw(meshes,{},specs);return [scene.children.filter(child=>child.visible).length-1,pending];};
+  assert.deepEqual(shown(),[1,true],'one picture over the budget is all this frame uploads; the untextured mesh draws at once');
+  assert.deepEqual(shown(),[2,true]);assert.deepEqual(shown(),[6,true]);assert.deepEqual(shown(),[7,false]);
+  assert.deepEqual(shown(),[7,false]);assert.equal(uploaded.length,7,'each picture once');
+  assert.equal(new Set(uploaded).size,7);renderer.clear();
+});
+
 test('a mesh sampler no mesh uses leaves with its image, and one whose image returned stays',()=>{
   const scene=new THREE.Scene(),source=new THREE.Texture({width:2,height:2});
   const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:()=>({state:'ready',texture:source})});
