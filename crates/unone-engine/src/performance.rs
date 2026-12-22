@@ -48,6 +48,8 @@ pub struct FrameCounts {
     pub effects: usize,
     pub particles: usize,
     pub observations: usize,
+    /// Tweens still moving (docs/tween.md).
+    pub tweens: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]

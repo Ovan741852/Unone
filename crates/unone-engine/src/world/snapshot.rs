@@ -177,6 +177,9 @@ pub struct WorldSnapshot {
     /// default, so tool snapshots and their digests are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovered_errors: Option<crate::RecoveredErrors>,
+    /// How many tweens play and a hash of where they are, while there are any (docs/tween.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tweens: Option<crate::tween::TweenObservation>,
 }
 
 impl World {
@@ -236,6 +239,7 @@ impl World {
             audio_events: self.audio.observed_events(),
             audio_loops: self.audio.observed_loops(),
             audio_mix: self.audio.observed_mix(),
+            tweens: self.tweens.observation(),
         }
     }
 }

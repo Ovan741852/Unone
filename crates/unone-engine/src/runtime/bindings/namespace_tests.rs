@@ -36,6 +36,7 @@ const MIGRATED: &[(&str, &str, &[&str])] = &[
     ("shader.rs", include_str!("shader.rs"), &["shader"]),
     ("sprite.rs", include_str!("sprite.rs"), &["sprite"]),
     ("texture.rs", include_str!("texture.rs"), &["texture"]),
+    ("tween.rs", include_str!("tween.rs"), &["tween"]),
 ];
 /// Functions that read their own Luau arguments: what each does, and why it
 /// cannot decode them first. Not a debt list: a new function that calls Luau

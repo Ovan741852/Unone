@@ -232,13 +232,14 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 63] {
+fn authoring_files() -> [(&'static str, &'static str); 64] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
         ("docs/development-player.md", include_str!("../../../../docs/development-player.md")),
         ("docs/geometry3d.md", include_str!("../../../../docs/geometry3d.md")),
         ("docs/timed-fx.md", include_str!("../../../../docs/timed-fx.md")),
+        ("docs/tween.md", include_str!("../../../../docs/tween.md")),
         ("docs/shader-materials.md", include_str!("../../../../docs/shader-materials.md")),
         ("docs/profiling.md", include_str!("../../../../docs/profiling.md")),
         ("docs/web-download-size.md", include_str!("../../../../docs/web-download-size.md")),

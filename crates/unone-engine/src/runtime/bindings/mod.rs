@@ -40,6 +40,7 @@ mod shader;
 mod spatial;
 mod sprite;
 mod texture;
+mod tween;
 #[cfg(feature = "ui")]
 mod ui;
 mod ui_cursor;
@@ -76,6 +77,7 @@ pub(super) fn build_api(lua: &Lua, state: &ApiState, systems: &SystemSettings) -
     api.set("heightfield", Namespace::ungated(lua, state, systems, "heightfield")?.with(heightfield::heightfield)?)?;
     api.set("geometry3d", Namespace::ungated(lua, state, systems, "geometry3d")?.with(geometry3d::geometry3d)?)?;
     api.set("fx", Namespace::ungated(lua, state, systems, "fx")?.with(fx::fx)?)?;
+    api.set("tween", Namespace::ungated(lua, state, systems, "tween")?.with(tween::tween)?)?;
     api.set("texture", Namespace::ungated(lua, state, systems, "texture")?.with(texture::texture)?)?;
     api.set("projected", projected::bind(lua, state)?)?;
     api.set("shader", Namespace::ungated(lua, state, systems, "shader")?.with(shader::shader)?)?;

@@ -258,6 +258,8 @@ pub const DEV_TOOLS_ENABLED: bool = cfg!(feature = "dev-tools");
 pub mod fx;
 pub use fx::{FxKind, FxSettings};
 
+pub mod tween;
+
 mod particle;
 pub use particle::{
     ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleLimits, ParticleSnapshot, ParticleSpriteShape,

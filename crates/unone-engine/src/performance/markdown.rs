@@ -61,8 +61,13 @@ pub fn to_markdown(report: &PerformanceReport) -> String {
     let mut out = String::new();
     push_summary(&mut out, report);
     out.push_str(&format!(
-        "\nPer frame: {} entities ({} with rigidbodies), {} UI nodes, {} effects, {} observations\n",
-        report.counts.entities, report.counts.rigidbodies, report.counts.ui_nodes, report.counts.effects, report.counts.observations
+        "\nPer frame: {} entities ({} with rigidbodies), {} UI nodes, {} effects, {} tweens, {} observations\n",
+        report.counts.entities,
+        report.counts.rigidbodies,
+        report.counts.ui_nodes,
+        report.counts.effects,
+        report.counts.tweens,
+        report.counts.observations
     ));
     if let Some(startup) = &report.startup {
         out.push_str(&format!(

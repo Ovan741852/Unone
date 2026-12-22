@@ -37,6 +37,7 @@ mod shader;
 mod spatial;
 mod sprite;
 mod texture;
+mod tween;
 mod ui;
 
 /// Every API function the runtime binds, in catalogue order.
@@ -91,6 +92,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
     result.extend(spatial::descriptors());
     result.extend(physics::physics3d());
     result.extend(jobs::descriptors());
+    result.extend(tween::descriptors());
     result
 }
 

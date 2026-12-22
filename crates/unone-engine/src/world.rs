@@ -70,6 +70,7 @@ pub(crate) struct World {
     pub physics3d: Option<crate::rigid3d::PhysicsWorld3D>,
     pub particles: crate::particle::ParticleWorld,
     pub fx: crate::fx::FxWorld,
+    pub tweens: crate::tween::TweenWorld,
     pub(crate) network: crate::network::NetworkState,
     pub frame: u64,
     /// True while a tick's script and physics run, before `frame` advances.
@@ -127,6 +128,7 @@ impl World {
         let physics3d = scene.physics3d;
         self.particles.definitions = crate::Shared::new(scene.particle_effects);
         self.fx.set_kinds(scene.fx_kinds, &scene.shader_materials);
+        self.tweens = crate::tween::TweenWorld::default();
         self.shader_materials = crate::Shared::new(scene.shader_materials);
         self.physics2d.settings = scene.physics;
         self.lighting = scene.lighting;
@@ -252,6 +254,7 @@ mod tests {
             audio: AudioBus::default(),
             particles: crate::particle::ParticleWorld::default(),
             fx: crate::fx::FxWorld::default(),
+            tweens: crate::tween::TweenWorld::default(),
             render_pipeline: None,
             lighting: None,
             materials: BTreeMap::new(),

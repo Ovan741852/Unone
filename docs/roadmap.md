@@ -94,7 +94,7 @@ Stable IDs are retained for existing references, not a competing priority order.
 |---|---|---|
 | 2, 3 | 2D transforms and painter order | Core, official Web and native sprite paths implement positive finite scale, centered radians and signed i32 layer/UTF-8 ID ordering. See [contract](work-packages/2026-09-06-2d-transform-layer.md), [delivery record](devlog/2026-09-06-2d-transform-layer.md) and [independent colliders](decisions/0034-independent-2d-colliders.md). No angular 2D physics; other hosts need their own output evidence. |
 | 1 | Audio | Core, Web and native playback are implemented, including native loop/event synchronization. Remaining: Android playback, target-specific parity and reserved category rules (`max_concurrent`, `on_limit`, `ducking`, `priority`, `exclusive_group`), which fail loading rather than silently doing nothing. |
-| 4 | Timers/tween | Games currently count frames. Consider fixed-frame mechanisms from concrete needs; no coroutine framework. |
+| 4 | Timers | [Tweens](tween.md) (`api.tween`) are implemented: named timelines of numbers for entities, shader uniforms and the game, with marks and clocks. Gameplay timers still count frames; no coroutine framework. |
 | 5 | Scene switching | Only main_scene loads. Define runtime state ownership and save relationships first. |
 | 6 | Physics queries | [3D closest raycast, convex shape cast and overlap queries](physics3d.md) and [batched spatial geometry queries](spatial-batches.md) exist. General 2D physics raycast/region-query APIs remain open; deterministic hit ordering stays part of each contract. |
 | 7 | Sensors/triggers | [3D sensors with enter/stay/exit contacts](physics3d.md) exist. General 2D sensor/trigger support remains open. |

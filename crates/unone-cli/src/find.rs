@@ -674,6 +674,14 @@ mod tests {
     }
 
     #[test]
+    fn numbers_that_move_over_time_lead_to_tweens() {
+        for need in ["tween", "easing", "screen transition", "animate a value over time", "count up", "補間", "緩動", "轉場"] {
+            let report = offline(need);
+            assert_eq!(ids(&report, "guide").first().map(String::as_str), Some("docs/tween.md"), "{need}: {:?}", report.candidates);
+        }
+    }
+
+    #[test]
     fn a_ui_rebuilt_every_frame_leads_to_its_measurement() {
         for need in [
             "ui rebuilt every frame",

@@ -171,6 +171,7 @@ impl EngineRuntime {
                 world.audio.begin_frame(frame);
             }
         }
+        self.step_tweens();
         #[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
         let vm_probe = if profiling::state(&self.script.lua).borrow().active {
             Some(
@@ -215,6 +216,27 @@ impl EngineRuntime {
         }
         script?;
         Ok(script_time)
+    }
+
+    /// Moves the tweens to this frame, so the update reads what the frame shows. Their time is a span of its own beside
+    /// the game's, in frames that have any.
+    fn step_tweens(&self) {
+        const SPAN: &str = "engine.tween";
+        let mut world = self.cells.world.borrow_mut();
+        if world.tweens.is_idle() {
+            return;
+        }
+        self.cells.script_profile.borrow_mut().enter(SPAN);
+        let ((), elapsed) = timed(|| world.step_tweens());
+        self.cells.script_profile.borrow_mut().span(SPAN, elapsed, 0);
+        let frame = world.frame + 1;
+        for message in world.tweens.take_warnings() {
+            self.cells.trace.borrow_mut().push(super::TraceEvent {
+                frame,
+                event: "tween_warning".into(),
+                details: serde_json::json!({"message": message}),
+            });
+        }
     }
 
     /// Strict policy: any update error fails the tick. Under
@@ -309,6 +331,7 @@ impl EngineRuntime {
             world.ticking = false;
             world.time_seconds = world.frame as f64 / 60.0;
             world.fx.advance(FIXED_DT);
+            world.tweens.advance_clocks(FIXED_DT);
             let dropped = world.fx.take_warnings();
             if !dropped.is_empty() {
                 let frame = world.frame;
@@ -390,6 +413,7 @@ impl EngineRuntime {
             effects: snapshot.effects.len(),
             particles: snapshot.particles.len(),
             observations: snapshot.observations.len(),
+            tweens: snapshot.tweens.as_ref().map_or(0, |tweens| tweens.playing),
             instances,
             instance_bytes: instances * 40,
         };

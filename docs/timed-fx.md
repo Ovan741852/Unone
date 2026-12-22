@@ -1,6 +1,6 @@
 # Timed effects: drawn by the engine from their age
 
-Also searched as: effect follows its age, battle effect, skill effect, vfx, ring effect, slash effect, trail, lightning, projectile trail, aura, shockwave, mesh rebuilt every tick, geometry3d every frame, effect animation, tween, 特效, 技能特效, 刀光, 拖尾, 閃電, 光環, 衝擊波, 特效每幀重建.
+Also searched as: effect follows its age, battle effect, skill effect, vfx, ring effect, slash effect, trail, lightning, projectile trail, aura, shockwave, mesh rebuilt every tick, geometry3d every frame, effect animation, 特效, 技能特效, 刀光, 拖尾, 閃電, 光環, 衝擊波, 特效每幀重建.
 
 `api.fx` draws effects whose picture is a function of their age and of a few
 numbers given at birth: a ring that grows, a slash that sweeps and fades, a
@@ -19,6 +19,7 @@ every frame of its life. `game perf` names such meshes:
 | --- | --- |
 | A shape whose look follows its age, perhaps with a head gameplay moves | `api.fx` |
 | A spray or cloud of many small sprites: sparks, dust, smoke | `api.particle` ([native particles](native-particles.md)) |
+| One thing whose numbers move and are read or belong to an entity: a card, a door, a counter, a transition | `api.tween` ([tweens](tween.md)) |
 | Geometry rebuilt from gameplay state every tick (a mesh that deforms to terrain) | `api.geometry3d` |
 
 ## A first effect

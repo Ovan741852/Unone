@@ -156,6 +156,60 @@ export type FxApi = {
     stats: () -> FxStats,
 }
 
+-- Tweens: named timelines of numbers the engine moves every fixed frame, see docs/tween.md.
+export type TweenEase =
+    "linear" | "smooth" | "ease_in" | "ease_out" | "ease_in_out" | "ease_back" | "anticipate" | "spring" | "bounce" | "arch" | "step"
+-- {seconds, value, ease?}: the ease is the curve that arrives at this key.
+export type TweenKey = {number | TweenEase}
+export type TweenTrack = {TweenKey}
+export type TweenTimeline = {
+    -- Numbers the game reads with value and values.
+    values: {[string]: TweenTrack}?,
+    -- By entity id: x, y, rotation, scale, scale_x, scale_y, opacity; with a Transform3D also z, scale_z and
+    -- rotation_x, rotation_y, rotation_z instead of rotation. A track that begins after 0 starts from where it is.
+    entities: {[string]: {[string]: TweenTrack}}?,
+    -- By shader material: its uniforms that are one number.
+    uniforms: {[string]: {[string]: TweenTrack}}?,
+    -- Moments in seconds, for passed.
+    marks: {[string]: number}?,
+    clock: string?,
+    loop: ("repeat" | "mirror")?,
+    delay: number?,
+    -- false: forget the values when it ends (default true: they can be read until stop or the next play).
+    hold: boolean?,
+}
+export type TweenToOptions = {ease: TweenEase?, delay: number?, clock: string?, name: string?}
+export type TweenInfo = {
+    name: string, clock: string, time: number, length: number, playing: boolean, looped: boolean, started_frame: number,
+    values: {string}, drives: {string},
+}
+export type TweenStats = {
+    playing: number, held: number, max: number, driving: number, started: number, ended: number,
+    taken: number, lost: number, dropped: number,
+}
+export type TweenApi = {
+    -- Starts it, over again if the name is playing.
+    play: (name: string, timeline: TweenTimeline) -> (),
+    -- From where the entity is, "ease_out" unless options say otherwise. Returns the tween's name.
+    to: (entity: string, to: {[string]: number}, seconds: number, options: TweenToOptions?) -> string,
+    -- Forgets it; what it drove stays where it is.
+    stop: (name: string) -> boolean,
+    -- Jumps to the last keys; false when it is not playing. Marks jumped over do not pass.
+    finish: (name: string) -> boolean,
+    seek: (name: string, seconds: number) -> boolean,
+    -- Makes a clock, or paces one (rate 0 pauses); a clock of the scene's fx kinds moves both.
+    clock: (clock: string, change: {rate: number?, time: number?}) -> (),
+    -- The last key's value once it has ended; fallback when no such tween is kept.
+    value: (name: string, value: string, fallback: number?) -> number,
+    values: (name: string) -> {[string]: number}?,
+    time: (name: string) -> number?,
+    isPlaying: (name: string) -> boolean,
+    -- True in the one update in which the tween reaches the mark.
+    passed: (name: string, mark: string) -> boolean,
+    list: () -> {TweenInfo},
+    stats: () -> TweenStats,
+}
+
 export type Instances3DApi = {
     -- Packed little-endian f32 records: position.xyz, quaternion.xyzw, scale.xyz (40 bytes).
     -- Replaces a complete batch atomically; max 262144 instances / 256 batches per world.
@@ -1193,6 +1247,7 @@ export type EngineApi = {
     heightfield: HeightfieldApi,
     geometry3d: Geometry3DApi,
     fx: FxApi,
+    tween: TweenApi,
     texture: TextureApi,
     debug: DebugApi,
     profile: ProfileApi,

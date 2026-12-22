@@ -133,6 +133,7 @@ mod tests {
             fx_kinds: Default::default(),
             fx: None,
             fx_draw: None,
+            tweens: None,
             frame: 5,
             time_seconds: 0.0,
             camera: Default::default(),
