@@ -1,6 +1,7 @@
 // Official non-DOM UI projection. DOM is used only for the canvas/font host;
 // game controls, hit testing and visual layering are not DOM elements.
 import {uiUsage} from './ui-geometry.mjs';
+import {refuseKtx2Image} from './ktx2-images.mjs';
 import {projectScrollTree,uiProjectionGeneration} from './ui-scroll.mjs';
 import {uiTreeGeneration} from './ui-tree-publication.mjs';
 import {createImageBatchResolver,imageBatchCanvasTransform,imageBatchSnappedRect} from './ui-image-batch.mjs';
@@ -245,7 +246,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
         // turn here would manufacture an assets-pending frame on a cache hit.
         if(entry.lease.state==='ready'){
           const image=entry.lease.image;
-          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');
+          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');
           entry.image=image;entry.state='ready';traceAsset(id,entry,'acquire_ready');return entry;
         }
         loadingAssets++;
@@ -253,7 +254,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
         traceAsset(id,entry,'loading');
         entry.lease.promise.then(image=>{
           if(disposed||ticket!==generation||assets.get(id)!==entry){entry.lease.release();traceAsset(id,entry,'stale_result',true,'resolved');return;}
-          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');
+          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');
           entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}
         }).catch(failed);
       }catch(error){
@@ -267,7 +268,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
     loadingAssets++;
     traceAsset(id,entry,'loading');
     Promise.resolve().then(()=>{if(!resolveAsset)throw Error('UI_ASSET_RESOLVER_REQUIRED');return resolveAsset(id);}).then(value=>typeof value==='string'||value instanceof URL?loadImage(value):value)
-      .then(image=>{if(disposed||ticket!==generation||assets.get(id)!==entry){image?.close?.();traceAsset(id,entry,'stale_result',true,'resolved');return;}if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}})
+      .then(image=>{if(disposed||ticket!==generation||assets.get(id)!==entry){image?.close?.();traceAsset(id,entry,'stale_result',true,'resolved');return;}if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}})
       .catch(error=>{if(!disposed&&ticket===generation&&assets.get(id)===entry){if(entry.state==='loading')loadingAssets--;entry.state='failed';traceAsset(id,entry,'failed',true);try{reportError(id,error);dirty=true;requestRender();}finally{notifyReady();}}else traceAsset(id,entry,'stale_result',true,'rejected');});
     return entry;
   }

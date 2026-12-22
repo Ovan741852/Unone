@@ -21,6 +21,8 @@ import {createSpritePresentation} from './sprite-presentation.js';
 import {createSpriteBatcher} from './sprite-batches.js';
 import {heightfieldEntries,createHeightfieldRenderer} from '../shared/heightfields.js';
 import {configureTexture,createPerspectiveCamera} from './presentation3d.js';
+import {imageTexture} from './image-textures.js';
+import {setKtx2Targets,webglKtx2Targets,webgpuKtx2Targets} from '../shared/ktx2-images.mjs';
 import {createProjectedRenderer,assertProjectedBackend} from './projected.js';
 import {createUiImageBatchPrefix} from './ui-image-batch-prefix.js';
 import {createGpuUi} from './ui-gpu.js';
@@ -127,6 +129,8 @@ export async function createThreeRenderer(canvas, options = {}) {
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // KTX2 images transcode to a block format this renderer samples (see ../shared/ktx2-images.mjs).
+  setKtx2Targets(backend==='webgpu'?webgpuKtx2Targets(feature=>renderer.hasFeature?.(feature)===true):webglKtx2Targets(renderer.getContext()));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x111827, 1);
   const clearRecovery=backend==='webgl'?installContextClearRecovery(THREE,renderer,canvas):null;
@@ -387,7 +391,7 @@ export async function createThreeRenderer(canvas, options = {}) {
         if(lease.state!=='ready'||!lease.image)throw Error('IMAGE_ASSET_NOT_READY: '+id);
         // GPU sampler/color ownership remains local; the immutable CPU image
         // is kept leased across context restoration and never closed here.
-        const texture=nameTexture(new THREE.Texture(lease.image),id);
+        const texture=nameTexture(imageTexture(THREE,lease.image),id);
         try{record.texture=configureTexture(THREE,texture);}catch(error){texture.dispose();throw error;}
         record.state='ready';
       };

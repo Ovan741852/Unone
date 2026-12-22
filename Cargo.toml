@@ -6,6 +6,7 @@ members = [
     "crates/unone-web-live-smoke",
     "crates/unone-mobile-ffi",
     "crates/unone-mobile-android-smoke",
+    "vendor/basisu",
 ]
 resolver = "2"
 exclude = ["crates/unone-player", "crates/unone-native-player", "vendor/mlua", "vendor/luau0-src"]

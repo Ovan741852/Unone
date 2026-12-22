@@ -40,6 +40,7 @@ class PlayerHandler(SimpleHTTPRequestHandler):
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
+        ".ktx2": "image/ktx2",
         ".ttf": "font/ttf",
         ".otf": "font/otf",
         ".woff": "font/woff",

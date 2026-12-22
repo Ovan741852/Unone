@@ -23,6 +23,7 @@ mod export_bundles;
 mod find;
 mod font_subset;
 mod hosts;
+mod ktx2;
 mod marketplace;
 mod mcp;
 mod plugins;

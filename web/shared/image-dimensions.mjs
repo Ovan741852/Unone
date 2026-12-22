@@ -104,6 +104,8 @@ function webp(bytes,view){
  * JPEG dimensions describe the encoded raster; EXIF can swap browser display
  * width/height without changing the admitted RGBA byte count. SVG stays unknown.
  */
+// KTX2 identifier; pixelWidth and pixelHeight follow at bytes 20 and 24.
+const ktx2Signature=[0xAB,0x4B,0x54,0x58,0x20,0x32,0x30,0xBB,0x0D,0x0A,0x1A,0x0A];
 export function inspectImageDimensions(prefix){
  if(!(prefix instanceof Uint8Array))invalid('prefix must be Uint8Array');
  if(prefix.byteLength>IMAGE_DIMENSIONS_MAX_PREFIX_BYTES)
@@ -112,5 +114,11 @@ export function inspectImageDimensions(prefix){
  if(prefix.length>=8&&pngSignature.every((value,n)=>prefix[n]===value))return png(prefix,view);
  if(prefix.length>=2&&prefix[0]===0xff&&prefix[1]===0xd8)return jpeg(prefix,view);
  if(prefix.length>=12&&ascii(prefix,0,'RIFF')&&ascii(prefix,8,'WEBP'))return webp(prefix,view);
+ if(prefix.length>=12&&ktx2Signature.every((value,n)=>prefix[n]===value)){
+  if(prefix.length<28)return null;
+  const width=view.getUint32(20,true),height=view.getUint32(24,true);
+  if(!width||!height)invalid('ktx2 zero dimension');
+  return {format:'ktx2',width,height};
+ }
  return null;
 }

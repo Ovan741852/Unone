@@ -779,7 +779,7 @@ mod tests {
         )
         .unwrap();
         let output = temp.path().join("sdk");
-        pack(&source, &[runtime], &output).unwrap();
+        pack(&source, &[runtime], None, &output).unwrap();
         let mut manifest = load(&output).unwrap();
         let added = [
             "README.md",

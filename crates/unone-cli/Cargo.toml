@@ -23,6 +23,8 @@ jsonschema = { version = "0.47", default-features = false }
 tempfile = "3"
 ttf-parser = "0.25"
 unone-engine = { path = "../unone-engine" }
+# KTX2 textures for `game asset ktx2` (Basis Universal, Apache-2.0, built from vendored C++).
+unone-basisu = { path = "../../vendor/basisu" }
 wgpu = "30"
 winit = "0.30.12"
 

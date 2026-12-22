@@ -4,7 +4,7 @@ export function inspectAuthoredImageDimensions(bytes){return inspectImageDimensi
 // Accepted decoder routes, not a guarantee that bytes decode on this device.
 export const DECODER_ROUTES = Object.freeze({
   mesh: { "unone-mesh-json": "application/json" },
-  image: { svg: "image/svg+xml", png: "image/png", jpeg: "image/jpeg", webp: "image/webp" },
+  image: { svg: "image/svg+xml", png: "image/png", jpeg: "image/jpeg", webp: "image/webp", ktx2: "image/ktx2" },
   audio: { wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg", flac: "audio/flac" },
   spine: { "spine-json": "application/json" },
   effekseer: { efkefc: "application/octet-stream", efk: "application/octet-stream" },
@@ -172,7 +172,7 @@ export function validateImagePreloadPlan(value, catalog) {
     preloadRecord(value.dimensions,'dimensions');const dimensions={};
     if(Object.keys(value.dimensions).length>16384)preloadInvalid('dimensions exceeds16384');
     for(const [id,d]of Object.entries(value.dimensions)){imageSpec(id);preloadRecord(d,'dimensions entry',['format','width','height']);
-      if(!['png','jpeg','webp'].includes(d.format)||!Number.isSafeInteger(d.width)||!Number.isSafeInteger(d.height)||d.width<=0||d.height<=0||d.width>65536||d.height>65536||!Number.isSafeInteger(d.width*d.height*4))preloadInvalid('dimensions must be bounded raster sizes');
+      if(!RASTER_FORMATS.includes(d.format)||!Number.isSafeInteger(d.width)||!Number.isSafeInteger(d.height)||d.width<=0||d.height<=0||d.width>65536||d.height>65536||!Number.isSafeInteger(d.width*d.height*4))preloadInvalid('dimensions must be bounded raster sizes');
       if(specs.get(id).encoding&&specs.get(id).encoding.format!==d.format)preloadInvalid('dimensions format disagrees with manifest: '+id);
       Object.defineProperty(dimensions,id,{value:Object.freeze({format:d.format,width:d.width,height:d.height}),enumerable:true});
     }canonical.dimensions=Object.freeze(dimensions);
@@ -181,6 +181,15 @@ export function validateImagePreloadPlan(value, catalog) {
   return Object.freeze(canonical);
 }
 
+// KTX2 loading lives in ktx2-images.mjs, which the player installs: the image preload tool runs this file alone
+// beside image-dimensions.mjs. Without it a KTX2 image fails to load and is sized as RGBA.
+let ktx2Images = null;
+export function installKtx2Images(api) {
+  if (api !== null && (typeof api?.load !== 'function' || typeof api?.uploadBytes !== 'function')) throw Error('KTX2_IMAGES_INVALID');
+  ktx2Images = api;
+}
+// Formats whose size a header gives before any pixels load. A KTX2 texture counts the bytes it uploads.
+const RASTER_FORMATS = Object.freeze(['png', 'jpeg', 'webp', 'ktx2']);
 const imageError = (code, detail = '') => new Error(`${code}${detail ? ': ' + detail : ''}`);
 function abortImageError() { const error = imageError('IMAGE_ASSET_CANCELLED'); error.name = 'AbortError'; return error; }
 function closeDecodedImage(image) {
@@ -192,6 +201,9 @@ function closeDecodedImage(image) {
 function imageDimensions(image) {
   const width = image?.naturalWidth ?? image?.width, height = image?.naturalHeight ?? image?.height;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || !Number.isSafeInteger(width * height * 4)) throw imageError('IMAGE_ASSET_DIMENSIONS');
+  // A loaded KTX2 image counts the texture it uploads; its header counts the texture it will upload here.
+  if (image.ktx2) return { width, height, bytes: image.bytes };
+  if (image.format === 'ktx2') return { width, height, bytes: ktx2Images?.uploadBytes(width, height) ?? width * height * 4 };
   return { width, height, bytes: width * height * 4 };
 }
 const imageClock = () => globalThis.performance?.now?.() ?? Date.now();
@@ -254,11 +266,17 @@ async function inspectPngImage(url, { signal } = {}) {
 const WEBP_DIMENSIONS_PREFIX_BYTES=64; // RIFF header, first chunk header and its size fields
 // A declared encoding wins; a legacy manifest without one is read by the file's extension, which only picks how
 // many header bytes to request: the bytes themselves still decide the format.
+function loadAssetImage(url, options = {}) {
+  if (rasterFormat(options.asset) !== 'ktx2') return loadDecodedImage(url, options);
+  if (!ktx2Images) return Promise.reject(imageError('IMAGE_ASSET_KTX2_UNAVAILABLE', 'this page did not install KTX2 support (installKtx2Images)'));
+  return ktx2Images.load(url, options);
+}
 function rasterFormat(asset){const declared=asset?.encoding?.format;if(declared)return declared;const ext=/\.([a-z0-9]+)$/i.exec(String(asset?.source??''))?.[1]?.toLowerCase();return ext==='jpg'?'jpeg':ext;}
 async function inspectRasterImage(url,options={}) {
   const format=rasterFormat(options.asset);
   if(format==='png')return inspectPngImage(url,options);
   if(format==='svg')return null;
+  if(format==='ktx2'){const header=await readImageHeader(url,options.signal,28);return header?inspectImageDimensions(header):null;}
   const prefix=await readImageHeader(url,options.signal,format==='webp'?WEBP_DIMENSIONS_PREFIX_BYTES:IMAGE_DIMENSIONS_MAX_PREFIX_BYTES);
   return prefix?inspectImageDimensions(prefix):null;
 }
@@ -271,7 +289,7 @@ export const IMAGE_TASK_CONCURRENCY = 6, IMAGE_TASK_CONCURRENCY_MAX = 16;
 
 // Presentation-owned decoded pixels. GPU textures/samplers remain owned by
 // their renderer. Only exact immutable catalog membership authorizes id reuse.
-export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = loadDecodedImage, inspectImage = inspectPngImage,
+export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = loadAssetImage, inspectImage = inspectPngImage,
   sceneMaxBytes = 64 * 1024 * 1024, sceneMaxEntries = 128, unusedMaxBytes = 16 * 1024 * 1024, unusedMaxEntries = 128, preloadPlan = null,
   maxConcurrentTasks = IMAGE_TASK_CONCURRENCY } = {}) {
   const specs = assetCatalogSpecs(catalog);
@@ -408,7 +426,7 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     const inspect = async (id, index) => {
       try { const asset = specFor(id), known = entries.get(id); const metadata = known?.reservation ?? authoredDimensions(id) ?? await schedule(async () => rasterInspector(await resolveAssetUrl(asset), { signal: controller.signal, asset }), controller.signal);
         // Any raster whose size is known is admitted; the decoder still has to produce exactly that size.
-        if (!metadata || !['png','jpeg','webp'].includes(metadata.format)) { inspected[index] = { id, unsupported: true }; return; }
+        if (!metadata || !RASTER_FORMATS.includes(metadata.format)) { inspected[index] = { id, unsupported: true }; return; }
         const dimensions = imageDimensions(metadata); inspected[index] = { id, ...dimensions, format: metadata.format };
       } catch (error) { inspected[index] = { id, error }; }
       inspectedCount++; step();
@@ -614,7 +632,7 @@ function createImageMetadataInspector({specFor, entries, dimensions,resolveAsset
     record.promise = schedule(async () => {
       const metadata = await inspectImage(await resolveAssetUrl(asset), {signal: record.controller.signal, asset});
       if (disposed || record.controller.signal.aborted) throw abortImageError();
-      if (!metadata || !['png','jpeg','webp'].includes(metadata.format)) throw imageError('IMAGE_ASSET_DIMENSIONS_UNAVAILABLE', id);
+      if (!metadata || !RASTER_FORMATS.includes(metadata.format)) throw imageError('IMAGE_ASSET_DIMENSIONS_UNAVAILABLE', id);
       return Object.freeze({format: metadata.format, ...imageDimensions(metadata)});
     }, record.controller.signal).then(value => { record.done = true; return value; }, error => {
       record.done = true; if (records.get(id) === record) records.delete(id); throw error;

@@ -13,3 +13,6 @@ docs/evidence/2026-11-03-player-long-path* -text -whitespace
 docs/evidence/2026-11-03-shared-ui/* -text -whitespace
 docs/evidence/2026-11-03-shared-ui/** -text -whitespace
 docs/evidence/2026-11-03-host-world-field-freeze.json -text -whitespace
+# Vendored Basis Universal sources stay byte-identical to the upstream release.
+vendor/basisu/basis_universal/** -text -whitespace
+*.ktx2 binary

@@ -18,7 +18,8 @@ import {createImageGroupHost} from '../shared/image-group-host.mjs';
 import {fetchProjectData,playerSeed,textureCatalog} from '../shared/load-project.js';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createAudioPlayback} from '../shared/audio-playback.js';
-import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups,IMAGE_PRELOAD_PLAN_MAX_BYTES} from '../shared/asset-encoding.js';
+import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups,installKtx2Images,IMAGE_PRELOAD_PLAN_MAX_BYTES} from '../shared/asset-encoding.js';
+import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-images.mjs';
 import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.js';
 import {createNetworkHost} from '../shared/network-host.mjs';
 import {publishRasterState,assertRasterReady,createPlayerProfiler,playerProfileOptions} from '../shared/raster-diagnostics.mjs';
@@ -379,6 +380,7 @@ async function start(){
  const preloadPlan=await readImagePreloadPlan(assetCatalog);
  if(startupAbort.signal.aborted)throw startupCancelled();
  imagePreloadPlan=preloadPlan;
+ installKtx2Images(KTX2_IMAGE_SUPPORT);
  imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan});
  // Game requests (api.assets.imageGroups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable});

@@ -1,4 +1,5 @@
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
+import {refuseKtx2Image} from './ktx2-images.mjs';
 const invalid=()=>{throw Error('UI_CURSOR_INVALID: explicit kind, image pixels and in-image hotspot required');};
 export function validateCursor(cursor){
  if(cursor==null)return {kind:'default'};
@@ -45,8 +46,8 @@ export function createUiCursorHost({target,layer,focus=globalThis.window,loadIma
   const current=()=>!disposed&&!entry.retired&&images.get(asset)===entry;
   const failed=error=>{if(!current()||entry.error)return;entry.error=true;try{if(spec.kind==='image'&&spec.asset===asset){clear();onError(error);}}finally{notifyReady();}};
   if(broker){
-   const adopt=()=>{if(!current())return;const lease=entry.lease;if(lease.state==='error')throw lease.error??Error('UI_CURSOR_ASSET_FAILED: '+asset);if(lease.state!=='ready'||!lease.image)throw Error('UI_CURSOR_ASSET_NOT_READY: '+asset);entry.image=lease.image;if(spec.kind==='image'&&spec.asset===asset)renderAndNotify();};
-   try{entry.lease=broker.acquire(asset);if(entry.lease.state==='ready'){if(!entry.lease.image)throw Error('UI_CURSOR_ASSET_NOT_READY: '+asset);entry.image=entry.lease.image;}
+   const adopt=()=>{if(!current())return;const lease=entry.lease;if(lease.state==='error')throw lease.error??Error('UI_CURSOR_ASSET_FAILED: '+asset);if(lease.state!=='ready'||!lease.image)throw Error('UI_CURSOR_ASSET_NOT_READY: '+asset);entry.image=refuseKtx2Image(lease.image,asset,'the cursor');if(spec.kind==='image'&&spec.asset===asset)renderAndNotify();};
+   try{entry.lease=broker.acquire(asset);if(entry.lease.state==='ready'){if(!entry.lease.image)throw Error('UI_CURSOR_ASSET_NOT_READY: '+asset);entry.image=refuseKtx2Image(entry.lease.image,asset,'the cursor');}
     else if(entry.lease.state==='error'){entry.lease.promise.catch(()=>{});failed(entry.lease.error??Error('UI_CURSOR_ASSET_FAILED: '+asset));}
     else entry.lease.promise.then(adopt).catch(failed);
    }catch(error){failed(error);}return entry;

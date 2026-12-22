@@ -35,7 +35,7 @@ function host({metas=[meta('content/image-assets.json')],reply=response([encoder
     dataAssets:async()=>[],
     json:async url=>url==='content/project.json'?{config:{name:'preload-entry'},scene:{entities:[]}}:url==='content/assets.json'?{assets:[{id:ID,kind:'texture2d',source:'shared.png'}]}:{},
     createAssetCatalog:value=>{counts.catalogs++;return images.createAssetCatalog(value);},
-    createImageAssetBroker(){counts.brokers++;return {async prepareScene(){counts.preparations++;context.steps.push('prepare');return preparation;}};},
+    installKtx2Images(){},KTX2_IMAGE_SUPPORT:{},createImageAssetBroker(){counts.brokers++;return {async prepareScene(){counts.preparations++;context.steps.push('prepare');return preparation;}};},
     async createRuntimeBackend(){counts.backends++;throw Error('Core must not be constructed for a rejected preload plan');},
     configurePhysical(){},loadPresentationFonts:async()=>{},uiRenderer:{setDeferredFonts(){}},fail(error){throw error;},async finishStartup(){counts.ready++;},
     steps:[],warmStartup(presentation){context.steps.push('warm');},

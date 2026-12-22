@@ -1,5 +1,6 @@
 import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {configureTexture} from './presentation3d.js';
+import {imageTexture} from './image-textures.js';
 import {nameTexture} from './image-fit.js';
 import {spriteMaterialDescriptor,createSpriteMaterial} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss,suspectedContextLoss} from './link-loss.js';
@@ -110,7 +111,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  async function prepareTexture(owner,generation){
   const images=getImages(),metadata=await images.inspect(owner.asset,{signal:owner.controller.signal});
   if(!currentTexture(owner,generation))throw error('SPRITE_RESOURCE_CANCELLED');
-  const bytes=metadata.width*metadata.height*4;
+  const bytes=metadata.bytes??metadata.width*metadata.height*4;
   if(!Number.isSafeInteger(bytes)||bytes<1)throw error('SPRITE_RESOURCE_DIMENSIONS_INVALID');
   if(backend!=='webgl'||typeof renderer.initTexture!=='function')throw error('SPRITE_RESOURCE_BACKEND_UNSUPPORTED');
   const cap=renderer.capabilities?.maxTextureSize;
@@ -124,7 +125,7 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   const width=image.naturalWidth??image.width,height=image.naturalHeight??image.height;
   const oriented=['jpeg','webp'].includes(metadata.format)&&width===metadata.height&&height===metadata.width;
   if(!oriented&&(width!==metadata.width||height!==metadata.height))throw error('SPRITE_RESOURCE_DIMENSIONS_CHANGED');
-  owner.texture=nameTexture(new THREE.Texture(image),owner.asset);configureTexture(THREE,owner.texture);renderer.initTexture(owner.texture);
+  owner.texture=nameTexture(imageTexture(THREE,image),owner.asset);configureTexture(THREE,owner.texture);renderer.initTexture(owner.texture);
   if(!currentTexture(owner,generation)||!available)throw error('SPRITE_RESOURCE_CANCELLED');
   owner.state='ready';owner.epoch=epoch;textureBuilds++;
  }

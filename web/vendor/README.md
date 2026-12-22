@@ -8,6 +8,7 @@ package manager, and they are never part of `unone-engine`.
 | --- | --- | --- | --- |
 | `spine/spine-webgl.js` | 4.2.120 | npm `@esotericsoftware/spine-webgl` | Spine Runtimes License Agreement (`spine/LICENSE`) |
 | `effekseer/effekseer.js`, `effekseer/effekseer.wasm` | 1.60e (repo tag 170) | github.com/effekseer/EffekseerForWebGL | MIT (`effekseer/LICENSE`) |
+| `basis/basis_transcoder.js`, `basis/basis_transcoder.wasm` | the copy in three.js r179 (`examples/jsm/libs/basis`, npm `three@0.179.0`) | github.com/BinomialLLC/basis_universal | Apache-2.0 (`basis/LICENSE`) |
 
 ## What the Spine licence actually requires
 

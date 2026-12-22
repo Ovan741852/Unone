@@ -33,6 +33,27 @@ pub(crate) enum AssetCommand {
         #[arg(long, help = "Write the verified asset bytes to this path")]
         output: Option<PathBuf>,
     },
+    /// Convert PNG images to KTX2 textures that take a quarter of the GPU memory in the Web player.
+    ///
+    /// Reports each file's size, its GPU memory against an uncompressed upload, and how
+    /// close it decodes to the source (PSNR), so the project can choose which images to
+    /// convert. Declare a converted image with a .ktx2 source; see docs/ktx2-textures.md.
+    Ktx2 {
+        #[arg(required = true, help = "PNG files to convert")]
+        inputs: Vec<PathBuf>,
+        #[arg(long, help = "Output file for a single input")]
+        output: Option<PathBuf>,
+        #[arg(long, help = "Directory that receives <name>.ktx2 for each input")]
+        output_dir: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "uastc")]
+        mode: crate::ktx2::Ktx2Mode,
+        #[arg(long, default_value_t = 75, help = "1 (smallest) to 100 (closest to the source)")]
+        quality: u8,
+        #[arg(long, default_value_t = 2, help = "0 (fastest) to 10 (slowest, slightly smaller)")]
+        effort: u8,
+        #[arg(long, help = "The image holds data such as masks or normals, not sRGB colour")]
+        linear: bool,
+    },
     /// Create an empty manifest or add one explicit asset declaration.
     Init {
         #[arg(long, help = "Manifest path relative to the project root")]
@@ -60,6 +81,10 @@ pub(crate) fn run(globals: &Globals, command: AssetCommand) -> Result<ExitCode> 
         AssetCommand::Read { id, file, output } => {
             print_result(read_asset(&globals.project, &id, file.as_deref(), output.as_deref()), globals.json)
         }
+        AssetCommand::Ktx2 { inputs, output, output_dir, mode, quality, effort, linear } => print_result(
+            crate::ktx2::run(crate::ktx2::Ktx2Request { inputs, output, output_dir, mode, quality, effort, linear }),
+            globals.json,
+        ),
         AssetCommand::Init { output, id, source, kind, bundle, file } => {
             let new_asset = match (id, source) {
                 (None, None) => None,

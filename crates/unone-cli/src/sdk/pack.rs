@@ -232,7 +232,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 64] {
+fn authoring_files() -> [(&'static str, &'static str); 65] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -243,6 +243,7 @@ fn authoring_files() -> [(&'static str, &'static str); 64] {
         ("docs/shader-materials.md", include_str!("../../../../docs/shader-materials.md")),
         ("docs/profiling.md", include_str!("../../../../docs/profiling.md")),
         ("docs/web-download-size.md", include_str!("../../../../docs/web-download-size.md")),
+        ("docs/ktx2-textures.md", include_str!("../../../../docs/ktx2-textures.md")),
         ("docs/asset-workflow.md", include_str!("../../../../docs/asset-workflow.md")),
         ("docs/import-pipeline.md", include_str!("../../../../docs/import-pipeline.md")),
         ("docs/project-prepare.md", include_str!("../../../../docs/project-prepare.md")),

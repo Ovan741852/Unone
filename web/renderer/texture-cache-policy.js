@@ -13,6 +13,8 @@ export function parseTextureCache(value) {
   return {max_idle_bytes:value.max_idle_bytes};
 }
 export function textureBytes(texture) {
+  // A compressed upload is its block data; Three keeps it as mipmaps, its image only carries the size.
+  if(texture?.isCompressedTexture)return (texture.mipmaps??[]).reduce((sum,level)=>sum+(level?.data?.byteLength??0),0);
   const image=texture?.image, width=image?.naturalWidth??image?.width??0,height=image?.naturalHeight??image?.height??0;
   return Math.ceil(width*height*4*(texture?.generateMipmaps?4/3:1));
 }
