@@ -337,7 +337,7 @@ pub(crate) fn image_plan_warning(report: &Value) -> Option<unone_engine::Diagnos
         "IMAGE_PLAN_NOT_PUBLISHED",
         "The image plan is not in this export yet",
         format!(
-            "This export has no player.image-assets.json: its startup groups are not loaded first, api.assets.imagePreloads does nothing and its status is `unsupported`. Publish the plan as the last step, after any change to the exported files: {command}"
+            "This export has no player.image-assets.json: its startup groups are not loaded first, api.assets.groups does nothing and its status is `unsupported`. Publish the plan as the last step, after any change to the exported files: {command}"
         ),
     );
     warning.suggested_actions.push(unone_engine::ActionSuggestion {

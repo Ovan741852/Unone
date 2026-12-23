@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 mod lod;
 mod application;
+mod asset_groups;
 mod keyboard;
 mod mouse;
 mod replay;

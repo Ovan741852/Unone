@@ -3116,6 +3116,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64",
+ "miniz_oxide 0.8.9",
  "mlua",
  "rapier3d",
  "serde",
@@ -3133,6 +3134,7 @@ dependencies = [
  "bytemuck",
  "image",
  "naga",
+ "objc2 0.6.4",
  "png",
  "pollster",
  "resvg",

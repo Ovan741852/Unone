@@ -163,12 +163,13 @@ mod tests {
 
     #[test]
     fn image_preloads_search_describes_each_shared_binding() {
-        for method in ["preload", "load", "unload", "retry", "status", "owners", "setOwner", "releaseOwner"] {
-            let name = format!("assets.imagePreloads.{method}");
-            let found = search(&name);
-            assert_eq!(found.len(), 1);
-            assert_eq!(found[0].name, name);
-            assert!(found[0].example.contains(&name));
+        for table in ["imagePreloads", "groups"] {
+            for method in ["preload", "load", "unload", "retry", "status", "owners", "setOwner", "releaseOwner"] {
+                let name = format!("assets.{table}.{method}");
+                let found = describe(&name).unwrap();
+                assert_eq!(found.name, name);
+                assert!(found.example.contains(&name));
+            }
         }
         assert!(search("streamable texture").iter().any(|api| api.name == "assets.imagePreloads.preload"));
     }

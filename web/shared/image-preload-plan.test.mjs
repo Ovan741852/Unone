@@ -52,7 +52,7 @@ test('prototype-sensitive group names are own data and cannot alter canonical pr
 
 test('all group assets are validated even when their group is not in startup',()=>{
  for(const bad of ['missing',1,null,()=>{}]){const value=plan();value.groups.later=[bad];assert.throws(()=>validateImagePreloadPlan(value,catalog()),/IMAGE_PRELOAD_PLAN_INVALID/);}
- const audio=createAssetCatalog({assets:[asset('a'),{id:'sound',kind:'audio',source:'sound.wav'}]});assert.throws(()=>validateImagePreloadPlan({version:1,groups:{unused:['sound']},startup:[]},audio),/texture2d/);
+ const data=createAssetCatalog({assets:[asset('a'),{id:'sheet',kind:'data',source:'sheet.json'}]});assert.throws(()=>validateImagePreloadPlan({version:1,groups:{unused:['sheet']},startup:[]},data),/texture2d/);
  const wrong=createAssetCatalog({assets:[{...asset('a'),encoding:{decoder:'audio',format:'png',mime:'image/png'}}]});assert.throws(()=>validateImagePreloadPlan({version:1,groups:{unused:['a']},startup:[]},wrong),/HOST_ASSET_ENCODING_UNSUPPORTED/);
 });
 
@@ -112,4 +112,14 @@ test('a WebP startup image with authored dimensions is decoded before READY like
  assert.deepEqual(prepared.unsupported,[]);assert.equal(prepared.required_entries,1);assert.equal(prepared.required_ready_entries,1);assert.equal(prepared.ready_entries,2);assert.equal(prepared.partial,false);
  assert.deepEqual(inspected,['a'],'authored dimensions need no header request');assert.deepEqual(loaded.sort(),['a','w']);assert.equal(prepared.reserved_bytes,3*2*4+2*2*4);
  assert.deepEqual(await result.inspect('w'),{format:'webp',width:3,height:2,bytes:24});result.dispose();
+});
+test('a group may mix pictures and sounds; the canonical plan lists the sounds apart and stays valid',()=>{
+ const catalog=createAssetCatalog({assets:[{id:'tree',source:'tree.png',kind:'texture2d',encoding:{decoder:'image',format:'png',mime:'image/png'}},
+  {id:'bell',source:'bell.mp3',kind:'audio',encoding:{decoder:'audio',format:'mp3',mime:'audio/mpeg'}},{id:'map',source:'map.json',kind:'data'}]});
+ const plan=validateImagePreloadPlan({version:1,groups:{town:['tree','bell','bell'],quiet:['tree']},startup:['town']},catalog);
+ assert.deepEqual([plan.groups,plan.sounds],[{town:['tree'],quiet:['tree']},{town:['bell']}]);
+ assert.deepEqual(validateImagePreloadPlan(JSON.parse(JSON.stringify(plan)),catalog),plan);
+ assert.throws(()=>validateImagePreloadPlan({version:1,groups:{town:['map']},startup:[]},catalog),/texture2d/);
+ assert.throws(()=>validateImagePreloadPlan({version:1,groups:{town:[]},sounds:{town:['tree']},startup:[]},catalog),/audio/);
+ assert.throws(()=>validateImagePreloadPlan({version:1,groups:{},sounds:{town:['bell']},startup:[]},catalog),/declared group/);
 });

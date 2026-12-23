@@ -13,7 +13,7 @@ pub(super) fn assets(ns: &Namespace<'_, Ungated>, loaders: Loaders) -> mlua::Res
     ns.change("release", |sim, id: String| sim.data_assets_mut().deferred.release(&id).map_err(mlua::Error::RuntimeError))?;
     ns.read("status", |sim, id: String| sim.data_assets().deferred.status(&id).map(DeferredStatus).map_err(mlua::Error::RuntimeError))?;
     ns.unmigrated("registerLoader", loaders.register)?;
-    ns.nested("imageGroups", Some("imagePreloads"), image_groups)
+    ns.nested("imageGroups", &["imagePreloads", "groups"], image_groups)
 }
 
 /// What `status` returns: `{state}`, plus `error` when the state is failed.
@@ -30,8 +30,8 @@ impl IntoLua for DeferredStatus {
     }
 }
 
-/// `api.assets.imageGroups` (also `imagePreloads`): ask the host to warm,
-/// hold or drop a declared image group. Requests and reports stay outside
+/// `api.assets.groups` (also `imageGroups` and `imagePreloads`): ask the host to
+/// warm, hold or drop a declared group of pictures and sounds. Requests and reports stay outside
 /// World (see image_groups.rs), and rollback keeps them.
 fn image_groups(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     for (key, request) in

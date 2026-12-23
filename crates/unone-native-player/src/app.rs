@@ -71,6 +71,8 @@ pub(crate) struct App {
 impl App {
     pub(crate) fn sync_sprite_resources(&mut self)->R<()> {
         if let Some(renderer)=&mut self.renderer {
+            let groups=self.runtime.image_group_plan_since(renderer.asset_groups().revision());
+            renderer.asset_groups().accept(groups);
             let plan=self.runtime.sprite_resource_plan_since(renderer.sprite_plan_revision());
             renderer.sync_sprite_resources(&self.snapshot,plan,&self.package)?;
         }
@@ -102,6 +104,9 @@ impl App {
             input.presentation_resources=renderer.sprite_feedback(&self.snapshot);
         }
         self.snapshot = self.runtime.tick_with_input(&input).map_err(|error| error.explanation)?;
+        if self.snapshot.recovered_errors.is_some() && let Some(renderer)=&mut self.renderer {
+            renderer.asset_groups().resend();
+        }
         for line in self.recovery.observe(self.snapshot.recovered_errors.as_ref(), Instant::now()) {
             recovery::warn(&line);
         }
@@ -308,6 +313,8 @@ impl Booted {
         if let Some(safe_area) = settings.host_safe_area {
             project.viewport_safe_area = Some(safe_area);
         }
+        // Without a window nobody loads the groups; status then reads "unsupported".
+        project.image_group_host = !settings.headless && package.files.contains_key(crate::asset_groups::PLAN_PATH);
         let error_policy = recovery::resolve(settings.error_policy.as_deref(), tool_run(&settings), &presentation)?;
         project.error_policy = error_policy.0;
         let mut save = save::SaveFile::open(&settings, store, &project)?;
@@ -323,9 +330,9 @@ impl Booted {
         let mut runtime = start_runtime(project,seed,Some([settings.width.unwrap_or(1280),settings.height.unwrap_or(720)]),data)?;
         if let Some(mut read) = lazy {
             let shared = Rc::clone(&package);
-            runtime.set_data_asset_reader(move |source| match shared.files.get(&format!("content/{source}")) {
-                Some(bytes) => Ok(bytes.clone()),
-                None => read(source),
+            runtime.set_data_asset_reader(move |source| match shared.get(&format!("content/{source}")) {
+                Ok(bytes) => Ok(bytes.to_vec()),
+                Err(_) => read(source),
             });
         }
         attach_spatial_backend(&mut runtime, &spatial_backend)?;

@@ -211,3 +211,20 @@ test('100 historical groups stop polling after the release receipt commits; aban
  host.acceptSnapshot(plan(1,{g0:'load'}));host.commitInput(previous.token);
  assert.equal(exchange(host)[0].state,'ready','a prior session cannot acknowledge the new one');host.close();
 });
+test('one group reports its pictures and sounds together, whenever the audio host starts',async()=>{
+ const rows={town:{state:'ready',total:2,ready:2,held:2,reserved_bytes_estimate:32},chimes:{state:'ready',total:0,ready:0,held:0,reserved_bytes_estimate:0}};
+ const row=name=>rows[name],groups={load:row,preload:row,unload:row,status:row};
+ let audio=null,sound={ready:0,bytes:0,error:null};const held=[],retried=[];
+ const host=createImageGroupHost({getGroups:()=>groups,sounds:{town:['bell'],chimes:['ding','dong'],menu:['tap']},startup:['menu'],getAudio:()=>audio});
+ host.acceptSnapshot(plan(1,{town:'load',chimes:'preload'}));
+ assert.deepEqual(exchange(host).map(r=>[r.name,r.state,r.total,r.ready]),[['town','loading',3,2],['chimes','loading',2,0]]);
+ audio={holdSounds:ids=>held.push(ids),retrySounds:ids=>retried.push(ids),soundStatus:ids=>({...sound,ready:Math.min(sound.ready,ids.length)})};
+ assert.equal(exchange(host),undefined);assert.deepEqual(held,[['tap','bell','ding','dong']],'startup sounds are held too');
+ sound={ready:9,bytes:8,error:null};
+ assert.deepEqual(exchange(host).map(r=>[r.name,r.state,r.total,r.ready,r.bytes]),[['town','ready',3,3,40],['chimes','ready',2,2,8]]);
+ sound={ready:0,bytes:0,error:'offline'};
+ assert.deepEqual(exchange(host).map(r=>[r.state,r.error]),[['error','offline'],['error','offline']]);
+ host.acceptSnapshot({world:{frame:2},image_group_plan:{revision:2,groups:{town:'load'},retries:['town']}});
+ assert.deepEqual([retried,held.at(-1)],[[['bell']],['tap','bell']]);
+ assert.deepEqual(exchange(host).find(r=>r.name==='chimes'),{name:'chimes',state:'unloaded',total:2,ready:0,bytes:0});
+});

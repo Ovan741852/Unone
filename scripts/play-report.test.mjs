@@ -15,3 +15,8 @@ test('a pause in the play starts a new group; a few stragglers stay with the par
  const ids=['a','b','c','d','e','f','g','h','i'],first=new Map([['a',0],['b',1],['page:x',2],['c',9],['d',20],['e',20],['f',21],['g',21],['h',22]]);
  assert.deepEqual(suggestGroups(first,new Map(ids.map(id=>[id,10]))).map(g=>[g.name,g.from_seconds,g.file_bytes,g.ids.join('')]),[['start',0,30,'abc'],['part-2',20,50,'defgh']]);
 });
+test('sounds join the group of the part they first played in',()=>{
+ const first=new Map([['a',0],['click',1],['b',1],['boss',9],['c',9],['d',9],['e',10]]);
+ const groups=suggestGroups(first,new Map(['a','b','c','d','e'].map(id=>[id,10])),new Map([['click',3],['boss',4],['unused',5]]));
+ assert.deepEqual(groups.map(g=>[g.pictures,g.sounds,g.file_bytes,g.ids.join(' ')]),[[2,1,23,'a click b'],[3,1,34,'boss c d e']]);
+});

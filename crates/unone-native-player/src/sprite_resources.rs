@@ -12,7 +12,7 @@ pub fn next_epoch() -> u64 {
 pub fn declaration()->serde_json::Value {
     serde_json::json!({"input":"InputFrame.presentation_resources","prepared":"texture upload commands queued in current renderer epoch",
         "appearance":"visible resource/UV/uniform revision drawn, or committed hidden absence applied, in successful surface submission; not OS scanout",
-        "feedback_batch_limit":256,"preload":"explicit api.sprite resource plans; declared pages alone do not upload",
+        "feedback_batch_limit":256,"preload":"explicit api.sprite resource plans and api.assets.groups; declared pages alone do not upload",
         "release":"last plan/visible sprite/projected owner retires its texture; mesh-owned textures remain pinned",
         "managed_budget":{"configured_by":"content/image-assets.json budget","default_max_bytes":64*1024*1024,"default_max_entries":128},
         "budget_excludes":"ordinary unprepared sprites, projected textures, mesh textures, UI, temporary incoming/outgoing overlap and driver/in-flight allocations",
@@ -169,7 +169,7 @@ impl Resources {
 fn same_plan(a:&SpriteResourcePlan,b:&SpriteResourcePlan)->bool {
     a.asset==b.asset && a.material_id==b.material_id && a.material==b.material
 }
-fn bounded_error(mut error:String)->String {
+pub(crate) fn bounded_error(mut error:String)->String {
     if error.is_empty(){return "NATIVE_SPRITE_RESOURCE_FAILED".into();}
     if error.len()>4096 {let mut end=4096;while !error.is_char_boundary(end){end-=1;}error.truncate(end);}
     error

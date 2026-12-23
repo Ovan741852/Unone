@@ -124,3 +124,38 @@ test("a browser without a panner still plays", async () => {
   state.sync({ frame: 1, audio_events: [{ kind: "play", asset: "a", handle: "h", pan: 1 }] });
   assert.equal(started(context).length, 1);
 });
+test("a group's sounds load when it is held, go when it is released, and play on demand otherwise", async () => {
+  const context = fakeContext(), loads = [];
+  let finish = null;
+  const sound = (id) => ({ id, kind: "audio", source: `${id}.wav`, encoding: wav });
+  const state = await createAudioPlayback({
+    assetManifest: { assets: ["click", "bell", "roar", "bad"].map(sound) },
+    grouped: ["bell", "roar", "bad"],
+    audioContextFactory: () => context,
+    loadAssetBytes: async (asset) => {
+      loads.push(asset.id);
+      if (asset.id === "bad" && loads.filter((id) => id === "bad").length === 1) throw new Error("offline");
+      if (asset.id === "roar") await new Promise((resolve) => { finish = resolve; });
+      return new Uint8Array(4);
+    },
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  await state.settled;
+  assert.deepEqual(loads, ["click"], "only the sound in no group loads at the start");
+  state.holdSounds(["bell", "bad"]);
+  await settle();
+  assert.deepEqual([state.soundStatus(["bell"]).ready, state.soundStatus(["bell", "bad"]).error], [1, "offline"]);
+  state.retrySounds(["bell", "bad"]);
+  await settle();
+  assert.deepEqual([state.soundStatus(["bell", "bad"]).ready, state.soundStatus(["bad"]).error], [2, null]);
+  state.holdSounds(["roar"]);
+  assert.equal(state.soundStatus(["bell"]).ready, 0, "released");
+  state.holdSounds([]);
+  finish();
+  await settle();
+  assert.equal(state.soundStatus(["roar"]).ready, 0, "a release during the load wins");
+  state.sync({ frame: 1, audio_events: [{ kind: "play", asset: "bell", frame: 1 }] });
+  await settle();
+  assert.equal(started(context).length, 1, "a released sound still plays when asked for");
+  assert.deepEqual(state.report().played, ["bell"]);
+});

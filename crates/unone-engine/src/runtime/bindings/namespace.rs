@@ -93,7 +93,7 @@ pub(super) struct Namespace<'a, G: Gate> {
     path: Rc<str>,
     /// The other path of a table published under two names (`nested`).
     #[cfg_attr(not(test), allow(dead_code))] // Only the tests' record of registrations reads it.
-    alias: Option<Rc<str>>,
+    aliases: Vec<Rc<str>>,
     cells: Rc<Cells>,
     view: Rc<Cell<usize>>,
     /// The project's `runtime_packages` declarations, for [`Namespace::package`].
@@ -156,7 +156,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
             lua,
             table,
             path: path.into(),
-            alias: None,
+            aliases: Vec::new(),
             cells: Rc::new(Cells::of(state)),
             view: Rc::clone(&state.pure_view),
             packages: &state.runtime_packages,
@@ -180,14 +180,14 @@ impl<'a, G: Gate> Namespace<'a, G> {
     pub(super) fn nested(
         &self,
         name: &'static str,
-        alias: Option<&'static str>,
+        aliases: &[&'static str],
         bind: impl FnOnce(&Self) -> mlua::Result<()>,
     ) -> mlua::Result<()> {
         let child = Namespace {
             lua: self.lua,
             table: self.lua.create_table()?,
             path: self.label(name).into(),
-            alias: alias.map(|alias| self.label(alias).into()),
+            aliases: aliases.iter().map(|alias| self.label(alias).into()).collect(),
             cells: Rc::clone(&self.cells),
             view: Rc::clone(&self.view),
             packages: self.packages,
@@ -196,10 +196,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
         };
         bind(&child)?;
         self.publish(name, child.table.clone())?;
-        match alias {
-            Some(alias) => self.publish(alias, child.table),
-            None => Ok(()),
-        }
+        aliases.iter().try_for_each(|alias| self.publish(alias, child.table.clone()))
     }
 
     /// Place a function built outside `Namespace` at its position, so the
@@ -330,7 +327,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
         if let Some(registered) = self.lua.app_data_ref::<Registered>() {
             let mut registered = registered.0.borrow_mut();
             registered.push((self.label(name), kind));
-            if let Some(alias) = &self.alias {
+            for alias in &self.aliases {
                 registered.push((format!("{alias}.{name}"), kind));
             }
         }

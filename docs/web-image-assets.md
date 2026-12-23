@@ -65,7 +65,7 @@ Broker unit tests cover synchronous sharing, hidden-scene dependency collection,
 
 ## Formal image preload plans
 
-Game code requests groups through `api.assets.imageGroups`; see
+Game code requests groups through `api.assets.groups`; see
 [game requests](#game-requests). Page code and diagnostics use the official Web
 host's facade, with the same broker and the same validated plan. See
 [runtime image groups](#runtime-image-groups).
@@ -94,7 +94,7 @@ Create `player.image-assets.json` in the project root:
 default to 64 MiB and 128 entries. Groups are authored presentation choices;
 the engine does not infer groups from IDs or add invisible scene objects.
 Every referenced ID must be a declared `texture2d` with an accepted image
-encoding. Startup groups must exist and be unique. Repeated asset references
+encoding, or a declared `audio` asset ([sounds in groups](#sounds-in-groups)). Startup groups must exist and be unique. Repeated asset references
 share one decoded image. Group names may contain 1–128 UTF-8 bytes; IDs may
 contain 1–2048. The plan allows at most 128 groups, 4096 references per group
 and 16384 references in total. Raw and canonical JSON are each limited to
@@ -115,7 +115,7 @@ if tile.state == "error" then preloads.retry("image://north-tile") end -- on exp
 preloads.releaseOwner("viewport")
 ```
 
-`imagePreloads` and the existing `imageGroups` API use the same registry.
+`groups`, `imagePreloads` and `imageGroups` are one table with one registry.
 The 128 group names, 128 simultaneous owners, 4,096 active selectors and
 per-plan decoded-image budget are independent limits. Each tick carries at
 most 128 changed receipts. Larger changes continue in later ticks.
@@ -210,7 +210,7 @@ does not delete or overwrite an existing export.
 `window.unonePlayerAssets` is installed in production and development official
 Web players. This is a reusable presentation resource primitive: the game
 chooses its groups, navigation and next-screen policy, and asks for them from
-Luau through [api.assets.imageGroups](#game-requests). It does not change World
+Luau through [api.assets.groups](#game-requests). It does not change World
 state, instantiate entities, load audio, or replace the official renderer.
 
 ```js
@@ -252,9 +252,48 @@ held counts, bounded loading totals and broker residency/reuse/eviction counts.
 Status and snapshot are detached frozen views. Querying never acquires images
 or advances the game. The production facade has no arbitrary URL or code route.
 
+## Sounds in groups
+
+List sounds next to the pictures they belong with. One request then covers both:
+
+```json
+"groups": {"cave": ["image://cave", "image://bat", "sound://drip", "sound://boss-theme"]}
+```
+
+```luau
+local assets = api.assets.groups
+assets.preload("cave")                          -- on the way there
+if assets.status("cave").state == "ready" then openCave() end
+assets.unload("cave")                           -- far away again
+```
+
+A sound counts in `total`, `ready` and `bytes` like a picture, and its failure fails the group.
+Releasing a group never cuts a sound that is playing. Which sounds load when:
+
+| Sound | Loads |
+| --- | --- |
+| In a held group, or a startup group | When the group is held; startup sounds at the start. READY never waits for a sound |
+| Only in groups nobody holds | The first time it plays, so that first play is late by its download |
+| In no group | In the background while the game starts |
+
+Put a sound that must answer a tap at once in a startup group or in no group.
+The publisher writes a group's sounds under `sounds` in `content/image-assets.json`;
+`groups` there lists only what the image broker decodes.
+
+## Native players
+
+A native export carries the project's plan, and the player holds the same groups:
+a few members per frame, within the same picture budget, startup groups before the
+first frame. Pictures and sounds in no held group are read, checked against the
+package's hashes and decoded the first time something draws or plays them, so a
+damaged file is reported then and not at the start. Files the presentation names
+(logo, fonts) are read first. `--headless` runs load no groups and `status` is `unsupported`.
+Released pictures leave the GPU; a file that was read stays in memory.
+
 ## Game requests
 
-Game code chooses its groups from Luau. `api.assets.imageGroups` drives the
+Game code chooses its groups from Luau. `api.assets.groups` (older names:
+`imageGroups`, `imagePreloads`, the same table) drives the
 same group manager, validated plan, budget, rollback and epoch rules as
 `window.unonePlayerAssets`; it adds no second decoder or cache.
 

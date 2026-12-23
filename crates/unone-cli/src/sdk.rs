@@ -502,6 +502,9 @@ mod tests {
         native_asset_gate(&manifest("card.SVG"), &older).unwrap();
         assert!(native_asset_gate(&manifest("card.svg"), &serde_json::json!({})).is_err());
         assert!(native_asset_gate(&manifest("card.webp"), &current).is_err());
+        let sound = serde_json::json!({"assets":[{"id":"bell","kind":"audio","source":"bell.mp3"}]});
+        assert!(native_asset_gate(&sound, &current).unwrap_err().to_string().contains("NATIVE_DECODER_UNAVAILABLE"));
+        native_asset_gate(&sound, &serde_json::json!({"decoders":["audio-rodio"]})).unwrap();
     }
 
     fn runtime(id: &str, target: &str, variant: &str, systems: &[&str], bytes: u64) -> Runtime {

@@ -16,7 +16,7 @@ mod world3d;
 
 use unone_engine::{WindowsGpuMemory, WorldSnapshot};
 
-use crate::{Package, host::SharedWindow, sprite_resources::{Budget, TextureCatalog}};
+use crate::{Package, asset_groups::AssetGroups, host::SharedWindow, sprite_resources::{Budget, TextureCatalog}};
 use gpu::{FrameTargets, Msaa, clear_color};
 pub use gpu::{Gpu, Target};
 use meshes::Meshes;
@@ -88,10 +88,11 @@ impl Renderer {
         });
         let particles = crate::particles::Particles::new(&gpu.device, gpu.format, &camera_layout, &textures.layout, white_texture.clone(), samples);
         let projected = crate::projected::Projected::new(&gpu.device, gpu.format, &textures.layout);
-        let budget = Budget::from_plan(package.files.get("content/image-assets.json").map(Vec::as_slice))?;
+        let budget = Budget::from_plan(package.files.get(crate::asset_groups::PLAN_PATH).map(Vec::as_slice))?;
+        let groups = AssetGroups::new(package, &assets, budget)?;
         let ui = crate::ui::Surface::new(&gpu.device, gpu.format, package)?;
         Ok(Self {
-            residency: TextureResidency::new(budget),
+            residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
             gpu,
             targets,
@@ -184,6 +185,11 @@ impl Renderer {
 
     pub fn sync_sprite_resources(&mut self,s:&WorldSnapshot,update:unone_engine::SpriteResourcePlanUpdate,package:&Package)->R<()> {
         self.residency.sync(&self.gpu, &mut self.textures, s, update, package)
+    }
+
+    /// The game's asset group requests; their revision tells what this renderer already has.
+    pub(crate) fn asset_groups(&mut self) -> &mut AssetGroups {
+        &mut self.residency.groups
     }
 
     pub fn sprite_feedback(&mut self,s:&WorldSnapshot)->unone_engine::PresentationResourceInput {

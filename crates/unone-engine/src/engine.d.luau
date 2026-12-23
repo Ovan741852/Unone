@@ -1144,15 +1144,17 @@ export type AssetsApi = {
     load: (id: string) -> any,
     -- Add or replace a loader; values it decoded are decoded again on next load.
     registerLoader: (name: string, loader: AssetLoader) -> (),
-    -- Named groups and individual texture IDs listed in the image plan's streamable array.
+    -- Named groups of pictures and sounds, and individual texture IDs listed in the
+    -- plan's streamable array (player.image-assets.json).
+    groups: ImageGroupsApi,
+    -- Older names of the same table, with the same requests and owners.
     imagePreloads: ImageGroupsApi,
-    -- Compatibility alias sharing the same requests and owners.
     imageGroups: ImageGroupsApi,
 }
 
 -- Presentation only: requests and reports never enter World or its digest.
--- "unsupported" means no host holds groups here (CLI, previews, native, a Web
--- export without a published image plan).
+-- "unsupported" means no host holds groups here (CLI, previews, a Web export
+-- without a published plan). A sound counts in total, ready and bytes like a picture.
 export type ImageGroupState = "idle" | "loading" | "ready" | "error" | "unloaded" | "unsupported"
 export type ImageGroupRequest = "preload" | "load" | "unload"
 export type ImageGroupStatus = {
@@ -1161,10 +1163,10 @@ export type ImageGroupStatus = {
     state: ImageGroupState,
     -- The game's latest call for this group; nil before any.
     requested: ImageGroupRequest?,
-    -- Distinct images, and how many are decoded; 0 before the host reports.
+    -- Distinct pictures and sounds, and how many are decoded; 0 before the host reports.
     total: number,
     ready: number,
-    -- Decoded RGBA estimate (width * height * 4) the group reserves.
+    -- Memory the group holds: width * height * 4 per picture, plus its sounds.
     bytes: number,
     error: string?,
 }

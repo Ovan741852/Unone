@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 
 use unone_engine::{PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
 
-use crate::{Package, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
+use crate::{Package, asset_groups::AssetGroups, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
 use super::{Gpu, R, assets::indexed_texture, texture_decode::{decode_texture, decode_texture_bounded}};
 
 /// Uploaded textures by asset id, with what each costs.
@@ -124,7 +124,7 @@ impl Textures {
     }
 }
 
-/// Which textures stay resident: the sprite resource plan's, visible sprites',
+/// Which textures stay resident: the sprite resource plan's, held asset groups', visible sprites',
 /// projected geometry's, heightfields', particles' and the pinned mesh atlases. Only the
 /// plan's managed sprites count against its budget.
 pub(super) struct TextureResidency {
@@ -134,11 +134,12 @@ pub(super) struct TextureResidency {
     /// Images particles have used; they stay resident like scene-declared art
     /// while the particle registry still names them (see `note_particles`).
     particle: BTreeSet<String>,
+    pub(super) groups: AssetGroups,
 }
 
 impl TextureResidency {
-    pub(super) fn new(budget: Budget) -> Self {
-        Self { resources: Resources::new(next_epoch(), budget), plan_revision: None, plan: Vec::new(), particle: BTreeSet::new() }
+    pub(super) fn new(budget: Budget, groups: AssetGroups) -> Self {
+        Self { resources: Resources::new(next_epoch(), budget), plan_revision: None, plan: Vec::new(), particle: BTreeSet::new(), groups }
     }
 
     pub(super) fn plan_revision(&self) -> Option<u64> {
@@ -151,6 +152,7 @@ impl TextureResidency {
         if let Some(plan) = update.resources {self.plan = plan;}
         self.plan_revision = Some(update.revision);
         self.note_particles(s);
+        self.groups.advance(package, |id, limit| textures.ensure(gpu, package, id, limit))?;
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
         let needed = self.needed(&textures.pinned, s);
         for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
@@ -181,6 +183,7 @@ impl TextureResidency {
     fn needed(&self, pinned: &BTreeSet<String>, s: &WorldSnapshot) -> BTreeSet<String> {
         let mut needed = self.resources.ready_assets();
         needed.extend(pinned.iter().cloned());
+        needed.extend(self.groups.pictures().cloned());
         for entity in s.entities.values().filter(|e| self.resources.drawable(e)) {
             if let Some(sprite) = &entity.sprite && sprite.visible {needed.insert(sprite.asset.clone());}
         }
@@ -200,13 +203,13 @@ impl TextureResidency {
     }
 
     pub(super) fn feedback(&mut self, s: &WorldSnapshot) -> PresentationResourceInput {
-        self.resources.feedback(s)
+        PresentationResourceInput { image_groups: self.groups.receipts(), ..self.resources.feedback(s) }
     }
 
     pub(super) fn report(&self, textures: &Textures) -> serde_json::Value {
         serde_json::json!({"resident_textures":textures.bound.len(),"resident_rgba_bytes_estimate":textures.bytes.values().sum::<u64>(),
             "mesh_pinned_textures":textures.pinned.len(),"unused_sprite_cache_entries":0,
-            "prepared":self.resources.report(),"known_image_size_entries":textures.estimates.len(),
+            "prepared":self.resources.report(),"groups":self.groups.report(),"known_image_size_entries":textures.estimates.len(),
             "managed_sprite_budget":{"max_bytes":self.resources.budget.max_bytes,"max_entries":self.resources.budget.max_entries},
             "managed_budget_excludes":"ordinary unprepared sprites, mesh/projected/UI owners and temporary incoming/outgoing overlap",
             "scope":"native world texture owners; excludes UI encoded images, render targets and driver/in-flight allocations",
@@ -281,7 +284,7 @@ mod tests {
 
     #[test]
     fn a_heightfield_keeps_its_texture_resident_while_it_exists() {
-        let residency = TextureResidency::new(Budget::default());
+        let residency = TextureResidency::new(Budget::default(), crate::asset_groups::AssetGroups::none());
         let mut s = snapshot();
         let field = unone_engine::Heightfield::new(unone_engine::HeightfieldDefinition {
             width: 2, depth: 2, heights: vec![0.; 4], cell_size: 1.,
@@ -304,7 +307,7 @@ mod tests {
             size: 1., color: [1.; 4], rotation: 0., sprite_shape: unone_engine::ParticleSpriteShape::Diamond,
             texture: Some("texture://spark".into()), uv: None, uv_next: None, frame_blend: 0., erosion: None, additive: false,
         };
-        let mut residency = TextureResidency::new(Budget::default());
+        let mut residency = TextureResidency::new(Budget::default(), crate::asset_groups::AssetGroups::none());
         let mut resident = |s: &unone_engine::WorldSnapshot| {
             residency.note_particles(s);
             residency.needed(&BTreeSet::new(), s).contains("texture://spark")

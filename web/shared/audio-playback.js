@@ -22,6 +22,10 @@ function unavailableState(declared, reason) {
     settled: Promise.resolve(),
     sync() {},
     unlock() { return Promise.resolve(false); },
+    // Nothing can play, so nothing is left to load.
+    holdSounds() {},
+    retrySounds() {},
+    soundStatus(ids) { return { ready: ids.length, bytes: 0, error: null }; },
     setVisibility() {},
     dispose() {},
     reset() {},
@@ -46,6 +50,8 @@ function unavailableState(declared, reason) {
  * events, looping-source state, fade phase and mixer levels; this module only
  * maps those values to Web Audio nodes. `loadAssetBytes` lets a runner resolve
  * content-addressed bundle assets without making the engine know URL layout.
+ * `grouped` names the sounds of the project's asset groups: they load when their
+ * group is held (`holdSounds`) or when they first play, not at the start.
  */
 export async function createAudioPlayback({
   assetManifest = null,
@@ -54,6 +60,7 @@ export async function createAudioPlayback({
   projectRoot = null,
   fetchImpl = globalThis.fetch,
   audioContextFactory = null,
+  grouped = [],
 } = {}) {
   const declared = (assetManifest?.assets ?? []).filter((asset) => asset?.kind === "audio");
   if (declared.length === 0) return null;
@@ -103,7 +110,10 @@ export async function createAudioPlayback({
       return { asset, buffer: null, error: audioError(error) };
     }
   };
-  // Everything not marked on_demand starts loading now, and nobody waits for it: `settled` says when it is done.
+  // Everything not marked on_demand or in a group starts loading now, and nobody waits for it: `settled` says when it is done.
+  const groupedIds = new Set(grouped);
+  const groupedAssets = new Map(declared.filter((asset) => groupedIds.has(asset.id)).map((asset) => [asset.id, asset]));
+  for (const [id, asset] of groupedAssets) onDemand.set(id, asset);
   const early = [...declared].filter((asset) => !onDemand.has(asset.id));
   for (const asset of early) onDemand.set(asset.id, asset);
 
@@ -127,21 +137,27 @@ export async function createAudioPlayback({
   // or loop retries on the next sync; a one-shot waits here until it is decoded.
   const decoding = new Set();
   const waitingOneShots = new Map();
+  let heldSounds = new Set();
+  const letGo = new Set(), soundErrors = new Map();
   function decodeOnDemand(assetId) {
     if (decoding.has(assetId)) return null;
     decoding.add(assetId);
     return decodeAsset(onDemand.get(assetId)).then((result) => {
       onDemand.delete(assetId);
       decoding.delete(assetId);
-      if (result.buffer) state.buffers.set(assetId, result.buffer);
-      else recordRuntimeFailure(`${assetId}: ${result.error}`);
       const waiting = waitingOneShots.get(assetId) ?? [];
+      // Its group was released while it loaded, and nothing waits to play it.
+      if (letGo.delete(assetId) && !waiting.length) { onDemand.set(assetId, groupedAssets.get(assetId)); return; }
+      if (result.buffer) state.buffers.set(assetId, result.buffer);
+      else { soundErrors.set(assetId, result.error); recordRuntimeFailure(`${assetId}: ${result.error}`); }
       waitingOneShots.delete(assetId);
       if (result.buffer && contextUsable()) for (const play of waiting) play(result.buffer);
     });
   }
   state.settled = Promise.all(early.map((asset) => decodeOnDemand(asset.id))).then(() => {});
+  const played = new Set();
   function bufferFor(assetId) {
+    played.add(assetId);
     const buffer = state.buffers.get(assetId);
     if (buffer) return buffer;
     if (onDemand.has(assetId)) {
@@ -151,6 +167,25 @@ export async function createAudioPlayback({
     if (!state.missing.has(assetId)) state.missing.add(assetId);
     return null;
   }
+
+  // Keep exactly these grouped sounds decoded. A playing sound keeps its own buffer, so letting go never cuts it.
+  state.holdSounds = (ids) => {
+    const wanted = new Set(ids);
+    for (const id of heldSounds) if (!wanted.has(id)) {
+      if (decoding.has(id)) letGo.add(id);
+      else if (state.buffers.delete(id)) onDemand.set(id, groupedAssets.get(id));
+    }
+    heldSounds = wanted;
+    for (const id of wanted) { letGo.delete(id); if (onDemand.has(id)) decodeOnDemand(id); }
+  };
+  state.retrySounds = (ids) => {
+    for (const id of ids) if (soundErrors.delete(id)) { onDemand.set(id, groupedAssets.get(id)); decodeOnDemand(id); }
+  };
+  state.soundStatus = (ids) => ({
+    ready: ids.filter((id) => state.buffers.has(id)).length,
+    bytes: decodedBytes(ids.flatMap((id) => state.buffers.get(id) ?? [])) ?? 0,
+    error: ids.map((id) => soundErrors.get(id)).find(Boolean) ?? null,
+  });
 
   // Volume, then pan where this browser has a panner.
   function route(contextValue, node, level, pan) {
@@ -286,6 +321,7 @@ export async function createAudioPlayback({
     declared_assets: state.declared.length,
     failures: [...state.failures, ...state.runtimeFailures],
     missing: [...state.missing].sort(),
+    played: [...played],
     state: state.context.state,
     live: [...state.live].map(([handle, playing]) => ({
       handle,

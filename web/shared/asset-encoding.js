@@ -131,7 +131,7 @@ function quotedUtf8Length(text) {
   return bytes;
 }
 export function validateImagePreloadPlan(value, catalog) {
-  const specs = assetCatalogSpecs(catalog); preloadRecord(value, 'plan', ['version','groups','startup','budget','dimensions','streamable']);
+  const specs = assetCatalogSpecs(catalog); preloadRecord(value, 'plan', ['version','groups','startup','budget','dimensions','streamable','sounds']);
   function imageSpec(id) {
     preloadString(id, 'asset ID', 2048);
     const asset = specs.get(id);
@@ -149,14 +149,33 @@ export function validateImagePreloadPlan(value, catalog) {
   const reserve = bytes => { encodedBytes += bytes; if (encodedBytes > IMAGE_PRELOAD_PLAN_MAX_BYTES) preloadInvalid('canonical encoded plan exceeds1MiB'); };
   preloadRecord(value.groups, 'groups'); const names = Object.keys(value.groups); if (names.length > 128) preloadInvalid('groups exceeds128');
   const groups = {}; let references = 0, groupIndex = 0;
+  // A group may mix pictures and sounds. The canonical plan lists the sounds apart: `groups` stays what the image broker decodes.
+  const sounds = new Map();
+  function addSound(name, id) {
+    preloadString(id, 'asset ID', 2048);
+    const asset = specs.get(id); if (asset?.kind !== 'audio') preloadInvalid('sound must be a declared audio asset: ' + id);
+    requireAssetEncoding(asset, 'audio');
+    if (!sounds.has(name)) { sounds.set(name, new Set()); reserve(quotedUtf8Length(name) + 16); }
+    if (!sounds.get(name).has(id)) reserve(quotedUtf8Length(id) + 1);
+    sounds.get(name).add(id);
+  }
   for (const name of names) { preloadString(name, 'group name', 128); const authored = value.groups[name]; preloadArray(authored, 'group references', 4096); references += authored.length; if (references > 16384) preloadInvalid('total references exceeds16384');
     reserve(quotedUtf8Length(name) + 3 + (groupIndex++ ? 1 : 0)); const ids = [];
-    for (const id of authored) { imageSpec(id); reserve(quotedUtf8Length(id) + (ids.length ? 1 : 0)); ids.push(id); }
+    for (const id of authored) { if (specs.get(id)?.kind === 'audio') { addSound(name, id); continue; } imageSpec(id); reserve(quotedUtf8Length(id) + (ids.length ? 1 : 0)); ids.push(id); }
     Object.defineProperty(groups, name, { value: Object.freeze(ids), enumerable: true });
+  }
+  if (Object.hasOwn(value, 'sounds')) {
+    preloadRecord(value.sounds, 'sounds');
+    for (const [name, ids] of Object.entries(value.sounds)) {
+      if (!Object.hasOwn(groups, name)) preloadInvalid('sounds must name a declared group: ' + name);
+      preloadArray(ids, 'sound references', 4096); references += ids.length; if (references > 16384) preloadInvalid('total references exceeds16384');
+      for (const id of ids) addSound(name, id);
+    }
   }
   preloadArray(value.startup, 'startup', 128); const startup = [], seen = new Set();
   for (const name of value.startup) { preloadString(name, 'startup group', 128); if (!Object.hasOwn(groups, name) || seen.has(name)) preloadInvalid('startup groups must exist and be unique'); reserve(quotedUtf8Length(name) + (startup.length ? 1 : 0)); seen.add(name); startup.push(name); }
   const canonical = { version: IMAGE_PRELOAD_PLAN_VERSION, groups: Object.freeze(groups), startup: Object.freeze(startup), budget: canonicalBudget };
+  if (sounds.size) canonical.sounds = Object.freeze(Object.fromEntries([...sounds].map(([name, ids]) => [name, Object.freeze([...ids])])));
   if (Object.hasOwn(value, 'streamable')) {
     preloadArray(value.streamable, 'streamable', 16384);
     const ids = new Set();

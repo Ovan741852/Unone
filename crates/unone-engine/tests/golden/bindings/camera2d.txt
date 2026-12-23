@@ -1,14 +1,16 @@
 # What every Luau binding does today (camera2d): written by tests/bindings_golden.rs, read its module doc. Do not edit; do not regenerate during the binding refactor.
 ## baselines and namespaces (keys in next order; reading an unknown member)
 baseline update state 5d0b2488fe38
-ns update api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns update api [tween:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table animation:table projected:table jobs:table sprite:table camera:table render:table instances3d:table input:table spatial:table heightfield:table application:table]
 ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns update api.animation []
 ns update api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns update api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns update api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.assets [imagePreloads:table imageGroups:table request:function release:function registerLoader:function load:function status:function]
-ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
+ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
+ns update api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns update api.assets.imageGroups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.assets.imagePreloads [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -29,8 +31,8 @@ ns update api.entity [despawn:function setVelocity:function getTransform2D:funct
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
-ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
+ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
 ns update api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.hostTime [sample:function]
@@ -75,17 +77,21 @@ ns update api.sprite [commit:function getCommit:function status:function prepare
 ns update api.sprite.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.sprite.goldenUnknownMember does not exist. api.sprite has: commit, getCommit, prepare, release, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.texture [remove:function update:function set:function]
 ns update api.texture.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.texture.goldenUnknownMember does not exist. api.texture has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.tween [stats:function to:function value:function passed:function isPlaying:function time:function values:function stop:function list:function clock:function seek:function play:function finish:function]
+ns update api.tween.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.tween.goldenUnknownMember does not exist. api.tween has: clock, finish, isPlaying, list, passed, play, seek, stats, stop, time, to, value. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.ui []
 ns update api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 baseline off state 5d0b2488fe38
-ns off api [render:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table projected:table jobs:table sprite:table camera:table animation:table instances3d:table input:table spatial:table heightfield:table application:table]
+ns off api [tween:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table animation:table projected:table jobs:table sprite:table camera:table render:table instances3d:table input:table spatial:table heightfield:table application:table]
 ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns off api.animation []
 ns off api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns off api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns off api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.assets [imagePreloads:table imageGroups:table request:function release:function registerLoader:function load:function status:function]
-ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
+ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
+ns off api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns off api.assets.imageGroups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.assets.imagePreloads [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -106,8 +112,8 @@ ns off api.entity [despawn:function setVelocity:function getTransform2D:function
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setTransform:function]
-ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
+ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
 ns off api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.hostTime [sample:function]
@@ -152,9 +158,11 @@ ns off api.sprite [commit:function getCommit:function status:function prepare:fu
 ns off api.sprite.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.sprite.goldenUnknownMember does not exist. api.sprite has: commit, getCommit, prepare, release, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.texture [remove:function update:function set:function]
 ns off api.texture.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.texture.goldenUnknownMember does not exist. api.texture has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.tween [stats:function to:function value:function passed:function isPlaying:function time:function values:function stop:function list:function clock:function seek:function play:function finish:function]
+ns off api.tween.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.tween.goldenUnknownMember does not exist. api.tween has: clock, finish, isPlaying, list, passed, play, seek, stats, stop, time, to, value. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.ui []
 ns off api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
-## functions (136; excluded: [])
+## functions (158; excluded: [])
 update application.presenting() -> ok (true)
 update application.presenting(nil) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
 update application.presenting(int) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
@@ -337,6 +345,490 @@ off application.setEscapeBehavior(id, proxy) -> err error "runtime error: APPLIC
 off application.setEscapeBehavior(boom) -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#cf58b0f9
 off application.setEscapeBehavior(int, int, int) -> err error "runtime error: APPLICATION_ESCAPE_BEHAVIOR_INVALID: expected 'action' or 'quit'" tb#cf58b0f9
 off application:setEscapeBehavior() -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.load(nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.load(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.load(empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.load(nil, nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.load(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(true, true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.load(empty, empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(fn, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.load(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.load(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(true, true, true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.load(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.load(buf) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.load(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(proxy, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(empty, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(nil, id) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.load(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.load(boom, boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:load(id) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.load no call succeeded
+off assets.groups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.load(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.load(proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.load(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.load(boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.load(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.owners(nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.owners(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.owners(empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.owners(nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.owners(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.owners(empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.owners(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.owners(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(true, true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.owners(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.owners(buf) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.owners(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(proxy, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(empty, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(nil, id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.owners(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.owners(boom, boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:owners(id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.owners no call succeeded
+off assets.groups.owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.owners(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.owners(proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.owners(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.owners(boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.owners(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.preload(nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.preload(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.preload(empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.preload(nil, nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.preload(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(true, true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.preload(empty, empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(fn, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.preload(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.preload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(true, true, true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.preload(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.preload(buf) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.preload(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(proxy, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(empty, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(nil, id) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.preload(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.preload(boom, boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:preload(id) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.preload no call succeeded
+off assets.groups.preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.preload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.preload(proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.preload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.preload(boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.preload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.releaseOwner(nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.releaseOwner(int) -> ok ()
+update assets.groups.releaseOwner(float) -> ok ()
+update assets.groups.releaseOwner(numstr) -> ok ()
+update assets.groups.releaseOwner(id) -> ok ()
+update assets.groups.releaseOwner(true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.releaseOwner(empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.releaseOwner(nil, nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.releaseOwner(int, int) -> ok ()
+update assets.groups.releaseOwner(float, float) -> ok ()
+update assets.groups.releaseOwner(numstr, numstr) -> ok ()
+update assets.groups.releaseOwner(id, id) -> ok ()
+update assets.groups.releaseOwner(true, true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.releaseOwner(empty, empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(fn, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.releaseOwner(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.releaseOwner(int, int, int) -> ok ()
+update assets.groups.releaseOwner(float, float, float) -> ok ()
+update assets.groups.releaseOwner(numstr, numstr, numstr) -> ok ()
+update assets.groups.releaseOwner(id, id, id) -> ok ()
+update assets.groups.releaseOwner(true, true, true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.releaseOwner(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.releaseOwner(buf) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.releaseOwner(id, int) -> ok ()
+update assets.groups.releaseOwner(id, float) -> ok ()
+update assets.groups.releaseOwner(id, numstr) -> ok ()
+update assets.groups.releaseOwner(id, true) -> ok ()
+update assets.groups.releaseOwner(id, empty) -> ok ()
+update assets.groups.releaseOwner(id, proxy) -> ok ()
+update assets.groups.releaseOwner(id, fn) -> ok ()
+update assets.groups.releaseOwner(id, buf) -> ok ()
+update assets.groups.releaseOwner(id3) -> ok ()
+update assets.groups.releaseOwner(id3, proxy) -> ok ()
+update assets.groups.releaseOwner(id, numstr, proxy) -> ok ()
+update assets.groups.releaseOwner(id, id, proxy) -> ok ()
+update assets.groups.releaseOwner(id, int, int) -> ok ()
+update assets.groups.releaseOwner(id, proxy, fn) -> ok ()
+update assets.groups.releaseOwner(proxy, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(empty, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(nil, id) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.releaseOwner(numstr, buf) -> ok ()
+update assets.groups.releaseOwner(boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(id, boom) -> ok ()
+update assets.groups.releaseOwner(boom, boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:releaseOwner(id) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.releaseOwner(int, extra) -> ok ()
+off assets.groups.releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.releaseOwner(id) -> ok ()
+off assets.groups.releaseOwner(proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.releaseOwner(id, proxy) -> ok ()
+off assets.groups.releaseOwner(boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.releaseOwner(int, int, int) -> ok ()
+off assets.groups:releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.releaseOwner(int) -> ok ()
+off assets.groups.releaseOwner(int, extra) -> ok ()
+update assets.groups.retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.retry(nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.retry(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.retry(empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.retry(nil, nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.retry(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(true, true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.retry(empty, empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(fn, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.retry(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.retry(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(true, true, true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.retry(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.retry(buf) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.retry(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(proxy, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(empty, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(nil, id) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.retry(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.retry(boom, boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:retry(id) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.retry no call succeeded
+off assets.groups.retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.retry(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.retry(proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.retry(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.retry(boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.retry(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.setOwner(nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.setOwner(int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+update assets.groups.setOwner(float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+update assets.groups.setOwner(numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+update assets.groups.setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+update assets.groups.setOwner(true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.setOwner(empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.setOwner(nil, nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.setOwner(int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(float, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(numstr, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(id, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(true, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.setOwner(empty, empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(fn, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.setOwner(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.setOwner(int, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(float, float, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(numstr, numstr, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(id, id, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(true, true, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.setOwner(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.setOwner(buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.setOwner(id, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(id, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(id, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(id, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got boolean" tb#cf58b0f9
+update assets.groups.setOwner(id, empty) -> ok ()
+update assets.groups.setOwner(id, proxy) -> ok ()
+update assets.groups.setOwner(id, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got function" tb#cf58b0f9
+update assets.groups.setOwner(id, buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got buffer" tb#cf58b0f9
+update assets.groups.setOwner(id3) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+update assets.groups.setOwner(id3, proxy) -> ok ()
+update assets.groups.setOwner(id, numstr, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(id, id, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#cf58b0f9
+update assets.groups.setOwner(id, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+update assets.groups.setOwner(id, proxy, fn) -> ok ()
+update assets.groups.setOwner(proxy, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(empty, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(nil, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.setOwner(numstr, buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got buffer" tb#cf58b0f9
+update assets.groups.setOwner(boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(id, boom) -> ok ()
+update assets.groups.setOwner(boom, boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.setOwner(id, empty, extra) -> ok ()
+off assets.groups.setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#cf58b0f9
+off assets.groups.setOwner(proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.setOwner(id, proxy) -> ok ()
+off assets.groups.setOwner(boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.setOwner(int, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#cf58b0f9
+off assets.groups:setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.setOwner(id, empty) -> ok ()
+off assets.groups.setOwner(id, empty, extra) -> ok ()
+update assets.groups.status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.status(nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.status(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.status(empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.status(nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.status(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.status(empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.status(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.status(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(true, true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.status(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.status(buf) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.status(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(proxy, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(empty, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(nil, id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.status(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.status(boom, boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:status(id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.status no call succeeded
+off assets.groups.status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.status(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.status(proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.status(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.status(boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.status(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.unload(nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.unload(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.unload(empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.unload(nil, nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.unload(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(true, true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.unload(empty, empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(fn, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.unload(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.unload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(true, true, true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.groups.unload(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.groups.unload(buf) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.groups.unload(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(proxy, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(empty, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(nil, id) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.groups.unload(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.groups.unload(boom, boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups:unload(id) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.groups.unload no call succeeded
+off assets.groups.unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.groups.unload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.unload(proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.unload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups.unload(boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.groups.unload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.groups:unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#cf58b0f9
 update assets.imageGroups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
 update assets.imageGroups.load(nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
 update assets.imageGroups.load(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
@@ -4281,6 +4773,66 @@ off geometry3d.set(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: v
 off geometry3d.set(boom) -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#cf58b0f9
 off geometry3d.set(int, int, int) -> err error "runtime error: api.geometry3d.set: argument 2: expected a table, got number" tb#cf58b0f9
 off geometry3d:set() -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setInstances(nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setInstances(int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setInstances(empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setInstances(nil, nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setInstances(int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(float, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(numstr, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(id, id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(true, true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setInstances(empty, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(proxy, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(fn, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setInstances(nil, nil, nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setInstances(int, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(float, float, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(numstr, numstr, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(id, id, id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(true, true, true) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setInstances(empty, empty, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(proxy, proxy, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(fn, fn, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setInstances(buf) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got buffer" tb#cf58b0f9
+update geometry3d.setInstances(id, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(id, float) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(id, numstr) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(id, true) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got boolean" tb#cf58b0f9
+update geometry3d.setInstances(id, empty) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+update geometry3d.setInstances(id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+update geometry3d.setInstances(id, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got function" tb#cf58b0f9
+update geometry3d.setInstances(id, buf) -> err error "runtime error: api.geometry3d.setInstances: argument 3: expected an integer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(id3) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(id3, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+update geometry3d.setInstances(id, numstr, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(id, id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got string" tb#cf58b0f9
+update geometry3d.setInstances(id, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+update geometry3d.setInstances(id, proxy, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+update geometry3d.setInstances(proxy, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(empty, fn) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(nil, id) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setInstances(numstr, buf) -> err error "runtime error: api.geometry3d.setInstances: argument 3: expected an integer, got nil" tb#cf58b0f9
+update geometry3d.setInstances(boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances(id, boom) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+update geometry3d.setInstances(boom, boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setInstances no call succeeded
+off geometry3d.setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
+off geometry3d.setInstances(id) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
+off geometry3d.setInstances(proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setInstances(id, proxy) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got table" tb#cf58b0f9
+off geometry3d.setInstances(boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setInstances(int, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
+off geometry3d:setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
 update geometry3d.setTransform() -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setTransform(nil) -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setTransform(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9
@@ -8416,6 +8968,805 @@ off texture.update(id, proxy) -> err error "runtime error: DATA_TEXTURE_INVALID:
 off texture.update(boom) -> err error "runtime error: api.texture.update: argument 1: expected a string, got table" tb#cf58b0f9
 off texture.update(int, int, int) -> err error "runtime error: api.texture.update: argument 2: expected a table, got number" tb#cf58b0f9
 off texture:update() -> err error "runtime error: api.texture.update: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock() -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.clock(nil) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.clock(int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.clock(float) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.clock(numstr) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.clock(id) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.clock(true) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.clock(empty) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(proxy) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(fn) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.clock(nil, nil) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.clock(int, int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(float, float) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(numstr, numstr) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(id, id) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(true, true) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.clock(empty, empty) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(proxy, proxy) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(fn, fn) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.clock(nil, nil, nil) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.clock(int, int, int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(float, float, float) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(numstr, numstr, numstr) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(id, id, id) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(true, true, true) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.clock(empty, empty, empty) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(proxy, proxy, proxy) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(fn, fn, fn) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.clock(buf) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.clock(id, int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(id, float) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(id, numstr) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(id, true) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got boolean" tb#cf58b0f9
+update tween.clock(id, empty) -> ok ()
+update tween.clock(id, proxy) -> ok () | log p2.rate p2.time
+update tween.clock(id, fn) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got function" tb#cf58b0f9
+update tween.clock(id, buf) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.clock(id3) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.clock(id3, proxy) -> ok () | log p2.rate p2.time
+update tween.clock(id, numstr, proxy) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(id, id, proxy) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.clock(id, int, int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.clock(id, proxy, fn) -> ok () | log p2.rate p2.time
+update tween.clock(proxy, fn) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(empty, fn) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(nil, id) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.clock(numstr, buf) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.clock(boom) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.rate" tb#68966d84 | log boom2.rate
+update tween.clock(boom, boom) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:clock() -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:clock(id) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.clock(id, empty, extra) -> ok ()
+off tween.clock() -> err error "runtime error: api.tween.clock: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.clock(id) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got nil" tb#cf58b0f9
+off tween.clock(proxy) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.clock(id, proxy) -> ok () | log p2.rate p2.time
+off tween.clock(boom) -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.clock(int, int, int) -> err error "runtime error: api.tween.clock: argument 2: expected a table, got number" tb#cf58b0f9
+off tween:clock() -> err error "runtime error: api.tween.clock: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.clock(id, empty) -> ok ()
+off tween.clock(id, empty, extra) -> ok ()
+update tween.finish() -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.finish(nil) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.finish(int) -> ok (false)
+update tween.finish(float) -> ok (false)
+update tween.finish(numstr) -> ok (false)
+update tween.finish(id) -> ok (false)
+update tween.finish(true) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.finish(empty) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(proxy) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(fn) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.finish(nil, nil) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.finish(int, int) -> ok (false)
+update tween.finish(float, float) -> ok (false)
+update tween.finish(numstr, numstr) -> ok (false)
+update tween.finish(id, id) -> ok (false)
+update tween.finish(true, true) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.finish(empty, empty) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(proxy, proxy) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(fn, fn) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.finish(nil, nil, nil) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.finish(int, int, int) -> ok (false)
+update tween.finish(float, float, float) -> ok (false)
+update tween.finish(numstr, numstr, numstr) -> ok (false)
+update tween.finish(id, id, id) -> ok (false)
+update tween.finish(true, true, true) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.finish(empty, empty, empty) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(proxy, proxy, proxy) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(fn, fn, fn) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.finish(buf) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.finish(id, int) -> ok (false)
+update tween.finish(id, float) -> ok (false)
+update tween.finish(id, numstr) -> ok (false)
+update tween.finish(id, true) -> ok (false)
+update tween.finish(id, empty) -> ok (false)
+update tween.finish(id, proxy) -> ok (false)
+update tween.finish(id, fn) -> ok (false)
+update tween.finish(id, buf) -> ok (false)
+update tween.finish(id3) -> ok (false)
+update tween.finish(id3, proxy) -> ok (false)
+update tween.finish(id, numstr, proxy) -> ok (false)
+update tween.finish(id, id, proxy) -> ok (false)
+update tween.finish(id, int, int) -> ok (false)
+update tween.finish(id, proxy, fn) -> ok (false)
+update tween.finish(proxy, fn) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(empty, fn) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(nil, id) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.finish(numstr, buf) -> ok (false)
+update tween.finish(boom) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(id, boom) -> ok (false)
+update tween.finish(boom, boom) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:finish() -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:finish(id) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.finish(int, extra) -> ok (false)
+off tween.finish() -> err error "runtime error: api.tween.finish: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.finish(id) -> ok (false)
+off tween.finish(proxy) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.finish(id, proxy) -> ok (false)
+off tween.finish(boom) -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.finish(int, int, int) -> ok (false)
+off tween:finish() -> err error "runtime error: api.tween.finish: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.finish(int) -> ok (false)
+off tween.finish(int, extra) -> ok (false)
+update tween.isPlaying() -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.isPlaying(nil) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.isPlaying(int) -> ok (false)
+update tween.isPlaying(float) -> ok (false)
+update tween.isPlaying(numstr) -> ok (false)
+update tween.isPlaying(id) -> ok (false)
+update tween.isPlaying(true) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.isPlaying(empty) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(proxy) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(fn) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.isPlaying(nil, nil) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.isPlaying(int, int) -> ok (false)
+update tween.isPlaying(float, float) -> ok (false)
+update tween.isPlaying(numstr, numstr) -> ok (false)
+update tween.isPlaying(id, id) -> ok (false)
+update tween.isPlaying(true, true) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.isPlaying(empty, empty) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(proxy, proxy) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(fn, fn) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.isPlaying(nil, nil, nil) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.isPlaying(int, int, int) -> ok (false)
+update tween.isPlaying(float, float, float) -> ok (false)
+update tween.isPlaying(numstr, numstr, numstr) -> ok (false)
+update tween.isPlaying(id, id, id) -> ok (false)
+update tween.isPlaying(true, true, true) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.isPlaying(empty, empty, empty) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(proxy, proxy, proxy) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(fn, fn, fn) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.isPlaying(buf) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.isPlaying(id, int) -> ok (false)
+update tween.isPlaying(id, float) -> ok (false)
+update tween.isPlaying(id, numstr) -> ok (false)
+update tween.isPlaying(id, true) -> ok (false)
+update tween.isPlaying(id, empty) -> ok (false)
+update tween.isPlaying(id, proxy) -> ok (false)
+update tween.isPlaying(id, fn) -> ok (false)
+update tween.isPlaying(id, buf) -> ok (false)
+update tween.isPlaying(id3) -> ok (false)
+update tween.isPlaying(id3, proxy) -> ok (false)
+update tween.isPlaying(id, numstr, proxy) -> ok (false)
+update tween.isPlaying(id, id, proxy) -> ok (false)
+update tween.isPlaying(id, int, int) -> ok (false)
+update tween.isPlaying(id, proxy, fn) -> ok (false)
+update tween.isPlaying(proxy, fn) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(empty, fn) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(nil, id) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.isPlaying(numstr, buf) -> ok (false)
+update tween.isPlaying(boom) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(id, boom) -> ok (false)
+update tween.isPlaying(boom, boom) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:isPlaying() -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:isPlaying(id) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.isPlaying(int, extra) -> ok (false)
+off tween.isPlaying() -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.isPlaying(id) -> ok (false)
+off tween.isPlaying(proxy) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.isPlaying(id, proxy) -> ok (false)
+off tween.isPlaying(boom) -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.isPlaying(int, int, int) -> ok (false)
+off tween:isPlaying() -> err error "runtime error: api.tween.isPlaying: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.isPlaying(int) -> ok (false)
+off tween.isPlaying(int, extra) -> ok (false)
+update tween.list() -> ok ({})
+update tween.list(nil) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(int) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(float) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(numstr) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(id) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(true) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(empty) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(fn) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(nil, nil) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(int, int) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(float, float) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(numstr, numstr) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, id) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(true, true) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(empty, empty) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(proxy, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(fn, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(nil, nil, nil) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(int, int, int) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(float, float, float) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(numstr, numstr, numstr) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(id, id, id) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(true, true, true) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(empty, empty, empty) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(proxy, proxy, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(fn, fn, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(buf) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(id, int) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, float) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, numstr) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, true) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, empty) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, buf) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id3) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(id3, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(id, numstr, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(id, id, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(id, int, int) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(id, proxy, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+update tween.list(proxy, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(empty, fn) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(nil, id) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(numstr, buf) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(boom) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.list(id, boom) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(boom, boom) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween:list() -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween:list(id) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+update tween.list(extra) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+off tween.list() -> ok ({})
+off tween.list(id) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+off tween.list(proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+off tween.list(id, proxy) -> err error "runtime error: api.tween.list: takes no arguments, got 2" tb#cf58b0f9
+off tween.list(boom) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+off tween.list(int, int, int) -> err error "runtime error: api.tween.list: takes no arguments, got 3" tb#cf58b0f9
+off tween:list() -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+off tween.list(extra) -> err error "runtime error: api.tween.list: takes no arguments, got 1" tb#cf58b0f9
+update tween.passed() -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.passed(nil) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.passed(int) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.passed(float) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.passed(numstr) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.passed(id) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.passed(true) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.passed(empty) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(proxy) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(fn) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.passed(nil, nil) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.passed(int, int) -> ok (false)
+update tween.passed(float, float) -> ok (false)
+update tween.passed(numstr, numstr) -> ok (false)
+update tween.passed(id, id) -> ok (false)
+update tween.passed(true, true) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.passed(empty, empty) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(proxy, proxy) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(fn, fn) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.passed(nil, nil, nil) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.passed(int, int, int) -> ok (false)
+update tween.passed(float, float, float) -> ok (false)
+update tween.passed(numstr, numstr, numstr) -> ok (false)
+update tween.passed(id, id, id) -> ok (false)
+update tween.passed(true, true, true) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.passed(empty, empty, empty) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(proxy, proxy, proxy) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(fn, fn, fn) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.passed(buf) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.passed(id, int) -> ok (false)
+update tween.passed(id, float) -> ok (false)
+update tween.passed(id, numstr) -> ok (false)
+update tween.passed(id, true) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got boolean" tb#cf58b0f9
+update tween.passed(id, empty) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.passed(id, proxy) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.passed(id, fn) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got function" tb#cf58b0f9
+update tween.passed(id, buf) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got buffer" tb#cf58b0f9
+update tween.passed(id3) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.passed(id3, proxy) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.passed(id, numstr, proxy) -> ok (false)
+update tween.passed(id, id, proxy) -> ok (false)
+update tween.passed(id, int, int) -> ok (false)
+update tween.passed(id, proxy, fn) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.passed(proxy, fn) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(empty, fn) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(nil, id) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.passed(numstr, buf) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got buffer" tb#cf58b0f9
+update tween.passed(boom) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(id, boom) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.passed(boom, boom) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:passed() -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:passed(id) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.passed(int, int, extra) -> ok (false)
+off tween.passed() -> err error "runtime error: api.tween.passed: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.passed(id) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got nil" tb#cf58b0f9
+off tween.passed(proxy) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.passed(id, proxy) -> err error "runtime error: api.tween.passed: argument 2: expected a string, got table" tb#cf58b0f9
+off tween.passed(boom) -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.passed(int, int, int) -> ok (false)
+off tween:passed() -> err error "runtime error: api.tween.passed: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.passed(int, int) -> ok (false)
+off tween.passed(int, int, extra) -> ok (false)
+update tween.play() -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.play(nil) -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.play(int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.play(float) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.play(numstr) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.play(id) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.play(true) -> err error "runtime error: api.tween.play: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.play(empty) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(proxy) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(fn) -> err error "runtime error: api.tween.play: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.play(nil, nil) -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.play(int, int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(float, float) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(numstr, numstr) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(id, id) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(true, true) -> err error "runtime error: api.tween.play: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.play(empty, empty) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(proxy, proxy) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(fn, fn) -> err error "runtime error: api.tween.play: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.play(nil, nil, nil) -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.play(int, int, int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(float, float, float) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(numstr, numstr, numstr) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(id, id, id) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(true, true, true) -> err error "runtime error: api.tween.play: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.play(empty, empty, empty) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(proxy, proxy, proxy) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(fn, fn, fn) -> err error "runtime error: api.tween.play: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.play(buf) -> err error "runtime error: api.tween.play: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.play(id, int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(id, float) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(id, numstr) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(id, true) -> err error "runtime error: api.tween.play: argument 2: expected a table, got boolean" tb#cf58b0f9
+update tween.play(id, empty) -> err error "runtime error: TWEEN_INVALID: \"golden\" has 0 values, driven numbers and marks; a tween has 1 to 256" tb#cf58b0f9
+update tween.play(id, proxy) -> err error "runtime error: TWEEN_INVALID: \"golden\" has 0 values, driven numbers and marks; a tween has 1 to 256" tb#cf58b0f9 | log p2.clock p2.loop p2.delay p2.hold p2.values p2.entities p2.uniforms p2.marks
+update tween.play(id, fn) -> err error "runtime error: api.tween.play: argument 2: expected a table, got function" tb#cf58b0f9
+update tween.play(id, buf) -> err error "runtime error: api.tween.play: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.play(id3) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.play(id3, proxy) -> err error "runtime error: TWEEN_INVALID: \"golden3d\" has 0 values, driven numbers and marks; a tween has 1 to 256" tb#cf58b0f9 | log p2.clock p2.loop p2.delay p2.hold p2.values p2.entities p2.uniforms p2.marks
+update tween.play(id, numstr, proxy) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(id, id, proxy) -> err error "runtime error: api.tween.play: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.play(id, int, int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.play(id, proxy, fn) -> err error "runtime error: TWEEN_INVALID: \"golden\" has 0 values, driven numbers and marks; a tween has 1 to 256" tb#cf58b0f9 | log p2.clock p2.loop p2.delay p2.hold p2.values p2.entities p2.uniforms p2.marks
+update tween.play(proxy, fn) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(empty, fn) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(nil, id) -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.play(numstr, buf) -> err error "runtime error: api.tween.play: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.play(boom) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom2.clock" tb#68966d84 | log boom2.clock
+update tween.play(boom, boom) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:play() -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:play(id) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.play no call succeeded
+off tween.play() -> err error "runtime error: api.tween.play: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.play(id) -> err error "runtime error: api.tween.play: argument 2: expected a table, got nil" tb#cf58b0f9
+off tween.play(proxy) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.play(id, proxy) -> err error "runtime error: TWEEN_INVALID: \"golden\" has 0 values, driven numbers and marks; a tween has 1 to 256" tb#cf58b0f9 | log p2.clock p2.loop p2.delay p2.hold p2.values p2.entities p2.uniforms p2.marks
+off tween.play(boom) -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.play(int, int, int) -> err error "runtime error: api.tween.play: argument 2: expected a table, got number" tb#cf58b0f9
+off tween:play() -> err error "runtime error: api.tween.play: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek() -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.seek(nil) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.seek(int) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+update tween.seek(float) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+update tween.seek(numstr) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+update tween.seek(id) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+update tween.seek(true) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.seek(empty) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(proxy) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(fn) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.seek(nil, nil) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.seek(int, int) -> ok (false)
+update tween.seek(float, float) -> ok (false)
+update tween.seek(numstr, numstr) -> ok (false)
+update tween.seek(id, id) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got string" tb#cf58b0f9
+update tween.seek(true, true) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.seek(empty, empty) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(proxy, proxy) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(fn, fn) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.seek(nil, nil, nil) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.seek(int, int, int) -> ok (false)
+update tween.seek(float, float, float) -> ok (false)
+update tween.seek(numstr, numstr, numstr) -> ok (false)
+update tween.seek(id, id, id) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got string" tb#cf58b0f9
+update tween.seek(true, true, true) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.seek(empty, empty, empty) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(proxy, proxy, proxy) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(fn, fn, fn) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.seek(buf) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.seek(id, int) -> ok (false)
+update tween.seek(id, float) -> ok (false)
+update tween.seek(id, numstr) -> ok (false)
+update tween.seek(id, true) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got boolean" tb#cf58b0f9
+update tween.seek(id, empty) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+update tween.seek(id, proxy) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+update tween.seek(id, fn) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got function" tb#cf58b0f9
+update tween.seek(id, buf) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got buffer" tb#cf58b0f9
+update tween.seek(id3) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+update tween.seek(id3, proxy) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+update tween.seek(id, numstr, proxy) -> ok (false)
+update tween.seek(id, id, proxy) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got string" tb#cf58b0f9
+update tween.seek(id, int, int) -> ok (false)
+update tween.seek(id, proxy, fn) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+update tween.seek(proxy, fn) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(empty, fn) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(nil, id) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.seek(numstr, buf) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got buffer" tb#cf58b0f9
+update tween.seek(boom) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(id, boom) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+update tween.seek(boom, boom) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:seek() -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:seek(id) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.seek(int, int, extra) -> ok (false)
+off tween.seek() -> err error "runtime error: api.tween.seek: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.seek(id) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got nil" tb#cf58b0f9
+off tween.seek(proxy) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.seek(id, proxy) -> err error "runtime error: api.tween.seek: argument 2: expected a number, got table" tb#cf58b0f9
+off tween.seek(boom) -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.seek(int, int, int) -> ok (false)
+off tween:seek() -> err error "runtime error: api.tween.seek: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.seek(int, int) -> ok (false)
+off tween.seek(int, int, extra) -> ok (false)
+update tween.stats() -> ok ({dropped=0, started=0, max=1024, driving=0, ended=0, held=0, lost=0, taken=0, playing=0})
+update tween.stats(nil) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(int) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(float) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(numstr) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(id) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(true) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(empty) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(nil, nil) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(int, int) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(float, float) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(numstr, numstr) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, id) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(true, true) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(empty, empty) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(proxy, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(fn, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(nil, nil, nil) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(int, int, int) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(float, float, float) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(numstr, numstr, numstr) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(id, id, id) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(true, true, true) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(empty, empty, empty) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(proxy, proxy, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(fn, fn, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(buf) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(id, int) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, float) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, numstr) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, true) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, empty) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, buf) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id3) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(id3, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(id, numstr, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(id, id, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(id, int, int) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(id, proxy, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+update tween.stats(proxy, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(empty, fn) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(nil, id) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(numstr, buf) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(boom) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stats(id, boom) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(boom, boom) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween:stats() -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween:stats(id) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+update tween.stats(extra) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+off tween.stats() -> ok ({dropped=0, started=0, max=1024, driving=0, ended=0, held=0, lost=0, taken=0, playing=0})
+off tween.stats(id) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+off tween.stats(proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+off tween.stats(id, proxy) -> err error "runtime error: api.tween.stats: takes no arguments, got 2" tb#cf58b0f9
+off tween.stats(boom) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+off tween.stats(int, int, int) -> err error "runtime error: api.tween.stats: takes no arguments, got 3" tb#cf58b0f9
+off tween:stats() -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+off tween.stats(extra) -> err error "runtime error: api.tween.stats: takes no arguments, got 1" tb#cf58b0f9
+update tween.stop() -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.stop(nil) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.stop(int) -> ok (false)
+update tween.stop(float) -> ok (false)
+update tween.stop(numstr) -> ok (false)
+update tween.stop(id) -> ok (false)
+update tween.stop(true) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.stop(empty) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(proxy) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(fn) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.stop(nil, nil) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.stop(int, int) -> ok (false)
+update tween.stop(float, float) -> ok (false)
+update tween.stop(numstr, numstr) -> ok (false)
+update tween.stop(id, id) -> ok (false)
+update tween.stop(true, true) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.stop(empty, empty) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(proxy, proxy) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(fn, fn) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.stop(nil, nil, nil) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.stop(int, int, int) -> ok (false)
+update tween.stop(float, float, float) -> ok (false)
+update tween.stop(numstr, numstr, numstr) -> ok (false)
+update tween.stop(id, id, id) -> ok (false)
+update tween.stop(true, true, true) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.stop(empty, empty, empty) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(proxy, proxy, proxy) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(fn, fn, fn) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.stop(buf) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.stop(id, int) -> ok (false)
+update tween.stop(id, float) -> ok (false)
+update tween.stop(id, numstr) -> ok (false)
+update tween.stop(id, true) -> ok (false)
+update tween.stop(id, empty) -> ok (false)
+update tween.stop(id, proxy) -> ok (false)
+update tween.stop(id, fn) -> ok (false)
+update tween.stop(id, buf) -> ok (false)
+update tween.stop(id3) -> ok (false)
+update tween.stop(id3, proxy) -> ok (false)
+update tween.stop(id, numstr, proxy) -> ok (false)
+update tween.stop(id, id, proxy) -> ok (false)
+update tween.stop(id, int, int) -> ok (false)
+update tween.stop(id, proxy, fn) -> ok (false)
+update tween.stop(proxy, fn) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(empty, fn) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(nil, id) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.stop(numstr, buf) -> ok (false)
+update tween.stop(boom) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(id, boom) -> ok (false)
+update tween.stop(boom, boom) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:stop() -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:stop(id) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.stop(int, extra) -> ok (false)
+off tween.stop() -> err error "runtime error: api.tween.stop: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.stop(id) -> ok (false)
+off tween.stop(proxy) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.stop(id, proxy) -> ok (false)
+off tween.stop(boom) -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.stop(int, int, int) -> ok (false)
+off tween:stop() -> err error "runtime error: api.tween.stop: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.stop(int) -> ok (false)
+off tween.stop(int, extra) -> ok (false)
+update tween.time() -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.time(nil) -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.time(int) -> ok (nil)
+update tween.time(float) -> ok (nil)
+update tween.time(numstr) -> ok (nil)
+update tween.time(id) -> ok (nil)
+update tween.time(true) -> err error "runtime error: api.tween.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.time(empty) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(proxy) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(fn) -> err error "runtime error: api.tween.time: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.time(nil, nil) -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.time(int, int) -> ok (nil)
+update tween.time(float, float) -> ok (nil)
+update tween.time(numstr, numstr) -> ok (nil)
+update tween.time(id, id) -> ok (nil)
+update tween.time(true, true) -> err error "runtime error: api.tween.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.time(empty, empty) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(proxy, proxy) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(fn, fn) -> err error "runtime error: api.tween.time: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.time(nil, nil, nil) -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.time(int, int, int) -> ok (nil)
+update tween.time(float, float, float) -> ok (nil)
+update tween.time(numstr, numstr, numstr) -> ok (nil)
+update tween.time(id, id, id) -> ok (nil)
+update tween.time(true, true, true) -> err error "runtime error: api.tween.time: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.time(empty, empty, empty) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(proxy, proxy, proxy) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(fn, fn, fn) -> err error "runtime error: api.tween.time: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.time(buf) -> err error "runtime error: api.tween.time: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.time(id, int) -> ok (nil)
+update tween.time(id, float) -> ok (nil)
+update tween.time(id, numstr) -> ok (nil)
+update tween.time(id, true) -> ok (nil)
+update tween.time(id, empty) -> ok (nil)
+update tween.time(id, proxy) -> ok (nil)
+update tween.time(id, fn) -> ok (nil)
+update tween.time(id, buf) -> ok (nil)
+update tween.time(id3) -> ok (nil)
+update tween.time(id3, proxy) -> ok (nil)
+update tween.time(id, numstr, proxy) -> ok (nil)
+update tween.time(id, id, proxy) -> ok (nil)
+update tween.time(id, int, int) -> ok (nil)
+update tween.time(id, proxy, fn) -> ok (nil)
+update tween.time(proxy, fn) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(empty, fn) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(nil, id) -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.time(numstr, buf) -> ok (nil)
+update tween.time(boom) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(id, boom) -> ok (nil)
+update tween.time(boom, boom) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:time() -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:time(id) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.time(int, extra) -> ok (nil)
+off tween.time() -> err error "runtime error: api.tween.time: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.time(id) -> ok (nil)
+off tween.time(proxy) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.time(id, proxy) -> ok (nil)
+off tween.time(boom) -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.time(int, int, int) -> ok (nil)
+off tween:time() -> err error "runtime error: api.tween.time: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.time(int) -> ok (nil)
+off tween.time(int, extra) -> ok (nil)
+update tween.to() -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.to(nil) -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.to(int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.to(float) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.to(numstr) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.to(id) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.to(true) -> err error "runtime error: api.tween.to: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.to(empty) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(proxy) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(fn) -> err error "runtime error: api.tween.to: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.to(nil, nil) -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.to(int, int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(float, float) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(numstr, numstr) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(id, id) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(true, true) -> err error "runtime error: api.tween.to: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.to(empty, empty) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(proxy, proxy) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(fn, fn) -> err error "runtime error: api.tween.to: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.to(nil, nil, nil) -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.to(int, int, int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(float, float, float) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(numstr, numstr, numstr) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(id, id, id) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(true, true, true) -> err error "runtime error: api.tween.to: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.to(empty, empty, empty) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(proxy, proxy, proxy) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(fn, fn, fn) -> err error "runtime error: api.tween.to: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.to(buf) -> err error "runtime error: api.tween.to: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.to(id, int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(id, float) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(id, numstr) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(id, true) -> err error "runtime error: api.tween.to: argument 2: expected a table, got boolean" tb#cf58b0f9
+update tween.to(id, empty) -> err error "runtime error: api.tween.to: argument 3: expected a number, got nil" tb#cf58b0f9
+update tween.to(id, proxy) -> err error "runtime error: api.tween.to: argument 3: expected a number, got nil" tb#cf58b0f9
+update tween.to(id, fn) -> err error "runtime error: api.tween.to: argument 2: expected a table, got function" tb#cf58b0f9
+update tween.to(id, buf) -> err error "runtime error: api.tween.to: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.to(id3) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+update tween.to(id3, proxy) -> err error "runtime error: api.tween.to: argument 3: expected a number, got nil" tb#cf58b0f9
+update tween.to(id, numstr, proxy) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(id, id, proxy) -> err error "runtime error: api.tween.to: argument 2: expected a table, got string" tb#cf58b0f9
+update tween.to(id, int, int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+update tween.to(id, proxy, fn) -> err error "runtime error: api.tween.to: argument 3: expected a number, got function" tb#cf58b0f9
+update tween.to(proxy, fn) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(empty, fn) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(nil, id) -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.to(numstr, buf) -> err error "runtime error: api.tween.to: argument 2: expected a table, got buffer" tb#cf58b0f9
+update tween.to(boom) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to(id, boom) -> err error "runtime error: api.tween.to: argument 3: expected a number, got nil" tb#cf58b0f9
+update tween.to(boom, boom) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:to() -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:to(id) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.to no call succeeded
+off tween.to() -> err error "runtime error: api.tween.to: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.to(id) -> err error "runtime error: api.tween.to: argument 2: expected a table, got nil" tb#cf58b0f9
+off tween.to(proxy) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.to(id, proxy) -> err error "runtime error: api.tween.to: argument 3: expected a number, got nil" tb#cf58b0f9
+off tween.to(boom) -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.to(int, int, int) -> err error "runtime error: api.tween.to: argument 2: expected a table, got number" tb#cf58b0f9
+off tween:to() -> err error "runtime error: api.tween.to: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value() -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.value(nil) -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.value(int) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.value(float) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.value(numstr) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.value(id) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.value(true) -> err error "runtime error: api.tween.value: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.value(empty) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(proxy) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(fn) -> err error "runtime error: api.tween.value: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.value(nil, nil) -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.value(int, int) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"3\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(float, float) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"1.5\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(numstr, numstr) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"2\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(id, id) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"golden\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(true, true) -> err error "runtime error: api.tween.value: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.value(empty, empty) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(proxy, proxy) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(fn, fn) -> err error "runtime error: api.tween.value: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.value(nil, nil, nil) -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.value(int, int, int) -> ok (3)
+update tween.value(float, float, float) -> ok (1.5)
+update tween.value(numstr, numstr, numstr) -> ok (2)
+update tween.value(id, id, id) -> err error "runtime error: api.tween.value: argument 3: expected a number, got string" tb#cf58b0f9
+update tween.value(true, true, true) -> err error "runtime error: api.tween.value: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.value(empty, empty, empty) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(proxy, proxy, proxy) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(fn, fn, fn) -> err error "runtime error: api.tween.value: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.value(buf) -> err error "runtime error: api.tween.value: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.value(id, int) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"golden\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(id, float) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"golden\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(id, numstr) -> err error "runtime error: TWEEN_UNKNOWN: no tween \"golden\" is kept (never played, stopped, or forgotten at its end); there is: none. Give a third argument to read when it is not there" tb#cf58b0f9
+update tween.value(id, true) -> err error "runtime error: api.tween.value: argument 2: expected a string, got boolean" tb#cf58b0f9
+update tween.value(id, empty) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.value(id, proxy) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.value(id, fn) -> err error "runtime error: api.tween.value: argument 2: expected a string, got function" tb#cf58b0f9
+update tween.value(id, buf) -> err error "runtime error: api.tween.value: argument 2: expected a string, got buffer" tb#cf58b0f9
+update tween.value(id3) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+update tween.value(id3, proxy) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.value(id, numstr, proxy) -> err error "runtime error: api.tween.value: argument 3: expected a number, got table" tb#cf58b0f9
+update tween.value(id, id, proxy) -> err error "runtime error: api.tween.value: argument 3: expected a number, got table" tb#cf58b0f9
+update tween.value(id, int, int) -> ok (3)
+update tween.value(id, proxy, fn) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.value(proxy, fn) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(empty, fn) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(nil, id) -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.value(numstr, buf) -> err error "runtime error: api.tween.value: argument 2: expected a string, got buffer" tb#cf58b0f9
+update tween.value(boom) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(id, boom) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+update tween.value(boom, boom) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:value() -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:value(id) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.value(int, int, int, extra) -> ok (3)
+off tween.value() -> err error "runtime error: api.tween.value: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.value(id) -> err error "runtime error: api.tween.value: argument 2: expected a string, got nil" tb#cf58b0f9
+off tween.value(proxy) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.value(id, proxy) -> err error "runtime error: api.tween.value: argument 2: expected a string, got table" tb#cf58b0f9
+off tween.value(boom) -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.value(int, int, int) -> ok (3)
+off tween:value() -> err error "runtime error: api.tween.value: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.value(int, int, int, extra) -> ok (3)
+update tween.values() -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.values(nil) -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.values(int) -> ok (nil)
+update tween.values(float) -> ok (nil)
+update tween.values(numstr) -> ok (nil)
+update tween.values(id) -> ok (nil)
+update tween.values(true) -> err error "runtime error: api.tween.values: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.values(empty) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(proxy) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(fn) -> err error "runtime error: api.tween.values: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.values(nil, nil) -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.values(int, int) -> ok (nil)
+update tween.values(float, float) -> ok (nil)
+update tween.values(numstr, numstr) -> ok (nil)
+update tween.values(id, id) -> ok (nil)
+update tween.values(true, true) -> err error "runtime error: api.tween.values: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.values(empty, empty) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(proxy, proxy) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(fn, fn) -> err error "runtime error: api.tween.values: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.values(nil, nil, nil) -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.values(int, int, int) -> ok (nil)
+update tween.values(float, float, float) -> ok (nil)
+update tween.values(numstr, numstr, numstr) -> ok (nil)
+update tween.values(id, id, id) -> ok (nil)
+update tween.values(true, true, true) -> err error "runtime error: api.tween.values: argument 1: expected a string, got boolean" tb#cf58b0f9
+update tween.values(empty, empty, empty) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(proxy, proxy, proxy) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(fn, fn, fn) -> err error "runtime error: api.tween.values: argument 1: expected a string, got function" tb#cf58b0f9
+update tween.values(buf) -> err error "runtime error: api.tween.values: argument 1: expected a string, got buffer" tb#cf58b0f9
+update tween.values(id, int) -> ok (nil)
+update tween.values(id, float) -> ok (nil)
+update tween.values(id, numstr) -> ok (nil)
+update tween.values(id, true) -> ok (nil)
+update tween.values(id, empty) -> ok (nil)
+update tween.values(id, proxy) -> ok (nil)
+update tween.values(id, fn) -> ok (nil)
+update tween.values(id, buf) -> ok (nil)
+update tween.values(id3) -> ok (nil)
+update tween.values(id3, proxy) -> ok (nil)
+update tween.values(id, numstr, proxy) -> ok (nil)
+update tween.values(id, id, proxy) -> ok (nil)
+update tween.values(id, int, int) -> ok (nil)
+update tween.values(id, proxy, fn) -> ok (nil)
+update tween.values(proxy, fn) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(empty, fn) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(nil, id) -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+update tween.values(numstr, buf) -> ok (nil)
+update tween.values(boom) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(id, boom) -> ok (nil)
+update tween.values(boom, boom) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:values() -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween:values(id) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+update tween.values(int, extra) -> ok (nil)
+off tween.values() -> err error "runtime error: api.tween.values: argument 1: expected a string, got nil" tb#cf58b0f9
+off tween.values(id) -> ok (nil)
+off tween.values(proxy) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.values(id, proxy) -> ok (nil)
+off tween.values(boom) -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.values(int, int, int) -> ok (nil)
+off tween:values() -> err error "runtime error: api.tween.values: argument 1: expected a string, got table" tb#cf58b0f9
+off tween.values(int) -> ok (nil)
+off tween.values(int, extra) -> ok (nil)
 ## hand-written cases (69)
 case update audio.getCategoryVolume/default -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'audio' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#f566b875
 case update audio.getMasterVolume/default -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'audio' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#95f22ad2

@@ -49,6 +49,11 @@ pub(super) fn native_export_staged(
     let (config, settings, assets, mut files) = crate::export::content(project)?;
     crate::export::native_shader_gate(&files)?;
     let mut presentation = crate::export::append_presentation(project, &mut files)?;
+    // The player holds the groups the game asks for (api.assets.groups).
+    let plan = project.join(unone_engine::IMAGE_PLAN_FILE);
+    if plan.is_file() {
+        files.push(("content/image-assets.json".into(), fs::read(plan)?));
+    }
     crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
     let metadata: Value = serde_json::from_slice(&fs::read(runtime.join("runtime.json"))?)?;
     presentation.windows_gpu_memory = windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
@@ -116,8 +121,10 @@ fn pack_android(sdk: &Path, output: &Path, runtime: &Path, host: &crate::hosts::
 
 pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> {
     for asset in assets["assets"].as_array().with_context(|| coded!("ASSETS_INVALID"))? {
+        // Any runtime that says it can play sounds gets them.
+        let plays_audio = || metadata["decoders"].as_array().is_some_and(|names| names.iter().any(|name| name == "audio-rodio"));
         ensure!(
-            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")),
+            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")) || (asset["kind"] == "audio" && plays_audio()),
             coded!("NATIVE_DECODER_UNAVAILABLE", "{}", asset["kind"])
         );
         if asset["kind"] == "texture2d" {

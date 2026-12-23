@@ -7,8 +7,10 @@ ns update api.animation [play:function stop:function]
 ns update api.animation.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.animation.goldenUnknownMember does not exist. api.animation has: play, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns update api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.assets [imagePreloads:table imageGroups:table request:function release:function registerLoader:function load:function status:function]
-ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
+ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
+ns update api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns update api.assets.imageGroups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.assets.imagePreloads [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -91,8 +93,10 @@ ns off api.animation [play:function stop:function]
 ns off api.animation.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.animation.goldenUnknownMember does not exist. api.animation has: play, stop. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns off api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.assets [imagePreloads:table imageGroups:table request:function release:function registerLoader:function load:function status:function]
-ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
+ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
+ns off api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns off api.assets.imageGroups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.assets.imagePreloads [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -167,7 +171,7 @@ ns off api.ui.components [createResponsiveLayout:function screen:function imageB
 ns off api.ui.components.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.components.goldenUnknownMember does not exist. api.ui.components has: button, combobox, component, composeStyle, create, createResponsiveLayout, createSlider, id, image, imageBatch, info, inputRegion. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.ui.imageBatch [define:function remove:function]
 ns off api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
-## functions (239; excluded: [])
+## functions (247; excluded: [])
 update animation.play() -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(nil) -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(int) -> err error "runtime error: api.animation.play: argument 2: expected a string, got nil" tb#9278abd5
@@ -734,6 +738,908 @@ off application.setEscapeBehavior(id, proxy) -> err error "runtime error: APPLIC
 off application.setEscapeBehavior(boom) -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#9278abd5
 off application.setEscapeBehavior(int, int, int) -> err error "runtime error: APPLICATION_ESCAPE_BEHAVIOR_INVALID: expected 'action' or 'quit'" tb#9278abd5
 off application:setEscapeBehavior() -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.load(nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.load(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.load(empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.load(nil, nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.load(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(true, true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.load(empty, empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(fn, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.load(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.load(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(true, true, true) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.load(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.load(buf) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.load(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(proxy, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(empty, fn) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(nil, id) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.load(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.load(boom, boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:load(id) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.load no call succeeded
+view assets.groups.load() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.load(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:load() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:load(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.load changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.load(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.load(proxy) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.load(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.load(boom) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.load(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.owners(nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.owners(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.owners(empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.owners(nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.owners(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.owners(empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.owners(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.owners(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(true, true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.owners(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.owners(buf) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.owners(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(proxy, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(empty, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(nil, id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.owners(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.owners(boom, boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:owners(id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.owners no call succeeded
+view assets.groups.owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.owners(nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.owners(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.owners(empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.owners(nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.owners(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.owners(empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.owners(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.owners(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(true, true, true) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.owners(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.owners(buf) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got buffer" tb#5952b49b
+view assets.groups.owners(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(proxy, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(empty, fn) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(nil, id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.owners(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.owners(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.owners(boom, boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups:owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups:owners(id) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#5952b49b
+off assets.groups.owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.owners(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.owners(proxy) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.owners(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.owners(boom) -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.owners(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:owners() -> err error "runtime error: api.assets.imageGroups.owners: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.preload(nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.preload(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.preload(empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.preload(nil, nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.preload(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(true, true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.preload(empty, empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(fn, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.preload(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.preload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(true, true, true) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.preload(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.preload(buf) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.preload(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(proxy, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(empty, fn) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(nil, id) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.preload(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.preload(boom, boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:preload(id) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.preload no call succeeded
+view assets.groups.preload() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.preload(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:preload() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:preload(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.preload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.preload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.preload(proxy) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.preload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.preload(boom) -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.preload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:preload() -> err error "runtime error: api.assets.imageGroups.preload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.releaseOwner(nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.releaseOwner(int) -> ok ()
+update assets.groups.releaseOwner(float) -> ok ()
+update assets.groups.releaseOwner(numstr) -> ok ()
+update assets.groups.releaseOwner(id) -> ok ()
+update assets.groups.releaseOwner(true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.releaseOwner(empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.releaseOwner(nil, nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.releaseOwner(int, int) -> ok ()
+update assets.groups.releaseOwner(float, float) -> ok ()
+update assets.groups.releaseOwner(numstr, numstr) -> ok ()
+update assets.groups.releaseOwner(id, id) -> ok ()
+update assets.groups.releaseOwner(true, true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.releaseOwner(empty, empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(fn, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.releaseOwner(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.releaseOwner(int, int, int) -> ok ()
+update assets.groups.releaseOwner(float, float, float) -> ok ()
+update assets.groups.releaseOwner(numstr, numstr, numstr) -> ok ()
+update assets.groups.releaseOwner(id, id, id) -> ok ()
+update assets.groups.releaseOwner(true, true, true) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.releaseOwner(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.releaseOwner(buf) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.releaseOwner(id, int) -> ok ()
+update assets.groups.releaseOwner(id, float) -> ok ()
+update assets.groups.releaseOwner(id, numstr) -> ok ()
+update assets.groups.releaseOwner(id, true) -> ok ()
+update assets.groups.releaseOwner(id, empty) -> ok ()
+update assets.groups.releaseOwner(id, proxy) -> ok ()
+update assets.groups.releaseOwner(id, fn) -> ok ()
+update assets.groups.releaseOwner(id, buf) -> ok ()
+update assets.groups.releaseOwner(id3) -> ok ()
+update assets.groups.releaseOwner(id3, proxy) -> ok ()
+update assets.groups.releaseOwner(id, numstr, proxy) -> ok ()
+update assets.groups.releaseOwner(id, id, proxy) -> ok ()
+update assets.groups.releaseOwner(id, int, int) -> ok ()
+update assets.groups.releaseOwner(id, proxy, fn) -> ok ()
+update assets.groups.releaseOwner(proxy, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(empty, fn) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(nil, id) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.releaseOwner(numstr, buf) -> ok ()
+update assets.groups.releaseOwner(boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(id, boom) -> ok ()
+update assets.groups.releaseOwner(boom, boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:releaseOwner(id) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.releaseOwner(int, extra) -> ok ()
+view assets.groups.releaseOwner() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:releaseOwner() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:releaseOwner(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.releaseOwner(int, extra) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.releaseOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.releaseOwner(id) -> ok ()
+off assets.groups.releaseOwner(proxy) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.releaseOwner(id, proxy) -> ok ()
+off assets.groups.releaseOwner(boom) -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.releaseOwner(int, int, int) -> ok ()
+off assets.groups:releaseOwner() -> err error "runtime error: api.assets.imageGroups.releaseOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.releaseOwner(int) -> ok ()
+off assets.groups.releaseOwner(int, extra) -> ok ()
+update assets.groups.retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.retry(nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.retry(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.retry(empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.retry(nil, nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.retry(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(true, true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.retry(empty, empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(fn, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.retry(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.retry(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(true, true, true) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.retry(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.retry(buf) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.retry(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(proxy, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(empty, fn) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(nil, id) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.retry(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.retry(boom, boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:retry(id) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.retry no call succeeded
+view assets.groups.retry() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.retry(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:retry() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:retry(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.retry changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.retry(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.retry(proxy) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.retry(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.retry(boom) -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.retry(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:retry() -> err error "runtime error: api.assets.imageGroups.retry: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.setOwner(nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.setOwner(int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+update assets.groups.setOwner(float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+update assets.groups.setOwner(numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+update assets.groups.setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+update assets.groups.setOwner(true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.setOwner(empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.setOwner(nil, nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.setOwner(int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(float, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(numstr, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(id, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(true, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.setOwner(empty, empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(fn, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.setOwner(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.setOwner(int, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(float, float, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(numstr, numstr, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(id, id, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(true, true, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.setOwner(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.setOwner(buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.setOwner(id, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(id, float) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(id, numstr) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(id, true) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got boolean" tb#9278abd5
+update assets.groups.setOwner(id, empty) -> ok ()
+update assets.groups.setOwner(id, proxy) -> ok ()
+update assets.groups.setOwner(id, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got function" tb#9278abd5
+update assets.groups.setOwner(id, buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got buffer" tb#9278abd5
+update assets.groups.setOwner(id3) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+update assets.groups.setOwner(id3, proxy) -> ok ()
+update assets.groups.setOwner(id, numstr, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(id, id, proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got string" tb#9278abd5
+update assets.groups.setOwner(id, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+update assets.groups.setOwner(id, proxy, fn) -> ok ()
+update assets.groups.setOwner(proxy, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(empty, fn) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(nil, id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.setOwner(numstr, buf) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got buffer" tb#9278abd5
+update assets.groups.setOwner(boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(id, boom) -> ok ()
+update assets.groups.setOwner(boom, boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.setOwner(id, empty, extra) -> ok ()
+view assets.groups.setOwner() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:setOwner() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:setOwner(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.setOwner(id, empty, extra) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.setOwner changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.setOwner(id) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got nil" tb#9278abd5
+off assets.groups.setOwner(proxy) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.setOwner(id, proxy) -> ok ()
+off assets.groups.setOwner(boom) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.setOwner(int, int, int) -> err error "runtime error: api.assets.imageGroups.setOwner: argument 2: expected a table, got number" tb#9278abd5
+off assets.groups:setOwner() -> err error "runtime error: api.assets.imageGroups.setOwner: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.setOwner(id, empty) -> ok ()
+off assets.groups.setOwner(id, empty, extra) -> ok ()
+update assets.groups.status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.status(nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.status(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.status(empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.status(nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.status(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.status(empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.status(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.status(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(true, true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.status(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.status(buf) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.status(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(proxy, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(empty, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(nil, id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.status(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.status(boom, boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:status(id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.status no call succeeded
+view assets.groups.status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.status(nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.status(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.status(empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.status(nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.status(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.status(empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.status(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.status(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(true, true, true) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got boolean" tb#5952b49b
+view assets.groups.status(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got function" tb#5952b49b
+view assets.groups.status(buf) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got buffer" tb#5952b49b
+view assets.groups.status(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(proxy, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(empty, fn) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(nil, id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#5952b49b
+view assets.groups.status(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups.status(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#5952b49b
+view assets.groups.status(boom, boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups:status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+view assets.groups:status(id) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#5952b49b
+off assets.groups.status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.status(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.status(proxy) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.status(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.status(boom) -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.status(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:status() -> err error "runtime error: api.assets.imageGroups.status: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.unload(nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.unload(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.unload(empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.unload(nil, nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.unload(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(true, true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.unload(empty, empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(proxy, proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(fn, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.unload(nil, nil, nil) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.unload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(true, true, true) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got boolean" tb#9278abd5
+update assets.groups.unload(empty, empty, empty) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(proxy, proxy, proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(fn, fn, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got function" tb#9278abd5
+update assets.groups.unload(buf) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got buffer" tb#9278abd5
+update assets.groups.unload(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(proxy, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(empty, fn) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(nil, id) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+update assets.groups.unload(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+update assets.groups.unload(boom, boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups:unload(id) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+update assets.groups.unload no call succeeded
+view assets.groups.unload() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, float) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, true) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id3) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups.unload(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:unload() -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view assets.groups:unload(id) -> err error "runtime error: UI_PURE_VIEW: api.assets.imageGroups.unload changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off assets.groups.unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got nil" tb#9278abd5
+off assets.groups.unload(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.unload(proxy) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.unload(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups.unload(boom) -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
+off assets.groups.unload(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5
+off assets.groups:unload() -> err error "runtime error: api.assets.imageGroups.unload: argument 1: expected a string, got table" tb#9278abd5
 update assets.imageGroups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
 update assets.imageGroups.load(nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#9278abd5
 update assets.imageGroups.load(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#9278abd5

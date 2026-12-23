@@ -18,8 +18,8 @@ pub struct Package {
     pub(crate) files: BTreeMap<String, Vec<u8>>,
     /// sha256 of export.json.
     pub(crate) digest: String,
-    /// Files left unread at startup (startup-screen mode), read and verified
-    /// on first `get`.
+    /// Files left unread at startup (pictures and sounds; in startup-screen
+    /// mode everything but the core files), read and verified on first `get`.
     pub(crate) on_demand: Option<OnDemandFiles>,
 }
 pub(crate) type DataReader = Box<dyn FnMut(&str) -> R<Vec<u8>>>;
@@ -52,6 +52,8 @@ pub(crate) struct PackageLoader<F> {
     total_bytes: u64,
     deferred: BTreeMap<String, (Value, Value)>,
     startup: Option<Vec<String>>,
+    /// Pictures and sounds, left for first use.
+    media: Vec<(String, Value, Value)>,
 }
 impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
     pub(crate) fn open(read: F) -> R<Self> {
@@ -81,10 +83,27 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         let total_bytes = entries.iter().map(|entry| entry.1.as_u64().unwrap_or(0)).sum();
         let mut loader = Self {
             read, digest: hash(&manifest), entries, next: 0, files: BTreeMap::new(),
-            loaded_bytes: 0, total_bytes, deferred: BTreeMap::new(), startup,
+            loaded_bytes: 0, total_bytes, deferred: BTreeMap::new(), startup, media: Vec::new(),
         };
         loader.select_deferred()?;
+        if loader.startup.is_none() { loader.defer_media()?; }
         Ok(loader)
+    }
+    /// Leave pictures and sounds for first use, except what the presentation names.
+    fn defer_media(&mut self) -> R<()> {
+        let Some(assets) = self.file("content/assets.json")? else { return Ok(()) };
+        let assets: Value = serde_json::from_slice(&assets).map_err(|e| e.to_string())?;
+        let mut paths: BTreeSet<String> = assets["assets"].as_array().into_iter().flatten()
+            .filter(|asset| asset["kind"] == "texture2d" || asset["kind"] == "audio")
+            .filter_map(|asset| asset["source"].as_str().map(str::to_owned)).collect();
+        if let Some(presentation) = self.file("content/presentation.json")? {
+            protect(&serde_json::from_slice(&presentation).map_err(|e| e.to_string())?, &mut paths);
+        }
+        let later = |entry: &(String, Value, Value)| entry.0.strip_prefix("content/").is_some_and(|source| paths.contains(source));
+        let (media, entries) = std::mem::take(&mut self.entries).into_iter().partition(later);
+        (self.media, self.entries) = (media, entries);
+        self.total_bytes -= self.media.iter().map(|entry| entry.1.as_u64().unwrap_or(0)).sum::<u64>();
+        Ok(())
     }
     /// Leave out of the eager load the data files project.json declares on
     /// demand, unless something else also reads them eagerly.
@@ -169,7 +188,7 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
             // Core metadata and the first screen's declared files are read before boot;
             // all other consumers resolve their bytes from the same pinned package.
             self.startup = Some(Vec::new());
-            for path in ["content/project.json", "content/presentation.json", "content/assets.json", "content/image-assets.json"]
+            for path in ["content/project.json", "content/presentation.json", "content/assets.json", crate::asset_groups::PLAN_PATH]
                 .into_iter().chain(startup.iter().map(String::as_str)) {
                 self.file(path)?;
             }
@@ -201,8 +220,8 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         )?;
         let deferred = self.deferred;
         let read: DataReaderCell = Rc::new(RefCell::new(Box::new(self.read)));
-        let on_demand = self.startup.is_some().then(|| OnDemandFiles {
-            entries: self.entries.into_iter()
+        let on_demand = (self.startup.is_some() || !self.media.is_empty()).then(|| OnDemandFiles {
+            entries: self.entries.into_iter().chain(self.media)
                 .filter(|(path, _, _)| !self.files.contains_key(path))
                 .map(|(path, size, sha)| (path, (size, sha, OnceCell::new())))
                 .collect(),
@@ -342,6 +361,33 @@ mod tests {
 
     use super::{LoadedPackage, PackageLoader};
     use crate::hash;
+
+    #[test]
+    fn pictures_and_sounds_stay_unread_until_something_uses_them() {
+        let assets = json!({"assets":[
+            {"id":"logo","kind":"texture2d","source":"logo.png"}, {"id":"tree","kind":"texture2d","source":"tree.png"},
+            {"id":"bell","kind":"audio","source":"bell.mp3"}, {"id":"hut","kind":"mesh3d","source":"hut.json"}
+        ]});
+        let files: std::collections::BTreeMap<String, Vec<u8>> = [
+            ("content/project.json", json!({}).to_string()), ("content/assets.json", assets.to_string()),
+            ("content/presentation.json", json!({"startup":{"logo":"logo.png"}}).to_string()),
+            ("content/logo.png", "logo".into()), ("content/tree.png", "tree".into()),
+            ("content/bell.mp3", "bell".into()), ("content/hut.json", "{}".into()),
+        ].into_iter().map(|(path, text)| (path.to_owned(), text.into_bytes())).collect();
+        let listed: Vec<_> = files.iter().map(|(path, bytes)| json!({"path":path,"bytes":bytes.len(),"sha256":hash(bytes)})).collect();
+        let manifest = json!({"files":listed}).to_string().into_bytes();
+        let reads = Rc::new(RefCell::new(Vec::<String>::new()));
+        let log = Rc::clone(&reads);
+        let LoadedPackage(package, _) = PackageLoader::open(move |path: &str| {
+            log.borrow_mut().push(path.to_owned());
+            if path == "export.json" { Ok(manifest.clone()) } else { files.get(path).cloned().ok_or_else(|| "unexpected read".into()) }
+        }).unwrap().finish().unwrap();
+        assert!(!reads.borrow().iter().any(|path| path.contains("tree") || path.contains("bell")), "{:?}", reads.borrow());
+        assert!(package.files.contains_key("content/logo.png") && package.files.contains_key("content/hut.json"));
+        assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
+        assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
+        assert_eq!(reads.borrow().iter().filter(|path| path.contains("bell")).count(), 1);
+    }
 
     #[test]
     fn installed_package_checks_later_files_on_first_use() {
