@@ -519,7 +519,8 @@ node <sdk>/scripts/play-report.mjs --export <export dir> --project <project dir>
 It opens the game in a window. Play it, then close the window. The report lists the parts of the
 play and what each first used (`suggested_groups`, split where nothing new was needed for two
 seconds), pictures at least twice as large as they were drawn (check the sharpest screen the
-game supports before resizing) and pictures no play has shown, which may only mean that no play
+game supports before resizing), drawn pictures that would save the most GPU memory as
+[KTX2](ktx2-textures.md) (`could_stay_compressed`) and pictures no play has shown, which may only mean that no play
 got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
 
 - `image_order` in `player.presentation.json`: the next Web export downloads the next 48

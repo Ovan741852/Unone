@@ -503,6 +503,8 @@ mod tests {
         assert!(native_asset_gate(&manifest("card.svg"), &serde_json::json!({})).is_err());
         assert!(native_asset_gate(&manifest("card.webp"), &current).is_err());
         native_asset_gate(&manifest("card.webp"), &serde_json::json!({"ui":{"images":["webp"]}})).unwrap();
+        assert!(native_asset_gate(&manifest("fx.ktx2"), &current).unwrap_err().to_string().contains("ui.images=ktx2"));
+        native_asset_gate(&manifest("fx.ktx2"), &serde_json::json!({"ui":{"images":["ktx2"]}})).unwrap();
         assert!(native_asset_gate(&manifest("card.gif"), &current).is_err());
         let sound = serde_json::json!({"assets":[{"id":"bell","kind":"audio","source":"bell.mp3"}]});
         assert!(native_asset_gate(&sound, &current).unwrap_err().to_string().contains("NATIVE_DECODER_UNAVAILABLE"));

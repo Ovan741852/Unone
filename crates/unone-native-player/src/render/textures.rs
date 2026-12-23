@@ -1,21 +1,22 @@
 //! The world's GPU textures by asset id, and which of them stay resident.
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 
+use wgpu::util::DeviceExt;
 use unone_engine::{PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
 
 use crate::{Package, asset_groups::AssetGroups, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
-use super::{Gpu, R, assets::indexed_texture, texture_decode::{decode_texture, decode_texture_bounded}};
+use super::{Gpu, R, assets::indexed_texture, texture_decode::{Pixels, read_texture}};
 
 /// Uploaded textures by asset id, with what each costs.
 pub(super) struct Textures {
-    /// The texture and sampler pair every textured pipeline binds.
+    /// The texture, its sampler and its row order, which every textured pipeline binds.
     pub(super) layout: wgpu::BindGroupLayout,
     catalog: TextureCatalog,
     /// Bind groups of the resident textures.
     bound: BTreeMap<String, Arc<wgpu::BindGroup>>,
-    /// RGBA bytes of each resident texture.
+    /// GPU bytes of each resident texture.
     bytes: BTreeMap<String, u64>,
-    /// RGBA bytes of every texture whose size is known, resident or not.
+    /// GPU bytes of every texture whose size is known, resident or not.
     estimates: BTreeMap<String, u64>,
     /// Width and height of every texture whose size is known (image particles
     /// size by the image's aspect ratio).
@@ -25,7 +26,7 @@ pub(super) struct Textures {
 }
 
 impl Textures {
-    /// The bind group layout of a texture and its sampler.
+    /// The bind group layout of a texture, its sampler and its row order.
     pub(super) fn create_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -44,6 +45,16 @@ impl Textures {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
                     count: None,
                 },
             ],
@@ -89,14 +100,13 @@ impl Textures {
             "content/{}",
             texture["source"].as_str().ok_or("TEXTURE_SOURCE_MISSING")?
         ))?;
-        let (width, height, rgba) = decode_texture(bytes)
+        let (group, bytes, size) = load_texture(&gpu.device, &gpu.queue, &self.layout, bytes, u64::MAX)
             .map_err(|error| format!("{error}; asset={}", texture["id"]))?;
-        let group = upload_rgba(&gpu.device, &gpu.queue, &self.layout, (width, height), &rgba, [None, None]);
-        let bytes = u64::from(width) * u64::from(height) * 4;
+        let group = group.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?;
         self.bound.insert(texture_id.to_owned(), group.clone());
         self.bytes.insert(texture_id.to_owned(), bytes);
         self.estimates.insert(texture_id.to_owned(), bytes);
-        self.dims.insert(texture_id.to_owned(), (width, height));
+        self.dims.insert(texture_id.to_owned(), size);
         self.pinned.insert(texture_id.to_owned());
         Ok(group)
     }
@@ -217,25 +227,32 @@ impl TextureResidency {
     }
 }
 
-/// Upload RGBA8 pixels as an sRGB texture sampled nearest. `labels` name the
+/// Upload an image as an sRGB texture sampled nearest. `labels` name the
 /// texture and its bind group for graphics debuggers.
-pub(super) fn upload_rgba(
+fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
-    (width, height): (u32, u32),
-    rgba: &[u8],
+    pixels: &Pixels,
     labels: [Option<&str>; 2],
 ) -> Arc<wgpu::BindGroup> {
+    let (width, height) = pixels.size;
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    // RGBA is a format of 1x1 blocks of 4 bytes.
+    let block = pixels.format.block_dimensions().0;
+    let block_bytes = pixels.format.block_copy_size(None).expect("a colour format");
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: labels[0], size, mip_level_count: 1, sample_count: 1,
-        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        dimension: wgpu::TextureDimension::D2, format: pixels.format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
     });
-    queue.write_texture(texture.as_image_copy(), rgba, wgpu::TexelCopyBufferLayout {
-        offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height),
+    queue.write_texture(texture.as_image_copy(), &pixels.data, wgpu::TexelCopyBufferLayout {
+        offset: 0, bytes_per_row: Some(width.div_ceil(block) * block_bytes), rows_per_image: Some(height.div_ceil(block)),
     }, size);
+    let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("texture-rows"), usage: wgpu::BufferUsages::UNIFORM,
+        contents: bytemuck::cast_slice(&[f32::from(u8::from(pixels.bottom_row_first)), 0., 0., 0.]),
+    });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Nearest, min_filter: wgpu::FilterMode::Nearest, ..Default::default()
     });
@@ -245,17 +262,18 @@ pub(super) fn upload_rgba(
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            wgpu::BindGroupEntry { binding: 2, resource: rows.as_entire_binding() },
         ],
     }))
 }
 
 /// A 1x1 texture of one colour.
 pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8; 4]) -> Arc<wgpu::BindGroup> {
-    upload_rgba(&gpu.device, &gpu.queue, layout, (1, 1), &rgba, [Some("native-solid-texture"), Some("native-solid-texture-bind-group")])
+    upload(&gpu.device, &gpu.queue, layout, &Pixels::rgba((1, 1), rgba.to_vec()), [Some("native-solid-texture"), Some("native-solid-texture-bind-group")])
 }
 
 /// Decode and upload a texture within `max_bytes`: its bind group (None while
-/// over budget), RGBA byte length and size.
+/// over budget), GPU byte length and size.
 fn load_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -263,11 +281,10 @@ fn load_texture(
     bytes: &[u8],
     max_bytes:u64,
 ) -> R<(Option<Arc<wgpu::BindGroup>>,u64,(u32,u32))> {
-    let (width,height,rgba)=decode_texture_bounded(bytes,max_bytes,device.limits().max_texture_dimension_2d)?;
-    let byte_length=u64::from(width)*u64::from(height)*4;
-    let Some(rgba)=rgba else {return Ok((None,byte_length,(width,height)));};
-    let texture = upload_rgba(device, queue, layout, (width, height), &rgba, [Some("native-texture"), Some("native-texture-bind-group")]);
-    Ok((Some(texture),byte_length,(width,height)))
+    let (size, byte_length, pixels) = read_texture(bytes, device.features(), max_bytes, device.limits().max_texture_dimension_2d)?;
+    let Some(pixels) = pixels else {return Ok((None, byte_length, size));};
+    let texture = upload(device, queue, layout, &pixels, [Some("native-texture"), Some("native-texture-bind-group")]);
+    Ok((Some(texture), byte_length, size))
 }
 
 #[cfg(test)]

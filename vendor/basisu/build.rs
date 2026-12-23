@@ -26,10 +26,16 @@ fn sources(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("basis_universal");
     println!("cargo:rerun-if-changed={}", root.display());
+    let encoder = std::env::var_os("CARGO_FEATURE_ENCODER").is_some();
     let mut cpp = Vec::new();
-    sources(&root.join("encoder"), "cpp", &mut cpp);
+    if encoder {
+        sources(&root.join("encoder"), "cpp", &mut cpp);
+    } else {
+        cpp.push(root.join("encoder/basisu_wasm_transcoder_api.cpp"));
+    }
     cpp.push(root.join("transcoder/basisu_transcoder.cpp"));
-    for (is_cpp, files) in [(true, cpp), (false, vec![root.join("zstd/zstd.c")])] {
+    let zstd = root.join(if encoder { "zstd/zstd.c" } else { "zstd/zstddeclib.c" });
+    for (is_cpp, files) in [(true, cpp), (false, vec![zstd])] {
         let mut build = cc::Build::new();
         build.cpp(is_cpp).std(if is_cpp { "c++17" } else { "c17" }).files(&files).warnings(false).cargo_warnings(false);
         for flag in ["-fno-strict-aliasing", "-Wno-unused-parameter", "/wd4189", "/wd4244", "/wd4267", "/EHsc"] {

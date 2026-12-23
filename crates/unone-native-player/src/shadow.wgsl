@@ -5,6 +5,9 @@ struct ShadowCamera { view_proj: mat4x4f };
 @group(0) @binding(0) var<uniform> shadow_camera: ShadowCamera;
 @group(1) @binding(0) var texture: texture_2d<f32>;
 @group(1) @binding(1) var textureSampler: sampler;
+// x is 1 when the texture's rows are stored bottom first (a KTX2 block format), else 0.
+@group(1) @binding(2) var<uniform> textureRows: vec4f;
+fn stored_uv(uv: vec2f) -> vec2f { return vec2f(uv.x, mix(uv.y, 1. - uv.y, textureRows.x)); }
 struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 
 @vertex fn vs(@location(0) p: vec3f, @location(1) uv: vec2f, @location(2) translation: vec3f, @location(3) q: vec4f, @location(4) scale: vec3f) -> Out {
@@ -17,7 +20,7 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 }
 
 @fragment fn fs(v: Out) {
-    if textureSample(texture, textureSampler, v.uv).a < 0.05 {
+    if textureSample(texture, textureSampler, stored_uv(v.uv)).a < 0.05 {
         discard;
     }
 }

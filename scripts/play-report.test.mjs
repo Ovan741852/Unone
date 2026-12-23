@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mergeOrder,buildReport,suggestGroups,summary} from './play-report.mjs';
+import {mergeOrder,buildReport,couldStayCompressed,suggestGroups,summary} from './play-report.mjs';
 test('a new play leads, earlier plays keep what it did not reach, removed pictures leave',()=>{
  assert.deepEqual(mergeOrder(['b','a','page:x'],['a','c','gone'],new Set(['a','b','c'])),['b','a','c']);
 });
@@ -10,6 +10,13 @@ test('the report separates what needs a decision from what does not',()=>{
  assert.deepEqual(report.larger_than_drawn.map(r=>[r.id,r.larger_by,r.wasted_bytes]),[['big',4,3932160]]);
  assert.deepEqual([report.used,report.not_seen],[{pictures:2,file_bytes:30},{pictures:1,file_bytes:30,ids:['later']}]);
  assert.match(summary(report),/big {2}1024x1024, drawn 256x256/);assert.match(summary(report),/may only mean/);
+});
+test('drawn pictures that would shrink on the GPU are suggested, compressed and small ones are not',()=>{
+ const row=(id,width,height)=>({id,width,height}),images=[row('map',1024,1024),row('odd',1022,601),row('icon',64,64),row('done',2048,2048),{id:'held',width:null}];
+ assert.deepEqual(couldStayCompressed(images,new Set(['done'])),[{id:'map',pixels:[1024,1024],gpu_bytes:4194304,saved_bytes:3145728},
+  {id:'odd',pixels:[1022,601],gpu_bytes:2456888,saved_bytes:1842666,resize_to:[1024,604]}]);
+ const report=buildReport({uses:['map'],fit:{images:images.map(r=>({...r,larger_by:1}))},ratio:1,screen:[1,1]},['map'],new Map([['map',1]]),new Map(),new Set(['done']));
+ assert.match(summary(report),/2 drawn pictures take 6\.3 MB on the GPU.*4\.8 MB less/);assert.match(summary(report),/pad it to 1024x604/);
 });
 test('a pause in the play starts a new group; a few stragglers stay with the part before',()=>{
  const ids=['a','b','c','d','e','f','g','h','i'],first=new Map([['a',0],['b',1],['page:x',2],['c',9],['d',20],['e',20],['f',21],['g',21],['h',22]]);

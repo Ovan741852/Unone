@@ -1,4 +1,4 @@
-//! `game asset ktx2`: PNG images to KTX2 textures the Web player uploads
+//! `game asset ktx2`: PNG images to KTX2 textures the players upload
 //! GPU-compressed (see docs/ktx2-textures.md). Which images to convert is the
 //! project's choice; this reports what each conversion costs so it can choose.
 use std::path::{Path, PathBuf};
@@ -133,6 +133,37 @@ fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((info.width, info.height, rgba))
 }
 
+/// Gives fully transparent pixels next to the picture its colours. A block
+/// texture is filtered before its colour meets its alpha, so whatever an editor
+/// left under the transparent pixels (often black) would show as a thin rim.
+fn bleed_colours(rgba: &mut [u8], width: usize, height: usize) {
+    const REACH: usize = 4;
+    let mut coloured: Vec<bool> = rgba.chunks_exact(4).map(|pixel| pixel[3] != 0).collect();
+    for _ in 0..REACH {
+        let mut filled = Vec::new();
+        for at in (0..coloured.len()).filter(|&at| !coloured[at]) {
+            let (x, y) = (at % width, at / width);
+            let (mut sum, mut count) = ([0u32; 3], 0);
+            for ny in y.saturating_sub(1)..(y + 2).min(height) {
+                for nx in x.saturating_sub(1)..(x + 2).min(width) {
+                    let near = ny * width + nx;
+                    if coloured[near] {
+                        (0..3).for_each(|i| sum[i] += u32::from(rgba[near * 4 + i]));
+                        count += 1;
+                    }
+                }
+            }
+            if count > 0 {
+                filled.push((at, sum.map(|value| (value / count) as u8)));
+            }
+        }
+        for (at, colour) in filled {
+            rgba[at * 4..at * 4 + 3].copy_from_slice(&colour);
+            coloured[at] = true;
+        }
+    }
+}
+
 fn psnr(squared_error: f64, samples: u64) -> f64 {
     if samples == 0 || squared_error == 0.0 {
         return 99.0;
@@ -144,9 +175,12 @@ fn psnr(squared_error: f64, samples: u64) -> f64 {
 fn convert(input: &Path, output: &Path, options: EncodeOptions) -> Result<Ktx2Image, Box<Diagnostic>> {
     let error = |code: &str, summary: String, explanation: String| Box::new(Diagnostic::error(code, summary, explanation));
     let shown = input.display().to_string().replace(std::path::MAIN_SEPARATOR, "/");
-    let (width, height, rgba) = read_png(input).map_err(|e| {
+    let (width, height, mut rgba) = read_png(input).map_err(|e| {
         error("KTX2_INPUT_UNREADABLE", format!("{shown} is not a readable PNG"), format!("{e}. game asset ktx2 converts PNG files."))
     })?;
+    if options.srgb {
+        bleed_colours(&mut rgba, width as usize, height as usize);
+    }
     let file = unone_basisu::encode_rgba8(width, height, &rgba, options)
         .map_err(|e| error("KTX2_ENCODE_FAILED", format!("{shown} could not be encoded"), e))?;
     let decoded = unone_basisu::decode_rgba8(&file)
@@ -174,7 +208,7 @@ fn convert(input: &Path, output: &Path, options: EncodeOptions) -> Result<Ktx2Im
     let rgba_bytes = u64::from(width) * u64::from(height) * 4;
     let mut notes = Vec::new();
     let gpu_bytes = if !width.is_multiple_of(4) || !height.is_multiple_of(4) {
-        notes.push(format!("{width}x{height} is not a multiple of 4, so the player uploads it as uncompressed RGBA: resize it to keep the GPU saving"));
+        notes.push(format!("{width}x{height} is not a multiple of 4, so players upload it as uncompressed RGBA: resize it to keep the GPU saving"));
         rgba_bytes
     } else {
         u64::from(width / 4) * u64::from(height / 4) * 16
@@ -239,6 +273,15 @@ mod tests {
         assert_eq!(report.images[1].gpu_bytes, report.images[1].rgba_bytes);
         let file = std::fs::read(out.join("a.ktx2")).unwrap();
         assert_eq!(unone_basisu::orientation(&file).unwrap().as_deref(), Some("ru"));
+    }
+
+    #[test]
+    fn transparent_pixels_take_the_colour_beside_them_and_stay_transparent() {
+        let mut row: Vec<u8> = [[200, 100, 50, 255]].into_iter().chain([[0; 4]; 6]).flatten().collect();
+        bleed_colours(&mut row, 7, 1);
+        assert_eq!(row[4..8], [200, 100, 50, 0]);
+        assert_eq!((&row[16..20], &row[20..24]), (&[200, 100, 50, 0][..], &[0; 4][..]), "no further than four pixels");
+        assert_eq!(row[..4], [200, 100, 50, 255]);
     }
 
     #[test]

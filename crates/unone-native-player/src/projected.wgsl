@@ -1,4 +1,7 @@
 @group(0) @binding(0) var image:texture_2d<f32>;
+// x is 1 when the texture's rows are stored bottom first (a KTX2 block format), else 0.
+@group(0) @binding(2) var<uniform> textureRows: vec4f;
+fn stored_uv(uv: vec2f) -> vec2f { return vec2f(uv.x, mix(uv.y, 1. - uv.y, textureRows.x)); }
 @group(1) @binding(0) var imageSampler:sampler;
 struct Material {alpha_cutoff:f32,encoded_mode:f32,encoded_sampling:f32,repeat_address:f32,
  alpha_strict:f32,pad0:f32,pad1:f32,pad2:f32};
@@ -24,7 +27,7 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) col
  var out:Out;out.clip=clip;out.uv=vec2f(uv.x,1.-uv.y);out.color=color;return out;
 }
 @fragment fn fs(v:Out)->@location(0) vec4f {
- let texel=sample_image(v.uv);
+ let texel=sample_image(stored_uv(v.uv));
  let alpha=texel.a*v.color.a;
  if material.alpha_strict>0.5 {if alpha<=material.alpha_cutoff {discard;}}
  else if alpha<material.alpha_cutoff {discard;}

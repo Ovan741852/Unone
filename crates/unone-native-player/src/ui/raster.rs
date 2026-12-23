@@ -113,7 +113,7 @@ impl Rasterizer {
             }
             let id = asset["id"].as_str().ok_or("UI_ASSET_ID_MISSING")?;
             let source = asset["source"].as_str().ok_or("UI_ASSET_SOURCE_MISSING")?;
-            if package.on_demand.is_some() {
+            if package.on_demand.is_some() || Self::waits_for_use(package, source)? {
                 raster.image_sources.insert(id.into(), source.into());
             } else {
                 raster.load_image(package, id, source)?;

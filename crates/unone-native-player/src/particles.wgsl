@@ -3,6 +3,9 @@ struct Camera { position: vec4f, forward: vec4f, right: vec4f, up: vec4f };
 // The particle image for textured batches; shape batches bind a 1x1 white texture.
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
+// x is 1 when the texture's rows are stored bottom first (a KTX2 block format), else 0.
+@group(1) @binding(2) var<uniform> textureRows: vec4f;
+fn stored_uv(uv: vec2f) -> vec2f { return vec2f(uv.x, mix(uv.y, 1. - uv.y, textureRows.x)); }
 
 struct Out {
     @builtin(position) clip: vec4f,
@@ -70,7 +73,7 @@ fn erode(alpha: f32, fx: vec4f) -> f32 {
 @fragment fn fs(v: Out) -> @location(0) vec4f {
     // Sample in uniform control flow; shape batches read the white texture. A blending flipbook cross-fades
     // into the next cell.
-    let texel = mix(textureSample(image, image_sampler, v.tex), textureSample(image, image_sampler, v.tex_next), v.fx.x);
+    let texel = mix(textureSample(image, image_sampler, stored_uv(v.tex)), textureSample(image, image_sampler, stored_uv(v.tex_next)), v.fx.x);
     if v.textured > 0.5 {
         let painted = erode(texel.a, v.fx) * v.color.a;
         if painted < 0.005 { discard; }

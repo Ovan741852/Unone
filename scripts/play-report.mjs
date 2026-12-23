@@ -5,7 +5,8 @@
 //
 // Opens the game in a window. Play it as a player would and close the window. The report suggests groups
 // (the pictures and sounds each part of the play first used), the order pictures are needed in, and what needs a
-// judgement: pictures larger than they were drawn, and pictures no play has shown. How a game loads is the
+// judgement: pictures larger than they were drawn, pictures that could stay compressed on the GPU, and pictures no
+// play has shown. How a game loads is the
 // game's choice, so nothing is written unless --adopt says so.
 //
 //   --adopt              writes the order into player.presentation.json (`image_order`: the next Web export
@@ -40,7 +41,13 @@ export function suggestGroups(first,pictures,sounds=new Map()){
  for(const burst of bursts)if(groups.length&&burst.ids.length<PART)groups.at(-1).ids.push(...burst.ids);else groups.push({from:burst.from,ids:burst.ids});
  return groups.map(({from,ids},i)=>({name:i?'part-'+(i+1):'start',from_seconds:from,pictures:ids.filter(id=>pictures.has(id)).length,sounds:ids.filter(id=>sounds.has(id)).length,file_bytes:ids.reduce((sum,id)=>sum+(pictures.get(id)??sounds.get(id)),0),ids}));
 }
-export function buildReport({uses,fit,ratio,screen,first=new Map()},order,pictures,sounds=new Map()){
+/** Drawn pictures that take 4 bytes per pixel on the GPU and would take 1 as KTX2 (docs/ktx2-textures.md), largest saving first. */
+export function couldStayCompressed(images,compressed=new Set()){
+ return images.filter(row=>row.width&&!compressed.has(row.id)&&row.width*row.height*3>=WASTED)
+  .map(row=>({id:row.id,pixels:[row.width,row.height],gpu_bytes:row.width*row.height*4,saved_bytes:row.width*row.height*3,...(row.width%4||row.height%4?{resize_to:[row.width,row.height].map(n=>Math.ceil(n/4)*4)}:{})}))
+  .sort((a,b)=>b.saved_bytes-a.saved_bytes);
+}
+export function buildReport({uses,fit,ratio,screen,first=new Map()},order,pictures,sounds=new Map(),compressed=new Set()){
  const wasted=row=>Math.round(row.bytes*(1-1/Math.max(1,row.width/row.drawn_width)/Math.max(1,row.height/row.drawn_height)));
  const size=ids=>ids.reduce((sum,id)=>sum+(pictures.get(id)??0),0);
  const known=uses.filter(id=>pictures.has(id)),inOrder=new Set(order),never=[...pictures.keys()].filter(id=>!inOrder.has(id));
@@ -49,6 +56,7 @@ export function buildReport({uses,fit,ratio,screen,first=new Map()},order,pictur
   larger_than_drawn:fit.images.filter(row=>row.larger_by>=LARGER&&!row.through_shader&&wasted(row)>=WASTED)
    .map(row=>({id:row.id,pixels:[row.width,row.height],drawn:[row.drawn_width,row.drawn_height],larger_by:row.larger_by,wasted_bytes:wasted(row)}))
    .sort((a,b)=>b.wasted_bytes-a.wasted_bytes),
+  could_stay_compressed:couldStayCompressed(fit.images,compressed),
   not_seen:{pictures:never.length,file_bytes:size(never),ids:never}};
 }
 export function summary(report){
@@ -58,10 +66,20 @@ export function summary(report){
   lines.push(`To decide: ${report.larger_than_drawn.length} pictures were at least ${LARGER} times larger than drawn on this ${report.screen.join('x')} screen at pixel ratio ${report.pixel_ratio}. Check the sharpest screen the game supports before resizing:`);
   for(const row of report.larger_than_drawn.slice(0,15))lines.push(`  ${row.id}  ${row.pixels.join('x')}, drawn ${row.drawn.join('x')}, ${mb(row.wasted_bytes)} for nothing`);
  }
+ const heavy=report.could_stay_compressed;
+ if(heavy.length){
+  const sum=key=>mb(heavy.reduce((total,row)=>total+row[key],0));
+  lines.push(`To decide: ${heavy.length} drawn pictures take ${sum('gpu_bytes')} on the GPU when all are loaded; as KTX2 they would take ${sum('saved_bytes')} less. Convert them from their PNGs with game asset ktx2, and look at those it reports below 35 dB. The largest:`);
+  for(const row of heavy.slice(0,15))lines.push(`  ${row.id}  ${row.pixels.join('x')}, ${mb(row.saved_bytes)} less${row.resize_to?`; first pad it to ${row.resize_to.join('x')}`:''}`);
+ }
  if(report.not_seen.pictures)lines.push(`Not seen in any play: ${report.not_seen.pictures} pictures (${mb(report.not_seen.file_bytes)}). That may only mean no play reached them.`);
  return lines.join('\n');
 }
 
+async function compressedPictures(root){
+ const {assets}=JSON.parse(await readFile(path.join(root,'content/assets.json'),'utf8'));
+ return new Set(assets.filter(asset=>/\.ktx2$/i.test(asset.source??'')).map(asset=>asset.id));
+}
 async function readFiles(root,kind){
  const {assets}=JSON.parse(await readFile(path.join(root,'content/assets.json'),'utf8')),files=new Map();
  for(const asset of assets)if(asset.kind===kind)files.set(asset.id,(await stat(path.join(root,'content',asset.source))).size);
@@ -104,7 +122,7 @@ async function main(){
  const [width,height]=values.viewport.split('x').map(Number),root=path.resolve(values.export),pictures=await readFiles(root,'texture2d'),sounds=await readFiles(root,'audio');
  if(!values.play)process.stderr.write('Play the game, then close its window.\n');
  const seen=await play(root,{browser:values.browser,script:values.play,viewport:{width,height}});
- const order=mergeOrder(seen.uses,presentation.image_order??[],new Set(pictures.keys())),report=buildReport(seen,order,pictures,sounds);
+ const order=mergeOrder(seen.uses,presentation.image_order??[],new Set(pictures.keys())),report=buildReport(seen,order,pictures,sounds,await compressedPictures(root));
  if(values.output)await writeFile(values.output,JSON.stringify(report,null,2)+'\n');
  console.log(summary(report));
  console.log(values.adopt?await adopt(values.project,presentation,order,report.suggested_groups,pictures):'Nothing was written; add --adopt to use this order and these groups.');

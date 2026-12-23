@@ -15,7 +15,7 @@ the startup images plus what the game draws, not the whole export directory.
 | Audio | `.mp3` or `.flac` sources ([import pipeline](import-pipeline.md)) | |
 | Script bytecode | Nothing: a production export stores it zlib-compressed and core inflates it ([script modules](script-modules.md#hosts)) | |
 
-The Web player uploads [KTX2 textures](ktx2-textures.md) GPU-compressed; the UI, the cursor and the native player do not take them.
+The Web player uploads [KTX2 textures](ktx2-textures.md) GPU-compressed, in the world and in the UI; the cursor does not take them. The native player takes the same files.
 
 ## Ship WebP
 

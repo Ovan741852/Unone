@@ -45,7 +45,9 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
     }
     for path in start_images(files, &presentation.image_start)? {
-        links += &format!("<link rel=\"preload\" as=\"image\" href=\"{path}\">");
+        // The player fetches a KTX2 file as data; a preload of another kind would be downloaded twice.
+        let kind = if path.to_ascii_lowercase().ends_with(".ktx2") { "fetch\" crossorigin" } else { "image\"" };
+        links += &format!("<link rel=\"preload\" as=\"{kind} href=\"{path}\">");
     }
     replace_required(index, PLAYER_TAG, &format!("{links}{PLAYER_TAG}"))
 }
@@ -108,6 +110,13 @@ mod tests {
     #[test]
     fn the_page_asks_for_the_pictures_of_the_first_screens_and_refuses_unknown_ones() {
         assert_eq!(hrefs("{\"image_start\":[\"a\"]}").last().unwrap(), "content/art/a%20b.webp");
+        let mut blocks = files();
+        blocks.iter_mut().filter(|(name, _)| name == "content/assets.json").for_each(|(_, bytes)| {
+            *bytes = br#"{"assets":[{"id":"a","kind":"texture2d","source":"fx.ktx2"}]}"#.to_vec();
+        });
+        let presentation = serde_json::from_str(r#"{"image_start":["a"]}"#).unwrap();
+        let page = add_startup_preloads(PLAYER_TAG.into(), &blocks, &presentation, ("r.js", "r.wasm")).unwrap();
+        assert!(page.contains("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"content/fx.ktx2\">"), "{page}");
         for id in ["gone", "s"] {
             assert!(start_images(&files(), &[id.to_owned()]).unwrap_err().to_string().contains("IMAGE_START_UNKNOWN"));
         }

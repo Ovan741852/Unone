@@ -135,7 +135,7 @@ shape (`family`, `exportable`, `renderer`, `presentation`, `decoders`).
 | Target | Family | Export | Notes |
 |---|---|---|---|
 | `web` | web-wasm | `export platform --target web` | WASM + JS player. `player.presentation.json` is this overlay. |
-| `windows` | native-wgpu | `export platform --target windows` | mesh/instances/particles/sprites (PNG, JPEG, WebP or static SVG), Bloom, audio and non-DOM UI in matching runtimes. Spine/Effekseer still require a dedicated host runtime. |
+| `windows` | native-wgpu | `export platform --target windows` | mesh/instances/particles/sprites (PNG, JPEG, WebP, KTX2 or static SVG), Bloom, audio and non-DOM UI in matching runtimes. Spine/Effekseer still require a dedicated host runtime. |
 | `android-x86_64` | native-wgpu | `export platform --target android-x86_64` | NativeActivity + wgpu. BlueStacks evidence only. |
 | `android-arm64` | native-wgpu | `export platform --target android-arm64` | Packager exists. No device evidence. |
 | `android-webview` | webview-wraps-web | **not** this command | `scripts/build-android-player.ps1` after a web export. System WebView, not wgpu. |
@@ -144,8 +144,8 @@ shape (`family`, `exportable`, `renderer`, `presentation`, `decoders`).
 Native export rejects enabled `spine`/`effekseer` and non-default web-only overlay keys in `player.presentation.json` (`runtime_backend=worker`, `simulate_ahead`, interpolation, show_performance, non-default `job_policy`). `bloom` is a shared native/WGPU presentation primitive and is accepted; changing it still takes effect on the next launch. Native audio is a rodio/cpal host adapter and reports device/asset failures instead of failing silently. `sdk inspect --json` splits those as `export_blocked_systems` vs `runtime_blocked_systems`. Android packaging requires a platform runtime plus SDK/Java/signing tools.
 
 The current native host supports non-DOM UI and PNG images. JPEG (`.jpg` and
-`.jpeg`) and self-contained static SVG are available when the **selected runtime**
-lists the corresponding `jpeg`, `webp` or `svg-static` capability in `ui.images`.
+`.jpeg`), WebP, KTX2 and self-contained static SVG are available when the **selected runtime**
+lists the corresponding `jpeg`, `webp`, `ktx2` or `svg-static` capability in `ui.images`.
 The target catalog describes current host code;
 `sources.runtimes[].descriptor` records the installed bytes' declared capabilities.
 Older runtimes do not gain UI/SVG support merely by using a new CLI. Windows

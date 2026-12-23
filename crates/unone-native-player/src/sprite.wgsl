@@ -2,6 +2,9 @@ struct Camera2D { position: vec2f, view_height: f32, aspect: f32 };
 @group(0) @binding(0) var<uniform> camera: Camera2D;
 @group(1) @binding(0) var texture: texture_2d<f32>;
 @group(1) @binding(1) var textureSampler: sampler;
+// x is 1 when the texture's rows are stored bottom first (a KTX2 block format), else 0.
+@group(1) @binding(2) var<uniform> textureRows: vec4f;
+fn stored_uv(uv: vec2f) -> vec2f { return vec2f(uv.x, mix(uv.y, 1. - uv.y, textureRows.x)); }
 
 struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32 };
 
@@ -40,6 +43,6 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
 }
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
-  let color = textureSample(texture, textureSampler, v.uv);
+  let color = textureSample(texture, textureSampler, stored_uv(v.uv));
   return vec4f(color.rgb, color.a * v.opacity);
 }

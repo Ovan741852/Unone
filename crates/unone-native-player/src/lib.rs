@@ -9,6 +9,7 @@ mod save;
 mod audio;
 mod particles;
 mod render;
+mod ktx2;
 mod lighting;
 mod gamepad;
 mod environment;

@@ -230,6 +230,8 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
     return {image:copy.surface,source:{x:s.x-x0,y:s.y-y0,width:s.width,height:s.height}};
   }
   function releaseAsset(entry,id,reason){try{if(entry.image)releaseTinted(entry.image);if(entry.lease)entry.lease.release();else entry.image?.close?.();}finally{traceAsset(id,entry,'release',false,reason);}}
+  // The GPU presenter samples a KTX2 texture's blocks; a 2D canvas has no way to draw them.
+  const requireDrawable=(image,id)=>!canvas&&getPresenter()?.showsKtx2?image:refuseKtx2Image(image,id,'the Canvas2D UI');
   function ensureAsset(id){if(assets.has(id)){const entry=assets.get(id);if(assetTrace)traceEntry(id,entry,false);return entry;}
     // A runtime data texture has no file: the GPU presenter reads it by ID at draw.
     if(id.startsWith(DATA_TEXTURE_ASSET)){
@@ -246,7 +248,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
         // turn here would manufacture an assets-pending frame on a cache hit.
         if(entry.lease.state==='ready'){
           const image=entry.lease.image;
-          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');
+          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');requireDrawable(image,id);
           entry.image=image;entry.state='ready';traceAsset(id,entry,'acquire_ready');return entry;
         }
         loadingAssets++;
@@ -254,7 +256,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
         traceAsset(id,entry,'loading');
         entry.lease.promise.then(image=>{
           if(disposed||ticket!==generation||assets.get(id)!==entry){entry.lease.release();traceAsset(id,entry,'stale_result',true,'resolved');return;}
-          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');
+          if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');requireDrawable(image,id);
           entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}
         }).catch(failed);
       }catch(error){
@@ -268,7 +270,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
     loadingAssets++;
     traceAsset(id,entry,'loading');
     Promise.resolve().then(()=>{if(!resolveAsset)throw Error('UI_ASSET_RESOLVER_REQUIRED');return resolveAsset(id);}).then(value=>typeof value==='string'||value instanceof URL?loadImage(value):value)
-      .then(image=>{if(disposed||ticket!==generation||assets.get(id)!==entry){image?.close?.();traceAsset(id,entry,'stale_result',true,'resolved');return;}if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');refuseKtx2Image(image,id,'the UI');entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}})
+      .then(image=>{if(disposed||ticket!==generation||assets.get(id)!==entry){image?.close?.();traceAsset(id,entry,'stale_result',true,'resolved');return;}if(!image||!(image.naturalWidth??image.width))throw Error('UI_IMAGE_INVALID');requireDrawable(image,id);entry.image=image;entry.state='ready';loadingAssets--;dirty=true;traceAsset(id,entry,'ready',true);try{requestRender();}finally{notifyReady();}})
       .catch(error=>{if(!disposed&&ticket===generation&&assets.get(id)===entry){if(entry.state==='loading')loadingAssets--;entry.state='failed';traceAsset(id,entry,'failed',true);try{reportError(id,error);dirty=true;requestRender();}finally{notifyReady();}}else traceAsset(id,entry,'stale_result',true,'rejected');});
     return entry;
   }
@@ -446,7 +448,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
       demandFonts=families.size?{families,pending:new Set(),redraw,fail}:null;
     },
     invalidateAssets(){retireGpu();generation++;for(const [id,e]of assets)releaseAsset(e,id,'invalidate');assets.clear();for(const image of [...tinted.keys()])releaseTinted(image);loadingAssets=0;diagnostics.clear();quadDiagnosticKeys.clear();dirty=true;for(const id of requiredAssets)ensureAsset(id);notifyReady();},
-    report(){const gpu=canvas?null:getPresenter();return {backend:canvas?'canvas2d':'three.js',...(gpu?{gpu:gpu.metrics()}:{}),nodes:nodes.length,usage,render_regions:renderRegions,cpu_render_ms:renderMs,gpu_render_ms:null,decoded_rgba_bytes_estimate:[...assets.values()].reduce((sum,e)=>sum+(e.image?(e.image.naturalWidth??e.image.width)*(e.image.naturalHeight??e.image.height)*4:0),0),assets:[...assets].map(([id,e])=>({id,state:e.state})),diagnostics:[...diagnostics.values()],fontFamily,limitations:['CPU timing is last redraw only, not GPU time. Decoded RGBA estimate excludes browser/GPU copies.','System font fallback depends on device; package licensed ui.fonts for reproducible family and weight coverage.','Rectangular hit testing, not per-pixel alpha. Text selection/caret uses UTF-16 browser selection offsets; Web/native shaping parity is not guaranteed.']};},
+    report(){const gpu=canvas?null:getPresenter();return {backend:canvas?'canvas2d':'three.js',...(gpu?{gpu:gpu.metrics()}:{}),nodes:nodes.length,usage,render_regions:renderRegions,cpu_render_ms:renderMs,gpu_render_ms:null,decoded_rgba_bytes_estimate:[...assets.values()].reduce((sum,e)=>sum+(e.image?.ktx2?e.image.bytes:e.image?(e.image.naturalWidth??e.image.width)*(e.image.naturalHeight??e.image.height)*4:0),0),assets:[...assets].map(([id,e])=>({id,state:e.state})),diagnostics:[...diagnostics.values()],fontFamily,limitations:['CPU timing is last redraw only, not GPU time. Decoded RGBA estimate excludes browser/GPU copies.','System font fallback depends on device; package licensed ui.fonts for reproducible family and weight coverage.','Rectangular hit testing, not per-pixel alpha. Text selection/caret uses UTF-16 browser selection offsets; Web/native shaping parity is not guaranteed.']};},
     dispose(){if(disposed)return;try{retireGpu();router.dispose();disposed=true;generation++;for(const [id,e]of assets)releaseAsset(e,id,'dispose');assets.clear();loadingAssets=0;requiredAssets.clear();diagnostics.clear();quadDiagnosticKeys.clear();nodes=[];batches.clear();prefix=[];references=[];paintDefinitions=[];paintNodeKeys=null;nodeKeys=[];batchResolver.clear();previous=paintKey=null;usage=null;renderMs=null;renderRegions=0;opacityPainter.dispose();for(const image of [...tinted.keys()])releaseTinted(image);notifyReady();}finally{assetTrace=null;}},
   };
 }

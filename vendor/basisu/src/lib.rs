@@ -2,9 +2,13 @@
 //! transcoded by the vendored Basis Universal 2.50 C API (`basisu_wasm_api.h`
 //! and `basisu_wasm_transcoder_api.h`). The C API passes memory as 64-bit
 //! offsets; on a native target an offset is the address itself.
+//!
+//! The `encoder` feature (on by default) adds `encode_rgba8`; a player that only
+//! reads textures builds without it.
 use std::sync::Once;
 
 mod sys {
+    #[cfg(feature = "encoder")]
     unsafe extern "C" {
         pub fn bu_init();
         pub fn bu_new_comp_params() -> u64;
@@ -13,7 +17,8 @@ mod sys {
         pub fn bu_compress_texture(params: u64, format: u32, quality: i32, effort: i32, flags: u64, low_level_quality: f32) -> u32;
         pub fn bu_comp_params_get_comp_data_size(params: u64) -> u64;
         pub fn bu_comp_params_get_comp_data_ofs(params: u64) -> u64;
-
+    }
+    unsafe extern "C" {
         pub fn bt_init();
         pub fn bt_ktx2_open(data: u64, len: u32) -> u64;
         pub fn bt_ktx2_close(handle: u64);
@@ -43,18 +48,22 @@ mod sys {
 }
 
 // basisu_wasm_api_common.h
-const BTF_ETC1S: u32 = 0;
-const BTF_UASTC_LDR_4X4: u32 = 1;
-const FLAG_THREADED: u64 = 1 << 9;
-const FLAG_KTX2_OUTPUT: u64 = 1 << 11;
-const FLAG_KTX2_UASTC_ZSTD: u64 = 1 << 12;
-const FLAG_SRGB: u64 = 1 << 13;
-const FLAG_Y_FLIP: u64 = 1 << 16;
-const TF_RGBA32: u32 = 13;
+#[cfg(feature = "encoder")]
+mod flags {
+    pub const BTF_ETC1S: u32 = 0;
+    pub const BTF_UASTC_LDR_4X4: u32 = 1;
+    pub const THREADED: u64 = 1 << 9;
+    pub const KTX2_OUTPUT: u64 = 1 << 11;
+    pub const KTX2_UASTC_ZSTD: u64 = 1 << 12;
+    pub const SRGB: u64 = 1 << 13;
+    pub const Y_FLIP: u64 = 1 << 16;
+}
+const MAGIC: &[u8; 12] = b"\xABKTX 20\xBB\r\n\x1A\n";
 
 static INIT: Once = Once::new();
 fn init() {
     INIT.call_once(|| unsafe {
+        #[cfg(feature = "encoder")]
         sys::bu_init();
         sys::bt_init();
     });
@@ -69,6 +78,37 @@ pub enum Mode {
     Uastc,
 }
 
+/// What a KTX2 file can be turned into, by `transcoder_texture_format` value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Etc2 = 1,
+    Bc3 = 3,
+    Bc7 = 6,
+    Astc4x4 = 10,
+    /// Straight RGBA8, for a GPU or a size the block formats do not fit.
+    Rgba8 = 13,
+}
+
+impl Target {
+    /// Bytes of a `width` x `height` image: 16 for each 4x4 block, or 4 for each pixel.
+    pub fn bytes(self, width: u32, height: u32) -> u64 {
+        match self {
+            Target::Rgba8 => u64::from(width) * u64::from(height) * 4,
+            _ => u64::from(width.div_ceil(4)) * u64::from(height.div_ceil(4)) * 16,
+        }
+    }
+}
+
+/// A KTX2 file's image in a `Target` format, rows in the file's order.
+pub struct Transcoded {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+    pub mode: Mode,
+    pub has_alpha: bool,
+}
+
+#[cfg(feature = "encoder")]
 #[derive(Debug, Clone, Copy)]
 pub struct EncodeOptions {
     pub mode: Mode,
@@ -94,6 +134,7 @@ pub struct Decoded {
 
 /// Encodes one straight RGBA8 image (first row at the top) as a KTX2 file
 /// without mipmaps. UASTC data is Zstandard-compressed inside the file.
+#[cfg(feature = "encoder")]
 pub fn encode_rgba8(width: u32, height: u32, rgba: &[u8], options: EncodeOptions) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 || rgba.len() as u64 != u64::from(width) * u64::from(height) * 4 {
         return Err(format!("{width}x{height} RGBA8 needs {} bytes, got {}", u64::from(width) * u64::from(height) * 4, rgba.len()));
@@ -102,19 +143,19 @@ pub fn encode_rgba8(width: u32, height: u32, rgba: &[u8], options: EncodeOptions
         return Err(format!("quality must be 1..=100 and effort 0..=10 (got {} and {})", options.quality, options.effort));
     }
     init();
-    let mut flags = FLAG_THREADED | FLAG_KTX2_OUTPUT;
+    let mut options_bits = flags::THREADED | flags::KTX2_OUTPUT;
     let format = match options.mode {
-        Mode::Etc1s => BTF_ETC1S,
+        Mode::Etc1s => flags::BTF_ETC1S,
         Mode::Uastc => {
-            flags |= FLAG_KTX2_UASTC_ZSTD;
-            BTF_UASTC_LDR_4X4
+            options_bits |= flags::KTX2_UASTC_ZSTD;
+            flags::BTF_UASTC_LDR_4X4
         }
     };
     if options.srgb {
-        flags |= FLAG_SRGB;
+        options_bits |= flags::SRGB;
     }
     if options.y_flip {
-        flags |= FLAG_Y_FLIP;
+        options_bits |= flags::Y_FLIP;
     }
     unsafe {
         let params = sys::bu_new_comp_params();
@@ -125,7 +166,7 @@ pub fn encode_rgba8(width: u32, height: u32, rgba: &[u8], options: EncodeOptions
             if sys::bu_comp_params_set_image_rgba32(params, 0, rgba.as_ptr() as u64, width, height, width * 4) == 0 {
                 return Err("Basis Universal refused the image".to_string());
             }
-            if sys::bu_compress_texture(params, format, i32::from(options.quality), i32::from(options.effort), flags, 0.0) == 0 {
+            if sys::bu_compress_texture(params, format, i32::from(options.quality), i32::from(options.effort), options_bits, 0.0) == 0 {
                 return Err("Basis Universal could not compress the image".to_string());
             }
             let size = sys::bu_comp_params_get_comp_data_size(params) as usize;
@@ -144,6 +185,7 @@ pub fn encode_rgba8(width: u32, height: u32, rgba: &[u8], options: EncodeOptions
 fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
     b.get(at..at + 4).map(|v| u32::from_le_bytes(v.try_into().unwrap())).ok_or_else(|| "KTX2 header truncated".to_string())
 }
+#[cfg(feature = "encoder")]
 fn u64_at(b: &[u8], at: usize) -> Result<u64, String> {
     b.get(at..at + 8).map(|v| u64::from_le_bytes(v.try_into().unwrap())).ok_or_else(|| "KTX2 header truncated".to_string())
 }
@@ -151,10 +193,23 @@ fn range(b: &[u8], offset: u64, len: u64) -> Result<&[u8], String> {
     let (start, len) = (usize::try_from(offset).map_err(|e| e.to_string())?, usize::try_from(len).map_err(|e| e.to_string())?);
     b.get(start..start.checked_add(len).ok_or("KTX2 range overflows")?).ok_or_else(|| "KTX2 range outside the file".to_string())
 }
+#[cfg(feature = "encoder")]
 fn pad(out: &mut Vec<u8>, align: usize) {
     while !out.len().is_multiple_of(align) {
         out.push(0);
     }
+}
+
+pub fn is_ktx2(bytes: &[u8]) -> bool {
+    bytes.starts_with(MAGIC)
+}
+
+/// Width and height from the file's header, before any pixel is decoded.
+pub fn dimensions(file: &[u8]) -> Result<(u32, u32), String> {
+    if !is_ktx2(file) {
+        return Err("not a KTX2 file".into());
+    }
+    Ok((u32_at(file, 20)?, u32_at(file, 24)?))
 }
 
 /// The key/value entries of a KTX2 file, in file order.
@@ -183,8 +238,9 @@ pub fn orientation(file: &[u8]) -> Result<Option<String>, String> {
 /// no orientation, and a player cannot flip a block-compressed upload, so the
 /// file must say which row comes first. Sections keep the order the KTX2
 /// specification requires; each level starts on a 16-byte boundary.
+#[cfg(feature = "encoder")]
 fn with_orientation(file: &[u8], value: &str) -> Result<Vec<u8>, String> {
-    if file.len() < 80 || &file[..12] != b"\xABKTX 20\xBB\r\n\x1A\n" {
+    if file.len() < 80 || !is_ktx2(file) {
         return Err("Basis Universal did not write a KTX2 file".into());
     }
     let levels = u32_at(file, 40)?.max(1) as usize;
@@ -234,6 +290,12 @@ fn with_orientation(file: &[u8], value: &str) -> Result<Vec<u8>, String> {
 
 /// Transcodes level 0 of a Basis KTX2 file (ETC1S or UASTC LDR 4x4) to RGBA8.
 pub fn decode_rgba8(ktx2: &[u8]) -> Result<Decoded, String> {
+    let Transcoded { width, height, data: rgba, mode, has_alpha } = transcode(ktx2, Target::Rgba8)?;
+    Ok(Decoded { width, height, rgba, mode, has_alpha })
+}
+
+/// Transcodes level 0 of a Basis KTX2 file (ETC1S or UASTC LDR 4x4) to `target`.
+pub fn transcode(ktx2: &[u8], target: Target) -> Result<Transcoded, String> {
     let len = u32::try_from(ktx2.len()).map_err(|_| "KTX2 file over 4 GiB".to_string())?;
     init();
     unsafe {
@@ -241,35 +303,42 @@ pub fn decode_rgba8(ktx2: &[u8]) -> Result<Decoded, String> {
         if handle == 0 {
             return Err("not a Basis Universal KTX2 file".into());
         }
-        let result = (|| {
-            let mode = if sys::bt_ktx2_is_etc1s(handle) != 0 {
-                Mode::Etc1s
-            } else if sys::bt_ktx2_is_uastc_ldr_4x4(handle) != 0 {
-                Mode::Uastc
-            } else {
-                return Err("the KTX2 file is not ETC1S or UASTC LDR 4x4".to_string());
-            };
-            let (width, height) = (sys::bt_ktx2_get_width(handle), sys::bt_ktx2_get_height(handle));
-            if width == 0 || height == 0 || sys::bt_ktx2_get_levels(handle) == 0 {
-                return Err("the KTX2 file has no image".to_string());
-            }
-            if sys::bt_ktx2_start_transcoding(handle) == 0 {
-                return Err("Basis Universal could not start transcoding".to_string());
-            }
-            let pixels = width.checked_mul(height).ok_or("KTX2 image too large")?;
-            let mut rgba = vec![0u8; pixels as usize * 4];
-            let ok = sys::bt_ktx2_transcode_image_level(handle, 0, 0, 0, rgba.as_mut_ptr() as u64, pixels, TF_RGBA32, 0, 0, 0, -1, -1, 0);
-            if ok == 0 {
-                return Err("Basis Universal could not transcode the image".to_string());
-            }
-            Ok(Decoded { width, height, rgba, mode, has_alpha: sys::bt_ktx2_has_alpha(handle) != 0 })
-        })();
+        let result = transcode_opened(handle, target);
         sys::bt_ktx2_close(handle);
         result
     }
 }
 
-#[cfg(test)]
+/// # Safety
+/// `handle` must be open, over file bytes that are still alive.
+unsafe fn transcode_opened(handle: u64, target: Target) -> Result<Transcoded, String> {
+    unsafe {
+        let mode = if sys::bt_ktx2_is_etc1s(handle) != 0 {
+            Mode::Etc1s
+        } else if sys::bt_ktx2_is_uastc_ldr_4x4(handle) != 0 {
+            Mode::Uastc
+        } else {
+            return Err("the KTX2 file is not ETC1S or UASTC LDR 4x4".to_string());
+        };
+        let (width, height) = (sys::bt_ktx2_get_width(handle), sys::bt_ktx2_get_height(handle));
+        if width == 0 || height == 0 || sys::bt_ktx2_get_levels(handle) == 0 {
+            return Err("the KTX2 file has no image".to_string());
+        }
+        if sys::bt_ktx2_start_transcoding(handle) == 0 {
+            return Err("Basis Universal could not start transcoding".to_string());
+        }
+        let bytes = target.bytes(width, height);
+        // The buffer's size in the unit Basis counts: pixels, or 16-byte blocks.
+        let units = u32::try_from(bytes / if target == Target::Rgba8 { 4 } else { 16 }).map_err(|_| "KTX2 image too large".to_string())?;
+        let mut data = vec![0u8; usize::try_from(bytes).map_err(|_| "KTX2 image too large".to_string())?];
+        if sys::bt_ktx2_transcode_image_level(handle, 0, 0, 0, data.as_mut_ptr() as u64, units, target as u32, 0, 0, 0, -1, -1, 0) == 0 {
+            return Err(format!("Basis Universal could not transcode the image to {target:?}"));
+        }
+        Ok(Transcoded { width, height, data, mode, has_alpha: sys::bt_ktx2_has_alpha(handle) != 0 })
+    }
+}
+
+#[cfg(all(test, feature = "encoder"))]
 mod tests {
     use super::*;
 
@@ -301,6 +370,20 @@ mod tests {
                 assert!(if y_flip { first_green > 200 } else { first_green < 30 }, "{mode:?} flip {y_flip}: {first_green}");
             }
         }
+    }
+
+    #[test]
+    fn transcodes_to_every_block_format() {
+        let options = EncodeOptions { mode: Mode::Uastc, quality: 75, effort: 0, srgb: true, y_flip: true };
+        let file = encode_rgba8(32, 16, &gradient(32, 16), options).unwrap();
+        assert_eq!(dimensions(&file).unwrap(), (32, 16));
+        for target in [Target::Bc7, Target::Astc4x4, Target::Etc2, Target::Bc3, Target::Rgba8] {
+            let image = transcode(&file, target).unwrap();
+            assert_eq!((image.width, image.height), (32, 16));
+            assert_eq!(image.data.len() as u64, target.bytes(32, 16), "{target:?}");
+            assert!(image.data.iter().any(|&byte| byte != 0), "{target:?}");
+        }
+        assert_eq!((Target::Bc7.bytes(6, 5), Target::Rgba8.bytes(6, 5)), (64, 120));
     }
 
     #[test]

@@ -2,6 +2,9 @@ struct Camera {position:vec4f,forward:vec4f,right:vec4f,up:vec4f};
 @group(0) @binding(0) var<uniform> camera:Camera;
 @group(1) @binding(0) var texture:texture_2d<f32>;
 @group(1) @binding(1) var textureSampler:sampler;
+// x is 1 when the texture's rows are stored bottom first (a KTX2 block format), else 0.
+@group(1) @binding(2) var<uniform> textureRows: vec4f;
+fn stored_uv(uv: vec2f) -> vec2f { return vec2f(uv.x, mix(uv.y, 1. - uv.y, textureRows.x)); }
 // Scene lighting (lighting.rs light_values). Colours are linear and already
 // multiplied by intensity; ambient.w is 1 when the scene is lit.
 struct Light {
@@ -95,7 +98,7 @@ struct SkyOut {@builtin(position) clip:vec4f,@location(0) ndc:vec2f};
  // Match the static-mesh contract's alpha test. Cutout texels must not write
  // depth: foliage and image-based characters otherwise occlude the world with
  // their transparent rectangle. Surviving texels remain opaque/depth tested.
- let sampled=textureSample(texture,textureSampler,v.uv);
+ let sampled=textureSample(texture,textureSampler,stored_uv(v.uv));
  let color=vec4f(sampled.rgb*material.color.rgb,sampled.a);
  // The face's own normal, turned towards the camera, decides which side is
  // seen; like Three's double-sided materials, the back side is lit with the

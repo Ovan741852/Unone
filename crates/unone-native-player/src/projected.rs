@@ -142,12 +142,15 @@ impl Projected {
             let layout=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {label:None,entries:&[
                 wgpu::BindGroupLayoutEntry {binding:0,visibility:wgpu::ShaderStages::FRAGMENT,
                     ty:wgpu::BindingType::Texture {sample_type:wgpu::TextureSampleType::Float {filterable:true},view_dimension:wgpu::TextureViewDimension::D2,multisampled:false},count:None},
+                wgpu::BindGroupLayoutEntry {binding:2,visibility:wgpu::ShaderStages::FRAGMENT,
+                    ty:wgpu::BindingType::Buffer {ty:wgpu::BufferBindingType::Uniform,has_dynamic_offset:false,min_binding_size:None},count:None},
             ]});
+            let rows=device.create_buffer_init(&wgpu::util::BufferInitDescriptor {label:None,contents:&[0;16],usage:wgpu::BufferUsages::UNIFORM});
             let texture=device.create_texture(&wgpu::TextureDescriptor {label:None,size:wgpu::Extent3d {width:1,height:1,depth_or_array_layers:1},mip_level_count:1,sample_count:1,
                 dimension:wgpu::TextureDimension::D2,format:wgpu::TextureFormat::Rgba8Unorm,usage:wgpu::TextureUsages::TEXTURE_BINDING,view_formats:&[]});
             let view=texture.create_view(&Default::default());
             let textures=BTreeMap::from([("t".into(),Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {label:None,layout:&layout,
-                entries:&[wgpu::BindGroupEntry {binding:0,resource:wgpu::BindingResource::TextureView(&view)}]})))]);
+                entries:&[wgpu::BindGroupEntry {binding:0,resource:wgpu::BindingResource::TextureView(&view)},wgpu::BindGroupEntry {binding:2,resource:rows.as_entire_binding()}]})))]);
             let packed:Vec<u8>=[0f32,0.,0.5,1.,0.,1.,1.,1.,1.,1.].into_iter().flat_map(f32::to_le_bytes).collect();
             let make=|count,revision| {let mut b=ProjectedBatch::new("t".into(),packed.repeat(count),[0u32,1,2].into_iter().flat_map(u32::to_le_bytes).collect(),0,true,true).unwrap();b.revision=revision;b};
             let small=make(3,1);let mut large=make(100_000,2);

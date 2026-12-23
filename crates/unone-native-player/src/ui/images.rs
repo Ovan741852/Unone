@@ -6,6 +6,7 @@ use base64::Engine;
 use unone_engine::{UiImageFit, UiImageQuad, UiSlice};
 
 use super::raster::{LeafBox, Rasterizer};
+use crate::ktx2;
 use super::svg::parse_static_svg;
 use crate::{Package, R};
 
@@ -27,10 +28,18 @@ impl Rasterizer {
         Ok(())
     }
 
-    /// Catalog one texture as a data URI with its size. PNG, JPEG, WebP and
-    /// static SVG are drawable; other formats and unreadable photos are skipped.
+    /// Whether an image is read only when the UI first shows it: a KTX2 file is
+    /// made for the GPU, and turning a world texture into pixels here is wasted.
+    pub(super) fn waits_for_use(package: &Package, source: &str) -> R<bool> {
+        Ok(ktx2::is_ktx2(package.get(&format!("content/{source}"))?))
+    }
+
+    /// Catalog one texture as a data URI with its size. PNG, JPEG, WebP, KTX2
+    /// and static SVG are drawable; other formats and unreadable photos are skipped.
     pub(super) fn load_image(&mut self, package: &Package, id: &str, source: &str) -> R<()> {
         let bytes = package.get(&format!("content/{source}"))?;
+        let decoded = if ktx2::is_ktx2(bytes) { Some(ktx2::to_png(bytes).map_err(|e| format!("{e}; asset={id}"))?) } else { None };
+        let bytes = decoded.as_deref().unwrap_or(bytes);
         let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             let reader = png::Decoder::new(std::io::Cursor::new(bytes))
                 .read_info()
@@ -71,7 +80,7 @@ impl Rasterizer {
     /// An image leaf: a nine-slice as patches of one image definition, or
     /// the whole image fitted to the content box.
     pub(super) fn image_markup(&self, svg: &mut String, id: &str, asset: &str, fit: UiImageFit, slice: Option<&UiSlice>, leaf: &LeafBox) -> R<()> {
-        let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP or self-contained static SVG"))?;
+        let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
         let [cx, cy, cw, ch] = leaf.content;
         let Some(slice) = slice else {
             let aspect = match fit {
@@ -125,7 +134,7 @@ impl Rasterizer {
         let mut tints: BTreeMap<[u64; 7], usize> = BTreeMap::new();
         for (index, quad) in quads.iter().enumerate() {
             let asset = &quad.asset;
-            let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP or self-contained static SVG"))?;
+            let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
             let (iw, ih) = self.image_sizes[asset];
             let source = quad.source_for_size(iw, ih)
                 .map_err(|e| format!("{e}; asset={asset}; quad={index}"))?;
@@ -159,5 +168,29 @@ impl Rasterizer {
                 source.x, source.y, source.width, source.height, quad.opacity.unwrap_or(1.));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ktx2_picture_is_read_when_the_ui_first_shows_it_and_stands_upright() {
+        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.ktx2"}]}"#.to_vec()),
+            ("content/presentation.json".into(), b"{}".to_vec()),
+            ("content/card.ktx2".into(), ktx2::tests::SQUARE.to_vec()),
+        ]) };
+        let mut raster = Rasterizer::new(&package).unwrap();
+        assert!(raster.images.is_empty(), "a world texture costs the UI nothing");
+        raster.ensure_image(&package, "asset://card").unwrap();
+        assert_eq!(raster.image_sizes["asset://card"], (8., 8.));
+        let tree = unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+            {"kind":"image","id":"card","asset":"asset://card","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
+        let surface = raster.rasterize_tree(&tree, 16, 16).unwrap();
+        let pixel = |y: usize| &surface[(y * 16 + 8) * 4..][..4];
+        assert!(pixel(2)[0] > 240 && pixel(2)[2] < 15, "red on top: {:?}", pixel(2));
+        assert!(pixel(13)[2] > 240 && pixel(13)[0] < 15, "blue below: {:?}", pixel(13));
     }
 }

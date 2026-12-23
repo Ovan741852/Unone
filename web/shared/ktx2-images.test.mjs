@@ -9,6 +9,7 @@ import {createKtx2Transcoder,KTX2_IMAGE_SUPPORT} from './ktx2-transcoder.mjs';
 import {createKtx2Image,flipRgbaRows,inspectKtx2Dimensions,ktx2KeyValues,ktx2TargetFor,ktx2UploadBytes,
   loadKtx2Image,refuseKtx2Image,requireKtx2Orientation,resetKtx2TargetsForTests,setKtx2Targets,webglKtx2Targets,webgpuKtx2Targets} from './ktx2-images.mjs';
 import {imageTexture} from '../renderer/image-textures.js';
+import {createGpuUi} from '../renderer/ui-gpu.js';
 import {textureBytes} from '../renderer/texture-cache-policy.js';
 
 // Made by `game asset ktx2 --quality 90` from PNGs whose top half is red and bottom half blue.
@@ -93,6 +94,26 @@ test('the broker loads a KTX2 asset through the installed support and counts its
   assert.equal(image.ktx2.format, 'astc');
   assert.equal(ready.report().resident_bytes_estimate, 64);
   lease.release(); ready.dispose();
+});
+
+test('the GPU UI samples a block texture upright and premultiplies it in the shader', t => {
+  t.after(resetKtx2TargetsForTests);
+  setKtx2Targets(['bc7', 'rgba']);
+  const blocks = createKtx2Image(8, 8, 'bc7', new Uint8Array(64)), pixels = createKtx2Image(6, 6, 'rgba', new Uint8Array(144));
+  let scene = null;
+  const renderer = { autoClear: true, capabilities: { maxTextureSize: 4096 }, getDrawingBufferSize: v => v.set(100, 100), getPixelRatio: () => 1,
+    getContext: () => ({ isContextLost: () => false }), getScissorTest: () => false, getRenderTarget: () => null, getViewport: v => v.set(0, 0, 100, 100),
+    setRenderTarget() {}, setScissorTest() {}, setViewport() {}, initTexture() {}, render(s) { scene = s; } };
+  const gpu = createGpuUi(ThreeCore, renderer), node = (id, x) => ({ kind: 'image', id, asset: id, fit: 'stretch', rect: { x, y: 0, width: 20, height: 20 } });
+  t.after(() => gpu.dispose());
+  assert.equal(gpu.showsKtx2, true);
+  gpu.draw({ nodes: [node('blocks', 0), node('pixels', 30)], images: new Map([['blocks', { image: blocks }], ['pixels', { image: pixels }]]), batches: new Map(),
+    scale: 1, changed: true, identity: 'fixture', hasText: () => false, imageError: (_, __, error) => { throw error; } });
+  const mesh = scene.children.find(m => m.visible), read = name => { const a = mesh.geometry.attributes[name], s = a.data.stride; return [0, 1].map(i => [...a.data.array.slice(i * s + a.offset, i * s + a.offset + 4)]); };
+  assert.deepEqual(read('uiUv'), [[0, 1, 1, 0], [0, 0, 1, 1]], 'the file stores the bottom row first; decoded pixels do not');
+  assert.deepEqual(read('uiAxis').map(axis => axis[3]), [1, 0]);
+  const [first, second] = mesh.material.uniforms.uiTextures.value;
+  assert.deepEqual([first.isCompressedTexture, first.colorSpace, second.isDataTexture, second.premultiplyAlpha], [true, '', true, true]);
 });
 
 test('textures: block data uploads compressed, RGBA as data, an unsampled format is refused', t => {

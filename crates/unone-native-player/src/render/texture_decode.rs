@@ -1,15 +1,49 @@
-//! Texture bytes to RGBA8 pixels: PNG, the common raster formats and static
-//! SVG, one route for sprites and mesh materials alike.
+//! Texture bytes to what the GPU takes: RGBA8 pixels from PNG, the common raster
+//! formats and static SVG, or the blocks of a KTX2 file, one route for sprites
+//! and mesh materials alike.
 use super::R;
+
+/// An image ready to upload.
+pub(super) struct Pixels {
+    pub(super) size: (u32, u32),
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) data: Vec<u8>,
+    /// Block formats keep the file's order; the shaders turn them over.
+    pub(super) bottom_row_first: bool,
+}
+
+impl Pixels {
+    pub(super) fn rgba(size: (u32, u32), data: Vec<u8>) -> Self {
+        Self { size, format: wgpu::TextureFormat::Rgba8UnormSrgb, data, bottom_row_first: false }
+    }
+}
+
+/// An image's size, the bytes it takes on this GPU, and its pixels unless those
+/// bytes are over the budget.
+pub(super) fn read_texture(bytes: &[u8], features: wgpu::Features, max_bytes: u64, max_dimension: u32) -> R<((u32, u32), u64, Option<Pixels>)> {
+    if !crate::ktx2::is_ktx2(bytes) {
+        let (width, height, rgba) = decode_texture_bounded(bytes, max_bytes, max_dimension)?;
+        let size = (width, height);
+        return Ok((size, u64::from(width) * u64::from(height) * 4, rgba.map(|data| Pixels::rgba(size, data))));
+    }
+    let size = crate::ktx2::dimensions(bytes)?;
+    texture_admitted(size.0, size.1, u64::MAX, max_dimension)?;
+    let (target, format) = crate::ktx2::format_for(features, size);
+    let byte_length = target.bytes(size.0, size.1);
+    if byte_length > max_bytes {
+        return Ok((size, byte_length, None));
+    }
+    let data = crate::ktx2::transcode(bytes, target)?;
+    let bottom_row_first = format != wgpu::TextureFormat::Rgba8UnormSrgb;
+    Ok((size, byte_length, Some(Pixels { size, format, data, bottom_row_first })))
+}
 
 /// Decoded width, height and RGBA pixels; no pixels while the image is over
 /// the byte budget.
 type Decoded = (u32, u32, Option<Vec<u8>>);
 
-/// Decode a verified texture into the single RGBA8 route used by every native
-/// world renderer.  Keeping PNG and static SVG here prevents sprites and mesh
-/// materials from silently having different format support.
-pub(super) fn decode_texture(bytes: &[u8]) -> R<(u32, u32, Vec<u8>)> {
+#[cfg(test)]
+fn decode_texture(bytes: &[u8]) -> R<(u32, u32, Vec<u8>)> {
     let (width,height,pixels)=decode_texture_bounded(bytes,u64::MAX,u32::MAX)?;
     Ok((width,height,pixels.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?))
 }
@@ -62,10 +96,10 @@ fn decode_png(bytes: &[u8], max_bytes: u64, max_dimension: u32) -> R<Decoded> {
 fn decode_raster(bytes: &[u8], max_bytes: u64, max_dimension: u32) -> R<Decoded> {
     let reader=image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
         .map_err(|e|format!("NATIVE_TEXTURE_DECODE_FAILED: {e}"))?;
-    let (width,height)=reader.into_dimensions().map_err(|_|"NATIVE_TEXTURE_FORMAT_UNSUPPORTED: use PNG, JPEG, WebP, or static SVG")?;
+    let (width,height)=reader.into_dimensions().map_err(|_|"NATIVE_TEXTURE_FORMAT_UNSUPPORTED: use PNG, JPEG, WebP, KTX2 or static SVG")?;
     if !texture_admitted(width,height,max_bytes,max_dimension)? {return Ok((width,height,None));}
     let decoded = image::load_from_memory(bytes)
-        .map_err(|_| "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: use PNG, JPEG, WebP, or static SVG")?
+        .map_err(|_| "NATIVE_TEXTURE_FORMAT_UNSUPPORTED: use PNG, JPEG, WebP, KTX2 or static SVG")?
         .to_rgba8();
     let (width, height) = decoded.dimensions();
     Ok((width, height, Some(decoded.into_raw())))

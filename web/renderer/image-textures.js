@@ -5,7 +5,8 @@
 // A block-compressed upload ignores WebGL's flipY, so its file stores the bottom row first and samples exactly like
 // an image uploaded with flipY. Its texture keeps the caller's flipY flag, which sprite cells and particles read to
 // place their UVs; WebGL does not apply it to compressed data. A KTX2 texture cannot be premultiplied on upload or
-// drawn on a 2D canvas: those callers refuse it with refuseKtx2Image (../shared/ktx2-images.mjs).
+// drawn on a 2D canvas: the GPU UI premultiplies in its shader and turns the rows over itself, and the cursor refuses it
+// with refuseKtx2Image (../shared/ktx2-images.mjs).
 import { isKtx2Image, ktx2SupportedTargets } from '../shared/ktx2-images.mjs';
 
 export function imageTexture(THREE, image) {

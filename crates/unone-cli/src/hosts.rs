@@ -39,7 +39,7 @@ pub struct Host {
 }
 
 const NATIVE_PRESENTATION: &[&str] = &["mesh3d", "instances3d", "heightfield", "sprite2d", "particle", "ui", "audio", "bloom"];
-const NATIVE_DECODERS: &[&str] = &["unone-mesh-json", "png-rgb-rgba", "jpeg-rgba", "webp-rgba", "svg-static", "audio-rodio"];
+const NATIVE_DECODERS: &[&str] = &["unone-mesh-json", "png-rgb-rgba", "jpeg-rgba", "webp-rgba", "ktx2-gpu", "svg-static", "audio-rodio"];
 const NATIVE_EXPORT_BLOCKED: &[&str] = &["spine", "effekseer"];
 const NATIVE_RUNTIME_BLOCKED: &[&str] = &["spine", "effekseer"];
 const WEB_PRESENTATION_KEYS: &[&str] = &[

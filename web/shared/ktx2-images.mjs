@@ -126,7 +126,7 @@ export function createKtx2Image(width, height, format, data, hasAlpha = true) {
   return Object.freeze({ width, height, naturalWidth: width, naturalHeight: height, ktx2: Object.freeze(ktx2), bytes: data.byteLength, close() {} });
 }
 export function isKtx2Image(image) { return image?.ktx2 != null && typeof image.ktx2.format === 'string'; }
-/** For a caller that premultiplies on upload or draws on a 2D canvas, as the UI and cursor do: KTX2 cannot be. */
+/** For a caller that draws on a 2D canvas, as the cursor and the Canvas2D UI do: blocks cannot be drawn there. */
 export function refuseKtx2Image(image, id, where) {
   if (isKtx2Image(image)) throw ktx2Error('IMAGE_ASSET_KTX2_UNSUPPORTED', `${id} is a KTX2 texture, which ${where} cannot draw; ship this image as PNG or WebP`);
   return image;

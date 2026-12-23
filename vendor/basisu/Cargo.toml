@@ -6,6 +6,11 @@ license = "Apache-2.0"
 description = "Basis Universal 2.50 KTX2 encoder and transcoder, built from the vendored C++ sources"
 links = "unone_basisu"
 
+[features]
+default = ["encoder"]
+# Without it only the transcoder is compiled, as the native player needs.
+encoder = []
+
 [dependencies]
 
 [build-dependencies]

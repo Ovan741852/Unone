@@ -14,16 +14,18 @@ import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
 import {nameTexture} from './image-fit.js';
+import {imageTexture as textureOf} from './image-textures.js';
 
 const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,MAX_TEXTURES=8,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
 // Pixel space is the drawing buffer, y down. uiOrigin = origin.xy + x axis,
 // uiAxis.xy = y axis; axes carry image-batch affine transforms and reflection.
-// uiAxis.z = which of the draw call's textures the quad samples.
+// uiAxis.z = which of the draw call's textures the quad samples; uiAxis.w = 1
+// when its colours are not premultiplied (a KTX2 block texture).
 const VERTEX=`attribute vec4 uiOrigin;attribute vec4 uiAxis;attribute vec4 uiUv;attribute vec4 uiColor;attribute vec4 uiBorder;attribute vec4 uiBox;attribute vec4 uiParams;attribute vec4 uiClip;
 uniform vec2 uiSize;
-varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
+varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying float vStraight;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
 void main(){vec2 corner=position.xy;vec2 pixel=uiOrigin.xy+corner.x*uiOrigin.zw+corner.y*uiAxis.xy;
-vPixel=pixel;vTexture=uiAxis.z;vUv=mix(uiUv.xy,uiUv.zw,corner);vColor=uiColor;vBorder=uiBorder;vBox=uiBox;vParams=uiParams;vClip=uiClip;
+vPixel=pixel;vTexture=uiAxis.z;vStraight=uiAxis.w;vUv=mix(uiUv.xy,uiUv.zw,corner);vColor=uiColor;vBorder=uiBorder;vBox=uiBox;vParams=uiParams;vClip=uiClip;
 gl_Position=vec4(pixel.x/uiSize.x*2.0-1.0,1.0-pixel.y/uiSize.y*2.0,0.0,1.0);}`;
 // Modes: 0 rounded fill, 1 rounded border ring (Canvas stroke on the half-width
 // inset path), 2 premultiplied texture clipped to the rounded box, 3 texture
@@ -34,7 +36,7 @@ gl_Position=vec4(pixel.x/uiSize.x*2.0-1.0,1.0-pixel.y/uiSize.y*2.0,0.0,1.0);}`;
 // GLSL ES indexes a sampler array only by a constant, so the choice is a branch.
 const SAMPLE=Array.from({length:MAX_TEXTURES},(_,i)=>`${i===MAX_TEXTURES-1?'':`if(vTexture<${i}.5)`}return texture2D(uiTextures[${i}],vUv);`).join('\n ');
 const FRAGMENT=`uniform sampler2D uiTextures[${MAX_TEXTURES}];
-varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
+varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying float vStraight;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
 vec4 sampled(){
  ${SAMPLE}
 }
@@ -47,7 +49,7 @@ void main(){
  else if(mode<1.5){float w=vParams.y;vec4 inner=vec4(vBox.xy+w,vBox.zw-2.0*w);
   float hole=inner.z>0.0&&inner.w>0.0?coverage(inner,max(0.0,vParams.x-w)):0.0;
   color=vec4(vBorder.rgb,1.0)*vBorder.a*coverage(vBox,vParams.x)*(1.0-hole);}
- else{color=sampled()*vec4(vColor.rgb,1.0)*vColor.a;if(mode<2.5)color*=coverage(vBox,vParams.x);}
+ else{color=sampled();if(vStraight>0.5)color.rgb*=color.a;color*=vec4(vColor.rgb,1.0)*vColor.a;if(mode<2.5)color*=coverage(vBox,vParams.x);}
  gl_FragColor=color*vParams.w;
 }`;
 const DATA_TEXTURE_ASSET='data-texture://';
@@ -241,7 +243,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   retryTextAfterRetirement=pages.length===MAX_PAGES&&missing.some(request=>request.w<=atlasSize&&request.h<=atlasSize);
  }
  function imageTexture(id,image,used,created,promoted){
-  if(!sharedImages){used.add(image);let texture=imageTextures.get(image);if(!texture){texture=configure(new THREE.Texture(image));texture.needsUpdate=true;imageTextures.set(image,texture);}return texture;}
+  if(!sharedImages){used.add(image);let texture=imageTextures.get(image);if(!texture){texture=configure(textureOf(THREE,image));texture.needsUpdate=true;imageTextures.set(image,texture);}return texture;}
   if(retiring||disposed)throw Error('UI_IMAGE_RESOURCES_RETIRED');
   let owner=imageOwners.get(id);
   if(owner&&(owner.lease.state!=='ready'||owner.lease.image!==image)){retireImage(owner);owner=null;}
@@ -250,8 +252,8 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    const epoch=imageEpoch;owner={id,lease:null,texture:null,image,bytes:0,active:true,tracked:false,counted:false,retired:false};
    try{
     owner.lease=imageBroker.acquire(id);if(owner.lease.state!=='ready'||owner.lease.image!==image)throw Error('UI_IMAGE_LEASE_NOT_READY_OR_CHANGED');
-    const [w,h]=imageSize(image),bytes=w*h*4;if(!Number.isSafeInteger(bytes)||bytes<=0)throw Error('UI_IMAGE_DIMENSIONS_INVALID');owner.bytes=bytes;
-    owner.texture=configure(nameTexture(new THREE.Texture(image),id));owner.texture.needsUpdate=true;renderer.initTexture(owner.texture);
+    const [w,h]=imageSize(image),bytes=image.ktx2?image.bytes:w*h*4;if(!Number.isSafeInteger(bytes)||bytes<=0)throw Error('UI_IMAGE_DIMENSIONS_INVALID');owner.bytes=bytes;
+    owner.texture=configure(nameTexture(textureOf(THREE,image),id));owner.texture.needsUpdate=true;renderer.initTexture(owner.texture);
     if(disposed||retiring||epoch!==imageEpoch)throw Error('UI_IMAGE_RESOURCE_CANCELLED');
     textureCache.trackOwner(owner,{assetId:id,bytes:()=>owner.bytes,loading:()=>false,retire:()=>retireImage(owner)});owner.tracked=true;
     imageOwners.set(id,owner);owner.counted=true;imageActive++;imageBytes+=bytes;imageBuilds++;created.push(owner);
@@ -339,10 +341,12 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    if(!group||(unit<0&&group.textures.length>=texturesPerDraw)){group={textures:[],start:count,count:0};groups.push(group);unit=texture?-1:0;}
    if(unit<0){unit=group.textures.length;group.textures.push(texture);}
    if(imageFit?.active&&p.texture)imageFit.ui(p.texture,p.axisX,p.axisY,p.uv);
-   const uv=p.text?p.text.uv:p.uv,o=count*STRIDE,c=p.color,b=p.border,box=p.box,clip=p.clip;
+   // A block texture was uploaded as the file stores it: bottom row first, colours not premultiplied.
+   const blocks=p.texture?.isCompressedTexture===true;
+   const uv=p.text?p.text.uv:blocks?[p.uv[0],1-p.uv[1],p.uv[2],1-p.uv[3]]:p.uv,o=count*STRIDE,c=p.color,b=p.border,box=p.box,clip=p.clip;
    // Write the 32 floats in place: an array literal per quad was most of this loop's garbage.
    const d=data;
-   d[o]=p.origin[0];d[o+1]=p.origin[1];d[o+2]=p.axisX[0];d[o+3]=p.axisX[1];d[o+4]=p.axisY[0];d[o+5]=p.axisY[1];d[o+6]=unit;d[o+7]=0;
+   d[o]=p.origin[0];d[o+1]=p.origin[1];d[o+2]=p.axisX[0];d[o+3]=p.axisX[1];d[o+4]=p.axisY[0];d[o+5]=p.axisY[1];d[o+6]=unit;d[o+7]=blocks?1:0;
    d[o+8]=uv[0];d[o+9]=uv[1];d[o+10]=uv[2];d[o+11]=uv[3];d[o+12]=c[0];d[o+13]=c[1];d[o+14]=c[2];d[o+15]=c[3];
    d[o+16]=b[0];d[o+17]=b[1];d[o+18]=b[2];d[o+19]=b[3];d[o+20]=box[0];d[o+21]=box[1];d[o+22]=box[2];d[o+23]=box[3];
    d[o+24]=p.radius;d[o+25]=p.width;d[o+26]=p.mode;d[o+27]=p.opacity;d[o+28]=clip[0];d[o+29]=clip[1];d[o+30]=clip[2];d[o+31]=clip[3];
@@ -369,7 +373,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
  return {
   // Drawing-buffer pixels the UI lays out against, and the CSS->device scale.
   target(){if(disposed||!available()||renderer.getContext().isContextLost())return null;renderer.getDrawingBufferSize(size);return {width:size.x,height:size.y,scale:renderer.getPixelRatio()};},
-  showsDataTextures:!!dataTextures,
+  showsDataTextures:!!dataTextures,showsKtx2:true,
   draw(context){
    if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');
    if(drawing)throw Error('UI_DRAW_REENTRANT');if(disposed)return {skipped:true,regions:0};drawing=true;

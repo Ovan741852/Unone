@@ -28,7 +28,7 @@ test('an image-batch quad tint reaches the texture shader as uiColor.rgb while o
     const mesh=f.scene.children.find(m=>m.visible),attribute=mesh.geometry.attributes.uiColor,stride=attribute.data.stride;
     assert.equal(mesh.geometry.instanceCount,3,'both quads and the image share one texture run');
     assert.deepEqual([0,1,2].map(i=>[...attribute.data.array.slice(i*stride+attribute.offset,i*stride+attribute.offset+4)]),[[.25,.5,1,.5],[1,1,1,1],[1,1,1,1]]);
-    assert.match(mesh.material.fragmentShader,/sampled\(\)\*vec4\(vColor\.rgb,1\.0\)\*vColor\.a/);
+    assert.match(mesh.material.fragmentShader,/color\*=vec4\(vColor\.rgb,1\.0\)\*vColor\.a/);
   }finally{f.gpu.dispose();}
 });
 

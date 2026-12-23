@@ -6,9 +6,20 @@ A PNG or WebP texture is decoded to 4 bytes per pixel on the GPU, however small 
 A KTX2 texture (Basis Universal) stays compressed on the GPU: 1 byte per pixel as BC7, ASTC 4x4
 or ETC2, chosen for the player's GPU at load time. The file is usually about half the PNG size too.
 
-Only the Web player's sprites and textures take KTX2. The UI and the cursor refuse it
-(`IMAGE_ASSET_KTX2_UNSUPPORTED`), and the native player refuses it when the export is checked
-(`NATIVE_TEXTURE_FORMAT_UNSUPPORTED`). Keep those images as PNG or WebP.
+| Where | Takes KTX2 | GPU memory |
+|---|---|---|
+| Web sprites, textures, particles | yes | compressed |
+| Web UI (`image`, `image_batch`) | yes, with the WebGL renderer | compressed |
+| Native sprites, textures, particles | yes | compressed |
+| Native UI | yes | **no saving**: this UI is drawn on the CPU, so the file becomes pixels when it is first shown |
+| Web cursor | no (`IMAGE_ASSET_KTX2_UNSUPPORTED`); keep it PNG or WebP | |
+
+A native runtime built before this support refuses the file when the export is checked
+(`NATIVE_TEXTURE_FORMAT_UNSUPPORTED`).
+
+Which images to convert: play the Web export once with `scripts/play-report.mjs`
+([how](web-image-assets.md)). Its `could_stay_compressed` lists the drawn pictures that would save
+the most GPU memory. It is a suggestion; nothing converts by itself.
 
 ## Convert
 
@@ -40,6 +51,9 @@ Choosing:
 - `--linear` is for data that is not colour (normal maps, masks read as numbers). The default
   treats pixels as sRGB colour.
 
+Fully transparent pixels next to the picture take its colours (up to 4 pixels away, still
+transparent), so that scaling the image shows no dark rim.
+
 Make sides multiples of 4. A texture whose sides are not uploads uncompressed (4 bytes per
 pixel), and the report's `gpu_bytes` says so.
 
@@ -55,9 +69,21 @@ A KTX2 file must store its bottom row first (the `KTXorientation` key `ru`), bec
 flip a compressed upload. `game asset ktx2` writes files that way; a file from another tool that
 stores the top row first fails with `IMAGE_ASSET_KTX2_ORIENTATION`. Convert it again from the PNG.
 
+The UI draws from the same compressed texture: its shader multiplies colour by alpha, which other
+UI images have done at upload.
+
 The page loads the transcoder (about 580 KB, 260 KB compressed) the first time a KTX2 image is
 shown, not before. An export contains it only when an asset source is `.ktx2`: after adding the
 first one, export again rather than refreshing the content of an old export.
+
+## How the native player loads it
+
+The same files work. The player transcodes with the Basis transcoder it is built with, to the
+first of BC7, ASTC 4x4, ETC2 and BC3 the adapter samples (iPhones and current Android devices:
+ASTC; desktops: BC7), else RGBA. World textures upload as blocks and the shaders turn the rows
+over. Texture budgets count the uploaded bytes.
+
+## WebGPU
 
 Under WebGPU the formats come from the device's features. If the GPU lacks one the file was
 transcoded for, the texture fails with `IMAGE_ASSET_KTX2_TARGET_UNSUPPORTED`; select the

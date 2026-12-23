@@ -34,7 +34,7 @@ pub(crate) fn descriptor() -> Value {
         "runtime_packages": unone_engine::compiled_runtime_packages(&unone_engine::SystemSettings::default()),
         "renderer": NATIVE_RENDERER,
         "readiness": readiness_declaration(),
-        "decoders": ["unone-mesh-json", "png-rgb-rgba", "jpeg-rgba", "webp-rgba", "svg-static", "audio-rodio"],
+        "decoders": ["unone-mesh-json", "png-rgb-rgba", "jpeg-rgba", "webp-rgba", "ktx2-gpu", "svg-static", "audio-rodio"],
         "presentation": ["mesh3d", "instances3d", "heightfield", "sprite2d", "particle", "ui", "bloom"],
         "bloom": {
             "implementation": "quarter-resolution threshold + separable blur + composite",
@@ -94,7 +94,7 @@ fn ui_declaration() -> Value {
             "required_host": "official-web"
         },
         "nodes": ["text", "button", "image", "panel", "slider", "combobox", "component"],
-        "images": ["png", "jpeg", "webp", "svg-static"],
+        "images": ["png", "jpeg", "webp", "ktx2", "svg-static"],
         "input": "mouse/touch semantic down-up; rectangular reverse-order hit testing",
         "font": "system fallback or packaged presentation.ui.fonts TTF/OTF family/weight aliases; legacy font_source supported",
         "styles": "typed leaf typography and box styles; vertical design units; explicit font size never shrinks",
