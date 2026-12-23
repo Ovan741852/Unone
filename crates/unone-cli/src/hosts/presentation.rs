@@ -92,6 +92,14 @@ pub struct PresentationSettings {
     /// any host understands; every other picture loads when the game asks (docs/web-image-assets.md).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub image_start: Vec<String>,
+    /// Bytes of downloaded picture files the Web page keeps, so that a picture used again is decoded
+    /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub image_keep_bytes: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// What the official players show while they start: a logo over a
@@ -231,6 +239,7 @@ impl PresentationSettings {
         ensure!(self.image_order.len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
         let start: std::collections::BTreeSet<&String> = self.image_start.iter().collect();
         ensure!(start.len() <= 512 && start.len() == self.image_start.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
+        ensure!(self.image_keep_bytes <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
         projected_frame::validate(
             self.projected_material_profile,
             self.projected_raster,

@@ -532,6 +532,17 @@ mod tests {
     }
 
     #[test]
+    fn kept_picture_files_are_optional_and_bounded() {
+        let read = |value| serde_json::from_value::<PresentationSettings>(value).unwrap();
+        assert!(serde_json::to_value(read(json!({}))).unwrap().get("image_keep_bytes").is_none());
+        let kept = read(json!({"image_keep_bytes": 256 << 20}));
+        kept.validate_renderer().unwrap();
+        assert_eq!(serde_json::to_value(&kept).unwrap()["image_keep_bytes"], 256 << 20);
+        let over = read(json!({"image_keep_bytes": (256 << 20) + 1}));
+        assert!(over.validate_renderer().unwrap_err().to_string().contains("IMAGE_KEEP_BYTES_INVALID"));
+    }
+
+    #[test]
     fn observation_keys_are_optional_distinct_and_nonempty() {
         let defaults: PresentationSettings = serde_json::from_value(json!({})).unwrap();
         assert!(defaults.observation_keys.is_none());

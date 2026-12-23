@@ -13,6 +13,7 @@ import {createOrderedPhysicalRouter} from '../shared/ordered-physical-router.mjs
 import {createAsyncScheduler} from '../shared/async-scheduler.mjs';
 import {createRuntimeBackend} from '../shared/runtime-backend.mjs';
 import {createImageAhead} from '../shared/image-ahead.mjs';
+import {createImageFiles} from '../shared/image-files.mjs';
 import {prefetchRuntime} from '../shared/runtime-core.mjs';
 import {createSpriteResourceHost} from '../shared/sprite-resource-host.mjs';
 import {createImageGroupHost} from '../shared/image-group-host.mjs';
@@ -387,7 +388,7 @@ async function start(){
  if(startupAbort.signal.aborted)throw startupCancelled();
  imagePreloadPlan=preloadPlan;
  installKtx2Images(KTX2_IMAGE_SUPPORT);
- imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>createImageAhead({order:presentation.image_order,urlFor})});
+ imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes?createImageFiles({order:presentation.image_order,ids:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id),direct:presentation.image_start,maxBytes:presentation.image_keep_bytes,urlFor}):createImageAhead({order:presentation.image_order,urlFor})});
  // Game requests (api.assets.groups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
  // Scene declarations own future render dependencies, including hidden sprites.

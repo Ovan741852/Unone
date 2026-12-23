@@ -535,6 +535,26 @@ got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
 
 Use `--play <module.mjs>` to let a script play.
 
+### Keep the files, not the pixels
+
+A page that lets go of its pictures downloads them again when the player comes back, wherever the
+browser keeps no cache: a game in a sandboxed frame has none. With
+
+```json
+{"image_keep_bytes": 67108864}
+```
+
+in `player.presentation.json` the Web page keeps up to that many bytes of downloaded picture files
+(at most 256 MiB; undeclared keeps none), so a picture is decoded from memory the second time. While
+nothing the game asked for is on its way, the other pictures of the project are fetched too, six at a
+time at low priority: from the furthest picture used in `image_order` onwards, then the rest. Files are
+small beside their pixels, which stay under the budgets above. Choose it for a game whose pictures a
+player will mostly see; for one of which a visitor sees a corner, leave it out and save them the data.
+
+Groups become ready quickly then, but not at once: decoding still takes a few frames. Do not release a
+group that the next page needs again, or it is decoded anew. `unonePlayerAssets.snapshot().broker.files`
+reports what is kept.
+
 None of this depends on where the game is served. An export says how it loads in plain HTML:
 `<meta name="asset-loading" content="on-demand">` (the game loads its own pictures) and
 `<link rel="preload" as="image">` for each picture of `image_start`. A platform that fetches files
