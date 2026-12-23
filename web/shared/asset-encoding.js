@@ -220,7 +220,9 @@ function loadDecodedImage(url, { signal, onTiming } = {}) {
       loaded = true;
       const loadedAt = imageClock();
       try { imageDimensions(image); } catch (error) { fail(error); return; }
-      Promise.resolve().then(() => decoding).then(() => {
+      // A page host may set the real address later than `src` was assigned (a sandbox that answers from memory). The
+      // decode asked for at once then failed on an image without one; a picture that is really broken fails again.
+      Promise.resolve().then(() => decoding).catch(() => image.decode()).then(() => {
         if (settled) return;
         settled = true;
         cleanup();

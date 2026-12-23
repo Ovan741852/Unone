@@ -32,3 +32,13 @@ test('the broker records what the game asks for and refuses to fetch what is no 
 test('pictures an order does not name are still recorded, for the next order',()=>{
  const {ahead}=fixture({order:undefined});ahead.start();ahead.use('new');ahead.use('new');assert.deepEqual(ahead.uses(),['new']);
 });
+test('a page host that hands an image its address late still gets it decoded; a broken picture still fails',async()=>{
+ const native=globalThis.Image,catalog=createAssetCatalog({assets:['late','broken'].map(id=>({id,kind:'texture2d',source:id+'.webp'}))});
+ globalThis.Image=class{naturalWidth=2;naturalHeight=2;
+  set src(url){this.url=url;setTimeout(()=>{this.ready=!url.includes('broken');this.onload?.();},5);}
+  async decode(){if(!this.ready)throw Error('EncodingError');}};
+ try{const broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>'/'+a.source});
+  const late=broker.acquire('late');await late.promise;assert.equal(late.state,'ready');
+  await assert.rejects(broker.acquire('broken').promise,/EncodingError/);broker.dispose();
+ }finally{globalThis.Image=native;}
+});
