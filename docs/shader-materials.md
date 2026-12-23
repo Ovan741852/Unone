@@ -1,17 +1,17 @@
 # Shader materials
 
 Use scene shader declarations and `api.shader.*` for custom sprite shading in
-the official WebGL player. The game owns shader source and effect choices; the
+the official WebGL and native players. The game owns shader source and effect choices; the
 engine owns material allocation, shader compilation, uniform upload, draw calls
 and disposal. A request for custom shaders does not require `renderer_mode:
 "custom"` or game-owned WebGL/OpenGL calls.
 
 The interface targets 2D sprite materials and runtime `api.geometry3d` meshes in
-the official WebGL renderer; meshes may add a vertex stage and per-vertex inputs
+the official WebGL renderer and the native player (meshes there with the 2D
+camera only, see [Native players](#native-players)); meshes may add a vertex stage and per-vertex inputs
 (see [Mesh materials](#mesh-materials-and-the-vertex-stage)). It does not apply
 to mesh assets, instance batches, particle materials or arbitrary full-screen
-post-processing. Native export rejects scenes declaring
-`shader_materials`; the WebGPU renderer rejects active shader assignments rather
+post-processing. The WebGPU renderer rejects active shader assignments rather
 than silently drawing the ordinary material. Built-in declarative
 particles remain the first choice for exhaust, sparks, smoke, trails and
 explosions; Bloom remains a player presentation option.
@@ -80,7 +80,25 @@ semantic codes such as `SHADER_MATERIAL_UNKNOWN`, `SHADER_TARGET_UNSUPPORTED`,
 `SHADER_UNIFORM_UNKNOWN` and `SHADER_UNIFORM_TYPE` before mutation. The Web
 renderer reports `SHADER_BACKEND_UNSUPPORTED` for non-WebGL bindings and
 `SHADER_COMPILE_FAILED` for compilation failures; native export reports
-`HOST_SHADER_UNSUPPORTED` for shader declarations.
+`HOST_SHADER_UNSUPPORTED` with the material's name when it does not translate.
+
+## Native players
+
+The same source runs in native players: `crates/unone-shader` translates the
+GLSL stages with naga, for sprites, `api.geometry3d` meshes and `api.fx`
+parts. Native export translates every declared material first, so a mistake or a
+construct that naga does not read stops the export and names the material.
+Uniform defaults, `setUniform`, a prepared sprite's own uniforms,
+`unone_time` and `unone_frame` work alike.
+
+Not on native players yet, each refused with its code instead of drawn
+differently: `samplers` (`HOST_SHADER_UNSUPPORTED`), and meshes or effects in
+a scene with `camera3d` (`HOST_GEOMETRY3D_UNSUPPORTED`,
+`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
+player does with `bloom`; without `bloom`, half-transparent edges look a
+little different on the Web.
+
+## Failed links and lost contexts
 
 A link failure whose program and shader logs are all empty, on a context that
 still reports itself alive, is first treated as a lost GPU context: a browser

@@ -7,8 +7,13 @@ use unone_engine::EntitySnapshot;
 /// negative for a mirrored sprite), then opacity.
 pub type Instance = [f32; 11];
 
+/// Neighbouring sprites that draw alike: one picture, one layer, one material.
 pub struct Run {
     pub asset: String,
+    pub layer: i32,
+    pub material: Option<String>,
+    /// The entity whose own uniform values the material reads (a prepared appearance, `api.sprite`).
+    pub owner: Option<String>,
     pub start: u32,
     pub count: u32,
 }
@@ -40,7 +45,7 @@ impl Frame {
             .then(a.2.order.total_cmp(&b.2.order)).then(a.0.cmp(b.0)));
         self.instances.clear();
         let mut run_count = 0;
-        for (_, entity, sprite) in ordered {
+        for (id, entity, sprite) in ordered {
             let start = self.instances.len() as u32;
             let [u, v, du, dv] = sprite.cell_rect();
             // Mirror by sampling the cell right to left; size and scale stay positive.
@@ -58,16 +63,29 @@ impl Frame {
                 dv,
                 sprite.opacity as f32,
             ]);
-            if run_count > 0 && self.runs[run_count - 1].asset == sprite.asset {
-                self.runs[run_count - 1].count += 1;
+            let material = &entity.shader_material;
+            let owner = (material.is_some() && entity.sprite_appearance.is_some()).then_some(id);
+            if let Some(last) = self.runs[..run_count].last_mut()
+                && last.asset == sprite.asset
+                && last.layer == sprite.layer
+                && last.material == *material
+                && last.owner.as_ref() == owner
+            {
+                last.count += 1;
             } else {
                 if let Some(run) = self.runs.get_mut(run_count) {
                     run.asset.clone_from(&sprite.asset);
+                    run.layer = sprite.layer;
+                    run.material.clone_from(material);
+                    run.owner = owner.cloned();
                     run.start = start;
                     run.count = 1;
                 } else {
                     self.runs.push(Run {
                         asset: sprite.asset.clone(),
+                        layer: sprite.layer,
+                        material: material.clone(),
+                        owner: owner.cloned(),
                         start,
                         count: 1,
                     });
@@ -124,8 +142,8 @@ mod tests {
             .unwrap()
             .visible = false;
         frame.prepare(&entities);
-        assert_eq!(frame.runs.len(), 1);
-        assert_eq!(frame.runs[0].count, 3);
+        let runs: Vec<_> = frame.runs.iter().map(|r| (r.layer, r.start, r.count)).collect();
+        assert_eq!(runs, [(-1, 0, 1), (0, 1, 2)], "a run ends with its layer");
         let entity = entities["2"].clone();
         entities.clear();
         frame.prepare(&entities);

@@ -51,9 +51,7 @@ type R<T> = Result<T, String>;
 pub(crate) fn ensure_native_supported(snapshot: &WorldSnapshot) -> R<()> {
     if let Some(tree)=&snapshot.ui {ui::ensure_retained_images_supported(tree)?;}
     if snapshot.projected_frame.is_some(){return Err("HOST_PROJECTED_FRAME_UNSUPPORTED: encoded reference Frame requires official WebGL2 profile".into());}
-    // Retained meshes and camera curvature/rect are drawn by the official Web player only so far.
-    if !snapshot.geometry3d.is_empty(){return Err("HOST_GEOMETRY3D_UNSUPPORTED: api.geometry3d meshes require the official Web player; export Web".into());}
-    if snapshot.fx.as_ref().is_some_and(|fx|fx.kinds.values().any(|kind|kind.alive>0)){return Err("HOST_FX_UNSUPPORTED: api.fx timed effects are drawn by the official Web player only; export Web".into());}
+    render::ensure_scene_supported(snapshot)?;
     if !snapshot.data_textures.is_empty(){return Err("HOST_DATA_TEXTURE_UNSUPPORTED: api.texture data textures require the official Web player; export Web".into());}
     if snapshot.camera3d.as_ref().is_some_and(|c|c.curvature!=0.0||c.rect.is_some()||c.handedness!=unone_engine::CameraHandedness::Right){
         return Err("HOST_CAMERA_PROJECTION_UNSUPPORTED: camera curvature, rect and left handedness require the official Web player; export Web".into());
@@ -70,13 +68,6 @@ pub(crate) fn ensure_native_supported(snapshot: &WorldSnapshot) -> R<()> {
         if !unsupported.is_empty() {
             return Err(format!("NATIVE_RENDER_PASS_UNSUPPORTED: native wgpu executes the built-in passes ({}) but not host extensions, which are Web modules; remove or export Web for {}", unone_engine::BUILTIN_RENDER_PASSES.join(", "), unsupported.join(", ")));
         }
-    }
-    // Declared or prepared unsupported materials are resource errors, rather
-    // than a startup error before Game can receive their status. Direct visible
-    // shader sprites still fail closed; managed ones never reach the draw list.
-    if snapshot.entities.values().any(|entity| entity.sprite.as_ref().is_some_and(|s|s.visible)
-        && entity.shader_material.is_some() && entity.sprite_appearance.is_none()) {
-        return Err(sprite_resources::SHADER_UNSUPPORTED.into());
     }
     Ok(())
 }
@@ -391,7 +382,6 @@ mod telemetry_tests {
             digest: "fixture".into(),
         };
         assert!(make(serde_json::json!({"entities":[]})).runtime(42).is_ok());
-        // Visible direct shader sprites still fail closed (see the admission test below).
         assert!(make(serde_json::json!({"entities":[],"shader_materials":{"tint":{
             "fragment":"vec4 unoneShade(vec2 uv,vec4 color){return color;}"
         }}})).runtime(42).is_ok());
@@ -463,19 +453,19 @@ mod telemetry_tests {
     }
 
     #[test]
-    fn native_shader_declarations_can_receive_resource_errors_but_direct_visible_shaders_fail_closed() {
-        let scene=serde_json::from_value(serde_json::json!({"entities":[{"id":"actor","sprite":{"asset":"atlas","visible":false}}]})).unwrap();
-        let runtime=unone_engine::EngineRuntime::load_source("shader-admission","main.luau",
-            "return {start=function()end,update=function()end}",Some(scene)).unwrap();
+    fn runtime_meshes_and_effects_are_admitted_with_the_2d_camera_only() {
+        let runtime=unone_engine::EngineRuntime::load_source("mesh-admission","main.luau",
+            "return {start=function()end,update=function()end}",None).unwrap();
         let mut snapshot=runtime.observe();
-        unone_engine::Shared::make_mut(&mut snapshot.shader_materials).insert("custom".into(),serde_json::from_value(serde_json::json!({
-            "fragment":"vec4 unoneShade(vec2 uv,vec4 color){return color;}","uniforms":{}})).unwrap());
-        snapshot.entities.get_mut("actor").unwrap().shader_material=Some("custom".into());
-        assert!(super::ensure_native_supported(&snapshot).is_ok(),"unused materials must reach resource status admission");
-        snapshot.entities.get_mut("actor").unwrap().sprite.as_mut().unwrap().visible=true;
-        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("SHADER_BACKEND_UNSUPPORTED:"));
-        snapshot.entities.get_mut("actor").unwrap().sprite_appearance=Some(unone_engine::SpriteAppearanceMetadata {resource:"1".into(),revision:1});
-        assert!(super::ensure_native_supported(&snapshot).is_ok(),"managed unsupported appearances are filtered and receive explicit error receipts");
+        let mut script=unone_engine::EngineRuntime::load_source("mesh","main.luau",
+            "return {start=function(api) local v=buffer.create(108) local i=buffer.create(12) buffer.writeu32(i,4,1) buffer.writeu32(i,8,2) \
+             api.geometry3d.set('leaf',{vertices=v,indices=i,material={blend='transparent',order=4}}) end,update=function()end}",None).unwrap();
+        script.tick_with_input(&Default::default()).unwrap();
+        snapshot.geometry3d=script.observe().geometry3d;
+        assert_eq!(snapshot.geometry3d.len(),1);
+        assert!(super::ensure_native_supported(&snapshot).is_ok());
+        snapshot.camera3d=Some(serde_json::from_value(serde_json::json!({"position":{"x":0,"y":0,"z":5},"target":{"x":0,"y":0,"z":0}})).unwrap());
+        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("HOST_GEOMETRY3D_UNSUPPORTED:"));
     }
 
     #[test]

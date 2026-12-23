@@ -1,0 +1,81 @@
+use std::collections::BTreeSet;
+
+use naga::{Module, TypeInner};
+use unone_engine::ShaderMaterialDefinition;
+use unone_shader::{Draw, FxDefines, check, draw_bytes, fx_fragment, fx_vertex, mesh_fragment, mesh_vertex, sprite_vertex};
+
+fn material(value: serde_json::Value) -> ShaderMaterialDefinition {
+    serde_json::from_value(value).unwrap()
+}
+
+fn offsets(module: &Module) -> Vec<(String, u32)> {
+    let block = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("UnoneDraw")).expect("the draw block").1;
+    let TypeInner::Struct { members, .. } = &block.inner else { panic!("a block is a struct") };
+    members.iter().map(|m| (m.name.clone().unwrap(), m.offset)).collect()
+}
+
+#[test]
+fn uniforms_are_written_where_the_program_reads_them() {
+    let m = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return color*a*vec4(b,1.0)*d.x*e.x;}",
+        "uniforms": {"a": 1.5, "b": [2, 3, 4], "c": 5, "d": [6, 7], "e": [8, 9, 10, 11], "f": 12}}));
+    let bytes = draw_bytes(Draw { alpha_cutoff: -1., ..Default::default() }, Some(&m), |_| None);
+    let first = [("a", 1.5f32), ("b", 2.), ("c", 5.), ("d", 6.), ("e", 8.), ("f", 12.)];
+    let offsets = offsets(&mesh_fragment("m", Some(&m)).unwrap());
+    for (name, value) in first {
+        let at = offsets.iter().find(|(n, _)| n == name).unwrap().1 as usize;
+        assert_eq!(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()), value, "{name} at {at}");
+    }
+    assert_eq!(bytes.len() % 16, 0);
+}
+
+#[test]
+fn a_mesh_material_brings_its_vertex_stage_attributes_and_varyings() {
+    let m = material(serde_json::json!({
+        "vertex": "vec4 unoneVertex(vec3 position,mat4 model){lit=fold.z*trait.x;return unone_projection*unone_view*model*vec4(position+fold,1.0);}",
+        "fragment": "vec4 unoneShade(vec2 uv,vec4 color){float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);return vec4(color.rgb*lit*grain,color.a);}",
+        "attributes": [{"name": "fold", "size": 3}, {"name": "trait", "size": 2}],
+        "varyings": [{"name": "lit", "size": 1, "interpolation": "flat"}]}));
+    check("paper", &m).unwrap();
+    let inputs = &mesh_vertex("paper", Some(&m)).unwrap().entry_points[0].function.arguments.len();
+    assert_eq!(*inputs, 3 + 2 + 5);
+}
+
+#[test]
+fn an_error_names_the_material_and_the_line() {
+    let broken = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return colour;}"}));
+    let error = check("glow", &broken).unwrap_err();
+    assert!(error.starts_with("SHADER_COMPILE_FAILED: glow\n") && error.contains("colour"), "{error}");
+    let sampled = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return color;}", "samplers": {"map": {}}}));
+    assert!(check("map", &sampled).unwrap_err().starts_with("HOST_SHADER_UNSUPPORTED: material 'map'"));
+}
+
+#[test]
+fn an_effect_material_may_read_the_piece() {
+    let m = material(serde_json::json!({"fragment":
+        "vec4 unoneShade(vec2 uv,vec4 color){return vec4(color.rgb,color.a*fx_u*fxParam(2)*smoothstep(0.0,fx_end,fx_age));}"}));
+    fx_fragment("trail", Some(&m)).unwrap();
+    check("trail", &m).unwrap();
+    fx_fragment("fx", None).unwrap();
+}
+
+/// Every shape with every path, plane and flag it can have.
+#[test]
+fn every_part_program_translates() {
+    let mut seen = BTreeSet::new();
+    let flags =
+        |shape: u32| -> &[u32] { [&[0u32, 1, 2, 8, 10, 64][..], &[0, 1, 4, 64], &[0, 4], &[0, 1, 16, 48, 64, 80, 112]][shape as usize] };
+    for shape in 0..4u32 {
+        for plane in 0..3 {
+            for path in 0..6 {
+                for &flag in flags(shape) {
+                    let header = [shape, 1, 8, flag, plane, 0, 0, 0, path, 1, plane, 1].map(|n| n as f32);
+                    let defines = FxDefines::new(&header);
+                    fx_vertex(defines).unwrap_or_else(|e| panic!("{defines:?}: {}", &e[..e.len().min(900)]));
+                    seen.insert(defines);
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 3 * 6 * 19);
+    sprite_vertex().unwrap();
+}

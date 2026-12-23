@@ -5,7 +5,7 @@ use super::{descriptor, parameter};
 use crate::api::ApiDescriptor;
 
 pub(super) fn descriptors() -> Vec<ApiDescriptor> {
-    let shared = "Presentation-owned decoded images, GPU texture/program preparation and reference-counted lifetime. Host readiness/submission receipts enter recorded InputFrame.presentation_resources; no promise mutates World. A matching official player/runtime is required. Native custom sprite GLSL is unsupported and reports an error.";
+    let shared = "Presentation-owned decoded images, GPU texture/program preparation and reference-counted lifetime. Host readiness/submission receipts enter recorded InputFrame.presentation_resources; no promise mutates World. A matching official player/runtime is required. Native players translate the material's GLSL and report an error for one they cannot.";
     let errors = vec![
         "SPRITE_ARGUMENT_INVALID",
         "SPRITE_HANDLE_INVALID",

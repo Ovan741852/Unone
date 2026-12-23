@@ -32,9 +32,9 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
   out.clip = vec4f(
     (world.x - camera.position.x) / half_width,
     (world.y - camera.position.y) / half_height,
-    // Layers already determine painter order in sprites::Frame. The 2D pass
-    // has no depth buffer. Negative layers must still lie inside WebGPU's [0,1] clip range.
-    0.5,
+    // A sprite stands layer / 1000 above the picture, 10 below the camera, which sees 1000 both ways: the depth
+    // that api.geometry3d meshes and api.fx effects are tested against (render/programs.rs camera_2d).
+    0.505 - clamp(layer / 1000., -900., 900.) / 2000.,
     1.0,
   );
   out.uv = uv_rect.xy + uv * uv_rect.zw;

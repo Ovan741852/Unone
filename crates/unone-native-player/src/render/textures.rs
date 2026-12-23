@@ -2,10 +2,30 @@
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 
 use wgpu::util::DeviceExt;
-use unone_engine::{PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
+use unone_engine::{Geometry3DAddress, Geometry3DFilter, PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
 
 use crate::{Package, asset_groups::AssetGroups, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
 use super::{Gpu, R, assets::indexed_texture, texture_decode::{Pixels, read_texture}};
+
+/// How a mesh or an effect part reads its picture; sprites read it nearest and clamped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Sampling {
+    pub(super) filter: Geometry3DFilter,
+    pub(super) address: Geometry3DAddress,
+}
+
+impl Sampling {
+    fn key(self) -> u8 {
+        u8::from(self.filter == Geometry3DFilter::Linear) | u8::from(self.address == Geometry3DAddress::Repeat) << 1
+    }
+}
+
+/// An uploaded picture: its bind group for sprites, and what another sampling needs.
+struct Uploaded {
+    group: Arc<wgpu::BindGroup>,
+    view: wgpu::TextureView,
+    rows: wgpu::Buffer,
+}
 
 /// Uploaded textures by asset id, with what each costs.
 pub(super) struct Textures {
@@ -14,6 +34,10 @@ pub(super) struct Textures {
     catalog: TextureCatalog,
     /// Bind groups of the resident textures.
     bound: BTreeMap<String, Arc<wgpu::BindGroup>>,
+    /// Each resident texture and its row order, for another sampling.
+    views: BTreeMap<String, (wgpu::TextureView, wgpu::Buffer)>,
+    /// Resident textures as meshes and effects read them; the empty id is plain white.
+    sampled: HashMap<(String, u8), Arc<wgpu::BindGroup>>,
     /// GPU bytes of each resident texture.
     bytes: BTreeMap<String, u64>,
     /// GPU bytes of every texture whose size is known, resident or not.
@@ -66,6 +90,8 @@ impl Textures {
             layout,
             catalog,
             bound: BTreeMap::new(),
+            views: BTreeMap::new(),
+            sampled: HashMap::new(),
             bytes: BTreeMap::new(),
             estimates: BTreeMap::new(),
             dims: BTreeMap::new(),
@@ -102,7 +128,8 @@ impl Textures {
         ))?;
         let (group, bytes, size) = load_texture(&gpu.device, &gpu.queue, &self.layout, bytes, u64::MAX)
             .map_err(|error| format!("{error}; asset={}", texture["id"]))?;
-        let group = group.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?;
+        let Uploaded { group, view, rows } = group.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?;
+        self.views.insert(texture_id.to_owned(), (view, rows));
         self.bound.insert(texture_id.to_owned(), group.clone());
         self.bytes.insert(texture_id.to_owned(), bytes);
         self.estimates.insert(texture_id.to_owned(), bytes);
@@ -122,7 +149,8 @@ impl Textures {
         self.estimates.insert(id.into(), bytes);
         self.dims.insert(id.into(), size);
         let Some(texture) = texture else {return Ok(None);};
-        self.bound.insert(id.into(), texture);
+        self.views.insert(id.into(), (texture.view, texture.rows));
+        self.bound.insert(id.into(), texture.group);
         self.bytes.insert(id.into(), bytes);
         Ok(Some(bytes))
     }
@@ -130,7 +158,26 @@ impl Textures {
     /// Drop every texture not in `needed`.
     fn retain(&mut self, needed: &BTreeSet<String>) {
         self.bound.retain(|id, _| needed.contains(id));
+        self.views.retain(|id, _| needed.contains(id));
+        self.sampled.retain(|(id, _), _| id.is_empty() || needed.contains(id));
         self.bytes.retain(|id, _| needed.contains(id));
+    }
+
+    /// Resident texture `id` read as `sampling` says, or white without an id. None when it is not resident.
+    pub(super) fn sampled(&mut self, gpu: &Gpu, id: Option<&str>, sampling: Sampling) -> Option<Arc<wgpu::BindGroup>> {
+        let key = (id.unwrap_or_default().to_owned(), sampling.key());
+        if let Some(group) = self.sampled.get(&key) {
+            return Some(group.clone());
+        }
+        let group = match id {
+            None => solid_texture(gpu, &self.layout, [255; 4]),
+            Some(id) => {
+                let (view, rows) = self.views.get(id)?;
+                texture_group(&gpu.device, &self.layout, view, rows, sampling, Some("native-sampled-texture"))
+            }
+        };
+        self.sampled.insert(key, group.clone());
+        Some(group)
     }
 }
 
@@ -200,6 +247,8 @@ impl TextureResidency {
         needed.extend(s.projected_geometry.values().map(|batch| batch.texture.clone()));
         needed.extend(s.heightfields.values().map(|field| field.definition().texture.clone()));
         needed.extend(self.particle.iter().cloned());
+        needed.extend(s.geometry3d.values().filter_map(|mesh| mesh.texture.clone()));
+        needed.extend(s.fx_kinds.values().flat_map(|kind| kind.parts.values()).filter_map(|part| part.texture.clone()));
         needed
     }
 
@@ -227,6 +276,35 @@ impl TextureResidency {
     }
 }
 
+fn texture_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+    rows: &wgpu::Buffer,
+    sampling: Sampling,
+    label: Option<&str>,
+) -> Arc<wgpu::BindGroup> {
+    let filter = match sampling.filter {
+        Geometry3DFilter::Nearest => wgpu::FilterMode::Nearest,
+        Geometry3DFilter::Linear => wgpu::FilterMode::Linear,
+    };
+    let address = match sampling.address {
+        Geometry3DAddress::Clamp => wgpu::AddressMode::ClampToEdge,
+        Geometry3DAddress::Repeat => wgpu::AddressMode::Repeat,
+    };
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: filter, min_filter: filter, address_mode_u: address, address_mode_v: address, ..Default::default()
+    });
+    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label, layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            wgpu::BindGroupEntry { binding: 2, resource: rows.as_entire_binding() },
+        ],
+    }))
+}
+
 /// Upload an image as an sRGB texture sampled nearest. `labels` name the
 /// texture and its bind group for graphics debuggers.
 fn upload(
@@ -235,7 +313,7 @@ fn upload(
     layout: &wgpu::BindGroupLayout,
     pixels: &Pixels,
     labels: [Option<&str>; 2],
-) -> Arc<wgpu::BindGroup> {
+) -> Uploaded {
     let (width, height) = pixels.size;
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     // RGBA is a format of 1x1 blocks of 4 bytes.
@@ -253,23 +331,15 @@ fn upload(
         label: Some("texture-rows"), usage: wgpu::BufferUsages::UNIFORM,
         contents: bytemuck::cast_slice(&[f32::from(u8::from(pixels.bottom_row_first)), 0., 0., 0.]),
     });
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: wgpu::FilterMode::Nearest, min_filter: wgpu::FilterMode::Nearest, ..Default::default()
-    });
     let view = texture.create_view(&Default::default());
-    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: labels[1], layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: rows.as_entire_binding() },
-        ],
-    }))
+    let nearest = Sampling { filter: Geometry3DFilter::Nearest, address: Geometry3DAddress::Clamp };
+    Uploaded { group: texture_group(device, layout, &view, &rows, nearest, labels[1]), view, rows }
 }
 
 /// A 1x1 texture of one colour.
 pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8; 4]) -> Arc<wgpu::BindGroup> {
-    upload(&gpu.device, &gpu.queue, layout, &Pixels::rgba((1, 1), rgba.to_vec()), [Some("native-solid-texture"), Some("native-solid-texture-bind-group")])
+    let labels = [Some("native-solid-texture"), Some("native-solid-texture-bind-group")];
+    upload(&gpu.device, &gpu.queue, layout, &Pixels::rgba((1, 1), rgba.to_vec()), labels).group
 }
 
 /// Decode and upload a texture within `max_bytes`: its bind group (None while
@@ -280,7 +350,7 @@ fn load_texture(
     layout: &wgpu::BindGroupLayout,
     bytes: &[u8],
     max_bytes:u64,
-) -> R<(Option<Arc<wgpu::BindGroup>>,u64,(u32,u32))> {
+) -> R<(Option<Uploaded>,u64,(u32,u32))> {
     let (size, byte_length, pixels) = read_texture(bytes, device.features(), max_bytes, device.limits().max_texture_dimension_2d)?;
     let Some(pixels) = pixels else {return Ok((None, byte_length, size));};
     let texture = upload(device, queue, layout, &pixels, [Some("native-texture"), Some("native-texture-bind-group")]);

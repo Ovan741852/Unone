@@ -104,7 +104,7 @@ pub struct FxDraw {
 }
 
 /// f32 little-endian arrays; each is shared until it changes, so a host copies it only when its revision moves.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct FxDrawBytes {
     pub program_revision: u64,
     /// The compiled table: its directory, then every part's block (fx/layout.rs). Changes with `program_revision`.

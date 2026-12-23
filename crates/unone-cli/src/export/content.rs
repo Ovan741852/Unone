@@ -269,20 +269,20 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
     Ok(sources)
 }
 
-/// Initial engine-owned custom shader API executes on the WebGL2 player only.
-/// Native exports must report the gap instead of silently dropping the effect.
+/// Every declared shader material must translate for the native players, which
+/// build it the same way (unone-shader): an author reads the error here, not a
+/// player on the screen.
 pub(crate) fn native_shader_gate(files: &[(String, Vec<u8>)]) -> Result<()> {
     let Some((_, bytes)) = files.iter().find(|(path, _)| path == "content/project.json") else {
         return Ok(());
     };
     let payload: Value = serde_json::from_slice(bytes)?;
-    ensure!(
-        payload["scene"]["shader_materials"].as_object().is_none_or(|materials| materials.is_empty()),
-        coded!(
-            "HOST_SHADER_UNSUPPORTED",
-            "scene.shader_materials currently requires the official WebGL2 player; native wgpu custom shaders are not implemented. Export --target web or remove custom shader declarations"
-        )
-    );
+    for (id, material) in payload["scene"]["shader_materials"].as_object().into_iter().flatten() {
+        let material = serde_json::from_value(material.clone())?;
+        if let Err(error) = unone_shader::check(id, &material) {
+            bail!(coded!("HOST_SHADER_UNSUPPORTED", "{error}\nFix the material for native players, or export --target web"));
+        }
+    }
     Ok(())
 }
 

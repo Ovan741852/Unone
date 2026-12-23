@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use unone_engine::{PresentationResourceInput, SpriteAppearanceReceipt, SpriteResourcePlan,
     SpriteResourceReceipt, SpriteResourceState, SpriteSubmissionState, WorldSnapshot};
 
-pub(crate) const SHADER_UNSUPPORTED: &str = "SHADER_BACKEND_UNSUPPORTED: GLSL sprite shader materials require the official WebGL player; native wgpu does not implement this contract";
 pub fn next_epoch() -> u64 {
     static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)
@@ -16,7 +15,7 @@ pub fn declaration()->serde_json::Value {
         "release":"last plan/visible sprite/projected owner retires its texture; mesh-owned textures remain pinned",
         "managed_budget":{"configured_by":"content/image-assets.json budget","default_max_bytes":64*1024*1024,"default_max_entries":128},
         "budget_excludes":"ordinary unprepared sprites, projected textures, mesh textures, UI, temporary incoming/outgoing overlap and driver/in-flight allocations",
-        "shader_materials":{"supported":false,"error":"SHADER_BACKEND_UNSUPPORTED"},
+        "shader_materials":{"supported":true,"except":"samplers","error":"SHADER_COMPILE_FAILED or HOST_SHADER_UNSUPPORTED"},
         "headless":"no GPU readiness or submission feedback","replay":"recorded feedback remains authoritative"})
 }
 #[derive(Clone, Copy)]
@@ -98,8 +97,8 @@ impl Resources {
             // malformed/replaced plan cannot inherit another asset's readiness.
             if self.plans.get(&entry.id).is_some_and(|old|same_plan(old,entry))
                 && self.receipts.get(&entry.id).is_some_and(|r|r.state!=SpriteResourceState::Loading) {continue;}
-            let result = if entry.material_id.is_some() || entry.material.is_some() {
-                Err(SHADER_UNSUPPORTED.into())
+            let result = if let Err(error)=material_ready(entry) {
+                Err(error)
             } else if let Some(bytes)=resident.get(&entry.asset) {Ok(Some(*bytes))}
             else if resident.len()>=self.budget.max_entries {Ok(None)}
             else {upload(&entry.asset,self.budget.max_bytes.saturating_sub(resident.values().sum::<u64>()))};
@@ -125,10 +124,9 @@ impl Resources {
             "errors":count(SpriteResourceState::Error),"prepared_unique_assets":self.ready_assets().len()})
     }
     pub fn drawable(&self, entity: &unone_engine::EntitySnapshot) -> bool {
-        let Some(appearance)=&entity.sprite_appearance else {return entity.shader_material.is_none();};
+        let Some(appearance)=&entity.sprite_appearance else {return true;};
         self.receipts.get(&appearance.resource).is_some_and(|r|r.state==SpriteResourceState::Ready)
             && self.plans.get(&appearance.resource).is_some_and(|p|entity.sprite.as_ref().is_some_and(|s|s.asset==p.asset))
-            && entity.shader_material.is_none()
     }
     pub fn submitted(&mut self, snapshot: &WorldSnapshot, scene_drawn: bool) {
         self.submitted.clear();
@@ -147,8 +145,7 @@ impl Resources {
         let errors:Vec<_>=snapshot.entities.iter().filter_map(|(id,entity)| {
             let appearance=entity.sprite_appearance.as_ref()?;
             if !entity.sprite.as_ref().is_some_and(|sprite|sprite.visible) {return None;}
-            let error=if entity.shader_material.is_some() {Some(SHADER_UNSUPPORTED.into())}
-                else if let Some(receipt)=self.receipts.get(&appearance.resource) {
+            let error=if let Some(receipt)=self.receipts.get(&appearance.resource) {
                     if receipt.state==SpriteResourceState::Error {receipt.error.clone()}
                     else if self.plans.get(&appearance.resource).is_some_and(|plan|entity.sprite.as_ref().is_some_and(|s|s.asset!=plan.asset)) {
                         Some("SPRITE_APPEARANCE_RESOURCE_MISMATCH: asset differs from prepared resource".into())
@@ -164,6 +161,14 @@ impl Resources {
         let appearances=receipt_batch(&valid,&mut self.appearance_cursor);
         let resources=receipt_batch(&self.receipts.values().collect::<Vec<_>>(),&mut self.resource_cursor);
         PresentationResourceInput {resources,appearances,..Default::default()}
+    }
+}
+/// A prepared material must translate for this GPU backend before its picture is uploaded.
+fn material_ready(plan:&SpriteResourcePlan)->Result<(),String> {
+    match (&plan.material_id,&plan.material) {
+        (Some(id),Some(material))=>unone_shader::check(id,material),
+        (Some(id),None)=>Err(format!("SHADER_MATERIAL_UNKNOWN: {id}")),
+        (None,_)=>Ok(()),
     }
 }
 fn same_plan(a:&SpriteResourcePlan,b:&SpriteResourcePlan)->bool {
@@ -186,6 +191,9 @@ mod tests {
     use super::*;
     fn plan(id:&str,asset:&str)->SpriteResourcePlan {
         SpriteResourcePlan {id:id.into(),asset:asset.into(),material_id:None,material:None}
+    }
+    fn material(body:&str)->unone_engine::ShaderMaterialDefinition {
+        serde_json::from_value(serde_json::json!({"fragment":format!("vec4 unoneShade(vec2 uv,vec4 color){{{body}}}")})).unwrap()
     }
     fn snapshot()->WorldSnapshot {
         let scene=serde_json::from_value(serde_json::json!({"entities":[{"id":"actor","sprite":{"asset":"atlas"}}]})).unwrap();
@@ -212,19 +220,20 @@ mod tests {
         assert!(resources.ready_assets().is_empty());assert!(resources.receipts.is_empty());
     }
     #[test]
-    fn invalid_assets_and_unsupported_materials_never_become_ready_or_upload() {
+    fn invalid_assets_and_broken_materials_never_become_ready_or_upload() {
         let catalog=TextureCatalog::new(&[serde_json::json!({"id":"sound","kind":"audio","source":"s.wav"})]).unwrap();
         let mut shader=plan("3","atlas");shader.material_id=Some("custom".into());
+        shader.material=Some(material("return colour;"));
         let mut resources=Resources::new(9,Budget::default());
         resources.reconcile(&[plan("1","missing"),plan("2","sound"),shader],|id,_| {
-            assert_ne!(id,"atlas","unsupported shader must fail before image work");
+            assert_ne!(id,"atlas","a broken shader must fail before image work");
             catalog.texture_source(id)?;unreachable!()
         });
         assert!(resources.ready_assets().is_empty());
         assert!(resources.receipts.values().all(|r|r.state==SpriteResourceState::Error && r.epoch==9));
         assert!(resources.receipts["1"].error.as_ref().unwrap().contains("SPRITE_ASSET_UNKNOWN"));
         assert!(resources.receipts["2"].error.as_ref().unwrap().contains("SPRITE_ASSET_KIND_INVALID"));
-        assert_eq!(resources.receipts["3"].error.as_deref(),Some(SHADER_UNSUPPORTED));
+        assert!(resources.receipts["3"].error.as_ref().unwrap().starts_with("SHADER_COMPILE_FAILED: custom"));
     }
     #[test]
     fn configured_budget_queues_demand_and_retries_after_release_without_game_caps() {
@@ -267,15 +276,19 @@ mod tests {
         assert_eq!(feedback.appearances[0].epoch,2);
     }
     #[test]
-    fn unsupported_managed_appearance_is_an_error_and_never_a_fallback_quad() {
+    fn a_managed_shader_appearance_draws_once_its_material_translates_and_never_as_a_plain_quad() {
         let mut s=snapshot();s.entities.get_mut("actor").unwrap().shader_material=Some("custom".into());
-        let mut shader=plan("1","atlas");shader.material_id=Some("custom".into());
+        let mut shader=plan("1","atlas");shader.material_id=Some("custom".into());shader.material=Some(material("return colour;"));
         let mut resources=Resources::new(1,Budget::default());
-        resources.reconcile(&[shader],|_,_|panic!("no image upload for unsupported shader"));
+        resources.reconcile(&[shader.clone()],|_,_|panic!("no image upload for a broken shader"));
         let mut frame=crate::sprites::Frame::default();frame.prepare_selected(&s.entities,|e|resources.drawable(e));
         assert!(frame.instances.is_empty());resources.submitted(&s,true);
         let feedback=resources.feedback(&s);assert_eq!(feedback.appearances[0].state,SpriteSubmissionState::Error);
-        assert_eq!(feedback.appearances[0].error.as_deref(),Some(SHADER_UNSUPPORTED));
+        assert!(feedback.appearances[0].error.as_ref().unwrap().starts_with("SHADER_COMPILE_FAILED: custom"));
+        shader.material=Some(material("return color;"));
+        resources.reconcile(&[shader],|_,_|Ok(Some(16)));
+        frame.prepare_selected(&s.entities,|e|resources.drawable(e));
+        assert_eq!((frame.runs[0].material.as_deref(),frame.runs[0].owner.as_deref()),(Some("custom"),Some("actor")));
     }
     #[test]
     fn feedback_batches_are_bounded_and_fair_and_new_renderer_epochs_have_no_old_ack() {

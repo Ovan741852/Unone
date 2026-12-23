@@ -5,6 +5,8 @@ use unone_engine::WindowsGpuMemory;
 use crate::host::SharedWindow;
 use super::{R, pipeline::srgb_to_linear};
 
+pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
 /// 4x MSAA targets for the world and sprite passes (presentation
 /// `"antialias": true`), and the pass that copies sample 0 of the multisampled
 /// depth into the single-sample depth AO, fog and projected geometry read.
@@ -36,7 +38,7 @@ impl Msaa {
         };
         (
             target("native-msaa-color", config.format, wgpu::TextureUsages::RENDER_ATTACHMENT),
-            target("native-msaa-depth", wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING),
+            target("native-msaa-depth", DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING),
         )
     }
 
@@ -78,7 +80,7 @@ impl Msaa {
             fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), targets: &[], compilation_options: Default::default() }),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
@@ -206,7 +208,7 @@ impl Gpu {
     /// relaunch like the Web context option.
     pub(super) fn samples(&self, antialias: bool) -> u32 {
         let supports = |format: wgpu::TextureFormat| self.adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
-        if antialias && supports(self.format) && supports(wgpu::TextureFormat::Depth32Float) { Msaa::SAMPLES } else { 1 }
+        if antialias && supports(self.format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
     }
     /// Width over height of the surface.
     pub(super) fn aspect(&self) -> f32 {
@@ -232,7 +234,7 @@ fn depth(device: &wgpu::Device, c: &wgpu::SurfaceConfiguration) -> wgpu::Texture
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
+            format: DEPTH_FORMAT,
             // TEXTURE_BINDING: AO and fog read the scene depth after the world pass.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],

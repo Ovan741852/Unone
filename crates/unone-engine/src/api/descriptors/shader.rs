@@ -11,7 +11,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "shader",
             "Assign a declared custom fragment material to a 2D sprite through the official renderer.",
             "For shader effects, shields, hit flashes, glow, distortion, and custom sprite shading without accessing WebGL. Declare scene.shader_materials first; see docs/shader-materials.md and game schema shader.",
-            "WebGL sprite materials only; native and WebGPU must report SHADER_BACKEND_UNSUPPORTED. Use particle APIs for trails, sparks and explosions. Custom shader source is trusted author content, not a security sandbox.",
+            "WebGL and native players; samplers are Web only, and WebGPU reports SHADER_BACKEND_UNSUPPORTED. Use particle APIs for trails, sparks and explosions. Custom shader source is trusted author content, not a security sandbox.",
             vec![
                 parameter("entityId", "string", "Entity with a 2D sprite."),
                 parameter("materialId", "string", "Key in scene.shader_materials."),

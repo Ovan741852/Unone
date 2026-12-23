@@ -1,13 +1,35 @@
 //! 2D sprites: instanced quads in runs that share a texture, drawn over the
 //! 3D world or on their own on the 2D path.
+use std::sync::Arc;
+
 use wgpu::util::DeviceExt;
 
 use unone_engine::WorldSnapshot;
 
-use super::{Gpu, R, Stats, textures::{TextureResidency, Textures}};
+use super::{Gpu, R, Stats, programs::{Programs, depth_state}, textures::{TextureResidency, Textures}};
+
+/// A run of sprites, with the pipeline and uniforms of its shader material.
+pub(super) struct SpriteDraw {
+    pub(super) asset: String,
+    pub(super) sprites: std::ops::Range<u32>,
+    pub(super) material: Option<(Arc<wgpu::RenderPipeline>, u32)>,
+}
+
+impl SpriteDraw {
+    /// Take in the run after this one when both draw alike.
+    pub(super) fn join(&mut self, next: &Self) -> bool {
+        let plain = self.material.is_none() && next.material.is_none();
+        let same = plain && self.asset == next.asset && self.sprites.end == next.sprites.start;
+        if same {
+            self.sprites.end = next.sprites.end;
+        }
+        same
+    }
+}
 
 pub(super) struct Sprites2d {
-    pipeline: wgpu::RenderPipeline,
+    /// Over a 3D world, and in a 2D scene, whose pass has a depth buffer.
+    pipelines: [wgpu::RenderPipeline; 2],
     /// [x, y, view height, aspect] of the 2D camera.
     camera: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
@@ -38,7 +60,8 @@ impl Sprites2d {
                 resource: camera.as_entire_binding(),
             }],
         });
-        let pipeline = sprite_pipeline(device, &[Some(camera_layout), Some(texture_layout)], gpu.format, samples);
+        let layouts = [Some(camera_layout), Some(texture_layout)];
+        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.format, samples, depth));
         let quad_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("native-sprite-quad"),
             contents: bytemuck::cast_slice(&[
@@ -55,7 +78,7 @@ impl Sprites2d {
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
-            pipeline,
+            pipelines,
             camera,
             camera_group,
             quad_vertices,
@@ -113,32 +136,36 @@ impl Sprites2d {
         Ok(())
     }
 
-    /// Draw the sprite runs into `color`, or only begin the pass when the
-    /// declared pipeline's scene pass is off.
-    pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: wgpu::RenderPassColorAttachment<'_>, textures: &Textures, scene_pass_enabled: bool, stats: &mut Stats) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("native-2d-world"),
-            color_attachments: &[Some(color)],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.camera_group, &[]);
+    pub(super) fn runs(&self) -> &[crate::sprites::Run] {
+        &self.frame.runs
+    }
+
+    pub(super) fn draw(
+        &self, pass: &mut wgpu::RenderPass<'_>, draw: &SpriteDraw, textures: &Textures, programs: &Programs, depth: bool, stats: &mut Stats,
+    ) {
+        let picture = &*textures.bind_groups()[&draw.asset];
+        match &draw.material {
+            Some((pipeline, block)) => {
+                pass.set_pipeline(pipeline);
+                programs.bind(pass, *block);
+                pass.set_bind_group(2, picture, &[]);
+            }
+            None => {
+                pass.set_pipeline(&self.pipelines[usize::from(depth)]);
+                pass.set_bind_group(0, &self.camera_group, &[]);
+                pass.set_bind_group(1, picture, &[]);
+            }
+        }
         pass.set_vertex_buffer(0, self.quad_vertices.slice(..));
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint32);
         if let Some(buffer) = &self.instances {
             pass.set_vertex_buffer(1, buffer.slice(..));
         }
-        let runs = if scene_pass_enabled { self.frame.runs.len() } else { 0 };
-        for run in &self.frame.runs[..runs] {
-            pass.set_bind_group(1, &*textures.bind_groups()[&run.asset], &[]);
-            pass.draw_indexed(0..6, 0, run.start..run.start + run.count);
-            stats.draws += 1;
-            stats.submitted += run.count as u64;
-            stats.triangles += 2 * run.count as u64;
-        }
+        pass.draw_indexed(0..6, 0, draw.sprites.clone());
+        let count = draw.sprites.len() as u64;
+        stats.draws += 1;
+        stats.submitted += count;
+        stats.triangles += 2 * count;
     }
 }
 
@@ -147,6 +174,7 @@ fn sprite_pipeline(
     layouts: &[Option<&wgpu::BindGroupLayout>],
     format: wgpu::TextureFormat,
     samples: u32,
+    depth: bool,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("native-sprite"),
@@ -187,7 +215,8 @@ fn sprite_pipeline(
             compilation_options: Default::default(),
         }),
         primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
-        depth_stencil: None,
+        // The whole quad writes depth, its empty corners too, as in the Web player.
+        depth_stencil: depth.then(|| depth_state(true)),
         multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
         multiview_mask: None,
         cache: None,

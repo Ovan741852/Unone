@@ -1129,12 +1129,14 @@ mod tests {
         }
     }
     #[test]
-    fn native_export_rejects_shader_declarations_instead_of_dropping_them() {
+    fn native_export_names_the_shader_material_that_native_players_cannot_build() {
         let files = |scene: Value| vec![("content/project.json".to_string(), serde_json::to_vec(&json!({"scene":scene})).unwrap())];
         native_shader_gate(&files(json!({}))).unwrap();
         native_shader_gate(&files(json!({"shader_materials":{}}))).unwrap();
-        let error = native_shader_gate(&files(json!({"shader_materials":{"glow":{}}}))).unwrap_err();
-        assert!(error.to_string().contains("HOST_SHADER_UNSUPPORTED"));
+        let glow = |body: &str| json!({"shader_materials":{"glow":{"fragment":format!("vec4 unoneShade(vec2 uv,vec4 color){{{body}}}")}}});
+        native_shader_gate(&files(glow("return vec4(color.rgb*uv.x,color.a);"))).unwrap();
+        let error = native_shader_gate(&files(glow("return colour;"))).unwrap_err().to_string();
+        assert!(error.contains("HOST_SHADER_UNSUPPORTED") && error.contains("glow"), "{error}");
     }
     #[test]
     fn mesh_contract_rejects_bad_topology_uvs_and_unknown_fields() {

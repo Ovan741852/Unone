@@ -74,6 +74,34 @@ struct Run {
     first: u32,
     count: u32,
 }
+/// The pixels of the stale leaves, in their order. A new page brings dozens of
+/// leaves, each with its own picture to decode and scale, so the processor's
+/// cores share them: a leaf depends on nothing but the read-only rasterizer.
+fn raster_leaves(raster: &Rasterizer, live: &[Live], stale: &[usize], [width, height]: [u32; 2]) -> Vec<R<Vec<u8>>> {
+    let one = |i: usize| {
+        let item = &live[i];
+        let markup = raster.node_markup(item.index, item.node, width, height)?;
+        raster.rasterize(&markup, item.origin, item.size)
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(stale.len());
+    if workers < 2 {
+        return stale.iter().map(|&i| one(i)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Vec<std::sync::OnceLock<R<Vec<u8>>>> = stale.iter().map(|_| std::sync::OnceLock::new()).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&i) = stale.get(at) else { break };
+                    let _ = done[at].set(one(i));
+                }
+            });
+        }
+    });
+    done.into_iter().map(|cell| cell.into_inner().expect("every leaf was taken")).collect()
+}
 const INSTANCE_BYTES: u64 = 32;
 impl Surface {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
@@ -277,18 +305,17 @@ impl Surface {
     }
     /// Raster the stale leaves and upload each into its tile.
     fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2], package: &Package) -> R<()> {
-        let [width, height] = size;
         for &i in stale {
-            let item = &live[i];
-            match item.node {
+            match live[i].node {
                 UiNode::Image { asset, .. } => self.raster.ensure_image(package, asset)?,
                 UiNode::ImageBatch { quads, .. } => {
                     for quad in quads { self.raster.ensure_image(package, &quad.asset)?; }
                 }
                 _ => {}
             }
-            let markup = self.raster.node_markup(item.index, item.node, width, height)?;
-            let pixels = self.raster.rasterize(&markup, item.origin, item.size)?;
+        }
+        for (&i, pixels) in stale.iter().zip(raster_leaves(&self.raster, live, stale, size)) {
+            let (item, pixels) = (&live[i], pixels?);
             let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
             let target = tile.own.as_ref().map_or(&self.atlas.as_ref().expect("atlas").texture.texture, |own| &own.texture);
             queue.write_texture(

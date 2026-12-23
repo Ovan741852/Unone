@@ -3,10 +3,14 @@
 mod assets;
 mod batches;
 mod capture;
+mod effects2d;
 mod gpu;
 mod meshes;
+mod meshes2d;
 mod pipeline;
 mod post;
+mod programs;
+mod scene2d;
 mod scene_pass;
 mod sprites2d;
 mod stats;
@@ -22,8 +26,9 @@ pub use gpu::{Gpu, Target};
 use meshes::Meshes;
 use pipeline::PipelineFrame;
 use post::PostChain;
+pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
+use scene2d::Scene2d;
 use scene_pass::ScenePass;
-use sprites2d::Sprites2d;
 use stats::Stats;
 use textures::{TextureResidency, Textures, solid_texture};
 use world3d::World3d;
@@ -36,7 +41,8 @@ pub struct Renderer {
     textures: Textures,
     residency: TextureResidency,
     world: World3d,
-    sprites: Sprites2d,
+    /// Sprites, and in 2D scenes runtime meshes and timed effects between them.
+    scene: Scene2d,
     /// Bloom, tone, grade, fog, vignette and FXAA. Present when presentation
     /// "bloom": true, or once a declared render pipeline first asks for a
     /// post pass; it then stays for the renderer's life.
@@ -72,7 +78,7 @@ impl Renderer {
         let camera_layout = scene_pass::camera_layout(&gpu.device);
         let texture_layout = Textures::create_layout(&gpu.device);
         let pass = ScenePass::new(&gpu, &camera_layout, &texture_layout, samples);
-        let sprites = Sprites2d::new(&gpu, &camera_layout, &texture_layout, samples);
+        let scene = Scene2d::new(&gpu, &camera_layout, &texture_layout, samples);
         let assets = assets::read_manifest(package)?;
         let index = assets::index_assets(&assets)?;
         let environment_sources = assets::environment_sources(&assets, package)?;
@@ -97,7 +103,7 @@ impl Renderer {
             gpu,
             targets,
             textures,
-            sprites,
+            scene,
             post,
             presentation_bloom,
             render_pipeline: None,
@@ -285,7 +291,7 @@ impl Renderer {
     }
 
     fn prepare_sprites(&mut self, s: &WorldSnapshot) -> R<()> {
-        self.sprites.prepare(&self.gpu, s, &self.textures, &self.residency, &mut self.stats)
+        self.scene.prepare(&self.gpu, s, &mut self.textures, &self.residency, self.is_2d, &mut self.stats)
     }
 
     fn prepare_ui(&mut self, s: &WorldSnapshot, package: &Package) -> R<()> {
@@ -369,7 +375,7 @@ impl Renderer {
     fn draw_sprites(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: bool) {
         let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.config.format)) } else { wgpu::LoadOp::Load };
         let scene_pass = self.scene_pass_enabled();
-        self.sprites.draw(encoder, self.targets.color(view, load), &self.textures, scene_pass, &mut self.stats);
+        self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &mut self.stats);
     }
 
     /// Projected geometry and the UI over the finished scene.

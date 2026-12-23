@@ -641,5 +641,7 @@ api.fx.finish(hero.aura)
 - **Headless runs and tests.** Pieces are evaluated on the CPU only when read
   (`sample`). Observations carry each kind's alive count and a hash of its
   pieces' inputs, so replay and refactor checks cover effects.
-- **Native player.** Not drawn yet: a scene with live pieces is refused
-  (`HOST_FX_UNSUPPORTED`), as runtime meshes are.
+- **Native player.** The same vertex stage, translated (`crates/unone-shader`),
+  in scenes with the 2D camera: one draw per part, and every part's program is
+  built when the scene's kinds arrive. With `camera3d` a scene with live pieces
+  is refused (`HOST_FX_UNSUPPORTED`), as runtime meshes are.

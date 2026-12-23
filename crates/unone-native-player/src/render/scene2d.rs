@@ -1,0 +1,228 @@
+//! What a scene draws besides its 3D world: sprites, and with the 2D camera runtime meshes and timed effects between
+//! them, in the Web player's order.
+use unone_engine::WorldSnapshot;
+use unone_shader::Draw;
+
+use super::{
+    Gpu, R, Stats,
+    effects2d::{self, EffectDraw, Effects2d},
+    meshes2d::{self, MeshDraw, Meshes2d},
+    programs::{Blend, Look, Programs, Shape, effect_tables_layout},
+    sprites2d::{SpriteDraw, Sprites2d},
+    textures::{TextureResidency, Textures},
+};
+
+/// Where an item is drawn: solid meshes first, then by order (a sprite's is its layer), then the farther one, then the
+/// older one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Order {
+    pub(super) over: bool,
+    pub(super) order: i32,
+    pub(super) height: f32,
+    pub(super) born: u64,
+}
+
+impl Order {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Solid meshes the other way round, so that the depth they write saves work.
+        let height = if self.over { self.height.total_cmp(&other.height) } else { other.height.total_cmp(&self.height) };
+        self.over.cmp(&other.over).then(self.order.cmp(&other.order)).then(height).then(self.born.cmp(&other.born))
+    }
+}
+
+pub(super) enum Kind {
+    Sprites(SpriteDraw),
+    Mesh(MeshDraw),
+    Effect(EffectDraw),
+}
+
+pub(super) struct Item {
+    pub(super) order: Order,
+    pub(super) kind: Kind,
+}
+
+/// What preparing one frame works with.
+pub(super) struct Frame<'a> {
+    pub(super) gpu: &'a Gpu,
+    pub(super) textures: &'a mut Textures,
+    pub(super) programs: &'a mut Programs,
+    pub(super) items: &'a mut Vec<Item>,
+    pub(super) stats: &'a mut Stats,
+    born: &'a mut u64,
+}
+
+impl Frame<'_> {
+    /// The next number for a new mesh or effect part.
+    pub(super) fn born(&mut self) -> u64 {
+        *self.born += 1;
+        *self.born
+    }
+}
+
+pub(super) struct Scene2d {
+    sprites: Sprites2d,
+    meshes: Meshes2d,
+    effects: Effects2d,
+    programs: Programs,
+    items: Vec<Item>,
+    /// Meshes and effects made so far.
+    born: u64,
+    /// This frame has the 2D camera, and so a depth buffer.
+    is_2d: bool,
+}
+
+impl Scene2d {
+    /// `samples` is the world pass's MSAA sample count.
+    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, samples: u32) -> Self {
+        let tables = effect_tables_layout(&gpu.device);
+        Self {
+            sprites: Sprites2d::new(gpu, camera_layout, texture_layout, samples),
+            meshes: Meshes2d::default(),
+            programs: Programs::new(gpu, texture_layout, &tables, samples),
+            effects: Effects2d::new(gpu, tables),
+            items: Vec::new(),
+            born: 0,
+            is_2d: false,
+        }
+    }
+
+    /// Lay out this frame's items and upload what changed. Without `is_2d`, only the sprites.
+    pub(super) fn prepare(
+        &mut self,
+        gpu: &Gpu,
+        s: &WorldSnapshot,
+        textures: &mut Textures,
+        residency: &TextureResidency,
+        is_2d: bool,
+        stats: &mut Stats,
+    ) -> R<()> {
+        self.is_2d = is_2d;
+        self.items.clear();
+        self.programs.begin(gpu, s);
+        self.sprites.prepare(gpu, s, textures, residency, stats)?;
+        self.sprite_items(gpu, s)?;
+        let Self { meshes, effects, programs, items, born, .. } = self;
+        if is_2d {
+            let mut frame = Frame { gpu, textures, programs, items, stats, born };
+            effects.prepare(s, &mut frame)?;
+            meshes.prepare(s, &mut frame)?;
+        }
+        // Stable: sprites of one layer keep the order they were laid out in.
+        self.items.sort_by(|a, b| a.order.cmp(&b.order));
+        join_sprites(&mut self.items);
+        self.programs.upload(gpu, stats);
+        Ok(())
+    }
+
+    fn sprite_items(&mut self, gpu: &Gpu, s: &WorldSnapshot) -> R<()> {
+        for run in self.sprites.runs() {
+            let material = match &run.material {
+                None => None,
+                Some(id) => {
+                    let definition = s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}"))?;
+                    let look = Look {
+                        shape: Shape::Sprite,
+                        material: Some(id.clone()),
+                        blend: Blend::Over,
+                        double_sided: true,
+                        depth: self.is_2d,
+                    };
+                    let pipeline = self.programs.pipeline(gpu, &look, Some(definition))?;
+                    // A prepared appearance has values of its own (api.sprite); other sprites read the material's.
+                    let own = run.owner.as_ref().and_then(|entity| s.entities.get(entity)).map(|entity| &entity.sprite_uniforms);
+                    let draw = Draw { alpha_cutoff: -1., ..Default::default() };
+                    Some((pipeline, self.programs.block(draw, Some(definition), |name| own.and_then(|own| own.get(name)))))
+                }
+            };
+            let order = Order { over: true, order: run.layer, height: run.layer as f32 / 1000., born: 0 };
+            let draw = SpriteDraw { asset: run.asset.clone(), sprites: run.start..run.start + run.count, material };
+            self.items.push(Item { order, kind: Kind::Sprites(draw) });
+        }
+        Ok(())
+    }
+
+    /// Draw the items into `color`, or only begin the pass when the declared pipeline's scene pass is off. `depth` is
+    /// the 2D pass's own: cleared here and not read afterwards.
+    pub(super) fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: wgpu::RenderPassColorAttachment<'_>,
+        depth: &wgpu::TextureView,
+        textures: &Textures,
+        scene_pass_enabled: bool,
+        stats: &mut Stats,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("native-2d-world"),
+            color_attachments: &[Some(color)],
+            depth_stencil_attachment: self.is_2d.then(|| wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Discard }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if !scene_pass_enabled {
+            return;
+        }
+        for item in &self.items {
+            match &item.kind {
+                Kind::Sprites(draw) => self.sprites.draw(&mut pass, draw, textures, &self.programs, self.is_2d, stats),
+                Kind::Mesh(draw) => self.meshes.draw(&mut pass, draw, &self.programs, stats),
+                Kind::Effect(draw) => self.effects.draw(&mut pass, draw, &self.programs, stats),
+            }
+        }
+    }
+}
+
+/// Fail on what this host cannot draw yet.
+pub(crate) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
+    meshes2d::ensure_supported(s)?;
+    effects2d::ensure_supported(s)
+}
+
+/// Neighbouring runs of one picture draw together unless something is drawn between them.
+fn join_sprites(items: &mut Vec<Item>) {
+    items.dedup_by(|next, last| match (&mut last.kind, &next.kind) {
+        (Kind::Sprites(last), Kind::Sprites(next)) => last.join(next),
+        _ => false,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprites(layer: i32, asset: &str, sprites: std::ops::Range<u32>) -> Item {
+        let order = Order { over: true, order: layer, height: layer as f32 / 1000., born: 0 };
+        Item { order, kind: Kind::Sprites(SpriteDraw { asset: asset.into(), sprites, material: None }) }
+    }
+
+    #[test]
+    fn neighbouring_runs_of_one_picture_join() {
+        let mut items = vec![sprites(0, "a", 0..2), sprites(1, "a", 2..3), sprites(1, "b", 3..4), sprites(2, "a", 4..5)];
+        join_sprites(&mut items);
+        let ranges = items.iter().map(|item| match &item.kind {
+            Kind::Sprites(draw) => draw.sprites.clone(),
+            _ => unreachable!(),
+        });
+        assert_eq!(ranges.collect::<Vec<_>>(), [0..3, 3..4, 4..5]);
+    }
+
+    #[test]
+    fn meshes_and_effects_draw_between_the_layers_of_sprites() {
+        let order = |order, height, born| Order { over: true, order, height, born };
+        let mut drawn = [
+            ("effect 5", order(5, 0.5, 1)),
+            ("sprite 5", order(5, 0.005, 0)),
+            ("sprite 6", order(6, 0.006, 0)),
+            ("mesh 5", order(5, 1., 2)),
+            ("older mesh 5", order(5, 1., 1)),
+            ("solid", Order { over: false, order: 0, height: 0., born: 9 }),
+        ];
+        drawn.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(drawn.map(|d| d.0), ["solid", "sprite 5", "effect 5", "older mesh 5", "mesh 5", "sprite 6"]);
+    }
+}

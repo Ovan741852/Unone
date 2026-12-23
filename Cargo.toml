@@ -2,6 +2,7 @@
 members = [
     "crates/unone-engine",
     "crates/unone-cli",
+    "crates/unone-shader",
     "crates/unone-web-smoke",
     "crates/unone-web-live-smoke",
     "crates/unone-mobile-ffi",

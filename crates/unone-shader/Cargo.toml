@@ -1,0 +1,13 @@
+[package]
+name = "unone-shader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unone-engine = { path = "../unone-engine", default-features = false }
+# The naga of wgpu 30: a translated module goes to wgpu as it is. naga 30.0.1 does not build with glsl-in alone.
+naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -21,6 +21,8 @@ presentation layer.
 The initial shader interface supports GLSL fragment materials on 2D sprites in
 the official WebGL renderer. Native export rejects shader declarations and
 WebGPU rejects active bindings until those backends implement the contract.
+(Since 2026-12-23 native players implement it: `crates/unone-shader` translates
+the same source, and export rejects only a material that does not translate.)
 Meshes, instances, particle materials and arbitrary full-screen shaders are not
 part of this initial interface. Existing Bloom remains a presentation option.
 
