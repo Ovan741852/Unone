@@ -7,7 +7,7 @@ use super::replace_required;
 use crate::hosts::{PresentationSettings, RendererMode, RuntimeBackend};
 
 const PLAYER: &str = "web/player/main.js";
-/// The renderer imports it by a URL it builds, so the module graph does not show it.
+/// Every renderer, a project's own too, imports it by a URL the player builds, so the module graph does not show it.
 const THREE: &str = "web/vendor/three/three.player.min.js";
 /// A production export's compiled scripts, fetched before Core starts.
 const SCRIPTS: [&str; 2] = ["content/script.luaubc", "content/script-modules.luaubc"];
@@ -30,8 +30,13 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
-    if presentation.renderer_mode == RendererMode::Official && ships(THREE) {
+    if ships(THREE) {
         modules.push(THREE.to_owned());
+    }
+    // A project's own renderer: the player imports its entry once it has read the presentation.
+    if presentation.renderer_mode == RendererMode::Custom {
+        let own = presentation.renderer_files.iter().map(|path| format!("content/{path}"));
+        modules.extend(own.filter(|path| (path.ends_with(".mjs") || path.ends_with(".js")) && ships(path)));
     }
     for path in modules {
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
@@ -51,6 +56,8 @@ mod tests {
             ("web/shared/b.mjs", "new Worker(new URL('./worker.js',import.meta.url));"),
             ("web/shared/worker.js", ""),
             (THREE, ""),
+            ("content/own.mjs", ""),
+            ("content/own.css", ""),
             (SCRIPTS[0], ""),
         ]
         .map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()))
@@ -68,6 +75,8 @@ mod tests {
     fn the_page_preloads_what_startup_imports_and_nothing_it_may_never_load() {
         let modules = ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE];
         assert_eq!(hrefs("{}"), [vec!["runtime/p.wasm", "runtime/p.js", SCRIPTS[0]], modules.to_vec()].concat());
+        let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
+        assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
         assert_eq!(hrefs("{\"runtime_backend\":\"worker\"}"), [vec![SCRIPTS[0]], modules.to_vec()].concat());
     }
 }

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mergeOrder,buildReport,summary} from './play-report.mjs';
+import {mergeOrder,buildReport,suggestGroups,summary} from './play-report.mjs';
 test('a new play leads, earlier plays keep what it did not reach, removed pictures leave',()=>{
  assert.deepEqual(mergeOrder(['b','a','page:x'],['a','c','gone'],new Set(['a','b','c'])),['b','a','c']);
 });
@@ -10,4 +10,8 @@ test('the report separates what needs a decision from what does not',()=>{
  assert.deepEqual(report.larger_than_drawn.map(r=>[r.id,r.larger_by,r.wasted_bytes]),[['big',4,3932160]]);
  assert.deepEqual([report.used,report.not_seen],[{pictures:2,file_bytes:30},{pictures:1,file_bytes:30,ids:['later']}]);
  assert.match(summary(report),/big {2}1024x1024, drawn 256x256/);assert.match(summary(report),/may only mean/);
+});
+test('a pause in the play starts a new group; a few stragglers stay with the part before',()=>{
+ const ids=['a','b','c','d','e','f','g','h','i'],first=new Map([['a',0],['b',1],['page:x',2],['c',9],['d',20],['e',20],['f',21],['g',21],['h',22]]);
+ assert.deepEqual(suggestGroups(first,new Map(ids.map(id=>[id,10]))).map(g=>[g.name,g.from_seconds,g.file_bytes,g.ids.join('')]),[['start',0,30,'abc'],['part-2',20,50,'defgh']]);
 });

@@ -23,7 +23,9 @@ api.audio.stop(voice)
 
 ## Decoding on demand
 
-A bank too large to decode before the game starts marks its assets:
+The Web host loads every sound in the background from the start; the game does not wait for
+them, and a one-shot asked for early plays when its sound arrives. A bank too large to hold
+decoded marks its assets:
 
 ```json
 {"id": "audio://bank/17", "kind": "audio", "source": "bank/17.wav",

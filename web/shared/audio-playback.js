@@ -19,6 +19,7 @@ function unavailableState(declared, reason) {
     live: new Map(),
     failures: reason ? [reason] : [],
     missing: new Set(),
+    settled: Promise.resolve(),
     sync() {},
     unlock() { return Promise.resolve(false); },
     setVisibility() {},
@@ -102,12 +103,9 @@ export async function createAudioPlayback({
       return { asset, buffer: null, error: audioError(error) };
     }
   };
-  const decoded = await Promise.all(declared.filter((asset) => !onDemand.has(asset.id)).map(decodeAsset));
-  const failures = [];
-  for (const result of decoded) {
-    if (result.buffer) buffers.set(result.asset.id, result.buffer);
-    else failures.push(`${result.asset.id}: ${result.error}`);
-  }
+  // Everything not marked on_demand starts loading now, and nobody waits for it: `settled` says when it is done.
+  const early = [...declared].filter((asset) => !onDemand.has(asset.id));
+  for (const asset of early) onDemand.set(asset.id, asset);
 
   const state = {
     available: true,
@@ -117,7 +115,7 @@ export async function createAudioPlayback({
     declaredLevels,
     buffers,
     live: new Map(),
-    failures,
+    failures: [],
     missing: new Set(),
     runtimeFailures: [],
     processedEvents: new Set(),
@@ -125,14 +123,14 @@ export async function createAudioPlayback({
     lastWorld: null,
   };
 
-  // An on-demand asset starts decoding the first time it is asked for. A voice
+  // Any other asset starts decoding the first time it is asked for. A voice
   // or loop retries on the next sync; a one-shot waits here until it is decoded.
   const decoding = new Set();
   const waitingOneShots = new Map();
   function decodeOnDemand(assetId) {
-    if (decoding.has(assetId)) return;
+    if (decoding.has(assetId)) return null;
     decoding.add(assetId);
-    decodeAsset(onDemand.get(assetId)).then((result) => {
+    return decodeAsset(onDemand.get(assetId)).then((result) => {
       onDemand.delete(assetId);
       decoding.delete(assetId);
       if (result.buffer) state.buffers.set(assetId, result.buffer);
@@ -142,6 +140,7 @@ export async function createAudioPlayback({
       if (result.buffer && contextUsable()) for (const play of waiting) play(result.buffer);
     });
   }
+  state.settled = Promise.all(early.map((asset) => decodeOnDemand(asset.id))).then(() => {});
   function bufferFor(assetId) {
     const buffer = state.buffers.get(assetId);
     if (buffer) return buffer;

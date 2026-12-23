@@ -102,7 +102,8 @@ export function addStartupPreloads(html,files,presentation,runtime){
  for(const name of ['content/script.luaubc','content/script-modules.luaubc'])if(files.has(name))links+=`<link rel="preload" as="fetch" crossorigin href="${name}">`;
  const found=[],seen=new Set([player]),queue=[player];
  for(const name of queue)for(const [spec,fixed]of specifiers(moduleText(files.get(name)))){const target=fixed?resolveSpecifier(name,spec):null;if(target===null||seen.has(target))continue;seen.add(target);queue.push(target);const query=spec.indexOf('?');found.push(target+(query<0?'':spec.slice(query)));}
- if((presentation.renderer_mode??'official')==='official'&&files.has(three))found.push(three);
+ if(files.has(three))found.push(three);
+ if(presentation.renderer_mode==='custom')for(const file of presentation.renderer_files??[])if(/\.m?js$/.test(file)&&files.has('content/'+file))found.push('content/'+file);
  for(const name of found)links+=`<link rel="modulepreload" href="${name}">`;
  return replace(html,tag,links+tag);
 }

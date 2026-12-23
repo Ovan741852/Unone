@@ -468,26 +468,33 @@ For navigation, compare the group elapsed_ms and loading/cache counters around
 the same user actions, and keep successful-submission, dropped-step and frame
 interval measurements separate. See [profiling](profiling.md).
 
-## Play once, and pictures arrive before the player
+## Play once, and get a loading plan to choose from
 
-A screen opened for the first time shows its pictures as they download. A recorded play
-removes that wait without a line of game code:
+How a game loads is the game's choice: everything first, group by group, or each picture when
+it is used (what happens when nothing is said). A recorded play suggests a plan:
 
 ```powershell
 node <sdk>/scripts/play-report.mjs --export <export dir> --project <project dir> --output <report.json>
 ```
 
-It opens the game in a window. Play it, then close the window. The order in which the
-pictures were first used goes into `image_order` in `player.presentation.json`; export
-again and the Web player downloads the next 48 pictures of that order at low priority,
-four at a time, from the moment the game is ready. They are decoded only when the game
-asks, so no memory budget changes. A player who skips ahead is followed. Playing again
-puts the newest order first and keeps what earlier plays reached; pictures the project no
-longer has leave the order. Use `--play <module.mjs>` to let a script play.
+It opens the game in a window. Play it, then close the window. The report lists the parts of the
+play and what each first used (`suggested_groups`, split where nothing new was needed for two
+seconds), pictures at least twice as large as they were drawn (check the sharpest screen the
+game supports before resizing) and pictures no play has shown, which may only mean that no play
+got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
 
-The tool decides nothing else. It lists what needs a judgement: pictures at least twice as
-large as they were drawn (check the sharpest screen the game supports before resizing) and
-pictures no play has shown, which may only mean that no play got that far.
+- `image_order` in `player.presentation.json`: the next Web export downloads the next 48
+  pictures of that order at low priority, four at a time, from the moment the game is ready.
+  They are decoded only when the game asks. A player who skips ahead is followed. Playing again
+  puts the newest order first and keeps what earlier plays reached.
+- the groups in `player.image-assets.json`, only when the project has none. Rename and move them
+  as you like, ask for them with `api.assets.imageGroups`, and
+  [publish the plan](#publish-after-host-integration).
+
+Use `--play <module.mjs>` to let a script play.
+
+Sounds follow the same idea: they load in the background from the start and nothing waits for
+them; one marked `on_demand` loads when it is first played.
 
 Pictures need no packing into a sheet for speed: sprites and interface pictures of up to
 eight files share one draw call, and up to 32 downloads run at once.

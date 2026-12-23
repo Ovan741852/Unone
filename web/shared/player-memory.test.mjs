@@ -73,8 +73,8 @@ test('runtime core reads the Luau heap without collecting, and null without the 
 
 test('audio reports decoded PCM bytes, or null when a buffer hides its size',async()=>{
  const context=(buffer)=>({state:'running',destination:{},createGain:()=>({gain:{value:1},connect:next=>next}),decodeAudioData:async()=>buffer});
- const make=buffer=>createAudioPlayback({assetManifest:{assets:[{id:'a',kind:'audio',source:'a.wav',encoding:{format:'wav',mime:'audio/wav',decoder:'audio'}}]},
-  audioContextFactory:()=>context(buffer),loadAssetBytes:async()=>new Uint8Array(4)});
+ const make=async buffer=>{const audio=await createAudioPlayback({assetManifest:{assets:[{id:'a',kind:'audio',source:'a.wav',encoding:{format:'wav',mime:'audio/wav',decoder:'audio'}}]},
+  audioContextFactory:()=>context(buffer),loadAssetBytes:async()=>new Uint8Array(4)});await audio.settled;return audio;};
  assert.equal((await make({length:48000,numberOfChannels:2})).report().decoded_bytes_estimate,48000*2*4);
  assert.equal((await make({decoded:4})).report().decoded_bytes_estimate,null);
 });

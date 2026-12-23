@@ -123,7 +123,12 @@ function configurePhysical(){
   routeWheel:e=>uiScroll.routeWheel(e)?'engine_ui':'game',routeCapture:e=>routeUi(e,'cancel')});
  uiScroll.setExternalInput(true);publishPhysical();
 }
-async function json(path){const r=await fetch(new URL(path,document.baseURI),{cache:'no-store'});if(!r.ok)throw Error(`CONTENT_LOAD_FAILED: ${path} (${r.status})`);return r.json();}
+// index.html asks for these files while the modules still load. An answer is used once; a failed one is asked for again.
+function content(path,options={}){
+ const early=window.unoneContent?.[path],ask=()=>fetch(new URL(path,document.baseURI),{cache:'no-store',...options});
+ if(!early)return ask();delete window.unoneContent[path];return early.then(r=>r.ok?r:ask(),ask);
+}
+async function json(path){const r=await content(path);if(!r.ok)throw Error(`CONTENT_LOAD_FAILED: ${path} (${r.status})`);return r.json();}
 // Render pass kinds from presentation render_extensions (ADR 0048): each
 // module exports createPass({THREE, renderer, id, params}) -> {draw, dispose?}.
 async function renderExtensions(list=[]){const kinds={};for(const {kind,module} of list){const loaded=await import(new URL('content/'+module,document.baseURI).href);if(typeof loaded.createPass!=='function')throw Error(`RENDER_EXTENSION_INVALID: ${module} must export createPass`);kinds[kind]=loaded.createPass;}return kinds;}
@@ -331,7 +336,7 @@ async function readImagePreloadPlan(catalog){
  if(declarations.length===0)return null;
  if(declarations.length!==1||declarations[0].getAttribute('content')!=='content/image-assets.json')throw Error('IMAGE_PRELOAD_PLAN_META_INVALID');
  if(startupAbort.signal.aborted)throw startupCancelled();
- const response=await fetch(new URL('content/image-assets.json',document.baseURI),{cache:'no-store',signal:startupAbort.signal});
+ const response=await content('content/image-assets.json',{signal:startupAbort.signal});
  if(!response.ok)throw Error(`IMAGE_PRELOAD_PLAN_LOAD_FAILED: ${response.status}`);
  if(!response.body?.getReader)throw Error('IMAGE_PRELOAD_PLAN_STREAM_REQUIRED');
  const reader=response.body.getReader(),bytes=new Uint8Array(IMAGE_PRELOAD_PLAN_MAX_BYTES);let size=0,complete=false;
@@ -433,7 +438,8 @@ async function start(){
  resourceHost=createSpriteResourceHost(renderer);resourceHost.acceptSnapshot(snapshot);
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
  startupScreen.complete('renderer');startupScreen.start('audio');
- audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI)});if(audio?.report().failures.length)throw Error(JSON.stringify(audio.report()));
+ audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI)});// Sounds arrive while the game already runs; one asked for early plays when it is there.
+ audio?.settled.then(()=>{const {failures}=audio?.report()??{failures:[]};if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(startupAbort.signal.aborted){const retiringAudio=audio;audio=null;retiringAudio?.dispose();throw startupCancelled();}
  startupScreen.complete('audio');
  await finishStartup(presentation,kind);

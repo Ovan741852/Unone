@@ -43,6 +43,7 @@ async function playback(assets, loads = []) {
       return new Uint8Array(4);
     },
   });
+  await state.settled;
   return { state, context };
 }
 
@@ -62,6 +63,24 @@ test("an on-demand asset is not decoded until something plays it", async () => {
   assert.deepEqual(loads, ["a", "b"]);
   assert.equal(started(context).length, 1, "the one-shot that asked waits for its decode");
   assert.deepEqual(state.report().missing, []);
+});
+
+test("nothing waits for the sounds; one asked for early plays when it arrives", async () => {
+  const context = fakeContext();
+  const arrive = {};
+  const state = await createAudioPlayback({
+    assetManifest: { assets: ["a", "b"].map((id) => ({ id, kind: "audio", source: id + ".wav", encoding: wav })) },
+    audioContextFactory: () => context,
+    loadAssetBytes: ({ id }) => new Promise((resolve, reject) => { arrive[id] = { resolve, reject }; }),
+  });
+  assert.deepEqual(Object.keys(arrive), ["a", "b"]);
+  state.sync({ frame: 1, audio_events: [{ kind: "play", asset: "a", frame: 1 }] });
+  assert.equal(started(context).length, 0);
+  arrive.a.resolve(new Uint8Array(4));
+  arrive.b.reject(Error("gone"));
+  await state.settled;
+  assert.equal(started(context).length, 1);
+  assert.deepEqual(state.report().failures, ["b: gone"]);
 });
 
 test("a voice plays once, follows pan and volume, and stops with its handle", async () => {
@@ -101,6 +120,7 @@ test("a browser without a panner still plays", async () => {
     audioContextFactory: () => context,
     loadAssetBytes: async () => new Uint8Array(4),
   });
+  await state.settled;
   state.sync({ frame: 1, audio_events: [{ kind: "play", asset: "a", handle: "h", pan: 1 }] });
   assert.equal(started(context).length, 1);
 });
