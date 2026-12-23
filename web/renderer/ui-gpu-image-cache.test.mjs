@@ -13,19 +13,19 @@ async function fixture({policy={max_idle_bytes:32},pinDecoded=false,failUpload=f
  let loads=0,closes=0,uploads=0,scene=null,broker,catalog,scopeRead=null;const textures=new Set(),pins=[];
  function replace(){catalog=createAssetCatalog({assets:[A,B,C].map(id=>({id,kind:'texture2d',source:id+'.png'}))});broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>a.id,loadImage:async id=>{loads++;return {id,width:2,height:2,close(){closes++;}};},unusedMaxBytes:0,unusedMaxEntries:0});return broker;}
  replace();const brokers=[broker],cache=createTextureCachePolicy(new Map(),policy);
- const renderer={autoClear:true,capabilities:{maxTextureSize:4096},getDrawingBufferSize:v=>v.set(100,100),getPixelRatio:()=>1,getContext:()=>({isContextLost:()=>false}),getScissorTest:()=>false,getRenderTarget:()=>null,getViewport:v=>v.set(0,0,100,100),setRenderTarget(){},setScissorTest(){},setViewport(){},compile(){},properties:{get:()=>({currentProgram:{getUniforms(){}}})},initTexture(t){if(failUpload)throw Error('UPLOAD_FAILED');if(!textures.has(t)){textures.add(t);uploads++;}},render(s){scene=s;for(const m of s.children)if(m.visible){const t=m.material.uniforms.uiTexture.value;if(!t.isDataTexture&&!textures.has(t))this.initTexture(t);}}};
- const gpu=createGpuUi(THREE,renderer,{textureCache:cache,getImageAssets:()=>broker,getAssetCatalog:()=>{scopeRead?.();return catalog;}}),canvas=createCanvasUi(null,{getPresenter:()=>gpu,acquireAsset:id=>broker.acquire(id)});
+ const renderer={autoClear:true,capabilities:{maxTextureSize:4096},getDrawingBufferSize:v=>v.set(100,100),getPixelRatio:()=>1,getContext:()=>({isContextLost:()=>false}),getScissorTest:()=>false,getRenderTarget:()=>null,getViewport:v=>v.set(0,0,100,100),setRenderTarget(){},setScissorTest(){},setViewport(){},compile(){},properties:{get:()=>({currentProgram:{getUniforms(){}}})},initTexture(t){if(failUpload)throw Error('UPLOAD_FAILED');if(!textures.has(t)){textures.add(t);uploads++;}},render(s){scene=s;for(const m of s.children)if(m.visible){const t=m.material.uniforms.uiTextures.value[0];if(!t.isDataTexture&&!textures.has(t))this.initTexture(t);}}};
+ const gpu=createGpuUi(THREE,renderer,{texturesPerDraw:1,textureCache:cache,getImageAssets:()=>broker,getAssetCatalog:()=>{scopeRead?.();return catalog;}}),canvas=createCanvasUi(null,{getPresenter:()=>gpu,acquireAsset:id=>broker.acquire(id)});
  if(pinDecoded){const lease=broker.acquire(A);await lease.promise;pins.push(lease);}
  let frame=0;const draw=ids=>{cache.begin();cache.sweep();return canvas.draw({world:{frame:++frame,ui:tree(ids)}});};
  const directNodes=(nodes,images,imageError=()=>{})=>gpu.draw({nodes,images,batches:new Map(),scale:1,changed:true,identity:'fixture',hasText:()=>false,imageError});
  const direct=(ids,images)=>directNodes(ids.map(node),images);
- return {gpu,canvas,cache,renderer,draw,direct,directNodes,onScopeRead:fn=>scopeRead=fn,get catalog(){return catalog;},get broker(){return broker;},get meshes(){return scene?.children??[];},get image(){return scene?.children.find(m=>m.visible)?.material.uniforms.uiTexture.value;},counts:()=>({loads,closes,uploads}),replace(){const b=replace();brokers.push(b);return b;},
+ return {gpu,canvas,cache,renderer,draw,direct,directNodes,onScopeRead:fn=>scopeRead=fn,get catalog(){return catalog;},get broker(){return broker;},get meshes(){return scene?.children??[];},get image(){return scene?.children.find(m=>m.visible)?.material.uniforms.uiTextures.value[0];},counts:()=>({loads,closes,uploads}),replace(){const b=replace();brokers.push(b);return b;},
   async warm(ids=[A]){draw(ids);await canvas.ready();return draw(ids);},dispose(){canvas.dispose();gpu.dispose();cache.clear();for(const p of pins)p.release();for(const b of brokers)b.dispose();}};
 }
 
 test('official UI owner retains ready pixels across a composition release instead of causing another cold load',async()=>{
  const f=await fixture();try{
-  assert.equal((await f.warm()).status,'completed');const mesh=f.meshes[0],texture=f.image;f.draw([]);assert.equal(mesh.visible,false);assert.notEqual(mesh.material.uniforms.uiTexture.value,texture);
+  assert.equal((await f.warm()).status,'completed');const mesh=f.meshes[0],texture=f.image;f.draw([]);assert.equal(mesh.visible,false);assert.notEqual(mesh.material.uniforms.uiTextures.value[0],texture);
   assert.equal(f.counts().closes,0,'The independent GPU owner must protect decoded pixels after Canvas releases');
   assert.equal(f.broker.report().active_entries,1);assert.equal(f.draw([A]).status,'completed');assert.equal(f.counts().loads,1);
  }finally{f.dispose();}
@@ -101,7 +101,7 @@ test('upload failure releases the independent lease and cannot publish an untrac
 
 test('context/clear retirement unpublishes owners before callbacks, attempts all, and preserves separate Canvas pixels',async()=>{
  const f=await fixture();try{
-  await f.warm([A,B]);const textures=f.meshes.map(m=>m.material.uniforms.uiTexture.value);let disposed=0;
+  await f.warm([A,B]);const textures=f.meshes.map(m=>m.material.uniforms.uiTextures.value[0]);let disposed=0;
   for(const texture of textures)texture.addEventListener('dispose',()=>{disposed++;assert.equal(f.gpu.metrics().image_textures,0);assert.throws(()=>f.direct([],new Map()),/RETIRING/);if(disposed===1)throw Error('FIRST_DISPOSE_FAILED');});
   assert.throws(()=>f.gpu.contextLost(),/FIRST_DISPOSE_FAILED/);assert.equal(disposed,2);assert.equal(f.cache.metrics().entries,0);assert.equal(f.gpu.metrics().image_active_owners,0);assert.equal(f.gpu.metrics().image_cached_owners,0);assert.equal(f.counts().closes,0);
   assert.equal(f.draw([A,B]).status,'completed');assert.equal(f.counts().loads,2);assert.equal(f.gpu.metrics().image_texture_builds,4);

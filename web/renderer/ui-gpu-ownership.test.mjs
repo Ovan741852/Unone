@@ -15,7 +15,7 @@ async function fixture({maxTextureSize=8,uiTextAtlasSize,bufferSize=64,atlasNow}
  const renderer={autoClear:true,capabilities:{maxTextureSize},getDrawingBufferSize:v=>v.set(bufferSize,bufferSize),getPixelRatio:()=>1,
   getContext:()=>gl,state:{bindTexture(){}},properties:{get:texture=>({__webglTexture:texture})},getScissorTest:()=>false,getRenderTarget:()=>null,getViewport:v=>v.set(0,0,64,64),
   setRenderTarget(){},setScissorTest(){},setViewport(){},initTexture(){},render(value){scene=value;renders++;}};
- const ui=createGpuUi(THREE,renderer,{createSurface,uiTextAtlasSize,...(atlasNow?{atlasNow}:{})});
+ const ui=createGpuUi(THREE,renderer,{texturesPerDraw:1,createSurface,uiTextAtlasSize,...(atlasNow?{atlasNow}:{})});
  const image=id=>({kind:'image',id,asset:id,fit:'stretch',rect:{x:0,y:0,width:10,height:10}});
  // 16px wide against an 8px atlas forces the real dedicated-text path.
  const text=(value='old')=>({kind:'text',id:'label',text:value,rect:{x:0,y:25,width:25,height:25}});
@@ -23,7 +23,7 @@ async function fixture({maxTextureSize=8,uiTextAtlasSize,bufferSize=64,atlasNow}
  return {ui,renderer,broker,images,leases,closed,surfaces,image,text,draw,get renders(){return renders;},get meshes(){return scene?.children??[];},failPaint(){failPaint=true;},allowPaint(){failPaint=false;},
   dispose(){ui.dispose();for(const lease of leases)lease.release();broker.dispose();}};
 }
-const sampler=mesh=>mesh.material.uniforms.uiTexture.value;
+const sampler=mesh=>mesh.material.uniforms.uiTextures.value[0];
 function watch(texture){let count=0;texture.addEventListener('dispose',()=>count++);return ()=>count;}
 
 test('small text starts with 1024 pages and explicit sizes are respected',async()=>{

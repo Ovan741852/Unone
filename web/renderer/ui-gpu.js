@@ -1,7 +1,8 @@
 // Official game UI on the three.js WebGL pipeline: the render pipeline's `ui`
 // stage, drawn into the same frame as the world. One instanced quad shader
 // draws boxes, borders, images, 9-slices, image batches and text in painter
-// order; quads split into draw calls only where their texture changes.
+// order. One draw call samples up to MAX_TEXTURES textures, so quads split only
+// where one more would not fit: art and labels may alternate freely.
 // The browser font engine rasterizes each text block once into an atlas page
 // (a glyph resource, like a decoded image); every pixel on screen is drawn by
 // three.js. Geometry is rebuilt only when the composition changes; unchanged
@@ -14,14 +15,15 @@ import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
 import {nameTexture} from './image-fit.js';
 
-const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
+const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,MAX_TEXTURES=8,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
 // Pixel space is the drawing buffer, y down. uiOrigin = origin.xy + x axis,
-// uiAxis = y axis; axes carry image-batch affine transforms and reflection.
+// uiAxis.xy = y axis; axes carry image-batch affine transforms and reflection.
+// uiAxis.z = which of the draw call's textures the quad samples.
 const VERTEX=`attribute vec4 uiOrigin;attribute vec4 uiAxis;attribute vec4 uiUv;attribute vec4 uiColor;attribute vec4 uiBorder;attribute vec4 uiBox;attribute vec4 uiParams;attribute vec4 uiClip;
 uniform vec2 uiSize;
-varying vec2 vPixel;varying vec2 vUv;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
+varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
 void main(){vec2 corner=position.xy;vec2 pixel=uiOrigin.xy+corner.x*uiOrigin.zw+corner.y*uiAxis.xy;
-vPixel=pixel;vUv=mix(uiUv.xy,uiUv.zw,corner);vColor=uiColor;vBorder=uiBorder;vBox=uiBox;vParams=uiParams;vClip=uiClip;
+vPixel=pixel;vTexture=uiAxis.z;vUv=mix(uiUv.xy,uiUv.zw,corner);vColor=uiColor;vBorder=uiBorder;vBox=uiBox;vParams=uiParams;vClip=uiClip;
 gl_Position=vec4(pixel.x/uiSize.x*2.0-1.0,1.0-pixel.y/uiSize.y*2.0,0.0,1.0);}`;
 // Modes: 0 rounded fill, 1 rounded border ring (Canvas stroke on the half-width
 // inset path), 2 premultiplied texture clipped to the rounded box, 3 texture
@@ -29,8 +31,13 @@ gl_Position=vec4(pixel.x/uiSize.x*2.0-1.0,1.0-pixel.y/uiSize.y*2.0,0.0,1.0);}`;
 // sample's rgb by uiColor.rgb (an image-batch quad tint; white for every other
 // image and text quad) and the whole sample by uiColor.a. Output is
 // premultiplied sRGB, blended like the browser composites a 2D layer.
-const FRAGMENT=`uniform sampler2D uiTexture;
-varying vec2 vPixel;varying vec2 vUv;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
+// GLSL ES indexes a sampler array only by a constant, so the choice is a branch.
+const SAMPLE=Array.from({length:MAX_TEXTURES},(_,i)=>`${i===MAX_TEXTURES-1?'':`if(vTexture<${i}.5)`}return texture2D(uiTextures[${i}],vUv);`).join('\n ');
+const FRAGMENT=`uniform sampler2D uiTextures[${MAX_TEXTURES}];
+varying vec2 vPixel;varying vec2 vUv;varying float vTexture;varying vec4 vColor;varying vec4 vBorder;varying vec4 vBox;varying vec4 vParams;varying vec4 vClip;
+vec4 sampled(){
+ ${SAMPLE}
+}
 float roundedBox(vec2 p,vec4 b,float r){vec2 h=b.zw*0.5;r=clamp(r,0.0,min(h.x,h.y));vec2 q=abs(p-(b.xy+h))-h+r;return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}
 float coverage(vec4 b,float r){return clamp(0.5-roundedBox(vPixel,b,r),0.0,1.0);}
 void main(){
@@ -40,7 +47,7 @@ void main(){
  else if(mode<1.5){float w=vParams.y;vec4 inner=vec4(vBox.xy+w,vBox.zw-2.0*w);
   float hole=inner.z>0.0&&inner.w>0.0?coverage(inner,max(0.0,vParams.x-w)):0.0;
   color=vec4(vBorder.rgb,1.0)*vBorder.a*coverage(vBox,vParams.x)*(1.0-hole);}
- else{color=texture2D(uiTexture,vUv)*vec4(vColor.rgb,1.0)*vColor.a;if(mode<2.5)color*=coverage(vBox,vParams.x);}
+ else{color=sampled()*vec4(vColor.rgb,1.0)*vColor.a;if(mode<2.5)color*=coverage(vBox,vParams.x);}
  gl_FragColor=color*vParams.w;
 }`;
 const DATA_TEXTURE_ASSET='data-texture://';
@@ -56,7 +63,7 @@ const textRasterContent=node=>JSON.stringify([node.kind,node.text,node.placehold
 // quantum is much smaller than a visible antialiasing phase change.
 const rasterPhaseKey=value=>Math.round(value*1e7)/1e7;
 
-export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,atlasNow=()=>performance.now()}={}){
+export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,texturesPerDraw=MAX_TEXTURES,atlasNow=()=>performance.now()}={}){
  const requestedAtlasSize=parseUiTextAtlasSize(uiTextAtlasSize);
  const scene=new THREE.Scene(),camera=new THREE.Camera(),size=new THREE.Vector2(),uiSize=new THREE.Vector2(1,1),viewport=new THREE.Vector4(),at=new THREE.Vector2();
  const quadPositions=new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),quadIndex=new Uint16Array([0,1,2,0,2,3]);
@@ -90,21 +97,29 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
  }
 
  function material(){
-  return new THREE.ShaderMaterial({vertexShader:VERTEX,fragmentShader:FRAGMENT,uniforms:{uiSize:{value:uiSize},uiTexture:{value:white}},
+  return new THREE.ShaderMaterial({vertexShader:VERTEX,fragmentShader:FRAGMENT,uniforms:{uiSize:{value:uiSize},uiTextures:{value:Array(MAX_TEXTURES).fill(white)}},
    transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,blending:THREE.CustomBlending,
    blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor});
  }
- function bindRun(run,texture){
-  const old=run.texture;if(old===texture)return;
-  const owners=textureRuns.get(old);if(owners){owners.delete(run);if(!owners.size)textureRuns.delete(old);}
-  if(old&&run.mesh.material.map===old)run.mesh.material.map=null;
-  run.texture=texture;run.mesh.material.uniforms.uiTexture.value=texture;
-  if(texture!==white){let next=textureRuns.get(texture);if(!next)textureRuns.set(texture,next=new Set());next.add(run);}
+ // Unused units repeat the first texture: no unit samples a retired one, and nothing extra is bound.
+ function release(run,texture){if(run.mesh.material.map===texture)run.mesh.material.map=null;}
+ function bindRun(run,textures){
+  const bound=run.mesh.material.uniforms.uiTextures.value,first=textures[0]??white;let changed=false;
+  for(let k=0;k<MAX_TEXTURES;k++){const next=textures[k]??first;if(bound[k]!==next){bound[k]=next;changed=true;}}
+  if(!changed)return;
+  for(const old of run.textures)if(!bound.includes(old)){release(run,old);const owners=textureRuns.get(old);owners?.delete(run);if(owners&&!owners.size)textureRuns.delete(old);}
+  run.textures.clear();
+  for(const texture of bound)if(texture!==white){run.textures.add(texture);let owners=textureRuns.get(texture);if(!owners)textureRuns.set(texture,owners=new Set());owners.add(run);}
  }
  function retireTexture(texture){
   // Reusable hidden runs must not retain a retired image/canvas. Track their
   // bindings so retirement visits only the actual owners, not every run.
-  const owners=textureRuns.get(texture);if(owners)for(const run of owners)bindRun(run,white);
+  // Its unit turns white in place: the run's other textures keep their numbers.
+  const owners=textureRuns.get(texture);textureRuns.delete(texture);
+  if(owners)for(const run of owners){
+   const bound=run.mesh.material.uniforms.uiTextures.value;run.textures.delete(texture);release(run,texture);
+   for(let k=0;k<MAX_TEXTURES;k++)if(bound[k]===texture)bound[k]=white;
+  }
   texture.dispose();
  }
  function runAt(i,needed){
@@ -116,7 +131,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   ATTRIBUTES.forEach((name,k)=>geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,4,k*4)));
   if(r){r.geometry.dispose();r.mesh.geometry=geometry;Object.assign(r,{geometry,buffer,capacity});return r;}
   const mesh=new THREE.Mesh(geometry,material());mesh.frustumCulled=false;mesh.renderOrder=i;scene.add(mesh);
-  r={mesh,geometry,buffer,capacity};runs[i]=r;return r;
+  r={mesh,geometry,buffer,capacity,textures:new Set()};runs[i]=r;return r;
  }
 
  // Text atlas: shelf-packed pages, one slot per text node id so a changing
@@ -314,19 +329,20 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   placeText(requests);
   if(disposed||retiring||epoch!==imageEpoch)throw Error('UI_IMAGE_RESOURCE_CANCELLED');
   for(const [image,texture]of imageTextures)if(!usedImages.has(image)){imageTextures.delete(image);retireTexture(texture);}
-  // Pack quads in painter order; a draw call ends only where the texture changes.
+  // Pack quads in painter order; a draw call ends only where its texture units run out.
   if(data.length<prims.length*STRIDE)data=new Float32Array(capacityFor(prims.length)*STRIDE);
   const groups=[],activeAtlasPages=new Set();let group=null;count=0;
   for(const p of prims){
    const texture=p.text?p.text.texture:p.texture;if(p.text&&!texture)continue;
    if(p.text&&p.text.slot?.page?.texture===texture)activeAtlasPages.add(p.text.slot.page);
-   if(!group||(texture&&group.texture&&texture!==group.texture)){group={texture:null,start:count,count:0};groups.push(group);}
-   if(texture)group.texture=texture;
+   let unit=texture&&group?group.textures.indexOf(texture):0;
+   if(!group||(unit<0&&group.textures.length>=texturesPerDraw)){group={textures:[],start:count,count:0};groups.push(group);unit=texture?-1:0;}
+   if(unit<0){unit=group.textures.length;group.textures.push(texture);}
    if(imageFit?.active&&p.texture)imageFit.ui(p.texture,p.axisX,p.axisY,p.uv);
    const uv=p.text?p.text.uv:p.uv,o=count*STRIDE,c=p.color,b=p.border,box=p.box,clip=p.clip;
    // Write the 32 floats in place: an array literal per quad was most of this loop's garbage.
    const d=data;
-   d[o]=p.origin[0];d[o+1]=p.origin[1];d[o+2]=p.axisX[0];d[o+3]=p.axisX[1];d[o+4]=p.axisY[0];d[o+5]=p.axisY[1];d[o+6]=0;d[o+7]=0;
+   d[o]=p.origin[0];d[o+1]=p.origin[1];d[o+2]=p.axisX[0];d[o+3]=p.axisX[1];d[o+4]=p.axisY[0];d[o+5]=p.axisY[1];d[o+6]=unit;d[o+7]=0;
    d[o+8]=uv[0];d[o+9]=uv[1];d[o+10]=uv[2];d[o+11]=uv[3];d[o+12]=c[0];d[o+13]=c[1];d[o+14]=c[2];d[o+15]=c[3];
    d[o+16]=b[0];d[o+17]=b[1];d[o+18]=b[2];d[o+19]=b[3];d[o+20]=box[0];d[o+21]=box[1];d[o+22]=box[2];d[o+23]=box[3];
    d[o+24]=p.radius;d[o+25]=p.width;d[o+26]=p.mode;d[o+27]=p.opacity;d[o+28]=clip[0];d[o+29]=clip[1];d[o+30]=clip[2];d[o+31]=clip[3];
@@ -334,8 +350,8 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   }
   groups.forEach((g,i)=>{const r=runAt(i,g.count);r.buffer.array.set(data.subarray(g.start*STRIDE,(g.start+g.count)*STRIDE));
    r.buffer.clearUpdateRanges();r.buffer.addUpdateRange(0,g.count*STRIDE);r.buffer.needsUpdate=true;
-   r.geometry.instanceCount=g.count;bindRun(r,g.texture??white);r.mesh.visible=g.count>0;});
-  for(let i=groups.length;i<runs.length;i++){bindRun(runs[i],white);runs[i].mesh.visible=false;}
+   r.geometry.instanceCount=g.count;bindRun(r,g.textures);r.mesh.visible=g.count>0;});
+  for(let i=groups.length;i<runs.length;i++){bindRun(runs[i],[]);runs[i].mesh.visible=false;}
   for(const owner of imageOwners.values())if(owner.active&&!usedImages.has(owner))imageActiveState(owner,false);
   const atlasTime=atlasNow();
   for(const page of pages){if(activeAtlasPages.has(page))page.idleSince=null;else if(page.idleSince===null)page.idleSince=atlasTime;}
@@ -345,7 +361,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
 
  function clear(){
   if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');const oldRuns=runs.splice(0),oldPages=pages.splice(0),oldDedicated=[...dedicated.values()],oldImages=[...imageTextures.values()];dedicated.clear();imageTextures.clear();slots.clear();
-  retiring=true;let failure;try{for(const r of oldRuns){bindRun(r,white);scene.remove(r.mesh);}textureRuns.clear();
+  retiring=true;let failure;try{for(const r of oldRuns){bindRun(r,[]);scene.remove(r.mesh);}textureRuns.clear();
    try{clearImageOwners();}catch(error){failure??=error;}
    for(const [values,fn]of [[oldRuns,r=>{try{r.geometry.dispose();}finally{r.mesh.material.dispose();}}],[oldPages,p=>retireTexture(p.texture)],[oldDedicated,p=>retireTexture(p.texture)],[oldImages,retireTexture]])try{attemptAll(values,fn);}catch(error){failure??=error;}
   }finally{retiring=false;imageCatalog=imageBroker=imageSpecs=null;scratchTexture?.dispose();scratchTexture=null;count=drawRuns=wasted=0;width=height=atlasSize=0;nextAtlasSweep=0;retryTextAfterRetirement=false;stale=true;}if(failure)throw failure;

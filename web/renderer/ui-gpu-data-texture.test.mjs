@@ -15,7 +15,7 @@ function fixture(textures){
     setRenderTarget(){},setScissorTest(){},setViewport(){},compile(){},properties:{get:()=>({currentProgram:{getUniforms(){}}})},
     initTexture(){},render(s){scene=s;}};
   const gpu=createGpuUi(THREE,renderer,{dataTextures:textures});
-  return {gpu,get scene(){return scene;},get drawn(){return scene?.children.find(mesh=>mesh.visible)?.material.uniforms.uiTexture.value??null;},
+  return {gpu,get scene(){return scene;},get drawn(){return scene?.children.find(mesh=>mesh.visible)?.material.uniforms.uiTextures.value[0]??null;},
     draw(nodes,errors=[],batches=new Map()){return gpu.draw({nodes,images:new Map(),batches,scale:1,changed:true,identity:'fixture',hasText:()=>false,imageError:(_,__,error)=>errors.push(error)});}};
 }
 
@@ -28,7 +28,7 @@ test('an image-batch quad tint reaches the texture shader as uiColor.rgb while o
     const mesh=f.scene.children.find(m=>m.visible),attribute=mesh.geometry.attributes.uiColor,stride=attribute.data.stride;
     assert.equal(mesh.geometry.instanceCount,3,'both quads and the image share one texture run');
     assert.deepEqual([0,1,2].map(i=>[...attribute.data.array.slice(i*stride+attribute.offset,i*stride+attribute.offset+4)]),[[.25,.5,1,.5],[1,1,1,1],[1,1,1,1]]);
-    assert.match(mesh.material.fragmentShader,/texture2D\(uiTexture,vUv\)\*vec4\(vColor\.rgb,1\.0\)\*vColor\.a/);
+    assert.match(mesh.material.fragmentShader,/sampled\(\)\*vec4\(vColor\.rgb,1\.0\)\*vColor\.a/);
   }finally{f.gpu.dispose();}
 });
 
