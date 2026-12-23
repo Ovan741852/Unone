@@ -283,15 +283,16 @@ async function inspectRasterImage(url,options={}) {
 
 // How many header preflights and image loads may be in flight at once. Each one is mostly a network wait, so two made a
 // scene of many small images pay one round trip after another: over a real connection that queueing, not the bytes,
-// dominated start-up. Six matches what browsers allow per host on HTTP/1.1. Decoded memory is still bounded by the
+// dominated start-up, and six still held a screen of 46 images to eight round trips. HTTP/2 carries 32 at once; on
+// HTTP/1.1 the browser itself holds a host to six. Decoded memory is still bounded by the
 // scene and unused budgets, which reserve bytes before a decode starts; this only bounds how much work overlaps.
-export const IMAGE_TASK_CONCURRENCY = 6, IMAGE_TASK_CONCURRENCY_MAX = 16;
+export const IMAGE_TASK_CONCURRENCY = 32, IMAGE_TASK_CONCURRENCY_MAX = 64;
 
 // Presentation-owned decoded pixels. GPU textures/samplers remain owned by
 // their renderer. Only exact immutable catalog membership authorizes id reuse.
 export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = loadAssetImage, inspectImage = inspectPngImage,
   sceneMaxBytes = 64 * 1024 * 1024, sceneMaxEntries = 128, unusedMaxBytes = 16 * 1024 * 1024, unusedMaxEntries = 128, preloadPlan = null,
-  maxConcurrentTasks = IMAGE_TASK_CONCURRENCY } = {}) {
+  maxConcurrentTasks = IMAGE_TASK_CONCURRENCY, createAhead = null } = {}) {
   const specs = assetCatalogSpecs(catalog);
   if (typeof resolveAssetUrl !== 'function' || typeof loadImage !== 'function' || typeof inspectImage !== 'function') throw imageError('IMAGE_ASSET_BROKER_OPTIONS');
   for (const [key, value] of Object.entries({ sceneMaxBytes, sceneMaxEntries, unusedMaxBytes, unusedMaxEntries })) if (!Number.isSafeInteger(value) || value < 0) throw imageError('IMAGE_ASSET_BUDGET', key);
@@ -302,6 +303,12 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
   const authoredDimensions=id=>plan?.dimensions&&Object.hasOwn(plan.dimensions,id)?plan.dimensions[id]:null;
   // Scene preparation and groups read sizes the same way: authored plan dimensions first, then a bounded header prefix.
   const rasterInspector=inspectImage===inspectPngImage?inspectRasterImage:inspectImage;
+  // Fetches pictures before they are asked for (image-ahead.mjs) through the same URLs. An order outlives the pictures it
+  // names: one that is gone, or that is no plain picture, is refused here and passed over there.
+  const ahead = createAhead?.(async id => {
+    const asset = specFor(id); if (rasterFormat(asset) === 'ktx2') throw imageError('IMAGE_ASSET_KIND', id);
+    return resolveAssetUrl(asset);
+  });
   const entries = new Map(), imageOwners = new Map(), queue = []; let running = 0, stamp = 0, disposed = false, planEpoch = 0, planController = null, sceneLeases = new Map(), preparation = null, deferredPreparation = null, deferredSettled = Promise.resolve(null);
   let loads = 0, reuses = 0, evictions = 0, closedImages = 0, releasedBytes = 0;
   const loadTimings=[];let loadingTotalMs=0,completedLoads=0,failedLoads=0,cancelledLoads=0;
@@ -382,7 +389,7 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     entry = { id, asset, state: 'loading', image: null, error: null, bytes: 0, external: 0, scene: 0, visibleLeases: 0,
       awaitingSlot: true, visibleWaitSince: null, longestVisibleWait: null,
       stamp: ++stamp, retired: false, controller: new AbortController(), reservation,queuedAt:imageClock(),startedAt:null,url:null,imageTiming:null };
-    entries.set(id, entry); loads++;
+    entries.set(id, entry); loads++; ahead?.use(id);
     entry.promise = schedule(async () => {
       entry.startedAt=imageClock();const url = await resolveAssetUrl(asset);entry.url=String(url); if (entry.controller.signal.aborted) throw abortImageError();
       const image = await loadImage(url, { signal: entry.controller.signal, asset,onTiming:value=>{entry.imageTiming=value;} });
@@ -504,12 +511,13 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     // The latest preparation's background admission (image particles), settled: its frozen report, or null.
     deferredScene: () => deferredSettled,
     groups,
+    startAhead: () => ahead?.start(),
     report({includeTimings=false}={}) {
       let residentBytes = 0, activeBytes = 0, sceneBytes = 0, unusedBytes = 0, activeEntries = 0, sceneEntries = 0, unusedEntries = 0, loading = 0;
       for (const entry of entries.values()) { residentBytes += entry.bytes; if (entry.state === 'loading') loading++; if (entry.external) { activeEntries++; activeBytes += entry.bytes; } if (entry.scene) { sceneEntries++; sceneBytes += entry.bytes; } if (!entry.external && !entry.scene) { unusedEntries++; unusedBytes += entry.bytes; } }
-      return { catalog_generation: catalog.generation, disposed, limits, preload_plan: planSummary,groups:groups.snapshot(),loading_metrics:{visible_queue_supported:true,completed:completedLoads,failed:failedLoads,cancelled:cancelledLoads,total_elapsed_ms:loadingTotalMs,recent_capacity:128,...(includeTimings?{recent:loadTimings.slice()}:{}),scope:'Queue and image readiness wall time; load_event includes browser fetch/event wait. Resource Timing values are nullable, zero transfer is ambiguous. The HTML image loader reports decode_ms as the remaining wait after the load event; decoding may overlap the fetch.'}, resident_entries: entries.size, resident_bytes_estimate: residentBytes, active_entries: activeEntries, active_bytes_estimate: activeBytes, scene_entries: sceneEntries, scene_bytes_estimate: sceneBytes, unused_entries: unusedEntries, unused_bytes_estimate: unusedBytes, loading, active_tasks: running, queued_tasks: queue.length, loads, reuses, evictions, closed_images: closedImages, released_bytes_estimate: releasedBytes, pressure_bytes: Math.max(0, residentBytes - sceneMaxBytes - unusedMaxBytes), pressure_entries: Math.max(0, entries.size - sceneMaxEntries - unusedMaxEntries), preparation, deferred_preparation: deferredPreparation, scope: 'Decoded image RGBA estimate; scene, active and group sets may overlap. GPU textures, encoded bytes, browser copies and render targets are separate. Active leases are never evicted. closed_images counts logical final image-ownership retirement; released_bytes_estimate is retired decoded payload, not native-memory reclamation.' };
+      return { catalog_generation: catalog.generation, disposed, limits, ...(includeTimings && ahead ? { uses: ahead.uses() } : {}), preload_plan: planSummary,groups:groups.snapshot(),loading_metrics:{visible_queue_supported:true,completed:completedLoads,failed:failedLoads,cancelled:cancelledLoads,total_elapsed_ms:loadingTotalMs,recent_capacity:128,...(includeTimings?{recent:loadTimings.slice()}:{}),scope:'Queue and image readiness wall time; load_event includes browser fetch/event wait. Resource Timing values are nullable, zero transfer is ambiguous. The HTML image loader reports decode_ms as the remaining wait after the load event; decoding may overlap the fetch.'}, resident_entries: entries.size, resident_bytes_estimate: residentBytes, active_entries: activeEntries, active_bytes_estimate: activeBytes, scene_entries: sceneEntries, scene_bytes_estimate: sceneBytes, unused_entries: unusedEntries, unused_bytes_estimate: unusedBytes, loading, active_tasks: running, queued_tasks: queue.length, loads, reuses, evictions, closed_images: closedImages, released_bytes_estimate: releasedBytes, pressure_bytes: Math.max(0, residentBytes - sceneMaxBytes - unusedMaxBytes), pressure_entries: Math.max(0, entries.size - sceneMaxEntries - unusedMaxEntries), preparation, deferred_preparation: deferredPreparation, scope: 'Decoded image RGBA estimate; scene, active and group sets may overlap. GPU textures, encoded bytes, browser copies and render targets are separate. Active leases are never evicted. closed_images counts logical final image-ownership retirement; released_bytes_estimate is retired decoded payload, not native-memory reclamation.' };
     },
-    dispose() { if (disposed) return; disposed = true;groups.dispose(); metadataInspector.dispose(); planEpoch++; planController?.abort(); for (const lease of sceneLeases.values()) lease.release(); sceneLeases.clear(); for (const entry of entries.values()) if (entry.state === 'loading') entry.controller.abort(); sweep(); },
+    dispose() { if (disposed) return; disposed = true;ahead?.stop();groups.dispose(); metadataInspector.dispose(); planEpoch++; planController?.abort(); for (const lease of sceneLeases.values()) lease.release(); sceneLeases.clear(); for (const entry of entries.values()) if (entry.state === 'loading') entry.controller.abort(); sweep(); },
   });
 }
 
@@ -614,7 +622,7 @@ export function installPlayerAssetGroups(target,getBroker){
   if(!target||typeof getBroker!=='function')throw imageError('IMAGE_ASSET_GROUP_HOST_INVALID');
   if('unonePlayerAssets'in target)return ()=>{};
   const manager=()=>{const value=getBroker()?.groups;if(!value)throw imageError('IMAGE_ASSET_GROUPS_NOT_READY');return value;};
-  const api=Object.freeze({preload:name=>{try{return manager().preload(name);}catch(error){return Promise.reject(error);}},load:name=>{try{return manager().load(name);}catch(error){return Promise.reject(error);}},unload:name=>manager().unload(name),status:name=>name===undefined?api.snapshot():manager().status(name),snapshot:(options={})=>{if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(k=>k!=='includeTimings')||('includeTimings'in options&&typeof options.includeTimings!=='boolean'))throw imageError('IMAGE_ASSET_GROUP_OPTIONS_INVALID');const broker=getBroker();if(!broker)return Object.freeze({version:1,available:false,groups:Object.freeze([])});const report=broker.report(options);const loading=Object.freeze({...report.loading_metrics,...(report.loading_metrics.recent?{recent:Object.freeze(report.loading_metrics.recent)}:{})});return Object.freeze({...report.groups,loading,broker:Object.freeze({resident_entries:report.resident_entries,resident_bytes_estimate:report.resident_bytes_estimate,loading:report.loading,active_tasks:report.active_tasks,queued_tasks:report.queued_tasks,loads:report.loads,reuses:report.reuses,evictions:report.evictions})});}});
+  const api=Object.freeze({preload:name=>{try{return manager().preload(name);}catch(error){return Promise.reject(error);}},load:name=>{try{return manager().load(name);}catch(error){return Promise.reject(error);}},unload:name=>manager().unload(name),status:name=>name===undefined?api.snapshot():manager().status(name),snapshot:(options={})=>{if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(k=>k!=='includeTimings')||('includeTimings'in options&&typeof options.includeTimings!=='boolean'))throw imageError('IMAGE_ASSET_GROUP_OPTIONS_INVALID');const broker=getBroker();if(!broker)return Object.freeze({version:1,available:false,groups:Object.freeze([])});const report=broker.report(options);const loading=Object.freeze({...report.loading_metrics,...(report.loading_metrics.recent?{recent:Object.freeze(report.loading_metrics.recent)}:{})});return Object.freeze({...report.groups,...(report.uses?{uses:Object.freeze(report.uses)}:{}),loading,broker:Object.freeze({resident_entries:report.resident_entries,resident_bytes_estimate:report.resident_bytes_estimate,loading:report.loading,active_tasks:report.active_tasks,queued_tasks:report.queued_tasks,loads:report.loads,reuses:report.reuses,evictions:report.evictions})});}});
   Object.defineProperty(target,'unonePlayerAssets',{value:api,configurable:true});return ()=>{if(target.unonePlayerAssets===api)delete target.unonePlayerAssets;};
 }
 

@@ -84,6 +84,10 @@ pub struct PresentationSettings {
     /// `?unone_observations=all` and `?digest=1` restore every observation for tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_keys: Option<Vec<String>>,
+    /// Pictures in the order a recorded play first used them; the Web player downloads the next
+    /// ones before the game asks. scripts/play-report.mjs writes it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_order: Vec<String>,
 }
 
 /// What the official players show while they start: a logo over a
@@ -220,6 +224,7 @@ impl PresentationSettings {
                 coded!("OBSERVATION_KEYS_INVALID", "at most 256 distinct non-empty observation keys")
             );
         }
+        ensure!(self.image_order.len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
         projected_frame::validate(
             self.projected_material_profile,
             self.projected_raster,

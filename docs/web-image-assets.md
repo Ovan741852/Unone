@@ -225,7 +225,7 @@ const diagnostic = window.unonePlayerAssets.snapshot({includeTimings:true});
 Both preload and load prepare/decode and hold the group's shared image leases
 until unload. Preload marks an authored background warm set; load promotes that
 same set to the current retained working set. They share the broker's bounded
-queue (6 tasks at once by default), not separate decoders or caches. Load is asynchronous and does not
+queue (32 tasks at once by default), not separate decoders or caches. Load is asynchronous and does not
 block or pause simulation. Repeated pending requests for one group share one
 promise; load promotes an existing preload without reserving or decoding twice.
 
@@ -467,3 +467,27 @@ playerMetrics runtime_ready_ms and first_presented_ms plus Resource Timing.
 For navigation, compare the group elapsed_ms and loading/cache counters around
 the same user actions, and keep successful-submission, dropped-step and frame
 interval measurements separate. See [profiling](profiling.md).
+
+## Play once, and pictures arrive before the player
+
+A screen opened for the first time shows its pictures as they download. A recorded play
+removes that wait without a line of game code:
+
+```powershell
+node <sdk>/scripts/play-report.mjs --export <export dir> --project <project dir> --output <report.json>
+```
+
+It opens the game in a window. Play it, then close the window. The order in which the
+pictures were first used goes into `image_order` in `player.presentation.json`; export
+again and the Web player downloads the next 48 pictures of that order at low priority,
+four at a time, from the moment the game is ready. They are decoded only when the game
+asks, so no memory budget changes. A player who skips ahead is followed. Playing again
+puts the newest order first and keeps what earlier plays reached; pictures the project no
+longer has leave the order. Use `--play <module.mjs>` to let a script play.
+
+The tool decides nothing else. It lists what needs a judgement: pictures at least twice as
+large as they were drawn (check the sharpest screen the game supports before resizing) and
+pictures no play has shown, which may only mean that no play got that far.
+
+Pictures need no packing into a sheet for speed: sprites and interface pictures of up to
+eight files share one draw call, and up to 32 downloads run at once.

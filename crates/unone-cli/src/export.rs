@@ -2,6 +2,7 @@
 //! templates its systems use and the presentation, sealed into one
 //! content-addressed generation.
 mod content;
+mod preload;
 mod presentation;
 mod templates;
 
@@ -15,6 +16,7 @@ use std::{
 };
 
 pub(crate) use content::{content, native_shader_gate, precompile_scripts};
+use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
 pub(crate) use templates::{KTX2_FILES, WEB_FILES};
@@ -254,6 +256,8 @@ impl<'a> WebExport<'a> {
     fn player_index(&self, presentation: &crate::hosts::PresentationSettings, name: &str) -> Result<String> {
         let index = fs::read_to_string(self.repo.join("web/player/index.html"))?
             .replace("__RUNTIME_JS__", self.manifest["javascript"].as_str().unwrap());
+        let runtime = (self.manifest["javascript"].as_str().unwrap(), self.manifest["wasm"].as_str().unwrap());
+        let index = add_startup_preloads(index, &self.files, presentation, runtime)?;
         apply_startup_screen(index, presentation.startup.as_ref(), name)
     }
 }

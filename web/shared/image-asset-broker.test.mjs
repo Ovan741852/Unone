@@ -114,19 +114,19 @@ test('decoded dimensions must match the reserved scene header, including an alre
 });
 
 test('global preflight and decode work never exceeds the configured concurrent tasks',async()=>{
- const ids=['a','b','c','d','e','f','g','h','i','j'];
+ const ids=Array.from({length:40},(_,i)=>'image-'+i);
  const run=async options=>{
   let active=0,maximum=0;const pending=[];
   const enter=async value=>{active++;maximum=Math.max(maximum,active);const wait=deferred();pending.push(wait);await wait.promise;active--;return value;};
   const f=fixture(ids,{inspectImage:()=>enter({format:'png',width:2,height:2}),loadImage:(url,{asset})=>enter(image(asset.id)),...options});
   const plan=f.broker.prepareScene(scene(ids));let finished=false;plan.finally(()=>{finished=true;});
-  for(let i=0;i<60&&!finished;i++){await tick();for(const p of pending.splice(0))p.resolve();}
+  for(let i=0;i<400&&!finished;i++){await tick();for(const p of pending.splice(0))p.resolve();}
   assert.equal((await plan).ready_entries,ids.length);const limit=f.broker.report().limits.maxConcurrentTasks;f.broker.dispose();return {maximum,limit};
  };
- assert.deepEqual(await run({}),{maximum:IMAGE_TASK_CONCURRENCY,limit:IMAGE_TASK_CONCURRENCY});assert.equal(IMAGE_TASK_CONCURRENCY,6);
+ assert.deepEqual(await run({}),{maximum:IMAGE_TASK_CONCURRENCY,limit:IMAGE_TASK_CONCURRENCY});assert.equal(IMAGE_TASK_CONCURRENCY,32);
  assert.deepEqual(await run({maxConcurrentTasks:2}),{maximum:2,limit:2});
  assert.deepEqual(await run({maxConcurrentTasks:1}),{maximum:1,limit:1});
- for(const bad of [0,-1,1.5,17,'4',null])assert.throws(()=>fixture(['a'],{maxConcurrentTasks:bad}),/IMAGE_ASSET_BUDGET/,String(bad));
+ for(const bad of [0,-1,1.5,65,'4',null])assert.throws(()=>fixture(['a'],{maxConcurrentTasks:bad}),/IMAGE_ASSET_BUDGET/,String(bad));
 });
 
 test('a released pending load is cancelled and late pixels cannot repopulate or close a new generation',async()=>{

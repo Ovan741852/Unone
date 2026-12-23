@@ -115,7 +115,8 @@ fn tokens(source: &str) -> Vec<Token> {
     }
     out
 }
-fn specifiers(source: &str) -> Vec<String> {
+/// Every literal specifier, and whether the module loads it before it runs (a static import or re-export).
+fn specifiers(source: &str) -> Vec<(String, bool)> {
     let t = tokens(source);
     let mut paths = Vec::new();
     for i in 0..t.len() {
@@ -123,12 +124,12 @@ fn specifiers(source: &str) -> Vec<String> {
         let export = name(t.get(i), "export") && (punct(t.get(i + 1), b'{') || punct(t.get(i + 1), b'*'));
         if import || export {
             if let Some(Token::Text(path)) = t.get(i + 1) {
-                paths.push(path.clone());
+                paths.push((path.clone(), true));
                 continue;
             }
             if import && punct(t.get(i + 1), b'(') {
                 if let Some(Token::Text(path)) = t.get(i + 2) {
-                    paths.push(path.clone());
+                    paths.push((path.clone(), false));
                 }
                 continue;
             }
@@ -141,7 +142,7 @@ fn specifiers(source: &str) -> Vec<String> {
                 }
                 if name(t.get(j), "from") {
                     if let Some(Token::Text(path)) = t.get(j + 1) {
-                        paths.push(path.clone());
+                        paths.push((path.clone(), true));
                     }
                     break;
                 }
@@ -158,7 +159,7 @@ fn specifiers(source: &str) -> Vec<String> {
             && name(t.get(i + 9), "url")
             && let Some(Token::Text(path)) = t.get(i + 3)
         {
-            paths.push(path.clone());
+            paths.push((path.clone(), false));
         }
     }
     paths
@@ -191,7 +192,7 @@ pub(crate) fn validate(files: &[(String, Vec<u8>)]) -> Result<usize> {
             continue;
         }
         let source = std::str::from_utf8(bytes)?;
-        for specifier in specifiers(source) {
+        for (specifier, _) in specifiers(source) {
             if let Some(target) = resolve(path, &specifier)? {
                 if !available.contains(target.as_str()) {
                     bail!(coded!("WEB_MODULE_DEPENDENCY_MISSING", "{path} -> {specifier} ({target})"));
@@ -201,6 +202,29 @@ pub(crate) fn validate(files: &[(String, Vec<u8>)]) -> Result<usize> {
         }
     }
     Ok(edges)
+}
+
+/// The modules `entry` loads before it runs, nearest first and without `entry`. A query stays on
+/// the path: the browser keys its module map by the whole URL.
+pub(crate) fn static_graph(files: &[(String, Vec<u8>)], entry: &str) -> Result<Vec<String>> {
+    let mut found: Vec<String> = Vec::new();
+    let mut seen = BTreeSet::from([entry.to_owned()]);
+    let mut next = 0;
+    let mut path = entry.to_owned();
+    loop {
+        let bytes = files.iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.as_slice()).unwrap_or_default();
+        for (specifier, fixed) in specifiers(std::str::from_utf8(bytes)?) {
+            if let (true, Some(target)) = (fixed, resolve(&path, &specifier)?)
+                && seen.insert(target.clone())
+            {
+                let query = specifier.find('?').map_or("", |at| &specifier[at..]);
+                found.push(format!("{target}{query}"));
+            }
+        }
+        let Some(url) = found.get(next) else { return Ok(found) };
+        path = url.split('?').next().unwrap().to_owned();
+        next += 1;
+    }
 }
 
 #[cfg(test)]

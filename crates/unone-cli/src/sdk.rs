@@ -801,6 +801,7 @@ mod tests {
             "scripts/web-export-content.mjs",
             "scripts/web-export-validate-worker.mjs",
             "scripts/measure-web-export.mjs",
+            "scripts/play-report.mjs",
             "scripts/measure-web-scenario.mjs",
             "scripts/web-bundle-trace.mjs",
             "examples/spatial-diagnostics/README.md",

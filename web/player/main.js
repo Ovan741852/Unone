@@ -12,6 +12,7 @@ import {createOrderedPhysicalQueue} from '../shared/ordered-physical-queue.mjs';
 import {createOrderedPhysicalRouter} from '../shared/ordered-physical-router.mjs';
 import {createAsyncScheduler} from '../shared/async-scheduler.mjs';
 import {createRuntimeBackend} from '../shared/runtime-backend.mjs';
+import {createImageAhead} from '../shared/image-ahead.mjs';
 import {prefetchRuntime} from '../shared/runtime-core.mjs';
 import {createSpriteResourceHost} from '../shared/sprite-resource-host.mjs';
 import {createImageGroupHost} from '../shared/image-group-host.mjs';
@@ -381,7 +382,7 @@ async function start(){
  if(startupAbort.signal.aborted)throw startupCancelled();
  imagePreloadPlan=preloadPlan;
  installKtx2Images(KTX2_IMAGE_SUPPORT);
- imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan});
+ imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>createImageAhead({order:presentation.image_order,urlFor})});
  // Game requests (api.assets.imageGroups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable});
  // Scene declarations own future render dependencies, including hidden sprites.
@@ -436,6 +437,7 @@ async function start(){
  if(startupAbort.signal.aborted){const retiringAudio=audio;audio=null;retiringAudio?.dispose();throw startupCancelled();}
  startupScreen.complete('audio');
  await finishStartup(presentation,kind);
+ imageAssets.startAhead();
 }
 // A canvas whose box has no size (collapsed mid-gesture, a pane still opening) maps pointers through the last box it
 // had, kept on the canvas (these functions also run on their own), so a release still lands as a release where the

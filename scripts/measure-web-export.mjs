@@ -468,7 +468,7 @@ export function browserArgs({profileDir,headed,viewport}){
   `--window-size=${viewport.width},${viewport.height}`,'about:blank'];
 }
 
-async function launchBrowser(executable,options){
+export async function launchBrowser(executable,options){
  const profileDir=await mkdtemp(path.join(os.tmpdir(),'unone-measure-'));
  const args=browserArgs({profileDir,headed:options.headed,viewport:options.viewport});
  // On Windows msedge.exe can hand the profile to a browser process of its own and exit at once,
