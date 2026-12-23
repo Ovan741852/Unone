@@ -32,13 +32,15 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
  }
  return Object.freeze({
   use(id){if(used.has(id))return;used.add(id);furthest=Math.max(furthest,place.get(id)??-1);},
-  /** The address to decode `id` from: the kept file, or `url` itself when the file cannot be fetched. */
-  async open(id,url){
+  /** The address to decode `id` from: the kept file, or `url` itself when the file cannot be fetched. An abort ends
+   * the wait at once, not the download: the file is kept for the next time. */
+  async open(id,url,signal){
    const file=files.get(id);if(file){files.delete(id);files.set(id,file);return file.url;}
    // The page asked for these with <link rel="preload" as="image">, which only an image request picks up.
    if(named.delete(id)&&!coming.has(id))return url;
    wanted++;
-   try{return await download(id,url,'high');}catch{return url;}finally{wanted--;pump();}
+   let gone;const left=new Promise(done=>{gone=()=>done(url);signal?.addEventListener('abort',gone,{once:true});});
+   try{return await Promise.race([download(id,url,'high').catch(()=>url),left]);}finally{signal?.removeEventListener('abort',gone);wanted--;pump();}
   },
   start(){started=true;pump();},
   stop(){started=false;stopper.abort();for(const file of files.values())revokeUrl(file.url);files.clear();bytes=0;},

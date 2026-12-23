@@ -414,7 +414,7 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     entry.promise = schedule(async () => {
       entry.startedAt=imageClock();const url = await resolveAssetUrl(asset);entry.url=String(url); if (entry.controller.signal.aborted) throw abortImageError();
       // A store of downloaded files (image-files.mjs) answers with its own copy.
-      const file = ahead?.open ? await ahead.open(id, url) : url; if (entry.controller.signal.aborted) throw abortImageError();
+      const file = ahead?.open ? await ahead.open(id, url, entry.controller.signal) : url; if (entry.controller.signal.aborted) throw abortImageError();
       const image = await loadImage(file, { signal: entry.controller.signal, asset,onTiming:value=>{entry.imageTiming=value;} });
       if (!image || typeof image !== 'object') throw imageError('IMAGE_ASSET_INVALID', id);
       ownImage(image);

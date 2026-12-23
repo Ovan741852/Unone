@@ -19,6 +19,10 @@ test('what the game asks for goes alone, and shares a download already on its wa
  waits.get('/p0')();await settle();assert.equal(asked.length,3,'nothing new beside the game');
  waits.get('/p1')();waits.get('/p5')();await mine;assert.equal(await same,'blob:/p1');await settle();assert.deepEqual(asked.slice(3),['/p2','/p3']);
 });
+test('a page that is left stops waiting at once, and its file is still kept',async()=>{
+ let arrive;const {files}=fixture({fetchFile:url=>new Promise(done=>{arrive=()=>done({id:url.slice(1),size:10});})}),left=new AbortController();
+ const waiting=files.open('p3','/p3',left.signal);await settle();left.abort();assert.equal(await waiting,'/p3');arrive();await settle();assert.equal(await files.open('p3','/p3'),'blob:p3');
+});
 test('the room is a limit: ahead work stops at it, and the game pushes out what it used longest ago',async()=>{
  const {files,asked,revoked}=fixture({maxBytes:30,tasks:1});files.start();await settle();assert.deepEqual(asked,['p0','p1','p2']);
  await files.open('p0','/p0');await files.open('p7','/p7');await settle();assert.deepEqual(revoked,['blob:p1']);assert.equal(files.report().bytes,30);assert.equal(asked.length,4);
