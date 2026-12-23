@@ -97,7 +97,7 @@ function installGlobals() {
   return ()=>restore.forEach(fn=>fn());
 }
 
-async function adapter(t) {
+async function adapter(t,lens={}) {
   const restore=installGlobals();
   const core=new URL('../vendor/three/three.core.js',import.meta.url).href;
   const module=`export * from ${JSON.stringify(core)};import {Texture} from ${JSON.stringify(core)};
@@ -110,7 +110,7 @@ async function adapter(t) {
     getAssetManifest:()=>({assets:[{id:'texture://test',kind:'texture2d',source:'fixture.png'}]}),
     loadAssetUrl:async()=>'data:image/png;base64,fixture',beforeRender:value=>{context=value;}});
   const world={entities:{image:{id:'image',transform:{x:0,y:0},sprite:{asset:'texture://test'}}},
-    camera3d:{position:{x:3,y:7,z:9},target:{x:-1,y:2,z:0},fov_degrees:46}};
+    camera3d:{position:{x:3,y:7,z:9},target:{x:-1,y:2,z:0},fov_degrees:46,...lens}};
   renderer.draw({world});await renderer.ready();renderer.draw({world});
   t.after(()=>{renderer.dispose();restore();});
   return {context,world};
@@ -128,14 +128,14 @@ test('official host texture sampling matches native nearest clamp and one mip',a
   assert.equal(texture.colorSpace,THREE.SRGBColorSpace);assert.equal(texture.flipY,true);
 });
 
-test('perspective basis, near/far and projected XYZ match native View',async t=>{
-  const source=native('lod.rs');assert.ok(source.includes('norm([-f[2], 0., f[0]])'));
+for(const [name,up] of [['y',undefined],['z',{x:0,y:0,z:1}],['a slanted direction',{x:.3,y:.2,z:2}]])test(`perspective basis with ${name} up, near/far and projected XYZ match native View`,async t=>{
+  const source=native('lod.rs').replaceAll(/\s+/g,' ');assert.ok(source.includes('f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]'));
   assert.ok(source.includes('0.1,'));assert.ok(source.includes('10000.'));
-  const {context,world}=await adapter(t),camera=context.camera3d;
+  const {context,world}=await adapter(t,up&&{up}),camera=context.camera3d;
   assert.equal(camera.near,0.1);assert.equal(camera.far,10000);
   const p=world.camera3d.position,target=world.camera3d.target;
   const f=new THREE.Vector3(target.x-p.x,target.y-p.y,target.z-p.z).normalize();
-  const r=new THREE.Vector3(-f.z,0,f.x).normalize(),u=new THREE.Vector3().crossVectors(r,f);
+  const r=new THREE.Vector3().crossVectors(f,up?new THREE.Vector3(up.x,up.y,up.z):new THREE.Vector3(0,1,0)).normalize(),u=new THREE.Vector3().crossVectors(r,f);
   const tan=Math.tan(world.camera3d.fov_degrees*Math.PI/360);
   for(const point of [[0,0,0],[1,2,3],[-5,0,7]]) {
     const d=new THREE.Vector3(...point).sub(new THREE.Vector3(p.x,p.y,p.z)),depth=d.dot(f);

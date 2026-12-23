@@ -65,7 +65,7 @@ fn push_box_faces(faces: &mut Vec<Face>, transform: &Transform3DData, camera: &C
 /// or behind its near limit.
 fn project(camera: &Camera3DData, aspect: f64, point: Vec3) -> Option<[f32; 2]> {
     let forward = normalize(sub(camera.target, camera.position))?;
-    let right = normalize(cross(forward, Vec3 { x: 0.0, y: 1.0, z: 0.0 }))?;
+    let right = normalize(cross(forward, camera.up))?;
     let up = cross(right, forward);
     let relative = sub(point, camera.position);
     let depth = dot(relative, forward);

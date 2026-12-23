@@ -57,10 +57,17 @@ impl View {
             c.target.y as f32 - p[1],
             c.target.z as f32 - p[2],
         ]);
-        let r = if f[0].abs() + f[2].abs() < 1e-6 {
+        let up = [c.up.x as f32, c.up.y as f32, c.up.z as f32];
+        let side = [
+            f[1] * up[2] - f[2] * up[1],
+            f[2] * up[0] - f[0] * up[2],
+            f[0] * up[1] - f[1] * up[0],
+        ];
+        // Looking straight along up: any side will do.
+        let r = if side.iter().map(|x| x.abs()).sum::<f32>() < 1e-6 {
             [1., 0., 0.]
         } else {
-            norm([-f[2], 0., f[0]])
+            norm(side)
         };
         let u = [
             r[1] * f[2] - r[2] * f[1],

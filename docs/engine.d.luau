@@ -416,6 +416,7 @@ export type CameraTransform = {
     curvature: number?,
     rect: CameraRect?,
     handedness: ("right" | "left")?,
+    up: Vec3?,
 }
 
 -- Normalized viewport rectangle with a lower-left origin; the default is the whole surface.
@@ -433,6 +434,10 @@ export type CameraTransformInput = {
     rect: CameraRect?,
     -- "left": x right, y up and z away from the viewer at identity (Direct3D/Unity).
     handedness: ("right" | "left")?,
+    -- The world direction toward the top of the picture; {x=0,y=1,z=0} at first. Say
+    -- {x=0,y=0,z=1} where the ground is the xy plane, and the camera can circle its
+    -- target with a level horizon; a slanted direction rolls the picture.
+    up: Vec3?,
 }
 
 export type Camera3DApi = {

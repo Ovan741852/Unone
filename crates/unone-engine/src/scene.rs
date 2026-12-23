@@ -240,8 +240,9 @@ fn validate_camera3d(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), B
     }
     if let Err(explanation) = crate::world::validate_camera_curvature(camera3d.curvature)
         .and_then(|()| camera3d.rect.as_ref().map_or(Ok(()), |rect| rect.validate()))
+        .and_then(|()| crate::world::validate_camera_up(camera3d.up))
     {
-        return Err(scene_error(source, "SCENE_CAMERA3D_INVALID", "Camera3D curvature or rect is invalid", &explanation));
+        return Err(scene_error(source, "SCENE_CAMERA3D_INVALID", "Camera3D curvature, rect or up is invalid", &explanation));
     }
     Ok(())
 }

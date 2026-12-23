@@ -44,6 +44,10 @@
             "y": 0.0,
             "z": 0.0
           }
+        },
+        "up": {
+          "$ref": "#/$defs/Vec3",
+          "description": "The world direction that points to the top of the picture. A world\nwhose ground is the xy plane says z here, so that the horizon stays\nlevel whichever way the camera looks; any other direction rolls it."
         }
       },
       "type": "object"

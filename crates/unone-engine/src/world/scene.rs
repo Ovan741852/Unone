@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de::Error as DeError, ser::Error as SerError};
 
 use super::{
-    AnimationData, Camera2DData, Camera3DData, CameraHandedness, Mesh3DData, PhysicsSettings, RigidBody2DData, SpriteAnimationData,
-    SpriteData, Transform3DData, Vec2, Vec3,
+    AnimationData, Camera2DData, Camera3DData, Mesh3DData, PhysicsSettings, RigidBody2DData, SpriteAnimationData, SpriteData,
+    Transform3DData, Vec2, Vec3,
     camera::{default_camera3d_fov, default_camera3d_position, default_view_height},
     math::default_scale2d,
 };
@@ -321,9 +321,7 @@ fn perspective_camera(
             position: Vec3 { x, y, z: fields.z.unwrap_or(default_camera3d_position().z) },
             target,
             fov_degrees,
-            curvature: 0.0,
-            rect: None,
-            handedness: CameraHandedness::Right,
+            ..Camera3DData::default()
         }),
     ))
 }

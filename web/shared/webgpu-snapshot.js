@@ -317,7 +317,7 @@ function colorFor3d(entity) {
 
 function project3d(camera, point, aspect) {
   const forward = normalize3(sub3(camera.target, camera.position));
-  const right = forward && normalize3(cross3(forward, { x: 0, y: 1, z: 0 }));
+  const right = forward && normalize3(cross3(forward, camera.up ?? { x: 0, y: 1, z: 0 }));
   if (!forward || !right) return null;
   const up = cross3(right, forward);
   const relative = sub3(point, camera.position);

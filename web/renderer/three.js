@@ -584,7 +584,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     world3d.scale.z=world.camera3d?.handedness==='left'?-1:1;
     if (world.camera3d) {
       const c = world.camera3d,z = world3d.scale.z; camera3d.position.set(c.position.x,c.position.y,c.position.z*z);
-      camera3d.lookAt(c.target.x,c.target.y,c.target.z*z); camera3d.fov=c.fov_degrees;
+      camera3d.up.set(c.up?.x??0,c.up?.y??1,(c.up?.z??0)*z); camera3d.lookAt(c.target.x,c.target.y,c.target.z*z); camera3d.fov=c.fov_degrees;
       camera3d.aspect=aspectOf(canvas)*(c.rect?c.rect.width/c.rect.height:1); camera3d.updateProjectionMatrix(); activeCamera=camera3d;
     }
     lighting.apply(world.camera3d?world.lighting:null,world.camera3d);

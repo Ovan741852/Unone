@@ -31,6 +31,15 @@ pub struct Camera3DData {
     /// z away from the viewer at identity, as in Direct3D and Unity.
     #[serde(default, skip_serializing_if = "CameraHandedness::is_right")]
     pub handedness: CameraHandedness,
+    /// The world direction that points to the top of the picture. A world
+    /// whose ground is the xy plane says z here, so that the horizon stays
+    /// level whichever way the camera looks; any other direction rolls it.
+    #[serde(default = "default_camera3d_up", skip_serializing_if = "is_default_up")]
+    pub up: Vec3,
+}
+
+fn is_default_up(up: &Vec3) -> bool {
+    *up == default_camera3d_up()
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -86,6 +95,20 @@ pub(crate) fn validate_camera_curvature(curvature: f64) -> Result<(), String> {
     Ok(())
 }
 
+/// Looking straight along `up` is allowed: hosts then pick a side, as they do
+/// for a camera straight above its target.
+pub(crate) fn validate_camera_up(up: Vec3) -> Result<(), String> {
+    let length = (up.x * up.x + up.y * up.y + up.z * up.z).sqrt();
+    if !length.is_finite() || length < 1e-6 {
+        return Err("CAMERA_UP_INVALID: up must be a finite direction that is not zero".into());
+    }
+    Ok(())
+}
+
+pub(super) fn default_camera3d_up() -> Vec3 {
+    Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+}
+
 pub(super) fn default_camera3d_position() -> Vec3 {
     Vec3 { x: 0.0, y: 3.0, z: 8.0 }
 }
@@ -103,6 +126,7 @@ impl Default for Camera3DData {
             curvature: 0.0,
             rect: None,
             handedness: CameraHandedness::Right,
+            up: default_camera3d_up(),
         }
     }
 }
@@ -166,6 +190,7 @@ pub(crate) struct CameraState {
     pub(super) curvature: f64,
     pub(super) rect: Option<CameraRect>,
     pub(super) handedness: CameraHandedness,
+    pub(super) up: Vec3,
 }
 
 impl Default for CameraState {
@@ -179,6 +204,7 @@ impl Default for CameraState {
             curvature: 0.0,
             rect: None,
             handedness: CameraHandedness::Right,
+            up: default_camera3d_up(),
         }
     }
 }
@@ -202,6 +228,7 @@ impl CameraState {
             curvature: camera.curvature,
             rect: camera.rect,
             handedness: camera.handedness,
+            up: camera.up,
             ..Self::default()
         }
     }
@@ -232,6 +259,7 @@ impl CameraState {
             curvature: self.curvature,
             rect: self.rect,
             handedness: self.handedness,
+            up: self.up,
         }
     }
 
@@ -315,6 +343,7 @@ impl CameraState {
         if let Some(rect) = &camera.rect {
             rect.validate()?;
         }
+        validate_camera_up(camera.up)?;
         if self.projection != CameraProjection::Perspective {
             return Err("The current scene has no perspective Camera.".into());
         }
@@ -324,6 +353,7 @@ impl CameraState {
         self.curvature = camera.curvature;
         self.rect = camera.rect;
         self.handedness = camera.handedness;
+        self.up = camera.up;
         Ok(())
     }
 
@@ -365,6 +395,7 @@ impl CameraState {
                 curvature: camera.curvature,
                 rect: camera.rect,
                 handedness: camera.handedness,
+                up: quantize_vec3(camera.up),
             }
         });
         (camera2d, camera3d)

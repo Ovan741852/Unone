@@ -74,10 +74,41 @@ fn retained_meshes_keep_their_revision_across_placement_and_camera_changes() {
 }
 
 #[test]
+fn a_camera_keeps_the_direction_it_calls_up_and_only_shows_one_that_is_not_y() {
+    let script = "local ticks=0
+    return {start=function(api)
+      api.camera.setTransform({projection='perspective',position={x=0,y=-5,z=5},target={x=0,y=0,z=0}})
+      local up=(api.camera.getTransform() :: any).up
+      assert(up.x==0 and up.y==1 and up.z==0)
+    end,update=function(api)
+      ticks+=1
+      if ticks==1 then api.camera.setTransform({position={x=5,y=0,z=5},target={x=0,y=0,z=0},up={x=0,y=0,z=1}}) end
+      if ticks==2 then
+        for _,up in {{x=0,y=0,z=0},{x=0/0,y=0,z=1},{x=0,y=1}} do
+          assert(not pcall(api.camera.setTransform,{position={x=9,y=0,z=5},target={x=0,y=0,z=0},up=up}))
+        end
+        api.camera.setTransform({position={x=0,y=5,z=5},target={x=0,y=0,z=0}})
+      end
+    end}";
+    let mut runtime = EngineRuntime::load_source("up", "main.luau", script, None).unwrap();
+    assert!(
+        serde_json::to_value(runtime.observe()).unwrap()["camera3d"].get("up").is_none(),
+        "recordings made before it existed keep their digests"
+    );
+    let idle = InputFrame::default();
+    runtime.tick_with_input(&idle).unwrap();
+    assert_eq!(serde_json::to_value(runtime.observe()).unwrap()["camera3d"]["up"]["z"], 1.0);
+    runtime.tick_with_input(&idle).unwrap();
+    let camera = runtime.observe().camera3d.clone().unwrap();
+    assert_eq!((camera.position.y, camera.up.z), (5.0, 1.0), "left out, it stays");
+}
+
+#[test]
 fn orthographic_cameras_reject_perspective_only_settings() {
     let script = "return {start=function(api)
       assert(not pcall(api.camera.setTransform,{projection='orthographic',position={x=0,y=0,z=0},curvature=0.1}))
       assert(not pcall(api.camera.setTransform,{projection='orthographic',position={x=0,y=0,z=0},rect={x=0,y=0,width=1,height=1}}))
+      assert(not pcall(api.camera.setTransform,{projection='orthographic',position={x=0,y=0,z=0},up={x=0,y=0,z=1}}))
     end,update=function()end}";
     let runtime = EngineRuntime::load_source("ortho", "main.luau", script, None).unwrap();
     assert!(runtime.observe().camera3d.is_none());

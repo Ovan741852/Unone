@@ -169,9 +169,9 @@ one mesh per second while drawing. Player metrics report mesh builds in
 `geometry3d_rebuilds`, capacity growth in `geometry3d_buffer_growths`, and
 bytes reclaimed by shrinking in `geometry3d_trimmed_bytes`.
 
-## Camera curvature and rect
+## Camera curvature, rect, handedness and up
 
-The perspective camera has two optional settings, set through
+The perspective camera has these optional settings, set through
 `api.camera.setTransform` (omitted values keep their current setting):
 
 ```luau
@@ -179,6 +179,7 @@ api.camera.setTransform({projection = "perspective",
     position = {x = 0, y = 40, z = 60}, target = {x = 0, y = 0, z = 0},
     curvature = 0.004,                              -- bend around the target
     rect = {x = 0.18, y = 0, width = 0.82, height = 1}, -- lower-left origin
+    up = {x = 0, y = 1, z = 0},                     -- toward the top of the picture
 })
 ```
 
@@ -197,7 +198,15 @@ default is the whole surface.
 identity x points right, y up and z away from the viewer. A game ported from
 such an engine keeps its coordinates, camera and mesh assets unchanged; the
 host mirrors the world and camera together, so nothing renders mirrored and
-face culling stays correct. All three settings are perspective-only.
+face culling stays correct.
+
+`up` is the world direction toward the top of the picture. The default is y. A
+game that lays its ground in the xy plane and looks at it at a slant has z
+pointing off the ground: with `up = {x = 0, y = 0, z = 1}` the camera can
+circle its target and the horizon stays level, where y as up would tilt the
+picture as soon as the camera leaves due south. A slanted direction rolls the
+picture. A camera that looks straight along `up` has no level of its own;
+keep it a little off. All these settings are perspective-only.
 
 ## Hosts
 

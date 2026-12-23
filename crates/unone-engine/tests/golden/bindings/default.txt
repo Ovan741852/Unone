@@ -7130,8 +7130,8 @@ update camera.setTransform(numstr, buf) -> err error "runtime error: api.camera.
 update camera.setTransform(boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom1.projection" tb#7b01f7f7 | log boom1.projection
 update camera.setTransform(id, boom) -> err error "runtime error: api.camera.setTransform: argument 1: expected a table, got string" tb#9278abd5
 update camera.setTransform(boom, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom1.projection" tb#7b01f7f7 | log boom1.projection
-update camera:setTransform() -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness" tb#9278abd5
-update camera:setTransform(id) -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness" tb#9278abd5
+update camera:setTransform() -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#9278abd5
+update camera:setTransform(id) -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#9278abd5
 update camera.setTransform no call succeeded
 view camera.setTransform() -> err error "runtime error: UI_PURE_VIEW: api.camera.setTransform changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view camera.setTransform(nil) -> err error "runtime error: UI_PURE_VIEW: api.camera.setTransform changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -7191,7 +7191,7 @@ off camera.setTransform(proxy) -> err error "runtime error: api.camera.setTransf
 off camera.setTransform(id, proxy) -> err error "runtime error: api.camera.setTransform: argument 1: expected a table, got string" tb#9278abd5
 off camera.setTransform(boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at boom1.projection" tb#7b01f7f7 | log boom1.projection
 off camera.setTransform(int, int, int) -> err error "runtime error: api.camera.setTransform: argument 1: expected a table, got number" tb#9278abd5
-off camera:setTransform() -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness" tb#9278abd5
+off camera:setTransform() -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#9278abd5
 update camera.setZoom() -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
 update camera.setZoom(nil) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
 update camera.setZoom(int) -> ok () | state bb5908166817
@@ -28148,7 +28148,7 @@ case update audio.voice/options -> ok ("audio-1") | state d2c948839632
 case update camera.getPosition/default -> ok ({y=0, x=0})
 case update camera.getProjection/default -> ok ("orthographic")
 case update camera.getTransform/default -> ok ({target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
-case update camera.getTransform/perspective -> ok ({projection="perspective", curvature=0, fovDegrees=50, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, handedness="right"}) | state 4f2d76d3114f
+case update camera.getTransform/perspective -> ok ({projection="perspective", curvature=0, fovDegrees=50, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state 4f2d76d3114f
 case update camera.getZoom/default -> ok (1)
 case update camera.setPosition/extra-argument -> ok () | state 3dae410192b1
 case update camera.setPosition/missing-y -> err error "runtime error: api.camera.setPosition: field 'y': expected a number, got nil" tb#36d26167
@@ -28159,24 +28159,24 @@ case update camera.setProjection/perspective -> ok (nil, "perspective") | state 
 case update camera.setProjection/unknown -> err error "runtime error: CAMERA_PROJECTION_INVALID: expected 'orthographic' or 'perspective', got 'fisheye'" tb#5b9307a6
 case update camera.setTransform/extra-argument -> ok () | state 4f2d76d3114f
 case update camera.setTransform/orthographic -> ok (nil, {target={y=3, x=2, z=-1}, projection="orthographic", orthographicSize=7, position={y=3, x=2, z=0}}) | state f16c1fe53ef9
-case update camera.setTransform/orthographic-with-target -> ok (false, "runtime error: CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect or handedness", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
+case update camera.setTransform/orthographic-with-target -> ok (false, "runtime error: CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect, handedness or up", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-fov -> ok (false, "runtime error: CAMERA_FOV_INVALID: fovDegrees must be finite and between 1 and 179", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-handedness -> ok (false, "runtime error: CAMERA_HANDEDNESS_INVALID: handedness must be right or left", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-rect -> ok (false, "runtime error: CAMERA_RECT_INVALID: rect must be exactly {x,y,width,height}", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
-case update camera.setTransform/perspective -> ok (nil, {projection="perspective", curvature=0.5, fovDegrees=50, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, rect={y=0, x=0, height=1, width=0.5}, handedness="left"}) | state c226fba619a9
+case update camera.setTransform/perspective -> ok (nil, {position={y=2, x=1, z=3}, projection="perspective", curvature=0.5, fovDegrees=50, target={y=0, x=0, z=0}, rect={y=0, x=0, height=1, width=0.5}, up={y=0, x=0, z=1}, handedness="left"}) | state 2054c899627b
 case update camera.setTransform/perspective-without-target -> err error "runtime error: CAMERA_TRANSFORM_INVALID: perspective requires target" tb#6656e46b
-case update camera.setTransform/snake-case -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'orthographic_size'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness" tb#767cc175
-case update camera.setTransform/watched-orthographic -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect | state f16c1fe53ef9
-case update camera.setTransform/watched-perspective -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect | state 336624a99420
+case update camera.setTransform/snake-case -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'orthographic_size'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#767cc175
+case update camera.setTransform/watched-orthographic -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state f16c1fe53ef9
+case update camera.setTransform/watched-perspective -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state 336624a99420
 case update camera.setZoom/two -> ok (nil, 2) | state abb67ba8b9db
 case update camera.setZoom/zero -> err error "runtime error: Camera2D zoom must be a finite number greater than 0." tb#3e2b75d3
 case update camera3d.getTransform/default -> err error "runtime error: The current scene has no perspective Camera." tb#1763bb1d
 case update camera3d.getTransform/perspective -> ok ({target={y=0, x=0, z=0}, fovDegrees=50, position={y=2, x=1, z=3}}) | state 4f2d76d3114f
 case update camera3d.setPosition/orthographic -> err error "runtime error: The current scene has no perspective Camera." tb#c35e83fc
 case update camera3d.setPosition/watched -> ok () | log w.x w.y w.z | state 3cdd77bbf5f4
-case update camera3d.setPosition/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, handedness="right"}) | state 3cdd77bbf5f4
+case update camera3d.setPosition/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state 3cdd77bbf5f4
 case update camera3d.setTarget/watched -> ok () | log w.x w.y w.z | state a2cbaf183b01
-case update camera3d.setTarget/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=1, x=0, z=0}, position={y=0, x=0, z=8}, handedness="right"}) | state a2cbaf183b01
+case update camera3d.setTarget/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=1, x=0, z=0}, position={y=0, x=0, z=8}, up={y=1, x=0, z=0}, handedness="right"}) | state a2cbaf183b01
 case update entity.setPosition/watched -> ok (nil, {y=4, x=3}) | log w.x w.y | state 68644b9cf81e
 case update entity.setTransform2D/watched -> ok (nil, {rotation=0.5, scale={y=3, x=2}, position={y=2, x=1}}) | log w.position w.scale w.position.x w.position.y w.rotation w.scale.x w.scale.y | state 7874f75ce2c0
 case update entity.setTransform3D/watched -> ok (nil, {rotation={y=0.5, x=0, z=0}, scale={y=2, x=1, z=3}, position={y=2, x=1, z=3}}) | log w.position w.rotation w.scale w.position.x w.position.y w.position.z w.rotation.x w.rotation.y w.rotation.z w.scale.x w.scale.y w.scale.z | state 9d7e982e4f86
@@ -28303,9 +28303,9 @@ case off camera.setTransform/partial-handedness -> ok (false, "runtime error: SY
 case off camera.setTransform/partial-rect -> ok (false, "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera3d --enabled true.", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case off camera.setTransform/perspective -> err error "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera3d --enabled true." tb#439a8ea0
 case off camera.setTransform/perspective-without-target -> err error "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera3d --enabled true." tb#6656e46b
-case off camera.setTransform/snake-case -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'orthographic_size'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness" tb#767cc175
-case off camera.setTransform/watched-orthographic -> err error "runtime error: SYSTEM_DISABLED: system 'camera2d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera2d --enabled true." tb#12cee786 | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect
-case off camera.setTransform/watched-perspective -> err error "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera3d --enabled true." tb#93947bcd | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect
+case off camera.setTransform/snake-case -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'orthographic_size'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#767cc175
+case off camera.setTransform/watched-orthographic -> err error "runtime error: SYSTEM_DISABLED: system 'camera2d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera2d --enabled true." tb#12cee786 | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up
+case off camera.setTransform/watched-perspective -> err error "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera.setTransform is unavailable. To use it, run game systems set --id camera3d --enabled true." tb#93947bcd | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up
 case off camera.setZoom/two -> err error "runtime error: SYSTEM_DISABLED: system 'camera2d' is disabled in project.unone.json, so api.camera.setZoom is unavailable. To use it, run game systems set --id camera2d --enabled true." tb#15e46f32
 case off camera.setZoom/zero -> err error "runtime error: SYSTEM_DISABLED: system 'camera2d' is disabled in project.unone.json, so api.camera.setZoom is unavailable. To use it, run game systems set --id camera2d --enabled true." tb#3e2b75d3
 case off camera3d.getTransform/default -> err error "runtime error: SYSTEM_DISABLED: system 'camera3d' is disabled in project.unone.json, so api.camera3d.getTransform is unavailable. To use it, run game systems set --id camera3d --enabled true." tb#1763bb1d

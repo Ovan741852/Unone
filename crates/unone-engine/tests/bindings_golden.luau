@@ -342,7 +342,7 @@ case("camera.setTransform/perspective", function()
 		fovDegrees = 50,
 		curvature = 0.5,
 		handedness = "left",
-		rect = { x = 0, y = 0, width = 0.5, height = 1 },
+		rect = { x = 0, y = 0, width = 0.5, height = 1 }, up = { x = 0, y = 0, z = 1 },
 	}), api.camera.getTransform()
 end)
 case("camera.setTransform/watched-orthographic", function()

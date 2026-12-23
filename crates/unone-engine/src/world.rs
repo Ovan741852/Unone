@@ -27,7 +27,7 @@ mod snapshot;
 mod sprite;
 
 pub use camera::{Camera2DData, Camera3DData, CameraHandedness, CameraRect};
-pub(crate) use camera::{CameraState, validate_camera_curvature};
+pub(crate) use camera::{CameraState, validate_camera_curvature, validate_camera_up};
 pub use effects::EffectInstance;
 pub(crate) use entity::EntityState;
 pub use entity::{AnimationData, Mesh3DData};
@@ -565,6 +565,7 @@ mod tests {
                 target: Vec3 { x: NOISE, y: NOISE, z: NOISE },
                 fov_degrees: 60.0 + NOISE,
                 curvature: NOISE,
+                up: Vec3 { x: NOISE, y: NOISE, z: 1.0 + NOISE },
                 ..Camera3DData::default()
             })
             .unwrap();

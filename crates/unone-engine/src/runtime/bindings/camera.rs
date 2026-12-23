@@ -89,6 +89,7 @@ impl IntoLua for Transform {
                 result.set("fovDegrees", camera.fov_degrees)?;
                 result.set("curvature", camera.curvature)?;
                 result.set("handedness", if camera.handedness == crate::CameraHandedness::Left { "left" } else { "right" })?;
+                result.set("up", Xyz(camera.up).into_lua(lua)?)?;
                 if let Some(rect) = camera.rect {
                     let value = lua.create_table()?;
                     value.set("x", rect.x)?;
@@ -164,6 +165,7 @@ struct TransformRequest {
     curvature: Option<f64>,
     handedness: Option<String>,
     rect: Option<serde_json::Value>,
+    up: Option<Vec3>,
 }
 
 /// `position`: x and y, and z, which only perspective needs.
@@ -180,7 +182,7 @@ impl Arg for TransformRequest {
         // snake_case key must fail instead of leaving the camera unchanged.
         super::reject_unknown_keys(
             &transform,
-            &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness"],
+            &["projection", "position", "target", "orthographicSize", "fovDegrees", "curvature", "rect", "handedness", "up"],
             "camera.setTransform",
         )?;
         let projection = field(&transform, "projection")?;
@@ -204,6 +206,10 @@ impl Arg for TransformRequest {
                 Value::Nil => None,
                 value => Some(super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?),
             },
+            up: match field::<Option<Table>>(&transform, "up")? {
+                Some(up) => Some(within("up", Xyz::decode(up))?.0),
+                None => None,
+            },
         })
     }
 }
@@ -222,9 +228,10 @@ impl TransformRequest {
             || self.curvature.is_some()
             || self.rect.is_some()
             || self.handedness.is_some()
+            || self.up.is_some()
         {
             return Err(mlua::Error::RuntimeError(
-                "CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect or handedness".into(),
+                "CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect, handedness or up".into(),
             ));
         }
         camera.set_position2d(position).map_err(mlua::Error::RuntimeError)?;
@@ -234,8 +241,8 @@ impl TransformRequest {
         Ok(())
     }
 
-    /// Omitted fovDegrees, curvature, handedness and rect keep the camera's
-    /// current ones.
+    /// Omitted fovDegrees, curvature, handedness, rect and up keep the
+    /// camera's current ones.
     fn perspective(self, camera: &mut CameraState) -> mlua::Result<()> {
         let target =
             self.target.ok_or_else(|| mlua::Error::RuntimeError("CAMERA_TRANSFORM_INVALID: perspective requires target".into()))?;
@@ -270,6 +277,7 @@ impl TransformRequest {
             // The whole surface is the default, stored as no rect.
             lens.rect = (rect != crate::CameraRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }).then_some(rect);
         }
+        lens.up = self.up.unwrap_or(lens.up);
         camera.set_perspective(lens).map_err(mlua::Error::RuntimeError)
     }
 }
