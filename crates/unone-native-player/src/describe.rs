@@ -94,7 +94,7 @@ fn ui_declaration() -> Value {
             "required_host": "official-web"
         },
         "nodes": ["text", "button", "image", "panel", "slider", "combobox", "component"],
-        "images": ["png", "jpeg", "svg-static"],
+        "images": ["png", "jpeg", "webp", "svg-static"],
         "input": "mouse/touch semantic down-up; rectangular reverse-order hit testing",
         "font": "system fallback or packaged presentation.ui.fonts TTF/OTF family/weight aliases; legacy font_source supported",
         "styles": "typed leaf typography and box styles; vertical design units; explicit font size never shrinks",

@@ -398,6 +398,26 @@ mod tests {
     }
 
     #[test]
+    fn webp_textures_keep_their_colours_and_transparency() {
+        let pixels: Vec<u8> = (0..32 * 16).flat_map(|i| if i % 32 < 16 { [250, 10, 0, 255] } else { [0, 10, 250, 0] }).collect();
+        let mut webp = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut webp).encode(&pixels, 32, 16, image::ExtendedColorType::Rgba8).unwrap();
+        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.webp"}]}"#.to_vec()),
+            ("content/presentation.json".into(), b"{}".to_vec()),
+            ("content/card.webp".into(), webp),
+        ]) };
+        let raster = Rasterizer::new(&package).unwrap();
+        let tree = UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+            {"kind":"image","id":"card","asset":"asset://card","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
+        let surface = raster.rasterize_tree(&tree, 64, 16).unwrap();
+        let pixel = |x: usize| &surface[(8 * 64 + x) * 4..][..4];
+        assert!(pixel(8)[0] > 240 && pixel(8)[2] < 10 && pixel(8)[3] == 255, "{:?}", pixel(8));
+        assert_eq!(pixel(56)[3], 0);
+        assert_eq!(raster.image_sizes["asset://card"], (32., 16.));
+    }
+
+    #[test]
     fn svg_static_validation_and_scaled_pixels() {
         let svg=br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="20" height="10" fill="url(#g)" opacity="0.5"/></svg>"##;
         let package = Package {

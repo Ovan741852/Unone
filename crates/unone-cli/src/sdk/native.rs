@@ -135,8 +135,9 @@ pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> 
             let capability = match extension.to_ascii_lowercase().as_str() {
                 "png" => continue,
                 "jpg" | "jpeg" => "jpeg",
+                "webp" => "webp",
                 "svg" => "svg-static",
-                _ => bail!(coded!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED", "{source}; native UI supports PNG, JPEG and static SVG")),
+                _ => bail!(coded!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED", "{source}; native UI supports PNG, JPEG, WebP and static SVG")),
             };
             ensure!(
                 metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),

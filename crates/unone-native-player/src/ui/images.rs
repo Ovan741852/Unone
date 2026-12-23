@@ -9,6 +9,14 @@ use super::raster::{LeafBox, Rasterizer};
 use super::svg::parse_static_svg;
 use crate::{Package, R};
 
+/// JPEG and WebP by their first bytes, with the MIME type the rasterizer reads.
+fn photo_format(bytes: &[u8]) -> Option<(image::ImageFormat, &'static str)> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Some((image::ImageFormat::Jpeg, "image/jpeg"));
+    }
+    (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")).then_some((image::ImageFormat::WebP, "image/webp"))
+}
+
 impl Rasterizer {
     /// Load an image catalog entry left for first use (on-demand packages).
     pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<()> {
@@ -19,8 +27,8 @@ impl Rasterizer {
         Ok(())
     }
 
-    /// Catalog one texture as a data URI with its size. PNG, JPEG and static
-    /// SVG are drawable; other formats and unreadable JPEGs are skipped.
+    /// Catalog one texture as a data URI with its size. PNG, JPEG, WebP and
+    /// static SVG are drawable; other formats and unreadable photos are skipped.
     pub(super) fn load_image(&mut self, package: &Package, id: &str, source: &str) -> R<()> {
         let bytes = package.get(&format!("content/{source}"))?;
         let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -32,13 +40,13 @@ impl Rasterizer {
                 (reader.info().width as f64, reader.info().height as f64),
             );
             "image/png"
-        } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-            let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
-            // This catalog includes world textures too. An unreadable JPEG
-            // is unavailable to UI nodes without blocking unrelated UI.
+        } else if let Some((format, mime)) = photo_format(bytes) {
+            let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+            // This catalog includes world textures too. An unreadable JPEG or
+            // WebP is unavailable to UI nodes without blocking unrelated UI.
             let Ok((width, height)) = reader.into_dimensions() else { return Ok(()) };
             self.image_sizes.insert(id.into(), (f64::from(width), f64::from(height)));
-            "image/jpeg"
+            mime
         } else if source.to_ascii_lowercase().ends_with(".svg") {
             let tree = parse_static_svg(bytes, &self.options, "UI_SVG")
                 .map_err(|e| format!("{e}; asset={id}; source={source}"))?;
@@ -63,7 +71,7 @@ impl Rasterizer {
     /// An image leaf: a nine-slice as patches of one image definition, or
     /// the whole image fitted to the content box.
     pub(super) fn image_markup(&self, svg: &mut String, id: &str, asset: &str, fit: UiImageFit, slice: Option<&UiSlice>, leaf: &LeafBox) -> R<()> {
-        let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG or self-contained static SVG"))?;
+        let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP or self-contained static SVG"))?;
         let [cx, cy, cw, ch] = leaf.content;
         let Some(slice) = slice else {
             let aspect = match fit {
@@ -117,7 +125,7 @@ impl Rasterizer {
         let mut tints: BTreeMap<[u64; 7], usize> = BTreeMap::new();
         for (index, quad) in quads.iter().enumerate() {
             let asset = &quad.asset;
-            let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG or self-contained static SVG"))?;
+            let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP or self-contained static SVG"))?;
             let (iw, ih) = self.image_sizes[asset];
             let source = quad.source_for_size(iw, ih)
                 .map_err(|e| format!("{e}; asset={asset}; quad={index}"))?;

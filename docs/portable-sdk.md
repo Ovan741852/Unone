@@ -145,7 +145,7 @@ Native export rejects enabled `spine`/`effekseer` and non-default web-only overl
 
 The current native host supports non-DOM UI and PNG images. JPEG (`.jpg` and
 `.jpeg`) and self-contained static SVG are available when the **selected runtime**
-lists the corresponding `jpeg` or `svg-static` capability in `ui.images`.
+lists the corresponding `jpeg`, `webp` or `svg-static` capability in `ui.images`.
 The target catalog describes current host code;
 `sources.runtimes[].descriptor` records the installed bytes' declared capabilities.
 Older runtimes do not gain UI/SVG support merely by using a new CLI. Windows
