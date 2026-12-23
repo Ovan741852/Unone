@@ -91,7 +91,7 @@ async function play(root,{browser:executable,script,viewport}){
 }
 /** Writes what the creator chose to adopt; groups they already wrote stay theirs. */
 async function adopt(project,presentation,order,groups){
- await writeFile(path.join(project,'player.presentation.json'),JSON.stringify({...presentation,image_order:order},null,2)+'\n');
+ await writeFile(path.join(project,'player.presentation.json'),JSON.stringify({...presentation,image_order:order,...(presentation.image_start||!groups.length?{}:{image_start:groups[0].ids})},null,2)+'\n');
  const plan={version:1,groups:Object.fromEntries(groups.map(g=>[g.name,g.ids])),startup:[]};
  try{await writeFile(path.join(project,'player.image-assets.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});return 'Written: image_order and player.image-assets.json. Ask for a group with api.assets.imageGroups.';}
  catch(error){if(error.code!=='EEXIST')throw error;return 'Written: image_order. player.image-assets.json is already there and was left alone.';}

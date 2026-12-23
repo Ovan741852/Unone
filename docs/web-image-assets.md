@@ -487,11 +487,19 @@ got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
   pictures of that order at low priority, four at a time, from the moment the game is ready.
   They are decoded only when the game asks. A player who skips ahead is followed. Playing again
   puts the newest order first and keeps what earlier plays reached.
+- `image_start` in `player.presentation.json` (the first group), only when the project has none:
+  the pictures of the first screens, which the exported page asks for while the player loads.
 - the groups in `player.image-assets.json`, only when the project has none. Rename and move them
   as you like, ask for them with `api.assets.imageGroups`, and
   [publish the plan](#publish-after-host-integration).
 
 Use `--play <module.mjs>` to let a script play.
+
+None of this depends on where the game is served. An export says how it loads in plain HTML:
+`<meta name="asset-loading" content="on-demand">` (the game loads its own pictures) and
+`<link rel="preload" as="image">` for each picture of `image_start`. A platform that fetches files
+ahead only has to respect those tags; on a site that knows nothing about them the browser follows
+the links itself.
 
 Sounds follow the same idea: they load in the background from the start and nothing waits for
 them; one marked `on_demand` loads when it is first played.

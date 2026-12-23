@@ -1,7 +1,7 @@
 //! The player page names every file startup needs, so the browser asks for them at once.
 //! Without this it learns of each module only from the one that imports it: a round trip per
 //! level of the graph, and the engine binary waited for the whole of it.
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::replace_required;
 use crate::hosts::{PresentationSettings, RendererMode, RuntimeBackend};
@@ -13,6 +13,9 @@ const THREE: &str = "web/vendor/three/three.player.min.js";
 const SCRIPTS: [&str; 2] = ["content/script.luaubc", "content/script-modules.luaubc"];
 const PLAYER_TAG: &str = "<script type=\"module\" src=\"web/player/main.js\">";
 
+/// Tells whatever serves the page that the game loads its own pictures: nobody has to fetch them all ahead.
+const ON_DEMAND: &str = "<meta name=\"asset-loading\" content=\"on-demand\">";
+
 pub(super) fn add_startup_preloads(
     index: String,
     files: &[(String, Vec<u8>)],
@@ -20,7 +23,7 @@ pub(super) fn add_startup_preloads(
     runtime: (&str, &str),
 ) -> Result<String> {
     let ships = |path: &str| files.iter().any(|(name, _)| name == path);
-    let mut links = String::new();
+    let mut links = ON_DEMAND.to_owned();
     // A Worker fetches the engine by itself and cannot use what the page preloaded.
     if presentation.runtime_backend == RuntimeBackend::Main {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
@@ -41,7 +44,28 @@ pub(super) fn add_startup_preloads(
     for path in modules {
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
     }
+    for path in start_images(files, &presentation.image_start)? {
+        links += &format!("<link rel=\"preload\" as=\"image\" href=\"{path}\">");
+    }
     replace_required(index, PLAYER_TAG, &format!("{links}{PLAYER_TAG}"))
+}
+
+/// Where the pictures of `image_start` are in the export, in the order given.
+fn start_images(files: &[(String, Vec<u8>)], ids: &[String]) -> Result<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let (_, bytes) = files.iter().find(|(name, _)| name == "content/assets.json").context("IMAGE_START_NO_ASSETS")?;
+    let manifest: serde_json::Value = serde_json::from_slice(bytes)?;
+    let assets = manifest["assets"].as_array().context("IMAGE_START_NO_ASSETS")?;
+    let place = |id: &String| {
+        let asset = assets.iter().find(|asset| asset["id"] == id.as_str() && asset["kind"] == "texture2d");
+        let source = asset.and_then(|asset| asset["source"].as_str());
+        let source = source.with_context(|| format!("IMAGE_START_UNKNOWN: {id} is no picture of assets.json"))?;
+        let escaped = source.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
+        Ok(format!("content/{}", escaped.replace('&', "&amp;").replace('"', "&quot;")))
+    };
+    ids.iter().map(place).collect()
 }
 
 #[cfg(test)]
@@ -59,6 +83,7 @@ mod tests {
             ("content/own.mjs", ""),
             ("content/own.css", ""),
             (SCRIPTS[0], ""),
+            ("content/assets.json", "{\"assets\":[{\"id\":\"a\",\"kind\":\"texture2d\",\"source\":\"art/a b.webp\"},{\"id\":\"s\",\"kind\":\"audio\",\"source\":\"s.mp3\"}]}"),
         ]
         .map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()))
         .to_vec()
@@ -67,7 +92,7 @@ mod tests {
     fn hrefs(presentation: &str) -> Vec<String> {
         let settings = serde_json::from_str(presentation).unwrap();
         let page = add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm")).unwrap();
-        assert!(page.ends_with(PLAYER_TAG));
+        assert!(page.starts_with(ON_DEMAND) && page.ends_with(PLAYER_TAG));
         page.split("href=\"").skip(1).map(|rest| rest.split('"').next().unwrap().to_owned()).collect()
     }
 
@@ -78,5 +103,13 @@ mod tests {
         let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
         assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
         assert_eq!(hrefs("{\"runtime_backend\":\"worker\"}"), [vec![SCRIPTS[0]], modules.to_vec()].concat());
+    }
+
+    #[test]
+    fn the_page_asks_for_the_pictures_of_the_first_screens_and_refuses_unknown_ones() {
+        assert_eq!(hrefs("{\"image_start\":[\"a\"]}").last().unwrap(), "content/art/a%20b.webp");
+        for id in ["gone", "s"] {
+            assert!(start_images(&files(), &[id.to_owned()]).unwrap_err().to_string().contains("IMAGE_START_UNKNOWN"));
+        }
     }
 }

@@ -88,6 +88,10 @@ pub struct PresentationSettings {
     /// ones before the game asks. scripts/play-report.mjs writes it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub image_order: Vec<String>,
+    /// Pictures the first screens need. The page asks for them at once, with standard preload links
+    /// any host understands; every other picture loads when the game asks (docs/web-image-assets.md).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_start: Vec<String>,
 }
 
 /// What the official players show while they start: a logo over a
@@ -225,6 +229,8 @@ impl PresentationSettings {
             );
         }
         ensure!(self.image_order.len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
+        let start: std::collections::BTreeSet<&String> = self.image_start.iter().collect();
+        ensure!(start.len() <= 512 && start.len() == self.image_start.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
         projected_frame::validate(
             self.projected_material_profile,
             self.projected_raster,
