@@ -72,13 +72,24 @@ runs every frame the pass is enabled, after the built-in post passes:
 export function createPass({THREE, renderer, id, params}) {
   const material = new THREE.ShaderMaterial({/* ... #include <colorspace_fragment> */});
   return {
-    draw({input, output, params, width, height, fullscreen}) {
+    draw({input, output, depth, inverseProjection, params, width, height, fullscreen}) {
       material.uniforms.image.value = input;          // previous result (linear)
       fullscreen(material, output);                    // output is null for the last pass
     },
     dispose() { material.dispose(); },
   };
 }
+```
+
+`depth` is the depth texture of the world as the `scene` pass drew it, at the
+picture's own size, and `inverseProjection` the matrix from clip space back to
+the camera's: with them a pass can draw outlines or blur by distance. What does
+not write depth (particles, transparent sprites) is not in it.
+
+```glsl
+float depthHere = texture2D(depth, vUv).x;                  // 1.0 where nothing was drawn
+vec4 place = inverseProjection * vec4(vec3(vUv, depthHere) * 2.0 - 1.0, 1.0);
+float distance = -place.z / place.w;                        // world units before the camera
 ```
 
 `input` is the previous result as a texture and `output` the next target, or

@@ -150,11 +150,12 @@ export function createBloom(THREE,renderer,settings) {
     u.vignetteStrength.value=vignette?.on?vignette.strength:0;
     if(vignette?.on){u.vignetteRadius.value=vignette.radius;u.vignetteSoftness.value=vignette.softness;u.vignetteColor.value.set(vignette.color);}
   }
-  // first: the chain target holding the image the first extension reads.
+  // first: the chain target holding the image the first extension reads. They also get the world's depth, and what turns a depth
+  // back into a place before the camera.
   function extensions(list,first) {
     for(let index=0;index<list.length;index++){
       const input=chain[(first+index)%2],output=index===list.length-1?null:chain[(first+index+1)%2];
-      list[index].runner.draw({THREE,renderer,input:input.texture,output,width,height,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
+      list[index].runner.draw({THREE,renderer,input:input.texture,depth:base.depthTexture,inverseProjection:combine.uniforms.inverseProjection.value,output,width,height,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
     }
   }
   return {
