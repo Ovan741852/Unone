@@ -909,7 +909,8 @@ export type AudioApi = {
 -- Uniform size of one play: offsets, motion, turbulence and particle sizes scale together.
 -- rotation turns the play about +Z in radians (anticlockwise on screen): offsets, launch velocities and
 -- particle rotation turn with it, gravity stays in world space.
-export type ParticlePlayOptions = {scale: number?, rotation: number?}
+-- tint (0..1 each) multiplies the colour of every particle of the play; its alpha stays as authored.
+export type ParticlePlayOptions = {scale: number?, rotation: number?, tint: {r: number, g: number, b: number}?}
 export type ParticleApi = {
     -- Packed f32le xyz positions, copied at submission. One stoppable batch handle.
     play_batch: (effect: string, positions: buffer, seed: number?, options: ParticlePlayOptions?) -> string,
@@ -918,6 +919,7 @@ export type ParticleApi = {
     -- End an emitter now and allow its existing particles to fade naturally.
     finish: (handle: string) -> boolean,
     -- Other particle fields are authored in scene particle_effects and validated against particle.schema.json.
+    -- An effect authored with "layer": "overlay" is drawn over the whole UI; its unit is 1 % of the stage's height.
     stats: () -> {active_handles: number, max_handles: number, reserved_particles: number, max_particles: number, live_particles: number},
     play: (effect: string, position: Vec3, seed: number?, options: ParticlePlayOptions?) -> string,
     stop: (handle: string) -> boolean,

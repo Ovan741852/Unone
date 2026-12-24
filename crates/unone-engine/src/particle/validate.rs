@@ -88,7 +88,7 @@ pub(super) fn validate_particle_vector(value: Vec3) -> Result<(), String> {
     }
 }
 
-pub(super) fn validate_rotation(rotation: f64) -> Result<(), String> {
+fn validate_rotation(rotation: f64) -> Result<(), String> {
     if rotation.is_finite() && rotation.abs() <= 1000.0 {
         Ok(())
     } else {
@@ -96,7 +96,18 @@ pub(super) fn validate_rotation(rotation: f64) -> Result<(), String> {
     }
 }
 
-pub(super) fn validate_scale(scale: f64) -> Result<(), String> {
+/// The options of one play: its scale, rotation and tint.
+pub(super) fn validate_play(play: &ParticlePlay) -> Result<(), String> {
+    validate_scale(play.scale)?;
+    validate_rotation(play.rotation)?;
+    if play.tint.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)) {
+        Ok(())
+    } else {
+        Err("PARTICLE_TINT_INVALID: tint needs r, g and b, each 0..1".into())
+    }
+}
+
+fn validate_scale(scale: f64) -> Result<(), String> {
     if scale.is_finite() && (0.001..=1000.0).contains(&scale) {
         Ok(())
     } else {
@@ -145,14 +156,18 @@ fn validate_emitter_extensions(e: &ParticleEmitter) -> Result<(), String> {
         if e.texture.is_none()
             || !(1..=64).contains(&frames.columns)
             || !(1..=64).contains(&frames.rows)
-            || frames.count.is_some_and(|n| n == 0 || n > cells)
+            || frames.first >= cells
+            || frames.count.is_some_and(|n| n == 0 || n > cells - frames.first)
             || !finite(frames.fps, 240.0)
             || frames.fps < 0.0
         {
             return Err(
-                "PARTICLE_FRAMES_INVALID: texture_frames needs a texture, 1-64 columns and rows, a count within the cells and fps 0..240"
+                "PARTICLE_FRAMES_INVALID: texture_frames needs a texture, 1-64 columns and rows, first and count within the cells and fps 0..240"
                     .into(),
             );
+        }
+        if frames.hold && (frames.fps != 0.0 || frames.blend) {
+            return Err("PARTICLE_FRAMES_INVALID: hold keeps one cell for the whole life; drop fps and blend, or hold".into());
         }
     }
     Ok(())

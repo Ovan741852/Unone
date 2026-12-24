@@ -17,11 +17,13 @@ async function loadPreset(id){
 async function preview(){try{
   const definition=JSON.parse(document.querySelector('#definition').value),seed=Number(document.querySelector('#seed').value),frame=Number(document.querySelector('#frame').value);
   if(!Number.isSafeInteger(seed)||seed<0||!Number.isInteger(frame)||frame<0||frame>7200)throw new Error('Seed 請用非負整數；Frame 範圍是 0–7200');
-  const payload={config:{name:'Particle preview',entry_script:'main.luau'},script:`return {start=function(api) api.particle.play("preview",{x=0,y=0,z=0},${seed}) end,update=function(api,dt) end}`,scene:{camera3d:{position:{x:0,y:1,z:4},target:{x:0,y:0,z:0}},particle_effects:{preview:definition}}};
+  // An overlay effect has no world to stand in: it plays in the middle of the stage.
+  const at=definition.layer==='overlay'?`{x=${50*canvas.clientWidth/canvas.clientHeight},y=50,z=0}`:'{x=0,y=0,z=0}';
+  const payload={config:{name:'Particle preview',entry_script:'main.luau'},script:`return {start=function(api) api.particle.play("preview",${at},${seed}) end,update=function(api,dt) end}`,scene:{camera3d:{position:{x:0,y:1,z:4},target:{x:0,y:0,z:0}},particle_effects:{preview:definition}}};
   const bytes=new TextEncoder().encode(JSON.stringify(payload)),m=window.Module,p=m._unone_web_alloc(bytes.length);m.HEAPU8.set(bytes,p);
   if(m._unone_web_load_project(p,bytes.length,42n)!==0)throw new Error(JSON.stringify(read()));
   for(let i=0;i<frame;i++)if(m._unone_web_tick()!==0)throw new Error(JSON.stringify(read()));
-  const snapshot=read();renderer.draw(snapshot);result.textContent=JSON.stringify({frame,seed,particles:snapshot.world.particles?.length??0,camera:snapshot.world.camera3d,render:renderer.metrics(),digest:snapshot.observation_digest},null,2);
+  const snapshot=read();renderer.draw(snapshot);renderer.drawOverlay(snapshot);result.textContent=JSON.stringify({frame,seed,particles:snapshot.world.particles?.length??0,camera:snapshot.world.camera3d,render:renderer.metrics(),digest:snapshot.observation_digest},null,2);
   document.body.dataset.preview=JSON.stringify(snapshot.world.particles??[]);
 }catch(error){result.textContent=error.message;}}
 

@@ -2,14 +2,33 @@
 //! frame, from its seed alone.
 use super::*;
 
-/// One play's sampling inputs: its seed, scale, turn and handle.
-struct Play<'a> {
+/// One play's sampling inputs: its seed, scale, turn, tint, layer and handle.
+pub(super) struct Play<'a> {
     seed: u64,
     scale: f64,
     turn: f64,
     turn_cos: f64,
     turn_sin: f64,
+    tint: [f64; 3],
+    layer: ParticleLayer,
     handle: &'a str,
+}
+
+impl<'a> Play<'a> {
+    pub(super) fn new(d: &ParticleDefinition, seed: u64, play: &ParticlePlay, handle: &'a str) -> Self {
+        let &ParticlePlay { scale, rotation, tint } = play;
+        Play { seed, scale, turn: rotation, turn_cos: rotation.cos(), turn_sin: rotation.sin(), tint, layer: d.layer, handle }
+    }
+}
+
+/// The emitters of `d` in the order their particles are listed. An overlay is drawn in that order, so it is the
+/// authored one; the world has always listed them by id.
+pub(super) fn listed(d: &ParticleDefinition) -> Vec<&ParticleEmitter> {
+    let mut emitters = d.emitters.iter().collect::<Vec<_>>();
+    if d.layer == ParticleLayer::World {
+        emitters.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+    emitters
 }
 
 /// What an emitter's particles share while sampled: its key curves, its
@@ -47,33 +66,21 @@ struct Cells {
     frame_blend: f64,
 }
 
-/// Every particle of `d` alive `age` frames into a play that emits for
-/// `emission_frames`, emitters in id order. `origin_at` gives the play's
-/// origin at a frame; `scale` and `turn` (radians about z) are the play's.
-pub(super) fn sample<F>(
-    d: &ParticleDefinition,
-    seed: u64,
-    age: u64,
-    emission_frames: u64,
-    (scale, turn): (f64, f64),
-    origin_at: F,
-    handle: &str,
-) -> Vec<ParticleSnapshot>
+/// Every particle of `emitters` alive `age` frames into a play that emits for
+/// `emission_frames`. `origin_at` gives the play's origin at a frame.
+pub(super) fn sample<F>(emitters: &[&ParticleEmitter], play: &Play, age: u64, emission_frames: u64, origin_at: F) -> Vec<ParticleSnapshot>
 where
     F: Fn(u64) -> Vec3,
 {
-    let play = Play { seed, scale, turn, turn_cos: turn.cos(), turn_sin: turn.sin(), handle };
     let mut result = Vec::new();
-    let mut emitters = d.emitters.iter().collect::<Vec<_>>();
-    emitters.sort_by(|a, b| a.id.cmp(&b.id));
     for e in emitters {
-        let keys = EmitterKeys::new(e, &play);
+        let keys = EmitterKeys::new(e, play);
         for born in live_births(e, age, emission_frames) {
             let t = (age - born) as f64 / 60.0;
             let origin = origin_at(if e.space == ParticleSpace::Local { age } else { born });
             for j in 0..u64::from(e.count) {
                 let index = born * u64::from(e.count) + j;
-                result.extend(particle(e, &keys, &play, index, age - born, t, origin));
+                result.extend(particle(e, &keys, play, index, age - born, t, origin));
             }
         }
     }
@@ -130,11 +137,14 @@ fn particle(
         if keys.size.is_empty() { e.size_start + (e.size_end - e.size_start) * size_t } else { curve(&keys.size, normalized)[0] };
     let size_random = unit(seed, &e.id, index, 12) * 2.0 - 1.0;
     let size = (base_size * (1.0 + size_random * e.size_random)).max(0.0) * play.scale;
-    let color = if keys.color.is_empty() {
+    let mut color: [f64; 4] = if keys.color.is_empty() {
         std::array::from_fn(|i| e.color_start[i] + (e.color_end[i] - e.color_start[i]) * color_t)
     } else {
         curve(&keys.color, normalized)
     };
+    for (channel, tint) in color.iter_mut().zip(play.tint) {
+        *channel *= tint;
+    }
     let cells = flipbook(e, seed, index, t, normalized);
     let erosion = (!keys.erosion.is_empty())
         .then(|| [quantize_observation(curve(&keys.erosion, normalized)[0]), quantize_observation(e.erosion_softness)]);
@@ -158,6 +168,7 @@ fn particle(
         frame_blend: cells.frame_blend,
         erosion,
         additive: e.additive,
+        layer: play.layer,
     })
 }
 
@@ -219,13 +230,20 @@ fn flipbook(e: &ParticleEmitter, seed: u64, index: u64, t: f64, normalized: f64)
     let Some(frames) = e.texture_frames.as_ref().filter(|_| e.texture.is_some()) else {
         return Cells::default();
     };
-    let count = frames.count.unwrap_or(frames.columns * frames.rows).max(1);
+    let count = frames.used();
     let start = if frames.random_start { (unit(seed, &e.id, index, 16) * f64::from(count)).floor() as u32 } else { 0 };
-    let progress = if frames.fps > 0.0 { t * frames.fps } else { normalized * f64::from(count) };
+    let progress = if frames.hold {
+        0.0
+    } else if frames.fps > 0.0 {
+        t * frames.fps
+    } else {
+        normalized * f64::from(count)
+    };
     let step = progress.floor() as u32;
     let frame = (start + step) % count;
     let (w, h) = (1.0 / f64::from(frames.columns), 1.0 / f64::from(frames.rows));
     let cell = |frame: u32| {
+        let frame = frames.first + frame;
         [
             quantize_observation(f64::from(frame % frames.columns) * w),
             quantize_observation(f64::from(frame / frames.columns) * h),

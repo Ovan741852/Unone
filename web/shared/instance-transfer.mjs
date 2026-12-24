@@ -3,7 +3,7 @@ import {retainImageResource,retainedImageGeneration} from './retained-image-gene
 import {createSavePublication,attachSavePublication,savePublication} from './save-publication.mjs';
 import {createUiTreePublication,uiTreePublication} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,worldFieldPublication} from './world-field-publication.mjs';
-import {ParticleRows,particleRecords} from './particle-rows.mjs';
+import {ParticleRows,placeParticles} from './particle-rows.mjs';
 const imageFormat='ui-image-delta-v1';
 const imageEncoder=new TextEncoder();
 const validId=id=>typeof id==='string'&&/\S/.test(id)&&(id.length<=256||imageEncoder.encode(id).length<=1024);
@@ -178,7 +178,7 @@ export class InstanceReceiver {
     if(packet.save){const snapshot=value?.world?value:value.observation,restored=attachSavePublication({...snapshot},nextSave.publication);value=value.world?restored:{...value,observation:restored};}
     // The structured clone is this receiver's fresh object; attach retained values in place.
     if(packet.world_fields){const world=(value?.world?value:value.observation).world;for(const [key,entry]of nextFields)world[key]=entry.publication.value;}
-    if(packet.particles)(value?.world?value:value.observation).world.particles=particleRecords(new ParticleRows(packet.particles.styles,packet.particles.rows));
+    if(packet.particles)placeParticles((value?.world?value:value.observation).world,new ParticleRows(packet.particles.styles,packet.particles.rows));
     this.images=nextImages;this.save=nextSave;this.ui=nextUi;this.fields=nextFields;return value;
   }
   memory(batch){const b=this.buffers.get(batch.memory.buffer_id);if(!b)throw Error('TRANSFER_BATCH_MISSING');return b;}

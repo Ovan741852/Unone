@@ -5,7 +5,7 @@
 //! Native and digested snapshots keep their complete JSON representation.
 use super::*;
 use std::cell::Cell;
-use unone_engine::{ParticleSnapshot, ParticleSpriteShape};
+use unone_engine::{ParticleLayer, ParticleSnapshot, ParticleSpriteShape};
 
 /// Fewer stay JSON: the descriptor costs about as much as they do.
 const MIN_PARTICLES: usize = 16;
@@ -47,13 +47,20 @@ struct Style {
     #[serde(skip_serializing_if = "Option::is_none")]
     texture: Option<String>,
     additive: bool,
+    #[serde(skip_serializing_if = "is_world")]
+    layer: ParticleLayer,
+}
+fn is_world(layer: &ParticleLayer) -> bool {
+    *layer == ParticleLayer::World
 }
 impl Style {
     /// The id names the play and its emitter, which fix the rest: one comparison per particle, not four.
     fn covers(&self, id: &str, particle: &ParticleSnapshot) -> bool {
         let same = self.id == id;
         debug_assert!(
-            !same || (&self.instance, &self.emitter, &self.texture) == (&particle.instance, &particle.emitter, &particle.texture)
+            !same
+                || (&self.instance, &self.emitter, &self.texture, self.layer)
+                    == (&particle.instance, &particle.emitter, &particle.texture, particle.layer)
         );
         same
     }
@@ -85,6 +92,7 @@ impl Prepared {
                     sprite_shape: particle.sprite_shape,
                     texture: particle.texture.clone(),
                     additive: particle.additive,
+                    layer: particle.layer,
                 });
             }
             let ParticleSnapshot { position, size, color, rotation, frame_blend, .. } = particle;
@@ -150,6 +158,7 @@ mod tests {
                     frame_blend: 0.,
                     erosion: smoke.then_some([0.2, 0.1]),
                     additive: !smoke,
+                    layer: if i < 12 { ParticleLayer::World } else { ParticleLayer::Overlay },
                 }
             })
             .collect();
@@ -177,9 +186,17 @@ mod tests {
         assert_eq!(wire["particle_rows"]["count"], 24);
         assert_eq!(wire["particle_rows"]["rows"]["byte_length"], 24 * VALUES * 8);
         assert_eq!(wire["world"]["particles"], serde_json::json!([]));
+        assert!(wire["particle_rows"]["styles"][0].get("layer").is_none(), "the world is the omitted default");
+        assert_eq!(wire["particle_rows"]["styles"][2]["layer"], "overlay");
         assert_eq!(unone_web_set_particle_transport(0), 0);
         let complete = publish();
         assert!(complete.get("particle_rows").is_none());
+        // A list this long leaves the envelope as a leased field of canonical JSON.
+        let memory = &complete["world_transport"]["fields"]["particles"]["memory"];
+        let (offset, length) = (memory["offset"].as_u64().unwrap() as usize, memory["byte_length"].as_u64().unwrap() as usize);
+        let list: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(offset as *const u8, length) }).unwrap();
+        assert_eq!(list[23]["layer"], "overlay");
+        assert!(list[0].get("layer").is_none());
         super::super::unone_web_set_observation_digest(1);
     }
 }

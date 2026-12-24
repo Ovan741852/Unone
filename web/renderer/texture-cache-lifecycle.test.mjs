@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {particleLayers} from '../shared/particle-rows.mjs';
 import {readFile} from 'node:fs/promises';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
 import {createThreeRenderer} from './three.js';
@@ -31,7 +32,7 @@ function fixture(policy={max_idle_bytes:0},imageAssets=null){
   const THREE={TextureLoader:class {load(url,resolve,_progress,reject){loads.push({url,resolve,reject});}},
     Texture:class extends ThreeCore.Texture {constructor(image){super(image);this.disposed=0;allocated.push(this);}dispose(){this.disposed++;super.dispose();}},SRGBColorSpace:'srgb',NearestFilter:'nearest',ClampToEdgeWrapping:'clamp',
     MeshBasicMaterial:class {constructor(value){Object.assign(this,value);Object.assign(this,disposable('material'));}},DoubleSide:2};
-  const environment={spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},uiImageBatchPrefix:{clear(){}},assetRequestPending:false,textureRecords,textureCache,meshAssets,records,dataTextures:{sync(){},clear(){},contextLost(){},metrics:()=>({})},geometry3d:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},fx:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},curvature:{prepare(){},viewport(){},curvature:0},world3d:{scale:{z:1}},bufferSize:{x:1,y:1},drawInRect:(_,draw)=>draw(),lighting:{apply(){},dress(){},metrics:()=>({})},environment:null,meshEntities:{clear(){}},THREE,
+  const environment={spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},particleOverlay:null,particleLayers,uiImageBatchPrefix:{clear(){}},assetRequestPending:false,textureRecords,textureCache,meshAssets,records,dataTextures:{sync(){},clear(){},contextLost(){},metrics:()=>({})},geometry3d:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},fx:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},curvature:{prepare(){},viewport(){},curvature:0},world3d:{scale:{z:1}},bufferSize:{x:1,y:1},drawInRect:(_,draw)=>draw(),lighting:{apply(){},dress(){},metrics:()=>({})},environment:null,meshEntities:{clear(){}},THREE,
     options:{loadAssetUrl:async asset=>asset.id,...(imageAssets?{getImageAssets:()=>imageAssets}:{})},nameTexture,imageTexture,configureTexture:imageAssets?configureSharedTexture:(_three,texture)=>texture,
     fetch:async url=>{const data=deferred();fetches.push({url,...data});return {ok:true,json:()=>data.promise};},
     validateMesh:raw=>raw,meshGeometry:()=>disposable('geometry'),frameProfile:null,

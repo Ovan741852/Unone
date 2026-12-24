@@ -210,7 +210,7 @@ function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs){
  if(pd)profiler.mark(pd,'interpolation_sample');
  const outcome=pd?profiler.within(pd,'renderer_draw',()=>renderer.draw(display.snapshot)):renderer.draw(display.snapshot);
  resourceHost?.collect();
-  const uiOutcome=renderUi(snapshot,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
+  const uiOutcome=renderUi(snapshot,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});renderer.drawOverlay?.(snapshot);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
  const cursorOutcome=cursorHost.update(snapshot.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
  const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,display.snapshot?.world?.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
  if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[canvas.width,canvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:interpolator.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
@@ -444,7 +444,10 @@ async function start(){
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
  startupScreen.complete('renderer');
  // The game is ready to run and waits here for the last of its files.
- if(everyFile){const {failed,stalled}=await everyFile.ready;if(startupAbort.signal.aborted)throw startupCancelled();if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));startupScreen.complete('files');}
+ if(everyFile){const {failed,stalled}=await everyFile.ready;if(startupAbort.signal.aborted)throw startupCancelled();if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));
+  // Pictures of effects are decoded after everything else; the first burst must not start without them.
+  await imageAssets.deferredScene();await renderer.overlayReady?.(project.scene?.particle_effects);if(startupAbort.signal.aborted)throw startupCancelled();
+  startupScreen.complete('files');}
  startupScreen.start('audio');
  audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive while the game already runs; one asked for early plays when it is there.
  audio?.settled.then(()=>{const {failures}=audio?.report()??{failures:[]};if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});

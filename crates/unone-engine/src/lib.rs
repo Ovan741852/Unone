@@ -264,8 +264,8 @@ pub mod tween;
 
 mod particle;
 pub use particle::{
-    ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleLimits, ParticleSnapshot, ParticleSpriteShape,
-    ParticleVelocityMode,
+    ParticleDefinition, ParticleEasing, ParticleEmissionShape, ParticleEmitter, ParticleLayer, ParticleLimits, ParticleSnapshot,
+    ParticleSpriteShape, ParticleVelocityMode,
 };
 
 mod canonical_hash;

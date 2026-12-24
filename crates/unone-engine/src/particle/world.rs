@@ -1,10 +1,12 @@
 //! Live particle plays: their budget, origins and handles, and the
 //! snapshot of every live particle at a frame.
-use super::*;
+use super::{validate::validate_play, *};
 
 #[derive(Debug, Clone)]
 pub(super) struct Instance {
     definition: ParticleDefinition,
+    /// Counts the plays of the world up: the order overlays are drawn in, which their handles' names do not sort by.
+    order: u64,
     position: Vec3,
     origins: Option<Vec<Vec3>>,
     /// Position samples are game-authored by `api.particle.move`; each birth of a world-space emitter
@@ -15,11 +17,7 @@ pub(super) struct Instance {
     emission_frames: Option<u64>,
     seed: u64,
     started: u64,
-    /// Uniform size of this play: offsets, motion, turbulence and particle sizes scale together.
-    scale: f64,
-    /// Turn of this play about +Z (radians, anticlockwise in the screen plane): birth offsets, launch
-    /// velocities, the orbit axis and particle rotation turn together; gravity stays in world space.
-    rotation: f64,
+    play: ParticlePlay,
 }
 
 impl Instance {
@@ -46,6 +44,32 @@ impl Instance {
     }
     fn position_at(&self, frame: u64) -> Vec3 {
         self.path.iter().rev().find(|(at, _)| *at <= frame).map_or(self.position, |(_, position)| *position)
+    }
+    /// Every live particle of this play at `frame`.
+    fn sample(&self, handle: &str, frame: u64) -> Vec<ParticleSnapshot> {
+        let (age, emission) = (frame.saturating_sub(self.started), self.emission_frames());
+        let emitters = listed(&self.definition);
+        let Some(origins) = &self.origins else {
+            let play = Play::new(&self.definition, self.seed, &self.play, handle);
+            return sample(&emitters, &play, age, emission, |born| self.position_at(self.started + born));
+        };
+        let batch = |emitters: &[&ParticleEmitter]| {
+            let mut result = Vec::new();
+            for (index, &origin) in origins.iter().enumerate() {
+                let name = format!("{handle}:{index}");
+                let play = Play::new(&self.definition, self.seed.wrapping_add(index as u64), &self.play, &name);
+                result.extend(sample(emitters, &play, age, emission, |_| origin));
+            }
+            for particle in &mut result {
+                particle.instance = handle.to_owned();
+            }
+            result
+        };
+        match self.definition.layer {
+            ParticleLayer::World => batch(&emitters),
+            // Drawn in this order: a batch is one play, so one origin's glow does not cover another one's sparks.
+            ParticleLayer::Overlay => emitters.iter().flat_map(|emitter| batch(&[emitter])).collect(),
+        }
     }
 }
 
@@ -98,49 +122,32 @@ impl ParticleWorld {
         frame: u64,
         position: Vec3,
         origins: Option<Vec<Vec3>>,
-        (scale, rotation): (f64, f64),
+        play: ParticlePlay,
     ) -> String {
         self.next += 1;
-        let handle = format!("particle-{}", self.next);
+        let order = self.next;
+        let handle = format!("particle-{order}");
         let path = if origins.is_none() { vec![(frame, position)] } else { Vec::new() };
         self.live.insert(
             handle.clone(),
-            Instance { definition, position, origins, path, emission_frames: None, seed, started: frame, scale, rotation },
+            Instance { definition, order, position, origins, path, emission_frames: None, seed, started: frame, play },
         );
         handle
     }
     pub fn play(&mut self, effect: &str, position: Vec3, seed: u64, frame: u64, scale: f64) -> Result<String, String> {
-        self.play_turned(effect, position, seed, frame, scale, 0.0)
+        self.play_with(effect, position, seed, frame, ParticlePlay { scale, ..ParticlePlay::default() })
     }
-    /// `play` turned by `rotation` radians about +Z: one cone or line definition aimed any way.
-    pub fn play_turned(
-        &mut self,
-        effect: &str,
-        position: Vec3,
-        seed: u64,
-        frame: u64,
-        scale: f64,
-        rotation: f64,
-    ) -> Result<String, String> {
+    /// `play` with its own size, turn and tint: one definition serves any radius, direction and colour.
+    pub fn play_with(&mut self, effect: &str, position: Vec3, seed: u64, frame: u64, play: ParticlePlay) -> Result<String, String> {
         validate_particle_vector(position)?;
-        validate_scale(scale)?;
-        validate_rotation(rotation)?;
+        validate_play(&play)?;
         let definition = self.definitions.get(effect).ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?.clone();
         definition.validate()?;
         self.check_room(definition.capacity())?;
-        Ok(self.insert(definition, seed, frame, position, None, (scale, rotation)))
+        Ok(self.insert(definition, seed, frame, position, None, play))
     }
-    pub fn play_batch(
-        &mut self,
-        effect: &str,
-        origins: Vec<Vec3>,
-        seed: u64,
-        frame: u64,
-        scale: f64,
-        rotation: f64,
-    ) -> Result<String, String> {
-        validate_scale(scale)?;
-        validate_rotation(rotation)?;
+    pub fn play_batch(&mut self, effect: &str, origins: Vec<Vec3>, seed: u64, frame: u64, play: ParticlePlay) -> Result<String, String> {
+        validate_play(&play)?;
         if origins.is_empty() {
             return Err("PARTICLE_BATCH_INVALID: at least one position required".into());
         }
@@ -151,7 +158,7 @@ impl ParticleWorld {
         let definition = self.definitions.get(effect).ok_or_else(|| format!("PARTICLE_NOT_FOUND: {effect}"))?.clone();
         definition.validate()?;
         self.check_room(definition.capacity() * origins.len() as u64)?;
-        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), (scale, rotation)))
+        Ok(self.insert(definition, seed, frame, Vec3::default(), Some(origins), play))
     }
     /// Move the emission origin. Existing particles keep their birth positions, except those of
     /// `"space": "local"` emitters, which move with it.
@@ -203,43 +210,12 @@ impl ParticleWorld {
             frame.saturating_sub(instance.started) < emission.saturating_add(instance.max_lifetime())
         });
     }
+    /// Every live particle at `frame`: the world's first, then the overlays' in the order they are drawn, which is
+    /// play order, then the emitters as authored, then birth. Hosts take the overlay as the tail of this list.
     pub fn snapshot(&self, frame: u64) -> Vec<ParticleSnapshot> {
-        self.live
-            .iter()
-            .flat_map(|(handle, instance)| {
-                let age = frame.saturating_sub(instance.started);
-                if let Some(origins) = &instance.origins {
-                    origins
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(index, &origin)| {
-                            let mut particles = sample(
-                                &instance.definition,
-                                instance.seed.wrapping_add(index as u64),
-                                age,
-                                instance.emission_frames(),
-                                (instance.scale, instance.rotation),
-                                |_| origin,
-                                &format!("{handle}:{index}"),
-                            );
-                            for particle in &mut particles {
-                                particle.instance = handle.clone();
-                            }
-                            particles
-                        })
-                        .collect::<Vec<_>>()
-                } else {
-                    sample(
-                        &instance.definition,
-                        instance.seed,
-                        age,
-                        instance.emission_frames(),
-                        (instance.scale, instance.rotation),
-                        |born| instance.position_at(instance.started + born),
-                        handle,
-                    )
-                }
-            })
-            .collect()
+        let (world, mut overlay): (Vec<_>, Vec<_>) =
+            self.live.iter().partition(|(_, instance)| instance.definition.layer == ParticleLayer::World);
+        overlay.sort_by_key(|(_, instance)| instance.order);
+        world.into_iter().chain(overlay).flat_map(|(handle, instance)| instance.sample(handle, frame)).collect()
     }
 }

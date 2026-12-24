@@ -48,7 +48,7 @@ current state, including every `setPass`, is published in the snapshot as
 | `fxaa` | none | Fast approximate anti-aliasing of the final image, before extensions. |
 | *namespaced*, e.g. `studio.tint` | up to 16 scalar params | A host extension pass (below). |
 | `projected` | none | Projected geometry. Disabled skips it. |
-| `ui` | none | The UI. Disabled draws none; input still routes. |
+| `ui` | none | The UI. Disabled draws none; input still routes. Particles over the UI follow it, whether it is on or off. |
 
 Order is fixed by stage: `scene`, then `ao`, `fog`, `bloom`, `tonemap`,
 `grade`, `vignette`, `fxaa`, then extensions, then `projected`, then `ui`. A built-in kind appears at most once;

@@ -174,10 +174,11 @@ export function readObservation(module,mark,{particles='records'}={}) {
   const staged={};
   let restored=restoreWorldFields(module,value,staged,mark);if(mark)mark('world_fields_restore');
   restored=restoreEntityPoses(module,restored,mark);
-  restored=restoreParticles(module,restored,{rows:particles==='rows'});
   restored=restoreUiTree(module,restored,staged);if(mark)mark('ui_tree_restore');
   restored=restoreImages(module,restored,staged);if(mark)mark('ui_images_restore');
   restored=restoreSave(module,restored,staged);if(mark)mark('save_restore');
+  // Last: the others copy the world, which would put an overlay's rows together as records.
+  restored=restoreParticles(module,restored,{rows:particles==='rows'});
   // Advance no generation cache until every descriptor in this publication
   // has validated. A malformed companion resource/save cannot replace UI.
   if(Object.hasOwn(staged,'uiTree')){if(staged.uiTree)uiTrees.set(module,staged.uiTree);else uiTrees.delete(module);}

@@ -1,5 +1,7 @@
 # Transient decorative UI overlays
 
+For bursts, sparks, glows and other effects made of many moving pieces, use an overlay particle effect instead ([Particles over the UI](native-particles.md#particles-over-the-ui)): it costs a fraction of quads that Luau rebuilds every tick, and it can glow. An image batch remains right for a few pieces of artwork whose path the game decides, such as a coin that flies into a counter.
+
 Use `kit.imageBatch({id=...,rect=...,quads=...,decorative_overlay=true})` for transient image-only artwork that intentionally crosses HUDs, text and ordinary modal surfaces, such as resource fly-ins or celebration particles. Retained `content` instances support the same declaration. Default is false; the value must be boolean. Null is refused (`UI_FIELD_NULL`), as it is for every UI field: leave the key out instead.
 
 This is a reusable presentation annotation, not game logic, a z-index or an input layer. Publish ordinary content first, the effect batch next, and any transition/loading curtain last. Existing authored order, clipping, quad opacity and tint, budgets and asset validation are unchanged. The flag never moves a node or changes pointer routing. The game owns receipt acceptance, lifetime, movement and the transition policy.

@@ -10,8 +10,8 @@ mod sample;
 mod validate;
 mod world;
 
-use sample::{live_count, sample, vector_length};
-use validate::{validate_particle_vector, validate_rotation, validate_scale};
+use sample::{Play, listed, live_count, sample, vector_length};
+use validate::validate_particle_vector;
 pub(crate) use world::ParticleWorld;
 
 /// How much the particles of one world may use at once. How many effects a
@@ -63,6 +63,19 @@ pub enum ParticleEmissionShape {
     Circle,
     /// The edge of a circle of `emission_radius` in the XY plane.
     CircleEdge,
+}
+
+/// What an effect is drawn into, and with it what its units are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleLayer {
+    /// The world, seen by the scene's camera, under post-processing and the UI.
+    #[default]
+    World,
+    /// Above the whole UI. 1 unit is 1 % of the stage's height on both axes, from the stage's bottom left corner,
+    /// x to the right and y up; z is ignored. Cameras, post-processing and world visibility do not touch it.
+    Overlay,
 }
 
 /// Where an emitter's particles live once born.
@@ -126,14 +139,17 @@ pub struct ParticleErosionKey {
 }
 
 /// A sprite sheet for image particles: `columns` x `rows` equal cells read left to right, top to bottom.
-/// `fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate.
+/// `fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate. `hold` shows one.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ParticleTextureFrames {
     pub columns: u32,
     pub rows: u32,
-    /// Frames used, from the first cell; defaults to every cell.
+    /// The first cell used (0 is the top left one), so that one sheet holds the pictures of many effects.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub first: u32,
+    /// Frames used, from the cell `first`; defaults to every cell from there on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
     #[serde(default)]
@@ -144,6 +160,35 @@ pub struct ParticleTextureFrames {
     /// Cross-fade each cell into the next instead of stepping, so a few cells play smoothly.
     #[serde(default, skip_serializing_if = "is_false")]
     pub blend: bool,
+    /// Each particle keeps the cell it starts on for its whole life: the cell `first`, or with `random_start` a
+    /// random one of the frames. Nothing then plays, so `fps` and `blend` cannot be combined with it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hold: bool,
+}
+
+impl ParticleTextureFrames {
+    /// How many cells the frames use, from `first` on.
+    fn used(&self) -> u32 {
+        self.count.unwrap_or((self.columns * self.rows).saturating_sub(self.first)).max(1)
+    }
+}
+
+/// How one play differs from its definition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParticlePlay {
+    /// Uniform size of the play: offsets, motion, turbulence and particle sizes scale together.
+    pub scale: f64,
+    /// Turn of the play about +Z (radians, anticlockwise in the screen plane): birth offsets, launch velocities, the
+    /// orbit axis and particle rotation turn together; gravity stays in world space.
+    pub rotation: f64,
+    /// Multiplies the red, green and blue of every particle (0..1 each); alpha stays authored.
+    pub tint: [f64; 3],
+}
+
+impl Default for ParticlePlay {
+    fn default() -> Self {
+        Self { scale: 1.0, rotation: 0.0, tint: [1.0; 3] }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +202,10 @@ pub struct ParticleDefinition {
     /// auras, smoke and fields. The budget is then what can be alive at once (count x lifetime / interval).
     #[serde(default, rename = "loop", skip_serializing_if = "is_false")]
     pub looping: bool,
+    /// `overlay` draws the effect above the whole UI, in units of 1 % of the stage's height from its bottom left
+    /// corner; `world` (the default) draws it in the scene.
+    #[serde(default, skip_serializing_if = "is_world_layer")]
+    pub layer: ParticleLayer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -299,6 +348,9 @@ pub struct ParticleSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erosion: Option<[f64; 2]>,
     pub additive: bool,
+    /// Where it is drawn; overlay positions and sizes are in stage units (see `ParticleLayer`).
+    #[serde(default, skip_serializing_if = "is_world_layer")]
+    pub layer: ParticleLayer,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -335,6 +387,9 @@ fn default_erosion_softness() -> f64 {
 fn is_default_erosion_softness(value: &f64) -> bool {
     *value == 0.15
 }
+fn is_world_layer(value: &ParticleLayer) -> bool {
+    *value == ParticleLayer::World
+}
 fn is_world_space(value: &ParticleSpace) -> bool {
     *value == ParticleSpace::World
 }
@@ -361,13 +416,20 @@ impl ParticleDefinition {
         self.validate()?;
         validate_particle_vector(position)?;
         let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
-        Ok(sample(self, seed, age, emission, (1.0, 0.0), |_| position, "preview"))
+        let play = Play::new(self, seed, &ParticlePlay::default(), "preview");
+        Ok(sample(&listed(self), &play, age, emission, |_| position))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn turned(rotation: f64) -> ParticlePlay {
+        ParticlePlay { rotation, ..ParticlePlay::default() }
+    }
+    fn frames(columns: u32, rows: u32) -> ParticleTextureFrames {
+        serde_json::from_value(serde_json::json!({"columns": columns, "rows": rows})).unwrap()
+    }
     fn definition() -> ParticleDefinition {
         serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap()
     }
@@ -375,15 +437,15 @@ mod tests {
     fn batch_origins_are_bounded_atomic_and_share_a_handle() {
         let mut world = ParticleWorld::default();
         crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
-        let h = world.play_batch("spark", vec![Vec3::default(), Vec3 { x: 10., y: 0., z: 0. }], 42, 0, 1.0, 0.0).unwrap();
+        let h = world.play_batch("spark", vec![Vec3::default(), Vec3 { x: 10., y: 0., z: 0. }], 42, 0, ParticlePlay::default()).unwrap();
         let a = world.snapshot(1);
         let b = world.snapshot(1);
         assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::to_value(&b).unwrap());
         assert!(a.iter().all(|p| p.instance == h));
         let ids: BTreeSet<_> = a.iter().map(|p| &p.id).collect();
         assert_eq!(ids.len(), a.len());
-        assert!(world.play_batch("spark", vec![Vec3 { x: f64::NAN, y: 0., z: 0. }], 0, 0, 1.0, 0.0).is_err());
-        assert!(world.play_batch("spark", vec![Vec3::default(); 4096], 0, 0, 1.0, 0.0).is_err());
+        assert!(world.play_batch("spark", vec![Vec3 { x: f64::NAN, y: 0., z: 0. }], 0, 0, ParticlePlay::default()).is_err());
+        assert!(world.play_batch("spark", vec![Vec3::default(); 4096], 0, 0, ParticlePlay::default()).is_err());
         assert_eq!(world.stats(1)["active_handles"], 1);
         assert!(world.stop(&h));
         assert_eq!(world.stats(1)["reserved_particles"], 0);
@@ -580,20 +642,172 @@ mod tests {
         let mut d = one(|e| {
             e.lifetime_frames = 40;
             e.texture = Some("asset://fx/sheet".into());
-            e.texture_frames =
-                Some(ParticleTextureFrames { columns: 2, rows: 2, count: None, fps: 0.0, random_start: false, blend: false });
+            e.texture_frames = Some(frames(2, 2));
         });
         let uv = |d: &ParticleDefinition, frame| d.sample(1, frame, Vec3::default()).unwrap()[0].uv.unwrap();
         assert_eq!(uv(&d, 0), [0.0, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 10), [0.5, 0.0, 0.5, 0.5]);
         assert_eq!(uv(&d, 20), [0.0, 0.5, 0.5, 0.5]);
         assert_eq!(uv(&d, 39), [0.5, 0.5, 0.5, 0.5]);
-        d.emitters[0].texture_frames =
-            Some(ParticleTextureFrames { columns: 4, rows: 1, count: Some(3), fps: 6.0, random_start: false, blend: false });
+        d.emitters[0].texture_frames = Some(ParticleTextureFrames { count: Some(3), fps: 6.0, ..frames(4, 1) });
         assert_eq!(uv(&d, 25), [0.5, 0.0, 0.25, 1.0], "6 fps after 25 frames is the third cell");
         assert_eq!(uv(&d, 35), [0.0, 0.0, 0.25, 1.0], "three frames loop back to the first");
         d.emitters[0].texture = None;
         assert!(d.validate().unwrap_err().starts_with("PARTICLE_FRAMES_INVALID"));
+    }
+    #[test]
+    fn a_sheet_serves_many_effects_from_its_first_cell_on() {
+        let sheet = |change: &dyn Fn(&mut ParticleTextureFrames)| {
+            let mut d = one(|e| {
+                e.count = 40;
+                e.lifetime_frames = 40;
+                e.texture = Some("asset://fx/sheet".into());
+            });
+            let mut cells = ParticleTextureFrames { first: 5, count: Some(3), ..frames(4, 4) };
+            change(&mut cells);
+            d.emitters[0].texture_frames = Some(cells);
+            d
+        };
+        // The cells of every particle at a frame, numbered as in the sheet.
+        let number = |uv: [f64; 4]| (uv[1] * 16.0 + uv[0] * 4.0) as u32;
+        let cells = |d: &ParticleDefinition, frame| {
+            d.validate().unwrap();
+            d.sample(1, frame, Vec3::default()).unwrap().iter().map(|p| number(p.uv.unwrap())).collect::<Vec<_>>()
+        };
+        let once = sheet(&|_| {});
+        assert_eq!([0, 14, 39].map(|frame| cells(&once, frame)[0]), [5, 6, 7], "fps 0 plays the three cells over the life");
+        let rate = sheet(&|f| f.fps = 6.0);
+        assert_eq!([0, 10, 20, 30].map(|frame| cells(&rate, frame)[0]), [5, 6, 7, 5], "a rate loops within them");
+        for fps in [0.0, 6.0] {
+            let random = sheet(&|f| (f.random_start, f.fps) = (true, fps));
+            let used = |frame| cells(&random, frame).into_iter().collect::<BTreeSet<_>>();
+            assert_eq!(used(0), BTreeSet::from([5, 6, 7]), "random starts stay within the cells used");
+            assert_ne!(cells(&random, 0), cells(&random, 20), "and still play on, as before hold");
+        }
+        let blend = sheet(&|f| f.blend = true);
+        let mid = &blend.sample(1, 7, Vec3::default()).unwrap()[0];
+        assert_eq!((number(mid.uv.unwrap()), number(mid.uv_next.unwrap())), (5, 6));
+        let end = &blend.sample(1, 39, Vec3::default()).unwrap()[0];
+        assert_eq!((number(end.uv.unwrap()), number(end.uv_next.unwrap())), (7, 7), "the last cell used holds");
+        let rest = sheet(&|f| (f.first, f.count, f.random_start) = (13, None, true));
+        assert_eq!(cells(&rest, 0).into_iter().collect::<BTreeSet<_>>(), BTreeSet::from([13, 14, 15]), "undeclared count: to the end");
+    }
+    #[test]
+    fn hold_keeps_the_first_or_one_random_cell_for_the_whole_life() {
+        let held = |random_start| {
+            let mut d = one(|e| {
+                e.count = 40;
+                e.lifetime_frames = 40;
+                e.texture = Some("asset://fx/sheet".into());
+            });
+            d.emitters[0].texture_frames =
+                Some(ParticleTextureFrames { first: 1, count: Some(3), random_start, hold: true, ..frames(4, 1) });
+            d
+        };
+        let cells = |d: &ParticleDefinition, frame| {
+            let particles = d.sample(3, frame, Vec3::default()).unwrap();
+            assert!(particles.iter().all(|p| p.uv_next.is_none() && p.frame_blend == 0.0));
+            particles.iter().map(|p| (p.uv.unwrap()[0] * 4.0) as u32).collect::<Vec<_>>()
+        };
+        let (first, random) = (held(false), held(true));
+        assert_eq!(cells(&first, 0), vec![1; 40]);
+        assert_eq!(cells(&random, 0).into_iter().collect::<BTreeSet<_>>(), BTreeSet::from([1, 2, 3]));
+        for frame in [1, 20, 39] {
+            assert_eq!(cells(&first, frame), cells(&first, 0));
+            assert_eq!(cells(&random, frame), cells(&random, 0));
+        }
+    }
+    #[test]
+    fn frames_outside_the_sheet_and_a_playing_hold_are_refused() {
+        let with = |cells: ParticleTextureFrames| {
+            let mut d = one(|e| e.texture = Some("asset://fx/sheet".into()));
+            d.emitters[0].texture_frames = Some(cells);
+            d.validate()
+        };
+        let sheet = |first, count| ParticleTextureFrames { first, count, ..frames(4, 2) };
+        for fits in [sheet(7, None), sheet(7, Some(1)), sheet(0, Some(8)), sheet(5, Some(3))] {
+            with(fits).unwrap();
+        }
+        let held = ParticleTextureFrames { hold: true, ..frames(4, 2) };
+        for refused in [
+            sheet(8, None),
+            sheet(5, Some(4)),
+            sheet(u32::MAX, Some(1)),
+            sheet(1, Some(u32::MAX)),
+            sheet(1, Some(0)),
+            ParticleTextureFrames { fps: 6.0, ..held },
+            ParticleTextureFrames { blend: true, ..held },
+        ] {
+            assert!(with(refused).unwrap_err().starts_with("PARTICLE_FRAMES_INVALID"), "{refused:?}");
+        }
+        let json = serde_json::to_value(frames(4, 2)).unwrap();
+        assert!(json.get("first").is_none() && json.get("hold").is_none(), "absent until used");
+        let round: ParticleTextureFrames =
+            serde_json::from_value(serde_json::to_value(ParticleTextureFrames { first: 3, ..held }).unwrap()).unwrap();
+        assert_eq!((round.first, round.hold), (3, true));
+    }
+    #[test]
+    fn a_tint_multiplies_the_colour_of_one_play_and_keeps_its_alpha() {
+        let mut world = ParticleWorld::default();
+        let colored = one(|e| {
+            still(e);
+            e.color_start = [1.0, 0.8, 0.5, 0.6];
+            e.color_end = e.color_start;
+        });
+        crate::Shared::make_mut(&mut world.definitions).insert("gem".into(), colored);
+        let tint = |tint| ParticlePlay { tint, ..ParticlePlay::default() };
+        let plain = world.play("gem", Vec3::default(), 1, 0, 1.0).unwrap();
+        let red = world.play_with("gem", Vec3::default(), 1, 0, tint([1.0, 0.25, 0.0])).unwrap();
+        let batch = world.play_batch("gem", vec![Vec3::default(); 2], 1, 0, tint([0.5, 0.5, 1.0])).unwrap();
+        let samples = world.snapshot(10);
+        let of = |h: &str| samples.iter().filter(|p| p.instance == h).map(|p| p.color).collect::<Vec<_>>();
+        assert_eq!(of(&plain), [[1.0, 0.8, 0.5, 0.6]]);
+        assert_eq!(of(&red), [[1.0, 0.2, 0.0, 0.6]]);
+        assert_eq!(of(&batch), [[0.5, 0.4, 0.5, 0.6]; 2]);
+        for bad in [[1.5, 0.0, 0.0], [0.0, -0.1, 0.0], [0.0, 0.0, f64::NAN]] {
+            assert!(world.play_with("gem", Vec3::default(), 1, 0, tint(bad)).unwrap_err().starts_with("PARTICLE_TINT_INVALID"));
+            assert!(world.play_batch("gem", vec![Vec3::default()], 1, 0, tint(bad)).unwrap_err().starts_with("PARTICLE_TINT_INVALID"));
+        }
+        assert_eq!(world.stats(10)["active_handles"], 3, "a refused play leaves the world as it was");
+    }
+    #[test]
+    fn overlays_are_listed_after_the_world_in_play_then_authored_then_birth_order() {
+        let mut d = one(|e| {
+            still(e);
+            e.id = "sparks".into();
+            e.count = 2;
+        });
+        let glow = ParticleEmitter { id: "glow".into(), count: 1, ..d.emitters[0].clone() };
+        d.emitters.push(glow);
+        let mut world = ParticleWorld::default();
+        let defs = crate::Shared::make_mut(&mut world.definitions);
+        defs.insert("world".into(), d.clone());
+        d.layer = ParticleLayer::Overlay;
+        assert_eq!(serde_json::to_value(&d).unwrap()["layer"], "overlay");
+        defs.insert("over".into(), d);
+        let origins = vec![Vec3::default(), Vec3 { x: 5.0, y: 0.0, z: 0.0 }];
+        world.play_batch("over", origins, 1, 0, ParticlePlay::default()).unwrap();
+        for _ in 0..9 {
+            world.play("over", Vec3::default(), 1, 0, 1.0).unwrap();
+        }
+        world.play("world", Vec3::default(), 1, 0, 1.0).unwrap();
+        let listed = world.snapshot(3);
+        let ids: Vec<&str> = listed.iter().map(|p| p.id.as_str()).collect();
+        // The world keeps its id order (glow before sparks); an overlay draws sparks first, as authored.
+        assert_eq!(ids[..3], ["particle-11/glow/0", "particle-11/sparks/0", "particle-11/sparks/1"]);
+        assert_eq!(
+            ids[3..9],
+            [
+                "particle-1:0/sparks/0", "particle-1:0/sparks/1", "particle-1:1/sparks/0", "particle-1:1/sparks/1", "particle-1:0/glow/0",
+                "particle-1:1/glow/0"
+            ]
+        );
+        assert_eq!(ids[9..12], ["particle-2/sparks/0", "particle-2/sparks/1", "particle-2/glow/0"]);
+        assert_eq!(ids[ids.len() - 1], "particle-10/glow/0", "the tenth play comes after the second, not before it");
+        assert!(listed[..3].iter().all(|p| p.layer == ParticleLayer::World));
+        assert!(listed[3..].iter().all(|p| p.layer == ParticleLayer::Overlay && p.instance != "particle-11"));
+        assert_eq!(serde_json::to_value(&listed[3]).unwrap()["layer"], "overlay");
+        assert_eq!(world.stats(3)["live_particles"], listed.len());
     }
     #[test]
     fn extensions_are_absent_from_json_until_used() {
@@ -621,8 +835,9 @@ mod tests {
             assert!(json["emitters"][0].get(key).is_none(), "{key} is not serialized when off");
         }
         assert!(json.get("loop").is_none(), "loop is not serialized when off");
+        assert!(json.get("layer").is_none(), "the world layer is the omitted default");
         let sample = serde_json::to_value(&d.sample(7, 15, Vec3::default()).unwrap()[0]).unwrap();
-        for key in ["uv", "uv_next", "frame_blend", "erosion"] {
+        for key in ["uv", "uv_next", "frame_blend", "erosion", "layer"] {
             assert!(sample.get(key).is_none(), "{key} is not in a plain snapshot");
         }
     }
@@ -745,9 +960,9 @@ mod tests {
         defs.insert("aligned".into(), aligned);
         let quarter = std::f64::consts::FRAC_PI_2;
         let straight = world.play("dart", Vec3::default(), 3, 0, 1.0).unwrap();
-        let up = world.play_turned("dart", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
-        let fall = world.play_turned("drop", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
-        let along = world.play_turned("aligned", Vec3::default(), 3, 0, 1.0, quarter).unwrap();
+        let up = world.play_with("dart", Vec3::default(), 3, 0, turned(quarter)).unwrap();
+        let fall = world.play_with("drop", Vec3::default(), 3, 0, turned(quarter)).unwrap();
+        let along = world.play_with("aligned", Vec3::default(), 3, 0, turned(quarter)).unwrap();
         let samples = world.snapshot(15);
         let of = |h: &str| samples.iter().find(|p| p.instance == h).unwrap().clone();
         let (a, b, c, d) = (of(&straight), of(&up), of(&fall), of(&along));
@@ -756,7 +971,7 @@ mod tests {
         assert!((b.rotation - quarter).abs() < 1e-3, "the particle turns with the play");
         assert!(c.position.x.abs() < 1e-3 && c.position.y < b.position.y - 0.1, "gravity still pulls down, not sideways");
         assert!((d.rotation - quarter).abs() < 1e-3, "an aligned particle follows its turned flight, not twice");
-        assert!(world.play_turned("dart", Vec3::default(), 3, 0, 1.0, f64::NAN).unwrap_err().starts_with("PARTICLE_ROTATION_INVALID"));
+        assert!(world.play_with("dart", Vec3::default(), 3, 0, turned(f64::NAN)).unwrap_err().starts_with("PARTICLE_ROTATION_INVALID"));
     }
     #[test]
     fn capacity_and_unknown_fields_fail_closed() {
@@ -793,14 +1008,15 @@ mod tests {
         world.limits = limits(2, size * 8);
         crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), spark);
         let origins = |count: u32| vec![Vec3::default(); count as usize];
-        let error = world.play_batch("spark", origins(9), 1, 0, 1.0, 0.0).unwrap_err();
+        let error = world.play_batch("spark", origins(9), 1, 0, ParticlePlay::default()).unwrap_err();
         assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_particles"), "{error}");
-        let error = world.play_batch("spark", origins(size * 8 + 1), 1, 0, 1.0, 0.0).unwrap_err();
+        let error = world.play_batch("spark", origins(size * 8 + 1), 1, 0, ParticlePlay::default()).unwrap_err();
         assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_particles"), "{error}");
-        assert!(world.play_batch("spark", origins(0), 1, 0, 1.0, 0.0).unwrap_err().contains("PARTICLE_BATCH_INVALID"));
-        world.play_batch("spark", origins(7), 1, 0, 1.0, 0.0).unwrap();
+        assert!(world.play_batch("spark", origins(0), 1, 0, ParticlePlay::default()).unwrap_err().contains("PARTICLE_BATCH_INVALID"));
+        world.play_batch("spark", origins(7), 1, 0, ParticlePlay::default()).unwrap();
         let last = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
-        for full in [world.play("spark", Vec3::default(), 1, 0, 1.0), world.play_batch("spark", origins(1), 1, 0, 1.0, 0.0)] {
+        for full in [world.play("spark", Vec3::default(), 1, 0, 1.0), world.play_batch("spark", origins(1), 1, 0, ParticlePlay::default())]
+        {
             let error = full.unwrap_err();
             assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_handles"), "{error}");
         }
@@ -824,7 +1040,7 @@ mod tests {
         crate::Shared::make_mut(&mut world.definitions).extend([("uneven".to_string(), uneven), ("looping".to_string(), looping)]);
         let finished = world.play("uneven", Vec3::default(), 7, 0, 1.0).unwrap();
         let aura = world.play("looping", Vec3::default(), 11, 3, 1.0).unwrap();
-        world.play_batch("uneven", vec![Vec3::default(); 5], u64::MAX - 1, 2, 1.0, 0.5).unwrap();
+        world.play_batch("uneven", vec![Vec3::default(); 5], u64::MAX - 1, 2, turned(0.5)).unwrap();
         let mut most = 0;
         for frame in 3..200 {
             match frame {
@@ -960,7 +1176,7 @@ mod tests {
             still(e);
             e.lifetime_frames = 100;
             e.texture = Some("asset://fx/puff".into());
-            e.texture_frames = Some(ParticleTextureFrames { columns: 4, rows: 1, count: None, fps: 0.0, random_start: false, blend: true });
+            e.texture_frames = Some(ParticleTextureFrames { blend: true, ..frames(4, 1) });
             e.erosion_keys = vec![ParticleErosionKey { t: 0.0, threshold: 0.0 }, ParticleErosionKey { t: 1.0, threshold: 0.8 }];
             e.erosion_softness = 0.25;
         });

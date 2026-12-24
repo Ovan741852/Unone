@@ -7,6 +7,7 @@ mod effects2d;
 mod gpu;
 mod meshes;
 mod meshes2d;
+mod particle_overlay;
 mod pipeline;
 mod post;
 mod programs;
@@ -24,7 +25,9 @@ use crate::{Package, asset_groups::AssetGroups, host::SharedWindow, sprite_resou
 use gpu::{FrameTargets, Msaa, clear_color};
 pub use gpu::{Gpu, Target};
 use meshes::Meshes;
+use particle_overlay::ParticleOverlay;
 use pipeline::PipelineFrame;
+pub(crate) use pipeline::srgb_to_linear;
 use post::PostChain;
 pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
 use scene2d::Scene2d;
@@ -54,6 +57,8 @@ pub struct Renderer {
     render_pipeline: Option<PipelineFrame>,
     projected: crate::projected::Projected,
     ui: crate::ui::Surface,
+    /// Particles over the UI, the frame's last pass.
+    overlay: ParticleOverlay,
     /// False while the projected world hides the 3D world. Sprites still
     /// draw, but they are not acknowledged as presented.
     world_visible: bool,
@@ -92,7 +97,8 @@ impl Renderer {
         let post = presentation_bloom.then(|| {
             PostChain::new(&gpu.device, gpu.format, gpu.config.width, gpu.config.height, &targets.depth)
         });
-        let particles = crate::particles::Particles::new(&gpu.device, gpu.format, &camera_layout, &textures.layout, white_texture.clone(), samples);
+        let particles = crate::particles::Particles::new(&gpu.device, gpu.format, &camera_layout, &textures.layout, white_texture.clone(), crate::particles::PassTarget { samples, depth: true });
+        let overlay = ParticleOverlay::new(&gpu, &camera_layout, &textures.layout, white_texture.clone());
         let projected = crate::projected::Projected::new(&gpu.device, gpu.format, &textures.layout);
         let budget = Budget::from_plan(package.files.get(crate::asset_groups::PLAN_PATH).map(Vec::as_slice))?;
         let groups = AssetGroups::new(package, &assets, budget)?;
@@ -109,6 +115,7 @@ impl Renderer {
             render_pipeline: None,
             projected,
             ui,
+            overlay,
             world_visible: true,
             is_2d: false,
             stats: Stats::default(),
@@ -226,6 +233,7 @@ impl Renderer {
         self.projected.prepare(&self.gpu.device,&self.gpu.queue,self.textures.bind_groups(),&s.projected_geometry)?;
         self.stats.uploaded+=self.projected.uploaded;
         self.prepare_ui(s, package)?;
+        self.stats.uploaded+=self.overlay.prepare(&self.gpu,s,&mut self.textures);
         self.stats.prepare_ms = started.elapsed().as_secs_f64() * 1000.;
         let started = std::time::Instant::now();
         let Some(output) = self.acquire()? else {
@@ -382,7 +390,8 @@ impl Renderer {
         self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &mut self.stats);
     }
 
-    /// Projected geometry and the UI over the finished scene.
+    /// Projected geometry, the UI and the particles over it, over the finished
+    /// scene.
     fn finish_frame(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, frame: Option<PipelineFrame>) {
         if frame.is_none_or(|frame| frame.projected) {
             self.projected.draw(encoder,view,&self.targets.depth,self.is_2d,self.gpu.config.width,self.gpu.config.height);
@@ -390,6 +399,7 @@ impl Renderer {
             self.stats.submitted+=self.projected.draws;
         }
         if frame.is_none_or(|frame| frame.ui) && self.ui.draw(encoder,view){self.stats.draws+=1;}
+        self.stats.draws+=self.overlay.draw(encoder,view);
     }
 
     /// Whether this frame runs the scene pass: always without a declared

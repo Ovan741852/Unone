@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use unone_engine::{Camera3DData, ParticleSnapshot, ParticleSpriteShape};
+use unone_engine::{Camera3DData, ParticleLayer, ParticleSnapshot, ParticleSpriteShape};
 
 /// 96-byte instance: position+size, colour, rotation/shape/aspect/textured, flipbook cell,
 /// effects (frame blend, erosion threshold, erosion softness, erosion on) and the next flipbook cell.
@@ -15,7 +15,7 @@ pub struct Batch {
     pub count: u32,
 }
 
-/// Order instances and cut them into draws. Alpha particles keep their back-to-front order, so only adjacent ones
+/// Order the world's instances and cut them into draws. Alpha particles keep their back-to-front order, so only adjacent ones
 /// with the same image share a draw; additive ones are order-free and group by image. An image that is not resident
 /// yet draws its emitter's `sprite_shape` instead.
 pub fn plan<'a>(
@@ -25,22 +25,32 @@ pub fn plan<'a>(
 ) -> (Vec<(&'a ParticleSnapshot, bool)>, Vec<Batch>) {
     let depth = |p: &ParticleSnapshot| p.position.x * forward[0] + p.position.y * forward[1] + p.position.z * forward[2];
     let image = |p: &ParticleSnapshot| -> Option<String> { p.texture.clone().filter(|id| resident(id)) };
-    let mut normal: Vec<_> = samples.iter().filter(|p| !p.additive).collect();
+    let world = || samples.iter().filter(|p| p.layer == ParticleLayer::World);
+    let mut normal: Vec<_> = world().filter(|p| !p.additive).collect();
     normal.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
-    let mut additive: Vec<_> = samples.iter().filter(|p| p.additive).collect();
+    let mut additive: Vec<_> = world().filter(|p| p.additive).collect();
     additive.sort_by_key(|p| image(p));
-    let mut ordered = Vec::with_capacity(samples.len());
+    normal.append(&mut additive);
+    cut(normal.into_iter(), resident)
+}
+
+/// The instances over the UI, in the order the engine lists them, which is the order they are drawn in: only
+/// neighbours with one image and one blend share a draw.
+pub fn plan_overlay(samples: &[ParticleSnapshot], resident: impl Fn(&str) -> bool) -> (Vec<(&ParticleSnapshot, bool)>, Vec<Batch>) {
+    cut(samples.iter().filter(|p| p.layer == ParticleLayer::Overlay), resident)
+}
+
+/// Each instance with whether it draws its image, and the runs that share a draw.
+fn cut<'a>(particles: impl Iterator<Item = &'a ParticleSnapshot>, resident: impl Fn(&str) -> bool) -> (Vec<(&'a ParticleSnapshot, bool)>, Vec<Batch>) {
+    let mut ordered = Vec::new();
     let mut batches: Vec<Batch> = Vec::new();
-    for (list, blend) in [(normal, false), (additive, true)] {
-        for p in list {
-            let texture = image(p);
-            let start = ordered.len() as u32;
-            match batches.last_mut() {
-                Some(b) if b.additive == blend && b.texture == texture => b.count += 1,
-                _ => batches.push(Batch { texture: texture.clone(), additive: blend, start, count: 1 }),
-            }
-            ordered.push((p, texture.is_some()));
+    for p in particles {
+        let texture = p.texture.as_deref().filter(|id| resident(id));
+        match batches.last_mut() {
+            Some(b) if b.additive == p.additive && b.texture.as_deref() == texture => b.count += 1,
+            _ => batches.push(Batch { texture: texture.map(str::to_owned), additive: p.additive, start: ordered.len() as u32, count: 1 }),
         }
+        ordered.push((p, texture.is_some()));
     }
     (ordered, batches)
 }
@@ -65,13 +75,13 @@ impl Particles {
         camera: &wgpu::BindGroupLayout,
         texture_layout: &wgpu::BindGroupLayout,
         white: Arc<wgpu::BindGroup>,
-        samples: u32,
+        pass: PassTarget,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native-particles"),
             source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
         });
-        let pipelines = std::array::from_fn(|i| particle_pipeline(device, &shader, [camera, texture_layout], format, i == 1, samples));
+        let pipelines = std::array::from_fn(|i| particle_pipeline(device, &shader, [camera, texture_layout], format, i == 1, pass));
         Self {
             pipelines,
             buffers: std::array::from_fn(|_| instance_buffer(device, (STRIDE * 4) as u64)),
@@ -98,16 +108,21 @@ impl Particles {
             camera.target.z - camera.position.z,
         ];
         let (ordered, batches) = plan(samples, forward, |id| textures.contains_key(id));
-        self.images = batches
+        let images = batches
             .iter()
             .filter_map(|b| b.texture.as_ref())
             .filter_map(|id| textures.get(id).map(|t| (id.clone(), t.clone())))
             .collect();
-        self.batches = batches;
-        let mut data = Vec::with_capacity(samples.len() * STRIDE);
+        let mut data = Vec::with_capacity(ordered.len() * STRIDE);
         for (p, textured) in ordered {
             write_instance(&mut data, p, textured, dims);
         }
+        self.upload(device, queue, &data, batches, images);
+    }
+    /// Takes the frame's instances, the draws that cut them and the images those bind.
+    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[f32], batches: Vec<Batch>, images: BTreeMap<String, Arc<wgpu::BindGroup>>) {
+        self.images = images;
+        self.batches = batches;
         self.uploaded = data.len() * 4;
         if self.uploaded > self.capacity {
             self.capacity = self.uploaded.next_power_of_two();
@@ -115,7 +130,7 @@ impl Particles {
         }
         self.slot = (self.slot + 1) % 3;
         if !data.is_empty() {
-            queue.write_buffer(&self.buffers[self.slot], 0, bytemuck::cast_slice(&data));
+            queue.write_buffer(&self.buffers[self.slot], 0, bytemuck::cast_slice(data));
         }
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -132,9 +147,16 @@ impl Particles {
     }
 }
 
+/// What a particle pipeline draws into: the scene's samples and depth, or the finished frame with neither.
+#[derive(Clone, Copy)]
+pub struct PassTarget {
+    pub samples: u32,
+    pub depth: bool,
+}
+
 /// The particle pipeline: alpha-blended, or additive (`additive`), testing
-/// depth without writing it.
-fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat, additive: bool, samples: u32) -> wgpu::RenderPipeline {
+/// depth, where the pass has it, without writing it.
+fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat, additive: bool, pass: PassTarget) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("native-particle-batch"),
         layout: Some(
@@ -176,14 +198,14 @@ fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts
             compilation_options: Default::default(),
         }),
         primitive: Default::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
+        depth_stencil: pass.depth.then(|| wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: Some(false),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+        multisample: wgpu::MultisampleState { count: pass.samples, ..Default::default() },
         multiview_mask: None,
         cache: None,
     })
@@ -238,6 +260,40 @@ fn write_instance(data: &mut Vec<f32>, p: &ParticleSnapshot, textured: bool, dim
     data.extend(p.uv_next.unwrap_or(cell).map(|v| v as f32));
 }
 
+/// One overlay particle's instance. Its z means nothing. Its colour is a display value, as a UI tint is, while the
+/// shader multiplies linear ones; and its image is sampled smoothly, so its cell keeps half a texel from the next.
+pub fn write_overlay_instance(data: &mut Vec<f32>, p: &ParticleSnapshot, textured: bool, dims: &BTreeMap<String, (u32, u32)>) {
+    let start = data.len();
+    write_instance(data, p, textured, dims);
+    let instance = &mut data[start..];
+    instance[2] = 0.0;
+    for channel in &mut instance[4..7] {
+        *channel = crate::render::srgb_to_linear(*channel);
+    }
+    let size = p.texture.as_ref().filter(|_| textured && p.uv.is_some()).and_then(|id| dims.get(id));
+    if let Some((width, height)) = size {
+        let half = [0.5 / *width as f32, 0.5 / *height as f32];
+        for cell in [12, 20] {
+            for axis in 0..2 {
+                instance[cell + axis] += half[axis];
+                instance[cell + axis + 2] -= 2.0 * half[axis];
+            }
+        }
+    }
+}
+
+/// The camera uniform of particles.wgsl that maps the stage onto the target: 1 unit is 1 % of its height, the origin
+/// its bottom left corner. Everything stands one unit before the camera, inside its near and far planes.
+pub fn stage_camera(aspect: f32) -> [f32; 16] {
+    let (half_height, near, far) = (50.0, 0.5, 2.0);
+    [
+        half_height * aspect, half_height, -1.0, half_height,
+        0.0, 0.0, 1.0, aspect,
+        1.0, 0.0, 0.0, near,
+        0.0, 1.0, 0.0, far,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +314,63 @@ mod tests {
             frame_blend: 0.0,
             erosion: None,
             additive,
+            layer: ParticleLayer::World,
+        }
+    }
+    fn over(z: f64, texture: Option<&str>, additive: bool) -> ParticleSnapshot {
+        ParticleSnapshot { layer: ParticleLayer::Overlay, ..particle(z, texture, additive) }
+    }
+    #[test]
+    fn overlay_draws_keep_the_given_order_and_the_world_never_draws_them() {
+        let samples = vec![
+            particle(9.0, Some("sheet"), true),
+            over(1.0, Some("sheet"), true),
+            over(3.0, Some("sheet"), true),
+            over(2.0, Some("sheet"), false),
+            over(4.0, Some("missing"), false),
+            over(0.0, Some("sheet"), true),
+        ];
+        let (ordered, batches) = plan_overlay(&samples, |id| id == "sheet");
+        assert_eq!(ordered.iter().map(|(p, _)| p.position.z).collect::<Vec<_>>(), [1.0, 3.0, 2.0, 4.0, 0.0]);
+        let sheet = |additive, start, count| Batch { texture: Some("sheet".into()), additive, start, count };
+        assert_eq!(batches, [sheet(true, 0, 2), sheet(false, 2, 1), Batch { texture: None, additive: false, start: 3, count: 1 }, sheet(true, 4, 1)]);
+        let (world, _) = plan(&samples, [0.0, 0.0, 1.0], |_| true);
+        assert_eq!(world.len(), 1);
+        assert!(plan_overlay(&samples[..1], |_| true).1.is_empty());
+    }
+    #[test]
+    fn overlay_instances_carry_linear_colours_and_cells_inside_their_rim() {
+        let dims = BTreeMap::from([("sheet".to_owned(), (64, 32))]);
+        let mut p = over(7.0, Some("sheet"), false);
+        (p.color, p.uv, p.uv_next) = ([1.0, 0.5, 0.0, 0.5], Some([0.25, 0.5, 0.25, 0.5]), Some([0.5, 0.5, 0.25, 0.5]));
+        let mut data = Vec::new();
+        write_overlay_instance(&mut data, &p, true, &dims);
+        assert_eq!((data.len(), data[2]), (STRIDE, 0.0));
+        assert!(data[4] == 1.0 && (data[5] - 0.21404).abs() < 1e-4 && data[6] == 0.0 && data[7] == 0.5, "alpha stays: {:?}", &data[4..8]);
+        assert_eq!(data[10], 1.0, "16 x 16 pixels are square");
+        let (u, v) = (0.5 / 64.0, 0.5 / 32.0);
+        assert_eq!(data[12..16], [0.25 + u, 0.5 + v, 0.25 - 2.0 * u, 0.5 - 2.0 * v]);
+        assert_eq!(data[20..24], [0.5 + u, 0.5 + v, 0.25 - 2.0 * u, 0.5 - 2.0 * v]);
+        p.uv = None;
+        p.uv_next = None;
+        data.clear();
+        write_overlay_instance(&mut data, &p, true, &dims);
+        assert_eq!(data[12..16], [0.0, 0.0, 1.0, 1.0], "a whole image shows all of itself");
+    }
+    #[test]
+    fn stage_units_are_a_hundredth_of_the_height_from_the_bottom_left_corner() {
+        // The clip position particles.wgsl computes for a point of the stage.
+        let clip = |camera: [f32; 16], x: f32, y: f32| {
+            let delta = [x - camera[0], y - camera[1], 0.0 - camera[2]];
+            let dot = |at: usize| delta[0] * camera[at] + delta[1] * camera[at + 1] + delta[2] * camera[at + 2];
+            let (depth, near, far) = (dot(4), camera[11], camera[15]);
+            [dot(8) / (camera[3] * camera[7]) / depth, dot(12) / camera[3] / depth, (far / (far - near) * depth - far * near / (far - near)) / depth]
+        };
+        let camera = stage_camera(2.0);
+        for (point, expected) in [((0.0, 0.0), [-1.0, -1.0]), ((200.0, 100.0), [1.0, 1.0]), ((100.0, 50.0), [0.0, 0.0]), ((150.0, 25.0), [0.5, -0.5])] {
+            let [x, y, z] = clip(camera, point.0, point.1);
+            assert_eq!([x, y], expected);
+            assert!((0.0..=1.0).contains(&z), "inside the clip volume");
         }
     }
     #[test]

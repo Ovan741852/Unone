@@ -26,6 +26,8 @@ import {setKtx2Targets,webglKtx2Targets,webgpuKtx2Targets} from '../shared/ktx2-
 import {createProjectedRenderer,assertProjectedBackend} from './projected.js';
 import {createUiImageBatchPrefix} from './ui-image-batch-prefix.js';
 import {createGpuUi} from './ui-gpu.js';
+import {createParticleOverlay} from './particle-overlay.js';
+import {particleLayers} from '../shared/particle-rows.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
 import {prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
@@ -223,6 +225,8 @@ export async function createThreeRenderer(canvas, options = {}) {
   // Pictures on their way to the GPU, decoded off this thread.
   const stager=backend==='webgl'&&typeof renderer.initTexture==='function'&&options.getImageAssets?createImageStager({maxSize:renderer.capabilities?.maxTextureSize,probe:()=>probeImageStage(renderer.getContext())}):null;
   const ui=backend==='webgl'?createGpuUi(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,imageFit,stager,uiTextAtlasSize:options.uiTextAtlasSize,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog,dataTextures:{get:id=>dataTextures.get(id)}}):null;
+  // Particles over the UI: the frame's last pass, drawn by the host after its UI (drawOverlay).
+  const particleOverlay=backend==='webgl'?createParticleOverlay(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,imageFit,stager,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog}):null;
   let assetRequestPending=false;
   const rasterPass=checkedRaster?createProjectedRasterPass(THREE,renderer):null;
   // Retained across redraws: unchanged packed geometry is validated once, not on every frame.
@@ -260,7 +264,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   }
   function rasterLost(){
     if(['lost','failed','disposed'].includes(rasterCapability.metrics().status))return;
-    spriteResources?.contextLost();retireWorldGpuBindings();ui?.contextLost();
+    spriteResources?.contextLost();retireWorldGpuBindings();ui?.contextLost();particleOverlay?.contextLost();
     projected.clear();uiImageBatchPrefix.clear();frameDraws?.clear();framePass?.contextLost?.();rasterPass?.contextLost?.();framePass?.invalidate();rasterPass?.invalidate();rasterCapability.lost();
     profile?.record('context','lost',{context_epoch:rasterCapability.metrics().context_epoch});
   }
@@ -375,7 +379,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     } else {
       renderer.setViewport(0, 0, width, height);
     }
-    const visible = visibleSize({ ...world, __aspect: width / height });
+    const visible = visibleSize({ camera: world.camera, __aspect: width / height });
     camera.left = -visible.width / 2;
     camera.right = visible.width / 2;
     camera.top = visible.height / 2;
@@ -613,7 +617,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world))assetRequestPending=true;
     if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
-    particles.draw(worldVisible?world.particles:[], activeCamera);
+    particles.draw(worldVisible?particleLayers(world).particles:[], activeCamera);
     profile?.mark('subrenderer_prepare');
     projected.prepare(projectedBatches,specs);
     textureCache.sweep();
@@ -674,7 +678,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     instances.clear();
     projected.clear();
     uiImageBatchPrefix.clear();
-    ui?.clear();
+    ui?.clear();particleOverlay?.clear();
     heightfields.clear();
     geometry3d.clear();fx.clear();dataTextures.clear();
     meshEntities.clear();
@@ -690,7 +694,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   function dispose() {
     spriteResources?.dispose();linkLoss.dispose();presentationListeners.clear();
     canvas.removeEventListener('webglcontextlost',rasterLost);canvas.removeEventListener('webglcontextrestored',rasterRestored);
-    rasterCapability.dispose();startupPresentation?.dispose();rasterPass?.dispose();framePass?.dispose();clearRecovery?.dispose();uiImageBatchPrefix.dispose();ui?.dispose();stager?.close();
+    rasterCapability.dispose();startupPresentation?.dispose();rasterPass?.dispose();framePass?.dispose();clearRecovery?.dispose();uiImageBatchPrefix.dispose();ui?.dispose();particleOverlay?.dispose();stager?.close();
     for (const hook of [...disposeHooks].reverse()) {
       try { hook(); } catch { /* disposal must not break host teardown */ }
     }
@@ -730,8 +734,19 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
 
+  function drawOverlay(snapshot) {
+    const world=snapshot?.world??snapshot;
+    if(particleOverlay)return particleOverlay.draw(world);
+    if(particleLayers(world).overlay)throw Error('PARTICLE_OVERLAY_BACKEND_UNSUPPORTED: particles over the UI need the official WebGL renderer');
+    return {skipped:false,particles:0};
+  }
+
   return {
     draw: drawOrSkip,
+    // Particles over the UI ("layer": "overlay"), after the host drew its UI into this frame.
+    drawOverlay,
+    // Their images on the GPU before the first frame; without it they arrive one a frame.
+    overlayReady: effects => particleOverlay?.ready(effects),
     uiImageBatchPrefix,
     ui,
     isPresentationAvailable:()=>rasterAvailable(),
@@ -742,7 +757,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     async ready() { await Promise.all([...meshAssets.values(),...textureRecords.values()].map(r=>r.promise));await spriteResources?.ready(); for(const r of [...meshAssets.values(),...textureRecords.values()]) if(r.error) throw r.error; },
     // What drawn frames asked for and do not have, by asset id: draw() says only that something is missing.
     images(){
-      const sprites=spriteResources?.images()??{loading:[],failed:[]},loading=[...sprites.loading],failed=[...sprites.failed];
+      const sprites=spriteResources?.images()??{loading:[],failed:[]},over=particleOverlay?.images()??{loading:[],failed:[]},loading=[...sprites.loading,...over.loading],failed=[...sprites.failed,...over.failed];
       for(const [id,record]of [...textureRecords,...meshAssets]){
         if(record.error)failed.push({id,error:String(record.error.message??record.error)});
         else if(!record.texture&&!record.geometry)loading.push(id);
@@ -764,7 +779,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     // at 2) when the device pixel ratio changes; one a presentation hook set is left alone.
     pixelRatio: () => renderer.getPixelRatio(),
     setPixelRatio: ratio => renderer.setPixelRatio(ratio),
-      metrics: () => ({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronizedPreparation,backend),sprite_resources:spriteResources?{...spriteResources.metrics(),legacy_fallback_sprites:spritePresentation.legacyEntities().size}:{supported:false},texture_cache:textureCache.metrics(),world_image_leases:{enabled:!!options.getImageAssets?.(),active:[...textureRecords.values()].filter(r=>r.imageLease).length},raster:rasterMetrics(),ui_image_batches:uiImageBatchPrefix.metrics(),shader_materials:shaderMaterials.count,link_loss:linkLoss.metrics(),instances:instances.count,...instances.metrics(),mesh_entities:meshEntities.count,mesh_entity_batches:meshEntities.batches,...heightfields.metrics(),...geometry3d.metrics(),...fx.metrics(),...dataTextures.metrics(),curvature:curvature.curvature,...projected.metrics(),...(frameDraws?frameDraws.metrics():{}),draw_calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, textures:renderer.info.memory.textures, geometries:renderer.info.memory.geometries, particles:particles.count,particle_pool:particles.metrics(),particle_batches:particles.debugBatches,effects:effects?.count??0,...bloom?.metrics()}),
+      metrics: () => ({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronizedPreparation,backend),sprite_resources:spriteResources?{...spriteResources.metrics(),legacy_fallback_sprites:spritePresentation.legacyEntities().size}:{supported:false},texture_cache:textureCache.metrics(),world_image_leases:{enabled:!!options.getImageAssets?.(),active:[...textureRecords.values()].filter(r=>r.imageLease).length},raster:rasterMetrics(),ui_image_batches:uiImageBatchPrefix.metrics(),shader_materials:shaderMaterials.count,link_loss:linkLoss.metrics(),instances:instances.count,...instances.metrics(),mesh_entities:meshEntities.count,mesh_entity_batches:meshEntities.batches,...heightfields.metrics(),...geometry3d.metrics(),...fx.metrics(),...dataTextures.metrics(),curvature:curvature.curvature,...projected.metrics(),...(frameDraws?frameDraws.metrics():{}),draw_calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, textures:renderer.info.memory.textures, geometries:renderer.info.memory.geometries, particles:particles.count,particle_overlay:particleOverlay?.metrics()??{supported:false},particle_pool:particles.metrics(),particle_batches:particles.debugBatches,effects:effects?.count??0,...bloom?.metrics()}),
   };
 }
 

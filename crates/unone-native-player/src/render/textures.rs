@@ -220,7 +220,8 @@ impl TextureResidency {
     /// Add the images live particles draw with. An image used before stays
     /// between bursts while an effect of the particle registry names it; once
     /// the registry no longer does (a scene load or patch replaced it) it goes
-    /// with its last live particle.
+    /// with its last live particle. The images of an effect over the UI come
+    /// with the registry: its first burst may be any frame of the game.
     fn note_particles(&mut self, s: &WorldSnapshot) {
         if !self.particle.is_empty() {
             let declared: BTreeSet<&str> = s.particle_effects.values()
@@ -228,6 +229,13 @@ impl TextureResidency {
                 .filter_map(|emitter| emitter.texture.as_deref())
                 .collect();
             self.particle.retain(|id| declared.contains(id.as_str()));
+        }
+        let over_ui = s.particle_effects.values()
+            .filter(|effect| effect.layer == unone_engine::ParticleLayer::Overlay)
+            .flat_map(|effect| &effect.emitters)
+            .filter_map(|emitter| emitter.texture.as_ref());
+        for id in over_ui {
+            if !self.particle.contains(id) {self.particle.insert(id.clone());}
         }
         self.particle.extend(s.particles.iter().filter_map(|p| p.texture.clone()));
     }
@@ -389,10 +397,12 @@ mod tests {
         let effect: unone_engine::ParticleDefinition = serde_json::from_value(serde_json::json!({"version": 1, "duration_frames": 1,
             "emitters": [{"id": "sparks", "count": 1, "interval_frames": 1, "lifetime_frames": 10, "size_start": 1, "size_end": 1,
                 "color_start": [1, 1, 1, 1], "color_end": [1, 1, 1, 0], "texture": "texture://spark"}]})).unwrap();
+        let over_ui = unone_engine::ParticleDefinition { layer: unone_engine::ParticleLayer::Overlay, ..effect.clone() };
         let spark = unone_engine::ParticleSnapshot {
             id: "p".into(), instance: "i".into(), emitter: "sparks".into(), position: unone_engine::Vec3 { x: 0., y: 0., z: 0. },
             size: 1., color: [1.; 4], rotation: 0., sprite_shape: unone_engine::ParticleSpriteShape::Diamond,
             texture: Some("texture://spark".into()), uv: None, uv_next: None, frame_blend: 0., erosion: None, additive: false,
+            layer: unone_engine::ParticleLayer::World,
         };
         let mut residency = TextureResidency::new(Budget::default(), crate::asset_groups::AssetGroups::none());
         let mut resident = |s: &unone_engine::WorldSnapshot| {
@@ -407,5 +417,7 @@ mod tests {
         assert!(resident(&s), "kept between bursts while the registry declares the effect");
         s.particle_effects = Default::default();
         assert!(!resident(&s), "a registry without the effect releases its image");
+        s.particle_effects = unone_engine::Shared::new(std::collections::BTreeMap::from([("burst".to_owned(), over_ui)]));
+        assert!(resident(&s), "an effect over the UI has its image before it first plays");
     }
 }

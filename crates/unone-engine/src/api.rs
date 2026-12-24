@@ -524,6 +524,9 @@ mod tests {
             let external_first = matches.iter().position(|api| api.name.starts_with("effect.")).unwrap();
             assert!(native_last < external_first, "{query}");
         }
+        for query in ["particle over ui", "particles above the UI", "overlay particles", "particle tint"] {
+            assert_eq!(search(query).first().map(|api| api.name.as_str()), Some("particle.play"), "{query}");
+        }
     }
 
     #[test]

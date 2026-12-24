@@ -11,6 +11,8 @@ use super::namespace::{Arg, Fields, Whole};
 use super::namespace::{Args, Decode, Namespace, Ungated};
 #[cfg(feature = "particle")]
 use super::{Lua, Value};
+#[cfg(feature = "particle")]
+use crate::particle::ParticlePlay;
 #[cfg(feature = "effekseer")]
 use crate::world::Vec2;
 #[cfg(feature = "particle")]
@@ -49,11 +51,10 @@ impl Arg for Clip {
 
 #[cfg(feature = "particle")]
 pub(super) fn particle(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
-    ns.change("play", |sim, (effect, Xyz(position), seed, turn): (String, Xyz, Option<u64>, Option<Turn>)| {
-        let Turn { scale, rotation } = turn.unwrap_or(Turn::NONE);
+    ns.change("play", |sim, (effect, Xyz(position), seed, play): (String, Xyz, Option<u64>, Option<ParticlePlay>)| {
         let mut world = sim.world_mut();
         let frame = world.frame;
-        world.particles.play_turned(&effect, position, seed.unwrap_or(0), frame, scale, rotation).map_err(mlua::Error::external)
+        world.particles.play_with(&effect, position, seed.unwrap_or(0), frame, play.unwrap_or_default()).map_err(mlua::Error::external)
     })?;
     ns.change("move", |sim, (handle, Xyz(position)): (String, Xyz)| {
         let mut world = sim.world_mut();
@@ -66,14 +67,11 @@ pub(super) fn particle(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
         Ok(world.particles.finish(&handle, frame))
     })?;
     ns.change("stop", |sim, handle: String| Ok(sim.world_mut().particles.stop(&handle)))?;
-    ns.change("play_batch", |sim, Batch { effect, positions, seed, turn }: Batch| {
+    ns.change("play_batch", |sim, Batch { effect, positions, seed, play }: Batch| {
         let mut world = sim.world_mut();
         let frame = world.frame;
         world.particles.check_batch(positions.len() / 12).map_err(mlua::Error::external)?;
-        world
-            .particles
-            .play_batch(&effect, unpack(&positions), seed.unwrap_or(0), frame, turn.scale, turn.rotation)
-            .map_err(mlua::Error::external)
+        world.particles.play_batch(&effect, unpack(&positions), seed.unwrap_or(0), frame, play).map_err(mlua::Error::external)
     })?;
     ns.read("stats", |sim, (): ()| {
         let world = sim.world();
@@ -83,34 +81,29 @@ pub(super) fn particle(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     })
 }
 
-/// `{scale = n, rotation = r}`: the uniform size of one particle play (offsets, motion, turbulence and
-/// sizes) and its turn in radians about +Z (offsets, launch velocities and particle rotation; gravity stays).
+/// `{scale = n, rotation = r, tint = {r, g, b}}`: the options of one play, as `ParticlePlay` explains them.
 #[cfg(feature = "particle")]
-struct Turn {
-    scale: f64,
-    rotation: f64,
+fn read_play(options: Table, api: &str) -> mlua::Result<ParticlePlay> {
+    let options = Fields::checked(options, &["scale", "rotation", "tint"], api)?;
+    let ParticlePlay { scale, rotation, tint } = ParticlePlay::default();
+    let scale = options.get::<Option<f64>>("scale")?.unwrap_or(scale);
+    let rotation = options.get::<Option<f64>>("rotation")?.unwrap_or(rotation);
+    let tint = match options.get::<Option<Table>>("tint")? {
+        Some(tint) => {
+            let tint = Fields::checked(tint, &["r", "g", "b"], &format!("{api}.tint"))?;
+            let channel = |key| tint.get(key).map_err(|error| mlua::Error::runtime(format!("tint: {error}")));
+            [channel("r")?, channel("g")?, channel("b")?]
+        }
+        None => tint,
+    };
+    Ok(ParticlePlay { scale, rotation, tint })
 }
 
 #[cfg(feature = "particle")]
-impl Turn {
-    const NONE: Turn = Turn { scale: 1.0, rotation: 0.0 };
-
-    fn read(options: Option<Table>, api: &str) -> mlua::Result<Turn> {
-        let Some(options) = options else {
-            return Ok(Turn::NONE);
-        };
-        let options = Fields::checked(options, &["scale", "rotation"], api)?;
-        let scale = options.get::<Option<f64>>("scale")?.unwrap_or(1.0);
-        let rotation = options.get::<Option<f64>>("rotation")?.unwrap_or(0.0);
-        Ok(Turn { scale, rotation })
-    }
-}
-
-#[cfg(feature = "particle")]
-impl Arg for Turn {
+impl Arg for ParticlePlay {
     type Raw = Table;
     fn decode(options: Table) -> mlua::Result<Self> {
-        Turn::read(Some(options), "particle.play options")
+        read_play(options, "particle.play options")
     }
 }
 
@@ -122,7 +115,7 @@ struct Batch {
     /// Packed f32le xyz, 12 bytes each, unpacked once the world has room.
     positions: Vec<u8>,
     seed: Option<u64>,
-    turn: Turn,
+    play: ParticlePlay,
 }
 
 #[cfg(feature = "particle")]
@@ -136,11 +129,11 @@ impl Args for Batch {
     type Raw = (String, mlua::Buffer, Option<Integer<u64>>, Option<Table>);
     fn decode((effect, positions, seed, options): Self::Raw, _: &Decode<'_>) -> mlua::Result<Self> {
         let seed = seed.map(|Integer(seed)| seed);
-        let turn = Turn::read(options, "particle.play_batch options")?;
+        let play = options.map(|options| read_play(options, "particle.play_batch options")).transpose()?.unwrap_or_default();
         if positions.is_empty() || positions.len() % 12 != 0 {
             return Err(mlua::Error::RuntimeError("PARTICLE_BATCH_INVALID: packed f32le xyz positions required".into()));
         }
-        Ok(Batch { effect, positions: positions.to_vec(), seed, turn })
+        Ok(Batch { effect, positions: positions.to_vec(), seed, play })
     }
 }
 

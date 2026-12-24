@@ -3,6 +3,7 @@
 // a Proxy, so repeated enumeration is measured exactly rather than by host timing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {particleLayers} from '../shared/particle-rows.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/three.player.min.js';
@@ -33,7 +34,7 @@ function fixture({getAssetManifest,getAssetCatalog,profiler=null}){
  // Host texture loader: records which declared spec (id/source/kind) every decision used.
  const textureFor=spec=>{calls.push(['texture',spec?.id,spec?.source]);if(state.failed.has(spec.id))return {state:'error',error:Error('TEXTURE_LOAD_FAILED: '+spec.id)};return state.pending.has(spec.id)?{state:'loading'}:{state:'ready',texture};};
  const frameDraws=createFrameDraws(THREE,textureFor);
- const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},retireWorldGpuBindings:noop,DRAW_COMPLETED,DRAW_SKIPPED,uiImageBatchPrefix:{clear:noop},...encoding,profile:profiler?.renderer??null,options:{...(getAssetManifest?{getAssetManifest}:{}),...(getAssetCatalog?{getAssetCatalog}:{})},
+ const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},retireWorldGpuBindings:noop,DRAW_COMPLETED,DRAW_SKIPPED,particleOverlay:null,particleLayers,uiImageBatchPrefix:{clear:noop},...encoding,profile:profiler?.renderer??null,options:{...(getAssetManifest?{getAssetManifest}:{}),...(getAssetCatalog?{getAssetCatalog}:{})},
   textureCache:createTextureCachePolicy(new Map()),frameDecoder:createProjectedFrameDecoder(),framePublicationIdentity:null,framePresentationIdentity,frameProfile:'rgb8_encoded_rebuild_v1',framePublication:null,assertFrameSnapshot,
   assertProjectedBackend:noop,assertRasterSnapshot:noop,assertFrameGpuError:noop,rasterAvailable:()=>true,projectedEntries:()=>[],heightfieldEntries:()=>[],
   backend:'webgl',rasterPolicy:{requested:'upper_left_checked'},bloom:null,effects:null,lastDrawTime:null,presentationContext:()=>({}),presentationHooks:[],

@@ -1931,6 +1931,10 @@
           },
           "type": "array"
         },
+        "layer": {
+          "$ref": "#/$defs/ParticleLayer",
+          "description": "`overlay` draws the effect above the whole UI, in units of 1 % of the stage's height from its bottom left\ncorner; `world` (the default) draws it in the scene."
+        },
         "loop": {
           "description": "Keep emitting until `particle.finish` or `particle.stop` instead of for `duration_frames`: persistent\nauras, smoke and fields. The budget is then what can be alive at once (count x lifetime / interval).",
           "type": "boolean"
@@ -2273,6 +2277,21 @@
       ],
       "type": "object"
     },
+    "ParticleLayer": {
+      "description": "What an effect is drawn into, and with it what its units are.",
+      "oneOf": [
+        {
+          "const": "world",
+          "description": "The world, seen by the scene's camera, under post-processing and the UI.",
+          "type": "string"
+        },
+        {
+          "const": "overlay",
+          "description": "Above the whole UI. 1 unit is 1 % of the stage's height on both axes, from the stage's bottom left corner,\nx to the right and y up; z is ignored. Cameras, post-processing and world visibility do not touch it.",
+          "type": "string"
+        }
+      ]
+    },
     "ParticleLimits": {
       "additionalProperties": false,
       "description": "How much the particles of one world may use at once. How many effects a\ngame shows together is the game's choice, so it is declared as `particles`\nin project.unone.json; the engine only holds the defaults, here.",
@@ -2339,7 +2358,7 @@
     },
     "ParticleTextureFrames": {
       "additionalProperties": false,
-      "description": "A sprite sheet for image particles: `columns` x `rows` equal cells read left to right, top to bottom.\n`fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate.",
+      "description": "A sprite sheet for image particles: `columns` x `rows` equal cells read left to right, top to bottom.\n`fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate. `hold` shows one.",
       "properties": {
         "blend": {
           "description": "Cross-fade each cell into the next instead of stepping, so a few cells play smoothly.",
@@ -2351,7 +2370,7 @@
           "type": "integer"
         },
         "count": {
-          "description": "Frames used, from the first cell; defaults to every cell.",
+          "description": "Frames used, from the cell `first`; defaults to every cell from there on.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -2359,10 +2378,20 @@
             "null"
           ]
         },
+        "first": {
+          "description": "The first cell used (0 is the top left one), so that one sheet holds the pictures of many effects.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "fps": {
           "default": 0.0,
           "format": "double",
           "type": "number"
+        },
+        "hold": {
+          "description": "Each particle keeps the cell it starts on for its whole life: the cell `first`, or with `random_start` a\nrandom one of the frames. Nothing then plays, so `fps` and `blend` cannot be combined with it.",
+          "type": "boolean"
         },
         "random_start": {
           "default": false,

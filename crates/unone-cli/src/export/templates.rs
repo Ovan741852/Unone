@@ -71,6 +71,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "renderer/hdr.js",
     "renderer/effekseer.js",
     "renderer/particles.js",
+    "renderer/particle-overlay.js",
     "renderer/vfx.js",
     "renderer/vfx-contract.js",
     "renderer/vfx-batch.js",
@@ -160,6 +161,7 @@ pub(super) fn template_unused(path: &str, settings: &unone_engine::SystemSetting
         || (path == "shared/ui-geometry.mjs" && !settings.is_enabled("ui"))
         || (path == "renderer/ui-gpu.js" && !settings.is_enabled("ui"))
         // VFX presentation statically imports particles even with simulation disabled.
+        || (path == "renderer/particle-overlay.js" && !settings.is_enabled("particle"))
         || (path == "renderer/effekseer.js" && !settings.is_enabled("effekseer"))
         || (path == "vendor/rapier/LICENSE" && !compiled.iter().any(|v| v == "physics3d"))
 }
@@ -172,6 +174,11 @@ pub(super) fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::S
             text,
             "import { createParticleRenderer } from \"./particles.js?build=particle-fx-v1\";",
             "const createParticleRenderer = () => ({draw(){}, clear(){}, contextLost(_retire){}, dispose(){}, count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});",
+        )?;
+        text = replace_required(
+            text,
+            "import {createParticleOverlay} from './particle-overlay.js';",
+            "const createParticleOverlay = () => null;",
         )?;
     }
     if !settings.is_enabled("effekseer") {

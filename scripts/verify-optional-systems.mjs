@@ -47,7 +47,7 @@ try {
    if(negative.status===0||!negative.stderr.includes('RUNTIME_CAPABILITIES_MISMATCH'))throw new Error('Capability metadata mutation was not detected');
   }
   const inventory=JSON.parse(readFileSync(join(output,'export.json'),'utf8'));
-  for(const unwanted of ['web/shared/audio-playback.js','web/shared/ui-tree.js','web/renderer/particles.js','web/renderer/effekseer.js'])if(inventory.files.some(f=>f.path===unwanted))throw new Error(`Disabled host module packaged: ${unwanted}`);
+  for(const unwanted of ['web/shared/audio-playback.js','web/shared/ui-tree.js','web/renderer/particles.js','web/renderer/particle-overlay.js','web/renderer/effekseer.js'])if(inventory.files.some(f=>f.path===unwanted))throw new Error(`Disabled host module packaged: ${unwanted}`);
   const player=readFileSync(join(output,'web/player/main.js'),'utf8');
   if(player.includes('localStorage.'))throw new Error('Disabled save touches storage');
   // Every relative static import must resolve inside the actual export.

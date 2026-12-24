@@ -27,7 +27,7 @@ api.particle.finish(handle)              -- taper the trail; existing particles 
 api.particle.stop(handle)                -- cancel the instance immediately
 ```
 
-Definitions support per-emitter start delays for staged effects; point, box, sphere, ring (3D ground), circle and circle-edge (2D screen plane) birth shapes, squashed per axis by `emission_scale`; vector, cone, and radial velocity; gravity; eased size and RGBA interpolation or multi-key size and colour curves; drag; orbit around the emitter; per-particle size, rotation, spin and lifetime randomness; rotation aligned to velocity; start/end rotation plus angular velocity; noise turbulence; erosion (dissolve) over life; looping emitters for persistent effects; a uniform scale per play; local-space emitters whose live particles follow the moving origin; a turn per play; and soft-circle, diamond, ring, or streak sprites, or a painted image per emitter (`texture`), optionally a flipbook whose cells can cross-fade. This covers the reusable visual building blocks for cast cues, projectile fans, impacts, fire/poison clouds, trails, persistent auras, and death bursts. A game composes cast/channel/release timing, buff rules, collisions, elemental reactions, damage, and target selection in Luau.
+Definitions support per-emitter start delays for staged effects; point, box, sphere, ring (3D ground), circle and circle-edge (2D screen plane) birth shapes, squashed per axis by `emission_scale`; vector, cone, and radial velocity; gravity; eased size and RGBA interpolation or multi-key size and colour curves; drag; orbit around the emitter; per-particle size, rotation, spin and lifetime randomness; rotation aligned to velocity; start/end rotation plus angular velocity; noise turbulence; erosion (dissolve) over life; looping emitters for persistent effects; a uniform scale, a turn and a colour per play; local-space emitters whose live particles follow the moving origin; effects drawn over the UI; and soft-circle, diamond, ring, or streak sprites, or a painted image per emitter (`texture`), optionally a flipbook whose cells can cross-fade. This covers the reusable visual building blocks for cast cues, projectile fans, impacts, fire/poison clouds, trails, persistent auras, and death bursts. A game composes cast/channel/release timing, buff rules, collisions, elemental reactions, damage, and target selection in Luau.
 
 The native WGPU renderer uses a 96-byte instance record (the extra 32 bytes carry erosion, frame blending and the next flipbook cell), depth-sorts alpha particles and draws them in that order, joining only adjacent particles with the same image into one draw; additive particles group by image. The web Three renderer pools instanced quads by sprite or image/blend/alpha and never creates an individual Sprite or material per particle; particles that erode or cross-fade cells draw from the whole image with per-instance cell and effect attributes, so every cell of one image shares a draw. Both renderers draw the same four procedural silhouettes, image particles with flipbook cells, and particle rotation (the silhouette turns with the particle). Emission stays deterministic and seekable. Bloom remains a presentation-layer post-process option; AO is still part of the renderer configuration rather than particle data.
 
@@ -53,7 +53,7 @@ All of these are optional emitter fields, off by default and omitted from JSON w
 - `size_keys` / `color_keys`: 2-8 keys `{ "t": 0..1, "size": n }` or `{ "t": 0..1, "color": [r,g,b,a] }` with increasing `t`, linear between keys and held beyond the ends. They replace the start/end pair and its easing, so an effect can fade in, hold and fade out, or pop up and shrink.
 - `size_random` (0..1, a fraction), `rotation_random` (radians), `angular_velocity_random` (radians per second) and `lifetime_random_frames` (below `lifetime_frames`): each particle varies by up to that amount, from its own seeded random value.
 - `align_to_velocity`: the rotation follows the direction of travel in the XY plane (drag, gravity and orbit included); the rotation fields add to it. Use it for streaks, sparks and falling drops.
-- `texture_frames` (image particles): `{ "columns": c, "rows": r, "count": n?, "fps": f, "random_start": bool }` reads equal cells left to right, top to bottom. `fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate. Snapshots carry the cell as `uv` (u, v, width, height from the top left) and the cell's aspect ratio sizes the particle.
+- `texture_frames` (image particles): `{ "columns": c, "rows": r, "first": k?, "count": n?, "fps": f, "random_start": bool, "hold": bool? }` reads equal cells left to right, top to bottom. `first` (default 0, the top left cell) is the first one used and `count` counts from there, to the last cell when left out, so one sheet holds the pictures of every effect; `first` + `count` must fit the sheet (`PARTICLE_FRAMES_INVALID`). `fps` 0 plays the frames once over each particle's life; otherwise they loop at that rate. `random_start` alone still plays them, from a random one on. `"hold": true` shows one cell for the whole life: `first`, or with `random_start` a random one of the frames. It cannot be combined with `fps` or `blend`. Snapshots carry the cell as `uv` (u, v, width, height from the top left) and the cell's aspect ratio sizes the particle.
 
 ```json
 {"id": "confetti", "count": 20, "interval_frames": 1, "lifetime_frames": 90, "lifetime_random_frames": 30,
@@ -71,6 +71,7 @@ Auras, smoke and fields that stay on for a whole fight are common enough that th
 - `"loop": true` on the definition keeps every emitter going until `particle.finish` (the existing particles fade) or `particle.stop`. `duration_frames` is then unused, and the budget is what can be alive at once: count x lifetime / interval per emitter, at most 1,024. The sampler only walks births that can still be alive, so a loop costs the same after an hour as after a second.
 - `api.particle.play(effect, origin, seed, {scale = n})` (and `play_batch`) sizes one play uniformly, 0.001..1000: birth offsets, velocities, gravity, turbulence and particle sizes scale together about the origin. One definition then serves an aura whose radius comes from a stat.
 - `api.particle.play(effect, origin, seed, {rotation = r})` (and `play_batch`) turns one play about +Z by `r` radians, anticlockwise in the screen plane: birth offsets (after `emission_scale`), launch velocities, the orbit axis, turbulence's sample point and particle rotation turn together, while gravity stays in world space so a turned spray still falls. A particle with `align_to_velocity` follows its turned flight. One cone or line definition then serves every direction: blood thrown away from a cut, a wave of blade qi along any aim, a trail behind it.
+- `api.particle.play(effect, origin, seed, {tint = {r = r, g = g, b = b}})` (and `play_batch`) multiplies the colour of every particle of one play, 0..1 per channel, alpha unchanged. Author the effect in white and light greys, and one definition serves fire, ice and poison.
 - `"space": "local"` on an emitter carries its live particles with the origin `particle.move` sets (a local simulation space), so a heal glow, a buff aura or a burst on a running character stays on the character instead of smearing behind it. The default `"world"` leaves each particle where it was born, which is what trails and dust want. Call `particle.move` every frame the owner moves.
 - `emission_shape: "circle"` fills a disc of `emission_radius` in the XY plane, evenly over its area; `"circle_edge"` is its rim. `"ring"` stays the 3D ground circle (XZ). `emission_scale` multiplies every birth offset per axis after the shape, so `{"x": 1, "y": 0.82, "z": 1}` flattens a circle into the ellipse of a top-down 2D ground and a sphere into a lens.
 
@@ -82,6 +83,37 @@ Auras, smoke and fields that stay on for a whole fight are common enough that th
   "size_start": 0.8, "size_end": 1.8, "color_start": [0.3, 0.06, 0.62, 0.5], "color_end": [0.3, 0.06, 0.62, 0],
   "texture": "texture://game/smoke-puff", "erosion_keys": [{"t": 0, "threshold": 0}, {"t": 1, "threshold": 0.85}], "erosion_softness": 0.3}]}
 ```
+
+## Particles over the UI
+
+`"layer": "overlay"` on a definition draws the effect above the whole UI: bursts on the cards, tiles and buttons of a game whose board is UI. The default, `"world"`, is left out of the JSON.
+
+```json
+"element_burst": {"version": 1, "duration_frames": 1, "layer": "overlay", "emitters": [
+ {"id": "glow", "count": 1, "interval_frames": 1, "lifetime_frames": 14, "emission_shape": "point", "size_start": 6, "size_end": 22,
+  "size_easing": "ease_out", "color_start": [1, 1, 1, 0.9], "color_end": [1, 1, 1, 0], "additive": true,
+  "texture": "texture://game/fx", "texture_frames": {"columns": 4, "rows": 4, "first": 0, "count": 1, "hold": true}},
+ {"id": "shards", "count": 14, "interval_frames": 1, "lifetime_frames": 34, "emission_shape": "circle", "emission_radius": 2,
+  "velocity_mode": "radial", "speed_min": 18, "speed_max": 46, "gravity": {"x": 0, "y": -70, "z": 0}, "rotation_random": 3.14,
+  "size_start": 3.4, "size_end": 1.2, "color_start": [1, 1, 1, 1], "color_end": [1, 1, 1, 0],
+  "texture": "texture://game/fx", "texture_frames": {"columns": 4, "rows": 4, "first": 4, "count": 4, "random_start": true, "hold": true}}]}
+```
+
+```luau
+-- The middle of a UI rect in stage units: y is the same percentage, x is one of the height as well.
+local aspect = api.ui.getViewport().aspect
+local at = {x = (rect.x + rect.width / 2) * aspect, y = rect.y + rect.height / 2, z = 0}
+api.particle.play("element_burst", at, seed, {tint = {r = 1, g = 0.45, b = 0.15}})
+```
+
+- **Units are stage units**: 1 is 1 % of the stage's height on both axes, so shapes stay round on every screen. The origin is the stage's bottom left corner, x runs right to 100 x aspect and y runs up to 100. The stage is the rectangle UI rects are percentages of: the whole surface, notches and rounded corners included (`safeBounds` of `api.ui.getViewport()` leaves them out). Every field and option works in them: sizes, velocities, gravity, birth shapes, noise, `scale`, `rotation`, `particle.move` and `"space": "local"`. z is ignored.
+- Cameras, post-processing, bloom, `world_visible` and the render pipeline's passes do not touch it. It covers popups and transition curtains too: stop or finish what should not show there.
+- **Order**: plays in the order they were made, in each its emitters in authored order (a `play_batch` is one play: emitter 1 at every origin, then emitter 2), in each its particles by birth. A later one covers an earlier one, additive or not. In `world.particles` they stand after the world's particles, in that order, with `"layer": "overlay"`.
+- **Colours are display values**, as a UI tint is: a white particle shows the colours an `image` node shows of the same picture, and `[1, 0.5, 0, 1]` is the CSS colour. The world's particle colours are linear light, so the same numbers look lighter there.
+- Images are sampled smoothly, without mipmaps: author cells near the size they are drawn at. A cell never shows its neighbour's rim, so a sheet needs no gutters.
+- The images of a scene's overlay effects go to the GPU with the scene, one a frame, and stay there while the scene declares the effects. With `load_all_first` they are there before READY; else a burst in the first moments may draw `sprite_shape`.
+
+On the web the overlay is one instanced draw, filled straight from the engine's rows: a new draw starts only when a ninth image is needed. The native player draws neighbours with one image and one blend together; it blends in linear light, as it does its UI, so half-transparent, additive and tinted particles differ slightly there from the web. A custom renderer finds the overlay in `world.particles` and draws it itself. The WebGPU backend refuses it (`PARTICLE_OVERLAY_BACKEND_UNSUPPORTED`).
 
 ## Turbulence, erosion and blended flipbooks
 
