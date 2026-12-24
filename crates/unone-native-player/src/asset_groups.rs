@@ -28,6 +28,14 @@ struct Loaded {
     picture: bool,
 }
 
+/// What came of asking for a picture.
+pub(crate) enum Fetched {
+    Ready(u64),
+    OverBudget,
+    /// Being decoded; ask again next frame.
+    Later,
+}
+
 pub(crate) struct AssetGroups {
     members: BTreeMap<String, Vec<String>>,
     /// Members needed before the first frame; they stay loaded.
@@ -123,16 +131,16 @@ impl AssetGroups {
         self.loaded.retain(|id, _| keep.contains(id));
     }
 
-    /// Load missing members. `picture` uploads one within the bytes left (None: over them).
-    pub(crate) fn advance(&mut self, package: &Package, mut picture: impl FnMut(&str, u64) -> R<Option<u64>>) -> R<()> {
+    /// Load missing members. `picture` uploads one within the bytes left; its flag says the picture may come later.
+    pub(crate) fn advance(&mut self, package: &Package, mut picture: impl FnMut(&str, u64, bool) -> R<Fetched>) -> R<()> {
         for id in self.startup.clone() {
-            self.load(package, &id, &mut picture)?;
+            self.load(package, &id, |id, left| picture(id, left, false))?;
         }
         let started = Instant::now();
         for name in self.held.keys().cloned().collect::<Vec<_>>() {
             if self.held[&name].is_some() { continue; }
             for id in self.members(&name).to_vec() {
-                match self.load(package, &id, &mut picture) {
+                match self.load(package, &id, |id, left| picture(id, left, true)) {
                     Ok(false) => continue,
                     Ok(true) if started.elapsed() < FRAME_BUDGET => continue,
                     Ok(true) => return Ok(()),
@@ -147,16 +155,20 @@ impl AssetGroups {
         Ok(())
     }
 
-    /// Whether `id` had to be loaded now.
-    fn load(&mut self, package: &Package, id: &str, picture: &mut impl FnMut(&str, u64) -> R<Option<u64>>) -> R<bool> {
+    /// Whether `id` was loaded now, not before and not still on its way.
+    fn load(&mut self, package: &Package, id: &str, mut picture: impl FnMut(&str, u64) -> R<Fetched>) -> R<bool> {
         if self.loaded.contains_key(id) { return Ok(false); }
         let loaded = if let Some(path) = self.sounds.get(id) {
             Loaded { bytes: package.get(path)?.len() as u64, picture: false }
         } else {
             let pictures = self.loaded.values().filter(|member| member.picture);
             let (count, used) = pictures.fold((0, 0), |(count, used), member| (count + 1, used + member.bytes));
-            let bytes = if count < self.budget.max_entries { picture(id, self.budget.max_bytes.saturating_sub(used))? } else { None };
-            Loaded { bytes: bytes.ok_or_else(|| format!("IMAGE_ASSET_GROUP_BUDGET: {id}"))?, picture: true }
+            let fetched = if count < self.budget.max_entries { picture(id, self.budget.max_bytes.saturating_sub(used))? } else { Fetched::OverBudget };
+            match fetched {
+                Fetched::Ready(bytes) => Loaded { bytes, picture: true },
+                Fetched::Later => return Ok(false),
+                Fetched::OverBudget => return Err(format!("IMAGE_ASSET_GROUP_BUDGET: {id}")),
+            }
         };
         self.loaded.insert(id.to_owned(), loaded);
         Ok(true)
@@ -236,7 +248,10 @@ mod tests {
     fn settle(groups: &mut AssetGroups, package: &Package) -> Vec<String> {
         let mut uploads = Vec::new();
         for _ in 0..8 {
-            groups.advance(package, |id, left| { uploads.push(id.to_owned()); Ok((left >= 16).then_some(16)) }).unwrap();
+            groups.advance(package, |id, left, _| {
+                uploads.push(id.to_owned());
+                Ok(if left >= 16 { Fetched::Ready(16) } else { Fetched::OverBudget })
+            }).unwrap();
         }
         uploads
     }
@@ -260,6 +275,23 @@ mod tests {
         assert_eq!(groups.pictures().collect::<Vec<_>>(), ["logo"]);
         groups.resend();
         assert_eq!(groups.receipts().len(), 1, "only the release is left to say");
+    }
+
+    #[test]
+    fn a_picture_on_its_way_holds_up_neither_the_others_nor_the_group_for_good() {
+        let package = package();
+        let mut groups = groups(&package, Budget::default());
+        groups.accept(plan(1, &["cave"], &[]));
+        let mut asked = Vec::new();
+        for frame in 0..3 {
+            groups.advance(&package, |id, _, soon| {
+                asked.push(id.to_owned());
+                assert_eq!(soon, id != "logo", "only startup members are loaded at once");
+                Ok(if id == "bat" && frame < 2 { Fetched::Later } else { Fetched::Ready(16) })
+            }).unwrap();
+        }
+        assert_eq!(asked, ["logo", "bat", "tree", "bat", "bat"]);
+        assert_eq!(groups.receipts()[0].state, ImageGroupState::Ready);
     }
 
     #[test]

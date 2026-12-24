@@ -3,6 +3,7 @@
 mod assets;
 mod batches;
 mod capture;
+mod decode_ahead;
 mod effects2d;
 mod gpu;
 mod meshes;

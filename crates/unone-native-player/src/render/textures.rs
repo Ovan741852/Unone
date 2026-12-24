@@ -4,8 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 use wgpu::util::DeviceExt;
 use unone_engine::{Geometry3DAddress, Geometry3DFilter, PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
 
-use crate::{Package, asset_groups::AssetGroups, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
-use super::{Gpu, R, assets::indexed_texture, texture_decode::{Pixels, read_texture}};
+use crate::{Package, asset_groups::{AssetGroups, Fetched}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
+use super::{Gpu, R, assets::indexed_texture, decode_ahead::DecodeAhead, texture_decode::{Pixels, read_texture}};
 
 /// How a mesh or an effect part reads its picture; sprites read it nearest and clamped.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,10 @@ struct Uploaded {
     rows: wgpu::Buffer,
 }
 
+/// Texture bytes kept for pictures nothing draws with at the moment. The frames
+/// of an animation take turns; without this each would be decoded every time.
+const IDLE_BYTES: u64 = 64 << 20;
+
 /// Uploaded textures by asset id, with what each costs.
 pub(super) struct Textures {
     /// The texture, its sampler and its row order, which every textured pipeline binds.
@@ -47,6 +51,10 @@ pub(super) struct Textures {
     dims: BTreeMap<String, (u32, u32)>,
     /// Mesh atlases. Meshes hold their own bind groups, so these stay resident.
     pinned: BTreeSet<String>,
+    /// Resident textures nothing needs now, with the sync that last needed them.
+    idle: BTreeMap<String, u64>,
+    turn: u64,
+    ahead: Option<DecodeAhead>,
 }
 
 impl Textures {
@@ -96,6 +104,9 @@ impl Textures {
             estimates: BTreeMap::new(),
             dims: BTreeMap::new(),
             pinned: BTreeSet::new(),
+            idle: BTreeMap::new(),
+            turn: 0,
+            ahead: None,
         }
     }
 
@@ -145,22 +156,54 @@ impl Textures {
         let source = self.catalog.texture_source(id)?;
         if self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) {return Ok(None);}
         if self.bound.contains_key(id) {return Ok(self.bytes.get(id).copied().filter(|bytes| *bytes <= max_bytes));}
-        let (texture, bytes, size) = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&format!("content/{source}"))?, max_bytes)?;
+        let loaded = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&format!("content/{source}"))?, max_bytes)?;
+        Ok(self.keep(id, loaded))
+    }
+
+    /// `ensure` for a picture that can wait: it is decoded on another thread and uploaded in a later frame.
+    fn ensure_soon(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
+        let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device.features(), gpu.device.limits().max_texture_dimension_2d));
+        if self.bound.contains_key(id) || self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) || !ahead.available() {
+            return Ok(self.ensure(gpu, package, id, max_bytes)?.map_or(Fetched::OverBudget, Fetched::Ready));
+        }
+        let path = format!("content/{}", self.catalog.texture_source(id)?);
+        let Some((size, bytes, pixels)) = ahead.take(id, max_bytes, || package.get(&path))? else { return Ok(Fetched::Later) };
+        let pixels = pixels.filter(|_| bytes <= max_bytes);
+        let texture = pixels.map(|pixels| upload(&gpu.device, &gpu.queue, &self.layout, &pixels, TEXTURE_LABELS));
+        Ok(self.keep(id, (texture, bytes, size)).map_or(Fetched::OverBudget, Fetched::Ready))
+    }
+
+    /// Note a loaded texture's cost and size, and hold it unless it was over the budget.
+    fn keep(&mut self, id: &str, (texture, bytes, size): (Option<Uploaded>, u64, (u32, u32))) -> Option<u64> {
         self.estimates.insert(id.into(), bytes);
         self.dims.insert(id.into(), size);
-        let Some(texture) = texture else {return Ok(None);};
+        let texture = texture?;
         self.views.insert(id.into(), (texture.view, texture.rows));
         self.bound.insert(id.into(), texture.group);
         self.bytes.insert(id.into(), bytes);
-        Ok(Some(bytes))
+        Some(bytes)
     }
 
-    /// Drop every texture not in `needed`.
+    /// Keep the textures in `needed` and, within IDLE_BYTES, the others needed most recently.
     fn retain(&mut self, needed: &BTreeSet<String>) {
+        self.turn += 1;
+        let turn = self.turn;
+        self.idle.retain(|id, _| !needed.contains(id));
+        for id in self.bound.keys().filter(|id| !needed.contains(*id)) {
+            if !self.idle.contains_key(id) { self.idle.insert(id.clone(), turn); }
+        }
+        if self.idle_bytes() <= IDLE_BYTES { return; }
+        let kept = recent(&self.idle, &self.bytes, IDLE_BYTES);
+        self.idle.retain(|id, _| kept.contains(id));
+        let needed = &needed.union(&kept).cloned().collect::<BTreeSet<_>>();
         self.bound.retain(|id, _| needed.contains(id));
         self.views.retain(|id, _| needed.contains(id));
         self.sampled.retain(|(id, _), _| id.is_empty() || needed.contains(id));
         self.bytes.retain(|id, _| needed.contains(id));
+    }
+
+    fn idle_bytes(&self) -> u64 {
+        self.idle.keys().filter_map(|id| self.bytes.get(id)).sum()
     }
 
     /// Resident texture `id` read as `sampling` says, or white without an id. None when it is not resident.
@@ -203,13 +246,16 @@ impl TextureResidency {
         self.plan_revision
     }
 
-    /// Upload incoming demand before retiring outgoing owners. No idle sprite
-    /// cache is retained: Game chooses its live/prefetch demand through plans.
+    /// Upload incoming demand before retiring outgoing owners. What nothing
+    /// needs any more stays while the idle textures fit IDLE_BYTES.
     pub(super) fn sync(&mut self, gpu: &Gpu, textures: &mut Textures, s: &WorldSnapshot, update: SpriteResourcePlanUpdate, package: &Package) -> R<()> {
         if let Some(plan) = update.resources {self.plan = plan;}
         self.plan_revision = Some(update.revision);
         self.note_particles(s);
-        self.groups.advance(package, |id, limit| textures.ensure(gpu, package, id, limit))?;
+        self.groups.advance(package, |id, limit, soon| match soon {
+            true => textures.ensure_soon(gpu, package, id, limit),
+            false => Ok(textures.ensure(gpu, package, id, limit)?.map_or(Fetched::OverBudget, Fetched::Ready)),
+        })?;
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
         let needed = self.needed(&textures.pinned, s);
         for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
@@ -275,13 +321,23 @@ impl TextureResidency {
 
     pub(super) fn report(&self, textures: &Textures) -> serde_json::Value {
         serde_json::json!({"resident_textures":textures.bound.len(),"resident_rgba_bytes_estimate":textures.bytes.values().sum::<u64>(),
-            "mesh_pinned_textures":textures.pinned.len(),"unused_sprite_cache_entries":0,
+            "mesh_pinned_textures":textures.pinned.len(),"unused_sprite_cache_entries":textures.idle.len(),"unused_sprite_cache_bytes":textures.idle_bytes(),
             "prepared":self.resources.report(),"groups":self.groups.report(),"known_image_size_entries":textures.estimates.len(),
             "managed_sprite_budget":{"max_bytes":self.resources.budget.max_bytes,"max_entries":self.resources.budget.max_entries},
             "managed_budget_excludes":"ordinary unprepared sprites, mesh/projected/UI owners and temporary incoming/outgoing overlap",
             "scope":"native world texture owners; excludes UI encoded images, render targets and driver/in-flight allocations",
             "readiness":"texture upload commands queued in current renderer epoch; submitted appearance requires successful surface draw submission"})
     }
+}
+
+/// The most recently needed of `idle` that fit `limit` bytes together.
+fn recent(idle: &BTreeMap<String, u64>, bytes: &BTreeMap<String, u64>, limit: u64) -> BTreeSet<String> {
+    let mut order: Vec<_> = idle.iter().collect();
+    order.sort_by_key(|(_, turn)| std::cmp::Reverse(**turn));
+    let mut used = 0;
+    order.into_iter()
+        .take_while(|(id, _)| { used += bytes.get(*id).copied().unwrap_or(0); used <= limit })
+        .map(|(id, _)| id.clone()).collect()
 }
 
 fn texture_group(
@@ -350,6 +406,8 @@ pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8
     upload(&gpu.device, &gpu.queue, layout, &Pixels::rgba((1, 1), rgba.to_vec()), labels).group
 }
 
+const TEXTURE_LABELS: [Option<&str>; 2] = [Some("native-texture"), Some("native-texture-bind-group")];
+
 /// Decode and upload a texture within `max_bytes`: its bind group (None while
 /// over budget), GPU byte length and size.
 fn load_texture(
@@ -361,7 +419,7 @@ fn load_texture(
 ) -> R<(Option<Uploaded>,u64,(u32,u32))> {
     let (size, byte_length, pixels) = read_texture(bytes, device.features(), max_bytes, device.limits().max_texture_dimension_2d)?;
     let Some(pixels) = pixels else {return Ok((None, byte_length, size));};
-    let texture = upload(device, queue, layout, &pixels, [Some("native-texture"), Some("native-texture-bind-group")]);
+    let texture = upload(device, queue, layout, &pixels, TEXTURE_LABELS);
     Ok((Some(texture), byte_length, size))
 }
 
@@ -390,6 +448,14 @@ mod tests {
         assert!(residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
         s.heightfields.clear();
         assert!(!residency.needed(&BTreeSet::new(), &s).contains("texture://ground"));
+    }
+
+    #[test]
+    fn idle_textures_stay_newest_first_within_the_limit() {
+        let map = |rows: &[(&str, u64)]| rows.iter().map(|(id, n)| ((*id).to_owned(), *n)).collect::<std::collections::BTreeMap<_, _>>();
+        let bytes = map(&[("walk1", 40), ("walk2", 40), ("old", 40)]);
+        let kept = super::recent(&map(&[("walk1", 9), ("walk2", 8), ("old", 1)]), &bytes, 100);
+        assert_eq!(kept, BTreeSet::from(["walk1".to_owned(), "walk2".to_owned()]));
     }
 
     #[test]

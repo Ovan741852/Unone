@@ -250,18 +250,23 @@ impl App {
             self.measured_initial_frame
                 .get_or_insert(self.snapshot.frame);
         }
+        let ticking = Instant::now();
         if let Err(error) = self.run_ticks(steps, measuring) {
             self.fail(error, event_loop);
             return;
         }
+        let ticked = Instant::now();
         self.audio.sync(&self.snapshot);
+        let sounded = Instant::now();
         self.note_unsupported_presentation();
         if let Err(error)=self.sync_sprite_resources() {
             self.fail(error,event_loop);return;
         }
+        let loaded = Instant::now();
         if self.present(event_loop, elapsed, measuring).is_break() {
             return;
         }
+        self.note_slow_frame(steps, [ticking, ticked, sounded, loaded]);
         if (self.settings.frames > 0
             && self.drawn >= self.settings.frames + self.settings.warmup)
             || (self.settings.measure_seconds > 0.
@@ -274,6 +279,25 @@ impl App {
             #[cfg(target_os = "ios")]
             std::process::exit(0);
         }
+    }
+    /// With UNONE_SLOW_FRAME_MS set, say where a frame that worked longer spent its time.
+    /// Waiting for the display (acquire) is not work.
+    fn note_slow_frame(&self, steps: usize, [ticking, ticked, sounded, loaded]: [Instant; 4]) {
+        static LIMIT: std::sync::LazyLock<Option<f64>> =
+            std::sync::LazyLock::new(|| std::env::var("UNONE_SLOW_FRAME_MS").ok()?.parse().ok());
+        let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.;
+        let Some(limit) = *LIMIT else { return };
+        let now = Instant::now();
+        let phases: Vec<_> = self.renderer.iter().flat_map(|renderer| renderer.cpu_phases()).collect();
+        let waited: f64 = phases.iter().filter(|(name, _)| *name == "acquire").map(|(_, ms)| ms).sum();
+        let work = ms(ticking, now) - waited;
+        if work < limit {
+            return;
+        }
+        let phases: Vec<String> = phases.iter()
+            .filter(|(_, ms)| *ms >= 0.5).map(|(name, ms)| format!("{name}={ms:.1}")).collect();
+        println!("UNONE_SLOW_FRAME frame={} work={work:.1} ticks={steps} tick={:.1} audio={:.1} textures={:.1} draw={:.1} [{}]",
+            self.snapshot.frame, ms(ticking, ticked), ms(ticked, sounded), ms(sounded, loaded), ms(loaded, now), phases.join(" "));
     }
     /// Ticks due for `elapsed` at 60 Hz: one per frame with --fixed-tick,
     /// otherwise at most five (the rest count as dropped); none while frozen,

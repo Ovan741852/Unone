@@ -288,7 +288,11 @@ first frame. Pictures and sounds in no held group are read, checked against the
 package's hashes and decoded the first time something draws or plays them, so a
 damaged file is reported then and not at the start. Files the presentation names
 (logo, fonts) are read first. `--headless` runs load no groups and `status` is `unsupported`.
-Released pictures leave the GPU; a file that was read stays in memory.
+Pictures of held groups are decoded on a background thread, so loading a group does not hold up frames.
+A picture that nothing draws any more stays on the GPU for a while (up to 64 MiB of them, the longest unused
+leave first), so the frames of an animation are not decoded again each time they come round. Pictures released
+by a group leave under the same rule; a file that was read stays in memory. Set `UNONE_SLOW_FRAME_MS=12` to print
+where the time of each slower frame went.
 
 ## Game requests
 
