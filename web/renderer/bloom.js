@@ -151,11 +151,13 @@ export function createBloom(THREE,renderer,settings) {
     if(vignette?.on){u.vignetteRadius.value=vignette.radius;u.vignetteSoftness.value=vignette.softness;u.vignetteColor.value.set(vignette.color);}
   }
   // first: the chain target holding the image the first extension reads. They also get the picture as the scene pass drew it, the
-  // world's depth, and what turns a depth back into a place before the camera.
-  function extensions(list,first) {
+  // world's depth, and what turns a depth back into a place before the camera. view(look,destination) draws the world as the scene pass
+  // does, but through another camera, into a target of the pass's own, and gives that camera's inverse projection.
+  function extensions(list,first,worldScene,lookFrom) {
+    const view=lookFrom?(look,destination)=>{const camera=lookFrom(look);renderer.setRenderTarget(destination);renderer.render(worldScene,camera);return camera.projectionMatrixInverse;}:null;
     for(let index=0;index<list.length;index++){
       const input=chain[(first+index)%2],output=index===list.length-1?null:chain[(first+index+1)%2];
-      list[index].runner.draw({THREE,renderer,input:input.texture,scene:base.texture,depth:base.depthTexture,inverseProjection:combine.uniforms.inverseProjection.value,output,width,height,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
+      list[index].runner.draw({THREE,renderer,input:input.texture,scene:base.texture,depth:base.depthTexture,inverseProjection:combine.uniforms.inverseProjection.value,output,width,height,view,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
     }
   }
   return {
@@ -184,7 +186,8 @@ export function createBloom(THREE,renderer,settings) {
     // Without it the creation settings and setEnabled/setAO apply as before.
     // Whether a draw would run any post-processing pass at all.
     active(pipeline){return active(pipeline);},
-    draw(worldScene,worldCamera,overlay,pipeline) {
+    // lookFrom: a camera from a look, for the passes that draw the world once more (null where the world has no camera of its own).
+    draw(worldScene,worldCamera,overlay,pipeline,lookFrom=null) {
       if(disposed)throw Error('POSTPROCESSING_DISPOSED');
       const bloomOn=pipeline?pipeline.bloom.on:enabled,aoOn=pipeline?pipeline.ao.on:aoEnabled;
       const tone=pipeline?pipeline.tone:configuredTone,post=pipeline?.extensions??[];
@@ -214,7 +217,7 @@ export function createBloom(THREE,renderer,settings) {
           fxaa.uniforms.image.value=chain[0].texture;fxaa.uniforms.pixels.value.set(1/width,1/height);
           pass(fxaa,post.length?chain[1]:null);
         }
-        if(post.length)extensions(post,antialias?1:0);
+        if(post.length)extensions(post,antialias?1:0,worldScene,lookFrom);
       } else {releaseInactiveTargets();renderer.setRenderTarget(null);world();}
       }finally{timer.end(query);}
     },

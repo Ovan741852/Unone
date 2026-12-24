@@ -197,6 +197,14 @@ export async function createThreeRenderer(canvas, options = {}) {
   const world3d = new THREE.Group(),bufferSize = new THREE.Vector2();
   scene.add(world3d);
   const camera3d = createPerspectiveCamera(THREE);
+  // Another look at the same world, for an extension pass (`view` in docs/render-pipeline.md): a place, a target and an up of the game's own
+  // coordinates, a vertical angle in degrees and the picture's width over its height.
+  let sideCamera=null;
+  function lookFrom({position,target,up=[0,1,0],fov=50,aspect=1}){
+    const z=world3d.scale.z;sideCamera??=createPerspectiveCamera(THREE);
+    sideCamera.position.set(position[0],position[1],position[2]*z);sideCamera.up.set(up[0],up[1],up[2]*z);sideCamera.lookAt(target[0],target[1],target[2]*z);
+    sideCamera.fov=fov;sideCamera.aspect=aspect;sideCamera.updateProjectionMatrix();return sideCamera;
+  }
   const meshAssets = new Map();
   const lighting = createLighting(THREE,renderer,world3d);
   // Scene-level: Three's environment and background belong to the root scene.
@@ -636,7 +644,7 @@ export async function createThreeRenderer(canvas, options = {}) {
       if(bloom?.active(pipeline)||pipeline&&!pipeline.scene)throw Error('CAMERA_RECT_UNSUPPORTED: a camera rect cannot combine with bloom, tone mapping or render pipeline passes yet');
       drawInRect(rect,()=>{renderer.render(scene,activeCamera);overlay?.();});
     }
-    else if(bloom) bloom.draw(scene,activeCamera,overlay,pipeline);
+    else if(bloom) bloom.draw(scene,activeCamera,overlay,pipeline,world.camera3d?lookFrom:null);
     else {renderer.render(scene,activeCamera);overlay?.();}
     }finally{batches?.restore();}
     worldSubmitted=true;

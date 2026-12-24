@@ -72,7 +72,7 @@ runs every frame the pass is enabled, after the built-in post passes:
 export function createPass({THREE, renderer, id, params}) {
   const material = new THREE.ShaderMaterial({/* ... #include <colorspace_fragment> */});
   return {
-    draw({input, output, scene, depth, inverseProjection, params, width, height, fullscreen}) {
+    draw({input, output, scene, depth, inverseProjection, view, params, width, height, fullscreen}) {
       material.uniforms.image.value = input;          // previous result (linear)
       fullscreen(material, output);                    // output is null for the last pass
     },
@@ -103,6 +103,16 @@ world.
 ```glsl
 float over = 1.0 - texture2D(scene, vUv).a;                 // 0.0 the world itself, 1.0 an effect that hides it
 ```
+
+`view(look, target)` draws the world once more, through another camera, into a
+`WebGLRenderTarget` of the pass's own (give it a depth buffer): a picture in the
+picture, a mirror, a map. `look` is `{position: [x, y, z], target: [x, y, z], up:
+[x, y, z], fov, aspect}` in the game's coordinates, `fov` the vertical angle in
+degrees. It returns that camera's inverse projection. No other pass runs on it,
+so it is linear light without bloom or tone; its alpha is that of `scene`. It
+costs a second submission of everything in the world, whatever its size, so draw
+one a frame and keep the others' last pictures. It is `null` while the scene has
+no `camera3d`.
 
 `input` is the previous result as a texture and `output` the next target, or
 `null` (the screen) for the last pass, so end the shader with

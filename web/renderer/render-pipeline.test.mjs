@@ -60,6 +60,21 @@ test('extension passes chain after the combine and the last one writes the scree
   assert.equal(f.passes.at(-1).target, null);
 });
 
+test('an extension pass can draw the world once more through a camera of its own', () => {
+  const f = fixture(), own = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(4, 4), looks = [];
+  let inverse = null;
+  const runner = {draw: ctx => { inverse = ctx.view({position: [0, -5, 3], target: [0, 0, 1]}, target); ctx.fullscreen(new THREE.ShaderMaterial(), ctx.output); }};
+  f.bloom.draw({}, camera, null, frame({extensions: [{id: 'a', params: {}, runner}]}), look => { looks.push(look); return own; });
+  assert.deepEqual(looks, [{position: [0, -5, 3], target: [0, 0, 1]}]);
+  assert.equal(inverse, own.projectionMatrixInverse);
+  const [first, , inset, last] = f.passes;
+  assert.deepEqual([first.material, inset.material, inset.target], ['world', 'world', target], 'the same world, into its own target');
+  assert.equal(last.target, null, 'the pass still writes the screen');
+  let without;
+  f.bloom.draw({}, camera, null, frame({extensions: [{id: 'a', params: {}, runner: {draw: ctx => { without = ctx.view; }}}]}));
+  assert.equal(without, null, 'a world without a camera has no other view');
+});
+
 test('fog, grade and vignette set the combine uniforms and turn the chain on alone', () => {
   const f = fixture();
   f.bloom.draw({}, camera, null, frame({
