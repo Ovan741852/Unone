@@ -1,6 +1,9 @@
 // Classic Worker: Emscripten's shipped web glue is loaded without a second VM on main.
 let core,transfer,packetBuffers,failed=false,profile=false;
 const MAX_TICKS=32;
+// Commands that only set something. The Core answers them with the observation of the last tick, which the page has, and whose
+// buffers (live particles) went to it: they cannot be transferred twice, so the page gets none.
+const SETS=new Set(['safeArea','aspect']);
 // Opt-in profiling (init profile:true): worker-clock span boundaries plus performance.timeOrigin.
 const profiled=extra=>profile?{profile:{time_origin:performance.timeOrigin,...extra,core:core?.trace()??null}}:{};
 onmessage=async({data})=>{
@@ -13,7 +16,7 @@ onmessage=async({data})=>{
   // is never lost to the next. Its executor marks are the last tick's.
   const batch=command.kind==='ticks';if(batch&&(!Array.isArray(command.ticks)||command.ticks.length<1||command.ticks.length>MAX_TICKS||Object.keys(command).length!==2))throw Error('RUNTIME_COMMAND_INVALID');
   const at=performance.now(),packets=[];let pack=0,packed=at;
-  for(const one of batch?command.ticks:[command]){const value=await core.execute(batch?{...one,kind:'tick'}:one),done=performance.now();packets.push(transfer.encode(value,core.module.HEAPU8.buffer));packed=performance.now();pack+=packed-done;}
+  for(const one of batch?command.ticks:[command]){const value=await core.execute(batch?{...one,kind:'tick'}:one),done=performance.now();packets.push(transfer.encode(SETS.has(one.kind)?null:value,core.module.HEAPU8.buffer));packed=performance.now();pack+=packed-done;}
   const executed=packed-pack;
   postMessage({id,ok:true,...(batch?{packets}:{packet:packets[0]}),metrics:{backend:'worker',jobs:core.report(),viewport:core.report().viewport,execute_ms:executed-at,pack_ms:pack,...core.memory(),transfer:transfer.report(),...profiled({received_ms:received,executed_ms:executed,packed_ms:packed})}},packets.flatMap(packetBuffers));
  }catch(error){postMessage({id,ok:false,error:String(error.message??error),...profiled({received_ms:received,failed_ms:profile?performance.now():0})});}
