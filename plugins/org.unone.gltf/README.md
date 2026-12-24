@@ -70,6 +70,12 @@ and between two clips, and moves the vertices. Luau writes 112 bytes per copy
 and frame, and a model costs one draw per material however many copies there
 are. What a joint holds without a skin, such as a weapon, moves with it.
 
+A copy may also have `sizes = {x, y, z}` for a squash or a stretch, and `lean`
+to tip it forward. `knights:also({id = "knight.shadow", material = "flat",
+asset = "knight", textures = {}})` draws every copy once more with another
+material that has the same vertex inputs and `poses` and `copies` samplers,
+such as one that lays the model flat on the ground as its shadow.
+
 `gltf.apply_moving` adds a scene shader material named after the model. One per
 model: its samplers read that model's poses. Its fragment stage is yours to
 replace; it receives `world_facing`, `world_place` and `copy_extra`, the four

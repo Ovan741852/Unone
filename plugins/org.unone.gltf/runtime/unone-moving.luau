@@ -17,6 +17,10 @@ export type Copy = {
 	-- Radians around the up axis; 0 faces +z.
 	turn: number?,
 	size: number?,
+	-- Its own size along its right, up and front, times `size`: a squash or a stretch.
+	sizes: { number }?,
+	-- Radians around its own right-hand axis: positive tips the front down.
+	lean: number?,
 	clip: string,
 	-- Seconds into the clip. A clip starts again after its end unless `once`.
 	time: number,
@@ -80,6 +84,23 @@ local function reserve(self: Moving, room: number)
 	self.room, self.places, self.copies = room, places, copies
 end
 
+local function addMeshes(self: Moving, id: string, options: Options, info: any, data: buffer)
+	local api = self.api
+	api.shader.setTexture(options.material, "poses", { data = self.id .. ".poses" })
+	api.shader.setTexture(options.material, "copies", { data = self.id .. ".copies" })
+	for index, part in info.parts do
+		local mesh = `{id}.{index}`
+		api.geometry3d.set(mesh, {
+			vertices = cut(data, part.vertices, part.vertex_count * 80),
+			indices = cut(data, part.indices, part.index_count * 4),
+			texture = if part.image then options.textures[part.image + 1] else nil,
+			material = { shader = options.material, blend = options.blend, double_sided = options.double_sided },
+		})
+		api.geometry3d.setInstances(mesh, self.places, 0)
+		table.insert(self.parts, mesh)
+	end
+end
+
 function Moving.new(api: any, options: Options): Moving
 	local info = api.assets.load("data://" .. options.asset .. ".info")
 	local data = api.assets.load("data://" .. options.asset .. ".moving")
@@ -97,20 +118,15 @@ function Moving.new(api: any, options: Options): Moving
 	local width = info.joints * 3
 	api.texture.set(self.id .. ".poses", { width = width, height = info.poses, format = "rgba32f", data = cut(data, 0, width * info.poses * 16) })
 	api.texture.set(self.id .. ".copies", { width = 3, height = self.room, format = "rgba32f", data = self.copies })
-	api.shader.setTexture(options.material, "poses", { data = self.id .. ".poses" })
-	api.shader.setTexture(options.material, "copies", { data = self.id .. ".copies" })
-	for index, part in info.parts do
-		local mesh = `{self.id}.{index}`
-		api.geometry3d.set(mesh, {
-			vertices = cut(data, part.vertices, part.vertex_count * 80),
-			indices = cut(data, part.indices, part.index_count * 4),
-			texture = if part.image then options.textures[part.image + 1] else nil,
-			material = { shader = options.material, blend = options.blend, double_sided = options.double_sided },
-		})
-		api.geometry3d.setInstances(mesh, self.places, 0)
-		table.insert(self.parts, mesh)
-	end
+	addMeshes(self, self.id, options, info, data)
 	return self
+end
+
+-- Draws every copy once more with another material, such as one that lays the
+-- model flat for its shadow. `options.id` names the new meshes.
+function Moving.also(self: Moving, options: Options)
+	local api = self.api
+	addMeshes(self, options.id, options, api.assets.load("data://" .. options.asset .. ".info"), api.assets.load("data://" .. options.asset .. ".moving"))
 end
 
 -- The length of a clip in seconds.
@@ -136,6 +152,24 @@ local function writeClip(self: Moving, at: number, name: string, time: number, o
 	buffer.writef32(self.copies, at + 8, frame - whole)
 end
 
+-- The copy's right, up and front as they land in the world.
+local function writeAxes(places: buffer, at: number, copy: Copy)
+	local turn, lean, size, sizes = copy.turn or 0, copy.lean or 0, copy.size or 1, copy.sizes
+	local wide = if sizes then sizes[1] * size else size
+	local tall = if sizes then sizes[2] * size else size
+	local deep = if sizes then sizes[3] * size else size
+	local c, s, up, front = math.cos(turn), math.sin(turn), math.cos(lean), math.sin(lean)
+	buffer.writef32(places, at, c * wide)
+	buffer.writef32(places, at + 4, 0)
+	buffer.writef32(places, at + 8, -s * wide)
+	buffer.writef32(places, at + 12, s * front * tall)
+	buffer.writef32(places, at + 16, up * tall)
+	buffer.writef32(places, at + 20, c * front * tall)
+	buffer.writef32(places, at + 24, s * up * deep)
+	buffer.writef32(places, at + 28, -front * deep)
+	buffer.writef32(places, at + 32, c * up * deep)
+end
+
 function Moving.add(self: Moving, copy: Copy)
 	if self.count == self.room then
 		reserve(self, self.room * 2)
@@ -143,17 +177,7 @@ function Moving.add(self: Moving, copy: Copy)
 	local places, copies = self.places, self.copies
 	local at, row = self.count * PLACE, self.count * COPY
 	self.count += 1
-	local size, turn = copy.size or 1, copy.turn or 0
-	local c, s = math.cos(turn) * size, math.sin(turn) * size
-	buffer.writef32(places, at, c)
-	buffer.writef32(places, at + 4, 0)
-	buffer.writef32(places, at + 8, -s)
-	buffer.writef32(places, at + 12, 0)
-	buffer.writef32(places, at + 16, size)
-	buffer.writef32(places, at + 20, 0)
-	buffer.writef32(places, at + 24, s)
-	buffer.writef32(places, at + 28, 0)
-	buffer.writef32(places, at + 32, c)
+	writeAxes(places, at, copy)
 	buffer.writef32(places, at + 36, copy.x)
 	buffer.writef32(places, at + 40, copy.y)
 	buffer.writef32(places, at + 44, copy.z)
