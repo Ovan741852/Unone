@@ -46,6 +46,8 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
    let gone;const left=new Promise(done=>{gone=()=>done(url);signal?.addEventListener('abort',gone,{once:true});});
    try{return await Promise.race([download(id,url,'high').catch(()=>url),left]);}finally{signal?.removeEventListener('abort',gone);wanted--;pump();}
   },
+  /** Downloads one now unless it is kept or on its way; rejects when it cannot be fetched. */
+  async fetch(id){if(!files.has(id))await download(id,null,'low');},
   start(){started=true;pump();},
   stop(){started=false;stopper.abort();for(const file of files.values())revokeUrl(file.url);files.clear();bytes=0;},
   /** Every picture asked for, in the order it was first asked for. */

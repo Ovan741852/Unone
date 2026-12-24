@@ -19,7 +19,8 @@ const STEPS=[
  ['present','Preparing first frame',5],
 ];
 export const STARTUP_STEPS=Object.freeze(STEPS.map(([id,label,weight])=>Object.freeze({id,label,weight})));
-const TOTAL_WEIGHT=STARTUP_STEPS.reduce((sum,step)=>sum+step.weight,0);
+// `load_all_first`: the files of the whole game are nearly all of the wait, and a percentage says more than a count.
+const EVERY_FILE=Object.freeze({id:'files',label:'Loading the game',weight:300});
 const lower=text=>text[0].toLowerCase()+text.slice(1);
 
 // A runtime error's message is the engine's JSON result; the screen shows its code and explanation.
@@ -28,9 +29,10 @@ function failureText(reason){
  if(raw.trimStart().startsWith('{'))try{const {code,explanation}=JSON.parse(raw).diagnostic;if(code&&explanation)return `${code}: ${explanation}`;}catch{}
  return raw;
 }
-export function createStartupScreen({root=null,body=null,boot=0,now=()=>performance.now(),hideDelayMs=300,schedule=(work,ms)=>setTimeout(work,ms)}={}){
+export function createStartupScreen({root=null,body=null,boot=0,now=()=>performance.now(),hideDelayMs=300,schedule=(work,ms)=>setTimeout(work,ms),everything=false}={}){
+ const table=everything?[...STARTUP_STEPS,EVERY_FILE]:STARTUP_STEPS,all=table.reduce((sum,step)=>sum+step.weight,0);
  // ms: when the step completed; started_ms: when it began. Both relative to boot (window.playerBoot).
- const steps=new Map(STARTUP_STEPS.map(step=>[step.id,{...step,state:'pending',fraction:0,done:null,total:null,ms:null,started:null}]));
+ const steps=new Map(table.map(step=>[step.id,{...step,state:'pending',fraction:0,done:null,total:null,ms:null,started:null}]));
  const part=name=>root?.querySelector?.(`.unone-startup-${name}`)??null;
  const bar=part('bar'),fill=part('fill'),label=part('label'),error=part('error');
  let state='loading',failedStep=null,message=null;
@@ -41,9 +43,10 @@ export function createStartupScreen({root=null,body=null,boot=0,now=()=>performa
   for(const step of steps.values())if(step.state==='pending')return step;
   return null;
  }
- function progress(){let sum=0;for(const step of steps.values())sum+=step.weight*(step.state==='done'?1:step.fraction);return sum/TOTAL_WEIGHT;}
+ function progress(){let sum=0;for(const step of steps.values())sum+=step.weight*(step.state==='done'?1:step.fraction);return sum/all;}
  function text(){
   if(state==='failed')return failedStep?`Startup failed while ${lower(stepOf(failedStep).label)}`:'The game stopped';
+  if(everything)return `${Math.floor(progress()*100)}%`;
   if(state==='ready')return 'Ready';
   const step=current();if(!step)return 'Ready';
   // Image preparation counts half an entry per phase; show whole entries.

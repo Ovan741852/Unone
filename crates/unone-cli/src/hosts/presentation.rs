@@ -96,6 +96,10 @@ pub struct PresentationSettings {
     /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub image_keep_bytes: u64,
+    /// The Web player starts the game once every picture and sound file is there, so nothing is
+    /// downloaded during play. Needs `image_keep_bytes` with room for all pictures.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub load_all_first: bool,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -240,6 +244,10 @@ impl PresentationSettings {
         let start: std::collections::BTreeSet<&String> = self.image_start.iter().collect();
         ensure!(start.len() <= 512 && start.len() == self.image_start.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
         ensure!(self.image_keep_bytes <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
+        ensure!(
+            !self.load_all_first || self.image_keep_bytes > 0,
+            coded!("LOAD_ALL_FIRST_KEEPS_NOTHING", "load_all_first needs image_keep_bytes with room for every picture file")
+        );
         projected_frame::validate(
             self.projected_material_profile,
             self.projected_raster,

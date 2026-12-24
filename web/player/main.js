@@ -20,6 +20,7 @@ import {createImageGroupHost} from '../shared/image-group-host.mjs';
 import {fetchProjectData,playerSeed,textureCatalog} from '../shared/load-project.js';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createAudioPlayback} from '../shared/audio-playback.js';
+import {createLoadAllFirst} from '../shared/load-all-first.mjs';
 import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups,installKtx2Images,IMAGE_PRELOAD_PLAN_MAX_BYTES} from '../shared/asset-encoding.js';
 import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';
 import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.js';
@@ -37,7 +38,7 @@ import {createStartupScreen} from '../shared/startup-screen.mjs';
 /* DEVELOPER_IMPORT */
 const canvas=document.querySelector('#game');
 // index.html's startup screen: the real startup steps up to the first presented frame, then any fatal error.
-const startupScreen=createStartupScreen({root:document.querySelector('#unone-startup'),body:document.body,boot:window.playerBoot});
+const startupScreen=createStartupScreen({root:document.querySelector('#unone-startup'),body:document.body,boot:window.playerBoot,everything:document.querySelector('meta[name="asset-loading"]')?.content==='everything'});
 let uiAssetManifest=null,imageAssets=null,imagePreloadPlan=null,imageGroupHost=null;
 const removeAssetGroupsAccessor=installPlayerAssetGroups(window,()=>imageAssets);
 const gamepadInput=createGamepadPolling();
@@ -368,6 +369,8 @@ function simulatesAhead(presentation,kind){
  if(on&&presentation.physical_input!==undefined)throw Error('SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED: ordered physical input owns one tick at a time');
  return on;
 }
+// Every picture of the project, those of `image_order` first (it may name some that are gone since).
+function everyPicture({image_order=[]},{assets}){const ids=new Set(assets.filter(a=>a.kind==='texture2d').map(a=>a.id));return [...new Set([...image_order.filter(id=>ids.has(id)),...ids])];}
 async function start(){
  startupScreen.start('content');
  const profileOptions=playerProfileOptions(location.search);
@@ -389,6 +392,7 @@ async function start(){
  imagePreloadPlan=preloadPlan;
  installKtx2Images(KTX2_IMAGE_SUPPORT);
  imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes?createImageFiles({order:presentation.image_order,ids:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id),direct:presentation.image_start,maxBytes:presentation.image_keep_bytes,urlFor}):createImageAhead({order:presentation.image_order,urlFor})});
+ const everyFile=presentation.load_all_first?createLoadAllFirst({pictures:everyPicture(presentation,assets),loadPicture:id=>imageAssets.fetchFile(id),sounds:project.config.systems?.audio===false?[]:assets.assets.filter(a=>a.kind==='audio'),soundUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,signal:startupAbort.signal,onProgress:(done,total)=>startupScreen.progress('files',done,total)}):null;
  // Game requests (api.assets.groups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
  // Scene declarations own future render dependencies, including hidden sprites.
@@ -438,13 +442,16 @@ async function start(){
  appliedPixelRatio=renderer.pixelRatio?.()??null;
  resourceHost=createSpriteResourceHost(renderer);resourceHost.acceptSnapshot(snapshot);
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
- startupScreen.complete('renderer');startupScreen.start('audio');
- audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive while the game already runs; one asked for early plays when it is there.
+ startupScreen.complete('renderer');
+ // The game is ready to run and waits here for the last of its files.
+ if(everyFile){const {failed,stalled}=await everyFile.ready;if(startupAbort.signal.aborted)throw startupCancelled();if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));startupScreen.complete('files');}
+ startupScreen.start('audio');
+ audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive while the game already runs; one asked for early plays when it is there.
  audio?.settled.then(()=>{const {failures}=audio?.report()??{failures:[]};if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(startupAbort.signal.aborted){const retiringAudio=audio;audio=null;retiringAudio?.dispose();throw startupCancelled();}
  startupScreen.complete('audio');
  await finishStartup(presentation,kind);
- imageAssets.startAhead();
+ if(!everyFile)imageAssets.startAhead();
 }
 // A canvas whose box has no size (collapsed mid-gesture, a pane still opening) maps pointers through the last box it
 // had, kept on the canvas (these functions also run on their own), so a release still lands as a release where the

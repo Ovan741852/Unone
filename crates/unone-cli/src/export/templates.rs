@@ -49,6 +49,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "renderer/renderer-clear-lifecycle.js",
     "shared/startup-presentation.mjs",
     "shared/startup-screen.mjs",
+    "shared/load-all-first.mjs",
     "shared/player-completion.mjs",
     "shared/player-performance-feed.mjs",
     "shared/player-memory.mjs",

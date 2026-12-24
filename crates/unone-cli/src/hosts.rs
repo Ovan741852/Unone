@@ -543,6 +543,9 @@ mod tests {
         assert_eq!(serde_json::to_value(&kept).unwrap()["image_keep_bytes"], 256 << 20);
         let over = read(json!({"image_keep_bytes": (256 << 20) + 1}));
         assert!(over.validate_renderer().unwrap_err().to_string().contains("IMAGE_KEEP_BYTES_INVALID"));
+        read(json!({"load_all_first": true, "image_keep_bytes": 1})).validate_renderer().unwrap();
+        let nowhere = read(json!({"load_all_first": true}));
+        assert!(nowhere.validate_renderer().unwrap_err().to_string().contains("LOAD_ALL_FIRST_KEEPS_NOTHING"));
     }
 
     #[test]

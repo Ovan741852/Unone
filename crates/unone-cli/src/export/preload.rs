@@ -15,6 +15,8 @@ const PLAYER_TAG: &str = "<script type=\"module\" src=\"web/player/main.js\">";
 
 /// Tells whatever serves the page that the game loads its own pictures: nobody has to fetch them all ahead.
 const ON_DEMAND: &str = "<meta name=\"asset-loading\" content=\"on-demand\">";
+/// `load_all_first`: the game needs every file before it starts. The startup screen reads it too.
+const EVERYTHING: &str = "<meta name=\"asset-loading\" content=\"everything\">";
 
 pub(super) fn add_startup_preloads(
     index: String,
@@ -23,7 +25,7 @@ pub(super) fn add_startup_preloads(
     runtime: (&str, &str),
 ) -> Result<String> {
     let ships = |path: &str| files.iter().any(|(name, _)| name == path);
-    let mut links = ON_DEMAND.to_owned();
+    let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
     // A Worker fetches the engine by itself and cannot use what the page preloaded.
     if presentation.runtime_backend == RuntimeBackend::Main {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
@@ -105,6 +107,16 @@ mod tests {
         let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
         assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
         assert_eq!(hrefs("{\"runtime_backend\":\"worker\"}"), [vec![SCRIPTS[0]], modules.to_vec()].concat());
+    }
+
+    #[test]
+    fn the_page_says_how_the_game_loads() {
+        let page = |presentation: &str| {
+            let settings = serde_json::from_str(presentation).unwrap();
+            add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm")).unwrap()
+        };
+        assert!(page("{}").starts_with(ON_DEMAND));
+        assert!(page("{\"load_all_first\":true}").starts_with(EVERYTHING));
     }
 
     #[test]

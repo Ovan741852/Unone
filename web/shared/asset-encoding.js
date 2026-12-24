@@ -535,6 +535,8 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     deferredScene: () => deferredSettled,
     groups,
     startAhead: () => ahead?.start(),
+    // One picture file, kept for when it is decoded (load-all-first.mjs); needs `image_keep_bytes`.
+    fetchFile: id => ahead?.fetch?.(id),
     report({includeTimings=false}={}) {
       let residentBytes = 0, activeBytes = 0, sceneBytes = 0, unusedBytes = 0, activeEntries = 0, sceneEntries = 0, unusedEntries = 0, loading = 0;
       for (const entry of entries.values()) { residentBytes += entry.bytes; if (entry.state === 'loading') loading++; if (entry.external) { activeEntries++; activeBytes += entry.bytes; } if (entry.scene) { sceneEntries++; sceneBytes += entry.bytes; } if (!entry.external && !entry.scene) { unusedEntries++; unusedBytes += entry.bytes; } }

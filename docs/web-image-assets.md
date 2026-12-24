@@ -557,8 +557,25 @@ Groups become ready quickly then, but not at once: decoding still takes a few fr
 group that the next page needs again, or it is decoded anew. `unonePlayerAssets.snapshot().broker.files`
 reports what is kept.
 
+### Load everything first
+
+A download in the middle of play shows as a wait. A game that would rather wait once, at the start, says
+
+```json
+{"image_keep_bytes": 67108864, "load_all_first": true}
+```
+
+in `player.presentation.json`. The Web page then fetches every picture and sound file, `on_demand` ones
+too, while the runtime and `Game.start` get ready, and starts the game when the last one is there. The
+startup screen shows a percentage of the files. Pictures are still decoded page by page, so memory
+stays under the budgets above. Give `image_keep_bytes` room for all picture files, or the first ones
+are dropped again. A file that fails three times, or a line on which nothing arrives for a minute,
+does not keep the player out: `LOAD_ALL_FIRST_INCOMPLETE` goes to the console and the file loads when
+it is used. Every visit pays for the whole game, so keep its files small. Native exports have their
+files at hand and ignore the setting.
+
 None of this depends on where the game is served. An export says how it loads in plain HTML:
-`<meta name="asset-loading" content="on-demand">` (the game loads its own pictures) and
+`<meta name="asset-loading" content="on-demand">` (the game loads its own pictures; `everything` with `load_all_first`) and
 `<link rel="preload" as="image">` for each picture of `image_start`. A platform that fetches files
 ahead only has to respect those tags; on a site that knows nothing about them the browser follows
 the links itself.
