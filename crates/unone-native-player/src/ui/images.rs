@@ -145,13 +145,20 @@ impl Rasterizer {
         *svg += &format!(
             "<defs><image id='slice{def}_0' width='{iw}' height='{ih}' xlink:href='{uri}'/></defs>"
         );
+        // Two patches that meet inside a pixel would each cover part of it and let the background shine through.
+        let snap = |edge: f64, start: f64, length: f64| {
+            if edge <= 1e-6 || edge >= length - 1e-6 { start + edge } else { (start + edge).round() }
+        };
         for (s, d) in patches {
+            let (x0, x1) = (snap(d.x, cx, cw), snap(d.x + d.width, cx, cw));
+            let (y0, y1) = (snap(d.y, cy, ch), snap(d.y + d.height, cy, ch));
+            if x1 <= x0 || y1 <= y0 { continue; }
             *svg += &format!(
                 "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden'><use xlink:href='#slice{def}_0'/></svg>",
-                cx + d.x,
-                cy + d.y,
-                d.width,
-                d.height,
+                x0,
+                y0,
+                x1 - x0,
+                y1 - y0,
                 s.x,
                 s.y,
                 s.width,

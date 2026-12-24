@@ -1,6 +1,8 @@
 //! Host-owned UI raster surface and input routing; no game-specific actions.
 mod images;
 mod input;
+mod pictures;
+mod quads;
 mod raster;
 mod surface;
 mod svg;

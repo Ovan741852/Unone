@@ -1,14 +1,15 @@
-//! The native UI surface: each leaf rasterizes into its own tile of a GPU
-//! atlas, and the tiles draw in leaf order, one instanced call per run of
-//! consecutive tiles on the same texture. A leaf rasters again only when its
-//! fingerprint (the leaf and the surface size) changes or its tile moves:
-//! the atlas side changed, or the atlas was packed again. A changing label
+//! The native UI surface: image leaves draw straight from their pictures (see
+//! `pictures`); every other leaf rasterizes into its own tile of a GPU atlas.
+//! Leaves draw in order, one instanced call per run on the same texture. A
+//! leaf rasters again only when its fingerprint (the leaf without its place
+//! and opacity, and the surface size) changes or its tile moves: the atlas
+//! side changed, or the atlas was packed again. A changing label
 //! re-rasterizes and uploads its own small tile, not the whole screen.
 use std::collections::BTreeMap;
 
 use unone_engine::{UiNode, UiTree};
 
-use super::{ensure_retained_images_supported, leaves, raster::Rasterizer};
+use super::{ensure_retained_images_supported, leaves, pictures::{self, Pictures}, quads::{tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
 use crate::{Package, R};
 
 struct Texture {
@@ -24,6 +25,14 @@ struct Tile {
     capacity: [u32; 2],
     /// The fingerprint of the leaf last rastered here.
     fingerprint: Vec<u8>,
+    /// The window rastered here: its size, and where the leaf's corner lay in it.
+    size: [u32; 2],
+    inset: [f64; 2],
+}
+impl Tile {
+    fn new(own: Option<Texture>, at: [u32; 2], capacity: [u32; 2]) -> Self {
+        Self { own, at, capacity, fingerprint: Vec::new(), size: capacity, inset: [0.; 2] }
+    }
 }
 struct Live<'a> {
     slot: String,
@@ -31,11 +40,15 @@ struct Live<'a> {
     node: &'a UiNode,
     origin: [u32; 2],
     size: [u32; 2],
-    /// The leaf's JSON and the surface size: what its pixels depend on.
+    /// The leaf's corner in surface pixels, and its opacity.
+    corner: [f64; 2],
+    opacity: f64,
+    /// What its pixels depend on: the leaf's JSON and the surface size.
     fingerprint: Vec<u8>,
 }
 pub struct Surface {
     raster: Rasterizer,
+    pictures: Pictures,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -67,10 +80,15 @@ struct Shelf {
     height: u32,
     next_x: u32,
 }
-/// Consecutive instances drawn with one bind group: an own-texture tile's
-/// slot, or None for the atlas.
+/// The texture a run of consecutive instances reads.
+#[derive(PartialEq)]
+enum Source {
+    Atlas,
+    Own(String),
+    Picture(String),
+}
 struct Run {
-    own: Option<String>,
+    source: Source,
     first: u32,
     count: u32,
 }
@@ -80,29 +98,32 @@ struct Run {
 fn raster_leaves(raster: &Rasterizer, live: &[Live], stale: &[usize], [width, height]: [u32; 2]) -> Vec<R<Vec<u8>>> {
     let one = |i: usize| {
         let item = &live[i];
-        let markup = raster.node_markup(item.index, item.node, width, height)?;
+        let markup = raster.node_markup_opaque(item.index, item.node, width, height)?;
         raster.rasterize(&markup, item.origin, item.size)
     };
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(stale.len());
+    share(stale, |&i| one(i))
+}
+/// The work on each item, spread over the processor's cores; results in item order.
+pub(super) fn share<T: Sync, O: Send + Sync>(items: &[T], one: impl Fn(&T) -> O + Sync) -> Vec<O> {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len());
     if workers < 2 {
-        return stale.iter().map(|&i| one(i)).collect();
+        return items.iter().map(one).collect();
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let done: Vec<std::sync::OnceLock<R<Vec<u8>>>> = stale.iter().map(|_| std::sync::OnceLock::new()).collect();
+    let done: Vec<std::sync::OnceLock<O>> = items.iter().map(|_| std::sync::OnceLock::new()).collect();
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
                 loop {
                     let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&i) = stale.get(at) else { break };
-                    let _ = done[at].set(one(i));
+                    let Some(item) = items.get(at) else { break };
+                    let _ = done[at].set(one(item));
                 }
             });
         }
     });
-    done.into_iter().map(|cell| cell.into_inner().expect("every leaf was taken")).collect()
+    done.into_iter().map(|cell| cell.into_inner().expect("every item was taken")).collect()
 }
-const INSTANCE_BYTES: u64 = 32;
 impl Surface {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
         let layout = tile_layout(device);
@@ -114,6 +135,7 @@ impl Surface {
         });
         Ok(Self {
             raster: Rasterizer::new(package)?,
+            pictures: Pictures::new(device),
             pipeline,
             layout,
             sampler,
@@ -212,7 +234,7 @@ impl Surface {
             }
             match self.allocate(item.size) {
                 Some(at) => {
-                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, fingerprint: Vec::new() });
+                    self.tiles.insert(item.slot.clone(), Tile::new(None, at, item.size));
                 }
                 None if item.size[0] <= side && item.size[1] <= side => overflow += area(item.size),
                 None => {}
@@ -230,7 +252,7 @@ impl Surface {
         for item in live {
             if !self.tiles.contains_key(&item.slot) {
                 if let Some(at) = self.allocate(item.size) {
-                    self.tiles.insert(item.slot.clone(), Tile { own: None, at, capacity: item.size, fingerprint: Vec::new() });
+                    self.tiles.insert(item.slot.clone(), Tile::new(None, at, item.size));
                 }
             }
         }
@@ -239,13 +261,13 @@ impl Surface {
     /// after packing again) gets a texture of its own, sized to it.
     fn place_misfits(&mut self, device: &wgpu::Device, live: &[Live]) {
         for item in live {
-            let usable = self.tiles.get(&item.slot).is_some_and(|tile| match tile.own {
+            let usable = self.tiles.get(&item.slot).is_some_and(|tile| tile.fingerprint == item.fingerprint || match tile.own {
                 Some(_) => tile.capacity == item.size,
                 None => tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1],
             });
             if !usable {
                 let own = self.texture(device, item.size);
-                self.tiles.insert(item.slot.clone(), Tile { own: Some(own), at: [0, 0], capacity: item.size, fingerprint: Vec::new() });
+                self.tiles.insert(item.slot.clone(), Tile::new(Some(own), [0, 0], item.size));
             }
         }
     }
@@ -257,6 +279,7 @@ impl Surface {
         for tile in self.tiles.values_mut() {
             if tile.fingerprint.windows(name.len()).any(|part| part == name) { tile.fingerprint.clear(); }
         }
+        self.pictures.forget(id);
         self.tree_key.clear();
         true
     }
@@ -290,14 +313,26 @@ impl Surface {
         let start = std::time::Instant::now();
         let side = width.max(height).next_power_of_two().clamp(1024, 4096.min(limit));
         self.ensure_atlas(device, side);
-        let live = live_leaves(leaves, width, height)?;
+        let mut live = live_leaves(leaves, width, height)?;
+        self.read_images(&live, package)?;
+        // Leaves the GPU draws from their pictures need no tile.
+        let mut wanted = Vec::new();
+        let mut drawn = Vec::new();
+        for item in &live {
+            if let Some(names) = pictures::assets(&self.raster, item.node) {
+                wanted.extend(names);
+                drawn.push((item.index, pictures::instances(&self.raster, item.index, item.node, [width, height])?));
+            }
+        }
+        self.upload_bytes += self.pictures.load(device, queue, &self.layout, &self.raster, &wanted)?;
+        live.retain(|item| drawn.binary_search_by_key(&item.index, |(index, _)| *index).is_err());
         let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
         let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
         self.wasted += gone.map(|(_, tile)| area(tile.capacity)).sum::<u64>();
         self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
         let stale = self.place(device, &live);
-        self.raster_tiles(queue, &live, &stale, [width, height], package)?;
-        let data = self.instances_and_runs(&live, side, [width, height]);
+        self.raster_tiles(queue, &live, &stale, [width, height])?;
+        let data = self.instances_and_runs(&live, drawn, side, [width, height]);
         self.upload_instances(device, queue, &data);
         self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
         self.tree_key = key;
@@ -314,10 +349,10 @@ impl Surface {
             self.tiles.clear();
         }
     }
-    /// Raster the stale leaves and upload each into its tile.
-    fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2], package: &Package) -> R<()> {
-        for &i in stale {
-            match live[i].node {
+    /// Read the pictures of on-demand packages that the page shows for the first time.
+    fn read_images(&mut self, live: &[Live], package: &Package) -> R<()> {
+        for item in live {
+            match item.node {
                 UiNode::Image { asset, .. } => self.raster.ensure_image(package, asset)?,
                 UiNode::ImageBatch { quads, .. } => {
                     for quad in quads { self.raster.ensure_image(package, &quad.asset)?; }
@@ -325,6 +360,10 @@ impl Surface {
                 _ => {}
             }
         }
+        Ok(())
+    }
+    /// Raster the stale leaves and upload each into its tile.
+    fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2]) -> R<()> {
         for (&i, pixels) in stale.iter().zip(raster_leaves(&self.raster, live, stale, size)) {
             let (item, pixels) = (&live[i], pixels?);
             let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
@@ -342,39 +381,48 @@ impl Surface {
             );
             self.upload_bytes += pixels.len() as u64;
             tile.fingerprint = item.fingerprint.clone();
+            tile.size = item.size;
+            tile.inset = [item.corner[0] - f64::from(item.origin[0]), item.corner[1] - f64::from(item.origin[1])];
         }
         Ok(())
     }
-    /// Instances in leaf order (clip-space rectangle, then texture window),
-    /// and the draw runs rebuilt alongside: consecutive atlas tiles share a
-    /// run, and each own-texture tile is a run of its own.
-    fn instances_and_runs(&mut self, live: &[Live], side: u32, size: [u32; 2]) -> Vec<f32> {
-        let (fw, fh) = (f64::from(size[0]), f64::from(size[1]));
-        let mut data: Vec<f32> = Vec::with_capacity(live.len() * 8);
-        self.runs.clear();
-        for item in live {
-            let tile = &self.tiles[&item.slot];
-            let (texture_size, at) = match &tile.own {
-                Some(_) => (tile.capacity, [0, 0]),
-                None => ([side, side], tile.at),
-            };
-            let own = tile.own.as_ref().map(|_| item.slot.clone());
-            match self.runs.last_mut() {
-                Some(run) if run.own.is_none() && own.is_none() => run.count += 1,
-                _ => self.runs.push(Run { own, first: (data.len() / 8) as u32, count: 1 }),
+    /// Instances in leaf order, and the draw runs rebuilt alongside:
+    /// consecutive instances on one texture share a run.
+    fn instances_and_runs(&mut self, live: &[Live], drawn: Vec<(usize, Vec<(String, Instance)>)>, side: u32, size: [u32; 2]) -> Vec<Instance> {
+        let mut data: Vec<Instance> = Vec::with_capacity(live.len() + drawn.len());
+        let mut runs: Vec<Run> = Vec::new();
+        let mut push = |source: Source, instance: Instance| {
+            match runs.last_mut() {
+                Some(run) if run.source == source => run.count += 1,
+                _ => runs.push(Run { source, first: data.len() as u32, count: 1 }),
             }
-            let [x, y] = item.origin.map(|v| v as f32);
-            let [w, h] = item.size.map(|v| v as f32);
-            let [tw, th] = texture_size.map(|v| v as f32);
-            let [u, v] = at.map(|v| v as f32);
-            data.extend_from_slice(&[
-                x / fw as f32 * 2. - 1., 1. - y / fh as f32 * 2., (x + w) / fw as f32 * 2. - 1., 1. - (y + h) / fh as f32 * 2.,
-                u / tw, v / th, (u + w) / tw, (v + h) / th,
-            ]);
+            data.push(instance);
+        };
+        let mut pictures = drawn.into_iter().peekable();
+        for item in live {
+            while let Some((_, list)) = pictures.next_if(|(index, _)| *index < item.index) {
+                for (asset, instance) in list { push(Source::Picture(asset), instance); }
+            }
+            let tile = &self.tiles[&item.slot];
+            let (texture, source) = match &tile.own {
+                Some(_) => (tile.capacity, Source::Own(item.slot.clone())),
+                None => ([side, side], Source::Atlas),
+            };
+            let at = if tile.own.is_some() { [0, 0] } else { tile.at };
+            let [w, h] = tile.size.map(f64::from);
+            let [tw, th] = texture.map(f64::from);
+            let [u, v] = at.map(f64::from);
+            // A moved leaf shows the pixels it has, on whole pixels, so words stay sharp.
+            let (x, y) = ((item.corner[0] - tile.inset[0]).round(), (item.corner[1] - tile.inset[1]).round());
+            push(source, Instance::tile(size, [x, y, w, h], [u / tw, v / th, (u + w) / tw, (v + h) / th], item.opacity));
         }
+        for (_, list) in pictures {
+            for (asset, instance) in list { push(Source::Picture(asset), instance); }
+        }
+        self.runs = runs;
         data
     }
-    fn upload_instances(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[f32]) {
+    fn upload_instances(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[Instance]) {
         let bytes: &[u8] = bytemuck::cast_slice(data);
         if !bytes.is_empty() {
             if self.instances.is_none() || self.instance_bytes < bytes.len() as u64 {
@@ -416,87 +464,17 @@ impl Surface {
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..));
         for run in &self.runs {
-            let group = match &run.own {
-                Some(slot) => match self.tiles.get(slot).and_then(|tile| tile.own.as_ref()) {
-                    Some(own) => &own.group,
-                    None => continue,
-                },
-                None => &atlas.group,
+            let group = match &run.source {
+                Source::Own(slot) => self.tiles.get(slot).and_then(|tile| tile.own.as_ref()).map(|own| &own.group),
+                Source::Picture(asset) => self.pictures.group(asset),
+                Source::Atlas => Some(&atlas.group),
             };
+            let Some(group) = group else { continue };
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..6, run.first..run.first + run.count);
         }
         true
     }
-}
-
-/// One tile texture and its sampler, read by the fragment shader.
-fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ui"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
-    })
-}
-
-/// Instanced tiles: each instance a clip-space rectangle and a texture
-/// window, alpha-blended over the frame.
-fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("ui"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("../ui.wgsl").into()),
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("ui tiles"),
-        layout: Some(
-            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            }),
-        ),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: INSTANCE_BYTES,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
-            })],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
 }
 
 /// The leaves that cover pixels, in leaf order, with their windows in the
@@ -520,12 +498,31 @@ fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>
         let n = seen.entry(node.id()).or_insert(0);
         *n += 1;
         let slot = if *n == 1 { node.id().to_string() } else { format!("{}\u{0}{n}", node.id()) };
-        let mut fingerprint = serde_json::to_vec(node).map_err(|e| e.to_string())?;
-        fingerprint.extend_from_slice(&width.to_le_bytes());
-        fingerprint.extend_from_slice(&height.to_le_bytes());
-        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], fingerprint });
+        let corner = [r.x * fw / 100., (100. - r.y - r.height) * fh / 100.];
+        // Cut off by the surface's edge, a leaf's pixels depend on where it lies.
+        let whole = corner[0] >= 0. && corner[1] >= 0. && corner[0] + r.width * fw / 100. <= fw && corner[1] + r.height * fh / 100. <= fh;
+        let (fingerprint, opacity) = fingerprint(node, whole, width, height)?;
+        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], corner, opacity, fingerprint });
     }
     Ok(live)
+}
+
+/// What a leaf's pixels depend on, without its opacity (returned beside it)
+/// and, for a leaf wholly on the surface, without its place.
+fn fingerprint(node: &UiNode, whole: bool, width: u32, height: u32) -> R<(Vec<u8>, f64)> {
+    let mut value = serde_json::to_value(node).map_err(|e| e.to_string())?;
+    let opacity = value["style"]["opacity"].as_f64();
+    if opacity.is_some() { value["style"]["opacity"] = 1.into(); }
+    // A batch places its quads on the surface, not in its own box.
+    if whole && !matches!(node, UiNode::ImageBatch { .. }) {
+        let r = node.rect();
+        // Moving a box leaves rounding dust in its size.
+        value["rect"] = serde_json::json!([(r.width * 1e6).round(), (r.height * 1e6).round()]);
+    }
+    let mut key = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    key.extend_from_slice(&width.to_le_bytes());
+    key.extend_from_slice(&height.to_le_bytes());
+    Ok((key, opacity.unwrap_or(1.)))
 }
 
 /// The pixels of a window.

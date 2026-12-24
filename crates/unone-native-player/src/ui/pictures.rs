@@ -1,0 +1,325 @@
+//! Image leaves on the GPU: a picture is decoded once into a texture with its
+//! smaller sizes, and every image, nine-slice patch and batch quad is one
+//! instance reading it. Moving, scaling, fading or tinting a picture costs a
+//! few numbers, never another decode or raster.
+use std::collections::BTreeMap;
+
+use base64::Engine;
+use unone_engine::{UiImageFit, UiNode, UiRect};
+
+use super::images::HOST_IMAGE;
+use super::raster::{LeafBox, Rasterizer};
+use super::quads::Instance;
+use crate::R;
+
+/// Texture bytes kept for pictures the current page does not show.
+const KEPT_BYTES: u64 = 96 << 20;
+/// A larger picture stays with the rasterizer.
+const MAX_SIDE: u32 = 4096;
+
+struct Picture {
+    group: wgpu::BindGroup,
+    bytes: u64,
+    used: u64,
+}
+pub(super) struct Pictures {
+    sampler: wgpu::Sampler,
+    held: BTreeMap<String, Picture>,
+    turn: u64,
+}
+/// Premultiplied pixels of a picture and of each half-size step below it.
+struct Pixels {
+    size: [u32; 2],
+    levels: Vec<Vec<u8>>,
+}
+
+/// The pictures of a leaf that the GPU can draw; None leaves it to the rasterizer.
+pub(super) fn assets<'a>(raster: &Rasterizer, node: &'a UiNode) -> Option<Vec<&'a str>> {
+    let style = node.style();
+    if style.is_some_and(|s| s.background.is_some() || s.border_width.is_some_and(|w| w > 0.)) {
+        return None;
+    }
+    let names: Vec<&str> = match node {
+        UiNode::Image { asset, .. } => vec![asset],
+        UiNode::ImageBatch { quads, .. } => quads.iter().map(|quad| quad.asset.as_str()).collect(),
+        _ => return None,
+    };
+    let drawable = |id: &&str| match raster.images.get(*id) {
+        Some(uri) => {
+            let (w, h) = raster.image_sizes[*id];
+            !uri.starts_with("data:image/svg") && w.max(h) <= f64::from(MAX_SIDE)
+        }
+        // Still on its way from the app; anything else missing is an error that the rasterizer words.
+        None => id.starts_with(HOST_IMAGE),
+    };
+    names.iter().all(drawable).then_some(names)
+}
+
+fn halve(source: &[u8], [w, h]: [u32; 2]) -> Vec<u8> {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
+    for y in 0..nh {
+        for x in 0..nw {
+            let (x0, y0) = (x * 2, y * 2);
+            let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+            for c in 0..4 {
+                let at = |x: u32, y: u32| u32::from(source[((y * w + x) * 4 + c) as usize]);
+                out.push(((at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4) as u8);
+            }
+        }
+    }
+    out
+}
+
+fn decode(uri: &str, asset: &str) -> R<Pixels> {
+    let invalid = |e: String| format!("UI_IMAGE_INVALID: asset={asset}; {e}");
+    let data = uri.split_once("base64,").ok_or_else(|| invalid("no picture data".into()))?.1;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| invalid(e.to_string()))?;
+    let picture = image::load_from_memory(&bytes).map_err(|e| invalid(e.to_string()))?.into_rgba8();
+    let mut size = [picture.width(), picture.height()];
+    let mut level = picture.into_raw();
+    for p in level.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+    let full = size;
+    let mut levels = vec![level];
+    while size != [1, 1] {
+        levels.push(halve(levels.last().expect("a level"), size));
+        size = size.map(|v| (v / 2).max(1));
+    }
+    Ok(Pixels { size: full, levels })
+}
+
+impl Pictures {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ui pictures"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        Self { sampler, held: BTreeMap::new(), turn: 0 }
+    }
+    pub(super) fn group(&self, asset: &str) -> Option<&wgpu::BindGroup> {
+        self.held.get(asset).map(|picture| &picture.group)
+    }
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn forget(&mut self, asset: &str) {
+        self.held.remove(asset);
+    }
+    /// Decode and upload what the page needs and does not hold yet; let go of
+    /// the longest unused pictures beyond the budget. Returns uploaded bytes.
+    pub(super) fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, raster: &Rasterizer, wanted: &[&str]) -> R<u64> {
+        self.turn += 1;
+        let mut missing = std::collections::BTreeSet::new();
+        for id in wanted {
+            match self.held.get_mut(*id) {
+                Some(picture) => picture.used = self.turn,
+                None => if raster.images.contains_key(*id) { missing.insert(*id); },
+            }
+        }
+        let missing: Vec<&str> = missing.into_iter().collect();
+        let mut uploaded = 0;
+        // A page can bring dozens of pictures. A few at a time bounds the decoded pixels held at once.
+        for group in missing.chunks(16) {
+            let decoded = super::surface::share(group, |id| decode(&raster.images[*id], id));
+            for (id, pixels) in group.iter().zip(decoded) {
+                let picture = self.upload(device, queue, layout, &pixels?);
+                uploaded += picture.bytes;
+                self.held.insert((*id).to_owned(), picture);
+            }
+        }
+        self.let_go();
+        Ok(uploaded)
+    }
+    fn let_go(&mut self) {
+        let mut idle: Vec<(u64, String, u64)> = self.held.iter().filter(|(_, p)| p.used != self.turn)
+            .map(|(id, p)| (p.used, id.clone(), p.bytes)).collect();
+        let mut bytes: u64 = idle.iter().map(|(_, _, bytes)| bytes).sum();
+        idle.sort();
+        for (_, id, size) in idle {
+            if bytes <= KEPT_BYTES { break; }
+            bytes -= size;
+            self.held.remove(&id);
+        }
+    }
+    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, pixels: &Pixels) -> Picture {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ui picture"),
+            size: wgpu::Extent3d { width: pixels.size[0], height: pixels.size[1], depth_or_array_layers: 1 },
+            mip_level_count: pixels.levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // Stored colour values, filtered as they are, like the Web hosts and the rasterizer.
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut bytes = 0;
+        for (level, data) in pixels.levels.iter().enumerate() {
+            let [width, height] = pixels.size.map(|v| (v >> level).max(1));
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            );
+            bytes += data.len() as u64;
+        }
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui picture"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        Picture { group, bytes, used: self.turn }
+    }
+}
+
+/// The rectangle a whole picture covers and the part of it that shows.
+fn fitted(fit: UiImageFit, [iw, ih]: [f64; 2], [x, y, w, h]: [f64; 4]) -> ([f64; 4], [f64; 4]) {
+    let whole = [0., 0., iw, ih];
+    match fit {
+        UiImageFit::Stretch => ([x, y, w, h], whole),
+        UiImageFit::Cover => {
+            let scale = (w / iw).max(h / ih);
+            let (sw, sh) = (w / scale, h / scale);
+            ([x, y, w, h], [(iw - sw) / 2., (ih - sh) / 2., sw, sh])
+        }
+        _ => {
+            let scale = (w / iw).min(h / ih);
+            let (dw, dh) = (iw * scale, ih * scale);
+            ([x + (w - dw) / 2., y + (h - dh) / 2., dw, dh], whole)
+        }
+    }
+}
+
+struct Pen<'a> {
+    leaf: LeafBox,
+    opacity: f64,
+    surface: [u32; 2],
+    out: &'a mut Vec<(String, Instance)>,
+}
+impl Pen<'_> {
+    /// `bounds` is the part of the picture that may be read at all, so a crop never shows its neighbours.
+    fn put(&mut self, asset: &str, image: [f64; 2], dest: [f64; 4], source: [f64; 4], bounds: [f64; 4], opacity: f64, tint: [f64; 3]) {
+        if dest[2] <= 0. || dest[3] <= 0. { return; }
+        let edge = |axis: usize| {
+            let shrink = (source[axis + 2] / dest[axis + 2]).max(1.);
+            (shrink * 0.5).min(bounds[axis + 2] / 2.)
+        };
+        let (ex, ey) = (edge(0), edge(1));
+        let [iw, ih] = image;
+        let window = [source[0] / iw, source[1] / ih, (source[0] + source[2]) / iw, (source[1] + source[3]) / ih];
+        let limits = [(bounds[0] + ex) / iw, (bounds[1] + ey) / ih, (bounds[0] + bounds[2] - ex) / iw, (bounds[1] + bounds[3] - ey) / ih];
+        self.out.push((asset.to_owned(), Instance::picture(self.surface, dest, window, limits,
+            [self.leaf.x, self.leaf.y, self.leaf.w, self.leaf.h], self.leaf.radius, self.opacity * opacity, tint)));
+    }
+}
+
+/// The instances of an image leaf, in the order they are painted.
+pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surface: [u32; 2]) -> R<Vec<(String, Instance)>> {
+    let leaf = LeafBox::new(index, node, surface[0], surface[1]);
+    let mut out = Vec::new();
+    let mut pen = Pen { leaf, opacity: node.style().and_then(|s| s.opacity).unwrap_or(1.), surface, out: &mut out };
+    const PLAIN: [f64; 3] = [1.; 3];
+    match node {
+        UiNode::Image { id, asset, fit, slice, .. } => {
+            let Some(&(iw, ih)) = raster.image_sizes.get(asset) else { return Ok(out) };
+            let [cx, cy, cw, ch] = leaf.content;
+            let Some(slice) = slice else {
+                let (dest, source) = fitted(*fit, [iw, ih], leaf.content);
+                pen.put(asset, [iw, ih], dest, source, [0., 0., iw, ih], 1., PLAIN);
+                return Ok(out);
+            };
+            let patches = slice.patches(iw, ih, cw.max(f64::EPSILON), ch.max(f64::EPSILON), leaf.surface_height)
+                .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
+            let whole = slice.source.unwrap_or(UiRect { x: 0., y: 0., width: iw, height: ih });
+            for (s, d) in patches {
+                pen.put(asset, [iw, ih], [cx + d.x, cy + d.y, d.width, d.height], [s.x, s.y, s.width, s.height],
+                    [whole.x, whole.y, whole.width, whole.height], 1., PLAIN);
+            }
+        }
+        UiNode::ImageBatch { id, quads, .. } => {
+            let (fw, fh) = (f64::from(surface[0]), f64::from(surface[1]));
+            for (at, quad) in quads.iter().enumerate() {
+                let Some(&(iw, ih)) = raster.image_sizes.get(&quad.asset) else { continue };
+                let s = quad.source_for_size(iw, ih).map_err(|e| format!("{e}; asset={}; quad={at}; batch={id}", quad.asset))?;
+                let r = quad.rect;
+                let source = [s.x, s.y, s.width, s.height];
+                pen.put(&quad.asset, [iw, ih], [r.x * fw / 100., (100. - r.y - r.height) * fh / 100., r.width * fw / 100., r.height * fh / 100.],
+                    source, source, quad.opacity.unwrap_or(1.), quad.tint.unwrap_or(PLAIN));
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::surface::Surface;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    fn render(surface: &mut Surface, device: &wgpu::Device, queue: &wgpu::Queue, package: &crate::Package, children: serde_json::Value, [w, h]: [u32; 2]) -> Vec<u8> {
+        let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":children})).unwrap();
+        surface.prepare(device, queue, Some(&tree), w, h, package).unwrap();
+        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+        let target = device.create_texture(&wgpu::TextureDescriptor { label: None, size, mip_level_count: 1, sample_count: 1,
+            dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+        let row = (w * 4).next_multiple_of(256);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: u64::from(row * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(surface.draw(&mut encoder, &target.create_view(&Default::default())));
+        encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } }, size);
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |result| result.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let mapped = buffer.slice(..).get_mapped_range().unwrap();
+        mapped.chunks(row as usize).flat_map(|line| line[..(w * 4) as usize].to_vec()).collect()
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_frames_have_no_seams_and_a_moving_picture_uploads_nothing() {
+        pollster::block_on(async {
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(60, 60, image::Rgba([200, 100, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+                ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://frame","source":"frame.png"}]}"#.to_vec()),
+                ("content/presentation.json".into(), b"{}".to_vec()), ("content/frame.png".into(), png)]) };
+            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let frame = |x: f64, opacity: f64| json!([{"kind":"image","id":"frame","asset":"texture://frame","rect":{"x":x,"y":7.3,"width":71.7,"height":80.9},
+                "style":{"opacity":opacity},"slice":{"left":13,"top":13,"right":13,"bottom":13,"pixels_per_unit":1.37}}]);
+            for x in [10.13, 10.47, 11.91] {
+                let pixels = render(&mut surface, &device, &queue, &package, frame(x, 1.), [333, 217]);
+                assert!(x < 10.2 || surface.upload_bytes < 4096, "only numbers travel: {}", surface.upload_bytes);
+                for y in 45..195 {
+                    for column in 45..265 {
+                        let p = &pixels[(y * 333 + column) * 4..][..4];
+                        assert!(p.iter().zip([200, 100, 40, 255]).all(|(a, b)| a.abs_diff(b) <= 1), "seam at {column},{y}: {p:?}");
+                    }
+                }
+            }
+            let pixels = render(&mut surface, &device, &queue, &package, frame(10., 0.5), [333, 217]);
+            assert!(pixels[(100 * 333 + 150) * 4 + 3].abs_diff(128) <= 1, "opacity");
+            // A panel that only moves or fades keeps its raster.
+            let panel = |x: f64, opacity: f64| json!([{"kind":"panel","id":"p","rect":{"x":x,"y":10,"width":20,"height":20},"style":{"background":[1,0,0,1],"opacity":opacity}}]);
+            render(&mut surface, &device, &queue, &package, panel(10., 1.), [300, 200]);
+            let pixels = render(&mut surface, &device, &queue, &package, panel(50., 0.5), [300, 200]);
+            assert!(surface.upload_bytes < 4096 && pixels[(160 * 300 + 180) * 4 + 3].abs_diff(128) <= 1 && pixels[(160 * 300 + 60) * 4 + 3] == 0);
+        });
+    }
+}

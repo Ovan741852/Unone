@@ -1,0 +1,106 @@
+//! The rectangles of the UI surface on the GPU: one instance each, and the pipeline that draws them.
+/// One drawn rectangle; see ui.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct Instance {
+    rect: [f32; 4],
+    window: [f32; 4],
+    limits: [f32; 4],
+    clip: [f32; 4],
+    params: [f32; 4],
+    tint: [f32; 4],
+}
+/// A surface-pixel rectangle's edges in clip space.
+fn clip_space([w, h]: [u32; 2], [x, y, rw, rh]: [f64; 4]) -> [f32; 4] {
+    let (w, h) = (f64::from(w), f64::from(h));
+    [x / w * 2. - 1., 1. - y / h * 2., (x + rw) / w * 2. - 1., 1. - (y + rh) / h * 2.].map(|v| v as f32)
+}
+impl Instance {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn picture(
+        surface: [u32; 2], dest: [f64; 4], window: [f64; 4], limits: [f64; 4], clip: [f64; 4],
+        radius: f64, opacity: f64, [r, g, b]: [f64; 3],
+    ) -> Self {
+        let f = |v: [f64; 4]| v.map(|v| v as f32);
+        Self {
+            rect: clip_space(surface, dest), window: f(window), limits: f(limits), clip: f(clip),
+            params: f([radius, opacity, 1., 0.]), tint: f([r, g, b, 1.]),
+        }
+    }
+    pub(super) fn tile(surface: [u32; 2], dest: [f64; 4], window: [f64; 4], opacity: f64) -> Self {
+        Self {
+            rect: clip_space(surface, dest), window: window.map(|v| v as f32), limits: [0.; 4], clip: [0.; 4],
+            params: [0., opacity as f32, 0., 0.], tint: [1.; 4],
+        }
+    }
+}
+pub(super) const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
+
+/// One tile texture and its sampler, read by the fragment shader.
+pub(super) fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ui"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// Instanced tiles: each instance a clip-space rectangle and a texture
+/// window, alpha-blended over the frame.
+pub(super) fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ui"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../ui.wgsl").into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("ui tiles"),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: INSTANCE_BYTES,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4],
+            })],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}

@@ -138,10 +138,17 @@ impl Rasterizer {
     /// One leaf's markup in surface pixels: its clip groups, background,
     /// content and border, with definition ids named by `index`.
     pub(super) fn node_markup(&self, index: usize, node: &UiNode, width: u32, height: u32) -> R<String> {
+        let opacity = node.style().and_then(|s| s.opacity).unwrap_or(1.);
+        self.markup(index, node, width, height, opacity)
+    }
+    /// The same without the leaf's opacity, which the GPU applies to its tile.
+    pub(super) fn node_markup_opaque(&self, index: usize, node: &UiNode, width: u32, height: u32) -> R<String> {
+        self.markup(index, node, width, height, 1.)
+    }
+    fn markup(&self, index: usize, node: &UiNode, width: u32, height: u32, opacity: f64) -> R<String> {
         let leaf = LeafBox::new(index, node, width, height);
         let LeafBox { x, y, w, h, radius, content: [cx, cy, cw, ch], .. } = leaf;
         let style = node.style();
-        let opacity = style.and_then(|s| s.opacity).unwrap_or(1.);
         let mut svg = format!(
             "<defs><clipPath id='c{index}'><rect x='{x}' y='{y}' width='{w}' height='{h}' rx='{radius}'/></clipPath></defs><g opacity='{opacity}' clip-path='url(#c{index})'>"
         );
@@ -261,7 +268,7 @@ pub(super) struct LeafBox {
     pub(super) surface_height: f64,
 }
 impl LeafBox {
-    fn new(index: usize, node: &UiNode, width: u32, height: u32) -> Self {
+    pub(super) fn new(index: usize, node: &UiNode, width: u32, height: u32) -> Self {
         let r = node.rect();
         let x = r.x * width as f64 / 100.;
         let y = (100. - r.y - r.height) * height as f64 / 100.;
