@@ -80,7 +80,7 @@ test('a mesh takes the prepared material, whatever its blend mode, and leaves it
   lab.draw({other:mesh('smoke')});
   const again=lab.scene.children[0].material;
   assert.equal(again,prepared,'its program stayed linked');
-  assert.deepEqual([again.transparent,again.depthWrite,again.blending,again.uniforms.unone_alpha_cutoff.value],[true,false,THREE.NormalBlending,-1]);
+  assert.deepEqual([again.transparent,again.depthWrite,again.blending,again.uniforms.unone_alpha_cutoff.value],[true,false,THREE.CustomBlending,-1]);
 });
 
 test('an idle material holds no image and goes when the scene drops or changes its shader',()=>{

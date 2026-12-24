@@ -60,11 +60,14 @@ test('additive meshes add light over the opaque ones, in order, with and without
   const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
   const materials={glow:{fragment:'vec4 unoneShade(vec2 uv, vec4 color) { return color; }',uniforms:{}}};
   const draw=(id,material)=>{renderer.draw({[id]:mesh(1,{material})},{},new Map(),{shader_materials:materials});const [object]=scene.children;
-    return [object.material.blending,object.material.transparent,object.material.depthWrite,object.renderOrder];};
-  assert.deepEqual(draw('plain',{blend:'additive',order:7}),[THREE.AdditiveBlending,true,false,7]);
-  assert.deepEqual(draw('shaded',{blend:'additive',order:7,shader:'glow'}),[THREE.AdditiveBlending,true,false,7]);
-  assert.deepEqual(draw('smoke',{blend:'transparent',order:2}),[THREE.NormalBlending,true,false,2]);
+    const m=object.material;return [m.blending===THREE.CustomBlending?m.blendDst:m.blending,m.transparent,m.depthWrite,object.renderOrder];};
+  assert.deepEqual(draw('plain',{blend:'additive',order:7}),[THREE.OneFactor,true,false,7]);
+  assert.deepEqual(draw('shaded',{blend:'additive',order:7,shader:'glow'}),[THREE.OneFactor,true,false,7]);
+  assert.deepEqual(draw('smoke',{blend:'transparent',order:2}),[THREE.OneMinusSrcAlphaFactor,true,false,2]);
   assert.deepEqual(draw('stone',{order:2}),[THREE.NormalBlending,false,true,0]);
+  // What is painted over the world takes its share from the picture's alpha.
+  draw('smoke',{blend:'transparent',order:2});const {blendSrcAlpha,blendDstAlpha}=scene.children[0].material;
+  assert.deepEqual([blendSrcAlpha,blendDstAlpha],[THREE.ZeroFactor,THREE.OneMinusSrcAlphaFactor]);
   renderer.clear();
 });
 

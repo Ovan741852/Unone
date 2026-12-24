@@ -72,7 +72,7 @@ runs every frame the pass is enabled, after the built-in post passes:
 export function createPass({THREE, renderer, id, params}) {
   const material = new THREE.ShaderMaterial({/* ... #include <colorspace_fragment> */});
   return {
-    draw({input, output, depth, inverseProjection, params, width, height, fullscreen}) {
+    draw({input, output, scene, depth, inverseProjection, params, width, height, fullscreen}) {
       material.uniforms.image.value = input;          // previous result (linear)
       fullscreen(material, output);                    // output is null for the last pass
     },
@@ -90,6 +90,18 @@ not write depth (particles, transparent sprites) is not in it.
 float depthHere = texture2D(depth, vUv).x;                  // 1.0 where nothing was drawn
 vec4 place = inverseProjection * vec4(vec3(vUv, depthHere) * 2.0 - 1.0, 1.0);
 float distance = -place.z / place.w;                        // world units before the camera
+```
+
+`scene` is the picture as the `scene` pass drew it, before any other pass. Its
+alpha is how much of the opaque world still shows: 1 for the world, sprites
+and cutout meshes (a cutout mesh's shader may write less, down to its
+`alpha_cutoff`), less where transparent and additive meshes, timed effects and
+particles lie over it, by the opacity of each. With it a pass can treat the
+world and what is painted over it differently, for example outline only the
+world.
+
+```glsl
+float over = 1.0 - texture2D(scene, vUv).a;                 // 0.0 the world itself, 1.0 an effect that hides it
 ```
 
 `input` is the previous result as a texture and `output` the next target, or

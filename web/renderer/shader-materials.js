@@ -87,7 +87,13 @@ void main(){
 // opaque ones, in order, and leave depth alone; additive adds color times alpha to what is there.
 export function blendState(THREE,blend='opaque'){
   const over=blend==='transparent'||blend==='additive';
-  return {transparent:over,depthWrite:!over,blending:blend==='additive'?THREE.AdditiveBlending:THREE.NormalBlending};
+  return over?{transparent:true,depthWrite:false,...blendOver(THREE,blend==='additive')}:{transparent:false,depthWrite:true,blending:THREE.NormalBlending};
+}
+// Colours meet the picture as with NormalBlending or AdditiveBlending. The picture's alpha, 1 for the opaque world, loses the share each of
+// these covers, so an extension pass can tell what is painted over the world from the world itself (docs/render-pipeline.md, `scene`).
+export function blendOver(THREE,additive){
+  return {blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:additive?THREE.OneFactor:THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor};
 }
 // `shared` uniforms (time, frame, viewport) are objects owned by the caller and
 // shared by every mesh material, so one write per frame reaches all of them.

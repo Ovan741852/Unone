@@ -7,6 +7,7 @@
 // Particles that cross-fade flipbook cells (`uv_next`, `frame_blend`) or dissolve (`erosion`) are
 // drawn from 'fx:' sources instead: the whole image (or shape) with per-instance cell, next cell and
 // effect attributes, so cells of one image share a draw.
+import {blendOver} from './shader-materials.js';
 import {cloneTexture} from './texture-cache-policy.js';
 const SHAPES = ['soft_circle', 'diamond', 'ring', 'streak'];
 const ALPHA_BINS = 8;
@@ -123,7 +124,7 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
       opacity: alphaBin / (ALPHA_BINS - 1), alphaTest: 0.01, depthTest: true, depthWrite: false,
       // One pass: three.js otherwise draws transparent DoubleSide twice and re-flags the material before each pass.
       side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      ...blendOver(THREE, additive),
     });
     if (fx) fxMaterial(material);
     const mesh = new THREE.InstancedMesh(fx ? fxGeometry(capacity) : geometry, material, capacity);

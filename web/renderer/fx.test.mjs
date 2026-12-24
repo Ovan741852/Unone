@@ -29,7 +29,7 @@ test('each part draws its kind\'s pieces as instances, and unchanged bytes are n
   assert.equal(ring.geometry.instanceCount,1);assert.equal(ring.geometry.attributes.fxSlot.array[0],1);
   assert.equal(quad.geometry.attributes.position.count,8,'two instances of four corners');
   assert.equal(ring.geometry.attributes.position.count,34,'17 segment edges, inner and outer');
-  assert.equal(ring.material.blending,THREE.AdditiveBlending);assert.equal(quad.material.blending,THREE.NormalBlending);
+  assert.equal(ring.material.blendDst,THREE.OneFactor);assert.equal(quad.material.blendDst,THREE.OneMinusSrcAlphaFactor);
   assert.equal(quad.material.uniforms.fxPart.value,3);assert.equal(ring.material.uniforms.fxPart.value,60);
   assert.equal(ring.material.uniforms.fxPartNumber,undefined,'the random part is read from the table: a layer draws its leader\'s');
   assert.equal(quad.material.uniforms.fxClocks.value[1].x,2);

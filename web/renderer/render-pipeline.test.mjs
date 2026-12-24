@@ -40,7 +40,7 @@ test('declared bloom and tone params drive the shared post chain per frame', () 
 
 test('extension passes chain after the combine and the last one writes the screen', () => {
   const f = fixture(), seen = [];
-  const runner = name => ({draw: ctx => { seen.push({name, input: ctx.input, depth: ctx.depth, inverseProjection: ctx.inverseProjection, output: ctx.output, params: ctx.params}); ctx.fullscreen(new THREE.ShaderMaterial(), ctx.output); }});
+  const runner = name => ({draw: ctx => { seen.push({name, input: ctx.input, scene: ctx.scene, depth: ctx.depth, inverseProjection: ctx.inverseProjection, output: ctx.output, params: ctx.params}); ctx.fullscreen(new THREE.ShaderMaterial(), ctx.output); }});
   f.bloom.draw({}, camera, null, frame({extensions: [
     {id: 'a', params: {amount: 0.5}, runner: runner('a')},
     {id: 'b', params: {}, runner: runner('b')},
@@ -52,7 +52,8 @@ test('extension passes chain after the combine and the last one writes the scree
   assert.ok(seen[0].output && seen[0].output !== combine.target, 'it writes the other chain target');
   assert.equal(seen[1].input, seen[0].output.texture);
   assert.equal(seen[1].output, null, 'the last extension writes the screen');
-  for (const {name, depth, inverseProjection} of seen) {
+  for (const {name, scene, depth, inverseProjection} of seen) {
+    assert.equal(scene, f.passes[0].target.texture, name + ' can read the picture before any pass');
     assert.equal(depth, f.passes[0].target.depthTexture, name + ' can read how far the world is');
     assert.equal(inverseProjection, camera.projectionMatrixInverse);
   }
