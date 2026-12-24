@@ -315,11 +315,26 @@ mod tests {
             }
             let pixels = render(&mut surface, &device, &queue, &package, frame(10., 0.5), [333, 217]);
             assert!(pixels[(100 * 333 + 150) * 4 + 3].abs_diff(128) <= 1, "opacity");
-            // A panel that only moves or fades keeps its raster.
+            // A coloured box costs numbers, whatever changes about it, and looks as the rasterizer draws it.
             let panel = |x: f64, opacity: f64| json!([{"kind":"panel","id":"p","rect":{"x":x,"y":10,"width":20,"height":20},"style":{"background":[1,0,0,1],"opacity":opacity}}]);
-            render(&mut surface, &device, &queue, &package, panel(10., 1.), [300, 200]);
-            let pixels = render(&mut surface, &device, &queue, &package, panel(50., 0.5), [300, 200]);
-            assert!(surface.upload_bytes < 4096 && pixels[(160 * 300 + 180) * 4 + 3].abs_diff(128) <= 1 && pixels[(160 * 300 + 60) * 4 + 3] == 0);
+            for alpha in [1., 0.6] {
+                let boxed = json!([{"kind":"panel","id":"p","rect":{"x":10.1,"y":12.3,"width":61.7,"height":70.9},
+                    "style":{"background":[0.8,0.3,0.1,alpha],"border_color":[0.1,0.5,0.9,alpha],"border_width":4,"border_radius":12}}]);
+                let pixels = render(&mut surface, &device, &queue, &package, boxed.clone(), [300, 200]);
+                assert!(surface.upload_bytes < 4096);
+                let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":boxed})).unwrap();
+                let expected = super::super::raster::Rasterizer::new(&package).unwrap().rasterize_tree(&tree, 300, 200).unwrap();
+                for (at, (a, b)) in pixels.chunks(4).zip(expected.chunks(4)).enumerate() {
+                    // The rasterizer softens an edge up to three times (box, border and clip), so there it is fainter.
+                    assert!((-24..=100).contains(&(i32::from(a[3]) - i32::from(b[3]))), "edge at {},{}: {a:?} {b:?}", at % 300, at / 300);
+                }
+                for (x, y) in [(150, 100), (60, 100), (33, 100), (150, 37), (45, 50)] {
+                    let (a, b) = (&pixels[(y * 300 + x) * 4..][..4], &expected[(y * 300 + x) * 4..][..4]);
+                    // A translucent colour lies on the test's black target, so only its alpha compares.
+                    let from = if alpha < 1. { 3 } else { 0 };
+                    assert!(a[from..].iter().zip(&b[from..]).all(|(a, b)| a.abs_diff(*b) <= 3), "colour at {x},{y}: {a:?} {b:?}");
+                }
+            }
         });
     }
 }

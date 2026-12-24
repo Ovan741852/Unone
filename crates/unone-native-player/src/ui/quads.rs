@@ -1,4 +1,8 @@
 //! The rectangles of the UI surface on the GPU: one instance each, and the pipeline that draws them.
+use unone_engine::UiNode;
+
+use super::raster::LeafBox;
+
 /// One drawn rectangle; see ui.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -27,12 +31,36 @@ impl Instance {
             params: f([radius, opacity, 1., 0.]), tint: f([r, g, b, 1.]),
         }
     }
+    /// A filled and bordered rounded box; no picture is read.
+    fn shape(surface: [u32; 2], [x, y, w, h]: [f64; 4], fill: [f64; 4], (border, width): ([f64; 4], f64), radius: f64, opacity: f64) -> Self {
+        let f = |v: [f64; 4]| v.map(|v| v as f32);
+        // one pixel wider all round, for the soft edge of a box between two pixels
+        Self {
+            rect: clip_space(surface, [x - 1., y - 1., w + 2., h + 2.]), window: [0.; 4], limits: f(border), clip: f([x, y, w, h]),
+            params: f([radius, opacity, 2., width]), tint: f(fill),
+        }
+    }
     pub(super) fn tile(surface: [u32; 2], dest: [f64; 4], window: [f64; 4], opacity: f64) -> Self {
         Self {
             rect: clip_space(surface, dest), window: window.map(|v| v as f32), limits: [0.; 4], clip: [0.; 4],
             params: [0., opacity as f32, 0., 0.], tint: [1.; 4],
         }
     }
+}
+/// A leaf that is only a coloured box: a panel, or a button without words. None: it needs a raster.
+/// Its colours may change every frame (a flash, a glow) at the cost of a few numbers.
+pub(super) fn shape(index: usize, node: &UiNode, surface: [u32; 2]) -> Option<Instance> {
+    match node {
+        UiNode::Panel { .. } => {}
+        UiNode::Button { text, .. } if text.is_empty() => {}
+        _ => return None,
+    }
+    let leaf = LeafBox::new(index, node, surface[0], surface[1]);
+    let style = node.style();
+    let width = (style.and_then(|s| s.border_width).unwrap_or(0.) * leaf.unit).min(leaf.w.min(leaf.h));
+    let border = if width > 0. { style.and_then(|s| s.border_color).unwrap_or([1.; 4]) } else { [0.; 4] };
+    Some(Instance::shape(surface, [leaf.x, leaf.y, leaf.w, leaf.h], style.and_then(|s| s.background).unwrap_or([0.; 4]),
+        (border, width), leaf.radius, style.and_then(|s| s.opacity).unwrap_or(1.)))
 }
 pub(super) const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
 

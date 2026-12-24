@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use unone_engine::{UiNode, UiTree};
 
-use super::{ensure_retained_images_supported, leaves, pictures::{self, Pictures}, quads::{tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
+use super::{ensure_retained_images_supported, leaves, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
 use crate::{Package, R};
 
 struct Texture {
@@ -315,13 +315,15 @@ impl Surface {
         self.ensure_atlas(device, side);
         let mut live = live_leaves(leaves, width, height)?;
         self.read_images(&live, package)?;
-        // Leaves the GPU draws from their pictures need no tile.
+        // Leaves the GPU draws from their pictures or as a coloured box need no tile.
         let mut wanted = Vec::new();
         let mut drawn = Vec::new();
         for item in &live {
             if let Some(names) = pictures::assets(&self.raster, item.node) {
                 wanted.extend(names);
                 drawn.push((item.index, pictures::instances(&self.raster, item.index, item.node, [width, height])?));
+            } else if let Some(shape) = shape(item.index, item.node, [width, height]) {
+                drawn.push((item.index, vec![(String::new(), shape)]));
             }
         }
         self.upload_bytes += self.pictures.load(device, queue, &self.layout, &self.raster, &wanted)?;
@@ -391,6 +393,8 @@ impl Surface {
     fn instances_and_runs(&mut self, live: &[Live], drawn: Vec<(usize, Vec<(String, Instance)>)>, side: u32, size: [u32; 2]) -> Vec<Instance> {
         let mut data: Vec<Instance> = Vec::with_capacity(live.len() + drawn.len());
         let mut runs: Vec<Run> = Vec::new();
+        // A coloured box names no picture; it goes with the words around it.
+        let source_of = |asset: String| if asset.is_empty() { Source::Atlas } else { Source::Picture(asset) };
         let mut push = |source: Source, instance: Instance| {
             match runs.last_mut() {
                 Some(run) if run.source == source => run.count += 1,
@@ -401,7 +405,7 @@ impl Surface {
         let mut pictures = drawn.into_iter().peekable();
         for item in live {
             while let Some((_, list)) = pictures.next_if(|(index, _)| *index < item.index) {
-                for (asset, instance) in list { push(Source::Picture(asset), instance); }
+                for (asset, instance) in list { push(source_of(asset), instance); }
             }
             let tile = &self.tiles[&item.slot];
             let (texture, source) = match &tile.own {
@@ -417,7 +421,7 @@ impl Surface {
             push(source, Instance::tile(size, [x, y, w, h], [u / tw, v / th, (u + w) / tw, (v + h) / th], item.opacity));
         }
         for (_, list) in pictures {
-            for (asset, instance) in list { push(Source::Picture(asset), instance); }
+            for (asset, instance) in list { push(source_of(asset), instance); }
         }
         self.runs = runs;
         data
@@ -545,10 +549,10 @@ mod tests {
             // take all but 42 rows, "mover" (100x50) gets a texture of its own
             // and "label" (100x20, then 120x20) a window in the last rows.
             let tree = |mover: [f64; 4], label_width: u32| unone_engine::UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
-                {"kind": "panel", "id": "back", "rect": {"x": 0, "y": 0, "width": 100, "height": 100}, "style": {"background": [0.1, 0.1, 0.1, 1]}},
-                {"kind": "panel", "id": "fill", "rect": {"x": 0, "y": 0, "width": 100, "height": 96}, "style": {"background": [0.2, 0.2, 0.2, 1]}},
-                {"kind": "panel", "id": "mover", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "style": {"background": mover}},
-                {"kind": "panel", "id": "label", "rect": {"x": 0, "y": 0, "width": label_width, "height": 4}, "style": {"background": [1, 1, 1, 1]}}]})).unwrap();
+                {"kind": "text", "text": "-", "id": "back", "rect": {"x": 0, "y": 0, "width": 100, "height": 100}, "style": {"background": [0.1, 0.1, 0.1, 1]}},
+                {"kind": "text", "text": "-", "id": "fill", "rect": {"x": 0, "y": 0, "width": 100, "height": 96}, "style": {"background": [0.2, 0.2, 0.2, 1]}},
+                {"kind": "text", "text": "-", "id": "mover", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "style": {"background": mover}},
+                {"kind": "text", "text": "-", "id": "label", "rect": {"x": 0, "y": 0, "width": label_width, "height": 4}, "style": {"background": [1, 1, 1, 1]}}]})).unwrap();
             surface.prepare(&device, &queue, Some(&tree([1., 0., 0., 1.], 10)), 1000, 500, &package).unwrap();
             assert!(surface.tiles["mover"].own.is_some() && surface.tiles["label"].own.is_none());
             // The label outgrows its window (2000 pixels wasted) while the
