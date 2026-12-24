@@ -4,9 +4,13 @@
 // fetched too: those after the furthest one used first, in `order`, then the rest. Files are small beside their pixels,
 // and count against `maxBytes` only; decoded pictures stay under the image broker's budgets.
 export const IMAGE_FILES_TASKS=6;
+// The file behind an object URL made here, for whoever decodes the picture again (image-staging.mjs).
+const blobs=new Map();
+export const imageFileBlob=url=>blobs.get(url)??null;
+function makeUrl(blob){const url=URL.createObjectURL(blob);blobs.set(url,blob);return url;}
 /** @param {{order?:string[],ids?:Iterable<string>,direct?:Iterable<string>,maxBytes:number,urlFor:(id:string)=>Promise<string>,fetchFile?:Function,createUrl?:Function,revokeUrl?:Function,tasks?:number}} options */
 export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetchFile=fetchBlob,tasks=IMAGE_FILES_TASKS,
- createUrl=blob=>URL.createObjectURL(blob),revokeUrl=url=>{setTimeout(()=>URL.revokeObjectURL(url),30000);}}){
+ createUrl=makeUrl,revokeUrl=url=>{setTimeout(()=>{blobs.delete(url);URL.revokeObjectURL(url);},30000);}}){
  // (An address may still be on its way to a decoder when its file is dropped, hence the late revoke.)
  const list=[...new Set([...order,...ids])],place=new Map(list.map((id,i)=>[id,i])),named=new Set(direct);
  const files=new Map(),coming=new Map(),failed=new Set(),used=new Set(),stopper=new AbortController();

@@ -17,7 +17,13 @@ the render pipeline's `ui` stage, inside the same WebGL frame as the world
 borders, images, nine-slices and image batches in painter order; a draw call
 ends only where the texture changes. The browser font engine rasterizes each
 text block once into an atlas page and only changed blocks are uploaded; the
-geometry is rebuilt only when the composition changes. Leaf `opacity` multiplies
+geometry is rebuilt only when the composition changes. A block is known by its
+text, style and size, not by its node: what a page showed before is still there
+when the player comes back. A label that zooms is stretched from the pixels it
+has and painted sharp when it rests. In play, a page that brings more new text
+and pictures than one frame can take is prepared over the next frames while the
+page before it stays on screen (at most 1.5 s; stepped and frozen frames wait
+for everything). Leaf `opacity` multiplies
 each of the leaf's quads rather than compositing the leaf offscreen.
 `web/shared/canvas-ui.mjs` owns layout, validation, pointer routing, assets and
 diagnostics for that pass, and still paints Canvas2D for tool and preview hosts

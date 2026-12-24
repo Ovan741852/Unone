@@ -548,7 +548,9 @@ in `player.presentation.json` the Web page keeps up to that many bytes of downlo
 (at most 256 MiB; undeclared keeps none), so a picture is decoded from memory the second time. While
 nothing the game asked for is on its way, the other pictures of the project are fetched too, six at a
 time at low priority: from the furthest picture used in `image_order` onwards, then the rest. Files are
-small beside their pixels, which stay under the budgets above. Choose it for a game whose pictures a
+small beside their pixels, which stay under the budgets above. A kept file is also what lets a picture
+be unpacked off the main thread before its upload: a browser that uploads an `<img>` unpacks it once
+more inside that frame (about 30 ms for 2240x1260), so a large picture without its file still costs one. Choose it for a game whose pictures a
 player will mostly see; for one of which a visitor sees a corner, leave it out and save them the data.
 
 Groups become ready quickly then, but not at once: decoding still takes a few frames. Do not release a

@@ -238,6 +238,9 @@ official WebGL2 player keeps that wait out of play:
   the scene's other `shader_materials` for meshes in the background, a few at a
   time, for the culling modes (`double_sided`) the game's meshes have. To
   start early, add one small shader mesh while loading or in the menu.
+- A sprite with a `shader_material` appears once its program is linked, a few
+  frames later the first time; the game goes on meanwhile. Draw each once in the
+  menu, a hundredth of a unit wide, when it must show on its first frame.
 - A project with a `render_pipeline` gets every program for both outputs, the
   canvas and the post-processing target, so a pass switched on later costs no
   compile.

@@ -8,6 +8,7 @@ import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMate
 import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {cloneTexture} from './texture-cache-policy.js';
+import {IMAGE_STAGE_PENDING,uploadStaged} from '../shared/image-staging.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
 const ATTRIBUTE_FORMAT='f32le-p3-uv2-rgba4-attr-u32-v1';
 const MAX_VERTICES=262144,MAX_INDICES=1572864;
@@ -125,21 +126,23 @@ function sameBytes(a,b){
 // frame for 100 ms. So a picture is uploaded ahead of its first draw, as many a frame as fit UPLOAD_MS and one at
 // least; until its turn it counts as still loading, and its mesh waits for it. No uploadTexture: always ready.
 const UPLOAD_MS=4;
-function createUploadPace(uploadTexture,now){
+// stageTexture(texture): its picture decoded off this thread (../shared/image-staging.mjs), or that it is on its way.
+function createUploadPace(uploadTexture,stageTexture,now){
   let uploaded=new WeakSet(),spent=0;
   return {
     begin(){spent=0;},
     ready(texture){
       if(!uploadTexture||uploaded.has(texture))return true;
       if(spent>=UPLOAD_MS)return false;
-      const start=now();uploadTexture(texture);spent+=now()-start;uploaded.add(texture);return true;
+      const staged=stageTexture?.(texture)??null;if(staged===IMAGE_STAGE_PENDING)return false;
+      const start=now();if(staged)uploadStaged(texture,staged,uploadTexture);else uploadTexture(texture);spent+=now()-start;uploaded.add(texture);return true;
     },
     reset(){uploaded=new WeakSet();},
   };
 }
 // uploadTexture(texture): puts it on the GPU now (WebGLRenderer.initTexture).
-export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,uploadTexture=null,now=()=>performance.now()}){
-  const uploads=createUploadPace(uploadTexture,now);
+export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,uploadTexture=null,stageTexture=null,now=()=>performance.now()}){
+  const uploads=createUploadPace(uploadTexture,stageTexture,now);
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
   // Engine values every mesh shader reads; materials share these objects.

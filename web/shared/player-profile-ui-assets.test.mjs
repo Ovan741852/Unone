@@ -21,8 +21,8 @@ test('actual production main installs UI observation only through its existing p
 });
 test('actual main UI draw span receives lightweight correlation fields without an extra per-frame event',()=>{
  const f=fixture('?unone_profile=1');try{
-  const p=f.context.profiler,pd=p.begin('draw'),begin=source.indexOf('const uiOutcome=renderUi(snapshot);'),end=source.indexOf('const cursorOutcome=',begin);assert(begin>=0&&end>begin);
-  const context={renderUi:snapshot=>f.ui.draw(snapshot),snapshot:{world:{frame:8,ui:tree}},pd,profiler:p,uiRenderer:f.ui,performance:{now:()=>0},began:0,renderMs:0};
+  const p=f.context.profiler,pd=p.begin('draw'),begin=source.indexOf('const uiOutcome=renderUi(snapshot,'),end=source.indexOf('const cursorOutcome=',begin);assert(begin>=0&&end>begin);
+  const context={drawSource:'manual',rafTime:null,frozen:false,renderUi:snapshot=>f.ui.draw(snapshot),snapshot:{world:{frame:8,ui:tree}},pd,profiler:p,uiRenderer:f.ui,performance:{now:()=>0},began:0,renderMs:0};
   vm.createContext(context);vm.runInContext(source.slice(begin,end),context);p.end(pd,'completed');const report=p.report(),draw=report.events.find(e=>e.kind==='draw');
   assert.equal(draw.attrs.ui_composition,1);assert.equal(draw.attrs.ui_loading_count,0);assert.equal(report.events.filter(e=>e.kind==='ui_asset').length,1);assert.equal(report.counts.dropped_attrs,0);
   const original=f.ui.assetDiagnostics;f.ui.assetDiagnostics=()=>{throw Error('OFF_MUST_NOT_QUERY_DIAGNOSTICS');};context.pd=null;assert.doesNotThrow(()=>vm.runInContext(source.slice(begin,end),vm.createContext({...context})));f.ui.assetDiagnostics=original;

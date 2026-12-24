@@ -15,6 +15,7 @@ import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
 import {nameTexture} from './image-fit.js';
 import {imageTexture as textureOf} from './image-textures.js';
+import {IMAGE_STAGE_PENDING,IMAGE_STAGE_UI,uploadStaged} from '../shared/image-staging.mjs';
 
 const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,MAX_TEXTURES=8,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
 // Pixel space is the drawing buffer, y down. uiOrigin = origin.xy + x axis,
@@ -58,21 +59,34 @@ const capacityFor=n=>2**Math.ceil(Math.log2(Math.max(64,n)));
 const WHITE=[1,1,1,1],NONE=[0,0,0,0],FULL_UV=[0,0,1,1];
 // Raster pixels depend on the painters' inputs and local crop geometry. Absolute
 // placement stays in the quad; retain the complete style conservatively.
-const textRasterContent=node=>JSON.stringify([node.kind,node.text,node.placeholder,node.text_edit,node.style,node.align,node.fontSize,node.lineHeight]);
+const textRasterContent=node=>JSON.stringify([node.kind,node.text,node.placeholder,node.text_edit,glyphStyle(node.style),node.align,node.fontSize,node.lineHeight]);
 // Percent-to-pixel round trips can differ by ~1e-12 even when a label has
 // translated by an exact physical pixel. Normalize only the cache identity;
 // painting and clipping retain their original coordinates. A 1e-7-pixel
 // quantum is much smaller than a visible antialiasing phase change.
 const rasterPhaseKey=value=>Math.round(value*1e7)/1e7;
+// Style the quad applies itself, or boxes drawn by their own quads: never part of the glyph pixels.
+const QUAD_STYLE=new Set(['opacity','background','border_color']);
+// Lengths a zoomed label scales along with its box.
+const LENGTH_STYLE=new Set(['font_size','padding','letter_spacing','text_shadow','border_radius','border_width']);
+const glyphStyle=(style,skipLengths)=>style&&Object.fromEntries(Object.entries(style).filter(([key])=>!QUAD_STYLE.has(key)&&!(skipLengths&&LENGTH_STYLE.has(key))));
+const textShape=node=>JSON.stringify([node.kind,node.text,glyphStyle(node.style,true),node.align]);
+// A label in motion keeps its raster, stretched, within these zooms; at rest for this many draws it is painted anew.
+const STRETCH_MIN=.55,STRETCH_MAX=1.8,STRETCH_SKEW=.06,REST_DRAWS=3;
+// A page turn that needs more uploads than one frame can take shows the page before it meanwhile: past HOLD_MS a frame
+// takes LATE_FACTOR times as many, past HOLD_LIMIT_MS the rest goes at once.
+const FRAME_ROOM_MS=12,HOLD_MS=400,HOLD_LIMIT_MS=1500,LATE_FACTOR=3;
 
-export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,texturesPerDraw=MAX_TEXTURES,atlasNow=()=>performance.now()}={}){
+export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,texturesPerDraw=MAX_TEXTURES,uploadBudgetMs=8,stager=null,atlasNow=()=>performance.now()}={}){
  const requestedAtlasSize=parseUiTextAtlasSize(uiTextAtlasSize);
  const scene=new THREE.Scene(),camera=new THREE.Camera(),size=new THREE.Vector2(),uiSize=new THREE.Vector2(1,1),viewport=new THREE.Vector4(),at=new THREE.Vector2();
  const quadPositions=new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),quadIndex=new Uint16Array([0,1,2,0,2,3]);
  const white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;
- const runs=[],pages=[],slots=new Map(),dedicated=new Map(),imageTextures=new Map(),textureRuns=new Map();
+ // slots: painted text by its content; lastSlots: the slot a text node showed last; motion: what it asked for last.
+ const runs=[],pages=[],slots=new Map(),lastSlots=new Map(),motion=new Map(),dedicated=new Map(),imageTextures=new Map(),textureRuns=new Map();
  let data=new Float32Array(256*STRIDE),count=0,drawRuns=0,width=0,height=0,disposed=false,scratch=null,scratchContext=null,scratchTexture=null,atlasSize=0;
- let rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,wasted=0,stale=true,fitRun=0;
+ let serial=0,draw=0,pacing=null,holdSince=null,holds=0,stretches=0,softUntil=null;
+ let rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,stale=true,fitRun=0;
  const atlasIdleMs=30000,atlasSweepMs=1000;let nextAtlasSweep=0,atlasRetired=0,retryTextAfterRetirement=false;
  const sharedImages=!!(textureCache&&getImageAssets&&getAssetCatalog),imageOwners=new Map();
  let imageBroker=null,imageCatalog=null,imageSpecs=null,imageEpoch=0,retiring=false,drawing=false,imageActive=0,imageCached=0,imageBytes=0,imageBuilds=0,imageHits=0,imageIdleHits=0,imageRetired=0;
@@ -136,8 +150,16 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   r={mesh,geometry,buffer,capacity,textures:new Set()};runs[i]=r;return r;
  }
 
- // Text atlas: shelf-packed pages, one slot per text node id so a changing
- // label re-rasterizes in place. A full atlas is repacked with only the live
+ // Uploads of one page turn, spread over frames: the first always goes, the rest while the budget lasts. Whoever is
+ // refused leaves the turn incomplete, and the composition on screen stays for this frame.
+ function mayUpload(){
+  if(!pacing)return true;
+  if(pacing.count&&(pacing.full||performance.now()>=pacing.deadline)){pacing.full=pacing.incomplete=true;return false;}
+  pacing.count++;return true;
+ }
+ // Text atlas: shelf-packed pages, one slot per painted content, so a page shown
+ // again finds its text. A label that changes alone re-rasterizes in place. A full
+ // atlas gives up a page nothing on screen uses, or is repacked with only the live
  // composition; blocks larger than a page get their own texture.
  function surface(w,h){const canvas=createSurface();canvas.width=w;canvas.height=h;return canvas;}
  function configure(texture){texture.flipY=false;texture.premultiplyAlpha=true;texture.generateMipmaps=false;texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.colorSpace=THREE.NoColorSpace;return texture;}
@@ -161,10 +183,14 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   const page=pages[index];retiring=true;
   try{
    pages.splice(index,1);
-   for(const [key,slot]of slots)if(slot.page===page)slots.delete(key);
+   dropPageSlots(page);
    atlasRetired++;retireTexture(page.texture);
    if(retryTextAfterRetirement){retryTextAfterRetirement=false;stale=true;}
   }finally{retiring=false;}
+ }
+ function dropPageSlots(page){
+  for(const [key,slot]of slots)if(slot.page===page)slots.delete(key);
+  for(const [key,last]of lastSlots)if(last.slot.page===page)lastSlots.delete(key);
  }
  function fit(page,w,h){
   if(w>page.size||h>page.size)return null;
@@ -176,7 +202,48 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
  function allocate(w,h){
   if(w>atlasSize||h>atlasSize)return null;
   for(const page of pages){const place=fit(page,w,h);if(place)return place;}
+  if(pages.length>1)for(const page of pages){
+   if(page.idleSince===null||page.serial===serial||w>page.size||h>page.size)continue;
+   dropPageSlots(page);page.shelves=[];page.top=0;return fit(page,w,h);
+  }
   return pages.length<MAX_PAGES?fit(newPage(),w,h):null;
+ }
+ // The raster this label showed last, stretched over its new box: only while it keeps changing by zoom or position.
+ function stretched(request){
+  const last=lastSlots.get(request.key),moved=motion.get(request.key);
+  if(!pacing||!request.shape||!last||!moved||request.clipped||last.clipped||last.shape!==request.shape||slots.get(last.content)!==last.slot)return null;
+  if(moved.content===request.content&&draw-moved.draw>=REST_DRAWS)return null;
+  const a=last.node,b=request.node,k=b.font/a.font,x=b.w/a.w,y=b.h/a.h;
+  if(!(k>=STRETCH_MIN&&k<=STRETCH_MAX)||Math.abs(x/k-1)>STRETCH_SKEW||Math.abs(y/k-1)>STRETCH_SKEW)return null;
+  return {slot:last.slot,x:b.x+last.dx*x,y:b.y+last.dy*y,w:last.slot.w*x,h:last.slot.h*y};
+ }
+ function useSlot(request,slot){slot.serial=slot.page.serial=serial;request.slot=slot;}
+ // A slot answers for its content only once that is painted.
+ function paintSlot(slot,request){upload(slot,request);slot.content=request.content;slots.set(slot.content,slot);}
+ function placeSlots(requests){
+  const misses=[],missing=[];serial++;
+  for(const request of requests){const slot=slots.get(request.content);if(slot)useSlot(request,slot);else misses.push(request);}
+  const fresh=[];
+  for(const request of misses){
+   const stretch=stretched(request);
+   if(stretch){request.stretch=stretch;useSlot(request,stretch.slot);stretches++;softUntil=draw+REST_DRAWS;}else fresh.push(request);
+  }
+  // One label that changes takes its own old slot. A page turn does not: the page before may come back.
+  const turn=holdSince!==null||fresh.length>8&&fresh.length*2>requests.length,inPlace=[];
+  for(const request of fresh){
+   const same=slots.get(request.content);if(same){useSlot(request,same);continue;}
+   const last=lastSlots.get(request.key),own=last?.slot;
+   if(!turn&&own&&own.serial!==serial&&(own.content===last.content||own.content===null)&&own.roomW>=request.w&&own.roomH>=request.h){own.serial=own.page.serial=serial;inPlace.push([request,own]);continue;}
+   if(!mayUpload())continue;
+   const place=allocate(request.w,request.h);if(!place){missing.push(request);continue;}
+   const slot={...place,w:request.w,h:request.h,roomW:request.w,roomH:request.h,content:null,serial};
+   useSlot(request,slot);paintSlot(slot,request);
+  }
+  // Slots of the composition on screen change only once this one replaces it.
+  if(!pacing?.incomplete)for(const [request,slot]of inPlace){
+   slots.delete(slot.content);slot.content=null;slot.w=request.w;slot.h=request.h;useSlot(request,slot);paintSlot(slot,request);
+  }
+  return missing;
  }
  function dedicatedTextTexture(request){
   const {w,h}=request,canvas=surface(w,h),context=canvas.getContext('2d',{willReadFrequently:true});
@@ -213,24 +280,16 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    const needsLargePage=requests.some(({w,h})=>(w>requestedAtlasSize||h>requestedAtlasSize)&&w<=largePage&&h<=largePage);
    atlasSize=needsLargePage?largePage:Math.min(requestedAtlasSize,largePage);
   }
-  const live=new Set(requests.map(r=>r.key));
-  const resolve=fresh=>{
-   const missing=[];
-   for(const request of requests){
-    let slot=fresh?null:slots.get(request.key);
-    if(!slot||slot.w<request.w||slot.h<request.h){if(slot)wasted++;const place=allocate(request.w,request.h);if(!place){missing.push(request);continue;}slot={...place,w:request.w,h:request.h,content:null};slots.set(request.key,slot);}
-    request.slot=slot;
-   }
-   return missing;
-  };
-  let missing=resolve(false);
-  if((slots.size>live.size||wasted)&&missing.some(request=>pages.some(page=>request.w<=page.size&&request.h<=page.size))){
-   // Repack: drop every slot this composition does not use, re-raster the rest.
-   compactions++;wasted=0;slots.clear();for(const page of pages){page.shelves=[];page.top=0;}missing=resolve(true);
+  let missing=placeSlots(requests);
+  const live=new Set(requests.filter(r=>r.slot).map(r=>r.slot));
+  if(missing.some(request=>pages.some(page=>request.w<=page.size&&request.h<=page.size))&&slots.size>live.size){
+   // Repack: drop every slot this composition does not use, re-raster the rest. The pages on screen go too, so at once.
+   compactions++;pacing=null;slots.clear();lastSlots.clear();for(const page of pages){page.shelves=[];page.top=0;}
+   for(const request of requests)request.slot=request.stretch=undefined;missing=placeSlots(requests);
   }
-  for(const request of requests)if(request.slot&&!missing.includes(request)){
-   if(request.slot.content!==request.content){upload(request.slot,request);request.slot.content=request.content;}
-   const s=request.slot,size=s.page.size;request.texture=s.page.texture;request.uv=[s.x/size,s.y/size,(s.x+request.w)/size,(s.y+request.h)/size];
+  if(pacing?.incomplete)return;
+  for(const request of requests)if(request.slot){
+   const s=request.slot,size=s.page.size;request.texture=s.page.texture;request.uv=[s.x/size,s.y/size,(s.x+s.w)/size,(s.y+s.h)/size];
   }
   for(const request of missing){
    let own=dedicated.get(request.key);
@@ -243,17 +302,23 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   retryTextAfterRetirement=pages.length===MAX_PAGES&&missing.some(request=>request.w<=atlasSize&&request.h<=atlasSize);
  }
  function imageTexture(id,image,used,created,promoted){
-  if(!sharedImages){used.add(image);let texture=imageTextures.get(image);if(!texture){texture=configure(textureOf(THREE,image));texture.needsUpdate=true;imageTextures.set(image,texture);}return texture;}
+  if(!sharedImages){used.add(image);let texture=imageTextures.get(image);if(!texture){if(!mayUpload())return white;texture=configure(textureOf(THREE,image));texture.needsUpdate=true;imageTextures.set(image,texture);}return texture;}
   if(retiring||disposed)throw Error('UI_IMAGE_RESOURCES_RETIRED');
   let owner=imageOwners.get(id);
   if(owner&&(owner.lease.state!=='ready'||owner.lease.image!==image)){retireImage(owner);owner=null;}
   if(!owner){
    if(imageSpecs.get(id)?.kind!=='texture2d')throw Error('UI_IMAGE_ASSET_INVALID');
+   if(pacing?.full)return white;
+   // Decoded off this thread while the page before stays; where nothing may wait the <img> goes as it is.
+   const staged=pacing&&pacing.deadline!==Infinity?stager?.take(image,IMAGE_STAGE_UI)??null:null;
+   if(staged===IMAGE_STAGE_PENDING){pacing.incomplete=true;return white;}
+   if(!mayUpload()){staged?.close();return white;}
    const epoch=imageEpoch;owner={id,lease:null,texture:null,image,bytes:0,active:true,tracked:false,counted:false,retired:false};
    try{
     owner.lease=imageBroker.acquire(id);if(owner.lease.state!=='ready'||owner.lease.image!==image)throw Error('UI_IMAGE_LEASE_NOT_READY_OR_CHANGED');
     const [w,h]=imageSize(image),bytes=image.ktx2?image.bytes:w*h*4;if(!Number.isSafeInteger(bytes)||bytes<=0)throw Error('UI_IMAGE_DIMENSIONS_INVALID');owner.bytes=bytes;
-    owner.texture=configure(nameTexture(textureOf(THREE,image),id));owner.texture.needsUpdate=true;renderer.initTexture(owner.texture);
+    owner.texture=configure(nameTexture(textureOf(THREE,image),id));owner.texture.needsUpdate=true;
+    if(staged)uploadStaged(owner.texture,staged,texture=>renderer.initTexture(texture));else renderer.initTexture(owner.texture);
     if(disposed||retiring||epoch!==imageEpoch)throw Error('UI_IMAGE_RESOURCE_CANCELLED');
     textureCache.trackOwner(owner,{assetId:id,bytes:()=>owner.bytes,loading:()=>false,retire:()=>retireImage(owner)});owner.tracked=true;
     imageOwners.set(id,owner);owner.counted=true;imageActive++;imageBytes+=bytes;imageBuilds++;created.push(owner);
@@ -262,6 +327,18 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   if(!used.has(owner))textureCache.touchOwner(owner);used.add(owner);return owner.texture;
  }
 
+ // Remembers where each label's raster sits in its box, and lays the stretched ones over theirs.
+ function noteText(requests){
+  const keys=new Set();
+  for(const request of requests){
+   const {key,slot,stretch}=request,before=motion.get(key);keys.add(key);
+   if(before?.content!==request.content)motion.set(key,{content:request.content,draw});
+   if(stretch){const quad=request.quad;quad.origin=[stretch.x,stretch.y];quad.axisX=[stretch.w,0];quad.axisY=[0,stretch.h];}
+   else if(slot)lastSlots.set(key,{slot,content:slot.content,shape:request.shape,clipped:request.clipped,node:request.node,dx:request.x0-request.node.x,dy:request.y0-request.node.y});
+   else lastSlots.delete(key);
+  }
+  for(const key of motion.keys())if(!keys.has(key)){motion.delete(key);lastSlots.delete(key);}
+ }
  function rebuild(context){
   const started=performance.now(),{nodes,batches,images,scale,paintText,hasText,imageError,identity}=context,W=width,H=height,unit=H/100;
   const prims=[],requests=[],ids=new Map(),usedImages=new Set(),created=[],promoted=[],epoch=imageEpoch,screen=[0,0,W,H];
@@ -308,11 +385,12 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    const x1=Math.min(Math.ceil(bounds.x+bounds.width),Math.ceil(clip[2]),W),y1=Math.min(Math.ceil(bounds.y+bounds.height),Math.ceil(clip[3]),H);
    if(x1<=x0||y1<=y0)return;
    const n=(ids.get(node.id)??0)+1;ids.set(node.id,n);
-   const request={key:n>1?`${node.id}\u0000${n}`:node.id,x0,y0,w:x1-x0,h:y1-y0,
+   const clipped=x0>Math.floor(bounds.x)||y0>Math.floor(bounds.y)||x1<Math.ceil(bounds.x+bounds.width)||y1<Math.ceil(bounds.y+bounds.height);
+   const request={key:n>1?`${node.id}\u0000${n}`:node.id,x0,y0,clipped,shape:node.kind==='text_input'?null:identity+textShape(node),node:{x,y,w,h,font:node.style?.font_size??node.fontSize??1},w:x1-x0,h:y1-y0,
     content:`${identity}${textRasterContent(node)}${rasterPhaseKey(x-x0)},${rasterPhaseKey(y-y0)},${w},${h},${x1-x0},${y1-y0},${W},${H},${scale}`,
     paint:target=>paintText(target,node,{x,y,width:w,height:h,viewportHeight:H},scale)};
    requests.push(request);
-   rect(x0,y0,x1-x0,y1-y0,{mode:node.style?.text_shadow?FREE:IMAGE,text:request,box:[x,y,w,h],radius,opacity,clip});
+   rect(x0,y0,x1-x0,y1-y0,{mode:node.style?.text_shadow?FREE:IMAGE,text:request,box:[x,y,w,h],radius,opacity,clip});request.quad=prims[prims.length-1];
   }
   for(let index=0;index<nodes.length;index++){
    const node=nodes[index];if(node.kind==='input_region')continue;
@@ -330,6 +408,8 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   }
   placeText(requests);
   if(disposed||retiring||epoch!==imageEpoch)throw Error('UI_IMAGE_RESOURCE_CANCELLED');
+  if(pacing?.incomplete)return false;
+  noteText(requests);
   for(const [image,texture]of imageTextures)if(!usedImages.has(image)){imageTextures.delete(image);retireTexture(texture);}
   // Pack quads in painter order; a draw call ends only where its texture units run out.
   if(data.length<prims.length*STRIDE)data=new Float32Array(capacityFor(prims.length)*STRIDE);
@@ -359,16 +439,16 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   for(const owner of imageOwners.values())if(owner.active&&!usedImages.has(owner))imageActiveState(owner,false);
   const atlasTime=atlasNow();
   for(const page of pages){if(activeAtlasPages.has(page))page.idleSince=null;else if(page.idleSince===null)page.idleSince=atlasTime;}
-  drawRuns=groups.length;lastRegions=prims.length;lastMs=performance.now()-started;rebuilds++;stale=false;
+  drawRuns=groups.length;lastRegions=prims.length;lastMs=performance.now()-started;rebuilds++;stale=false;return true;
   }catch(error){stale=true;try{attemptAll(created,retireImage);}catch{}try{attemptAll(promoted,owner=>{if(!owner.retired)imageActiveState(owner,false);});}catch{}throw error;}
  }
 
  function clear(){
-  if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');const oldRuns=runs.splice(0),oldPages=pages.splice(0),oldDedicated=[...dedicated.values()],oldImages=[...imageTextures.values()];dedicated.clear();imageTextures.clear();slots.clear();
+  if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');const oldRuns=runs.splice(0),oldPages=pages.splice(0),oldDedicated=[...dedicated.values()],oldImages=[...imageTextures.values()];dedicated.clear();imageTextures.clear();slots.clear();lastSlots.clear();motion.clear();softUntil=holdSince=null;
   retiring=true;let failure;try{for(const r of oldRuns){bindRun(r,[]);scene.remove(r.mesh);}textureRuns.clear();
    try{clearImageOwners();}catch(error){failure??=error;}
    for(const [values,fn]of [[oldRuns,r=>{try{r.geometry.dispose();}finally{r.mesh.material.dispose();}}],[oldPages,p=>retireTexture(p.texture)],[oldDedicated,p=>retireTexture(p.texture)],[oldImages,retireTexture]])try{attemptAll(values,fn);}catch(error){failure??=error;}
-  }finally{retiring=false;imageCatalog=imageBroker=imageSpecs=null;scratchTexture?.dispose();scratchTexture=null;count=drawRuns=wasted=0;width=height=atlasSize=0;nextAtlasSweep=0;retryTextAfterRetirement=false;stale=true;}if(failure)throw failure;
+  }finally{retiring=false;imageCatalog=imageBroker=imageSpecs=null;scratchTexture?.dispose();scratchTexture=null;count=drawRuns=0;width=height=atlasSize=0;nextAtlasSweep=0;retryTextAfterRetirement=false;stale=true;}if(failure)throw failure;
  }
  return {
   // Drawing-buffer pixels the UI lays out against, and the CSS->device scale.
@@ -384,7 +464,20 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    if(disposed||epoch!==imageEpoch)return {skipped:true,regions:0};
    if(!atlasSize)atlasSize=Math.min(requestedAtlasSize,renderer.capabilities?.maxTextureSize??2048);
    if(imageFit&&fitRun!==imageFit.run){fitRun=imageFit.run;stale=true;}
-   if(context.changed||stale||size.x!==width||size.y!==height){width=size.x;height=size.y;uiSize.set(width,height);rebuild(context);}
+   draw++;let held=false;const resized=size.x!==width||size.y!==height;
+   if(softUntil!==null&&draw>softUntil){softUntil=null;stale=true;}
+   if(context.changed||stale||resized){
+    const now=performance.now();
+    // Only a running game's own frames may be paced: a stepped or first frame shows exactly its composition.
+    const mayHold=context.paced===true&&count>0&&!resized&&(holdSince===null||now-holdSince<HOLD_LIMIT_MS);
+    // What the game has used of this frame already is not there for uploads.
+    const used=Number.isFinite(context.frameStart)?Math.max(0,now-context.frameStart):0,room=Math.max(uploadBudgetMs/4,Math.min(uploadBudgetMs,FRAME_ROOM_MS-used));
+    const budget=holdSince!==null&&now-holdSince>HOLD_MS?uploadBudgetMs*LATE_FACTOR:room;
+    pacing=context.paced===true?{deadline:mayHold?now+budget:Infinity,count:0,full:false,incomplete:false}:null;
+    width=size.x;height=size.y;uiSize.set(width,height);
+    try{held=!rebuild(context);}finally{pacing=null;}
+    if(held){holds++;holdSince??=now;}else holdSince=null;
+   }
    if(count){
     const autoClear=renderer.autoClear,test=renderer.getScissorTest(),target=renderer.getRenderTarget();renderer.getViewport(viewport);
     try{renderer.autoClear=false;renderer.setRenderTarget(null);renderer.setScissorTest(false);renderer.setViewport(0,0,width/renderer.getPixelRatio(),height/renderer.getPixelRatio());renderer.render(scene,camera);draws++;}
@@ -394,13 +487,13 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    }
    if(disposed||epoch!==imageEpoch)return {skipped:true,regions:0};
    retireIdleAtlasPage();
-   return {skipped:false,regions:lastRegions,cpu_ms:lastMs};
+   return {skipped:false,held,regions:lastRegions,cpu_ms:lastMs};
    }finally{drawing=false;}
   },
   contextLost(){clear();},
   clear,
    dispose(){if(disposed)return;if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');disposed=true;try{clear();}finally{white.dispose();}},
-  metrics:()=>({backend:'three.js',quads:count,draw_calls:drawRuns,rebuilds,last_rebuild_ms:lastMs,text_rasters:rasters,atlas_uploads:uploads,atlas_compactions:compactions,
+  metrics:()=>({backend:'three.js',quads:count,draw_calls:drawRuns,rebuilds,last_rebuild_ms:lastMs,text_rasters:rasters,atlas_uploads:uploads,atlas_compactions:compactions,text_stretches:stretches,held_draws:holds,
     atlas_pages:pages.length,atlas_active_pages:pages.filter(page=>page.idleSince===null).length,atlas_retired_pages:atlasRetired,atlas_idle_grace_ms:atlasIdleMs,atlas_page_size:atlasSize,atlas_page_size_requested:requestedAtlasSize,atlas_page_sizes:pages.map(page=>page.size),atlas_reserved_bytes_estimate:pages.reduce((sum,page)=>sum+page.size*page.size*4,0),text_slots:slots.size,dedicated_text_textures:dedicated.size,dedicated_text_bytes_estimate:[...dedicated.values()].reduce((sum,own)=>sum+own.bytes,0),image_textures:sharedImages?imageOwners.size:imageTextures.size,submits:draws,
     image_cache_scope:sharedImages?'shared_texture_cache_with_broker_lease':'borrowed_immediate_no_shared_cache',image_active_owners:imageActive,image_cached_owners:imageCached,image_bytes_estimate:imageBytes,image_texture_builds:imageBuilds,image_cache_hits:imageHits,image_idle_hits:imageIdleHits,image_owners_retired:imageRetired,image_epoch:imageEpoch}),
  };

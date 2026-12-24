@@ -9,19 +9,20 @@ import {createTextureCachePolicy} from './texture-cache-policy.js';
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 const definition=value=>({fragment:'vec4 unoneShade(vec2 uv,vec4 color){return color*strength;}',uniforms:{strength:value,tint:[1,.5,.25]}});
-function fixture({pending=[],budget={max_bytes:128,max_entries:8},texturePolicy,failCompile=false,failMaterialId=null,failUpload=false,failFirstUse=false,inspectImage=async()=>({format:'png',width:2,height:2}),imageSize={width:2,height:2},legacy=null,throwImageRelease=false,withPreparationTargets}={}){
+function fixture({background=false,pending=[],budget={max_bytes:128,max_entries:8},texturePolicy,failCompile=false,failMaterialId=null,failUpload=false,failFirstUse=false,inspectImage=async()=>({format:'png',width:2,height:2}),imageSize={width:2,height:2},legacy=null,throwImageRelease=false,withPreparationTargets}={}){
  const catalog=createAssetCatalog({assets:['a','b','c'].map(id=>({id,kind:'texture2d',source:id+'.png',encoding:{decoder:'image',format:'png',mime:'image/png'}}))});
  const waits=new Map(pending.map(id=>[id,deferred()])),loads=[],closed=[],uploads=[],compiles=[];
  const image=id=>({...imageSize,id,close(){closed.push(id);}});
  const broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>a.id,inspectImage,loadImage:async(id)=>{loads.push(id);return waits.has(id)?waits.get(id).promise:image(id);},unusedMaxBytes:0,unusedMaxEntries:0});
- const renderer={capabilities:{maxTextureSize:2048},initTexture:texture=>{uploads.push(texture);if(failUpload)throw Error('TEXTURE_UPLOAD_FAILED');},compile:scene=>{const material=scene.children[0].material;compiles.push(material);if(failCompile||material.name===`unone-shader:${failMaterialId}`)throw Error('SHADER_COMPILE_FAILED');},properties:{get(){return {currentProgram:{getUniforms(){if(failFirstUse)throw Error('SHADER_LINK_FAILED_ON_FIRST_USE');}}};}}};
+ const link={done:false,looks:0};
+ const renderer={...(background?{extensions:{has:name=>name==='KHR_parallel_shader_compile'}}:{}),capabilities:{maxTextureSize:2048},initTexture:texture=>{uploads.push(texture);if(failUpload)throw Error('TEXTURE_UPLOAD_FAILED');},compile:scene=>{const material=scene.children[0].material;compiles.push(material);if(failCompile||material.name===`unone-shader:${failMaterialId}`)throw Error('SHADER_COMPILE_FAILED');},properties:{get(){return {currentProgram:{isReady:()=>link.done,getUniforms(){link.looks++;if(failFirstUse)throw Error('SHADER_LINK_FAILED_ON_FIRST_USE');}}};}}};
  const root=new THREE.Group(),geometry=new THREE.PlaneGeometry(1,1),records=new Map();let presenter;
  const images=throwImageRelease?{inspect:broker.inspect,acquire(id){const lease=broker.acquire(id);return {get state(){return lease.state;},get image(){return lease.image;},get error(){return lease.error;},promise:lease.promise,release(){lease.release();if(id==='a')throw Error('IMAGE_RELEASE_HOOK_FAILED');}};}}:broker;
  const textureCache=createTextureCachePolicy(new Map(),texturePolicy);
  const pool=createSpriteResourcePool({THREE,renderer,textureCache,getCatalog:()=>catalog,getImages:()=>images,budget,onReset:()=>presenter?.reset(),withPreparationTargets});
  const recordFor=entity=>{let record=records.get(entity.id);if(!record){const material=new THREE.MeshBasicMaterial(),mesh=new THREE.Mesh(geometry,material);record={mesh,material};records.set(entity.id,record);root.add(mesh);}return record;};
  presenter=createSpritePresentation({THREE,root,geometry,records,recordFor,resources:pool,legacy});
- return {pool,presenter,textureCache,records,geometry,broker,loads,closed,uploads,compiles,resolve:id=>waits.get(id).resolve(image(id)),
+ return {link,pool,presenter,textureCache,records,geometry,broker,loads,closed,uploads,compiles,resolve:id=>waits.get(id).resolve(image(id)),
   dispose(){pool.dispose();geometry.dispose();broker.dispose();}};
 }
 const entity=(asset='a',extra={})=>({id:'slot',transform:{x:0,y:0},sprite:{asset,sheet:{columns:2,rows:1},frame:0},shader_material:'test',...extra});
@@ -389,5 +390,15 @@ test('cached physical retirement cannot reacquire an untracked texture from a ma
   f.textureCache.clear();assert.match(reentryError?.message??'',/SPRITE_RESOURCES_RETIRING/);
   assert.equal(f.pool.metrics().texture_entries,0);assert.equal(f.pool.metrics().entries,0);assert.equal(f.textureCache.metrics().entries,0);assert.deepEqual(f.closed,['a']);
   const after=f.pool.acquire({asset:'a'});await after.readyPromise;assert.equal(f.textureCache.metrics().entries,1);assert.equal(f.loads.length,2);
+ }finally{f.dispose();}
+});
+
+test('a sprite waits for its program to link in the background, and a cancelled one stops waiting',async()=>{
+ const f=fixture({background:true});try{
+  const lease=f.pool.public.prepare({id:'1',asset:'a',material_id:'test',material:definition(.25)});
+  await flush();assert.equal(lease.state,'loading');assert.equal(f.compiles.length,1);assert.equal(f.link.looks,0,'nothing asks for the linked program yet');
+  f.link.done=true;await lease.readyPromise;assert.equal(lease.state,'ready');assert.equal(f.link.looks,1);
+  f.link.done=false;const other=f.pool.public.prepare({id:'2',asset:'b',material_id:'test',material:{fragment:definition(1).fragment+' ',uniforms:definition(1).uniforms}});
+  await flush();const wait=other.readyPromise.catch(error=>error);other.release();await wait;assert.equal(f.link.looks,1);
  }finally{f.dispose();}
 });

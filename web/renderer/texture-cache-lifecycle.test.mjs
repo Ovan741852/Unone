@@ -56,9 +56,9 @@ for(const mode of ['broker','loader']){
     }};
     const f=fixture({max_idle_bytes:16},mode==='broker'?broker:null);
     const scene=new ThreeCore.Scene(),dataTextures=createDataTextures(ThreeCore);
-    const geometry=new Function('createGeometry3DRenderer','THREE','world3d','textureFor','options','curvature','dataTextures','compileMesh','uploadTexture',
+    const geometry=new Function('createGeometry3DRenderer','THREE','world3d','textureFor','options','curvature','dataTextures','compileMesh','uploadTexture','stager',
       section('  const geometry3d = createGeometry3DRenderer(', '  // A camera rect')+'\nreturn geometry3d;'
-    )(createGeometry3DRenderer,ThreeCore,scene,f.textureFor,{},createWorldCurvature(),dataTextures,()=>null,null);
+    )(createGeometry3DRenderer,ThreeCore,scene,f.textureFor,{},createWorldCurvature(),dataTextures,()=>null,null,null);
     const mesh={format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision:1,
       vertices:Buffer.alloc(108).toString('base64'),indices:Buffer.from([0,0,0,0,1,0,0,0,2,0,0,0]).toString('base64')};
     const held={...mesh,texture:'held'};

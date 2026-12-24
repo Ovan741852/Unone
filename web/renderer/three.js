@@ -44,6 +44,7 @@ import {installContextClearRecovery} from './renderer-clear-lifecycle.js';
 import {createStartupPresentationState} from './startup-presentation-state.js';
 import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {PRESENTATION_POLICY} from '../shared/presentation-policy.mjs';
+import {createImageStager,probeImageStage,IMAGE_STAGE_WORLD} from '../shared/image-staging.mjs';
 
 const LOCAL_THREE_URL = new URL("../vendor/three/three.module.js", import.meta.url).href;
 const LOCAL_THREE_WEBGPU_URL = new URL("../vendor/three/three.webgpu.js", import.meta.url).href;
@@ -211,7 +212,9 @@ export async function createThreeRenderer(canvas, options = {}) {
   const imageFit = createImageFit(THREE);
   // The render pipeline's ui stage: game UI drawn into this frame after the world.
   let worldSubmitted=false;
-  const ui=backend==='webgl'?createGpuUi(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,imageFit,uiTextAtlasSize:options.uiTextAtlasSize,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog,dataTextures:{get:id=>dataTextures.get(id)}}):null;
+  // Pictures on their way to the GPU, decoded off this thread.
+  const stager=backend==='webgl'&&typeof renderer.initTexture==='function'&&options.getImageAssets?createImageStager({maxSize:renderer.capabilities?.maxTextureSize,probe:()=>probeImageStage(renderer.getContext())}):null;
+  const ui=backend==='webgl'?createGpuUi(THREE,renderer,{available:()=>worldSubmitted&&rasterAvailable(),textureCache,imageFit,stager,uiTextAtlasSize:options.uiTextAtlasSize,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog,dataTextures:{get:id=>dataTextures.get(id)}}):null;
   let assetRequestPending=false;
   const rasterPass=checkedRaster?createProjectedRasterPass(THREE,renderer):null;
   // Retained across redraws: unchanged packed geometry is validated once, not on every frame.
@@ -277,7 +280,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   const records = new Map();
   const shaderMaterials = createShaderMaterials(THREE, renderer, backend, {linkLoss});
   spriteResources=backend==='webgl'&&options.getImageAssets&&options.getAssetCatalog?createSpriteResourcePool({THREE,renderer,textureCache,
-    getCatalog:options.getAssetCatalog,getImages:options.getImageAssets,budget:options.spriteResourceBudget,backend,linkLoss,
+    getCatalog:options.getAssetCatalog,getImages:options.getImageAssets,budget:options.spriteResourceBudget,backend,linkLoss,stager,
     onReset:()=>spritePresentation?.reset(),withPreparationTargets:compile=>bloom?bloom.withWorldPreparationTargets(compile):compile()}):null;
   if(spriteResources)spritePresentation=createSpritePresentation({THREE,root,geometry,records,recordFor,resources:spriteResources,legacy:drawLegacySprite});
   const heightfields = createHeightfieldRenderer(THREE,world3d,textureFor,lighting);
@@ -286,7 +289,9 @@ export async function createThreeRenderer(canvas, options = {}) {
   const dataTextures = createDataTextures(THREE,{memory:options.instanceMemory});
   const meshPrograms = {outputs:[null],scene:new THREE.Scene(),camera:new THREE.Camera()};
   const uploadTexture = backend==='webgl'&&typeof renderer.initTexture==='function'?texture=>renderer.initTexture(texture):null;
-  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures,compileMesh,uploadTexture});
+  const geometry3d = createGeometry3DRenderer(THREE,world3d,{textureFor:asset=>textureFor(asset,'frame'),memory:options.instanceMemory,curvature,dataTextures,compileMesh,uploadTexture,
+    // A picture is staged as the world uploads one: rows turned over, alpha straight.
+    stageTexture:stager?texture=>texture.isDataTexture||texture.isCompressedTexture||!texture.flipY||texture.premultiplyAlpha?null:stager.take(texture.source.data,IMAGE_STAGE_WORLD):null});
   // A camera rect (normalized, lower-left origin) renders the world into part of
   // the surface; the rest of the surface is still cleared.
   function drawInRect(rect,render){
@@ -677,7 +682,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   function dispose() {
     spriteResources?.dispose();linkLoss.dispose();presentationListeners.clear();
     canvas.removeEventListener('webglcontextlost',rasterLost);canvas.removeEventListener('webglcontextrestored',rasterRestored);
-    rasterCapability.dispose();startupPresentation?.dispose();rasterPass?.dispose();framePass?.dispose();clearRecovery?.dispose();uiImageBatchPrefix.dispose();ui?.dispose();
+    rasterCapability.dispose();startupPresentation?.dispose();rasterPass?.dispose();framePass?.dispose();clearRecovery?.dispose();uiImageBatchPrefix.dispose();ui?.dispose();stager?.close();
     for (const hook of [...disposeHooks].reverse()) {
       try { hook(); } catch { /* disposal must not break host teardown */ }
     }

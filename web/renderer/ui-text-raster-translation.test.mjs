@@ -28,7 +28,8 @@ function fixture({dedicated=false}={}){
  const base=()=>({kind:'text',id:'label',text:'A stable label',rect:{x:10,y:25,width:40,height:20},style:{font_size:4,color:[1,1,1,1],wrap:'none'}});
  const draw=(nodes=[base()])=>{const value=Array.isArray(nodes)?nodes:[nodes];const result=canvas.draw({world:{frame:++frame,ui:{children:value}}});assert.equal(result.status,'completed');return gpu.metrics();};
  const origin=()=>{const m=scene?.children.find(m=>m.visible);assert(m,'real presenter submitted visible geometry');const a=m.geometry.getAttribute('uiOrigin');return[a.data.array[a.offset],a.data.array[a.offset+1]];};
- return{gpu,canvas,paints,uploads,base,draw,origin,resize(w,h,dpr=scale){W=w;H=h;scale=dpr;},dispose(){canvas.dispose();gpu.dispose();}};
+ const uvs=()=>{const a=scene.children.find(m=>m.visible).geometry.getAttribute('uiUv'),out=[];for(let i=0;i<2;i++)for(let k=0;k<4;k++)out.push(a.data.array[i*a.data.stride+a.offset+k]);return out;};
+ return{gpu,canvas,paints,uploads,base,draw,origin,uvs,resize(w,h,dpr=scale){W=w;H=h;scale=dpr;},dispose(){canvas.dispose();gpu.dispose();}};
 }
 
 for(const dedicated of [false,true])test(`${dedicated?'dedicated':'atlas'} integer translation preserves local text pixels and raster/upload counts`,()=>{
@@ -131,7 +132,7 @@ test('fallback font family invalidates independently of node fields',()=>{
 });
 
 test('duplicate-id slots do not reuse another label content',()=>{
- const f=fixture();try{const a=f.base(),b={...f.base(),text:'Other label',rect:{...a.rect,y:50}},before=f.draw([a,b]);assert.equal(before.text_rasters,2);const after=f.draw([b,a]);assert.equal(after.text_rasters,4);}finally{f.dispose();}
+ const f=fixture();try{const a=f.base(),b={...f.base(),text:'Other label',rect:{...a.rect,y:50}},before=f.draw([a,b]);assert.equal(before.text_rasters,2);const uvs=()=>{const u=f.uvs();return[u.slice(0,4),u.slice(4,8)];},[first,second]=uvs();const after=f.draw([b,a]);assert.equal(after.text_rasters,2,'each content keeps its own pixels, whichever id shows it');assert.deepEqual(uvs(),[second,first]);}finally{f.dispose();}
 });
 
 test('context loss forces a new raster/upload even with identical text',()=>{

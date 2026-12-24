@@ -397,10 +397,10 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
           nodeKeys=nextNodeKeys;paintNodeKeys=nextNodeKeys.slice();paintDefinitions=definitions;}
         const changed=dirty;dirty=false;
         if(changed){for(const [id,d]of diagnostics)if(d.node)diagnostics.delete(id);quadDiagnosticKeys.clear();}
-        const result=gpu.draw({nodes,nodeKeys,batches,images:assets,scale,changed,identity:JSON.stringify([fontFamily,textColor]),paintText,hasText,imageError:imageFailure});
-        if(result.skipped)dirty||=changed;else if(changed){renderRegions=result.regions;renderMs=result.cpu_ms;}
+        const result=gpu.draw({nodes,nodeKeys,batches,images:assets,scale,changed,paced:options.paced===true,frameStart:options.frameStart,identity:JSON.stringify([fontFamily,textColor]),paintText,hasText,imageError:imageFailure});
+        if(result.skipped||result.held)dirty||=changed;else if(changed){renderRegions=result.regions;renderMs=result.cpu_ms;}
         notifyReady();
-        return result.skipped?DRAW_SKIPPED.ui_target_unavailable:outcome();
+        return result.skipped?DRAW_SKIPPED.ui_target_unavailable:result.held?DRAW_SKIPPED.ui_assets_pending:outcome();
       }
       prefixContext.width=bw;prefixContext.height=bh;
       const presenter=getImageBatchPresenter(),presented=presenter?.drawPrefix(prefix,prefixContext)??0;

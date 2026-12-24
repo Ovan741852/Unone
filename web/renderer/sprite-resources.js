@@ -2,6 +2,7 @@ import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {configureTexture} from './presentation3d.js';
 import {imageTexture} from './image-textures.js';
 import {nameTexture} from './image-fit.js';
+import {IMAGE_STAGE_WORLD,uploadStaged} from '../shared/image-staging.mjs';
 import {spriteMaterialDescriptor,createSpriteMaterial} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss,suspectedContextLoss} from './link-loss.js';
 
@@ -23,7 +24,7 @@ export function parseSpriteResourceBudget(value={max_bytes:64*1024*1024,max_entr
  * the same physical texture controller used by the ordinary renderer records.
  * Public leases expose metadata only; readiness is scoped to the current epoch.
  */
-export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,budget,textureCache,backend='webgl',onReset=()=>{},withPreparationTargets=fn=>fn(),linkLoss:sharedLinkLoss=null}) {
+export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,budget,textureCache,backend='webgl',onReset=()=>{},withPreparationTargets=fn=>fn(),linkLoss:sharedLinkLoss=null,stager=null}) {
  if(!textureCache||typeof textureCache.trackOwner!=='function'||typeof textureCache.reclaim!=='function')throw error('SPRITE_RESOURCE_CACHE_UNAVAILABLE');
  const linkLoss=sharedLinkLoss??createLinkLossGuard();
  const limits=parseSpriteResourceBudget(budget),entries=new Map(),textures=new Map(),requests=new Map(),privateLeases=new WeakMap(),updates=new Map(),appearanceUpdates=new Map();
@@ -89,9 +90,19 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
  }
  function current(entry,generation){return !disposed&&!entry.retired&&entry.generation===generation&&entries.get(entry.key)===entry;}
  function currentTexture(owner,generation){return !disposed&&!owner.retired&&owner.generation===generation&&textures.get(owner.key)===owner;}
+ const stageOf=material=>{const scene=new THREE.Scene();scene.add(new THREE.Mesh(stageGeometry,material));return scene;};
+ // The first look at a program makes the frame wait until the driver has linked it. Where the browser tells when that
+ // is done, a sprite that is on its way waits instead, and the game goes on.
+ const LINK_POLL_MS=4;
+ async function linked(material,wanted){
+  if(!renderer.extensions?.has?.('KHR_parallel_shader_compile')||typeof renderer.compile!=='function')return;
+  const scene=stageOf(material),programs=new Set();
+  withPreparationTargets(()=>{renderer.compile(scene,stageCamera);const program=renderer.properties?.get(material)?.currentProgram;if(typeof program?.isReady==='function')programs.add(program);});
+  while(wanted()&&[...programs].some(program=>!program.isReady()))await new Promise(done=>setTimeout(done,LINK_POLL_MS));
+ }
  function compileMaterial(material){
   if(typeof renderer.compile!=='function')throw error('SPRITE_RESOURCE_COMPILE_UNAVAILABLE');
-  const scene=new THREE.Scene();scene.add(new THREE.Mesh(stageGeometry,material));
+  const scene=stageOf(material);
   // In this pinned Three revision compile() defers link diagnostics until
   // first program use. Check after compile's render-state stack has unwound;
   // malformed shaders must fail preparation, never the first committed draw.
@@ -125,7 +136,10 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   const width=image.naturalWidth??image.width,height=image.naturalHeight??image.height;
   const oriented=['jpeg','webp'].includes(metadata.format)&&width===metadata.height&&height===metadata.width;
   if(!oriented&&(width!==metadata.width||height!==metadata.height))throw error('SPRITE_RESOURCE_DIMENSIONS_CHANGED');
-  owner.texture=nameTexture(imageTexture(THREE,image),owner.asset);configureTexture(THREE,owner.texture);renderer.initTexture(owner.texture);
+  const staging=stager?.stage(image,IMAGE_STAGE_WORLD)??null,staged=staging&&await staging;
+  if(staging&&(!currentTexture(owner,generation)||!available)){staged?.close();throw error('SPRITE_RESOURCE_CANCELLED');}
+  owner.texture=nameTexture(imageTexture(THREE,image),owner.asset);configureTexture(THREE,owner.texture);
+  if(staged)uploadStaged(owner.texture,staged,texture=>renderer.initTexture(texture));else renderer.initTexture(owner.texture);
   if(!currentTexture(owner,generation)||!available)throw error('SPRITE_RESOURCE_CANCELLED');
   owner.state='ready';owner.epoch=epoch;textureBuilds++;
  }
@@ -152,7 +166,11 @@ export function createSpriteResourcePool({THREE,renderer,getCatalog,getImages,bu
   if(!current(entry,generation)||!available||owner.retired||owner.state!=='ready')throw error('SPRITE_RESOURCE_CANCELLED');
   entry.material=createSpriteMaterial(THREE,entry.descriptor,owner.texture);
   // Pinned Three's compileAsync owns an uncancellable timer that reads mutable
-  // epoch properties. Synchronous compile safely retires on loss/cancellation.
+  // epoch properties. linked() ends with the loss or cancellation, and the
+  // synchronous compile after it safely retires.
+  const wanted=()=>current(entry,generation)&&available;
+  await linked(entry.material,wanted);
+  if(!wanted())throw error('SPRITE_RESOURCE_CANCELLED');
   try{compileMaterial(entry.material);}
   catch(cause){
    if(!isSuspectedContextLoss(cause))throw cause;
