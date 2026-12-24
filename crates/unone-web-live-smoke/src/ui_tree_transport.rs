@@ -230,6 +230,7 @@ impl Prepared {
 }
 /// Retire bytes, but never roll a revision back within the same runtime epoch.
 pub(super) fn clear() -> bool {
+    super::ui_node_encoding::clear();
     CURRENT.with(|cell| cell.borrow_mut().current.take().is_some())
 }
 

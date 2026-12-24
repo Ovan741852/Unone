@@ -696,6 +696,10 @@ the measured `nodes_unchanged_per_tick`. When a run averages more,
   and the game publishes them again only when their text changes (see
   "Labels that follow an entity" in [ui-components](ui-components.md)).
 
+The Web player already spares the unchanged ones part of the way: it encodes and checks a direct child of the
+screen once and uses that again while the child stays equal at its place, and a leaf outside scroll views keeps
+its text and geometry keys. What is left is the game's own building of the tree and its conversion from Luau.
+
 Measure again and compare `nodes_unchanged_per_tick` and the groups.
 
 #### What a republish costs

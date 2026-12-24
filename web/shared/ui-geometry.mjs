@@ -1,6 +1,7 @@
 import {UI_CONTRACT} from './ui-contract.mjs';
 import {validateInputRegion} from './ui-presentation.mjs';
 import {createImageBatchResolver} from './ui-image-batch.mjs';
+import {perNode} from './published-nodes.mjs';
 export {UI_CONTRACT};
 
 const stringEncoder = new TextEncoder();
@@ -13,6 +14,8 @@ function uiStringBytes(value) {
   return stringEncoder.encode(value).length;
 }
 
+const ownStringBytes=perNode(node=>{let bytes=0;for(const key in node)if(Object.hasOwn(node,key)&&typeof node[key]==='string')bytes+=uiStringBytes(node[key]);return bytes;});
+const checkedRegion=perNode(node=>{validateInputRegion(node);return true;});
 export function uiBudget(tree) {
  const b=tree?.budget;
  const max=b===undefined?UI_CONTRACT.default_max_nodes:b?.max_nodes;
@@ -30,7 +33,7 @@ export function uiUsage(tree,{imageBatches,imageBatchResolver=createImageBatchRe
   if(!n||typeof n!=='object')throw Error(`UI_NODE_INVALID: ${path}`);
   if(++out.logical_nodes>max)throw Error(`UI_NODE_LIMIT: path=${path}, node=${n.id}, used=${out.logical_nodes}, limit=${max}, host_max_nodes=${UI_CONTRACT.host_max_nodes}; raise screen.budget.max_nodes within the host limit or use one image with slice`);
   if(depth>UI_CONTRACT.max_component_depth+1||(n.kind==='component'&&depth>UI_CONTRACT.max_component_depth))throw Error(`UI_DEPTH_LIMIT: ${path}; maximum ${UI_CONTRACT.max_component_depth} component wrappers`);
-  for(const v of Object.values(n))if(typeof v==='string')bytes+=uiStringBytes(v);
+  bytes+=ownStringBytes(n);
   if(bytes>UI_CONTRACT.max_string_bytes)throw Error(`UI_STRING_LIMIT: ${path}; used=${bytes}, limit=${UI_CONTRACT.max_string_bytes}`);
   const before=out.logical_nodes;
   if(n.kind==='image_batch'){
@@ -43,7 +46,7 @@ export function uiUsage(tree,{imageBatches,imageBatchResolver=createImageBatchRe
    out.leaf_nodes++;out.render_regions_upper_bound+=quads.length;
   }
   else if(n.kind==='component'||n.kind==='scroll_view')for(const [i,c]of (n.children??[]).entries())visit(c,`${path}.children[${i}]`,depth+1,local||n.kind==='scroll_view');
-  else{out.leaf_nodes++;if(n.kind==='input_region')validateInputRegion(n);
+  else{out.leaf_nodes++;if(n.kind==='input_region')checkedRegion(n);
    else out.render_regions_upper_bound+=(n.slice?9:1)+Number(!!n.style?.text_shadow);}
   return out.logical_nodes-before+1;
  }

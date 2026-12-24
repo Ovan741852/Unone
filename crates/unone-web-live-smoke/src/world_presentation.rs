@@ -29,11 +29,11 @@ impl Serialize for Presentation<'_> {
             fields: Fields {
                 hide_registry: true,
                 hide_ui: self.1,
-                capture: None,
                 instances: Some(self.0),
                 leased: Some(self.2),
                 packed_entities: self.3.entities.then_some(self.0),
                 packed_particles: self.3.particles,
+                ..Fields::default()
             },
             field_count: hidden,
         })
@@ -44,19 +44,7 @@ impl Serialize for Presentation<'_> {
 pub(super) struct InstanceWorld<'a>(pub(super) &'a WorldSnapshot);
 impl Serialize for InstanceWorld<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(WorldSerializer {
-            serializer,
-            fields: Fields {
-                hide_registry: false,
-                hide_ui: false,
-                capture: None,
-                instances: Some(self.0),
-                leased: None,
-                packed_entities: None,
-                packed_particles: false,
-            },
-            field_count: 0,
-        })
+        self.0.serialize(WorldSerializer { serializer, fields: Fields { instances: Some(self.0), ..Fields::default() }, field_count: 0 })
     }
 }
 /// Byte span of each top-level field value in the canonical encoding.
@@ -70,7 +58,7 @@ struct Capture<'a> {
     spans: &'a RefCell<Spans>,
     observations: &'a unone_engine::ObservationFields,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Fields<'a> {
     hide_registry: bool,
     hide_ui: bool,
@@ -79,6 +67,22 @@ struct Fields<'a> {
     leased: Option<&'a super::world_transport::Prepared>,
     packed_entities: Option<&'a WorldSnapshot>,
     packed_particles: bool,
+    ui: Option<&'a super::ui_node_encoding::Encoded>,
+    children: Option<&'a super::ui_node_encoding::Encoded>,
+}
+/// The screen as its own encoding writes it, with the children that are kept.
+struct KeptScreen<'a>(&'a unone_engine::UiTree, &'a super::ui_node_encoding::Encoded);
+impl Serialize for KeptScreen<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fields = Fields { children: Some(self.1), ..Fields::default() };
+        self.0.serialize(WorldSerializer { serializer, fields, field_count: 0 })
+    }
+}
+struct KeptChildren<'a>(&'a super::ui_node_encoding::Encoded);
+impl Serialize for KeptChildren<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.children.iter().map(|child| &**child))
+    }
 }
 impl Fields<'_> {
     fn skips(self, key: &str) -> bool {
@@ -115,6 +119,15 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
     fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
         if self.fields.skips(key) {
             Ok(())
+        } else if key == "children"
+            && let Some(kept) = self.fields.children
+        {
+            self.serializer.serialize_field(key, &KeptChildren(kept))
+        } else if key == "ui"
+            && let (Some(kept), Some(capture)) = (self.fields.ui, self.fields.capture)
+        {
+            let screen = KeptScreen(kept.tree(), kept);
+            self.serializer.serialize_field(key, &CapturedValue { key, value: &screen, capture })
         } else if key == "particles" && self.fields.packed_particles {
             let none: &[(); 0] = &[];
             if let Some(capture) = self.fields.capture {
@@ -279,18 +292,20 @@ pub(super) fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, packed: P
     bytes.clear();
     let position = Cell::new(0);
     let spans = RefCell::new(Vec::with_capacity(40));
+    let ui = match snapshot.ui.as_ref().filter(|_| !observation_digest_enabled()) {
+        Some(tree) => Some(super::ui_node_encoding::encode(tree)?),
+        None => None,
+    };
     let mut serializer = serde_json::Serializer::new(CountingWriter { bytes, position: &position });
     snapshot
         .serialize(WorldSerializer {
             serializer: &mut serializer,
             fields: Fields {
-                hide_registry: false,
-                hide_ui: false,
                 capture: Some(Capture { position: &position, spans: &spans, observations: &snapshot.observations }),
-                instances: None,
-                leased: None,
                 packed_entities: packed.entities.then_some(snapshot),
                 packed_particles: packed.particles,
+                ui: ui.as_deref(),
+                ..Fields::default()
             },
             field_count: 0,
         })

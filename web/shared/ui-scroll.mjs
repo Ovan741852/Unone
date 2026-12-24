@@ -1,5 +1,6 @@
 // Reusable scroll projection/controller. No game identifiers or rules.
 import {uiTreeGeneration} from './ui-tree-publication.mjs';
+import {markPublished} from './published-nodes.mjs';
 // Authority is private: a caller-frozen object is still a mutable/raw input to
 // this contract. Cache only decoded immutable publications or our own sealed
 // projections, and retain just the last offset configuration per weak tree.
@@ -44,6 +45,8 @@ export function projectScrollTree(tree,offsets=null){
    }
    const c=intersect(clip,n.clip);if(c&&(c.width<=0||c.height<=0))continue;
    if(!enabled&&n.kind==='input_region')continue;
+   // Outside every scroll view a published leaf is handed on as it is, so an unchanged one stays the same object.
+   if(generation&&!space&&!clip&&enabled&&!owner&&!item){leaves.push(markPublished(n));continue;}
    leaves.push(seal({...n,rect:r,...(drag?{drag}:{}),...(c?{clip:seal(c)}:{}),...(!enabled&&['button','slider','combobox'].includes(n.kind)?{kind:'text',action:undefined,drag:undefined}:{}),...(!enabled&&n.kind==='text_input'?{enabled:false,focused:false}:{}),...(owner?{scrollOwner:owner}:{}),...(item?{virtualKey:item.key,virtualIndex:item.index,virtualCount:item.count}:{} )}));
   }
  }

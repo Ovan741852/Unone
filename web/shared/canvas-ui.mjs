@@ -4,6 +4,7 @@ import {uiUsage} from './ui-geometry.mjs';
 import {refuseKtx2Image} from './ktx2-images.mjs';
 import {projectScrollTree,uiProjectionGeneration} from './ui-scroll.mjs';
 import {uiTreeGeneration} from './ui-tree-publication.mjs';
+import {perNode} from './published-nodes.mjs';
 import {createImageBatchResolver,imageBatchCanvasTransform,imageBatchSnappedRect} from './ui-image-batch.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
 import {textPaintBounds,validateInputRegion,validateTextShadow} from './ui-presentation.mjs';
@@ -18,6 +19,21 @@ const sliderRatio=(drag,x,y)=>{
   const r=drag.track_rect,value=drag.axis==='vertical'?(y-r.y)/r.height:(x-r.x)/r.width;
   const ratio=Math.max(0,Math.min(1,value));return drag.reverse?1-ratio:ratio;
 };
+// Throws for a leaf the renderer cannot draw.
+const checkedLeaf=perNode(n=>{
+  if(!['text','button','image','image_batch','slider','combobox','panel','text_input','input_region'].includes(n.kind))throw Error(`UI_NODE_UNSUPPORTED: ${n.kind}`);
+  if(n.kind==='input_region')validateInputRegion(n);
+  validateTextShadow(n.style?.text_shadow);
+  if(n.style?.text_shadow&&['image','panel','text_input'].includes(n.kind))throw Error(`UI_TEXT_SHADOW_KIND: ${n.id}; nonediting text required`);
+  if(n.kind==='text_input'&&(typeof n.text!=='string'||(n.placeholder!==undefined&&typeof n.placeholder!=='string')
+    ||(n.max_length!==undefined&&(!Number.isInteger(n.max_length)||n.max_length<1||n.max_length>16384))
+    ||['focused','enabled'].some(k=>n[k]!==undefined&&typeof n[k]!=='boolean')))throw Error(`UI_TEXT_INPUT_INVALID: ${n.id}`);
+  if(!n.rect||!['x','y','width','height'].every(k=>Number.isFinite(n.rect[k]))||n.rect.width<=0||n.rect.height<=0)throw Error(`UI_RECT_INVALID: ${n.id}`);
+  if(n.clip&&(!['x','y','width','height'].every(k=>Number.isFinite(n.clip[k]))||n.clip.width<=0||n.clip.height<=0))throw Error(`UI_CLIP_INVALID: ${n.id}`);
+  if(n.drag&&(n.kind!=='slider'||!['horizontal','vertical'].includes(n.drag.axis??'horizontal')||typeof(n.drag.reverse??false)!=='boolean'||typeof(n.drag.enabled??true)!=='boolean'||['track_rect','hit_rect'].some(key=>{const r=n.drag[key];return !r||!['x','y','width','height'].every(k=>Number.isFinite(r[k]))||r.width<=0||r.height<=0;})))throw Error(`UI_SLIDER_DRAG_INVALID: ${n.id}`);
+  return true;
+});
+const nodeKey=perNode(n=>JSON.stringify(n));
 function prepareUi(tree,imageBatches,resolver=createImageBatchResolver()){
   // The scroll host has already clipped and flattened an owned projection.
   // Its budget pass validates the same leaves that the renderer will consume.
@@ -27,16 +43,7 @@ function prepareUi(tree,imageBatches,resolver=createImageBatchResolver()){
   function walk(nodes,depth){
     for(const n of nodes??[]){
       if(n.kind==='component'){walk(n.children,depth+1);continue;}
-      if(!['text','button','image','image_batch','slider','combobox','panel','text_input','input_region'].includes(n.kind))throw Error(`UI_NODE_UNSUPPORTED: ${n.kind}`);
-      if(n.kind==='input_region')validateInputRegion(n);
-      validateTextShadow(n.style?.text_shadow);
-      if(n.style?.text_shadow&&['image','panel','text_input'].includes(n.kind))throw Error(`UI_TEXT_SHADOW_KIND: ${n.id}; nonediting text required`);
-      if(n.kind==='text_input'&&(typeof n.text!=='string'||(n.placeholder!==undefined&&typeof n.placeholder!=='string')
-        ||(n.max_length!==undefined&&(!Number.isInteger(n.max_length)||n.max_length<1||n.max_length>16384))
-        ||['focused','enabled'].some(k=>n[k]!==undefined&&typeof n[k]!=='boolean')))throw Error(`UI_TEXT_INPUT_INVALID: ${n.id}`);
-      if(!n.rect||!['x','y','width','height'].every(k=>Number.isFinite(n.rect[k]))||n.rect.width<=0||n.rect.height<=0)throw Error(`UI_RECT_INVALID: ${n.id}`);
-      if(n.clip&&(!['x','y','width','height'].every(k=>Number.isFinite(n.clip[k]))||n.clip.width<=0||n.clip.height<=0))throw Error(`UI_CLIP_INVALID: ${n.id}`);
-      if(n.drag&&(n.kind!=='slider'||!['horizontal','vertical'].includes(n.drag.axis??'horizontal')||typeof(n.drag.reverse??false)!=='boolean'||typeof(n.drag.enabled??true)!=='boolean'||['track_rect','hit_rect'].some(key=>{const r=n.drag[key];return !r||!['x','y','width','height'].every(k=>Number.isFinite(r[k]))||r.width<=0||r.height<=0;})))throw Error(`UI_SLIDER_DRAG_INVALID: ${n.id}`);
+      checkedLeaf(n);
       leaves.push(n);
     }
   }
@@ -392,7 +399,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
         if(disposed)throw Error('UI_DISPOSED');}
       if(gpu){
         // One serialization per node serves composition/paint dirty detection.
-        if(compositionChanged){const nextNodeKeys=nodes.map(n=>JSON.stringify(n)),definitions=nodes.filter(n=>n.kind==='image_batch').map(n=>batches.get(n).definition);
+        if(compositionChanged){const nextNodeKeys=nodes.map(nodeKey),definitions=nodes.filter(n=>n.kind==='image_batch').map(n=>batches.get(n).definition);
           if(!paintNodeKeys||nextNodeKeys.length!==paintNodeKeys.length||nextNodeKeys.some((key,i)=>key!==paintNodeKeys[i])||definitions.length!==paintDefinitions.length||definitions.some((d,i)=>d!==paintDefinitions[i]))dirty=true;
           nodeKeys=nextNodeKeys;paintNodeKeys=nextNodeKeys.slice();paintDefinitions=definitions;}
         const changed=dirty;dirty=false;

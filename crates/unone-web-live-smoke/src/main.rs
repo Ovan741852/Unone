@@ -8,6 +8,7 @@ mod publication;
 mod requests;
 mod save_transport;
 mod staging;
+mod ui_node_encoding;
 mod ui_transport;
 mod ui_tree_transport;
 mod world_presentation;

@@ -109,6 +109,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/image-ahead.mjs",
     "shared/image-files.mjs",
     "shared/image-staging.mjs",
+    "shared/published-nodes.mjs",
     "shared/image-dimensions.mjs",
     // KTX2 textures. Its Worker and transcoder ship only with KTX2 assets: see KTX2_FILES.
     "shared/ktx2-images.mjs",

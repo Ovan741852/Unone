@@ -751,6 +751,29 @@ mod tests {
         assert_eq!(encoded, serde_json::to_vec(&snapshot).unwrap());
     }
     #[test]
+    fn a_screen_whose_children_are_kept_encodes_exactly_like_a_whole_one() {
+        let script = r#"local n=0
+   local function row(i,x)return {kind=i%3==0 and 'button' or 'text',id='r'..i,rect={x=x,y=i,width=9,height=1},text='第'..i..' "}],',action=i%3==0 and 'go' or nil,style={opacity=.5,color={1,1,1,1}}}end
+   return {start=function()end,update=function(api)
+    n=n+1;local list={}
+    for i=1,(n==5 and 6 or 12) do list[i]=row(n==7 and 13-i or i,i==4 and n or 1.5) end
+    if n~=3 then api.ui.setRoot({kind='screen',id=n==6 and 'other' or 's',node='s',children=list,budget={max_nodes=64+(n==8 and 1 or 0)}}) end
+   end}"#;
+        let bytes = serde_json::to_vec(&serde_json::json!({"config":{"name":"kept","entry_script":"main.luau"},"script":script})).unwrap();
+        assert_eq!(unsafe { unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        let digest = observation_digest_enabled();
+        unone_web_set_observation_digest(0);
+        for _ in 0..10 {
+            assert_eq!(super::super::unone_web_tick(), 0);
+            let snapshot = RUNTIME.with(|r| r.borrow().as_ref().unwrap().observe());
+            let mut encoded = Vec::new();
+            canonical(&mut encoded, &snapshot, Packed::default()).unwrap();
+            assert_eq!(encoded, serde_json::to_vec(&snapshot).unwrap());
+        }
+        unone_web_set_observation_digest(digest.into());
+        super::super::ui_node_encoding::clear();
+    }
+    #[test]
     fn identical_ui_bytes_do_not_reuse_private_resource_usage_or_hide_registry_updates() {
         let script = r#"local q={asset='texture://usage',rect={x=0,y=0,width=1,height=1}}
    return {start=function(api)

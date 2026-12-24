@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectScrollTree,uiProjectionGeneration} from './ui-scroll.mjs';
 import {createUiTreePublication,uiTreeGeneration} from './ui-tree-publication.mjs';
+import {isPublished,markPublished,perNode} from './published-nodes.mjs';
 const rect={x:10,y:10,width:30,height:40};
 const leaf=(id,y=0)=>({kind:'button',id,action:id,text:id,rect:{x:0,y,width:20,height:10}});
 const view=(id,children,extra={})=>({kind:'scroll_view',id,rect:{...rect},children,scroll:{axis:'vertical',enabled:true,reset_key:'',...extra}});
@@ -33,4 +34,18 @@ test('actual nested scroll offsets invalidate only current projection and seal d
 test('a publication grant never skips first-use invalid geometry or stage-only batch checks',()=>{
  const source=owned(screen([view('scroll',[{kind:'image_batch',id:'bad',rect:{...rect},quads:[]}])]));
  assert.throws(()=>projectScrollTree(source),/UI_IMAGE_BATCH_SPACE/);assert.throws(()=>projectScrollTree(source),/UI_IMAGE_BATCH_SPACE/);
+});
+
+test('a published leaf outside scroll views is handed on as the same object, a scrolled one is not',()=>{
+ const source=owned(screen([leaf('plain'),view('scroll',[leaf('inside')])])),children=projectScrollTree(source).tree.children;
+ assert.equal(children.find(n=>n.id==='plain'),source.children[0]);assert(isPublished(source.children[0]));
+ const inside=children.find(n=>n.id==='inside');assert.notEqual(inside,source.children[1].children[0]);assert.equal(inside.rect.x,10);assert(!isPublished(inside));
+ for(const raw of [screen([leaf('raw')]),Object.freeze(screen([Object.freeze(leaf('frozen'))]))])assert(!isPublished(projectScrollTree(raw).tree.children[0]));
+});
+
+test('work is kept for published nodes only, also when its answer is undefined',()=>{
+ let calls=0;const name=perNode(node=>{calls++;return node.text;});
+ const kept=markPublished(Object.freeze(leaf('kept')));name(kept);name(kept);assert.equal(calls,1);
+ const raw=leaf('raw');name(raw);raw.text='edited';assert.equal(name(raw),'edited');assert.equal(calls,3);
+ const none=perNode(()=>{calls++;}),blank=markPublished(Object.freeze(leaf('blank')));none(blank);none(blank);assert.equal(calls,4);
 });

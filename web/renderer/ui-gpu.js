@@ -15,6 +15,7 @@ import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
 import {nameTexture} from './image-fit.js';
 import {imageTexture as textureOf} from './image-textures.js';
+import {isPublished,perNode} from '../shared/published-nodes.mjs';
 import {IMAGE_STAGE_PENDING,IMAGE_STAGE_UI,uploadStaged} from '../shared/image-staging.mjs';
 
 const STRIDE=32,FILL=0,BORDER=1,IMAGE=2,FREE=3,MAX_PAGES=4,MAX_TEXTURES=8,ATTRIBUTES=['uiOrigin','uiAxis','uiUv','uiColor','uiBorder','uiBox','uiParams','uiClip'];
@@ -59,7 +60,7 @@ const capacityFor=n=>2**Math.ceil(Math.log2(Math.max(64,n)));
 const WHITE=[1,1,1,1],NONE=[0,0,0,0],FULL_UV=[0,0,1,1];
 // Raster pixels depend on the painters' inputs and local crop geometry. Absolute
 // placement stays in the quad; retain the complete style conservatively.
-const textRasterContent=node=>JSON.stringify([node.kind,node.text,node.placeholder,node.text_edit,glyphStyle(node.style),node.align,node.fontSize,node.lineHeight]);
+const textRasterContent=perNode(node=>JSON.stringify([node.kind,node.text,node.placeholder,node.text_edit,glyphStyle(node.style),node.align,node.fontSize,node.lineHeight]));
 // Percent-to-pixel round trips can differ by ~1e-12 even when a label has
 // translated by an exact physical pixel. Normalize only the cache identity;
 // painting and clipping retain their original coordinates. A 1e-7-pixel
@@ -70,12 +71,20 @@ const QUAD_STYLE=new Set(['opacity','background','border_color']);
 // Lengths a zoomed label scales along with its box.
 const LENGTH_STYLE=new Set(['font_size','padding','letter_spacing','text_shadow','border_radius','border_width']);
 const glyphStyle=(style,skipLengths)=>style&&Object.fromEntries(Object.entries(style).filter(([key])=>!QUAD_STYLE.has(key)&&!(skipLengths&&LENGTH_STYLE.has(key))));
-const textShape=node=>JSON.stringify([node.kind,node.text,glyphStyle(node.style,true),node.align]);
+const textShape=perNode(node=>JSON.stringify([node.kind,node.text,glyphStyle(node.style,true),node.align]));
 // A label in motion keeps its raster, stretched, within these zooms; at rest for this many draws it is painted anew.
 const STRETCH_MIN=.55,STRETCH_MAX=1.8,STRETCH_SKEW=.06,REST_DRAWS=3;
 // A page turn that needs more uploads than one frame can take shows the page before it meanwhile: past HOLD_MS a frame
 // takes LATE_FACTOR times as many, past HOLD_LIMIT_MS the rest goes at once.
 const FRAME_ROOM_MS=12,HOLD_MS=400,HOLD_LIMIT_MS=1500,LATE_FACTOR=3;
+
+// What a text block is cached by where it stands, kept while the node, the target and the font are the same.
+const placedText=new WeakMap();
+function placedContent(node,frame,build){
+ if(!isPublished(node))return build();
+ const known=placedText.get(node);if(known?.frame===frame)return known.text;
+ const text=build();placedText.set(node,{frame,text});return text;
+}
 
 export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=>document.createElement('canvas'),textureCache=null,imageFit=null,getImageAssets=null,getAssetCatalog=null,dataTextures=null,uiTextAtlasSize,texturesPerDraw=MAX_TEXTURES,uploadBudgetMs=8,stager=null,atlasNow=()=>performance.now()}={}){
  const requestedAtlasSize=parseUiTextAtlasSize(uiTextAtlasSize);
@@ -86,7 +95,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
  const runs=[],pages=[],slots=new Map(),lastSlots=new Map(),motion=new Map(),dedicated=new Map(),imageTextures=new Map(),textureRuns=new Map();
  let data=new Float32Array(256*STRIDE),count=0,drawRuns=0,width=0,height=0,disposed=false,scratch=null,scratchContext=null,scratchTexture=null,atlasSize=0;
  let serial=0,draw=0,pacing=null,holdSince=null,holds=0,stretches=0,softUntil=null;
- let rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,stale=true,fitRun=0;
+ let textFrame=null,rebuilds=0,rasters=0,uploads=0,compactions=0,draws=0,lastRegions=0,lastMs=null,stale=true,fitRun=0;
  const atlasIdleMs=30000,atlasSweepMs=1000;let nextAtlasSweep=0,atlasRetired=0,retryTextAfterRetirement=false;
  const sharedImages=!!(textureCache&&getImageAssets&&getAssetCatalog),imageOwners=new Map();
  let imageBroker=null,imageCatalog=null,imageSpecs=null,imageEpoch=0,retiring=false,drawing=false,imageActive=0,imageCached=0,imageBytes=0,imageBuilds=0,imageHits=0,imageIdleHits=0,imageRetired=0;
@@ -343,6 +352,8 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
   const started=performance.now(),{nodes,batches,images,scale,paintText,hasText,imageError,identity}=context,W=width,H=height,unit=H/100;
   const prims=[],requests=[],ids=new Map(),usedImages=new Set(),created=[],promoted=[],epoch=imageEpoch,screen=[0,0,W,H];
   try{
+  // One object per target size, scale and font: a text block placed for it keeps its key.
+  if(textFrame?.identity!==identity||textFrame.W!==W||textFrame.H!==H||textFrame.scale!==scale)textFrame={identity,W,H,scale};
   const clipOf=c=>c?[c.x*W/100,(100-c.y-c.height)*H/100,(c.x+c.width)*W/100,(100-c.y)*H/100]:screen;
   const meet=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
   // A file's decoded image, or a runtime data texture's (data-texture://<id>).
@@ -387,7 +398,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    const n=(ids.get(node.id)??0)+1;ids.set(node.id,n);
    const clipped=x0>Math.floor(bounds.x)||y0>Math.floor(bounds.y)||x1<Math.ceil(bounds.x+bounds.width)||y1<Math.ceil(bounds.y+bounds.height);
    const request={key:n>1?`${node.id}\u0000${n}`:node.id,x0,y0,clipped,shape:node.kind==='text_input'?null:identity+textShape(node),node:{x,y,w,h,font:node.style?.font_size??node.fontSize??1},w:x1-x0,h:y1-y0,
-    content:`${identity}${textRasterContent(node)}${rasterPhaseKey(x-x0)},${rasterPhaseKey(y-y0)},${w},${h},${x1-x0},${y1-y0},${W},${H},${scale}`,
+    content:placedContent(node,textFrame,()=>`${identity}${textRasterContent(node)}${rasterPhaseKey(x-x0)},${rasterPhaseKey(y-y0)},${w},${h},${x1-x0},${y1-y0},${W},${H},${scale}`),
     paint:target=>paintText(target,node,{x,y,width:w,height:h,viewportHeight:H},scale)};
    requests.push(request);
    rect(x0,y0,x1-x0,y1-y0,{mode:node.style?.text_shadow?FREE:IMAGE,text:request,box:[x,y,w,h],radius,opacity,clip});request.quad=prims[prims.length-1];
