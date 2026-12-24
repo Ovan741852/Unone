@@ -212,7 +212,7 @@ fn validate_instances(bytes: &[u8]) -> Result<(), String> {
 
 /// Where a mesh draws. Canonical observations publish placements apart from
 /// mesh content, so moving a mesh never re-encodes or re-hashes its vertices.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Geometry3DPlacement {
     pub transforms: Vec<Transform3DData>,
     /// Per transform: tint r, g, b and opacity. Left out while every instance is white and opaque.

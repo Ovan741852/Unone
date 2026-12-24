@@ -1,0 +1,238 @@
+//! Keyed world tables by difference. A fight keeps hundreds of meshes and changes a quarter of them in a tick; to
+//! write, read and send all of them every tick cost a third of the time a world has. A reader names the revision
+//! of the tables it holds (`unone_web_world_tables_read`), and the next publication carries only the entries that
+//! differ from it and the ids that are gone. Whoever holds another revision, or none, gets every entry; a reader that
+//! never names one, and every digested publication, keeps the complete world.
+use super::*;
+use std::collections::BTreeMap;
+use unone_engine::Geometry3DPlacement;
+
+pub(super) const TABLES: [&str; 4] = ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures"];
+
+/// What tells an entry of the last publication from the present one. A mesh, its packed copies and a data texture
+/// issue a revision with every change; a placement has none and is compared whole.
+#[derive(Default)]
+struct Known {
+    meshes: BTreeMap<String, u64>,
+    copies: BTreeMap<String, u64>,
+    placements: BTreeMap<String, Geometry3DPlacement>,
+    textures: BTreeMap<String, u64>,
+}
+#[derive(Default)]
+struct State {
+    /// The revision the reader said it holds; 0 is a reader with none. None until a reader says anything.
+    reader: Option<u32>,
+    revision: u32,
+    /// Entries name their bytes by memory view or carry them, which changes every entry.
+    memory: bool,
+    known: Option<Known>,
+}
+thread_local! { static STATE: RefCell<State> = RefCell::new(State::default()); }
+
+/// The entries of one table that differ from the last publication, and the ids it no longer has.
+pub(super) struct Change<'a> {
+    pub(super) changed: Vec<&'a str>,
+    removed: Vec<String>,
+}
+impl<'a> Change<'a> {
+    /// Both maps are in key order, so one walk over the two finds every difference.
+    fn between<K, V>(known: Option<&BTreeMap<String, K>>, now: &'a BTreeMap<String, V>, same: impl Fn(&K, &V) -> bool) -> Self {
+        let mut old = known.into_iter().flatten().peekable();
+        let (mut changed, mut removed) = (Vec::new(), Vec::new());
+        for (id, value) in now {
+            while let Some((gone, _)) = old.next_if(|(known, _)| *known < id) {
+                removed.push(gone.clone());
+            }
+            match old.next_if(|(known, _)| *known == id) {
+                Some((_, kept)) if same(kept, value) => {}
+                _ => changed.push(id.as_str()),
+            }
+        }
+        removed.extend(old.map(|(gone, _)| gone.clone()));
+        Self { changed, removed }
+    }
+    fn settle<K, V>(&self, known: &mut BTreeMap<String, K>, now: &BTreeMap<String, V>, key: impl Fn(&V) -> K) {
+        for id in &self.removed {
+            known.remove(id);
+        }
+        for &id in &self.changed {
+            let next = key(&now[id]);
+            match known.get_mut(id) {
+                Some(kept) => *kept = next,
+                None => {
+                    known.insert(id.to_owned(), next);
+                }
+            }
+        }
+    }
+}
+
+/// One publication's differences, private until its envelope is written.
+pub(super) struct Prepared<'a> {
+    base: Option<u32>,
+    revision: u32,
+    memory: bool,
+    tables: [Change<'a>; 4],
+}
+impl<'a> Prepared<'a> {
+    pub(super) fn prepare(snapshot: &'a WorldSnapshot) -> Option<Self> {
+        if observation_digest_enabled() {
+            return None;
+        }
+        let memory = INSTANCE_MEMORY.with(|mode| mode.get());
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            if state.reader? != state.revision || state.memory != memory {
+                state.known = None;
+            }
+            let known = state.known.as_ref();
+            let tables = [
+                Change::between(known.map(|k| &k.meshes), &snapshot.geometry3d, |&revision, mesh| revision == mesh.revision),
+                Change::between(known.map(|k| &k.copies), &snapshot.geometry3d_instances, |&revision, copies| revision == copies.revision),
+                Change::between(known.map(|k| &k.placements), &snapshot.geometry3d_placements, |old, new| old == new),
+                Change::between(known.map(|k| &k.textures), &snapshot.data_textures, |&revision, texture| revision == texture.revision),
+            ];
+            // 0 names no publication.
+            let revision = state.revision.checked_add(1).unwrap_or(1);
+            Some(Self { base: known.map(|_| state.revision), revision, memory, tables })
+        })
+    }
+    pub(super) fn change(&self, key: &str) -> Option<&Change<'a>> {
+        TABLES.iter().position(|table| *table == key).map(|index| &self.tables[index])
+    }
+    pub(super) fn commit(self, snapshot: &WorldSnapshot) {
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            let known = state.known.get_or_insert_default();
+            let [meshes, copies, placements, textures] = &self.tables;
+            meshes.settle(&mut known.meshes, &snapshot.geometry3d, |mesh| mesh.revision);
+            copies.settle(&mut known.copies, &snapshot.geometry3d_instances, |copies| copies.revision);
+            placements.settle(&mut known.placements, &snapshot.geometry3d_placements, Clone::clone);
+            textures.settle(&mut known.textures, &snapshot.data_textures, |texture| texture.revision);
+            (state.revision, state.memory) = (self.revision, self.memory);
+        });
+    }
+}
+impl Serialize for Prepared<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Wire<'a> {
+            format: &'static str,
+            revision: u32,
+            /// The revision these are differences from; without one the tables are complete.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            base: Option<u32>,
+            removed: BTreeMap<&'static str, &'a [String]>,
+        }
+        let gone = TABLES.iter().zip(&self.tables).filter(|(_, change)| !change.removed.is_empty());
+        let removed = gone.map(|(&table, change)| (table, change.removed.as_slice())).collect();
+        Wire { format: "world-tables-v1", revision: self.revision, base: self.base, removed }.serialize(serializer)
+    }
+}
+
+/// The rows of a table that a publication carries: all of them, or the changed ones.
+pub(super) fn rows<'a, V>(table: &'a BTreeMap<String, V>, only: Option<&'a Change<'a>>) -> impl ExactSizeIterator<Item = (&'a str, &'a V)> {
+    let ids: Vec<&'a str> = match only {
+        Some(change) => change.changed.clone(),
+        None => table.keys().map(String::as_str).collect(),
+    };
+    ids.into_iter().map(|id| (id, &table[id]))
+}
+
+/// A new project's reader starts with nothing.
+pub(super) fn clear() {
+    STATE.with(|state| *state.borrow_mut() = State::default());
+}
+/// The reader took the world tables of this revision, or holds none (0).
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_web_world_tables_read(revision: u32) {
+    STATE.with(|state| state.borrow_mut().reader = Some(revision));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn output() -> serde_json::Value {
+        OUTPUT.with(|bytes| serde_json::from_slice(&bytes.borrow()).unwrap())
+    }
+    fn tick() -> serde_json::Value {
+        assert_eq!(super::super::unone_web_tick(), 0, "{}", output());
+        output()
+    }
+    fn ids(value: &serde_json::Value) -> Vec<&str> {
+        value.as_object().map(|table| table.keys().map(String::as_str).collect()).unwrap_or_default()
+    }
+    // Ticks: 1 nothing; 2 moves a; 3 draws b in copies; 4 replaces b and drops a; 5 adds c; then nothing.
+    fn load() {
+        let script = r#"local v=buffer.create(3*36);local ix=buffer.create(12);local copy=buffer.create(64);local n=0
+   for i=0,2 do buffer.writef32(v,i*36,i);for c=0,3 do buffer.writef32(v,i*36+20+c*4,1) end;buffer.writeu32(ix,i*4,i) end
+   return {start=function(api) for _,id in {'a','b'} do api.geometry3d.set(id,{vertices=v,indices=ix}) end end,
+    update=function(api) n+=1
+     if n==2 then api.geometry3d.setTransform('a',{position={x=1,y=0,z=0}})
+     elseif n==3 then api.geometry3d.setInstances('b',copy,1)
+     elseif n==4 then buffer.writef32(v,0,9);api.geometry3d.set('b',{vertices=v,indices=ix});api.geometry3d.remove('a')
+     elseif n==5 then api.geometry3d.set('c',{vertices=v,indices=ix}) end end}"#;
+        let bytes =
+            serde_json::to_vec(&serde_json::json!({"config":{"name":"tables","entry_script":"main.luau"},"script":script})).unwrap();
+        assert_eq!(unsafe { super::super::unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        assert_eq!(ui_transport::unone_web_set_ui_transport(1), 0);
+    }
+    #[test]
+    fn a_reader_that_names_its_revision_gets_only_what_changed() {
+        load();
+        assert!(tick().get("world_tables").is_none(), "nobody has named a revision");
+        unone_web_world_tables_read(0);
+        let whole = {
+            assert_eq!(ui_transport::unone_web_set_ui_transport(1), 0);
+            output()
+        };
+        assert_eq!(whole["world_tables"], serde_json::json!({"format":"world-tables-v1","revision":1,"removed":{}}));
+        assert_eq!(ids(&whole["world"]["geometry3d"]), ["a", "b"]);
+        assert_eq!(ids(&whole["world"]["geometry3d_placements"]), ["a", "b"]);
+        unone_web_world_tables_read(1);
+        let moved = tick();
+        assert_eq!(moved["world_tables"], serde_json::json!({"format":"world-tables-v1","revision":2,"base":1,"removed":{}}));
+        assert_eq!(moved["world"]["geometry3d"], serde_json::json!({}));
+        assert_eq!(ids(&moved["world"]["geometry3d_placements"]), ["a"]);
+        assert_eq!(moved["world"]["geometry3d_placements"]["a"]["transforms"][0]["position"]["x"], 1.0);
+        unone_web_world_tables_read(2);
+        let copies = tick();
+        assert_eq!(ids(&copies["world"]["geometry3d"]), Vec::<&str>::new());
+        assert_eq!(copies["world"]["geometry3d_instances"]["b"]["count"], 1);
+        // Nobody read that one: the next holds everything again.
+        let missed = tick();
+        assert!(missed["world_tables"].get("base").is_none());
+        assert_eq!(ids(&missed["world"]["geometry3d"]), ["b"]);
+        unone_web_world_tables_read(4);
+        assert_eq!(ids(&tick()["world"]["geometry3d"]), ["c"]);
+        unone_web_world_tables_read(5);
+        assert_eq!(super::super::unone_web_set_instance_transport(0), 0);
+        let carried = output();
+        assert!(carried["world_tables"].get("base").is_none(), "entries that carry their bytes are other entries");
+        assert!(carried["world"]["geometry3d"]["c"]["vertices"].is_string());
+    }
+    #[test]
+    fn what_is_gone_is_named_and_a_digest_or_a_new_project_brings_the_complete_world_back() {
+        load();
+        unone_web_world_tables_read(0);
+        for revision in 1..=3 {
+            tick();
+            unone_web_world_tables_read(revision);
+        }
+        let next = tick();
+        assert_eq!(
+            next["world_tables"]["removed"],
+            serde_json::json!({"geometry3d":["a"],"geometry3d_instances":["b"],"geometry3d_placements":["a"]})
+        );
+        assert_eq!(ids(&next["world"]["geometry3d"]), ["b"]);
+        unone_web_world_tables_read(4);
+        assert_eq!(super::super::unone_web_set_observation_digest(1), 0);
+        let digested = tick();
+        assert!(digested.get("world_tables").is_none());
+        assert_eq!(ids(&digested["world"]["geometry3d"]), ["b", "c"]);
+        load();
+        assert!(output().get("world_tables").is_none());
+    }
+}

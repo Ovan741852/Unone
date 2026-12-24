@@ -1,7 +1,10 @@
 //! The canonical world serialized through a top-level field filter: the
 //! canonical encoding with each field's byte span, the retained wire's
 //! presented world, and the instance world of complete-JSON publications.
-use super::byte_transport::{DataTextureTransport, FxTransport, Geometry3DInstanceTransport, Geometry3DTransport, InstanceTransport};
+use super::byte_transport::{
+    DataTextureTransport, FxTransport, Geometry3DInstanceTransport, Geometry3DPlacementTransport, Geometry3DTransport, InstanceTransport,
+};
+use super::table_transport::{Prepared as Tables, TABLES};
 use super::*;
 use std::cell::Cell;
 // Delegate the complete canonical struct and filter only its top-level
@@ -12,14 +15,16 @@ use std::cell::Cell;
 pub(super) struct Packed {
     pub(super) entities: bool,
     pub(super) particles: bool,
+    pub(super) tables: bool,
 }
 // Fields: the snapshot, whether its UI travels as a lease, the leased world fields,
-// and the fields that travel packed.
+// the fields that travel packed, and the tables that travel by difference.
 pub(super) struct Presentation<'a>(
     pub(super) &'a WorldSnapshot,
     pub(super) bool,
     pub(super) &'a super::world_transport::Prepared,
     pub(super) Packed,
+    pub(super) Option<&'a Tables<'a>>,
 );
 impl Serialize for Presentation<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -33,6 +38,7 @@ impl Serialize for Presentation<'_> {
                 leased: Some(self.2),
                 packed_entities: self.3.entities.then_some(self.0),
                 packed_particles: self.3.particles,
+                tables: self.4,
                 ..Fields::default()
             },
             field_count: hidden,
@@ -67,6 +73,8 @@ struct Fields<'a> {
     leased: Option<&'a super::world_transport::Prepared>,
     packed_entities: Option<&'a WorldSnapshot>,
     packed_particles: bool,
+    packed_tables: bool,
+    tables: Option<&'a Tables<'a>>,
     ui: Option<&'a super::ui_node_encoding::Encoded>,
     children: Option<&'a super::ui_node_encoding::Encoded>,
 }
@@ -117,6 +125,7 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
     type Ok = S::Ok;
     type Error = S::Error;
     fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
+        let change = self.fields.tables.and_then(|tables| tables.change(key));
         if self.fields.skips(key) {
             Ok(())
         } else if key == "children"
@@ -135,6 +144,9 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
             } else {
                 self.serializer.serialize_field(key, none)
             }
+        } else if self.fields.packed_tables && TABLES.contains(&key) {
+            // The canonical bytes are only there to cut leases from, and these tables have none.
+            self.serializer.serialize_field(key, &serde_json::Map::new())
         } else if key == "entities"
             && let Some(world) = self.fields.packed_entities
         {
@@ -167,15 +179,19 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
         } else if key == "geometry3d"
             && let Some(world) = self.fields.instances
         {
-            self.serializer.serialize_field(key, &Geometry3DTransport(world))
+            self.serializer.serialize_field(key, &Geometry3DTransport(world, change))
         } else if key == "geometry3d_instances"
             && let Some(world) = self.fields.instances
         {
-            self.serializer.serialize_field(key, &Geometry3DInstanceTransport(world))
+            self.serializer.serialize_field(key, &Geometry3DInstanceTransport(world, change))
+        } else if key == "geometry3d_placements"
+            && let (Some(world), Some(change)) = (self.fields.instances, change)
+        {
+            self.serializer.serialize_field(key, &Geometry3DPlacementTransport(world, change))
         } else if key == "data_textures"
             && let Some(world) = self.fields.instances
         {
-            self.serializer.serialize_field(key, &DataTextureTransport(world))
+            self.serializer.serialize_field(key, &DataTextureTransport(world, change))
         } else if key == "fx"
             && let Some(world) = self.fields.instances
             && let Some(draw) = &world.fx_draw
@@ -304,6 +320,7 @@ pub(super) fn canonical(bytes: &mut Vec<u8>, snapshot: &WorldSnapshot, packed: P
                 capture: Some(Capture { position: &position, spans: &spans, observations: &snapshot.observations }),
                 packed_entities: packed.entities.then_some(snapshot),
                 packed_particles: packed.particles,
+                packed_tables: packed.tables,
                 ui: ui.as_deref(),
                 ..Fields::default()
             },

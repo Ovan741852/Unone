@@ -1,6 +1,7 @@
 //! Presentation bytes beside the canonical JSON: instance batches, mesh
 //! vertices/indices and data-texture texels travel as Wasm memory views or
 //! base64 in the presented world, never in the canonical one.
+use super::table_transport::Change;
 use super::*;
 // Instance batches publish their presentation transport in place of the
 // canonical {asset,count,format} entries: a Wasm memory view or base64 bytes,
@@ -48,7 +49,8 @@ impl Serialize for InstanceTransport<'_> {
 }
 // Canonical meshes carry no bytes. The wire adds them to each entry: memory
 // views of the immutable bytes, or base64 encoded once per mesh generation.
-pub(super) struct Geometry3DTransport<'a>(pub(super) &'a WorldSnapshot);
+// With a change named, this table and the two below hold only what changed.
+pub(super) struct Geometry3DTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
 impl Serialize for Geometry3DTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -80,8 +82,9 @@ impl Serialize for Geometry3DTransport<'_> {
         }
         let view = |bytes: &[u8]| View { offset: bytes.as_ptr() as usize, byte_length: bytes.len() };
         let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.geometry3d.len()))?;
-        for (id, mesh) in &self.0.geometry3d {
+        let rows = super::table_transport::rows(&self.0.geometry3d, self.1);
+        let mut map = serializer.serialize_map(Some(rows.len()))?;
+        for (id, mesh) in rows {
             let encoded = (!memory).then(|| mesh.encoded());
             map.serialize_entry(
                 id,
@@ -103,7 +106,7 @@ impl Serialize for Geometry3DTransport<'_> {
 }
 // Canonical data textures carry shape and revision; the wire adds their
 // texels as a memory view or base64 encoded once per revision, like meshes.
-pub(super) struct DataTextureTransport<'a>(pub(super) &'a WorldSnapshot);
+pub(super) struct DataTextureTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
 impl Serialize for DataTextureTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -124,8 +127,9 @@ impl Serialize for DataTextureTransport<'_> {
             data: Option<&'a str>,
         }
         let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.data_textures.len()))?;
-        for (id, texture) in &self.0.data_textures {
+        let rows = super::table_transport::rows(&self.0.data_textures, self.1);
+        let mut map = serializer.serialize_map(Some(rows.len()))?;
+        for (id, texture) in rows {
             map.serialize_entry(
                 id,
                 &Entry {
@@ -144,7 +148,7 @@ impl Serialize for DataTextureTransport<'_> {
 // Packed mesh copies (`geometry3d.setInstances`) carry count and revision
 // canonically; the wire adds their bytes as a memory view or base64 encoded
 // once per revision, like data textures.
-pub(super) struct Geometry3DInstanceTransport<'a>(pub(super) &'a WorldSnapshot);
+pub(super) struct Geometry3DInstanceTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
 impl Serialize for Geometry3DInstanceTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -164,8 +168,9 @@ impl Serialize for Geometry3DInstanceTransport<'_> {
             data: Option<&'a str>,
         }
         let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let mut map = serializer.serialize_map(Some(self.0.geometry3d_instances.len()))?;
-        for (id, instances) in &self.0.geometry3d_instances {
+        let rows = super::table_transport::rows(&self.0.geometry3d_instances, self.1);
+        let mut map = serializer.serialize_map(Some(rows.len()))?;
+        for (id, instances) in rows {
             map.serialize_entry(
                 id,
                 &Entry {
@@ -227,6 +232,13 @@ impl Serialize for FxTransport<'_> {
             members: entry(bytes.revision, &bytes.members, 3),
         }
         .serialize(serializer)
+    }
+}
+// Where meshes draw, when the tables travel by difference.
+pub(super) struct Geometry3DPlacementTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) &'a Change<'a>);
+impl Serialize for Geometry3DPlacementTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(super::table_transport::rows(&self.0.geometry3d_placements, Some(self.1)))
     }
 }
 /// Packed instance, mesh and texel bytes the published memory views point

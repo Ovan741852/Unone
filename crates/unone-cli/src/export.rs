@@ -708,6 +708,7 @@ mod tests {
                 "retained-image-generation.mjs",
                 "ui-tree-publication.mjs",
                 "world-field-publication.mjs",
+                "world-tables.mjs",
                 "entity-poses.mjs",
                 "particle-rows.mjs",
             ] {

@@ -774,7 +774,9 @@ are absent when profiling is off. A span named `jobs_dispatch` measures only
 work since the preceding mark; it must not be interpreted as job execution.
 Compare profiler-disabled runs for acceptance and use separate diagnostic runs
 to locate a tail. A long restore span alone does not establish GC as its cause.
-Changed leased fields additionally emit `world_field/<name>/utf8`, `/parse` and
+Runtime meshes, their packed copies and placements, and data textures travel by
+difference (`world-tables-v1`); `world_tables_restore` follows
+`world_fields_restore` in a publication that carries them. Changed leased fields additionally emit `world_field/<name>/utf8`, `/parse` and
 `/freeze` spans. `world_field_publications` records each field's encoded bytes
 and whether it changed; unchanged generations emit `/reuse` without reparsing.
 The main Web player can publish a large crowd of ordinary 2D sprites as shared

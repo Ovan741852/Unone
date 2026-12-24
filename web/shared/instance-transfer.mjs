@@ -4,6 +4,7 @@ import {createSavePublication,attachSavePublication,savePublication} from './sav
 import {createUiTreePublication,uiTreePublication} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,worldFieldPublication} from './world-field-publication.mjs';
 import {ParticleRows,placeParticles} from './particle-rows.mjs';
+import {TABLE_FIELDS,advanceTable,isDifference,keepTable,lastStep} from './world-tables.mjs';
 const imageFormat='ui-image-delta-v1';
 const imageEncoder=new TextEncoder();
 const validId=id=>typeof id==='string'&&/\S/.test(id)&&(id.length<=256||imageEncoder.encode(id).length<=1024);
@@ -11,9 +12,12 @@ const validGeneration=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/.test(
 /** Every buffer of a packet, to transfer with it. */
 export const packetBuffers=packet=>[...packet.updates.map(update=>update.buffer),...(packet.particles?[packet.particles.rows.buffer]:[])];
 export class InstanceTransfer {
-  constructor(){this.revisions=new Map();this.retired=new Set();this.pool=[];this.poolBytes=0;this.serial=0;this.imageSerial=0;this.images=new Map();this.save=null;this.saveSerial=0;this.ui=null;this.uiSerial=0;this.fields=new Map();this.fieldSerial=0;this.metrics={copied_bytes:0,allocated_bytes:0,reused_bytes:0,unchanged_batches:0,image_definition_updates:0,image_unchanged_resources:0,save_definition_updates:0,save_unchanged_publications:0,ui_definition_updates:0,ui_unchanged_publications:0,ui_inline_publications:0,world_field_updates:0,world_field_unchanged:0};}
+  constructor(){this.revisions=new Map();this.retired=new Set();this.pool=[];this.poolBytes=0;this.serial=0;this.imageSerial=0;this.images=new Map();this.save=null;this.saveSerial=0;this.ui=null;this.uiSerial=0;this.fields=new Map();this.fieldSerial=0;this.tables=new Map();this.metrics={copied_bytes:0,allocated_bytes:0,reused_bytes:0,unchanged_batches:0,image_definition_updates:0,image_unchanged_resources:0,save_definition_updates:0,save_unchanged_publications:0,ui_definition_updates:0,ui_unchanged_publications:0,ui_inline_publications:0,world_field_updates:0,world_field_unchanged:0,table_entry_updates:0};}
   recycle(buffers=[]){for(const b of buffers){if(!(b instanceof ArrayBuffer))throw Error('TRANSFER_RECYCLE_INVALID');if(this.pool.length<32&&this.poolBytes+b.byteLength<=16*1024*1024){this.pool.push(b);this.poolBytes+=b.byteLength;}}}
-  reset(){for(const id of this.revisions.keys())this.retired.add(id);this.revisions.clear();this.images.clear();this.save=null;this.ui=null;this.fields.clear();}
+  reset(){for(const id of this.revisions.keys())this.retired.add(id);this.revisions.clear();this.images.clear();this.save=null;this.ui=null;this.fields.clear();
+    for(const [field,{ids}]of this.tables)this.retire(field,ids);this.tables.clear();}
+  // The buffers of entries that are gone.
+  retire(field,ids){for(const id of ids)for(const buffer of bufferIds(field,id))this.retired.add(buffer);}
   encode(value,heap){
     let snapshot=value?.world?value:value?.observation;
     if(!snapshot?.world)return {value,updates:[],removed:[]};
@@ -72,6 +76,22 @@ export class InstanceTransfer {
       }else this.metrics.unchanged_batches++;
       b.memory={...m,offset:0,buffer_id:id,revision};
     }
+    // A table that keeps its entries crosses by difference: the changed ones, with copies of their bytes, and the ids that are gone.
+    const nextTables=new Map(),tablePacket={};
+    for(const field of TABLE_FIELDS){
+      const table=snapshot.world[field],step=lastStep(table);if(!step)continue;
+      // A page that holds this generation needs nothing; the one before it, the last step; any other, the whole table.
+      const held=this.tables.get(field),same=held?.generation===step.generation,next=held?.generation===step.base;
+      const changed=same?{}:next?step.changed:table,removed=next&&!same?step.removed:[],ids=same||next?held.ids:new Set();
+      if(held&&ids!==held.ids)this.retire(field,held.ids);
+      this.retire(field,removed);for(const id of removed)ids.delete(id);
+      const entries=Object.entries(changed).map(([id,entry])=>[id,this.withCopies(field,id,entry,heap,updates)]);
+      for(const [id]of entries)ids.add(id);this.metrics.table_entry_updates+=entries.length;
+      nextTables.set(field,{generation:step.generation,ids});
+      tablePacket[field]={generation:step.generation,...(same||next?{base:held.generation}:{}),changed:Object.fromEntries(entries),removed};
+      delete snapshot.world[field];
+    }
+    for(const [field,{ids}]of this.tables)if(!nextTables.has(field))this.retire(field,ids);
     // Revisioned presentation bytes (mesh vertices and indices, data texture
     // texels) cross as copies only when their entry's revision changes.
     for(const [field,parts]of BYTE_FIELDS){
@@ -97,9 +117,19 @@ export class InstanceTransfer {
     this.images=nextImages;this.metrics.image_definition_updates+=imageUpdates.length;this.metrics.image_unchanged_resources+=imageActive.length-imageUpdates.length;
     this.save=nextSave;if(savePacket){if(Object.hasOwn(savePacket,'json'))this.metrics.save_definition_updates++;else this.metrics.save_unchanged_publications++;}
     for(const packet of Object.values(fieldPacket))this.metrics[Object.hasOwn(packet,'json')?'world_field_updates':'world_field_unchanged']++;
-    this.fields=nextFields;
+    this.fields=nextFields;this.tables=nextTables;
     this.ui=nextUi;if(uiPacket){if(Object.hasOwn(uiPacket,'json'))this.metrics.ui_definition_updates++;else this.metrics.ui_unchanged_publications++;}else if(Object.hasOwn(snapshot.world,'ui'))this.metrics.ui_inline_publications++;
-    return {value,updates,removed,...(particles?{particles}:{}),...(imagePacket?{ui_images:imagePacket}:{}),...(savePacket?{save:savePacket}:{}),...(uiPacket?{ui_tree:uiPacket}:{}),...(nextFields.size?{world_fields:{format:'world-fields-delta-v1',fields:fieldPacket}}:{})};
+    return {value,updates,removed,...(particles?{particles}:{}),...(imagePacket?{ui_images:imagePacket}:{}),...(savePacket?{save:savePacket}:{}),...(uiPacket?{ui_tree:uiPacket}:{}),...(nextFields.size?{world_fields:{format:'world-fields-delta-v1',fields:fieldPacket}}:{}),...(nextTables.size?{tables:{format:'world-tables-delta-v1',fields:tablePacket}}:{})};
+  }
+  // A changed table entry with each memory view it names copied into a buffer of its own.
+  withCopies(field,id,entry,heap,updates){
+    if(!entry.memory)return entry;
+    const [first,second]=bufferIds(field,id),send=(m,buffer_id)=>{
+      if(!Number.isSafeInteger(m?.byte_length)||m.byte_length<0||m.byte_length>16*1024*1024||!Number.isSafeInteger(m.offset)||m.offset<0||m.offset+m.byte_length>heap.byteLength)throw Error('TRANSFER_SOURCE_INVALID');
+      updates.push({id:buffer_id,buffer:this.copy(heap,m)});
+      return {offset:0,byte_length:m.byte_length,buffer_id,revision:String(++this.serial)};
+    };
+    return {...entry,memory:second?{vertices:send(entry.memory.vertices,first),indices:send(entry.memory.indices,second)}:send(entry.memory,first)};
   }
   // Copies one memory view into a pooled or new transferable buffer.
   copy(heap,m){
@@ -113,14 +143,32 @@ export class InstanceTransfer {
 // World fields whose entries carry memory views: named parts, or one view.
 // fx_draw holds one view each for the effect table, rows, records and members, beside plain values (format, clocks).
 const BYTE_FIELDS=[['geometry3d',['vertices','indices']],['geometry3d_instances',null],['data_textures',null],['fx_draw',null]];
+// The buffers an entry of a byte field has: one for each named part, or one.
+const BYTE_PARTS=new Map(BYTE_FIELDS);
+const bufferIds=(field,id)=>BYTE_PARTS.has(field)?BYTE_PARTS.get(field)?.map(part=>`${field}:${part}:${id}`)??[`${field}:${id}`]:[];
 export class InstanceReceiver {
-  constructor(){this.buffers=new Map();this.recycled=[];this.images=new Map();this.save=null;this.ui=null;this.fields=new Map();}
-  clear(){this.buffers.clear();this.recycled=[];this.images.clear();this.save=null;this.ui=null;this.fields.clear();}
+  constructor(){this.buffers=new Map();this.recycled=[];this.images=new Map();this.save=null;this.ui=null;this.fields=new Map();this.tables=new Map();}
+  clear(){this.buffers.clear();this.recycled=[];this.images.clear();this.save=null;this.ui=null;this.fields.clear();this.tables.clear();}
   accept(packet){
     let nextImages=this.images,value=packet.value;
     let nextSave=this.save;
     let nextUi=this.ui;
     let nextFields=this.fields;
+    let nextTables=this.tables,moveOn=()=>{};
+    if(packet.tables){
+      const wire=packet.tables,snapshot=value?.world?value:value?.observation,invalid=()=>{throw Error('TRANSFER_TABLES_INVALID');};
+      if(!snapshot?.world||Object.keys(wire).some(k=>!['format','fields'].includes(k))||wire.format!=='world-tables-delta-v1'||!wire.fields||typeof wire.fields!=='object')invalid();
+      nextTables=new Map();
+      const steps=[];
+      for(const [field,part]of Object.entries(wire.fields)){
+        if(!TABLE_FIELDS.includes(field)||Object.hasOwn(snapshot.world,field)||!Number.isSafeInteger(part?.generation)||!isDifference(part.changed,part.removed))invalid();
+        const held=this.tables.get(field);
+        if(part.base!==undefined&&held?.generation!==part.base)throw Error('TRANSFER_TABLES_MISSING');
+        if(part.base!==undefined)steps.push([held.table,part.changed,part.removed]);
+        nextTables.set(field,{generation:part.generation,table:part.base===undefined?keepTable(part.changed):held.table});
+      }
+      moveOn=()=>{for(const step of steps)advanceTable(...step);};
+    }else if(value?.world||value?.observation?.world)nextTables=new Map();
     if(packet.world_fields){
       const wire=packet.world_fields,snapshot=value?.world?value:value?.observation,invalid=()=>{throw Error('TRANSFER_WORLD_FIELD_INVALID');};
       if(!snapshot?.world||!wire||Object.keys(wire).some(k=>!['format','fields'].includes(k))||wire.format!=='world-fields-delta-v1'||!wire.fields||typeof wire.fields!=='object'||Array.isArray(wire.fields))invalid();
@@ -178,8 +226,9 @@ export class InstanceReceiver {
     if(packet.save){const snapshot=value?.world?value:value.observation,restored=attachSavePublication({...snapshot},nextSave.publication);value=value.world?restored:{...value,observation:restored};}
     // The structured clone is this receiver's fresh object; attach retained values in place.
     if(packet.world_fields){const world=(value?.world?value:value.observation).world;for(const [key,entry]of nextFields)world[key]=entry.publication.value;}
+    if(packet.tables){moveOn();const world=(value?.world?value:value.observation).world;for(const [field,entry]of nextTables)world[field]=entry.table;}
     if(packet.particles)placeParticles((value?.world?value:value.observation).world,new ParticleRows(packet.particles.styles,packet.particles.rows));
-    this.images=nextImages;this.save=nextSave;this.ui=nextUi;this.fields=nextFields;return value;
+    this.images=nextImages;this.save=nextSave;this.ui=nextUi;this.fields=nextFields;this.tables=nextTables;return value;
   }
   memory(batch){const b=this.buffers.get(batch.memory.buffer_id);if(!b)throw Error('TRANSFER_BATCH_MISSING');return b;}
   takeRecycled(){return this.recycled.splice(0);}

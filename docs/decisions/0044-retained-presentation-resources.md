@@ -227,6 +227,30 @@ Populous R18 in-world went from about 705 KB to 5 KB of observation JSON per tic
 (Node, release Wasm). A changed field is still sent whole: a field that changes
 every tick, such as moving entities, costs the same as inline JSON.
 
+A field with hundreds of entries of which some change every tick would be sent whole
+every tick. The keyed tables `geometry3d`, `geometry3d_instances`,
+`geometry3d_placements` and `data_textures` therefore travel by difference:
+
+```text
+world_tables = {
+  format: "world-tables-v1",
+  revision: u32,
+  base: u32,                      // absent: the tables in `world` are complete
+  removed: { <table>: [id] }
+}
+```
+
+With a `base`, each table in `world` holds only the entries that differ from that
+revision. After every world it reads, the reader names the revision it now holds
+(`unone_web_world_tables_read`, 0 for none), and the Core sends differences only
+from the revision that was named. A reader that missed a publication gets every
+entry, and one that never names a revision, like every digested publication, gets the
+complete world. A restored table is one object that moves on in place and keeps the
+object of every unchanged entry, so the worker sends on, and the renderer works on, only
+the entries of its last step (`web/shared/world-tables.mjs`). Hosts read it and never
+write it, and a world read earlier shows the table as it is now. A fight with 480 meshes, a quarter of them changing
+in a tick, spent a third of its worker's time describing the rest.
+
 The current Web decoder and GPU changes avoid repeated decoding and GPU object
 recreation in the tested paths. Leased frames and heightfields are also validated
 once per published value instead of once per draw.

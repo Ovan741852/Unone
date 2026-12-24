@@ -7,6 +7,7 @@
 import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMaterial,applyMeshShaderValues} from './shader-materials.js';
 import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
+import {keepsEntries} from '../shared/world-tables.mjs';
 import {cloneTexture} from './texture-cache-policy.js';
 import {IMAGE_STAGE_PENDING,uploadStaged} from '../shared/image-staging.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
@@ -340,7 +341,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // `world` supplies the scene's shader materials and the simulation clock.
   function draw(meshes,placements,specs,world={}){
     let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin();
-    const leasedMaterials=worldFieldPublication(materials),leasedPlacements=worldFieldPublication(placements);
+    const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
+    const keepsMeshes=keepsEntries(meshes);
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);
     // Undo the host's left-handed root mirror (world3d scale z = -1) for game shaders.
     shared.unone_handedness.value.makeScale(1,1,world.camera3d?.handedness==='left'?-1:1);
@@ -350,9 +352,10 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       const shader=mesh.material?.shader,definition=materials?.[shader];
       const vertex=definition?.vertex??null,fragment=definition?.fragment??null;
       const layout=shaderInterface(definition,leasedMaterials);
-      const shape=JSON.stringify([mesh.format,mesh.texture??null,mesh.material??null]);
-      const revision=String(mesh.revision);
       let record=records.get(id);
+      // A kept entry is the same object while its mesh is the same.
+      const shape=keepsMeshes&&record?.entry===mesh?record.shape:JSON.stringify([mesh.format,mesh.texture??null,mesh.material??null]);
+      const revision=String(mesh.revision);
       if(!record||record.capacity<count||record.shape!==shape||record.layout!==layout||
           record.vertex!==vertex||record.fragment!==fragment){
         const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
@@ -368,6 +371,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==mesh.index_count){
         update(id,record,mesh,materials);record.revision=revision;
       }
+      record.entry=mesh;
       const instanced=record.mesh;
       let ready=true;
       if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(!bindSamplers(instanced.material,materials[shader],specs)){ready=false;pending=true;}}

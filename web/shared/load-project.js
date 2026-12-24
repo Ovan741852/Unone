@@ -4,6 +4,7 @@ import {retainImageResource} from './retained-image-generation.mjs';
 import {createSavePublication,attachSavePublication} from './save-publication.mjs';
 import {applyUiTreeDelta,decodeUiTreePublication,UI_TREE_MAX_ENCODED_BYTES} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,WORLD_FIELD_MAX_ENCODED_BYTES} from './world-field-publication.mjs';
+import {TABLE_FIELDS,advanceTable,isDifference,keepTable} from './world-tables.mjs';
 // Session selection belongs to the host load boundary; deterministic callers
 // continue passing their explicit seeds directly to loadProject.
 const MAX_SESSION_SEED = (1n << 64n) - 1n;
@@ -61,8 +62,9 @@ const imageResources=new WeakMap();
 const saves=new WeakMap();
 const uiTrees=new WeakMap(),uiTreeDecoder=new TextDecoder('utf-8',{fatal:true});
 const worldFields=new WeakMap();
+const worldTables=new WeakMap();
 const uint64=value=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value)&&BigInt(value)<=18446744073709551615n;
-export function releaseObservationResources(module){imageResources.delete(module);saves.delete(module);uiTrees.delete(module);worldFields.delete(module);}
+export function releaseObservationResources(module){imageResources.delete(module);saves.delete(module);uiTrees.delete(module);worldFields.delete(module);worldTables.delete(module);}
 // Large world fields arrive as leased canonical JSON by revision. An unchanged
 // revision reuses the previous frozen value without decoding or parsing.
 function restoreWorldFields(module,value,staged,mark){
@@ -91,6 +93,26 @@ function restoreWorldFields(module,value,staged,mark){
   next.set(key,entry);value.world[key]=entry.publication.value;
  }
  delete value.world_transport;staged.worldFields={epoch:wire.epoch,fields:next};return value;
+}
+// Keyed tables arrive as their difference from the revision this reader last named to the Core, or complete.
+function restoreWorldTables(value,staged,held,mark){
+ if(!value?.world)return value;
+ const wire=value.world_tables;
+ if(wire===undefined){staged.worldTables=null;return value;}
+ const invalid=()=>{throw Error('WORLD_TABLES_INVALID');};
+ if(!wire||Object.keys(wire).some(k=>!['format','revision','base','removed'].includes(k))||wire.format!=='world-tables-v1'||!Number.isSafeInteger(wire.revision)||wire.revision<1
+  ||!wire.removed||typeof wire.removed!=='object'||Object.keys(wire.removed).some(k=>!TABLE_FIELDS.includes(k)))invalid();
+ if(wire.base!==undefined&&held?.revision!==wire.base)throw Error('WORLD_TABLES_MISSING');
+ const tables={},steps=[];
+ for(const field of TABLE_FIELDS){
+  const changed=value.world[field]??{},removed=wire.removed[field]??[];
+  if(!isDifference(changed,removed))invalid();
+  tables[field]=wire.base===undefined?keepTable(changed):held.tables[field];
+  if(wire.base!==undefined)steps.push([tables[field],changed,removed]);
+  // A world names a table only while it has entries.
+  if(Object.hasOwn(value.world,field))value.world[field]=tables[field];
+ }
+ delete value.world_tables;staged.worldTables={revision:wire.revision,tables,steps};if(mark)mark('world_tables_restore');return value;
 }
 function restoreUiTree(module,value,staged){
  const wire=value?.ui_tree_transport;
@@ -173,6 +195,7 @@ export function readObservation(module,mark,{particles='records'}={}) {
   const value=JSON.parse(text);if(mark)mark('observation_parse');
   const staged={};
   let restored=restoreWorldFields(module,value,staged,mark);if(mark)mark('world_fields_restore');
+  restored=restoreWorldTables(restored,staged,worldTables.get(module),mark);
   restored=restoreEntityPoses(module,restored,mark);
   restored=restoreUiTree(module,restored,staged);if(mark)mark('ui_tree_restore');
   restored=restoreImages(module,restored,staged);if(mark)mark('ui_images_restore');
@@ -183,6 +206,13 @@ export function readObservation(module,mark,{particles='records'}={}) {
   // has validated. A malformed companion resource/save cannot replace UI.
   if(Object.hasOwn(staged,'uiTree')){if(staged.uiTree)uiTrees.set(module,staged.uiTree);else uiTrees.delete(module);}
   if(Object.hasOwn(staged,'worldFields')){if(staged.worldFields)worldFields.set(module,staged.worldFields);else worldFields.delete(module);}
+  if(Object.hasOwn(staged,'worldTables')){
+    if(staged.worldTables){
+      const {steps,...held}=staged.worldTables;for(const step of steps)advanceTable(...step);
+      worldTables.set(module,held);
+    }else worldTables.delete(module);
+    module._unone_web_world_tables_read?.(staged.worldTables?.revision??0);
+  }
   if(Object.hasOwn(staged,'images')){if(staged.images)imageResources.set(module,staged.images);else imageResources.delete(module);}
   if(Object.hasOwn(staged,'save')){if(staged.save)saves.set(module,staged.save);else saves.delete(module);}
   if(mark)mark('publication_commit');
