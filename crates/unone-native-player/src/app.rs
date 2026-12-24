@@ -90,6 +90,12 @@ impl App {
         true
     }
 
+    /// A picture for UI image nodes, by its `host://` id. False before the renderer exists.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
+        self.renderer.as_mut().is_some_and(|renderer| renderer.set_host_image(id, bytes))
+    }
+
     /// Both GUI and headless replay use the kernel's normalized input entry point.
     pub(crate) fn advance_tick(&mut self) -> R<()> {
         self.sync_sprite_resources()?;

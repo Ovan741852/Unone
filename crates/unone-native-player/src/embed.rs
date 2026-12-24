@@ -251,6 +251,16 @@ pub unsafe extern "C" fn unone_player_set_host_data(player: *mut EmbeddedPlayer,
     app.set_host_data(key, value)
 }
 
+/// See include/unone_player.h. The bytes are copied; none removes the picture.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn unone_player_set_host_image(player: *mut EmbeddedPlayer, id: *const c_char, bytes: *const u8, length: usize) -> bool {
+    let Some(app) = (unsafe { player.as_mut() }).and_then(|p| p.launcher.game_mut()) else { return false };
+    if id.is_null() || (bytes.is_null() && length != 0) { return false; }
+    let Ok(id) = (unsafe { CStr::from_ptr(id) }).to_str() else { return false };
+    let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(bytes, length) } };
+    app.set_host_image(id, bytes)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_player_observation(player: *const EmbeddedPlayer, key: *const c_char) -> *mut c_char {
     let Some(app) = (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()) else { return std::ptr::null_mut() };

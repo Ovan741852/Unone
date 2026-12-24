@@ -188,7 +188,7 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
             // Core metadata and the first screen's declared files are read before boot;
             // all other consumers resolve their bytes from the same pinned package.
             self.startup = Some(Vec::new());
-            for path in ["content/project.json", "content/presentation.json", "content/assets.json", crate::asset_groups::PLAN_PATH]
+            for path in ["content/project.json", "content/presentation.json", "content/assets.json", ENGINE_API_PATH, crate::asset_groups::PLAN_PATH]
                 .into_iter().chain(startup.iter().map(String::as_str)) {
                 self.file(path)?;
             }
@@ -248,6 +248,8 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         ))
     }
 }
+/// The engine APIs a game's scripts name, written by the export.
+const ENGINE_API_PATH: &str = "content/engine-api.json";
 impl Package {
     pub(crate) fn load(read: impl FnMut(&str) -> R<Vec<u8>> + 'static) -> R<LoadedPackage> {
         PackageLoader::open(read)?.finish()
@@ -269,7 +271,19 @@ impl Package {
         let data=self.data_assets(&project)?;
         start_runtime(project,seed,None,data)
     }
+    /// A game made with a later engine names APIs this one lacks; say so before it starts, not in the middle of play.
+    fn ensure_engine_has_apis(&self) -> R<()> {
+        // Exports from before this list existed carry none.
+        let Some(bytes) = self.files.get(ENGINE_API_PATH) else { return Ok(()) };
+        let list: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let known: BTreeSet<&str> = unone_engine::API_NAMES.lines().collect();
+        let missing: Vec<&str> = list["uses"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .filter(|name| !known.contains(name)).collect();
+        if missing.is_empty() { return Ok(()); }
+        Err(format!("ENGINE_TOO_OLD: this player's engine has no {}; update the player", missing.join(", ")))
+    }
     pub(crate) fn host_project(&self) -> R<HostProject> {
+        self.ensure_engine_has_apis()?;
         let mut project=HostProject::parse(self.get("content/project.json")?).map_err(|e|e.explanation)?;
         // Core validates prepare() before Renderer exists. Resolve its catalog
         // from the same verified package manifest that the GPU adapter uses.
@@ -387,6 +401,21 @@ mod tests {
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
         assert_eq!(reads.borrow().iter().filter(|path| path.contains("bell")).count(), 1);
+    }
+
+    #[test]
+    fn a_game_for_a_later_engine_is_refused_before_it_starts() {
+        let refused = |uses: serde_json::Value| {
+            let list = json!({"version":1,"uses":uses}).to_string().into_bytes();
+            let manifest = json!({"files":[{"path":"content/engine-api.json","bytes":list.len(),"sha256":hash(&list)}]});
+            let manifest = manifest.to_string().into_bytes();
+            let read = move |path: &str| Ok(if path == "export.json" { manifest.clone() } else { list.clone() });
+            let LoadedPackage(package, _) = PackageLoader::open(read).unwrap().finish().unwrap();
+            package.host_project().err().unwrap()
+        };
+        let error = refused(json!(["ui.setRoot", "hologram.show"]));
+        assert!(error.starts_with("ENGINE_TOO_OLD") && error.contains("hologram.show") && !error.contains("ui.setRoot"), "{error}");
+        assert!(!refused(json!(["ui.setRoot"])).starts_with("ENGINE_TOO_OLD"));
     }
 
     #[test]

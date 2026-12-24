@@ -35,9 +35,18 @@ pub(crate) fn content(project: &Path) -> Result<ExportContent> {
         share_data_sources(&mut data_assets, &files)?;
         payload["data_assets"] = serde_json::to_value(&data_assets)?;
     }
+    push_unique_content_file(&mut files, "content/engine-api.json".into(), serde_json::to_vec(&engine_api(&payload))?)?;
     push_unique_content_file(&mut files, "content/project.json".into(), serde_json::to_vec(&payload)?)?;
     push_unique_content_file(&mut files, "content/assets.json".into(), serde_json::to_vec(&assets)?)?;
     Ok((config, settings, assets, files))
+}
+
+/// The engine APIs the game's scripts name. A player that lacks one says so before the game starts. This is a file
+/// of its own because players refuse fields they do not know in project.json.
+fn engine_api(payload: &Value) -> Value {
+    let modules = payload["script_modules"].as_object().into_iter().flat_map(|all| all.values());
+    let sources = std::iter::once(&payload["script"]).chain(modules).filter_map(Value::as_str);
+    json!({"version": 1, "uses": unone_engine::api_used_by(sources)})
 }
 
 /// The payload the player ingests, already run through the player's own

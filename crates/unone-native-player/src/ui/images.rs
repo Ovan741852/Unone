@@ -18,7 +18,42 @@ fn photo_format(bytes: &[u8]) -> Option<(image::ImageFormat, &'static str)> {
     (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")).then_some((image::ImageFormat::WebP, "image/webp"))
 }
 
+/// A picture the embedding app supplies while the game runs (a downloaded cover, an avatar).
+pub(crate) const HOST_IMAGE: &str = "host://";
+const HOST_IMAGE_MAX: usize = 128;
+const HOST_IMAGE_MAX_BYTES: usize = 2 << 20;
+const HOST_IMAGE_MAX_SIDE: u32 = 2048;
+
+/// The MIME type and size of a readable PNG, JPEG or WebP.
+#[cfg(any(target_os = "ios", test))]
+fn picture_info(bytes: &[u8]) -> Option<(&'static str, (u32, u32))> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
+        return Some(("image/png", (reader.info().width, reader.info().height)));
+    }
+    let (format, mime) = photo_format(bytes)?;
+    let size = image::ImageReader::with_format(std::io::Cursor::new(bytes), format).into_dimensions().ok()?;
+    Some((mime, size))
+}
+
 impl Rasterizer {
+    /// Add, replace or (with no bytes) remove a `host://` picture. False when the id or the picture is refused.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
+        if !id.starts_with(HOST_IMAGE) || id.len() == HOST_IMAGE.len() || id.len() > 256 { return false; }
+        if bytes.is_empty() {
+            self.image_sizes.remove(id);
+            return self.images.remove(id).is_some();
+        }
+        let held = self.images.keys().filter(|key| key.starts_with(HOST_IMAGE)).count();
+        if bytes.len() > HOST_IMAGE_MAX_BYTES || (held >= HOST_IMAGE_MAX && !self.images.contains_key(id)) { return false; }
+        let Some((mime, (width, height))) = picture_info(bytes) else { return false };
+        if width.max(height) > HOST_IMAGE_MAX_SIDE { return false; }
+        self.image_sizes.insert(id.into(), (f64::from(width), f64::from(height)));
+        self.images.insert(id.into(), format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)));
+        true
+    }
+
     /// Load an image catalog entry left for first use (on-demand packages).
     pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<()> {
         if let Some(source) = self.image_sources.get(id).cloned() {
@@ -80,6 +115,8 @@ impl Rasterizer {
     /// An image leaf: a nine-slice as patches of one image definition, or
     /// the whole image fitted to the content box.
     pub(super) fn image_markup(&self, svg: &mut String, id: &str, asset: &str, fit: UiImageFit, slice: Option<&UiSlice>, leaf: &LeafBox) -> R<()> {
+        // The app may still be downloading it; the node draws once it arrives.
+        if asset.starts_with(HOST_IMAGE) && !self.images.contains_key(asset) { return Ok(()); }
         let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
         let [cx, cy, cw, ch] = leaf.content;
         let Some(slice) = slice else {
@@ -134,6 +171,7 @@ impl Rasterizer {
         let mut tints: BTreeMap<[u64; 7], usize> = BTreeMap::new();
         for (index, quad) in quads.iter().enumerate() {
             let asset = &quad.asset;
+            if asset.starts_with(HOST_IMAGE) && !self.images.contains_key(asset) { continue; }
             let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
             let (iw, ih) = self.image_sizes[asset];
             let source = quad.source_for_size(iw, ih)
@@ -174,6 +212,26 @@ impl Rasterizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_picture_draws_once_the_app_supplies_it() {
+        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
+        let mut raster = Rasterizer::new(&package).unwrap();
+        let tree = unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+            {"kind":"image","id":"cover","asset":"host://cover","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
+        assert!(raster.rasterize_tree(&tree, 4, 4).unwrap().iter().all(|&byte| byte == 0), "nothing until it arrives");
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([255, 0, 0]))
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        assert!(!raster.set_host_image("asset://cover", &jpeg) && !raster.set_host_image("host://", &jpeg));
+        assert!(!raster.set_host_image("host://cover", b"<html>") && !raster.set_host_image("host://cover", &[]));
+        assert!(raster.set_host_image("host://cover", &jpeg));
+        assert!(raster.rasterize_tree(&tree, 4, 4).unwrap().chunks(4).all(|p| p[0] > 240 && p[2] < 15 && p[3] == 255));
+        for n in 1..HOST_IMAGE_MAX { assert!(raster.set_host_image(&format!("host://{n}"), &jpeg)); }
+        assert!(!raster.set_host_image("host://more", &jpeg), "bounded");
+        assert!(raster.set_host_image("host://cover", &[]) && raster.set_host_image("host://more", &jpeg));
+    }
 
     #[test]
     fn a_ktx2_picture_is_read_when_the_ui_first_shows_it_and_stands_upright() {

@@ -249,6 +249,17 @@ impl Surface {
             }
         }
     }
+    /// Take a picture from the embedding app and raster the leaves showing it again.
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
+        if !self.raster.set_host_image(id, bytes) { return false; }
+        let name = serde_json::to_vec(id).expect("a string is JSON");
+        for tile in self.tiles.values_mut() {
+            if tile.fingerprint.windows(name.len()).any(|part| part == name) { tile.fingerprint.clear(); }
+        }
+        self.tree_key.clear();
+        true
+    }
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,

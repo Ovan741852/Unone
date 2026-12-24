@@ -6,6 +6,7 @@
 #define UNONE_PLAYER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -31,6 +32,10 @@ uint64_t unone_player_presented_frames(const UnonePlayer *player);
 bool unone_player_frame(UnonePlayer *player);
 // Delivers the latest JSON on this channel at the next simulation tick. False while loading or for invalid data.
 bool unone_player_set_host_data(UnonePlayer *player, const char *channel, const char *json);
+// Supplies a picture for UI image nodes under an id starting with "host://": PNG, JPEG or WebP, at most 2 MiB and
+// 2048 px a side, 128 pictures. A node whose picture has not arrived draws nothing; setting an id again redraws it.
+// length 0 removes it. False while loading or for a refused picture. Pictures end with the player.
+bool unone_player_set_host_image(UnonePlayer *player, const char *id, const uint8_t *bytes, size_t length);
 // Returns a JSON value from the last simulation tick, or NULL for an unknown key. Free with unone_player_free_string.
 char *unone_player_observation(const UnonePlayer *player, const char *key);
 uint64_t unone_player_tick(const UnonePlayer *player);

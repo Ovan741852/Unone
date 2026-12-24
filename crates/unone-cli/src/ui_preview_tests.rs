@@ -36,7 +36,7 @@ fn ui_preview_fixture_export_content_strips_metadata_and_never_collects_qa_save_
     fs::write(dir.path().join("project.unone.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     let (authoring_config, _, _, files) = super::export::content(dir.path()).unwrap();
     assert_eq!(authoring_config.ui_previews[0].save_fixture.as_deref(), Some("fixtures/private.json"));
-    assert_eq!(files.len(), 2, "only project and empty asset manifest should be copied");
+    assert_eq!(files.len(), 3, "only project, engine API list and empty asset manifest should be copied");
     let payload: Value = serde_json::from_slice(&files.iter().find(|(path, _)| path == "content/project.json").unwrap().1).unwrap();
     assert!(payload["config"]["ui_previews"][0].get("save_fixture").is_none());
     for (path, bytes) in &files {

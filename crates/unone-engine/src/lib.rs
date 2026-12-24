@@ -62,6 +62,8 @@ pub use physical_input::{PhysicalBatch, PhysicalEvent, PhysicalReceipt};
 pub use projected_frame::{PROJECTED_FRAME_GOURAUD_PROFILE, PROJECTED_FRAME_PROFILE, ProjectedFrame, ProjectedFrameDraw};
 mod projected_frame_material;
 pub use projected_frame_material::*;
+/// Every name in the API index, one per line, for hosts built without the index itself.
+pub const API_NAMES: &str = include_str!("api/names.txt");
 #[cfg(feature = "dev-tools")]
 mod api;
 #[cfg(feature = "dev-tools")]
@@ -159,7 +161,7 @@ pub use observation_scope::{ObservationKeys, host_observation_keys, set_host_obs
 #[cfg(feature = "dev-tools")]
 pub use api::{
     ApiDescriptor, ApiParameter, ApiSearchAction, ApiSearchReport, api_search_result, describe as api_describe, search as api_search,
-    typings as api_typings,
+    typings as api_typings, used_by as api_used_by,
 };
 #[cfg(feature = "dev-tools")]
 pub use api_typing_authoring::{ApiTypingsUpdateReport, api_typings_block, update_api_typings};

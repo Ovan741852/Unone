@@ -530,6 +530,15 @@ Export/preflight eligibility is not target GPU validation; current epoch/status
 metrics must be checked, rather than reusing a historical READY after restore.
 
 Handled errors also leave the player through the [public outgoing error contract](player-errors.md). Hosts can subscribe without a telemetry or platform dependency.
+## Games made with a later engine
+
+Every export lists the engine APIs its scripts name in `content/engine-api.json` (`{"version":1,"uses":["ui.setRoot", ...]}`).
+A native player whose engine lacks one refuses the package before the game starts with `ENGINE_TOO_OLD`, so an app can
+offer an older version of the game, the Web version or an update instead of failing in the middle of play. Exports without
+the file start as before. The scan follows `api.…` and locals such as `local ui = api.ui`; other indirect uses are not listed.
+A new API needs its name in `crates/unone-engine/src/api/names.txt`: run the `api::usage` tests once with
+`UNONE_UPDATE_API_NAMES=1`.
+
 # Trusted custom renderer actions
 
 The official player passes `options.hostActions` (version 1) to a declared custom renderer.
@@ -549,4 +558,3 @@ It is not exposed as an untrusted global or cross-origin message interface.
 Do not dispatch made-up `KeyboardEvent.code` values: the physical keyboard path
 accepts real key codes only. Custom adapters should reassert owned holds after
 focus/resume where their own state remains active.
-

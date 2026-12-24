@@ -193,6 +193,10 @@ impl Renderer {
         self.residency.sync(&self.gpu, &mut self.textures, s, update, package)
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
+        self.ui.set_host_image(id, bytes)
+    }
     /// The game's asset group requests; their revision tells what this renderer already has.
     pub(crate) fn asset_groups(&mut self) -> &mut AssetGroups {
         &mut self.residency.groups

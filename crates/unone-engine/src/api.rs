@@ -7,8 +7,10 @@ use crate::{project::ProjectPaths, systems::SystemSettings};
 
 mod descriptors;
 mod search;
+mod usage;
 use descriptors::descriptors;
 pub use search::search;
+pub use usage::used_by;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ApiParameter {
