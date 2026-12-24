@@ -4,6 +4,7 @@ mod application;
 mod asset_groups;
 mod keyboard;
 mod mouse;
+mod physical;
 mod replay;
 mod save;
 mod audio;

@@ -219,7 +219,7 @@ pub fn inspect_targets() -> Vec<Value> {
                 "runtime_blocked_systems": host.runtime_blocked_systems,
                 "presentation_overlay_keys": presentation_overlay_keys,
                 "projected_raster": projected_raster::capability(matches!(host.family,"web-wasm"|"webview-wraps-web")),
-                "physical_input": physical_input::capability(matches!(host.family,"web-wasm"|"webview-wraps-web")),
+                "physical_input": physical_input::capability(matches!(host.family,"web-wasm"|"webview-wraps-web"), host.family == "native-wgpu"),
                 "projected_material_profile": projected_frame::capability(matches!(host.family,"web-wasm"|"webview-wraps-web")),
                 "toolchain": host.toolchain,
                 "requires": host.requires,
@@ -260,7 +260,6 @@ pub fn native_wgpu_export_gate(settings: &unone_engine::SystemSettings, presenta
         )
     );
     projected_frame::native_gate(presentation.projected_material_profile)?;
-    physical_input::native_gate(presentation.physical_input)?;
     projected_raster::native_gate(presentation.projected_raster)?;
     let keys = web_only_fields(presentation);
     ensure!(
@@ -432,7 +431,7 @@ mod tests {
             ("effekseer".into(), false),
         ]))
         .unwrap();
-        assert!(native_wgpu_export_gate(&quiet, Some(&settings)).unwrap_err().to_string().contains("HOST_PHYSICAL_INPUT_UNSUPPORTED"));
+        native_wgpu_export_gate(&quiet, Some(&settings)).unwrap();
         for value in [json!(null), json!(false), json!("snapshot")] {
             assert!(serde_json::from_value::<PresentationSettings>(json!({"physical_input":value})).is_err());
         }

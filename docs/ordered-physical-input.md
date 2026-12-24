@@ -1,9 +1,11 @@
-# Ordered physical input (official Web opt-in)
+# Ordered physical input (opt-in)
 
 `player.presentation.json` may declare `"physical_input":"ordered_physical_v1"`.
 Omission preserves the existing action/pointer/slider snapshot path. The first
-live implementation supports the official Web main and Worker backends. Native,
-mobile and custom-renderer live declarations fail explicitly. Normalized Core
+live implementation supports the official Web main and Worker backends, and the
+native player (desktop, and iOS embedded in an App) carries the same rows; see
+[Native player](#native-player). Custom-renderer and C ABI live declarations
+fail explicitly. Normalized Core
 replay uses the same `InputFrame` JSON without opening a browser.
 
 `api.input.getPhysicalBatch()` returns a detached current-tick batch or nil.
@@ -138,3 +140,20 @@ Unone normalized-input recordings, separate from host-clock tapes and any game's
 original replay format. Product Web recording UI and active-gesture checkpoint
 restore are not provided. Developer manual input injection is explicitly
 unsupported while this live collector owns tick batches.
+
+## Native player
+
+The rules above hold for gesture ownership, IDs, resets, chords, held keys and
+the 4096-row bound. What differs from a browser:
+
+- A device's own events have origin `browser` here too: the row format has one
+  value for "the host received this from a device".
+- Points are pixels of the window; `rect_left` and `rect_top` are 0, the CSS
+  size is the window's size divided by its scale. No pixel-ratio cap applies.
+- There is no pointer capture, so no `capture` rows. A finger's ID ends with its
+  `up` or `cancel`.
+- A mouse wheel step is three lines (`unit: "line"`), `delta_y` positive
+  downwards; a precise touchpad gives `pixel`.
+- Going to the background gives `focus` false and a `hidden` reset; coming back
+  gives the viewport when it changed and `focus` true.
+- No `network` rows and no IME composition; modifiers have no lock states.

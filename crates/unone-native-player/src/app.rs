@@ -8,7 +8,7 @@ use unone_engine::{EngineRuntime, WindowsGpuMemory, WorldSnapshot};
 use crate::{
     R, Settings, audio, gamepad,
     host::{HostLoop, SharedWindow},
-    keyboard, mouse,
+    keyboard, mouse, physical,
     package::{LoadedPackage, Package, start_runtime},
     recovery, render, replay,
     report::Samples,
@@ -33,6 +33,8 @@ pub(crate) struct App {
     pub(crate) mouse_middle_input: mouse::ScreenButtonQueue,
     pub(crate) pointer_edges: std::collections::VecDeque<unone_engine::PointerInput>,
     pub(crate) world_pointer_owner: Option<u64>,
+    /// Ordered input rows, when the package declares physical_input.
+    pub(crate) physical: Option<physical::Queue>,
     pub(crate) ui_input: ui::PointerRouter,
     pub(crate) cursor: [f64; 2],
     pub(crate) package: Rc<Package>,
@@ -154,7 +156,17 @@ impl App {
             let down = input.pointer.as_ref().is_some_and(|pointer| pointer.down);
             input.pointer = Some(self.pointer_at(x, y, down));
         }
+        input.physical = self.physical.as_mut().map(physical::Queue::lease).transpose()?;
         Ok(input)
+    }
+
+    /// The declared input rows with the window as it is now; None without a declaration or a window.
+    pub(crate) fn physical(&mut self) -> Option<&mut physical::Queue> {
+        let window = self.window.as_ref()?;
+        let (size, scale) = (window.inner_size(), window.scale_factor());
+        let queue = self.physical.as_mut()?;
+        queue.viewport(physical::View { width: size.width, height: size.height, scale });
+        Some(queue)
     }
 
     pub(crate) fn reset_input(&mut self) {
@@ -195,7 +207,7 @@ impl App {
         boot: Instant,
         store: save::Store,
     ) -> R<Self> {
-        let Booted { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy } =
+        let Booted { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy, physical } =
             Booted::start(package.into(), settings, store)?;
         let audio = audio::NativeAudio::new(Rc::clone(&package));
         Ok(Self {
@@ -216,6 +228,7 @@ impl App {
             mouse_middle_input:Default::default(),
             pointer_edges: Default::default(),
             world_pointer_owner: None,
+            physical,
             runtime,
             snapshot,
             settings,
@@ -253,6 +266,9 @@ impl App {
         let size = window.inner_size();
         replay::update_runtime_viewport(&mut self.runtime, self.input_replay.is_some(), size.width, size.height)?;
         self.snapshot = self.runtime.observe();
+        if let Some(physical) = &mut self.physical {
+            physical.activate(physical::View { width: size.width, height: size.height, scale: window.scale_factor() });
+        }
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.audio.resume();
@@ -293,6 +309,7 @@ struct Booted {
     runtime: EngineRuntime,
     snapshot: WorldSnapshot,
     error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
+    physical: Option<physical::Queue>,
 }
 
 impl Booted {
@@ -345,7 +362,9 @@ impl Booted {
         let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
         // Game.start may already have replaced the restored payload.
         save.persist(&runtime)?;
-        Ok(Self { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy })
+        // A replay's frames carry their own rows.
+        let physical = if input_replay.is_none() { physical::Queue::declared(&presentation) } else { None };
+        Ok(Self { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy, physical })
     }
 }
 

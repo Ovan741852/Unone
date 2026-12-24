@@ -14,9 +14,9 @@ There are no game rules or gesture math in Rust or the renderer.
 
 In `player.presentation.json`, set `"physical_input":"ordered_physical_v1"`.
 See [the input contract](ordered-physical-input.md). The official Web main and
-Worker hosts support this live input. Core replay supports the same normalized
-rows. Native/mobile/custom live hosts retain their existing explicit limits;
-installing this library does not implement device support for those hosts.
+Worker hosts and the native player support this live input. Core replay supports
+the same normalized rows. Custom and C ABI live hosts retain their existing
+explicit limits; installing this library does not implement device support there.
 
 `api.input.gestures.info()` returns frozen package metadata and `declared` even
 without a declaration. `create` requires the exact version. It is available

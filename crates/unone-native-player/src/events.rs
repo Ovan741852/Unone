@@ -11,7 +11,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use crate::{App, R, application, host::HostLoop, keep_awake, keyboard::key_action, render, replay, report::emit_ready};
+use crate::{App, R, application, host::HostLoop, keep_awake, keyboard::key_action, physical::Source, render, replay, report::emit_ready};
 
 impl App {
     pub(crate) fn on_resumed(&mut self, event_loop: &dyn HostLoop) {
@@ -55,6 +55,10 @@ impl App {
     }
     pub(crate) fn on_suspended(&mut self) {
         self.reset_input();
+        if let Some(physical) = self.physical() {
+            physical.focus(false);
+            physical.reset("hidden");
+        }
         self.renderer = None;
         self.window = None;
         self.last = None;
@@ -90,12 +94,23 @@ impl App {
             } if self.input_replay.is_none() => {
                 // Do not send secondary clicks through the primary UI router.
                 self.mouse_right_input.event(state == ElementState::Pressed, self.cursor);
+                self.note_mouse_button(winit::event::MouseButton::Right, state);
             }
             WindowEvent::MouseInput {state,button:winit::event::MouseButton::Middle,..} if self.input_replay.is_none()=>{
                 self.mouse_middle_input.event(state==ElementState::Pressed,self.cursor);
+                self.note_mouse_button(winit::event::MouseButton::Middle, state);
             }
+            WindowEvent::MouseInput { state, button, .. } if self.input_replay.is_none() => self.note_mouse_button(button, state),
+            WindowEvent::MouseWheel { delta, .. } => if let Some(physical) = self.physical() { physical.wheel(delta) },
+            WindowEvent::ModifiersChanged(now) => if let Some(physical) = self.physical() { physical.set_modifiers(now.state()) },
             WindowEvent::Touch(touch) if self.input_replay.is_none() => self.on_touch(touch),
-            WindowEvent::Focused(false) => self.reset_input(),
+            WindowEvent::Focused(focused) => {
+                if !focused { self.reset_input(); }
+                if let Some(physical) = self.physical() {
+                    physical.focus(focused);
+                    if !focused { physical.reset("blur"); }
+                }
+            }
             WindowEvent::RedrawRequested => self.on_redraw(event_loop),
             _ => {}
         }
@@ -145,6 +160,7 @@ impl App {
             event_loop.exit();
             return;
         }
+        if let Some(physical) = self.physical() { physical.key(&event); }
         let action = key_action(event.physical_key);
         if let Some(a) = action {
             // Always accept a release, including an Escape held while
@@ -154,7 +170,12 @@ impl App {
             }
         }
     }
+    /// A mouse button the UI did not take, for the ordered rows.
+    fn note_mouse_button(&mut self, button: winit::event::MouseButton, state: ElementState) {
+        if let Some(physical) = self.physical() { physical.mouse_button(button, state.is_pressed(), false); }
+    }
     fn on_cursor_moved(&mut self, position: winit::dpi::PhysicalPosition<f64>) {
+        if let Some(physical) = self.physical() { physical.mouse_moved([position.x, position.y]); }
         let size = self.window.as_ref().unwrap().inner_size();
         self.cursor = [
             position.x / size.width.max(1) as f64 * 100.,
@@ -179,12 +200,14 @@ impl App {
                 self.cursor[0],
                 self.cursor[1],
             );
+            if let Some(physical) = self.physical() { physical.mouse_button(winit::event::MouseButton::Left, true, captured); }
             if (!captured || self.ui_input.shares(0)) && self.world_pointer_owner.is_none()
             {
                 self.world_pointer_owner = Some(0);
                 self.world_pointer(self.cursor[0], self.cursor[1], true, true);
             }
         } else {
+            self.note_mouse_button(winit::event::MouseButton::Left, state);
             let shared = self.ui_input.shares(0);
             let captured = self.ui_input.up_at(0, self.cursor[0], self.cursor[1]);
             if (!captured || shared) && self.world_pointer_owner == Some(0) {
@@ -198,9 +221,11 @@ impl App {
         let x = touch.location.x / size.width.max(1) as f64 * 100.;
         let y = 100. - touch.location.y / size.height.max(1) as f64 * 100.;
         let id = touch.id.wrapping_add(1);
+        let (finger, at) = (Source::Touch(touch.id), [touch.location.x, touch.location.y]);
         match touch.phase {
             winit::event::TouchPhase::Started => {
                 let captured = self.ui_input.down(self.snapshot.ui.as_deref(), id, x, y);
+                if let Some(physical) = self.physical() { physical.down(finger, (0, 1), at, captured); }
                 if (!captured || self.ui_input.shares(id))
                     && self.world_pointer_owner.is_none()
                 {
@@ -209,6 +234,9 @@ impl App {
                 }
             }
             winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
+                if let Some(physical) = self.physical() {
+                    if touch.phase == winit::event::TouchPhase::Cancelled { physical.cancel(finger) } else { physical.up(finger, (0, 1), at) }
+                }
                 let shared = self.ui_input.shares(id);
                 let captured = if touch.phase == winit::event::TouchPhase::Cancelled {
                     self.ui_input.cancel(id)
@@ -219,6 +247,7 @@ impl App {
                 }
             }
             winit::event::TouchPhase::Moved => {
+                if let Some(physical) = self.physical() { physical.moved(finger, at); }
                 if (!self.ui_input.move_pointer(id, x, y) || self.ui_input.shares(id)) && self.world_pointer_owner == Some(id) {
                     self.world_pointer(x, y, true, false);
                 }

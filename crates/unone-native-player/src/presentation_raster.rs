@@ -1,7 +1,9 @@
 pub(crate) fn validate(bytes:Option<&[u8]>)->Result<(),String> {
     let Some(bytes)=bytes else{return Ok(());};
     let value:serde_json::Value=serde_json::from_slice(bytes).map_err(|e|format!("NATIVE_PRESENTATION_INVALID: {e}"))?;
-    if value.get("physical_input").is_some(){return Err("HOST_PHYSICAL_INPUT_UNSUPPORTED: native live ordered physical input is not implemented".into());}
+    if value.get("physical_input").is_some_and(|profile|profile!="ordered_physical_v1") {
+        return Err("INPUT_PHYSICAL_PROFILE_UNSUPPORTED: ordered_physical_v1 is the only physical_input profile".into());
+    }
     if value.get("projected_material_profile").is_some() {
         return Err("HOST_PROJECTED_FRAME_UNSUPPORTED: native does not implement declared projected_material_profile".into());
     }
@@ -35,9 +37,10 @@ mod tests {
         assert!(error.contains("NATIVE_HASH_MISMATCH"));
     }
     #[test]
-    fn direct_native_rejects_explicit_physical_input_without_opening_runtime_or_gpu(){
-        for value in [json!("ordered_physical_v1"),json!(null),json!(false)]{
-            assert!(package(json!({"physical_input":value}),false).err().unwrap().contains("HOST_PHYSICAL_INPUT_UNSUPPORTED"));
+    fn only_the_known_physical_input_profile_is_admitted(){
+        assert!(package(json!({"physical_input":"ordered_physical_v1"}),false).is_ok());
+        for value in [json!("ordered_physical_v2"),json!(null),json!(false)]{
+            assert!(package(json!({"physical_input":value}),false).err().unwrap().contains("INPUT_PHYSICAL_PROFILE_UNSUPPORTED"));
         }
     }
     #[test]
