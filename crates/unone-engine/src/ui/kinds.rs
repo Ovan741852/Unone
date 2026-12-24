@@ -159,7 +159,7 @@ impl Kind {
         }
         use {Fields as F, Lead::*, StyleRule::*};
         match self {
-            Self::InputRegion => entry(F::ACTION, Validated, Code("UI_INPUT_REGION_FIELDS"), input_region),
+            Self::InputRegion => entry(F::ACTION | F::SHARE_POINTER, Validated, Code("UI_INPUT_REGION_FIELDS"), input_region),
             Self::TextInput => entry(
                 F::TEXT | F::STYLE | F::PLACEHOLDER | F::MAX_LENGTH | F::FOCUSED | F::ENABLED,
                 NoShadow,
@@ -207,7 +207,7 @@ fn input_region(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> R
     let id = raw.id;
     let action = raw.action.ok_or_else(|| format!("UI_INPUT_REGION_ACTION: '{id}' requires an action"))?;
     ensure_non_empty("input_region action", &action)?;
-    Ok(UiNode::InputRegion { id, rect, action })
+    Ok(UiNode::InputRegion { id, rect, action, share_pointer: raw.share_pointer.unwrap_or(false) })
 }
 
 fn text_input(raw: RawUiNode, rect: UiRect, _: &mut Parser<'_>, _: Scope) -> Result<UiNode, String> {
@@ -393,7 +393,7 @@ mod tests {
             "follow" => json!({"entity": "hero"}),
             "text" | "placeholder" | "action" | "alt" | "content" => json!("x"),
             "max_length" => json!(8),
-            "focused" | "expanded" | "pixel_snap" | "decorative_overlay" => json!(false),
+            "focused" | "share_pointer" | "expanded" | "pixel_snap" | "decorative_overlay" => json!(false),
             "enabled" => json!(true),
             "drag" => json!({"track_rect": rect(), "hit_rect": rect()}),
             "asset" => json!("asset://image"),

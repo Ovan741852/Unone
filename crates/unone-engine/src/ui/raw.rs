@@ -138,6 +138,8 @@ pub(super) struct RawUiNode {
     #[serde(default)]
     pub(super) action: Option<String>,
     #[serde(default)]
+    pub(super) share_pointer: Option<bool>,
+    #[serde(default)]
     pub(super) asset: Option<String>,
     #[serde(default)]
     pub(super) quads: Option<Vec<UiImageQuad>>,
@@ -241,6 +243,7 @@ kind_specific_keys! {
     focused: FOCUSED,
     enabled: ENABLED,
     action: ACTION,
+    share_pointer: SHARE_POINTER,
     expanded: EXPANDED,
     drag: DRAG,
     asset: ASSET,

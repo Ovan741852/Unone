@@ -16,7 +16,8 @@ export function textPaintBounds(style,bounds){
   width:bounds.width+Math.abs(dx),height:bounds.height+Math.abs(dy)};
 }
 export function validateInputRegion(node){
- const allowed=['kind','id','rect','action','clip','scrollOwner','virtualKey','virtualIndex','virtualCount'];
- if(Object.keys(node).some(k=>!allowed.includes(k))||typeof node.action!=='string'||!node.action.trim())
+ const allowed=['kind','id','rect','action','share_pointer','clip','scrollOwner','virtualKey','virtualIndex','virtualCount'];
+ if(Object.keys(node).some(k=>!allowed.includes(k))||typeof node.action!=='string'||!node.action.trim()
+  ||(node.share_pointer!==undefined&&typeof node.share_pointer!=='boolean'))
   throw Error(`UI_INPUT_REGION_FIELDS: ${node.id}; action and placement only, no visual fields`);
 }

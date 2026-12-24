@@ -1,3 +1,5 @@
+import {createHostInput} from './host-input.js';
+import {routeBrowserPointer} from './player-input.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as style from './ui-style.mjs';
@@ -63,4 +65,23 @@ test('disabled scroll cancels a held nonvisual region and keeps its release tail
  router.setTree(tree(true));assert.equal(router.pointer({kind:'move',pointerId:9,x:11,y:21}),true);
  assert.equal(events.length,2);assert.equal(router.pointer({kind:'up',pointerId:9}),true);
  router.pointer({kind:'down',pointerId:9,x:11,y:21});assert.equal(events.at(-1).phase,'down');router.releaseAll();
+});
+
+test('a shared input region raises its action and lets the same press drag the game pointer',()=>{
+ for(const share of [undefined,false,true]){
+  const events=[],router=createUiPointerRouter({onAction:e=>events.push(e.phase)}),input=createHostInput();
+  const region=(id,width=30)=>({children:[{kind:'input_region',id,action:id,rect:{x:0,y:0,width,height:20},...(share===undefined?{}:{share_pointer:share})}]});
+  const primary=(e,down,kind)=>input.updatePointer({position:{x:e.x,y:e.y},screen_position:{x:e.x,y:e.y},down},kind);
+  const handlers={capture(){},unlock(){},secondary(){},middle(){},primary,cancel(){input.releasePointer();},
+   ui:(e,kind)=>router.pointer({kind,pointerId:e.pointerId,x:e.x,y:e.y,share:phase=>phase==='cancel'?input.releasePointer():primary(e,phase!=='up',phase==='move'?'move':'edge')})};
+  const send=(kind,x,buttons)=>routeBrowserPointer({pointerId:3,pointerType:'mouse',button:kind==='move'?-1:0,buttons,x,y:5},kind,handlers);
+  const next=()=>{let pointer;for(let i=0;i<4;i++)({pointer}=input.consumeFrame());return [pointer.down,pointer.screen_position?.x??null];};
+  router.setTree(region('card'));send('move',5,0);const start=next();send('down',10,1);
+  assert.deepEqual(next(),share?[true,10]:start);send('move',70,1);assert.deepEqual(next(),share?[true,70]:start);
+  // The page changes during the press: the action is cancelled, the drag goes on and still ends.
+  router.setTree(region('other'));assert.deepEqual(events,['down','cancel']);
+  send('move',80,1);assert.deepEqual(next(),share?[true,80]:start);send('up',80,0);assert.deepEqual(next(),share?[false,80]:start);
+  if(share){send('down',10,1);assert.equal(next()[0],true);handlers.ui({pointerId:3,x:10,y:5},'cancel');assert.equal(next()[0],false);}
+ }
+ assert.throws(()=>flattenUi({children:[{kind:'input_region',id:'a',action:'A',rect,share_pointer:1}]}),/UI_INPUT_REGION_FIELDS/);
 });

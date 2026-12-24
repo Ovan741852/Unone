@@ -160,7 +160,7 @@ impl App {
             position.x / size.width.max(1) as f64 * 100.,
             100. - position.y / size.height.max(1) as f64 * 100.,
         ];
-        if !self.ui_input.move_pointer(0, self.cursor[0], self.cursor[1])
+        if (!self.ui_input.move_pointer(0, self.cursor[0], self.cursor[1]) || self.ui_input.shares(0))
             && self.world_pointer_owner.is_none_or(|id| id == 0) {
             self.world_pointer(
                 self.cursor[0],
@@ -173,19 +173,24 @@ impl App {
     /// The left mouse button: the UI's when it hits a control, else the world pointer's.
     fn on_primary_button(&mut self, state: ElementState) {
         if state == ElementState::Pressed {
-            if !self.ui_input.down(
+            let captured = self.ui_input.down(
                 self.snapshot.ui.as_deref(),
                 0,
                 self.cursor[0],
                 self.cursor[1],
-            ) && self.world_pointer_owner.is_none()
+            );
+            if (!captured || self.ui_input.shares(0)) && self.world_pointer_owner.is_none()
             {
                 self.world_pointer_owner = Some(0);
                 self.world_pointer(self.cursor[0], self.cursor[1], true, true);
             }
-        } else if !self.ui_input.up_at(0, self.cursor[0], self.cursor[1]) && self.world_pointer_owner == Some(0) {
-            self.world_pointer_owner = None;
-            self.world_pointer(self.cursor[0], self.cursor[1], false, true);
+        } else {
+            let shared = self.ui_input.shares(0);
+            let captured = self.ui_input.up_at(0, self.cursor[0], self.cursor[1]);
+            if (!captured || shared) && self.world_pointer_owner == Some(0) {
+                self.world_pointer_owner = None;
+                self.world_pointer(self.cursor[0], self.cursor[1], false, true);
+            }
         }
     }
     fn on_touch(&mut self, touch: winit::event::Touch) {
@@ -195,7 +200,8 @@ impl App {
         let id = touch.id.wrapping_add(1);
         match touch.phase {
             winit::event::TouchPhase::Started => {
-                if !self.ui_input.down(self.snapshot.ui.as_deref(), id, x, y)
+                let captured = self.ui_input.down(self.snapshot.ui.as_deref(), id, x, y);
+                if (!captured || self.ui_input.shares(id))
                     && self.world_pointer_owner.is_none()
                 {
                     self.world_pointer_owner = Some(id);
@@ -203,16 +209,17 @@ impl App {
                 }
             }
             winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
+                let shared = self.ui_input.shares(id);
                 let captured = if touch.phase == winit::event::TouchPhase::Cancelled {
                     self.ui_input.cancel(id)
                 } else { self.ui_input.up_at(id, x, y) };
-                if !captured && self.world_pointer_owner == Some(id) {
+                if (!captured || shared) && self.world_pointer_owner == Some(id) {
                     self.world_pointer_owner = None;
                     self.world_pointer(x, y, false, true);
                 }
             }
             winit::event::TouchPhase::Moved => {
-                if !self.ui_input.move_pointer(id, x, y) && self.world_pointer_owner == Some(id) {
+                if (!self.ui_input.move_pointer(id, x, y) || self.ui_input.shares(id)) && self.world_pointer_owner == Some(id) {
                     self.world_pointer(x, y, true, false);
                 }
             }

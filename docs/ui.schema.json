@@ -128,6 +128,9 @@
         "scroll": {
           "$ref": "#/$defs/UiScroll"
         },
+        "share_pointer": {
+          "type": "boolean"
+        },
         "size": {
           "$ref": "#/$defs/RawSize"
         },

@@ -678,6 +678,29 @@ its entity too. If it is clickable, draw its art in the following component and
 give the click to an ordinary `input_region`: it has no paint and is compared
 only with other interactive nodes.
 
+## Dragging from a control
+
+A press that lands on an interactive node (`button`, `input_region`, `combobox`,
+slider) belongs to that node until it is released, even if the node leaves the
+tree meanwhile. The game sees its action or slider, not a pointer:
+`input.isPointerDown()` stays false and `input.getScreenPointerPosition()` does
+not move for that press. A full-screen `input_region` therefore hides every
+press from the game.
+
+For something the player picks up and drags (a card, a unit on a board), set
+`share_pointer = true` on its `input_region`. The region still raises its action
+and still keeps the press from controls below it, and the same press also moves
+the game's pointer: it reads as down from the press to the release, wherever the
+pointer goes and even if the region leaves the tree meanwhile.
+
+```luau
+{kind = "input_region", id = "card-3", action = "card-3", rect = rect, share_pointer = true}
+-- update: if input.wasPressed("card-3") then drag = 3 end
+-- while drag and input.isPointerDown() do the card follows input.getScreenPointerPosition()
+```
+
+Without the field nothing changes: the region alone sees the press.
+
 ## Verify the actual player and fonts
 
 Keep `renderer_mode: "official"` and inspect the exported player, including

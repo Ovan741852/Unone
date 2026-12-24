@@ -138,7 +138,7 @@ impl LayoutReport {
 
 fn node_parts(node: &UiNode) -> (&str, &str, &UiRect, &str, Option<&str>, Option<&str>) {
     match node {
-        UiNode::InputRegion { id, rect, action } => ("input_region", id, rect, "", Some(action), None),
+        UiNode::InputRegion { id, rect, action, .. } => ("input_region", id, rect, "", Some(action), None),
         UiNode::TextInput { id, rect, text, .. } => ("text_input", id, rect, text, None, None),
         UiNode::Text { id, rect, text, .. } => ("text", id, rect, text, None, None),
         UiNode::Button { id, rect, text, action, .. } => ("button", id, rect, text, Some(action), None),

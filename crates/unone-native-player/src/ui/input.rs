@@ -17,9 +17,9 @@ pub struct PointerRouter {
     error: Option<String>,
 }
 enum Capture {
-    Action { node: String, action: String },
+    Action { node: String, action: String, shared: bool },
     Slider { node: String, rect: UiRect, drag: UiSliderDrag, ratio: f64 },
-    Suppressed,
+    Suppressed { shared: bool },
 }
 fn slider_ratio(drag: &UiSliderDrag, x: f64, y: f64) -> f64 {
     let r = drag.track_rect;
@@ -62,6 +62,11 @@ impl PointerRouter {
     pub fn captured(&self, id: u64) -> bool {
         self.captures.contains_key(&id)
     }
+    /// Whether the control holding this press lets it move the game's pointer
+    /// too (`input_region.share_pointer`), until the press ends.
+    pub fn shares(&self, id: u64) -> bool {
+        matches!(self.captures.get(&id), Some(Capture::Action { shared: true, .. } | Capture::Suppressed { shared: true }))
+    }
     pub fn down(&mut self, tree: Option<&UiTree>, id: u64, x: f64, y: f64) -> bool {
         if self.captures.contains_key(&id) {
             return true;
@@ -81,7 +86,7 @@ impl PointerRouter {
         };
         if let UiNode::Slider { id: node, rect, drag: Some(drag), .. } = hit {
             if !drag.enabled || self.captures.values().any(|c| matches!(c, Capture::Slider { node: owner, .. } if owner == node)) {
-                self.captures.insert(id, Capture::Suppressed);
+                self.captures.insert(id, Capture::Suppressed { shared: false });
             } else {
                 let ratio = slider_ratio(drag, x, y);
                 self.captures.insert(id, Capture::Slider { node: node.clone(), rect: *rect, drag: drag.clone(), ratio });
@@ -95,7 +100,8 @@ impl PointerRouter {
                 self.edges.push_back((action.clone(), true));
             }
             *n += 1;
-            self.captures.insert(id, Capture::Action { node: node.clone(), action: action.clone() });
+            let shared = matches!(hit, UiNode::InputRegion { share_pointer: true, .. });
+            self.captures.insert(id, Capture::Action { node: node.clone(), action: action.clone(), shared });
         }
         true
     }
@@ -140,18 +146,19 @@ impl PointerRouter {
             .iter()
             .filter_map(|(id, capture)| {
                 let valid = match capture {
-                    Capture::Action { node, action } => nodes.iter().any(
+                    Capture::Action { node, action, .. } => nodes.iter().any(
                         |n| matches!(n,UiNode::InputRegion{id,action:a,..}|UiNode::Button{id,action:a,..}|UiNode::ComboBox{id,action:a,..}if id==node&&a==action)),
                     Capture::Slider { node, rect, drag, .. } => nodes.iter().any(
                         |n| matches!(n,UiNode::Slider{id,rect:r,drag:Some(d),..}if id==node&&r==rect&&d==drag&&d.enabled)),
-                    Capture::Suppressed => true,
+                    Capture::Suppressed { .. } => true,
                 };
                 (!valid).then_some(*id)
             })
             .collect();
         for id in removed {
+            let shared = self.shares(id);
             self.cancel(id);
-            self.captures.insert(id, Capture::Suppressed);
+            self.captures.insert(id, Capture::Suppressed { shared });
         }
     }
     pub fn release_all(&mut self) {
@@ -191,6 +198,31 @@ impl PointerRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_region_shares_its_press_until_the_release() {
+        let tree = |id: &str, share: bool| {
+            UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "n", "children": [
+                {"kind": "input_region", "id": id, "action": id, "share_pointer": share, "rect": {"x": 0, "y": 0, "width": 30, "height": 20}}
+            ]}))
+            .unwrap()
+        };
+        for share in [false, true] {
+            let mut router = PointerRouter::default();
+            let card = tree("card", share);
+            assert!(!router.shares(1));
+            assert!(router.down(Some(&card), 1, 5., 5.));
+            assert_eq!(router.shares(1), share);
+            // The page changes during the press: the action ends, the shared press does not.
+            router.reconcile(Some(&tree("other", share)));
+            assert_eq!(router.next_edge(), Some(("card".into(), true)));
+            assert_eq!(router.next_edge(), Some(("card".into(), false)));
+            assert!(router.move_pointer(1, 80., 80.));
+            assert_eq!(router.shares(1), share);
+            assert!(router.up(1));
+            assert!(!router.shares(1));
+        }
+    }
 
     /// Opt-in application snapshots supplied by an integration runner. The
     /// expected point/action pairs are independent of this host's hit testing.

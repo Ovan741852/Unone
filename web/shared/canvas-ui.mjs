@@ -58,33 +58,40 @@ function pointerRouter({onAction=()=>{},onSlider=()=>{}}={}){
     if(c.drag){sliderOwners.delete(c.id);onSlider({id:c.id,phase:phase==='up'?'end':'cancel',ratio:c.ratio});}
     if(c.action){const count=(holds.get(c.action)??1)-1;if(count>0)holds.set(c.action,count);else{holds.delete(c.action);onAction({action:c.action,phase,nodeId:c.id,pointerId:id});}}return true;}
   function setNodes(next){if(disposed)throw Error('UI_DISPOSED');nodes=next;for(const [pointer,c]of captured){const n=nodes.find(n=>n.id===c.id);
-    if(c.drag?(!dragNode(n??{})||n.drag.enabled===false||dragSignature(n)!==c.signature):c.action&&(!n||!actionNode(n)||n.action!==c.action)){release(pointer,'cancel');captured.set(pointer,{id:c.id,action:null});}}}
+    if(c.drag?(!dragNode(n??{})||n.drag.enabled===false||dragSignature(n)!==c.signature):c.action&&(!n||!actionNode(n)||n.action!==c.action)){release(pointer,'cancel');captured.set(pointer,{id:c.id,action:null,shared:c.shared});}}}
   function findNode(x,y,interactive){for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];if((interactive?inputNode(n):!['panel','image_batch'].includes(n.kind))&&hit(n,x,y))return n;}return null;}
+  function route({kind,pointerId=0,x,y}){
+    if(disposed)return false;
+    if(released.has(pointerId)){if(kind==='down')released.delete(pointerId);else{if(kind==='up'||kind==='cancel')released.delete(pointerId);return true;}}
+    const c=captured.get(pointerId);
+    if(c?.drag&&(kind==='move'||kind==='up')&&Number.isFinite(x)&&Number.isFinite(y)){
+      c.ratio=sliderRatio(c.drag,x,y);if(kind==='move')onSlider({id:c.id,phase:'drag',ratio:c.ratio});
+    }
+    if(kind==='cancel'||kind==='up'){const owned=release(pointerId,kind);if(owned&&kind==='cancel')released.add(pointerId);return owned;}
+    if(c)return true;
+    if(kind!=='down')return false;
+    const node=findNode(x,y,true);
+    // Old slider leaves remain passthrough. Official model sliders declare
+    // drag geometry, own the complete stream, and never send world pointers.
+    // Decorative leaves do not obscure semantic controls underneath them.
+    if(!node)return false;
+    if(dragNode(node)){
+      if(node.drag.enabled===false||sliderOwners.has(node.id)){captured.set(pointerId,{id:node.id,action:null});return true;}
+      const ratio=sliderRatio(node.drag,x,y);captured.set(pointerId,{id:node.id,drag:node.drag,ratio,signature:dragSignature(node)});sliderOwners.set(node.id,pointerId);
+      onSlider({id:node.id,phase:'start',ratio});return true;
+    }
+    const action=actionNode(node)?node.action:null;captured.set(pointerId,{id:node.id,action,shared:node.kind==='input_region'&&node.share_pointer===true});
+    if(action){const count=holds.get(action)??0;holds.set(action,count+1);if(!count)onAction({action,phase:'down',nodeId:node.id,pointerId});}
+    return true;
+  }
   const api={
     setTree(tree,imageBatches){setNodes(flattenUi(tree,imageBatches));},
-    pointer({kind,pointerId=0,x,y}){
-      if(disposed)return false;
-      if(released.has(pointerId)){if(kind==='down')released.delete(pointerId);else{if(kind==='up'||kind==='cancel')released.delete(pointerId);return true;}}
-      const c=captured.get(pointerId);
-      if(c?.drag&&(kind==='move'||kind==='up')&&Number.isFinite(x)&&Number.isFinite(y)){
-        c.ratio=sliderRatio(c.drag,x,y);if(kind==='move')onSlider({id:c.id,phase:'drag',ratio:c.ratio});
-      }
-      if(kind==='cancel'||kind==='up'){const owned=release(pointerId,kind);if(owned&&kind==='cancel')released.add(pointerId);return owned;}
-      if(c)return true;
-      if(kind!=='down')return false;
-      const node=findNode(x,y,true);
-      // Old slider leaves remain passthrough. Official model sliders declare
-      // drag geometry, own the complete stream, and never send world pointers.
-      // Decorative leaves do not obscure semantic controls underneath them.
-      if(!node)return false;
-      if(dragNode(node)){
-        if(node.drag.enabled===false||sliderOwners.has(node.id)){captured.set(pointerId,{id:node.id,action:null});return true;}
-        const ratio=sliderRatio(node.drag,x,y);captured.set(pointerId,{id:node.id,drag:node.drag,ratio,signature:dragSignature(node)});sliderOwners.set(node.id,pointerId);
-        onSlider({id:node.id,phase:'start',ratio});return true;
-      }
-      const action=actionNode(node)?node.action:null;captured.set(pointerId,{id:node.id,action});
-      if(action){const count=holds.get(action)??0;holds.set(action,count+1);if(!count)onAction({action,phase:'down',nodeId:node.id,pointerId});}
-      return true;
+    // share(kind) runs for each event of a press held by an input_region with share_pointer, until the press ends, also
+    // when the region leaves the tree meanwhile: the host then moves the game's pointer with it.
+    pointer(event){
+      const id=event.pointerId??0,before=captured.get(id)?.shared,owned=route(event);
+      if(before||captured.get(id)?.shared)event.share?.(event.kind);
+      return owned;
     },
     releaseAll(){for(const id of [...captured.keys()]){release(id,'cancel');released.add(id);}},
     hitTest(x,y){const n=findNode(x,y,true)??findNode(x,y,false);return n?{nodeId:n.id,action:actionNode(n)?n.action:null,...(dragNode(n)?{kind:'slider',sliderDrag:true}:n.kind==='text_input'?{kind:'text_input'}:{})}:null;},

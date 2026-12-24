@@ -22,7 +22,7 @@ local surfaceFields: {[string]: Fields} = {
     image={kind=true,asset=true,fit=true,slice=true,alt=true,style=true},
 }
 local leafFields: {[string]: Fields} = {
-    input_region={id=true,action=true},
+    input_region={id=true,action=true,share_pointer=true},
     text_input={id=true,text=true,placeholder=true,max_length=true,focused=true,enabled=true,style=true},
     text={id=true,text=true,style=true},
     button={id=true,text=true,action=true,style=true},

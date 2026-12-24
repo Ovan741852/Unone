@@ -557,6 +557,8 @@ export type UiButtonNode = UiPlacement & {
 -- No paint/style/children; ordinary semantic action and button capture lifetime.
 export type UiInputRegionNode = UiPlacement & {
     read kind: "input_region", read id: string, read action: string,
+    -- true: the captured press also reaches input.isPointerDown and the pointer positions, so it can start a drag.
+    read share_pointer: boolean?,
 }
 export type UiTextInputNode = UiPlacement & {
     read kind: "text_input", read id: string, read text: string?, read placeholder: string?, read max_length: number?,
@@ -678,7 +680,7 @@ export type UiComponentTextProps = UiPlacement & {
     read id: string, read text: string?, read style: UiStyle?,
 }
 export type UiComponentInputRegionProps = UiPlacement & {
-    read id: string, read action: string,
+    read id: string, read action: string, read share_pointer: boolean?,
 }
 export type UiComponentTextInputProps = UiPlacement & {
     read id: string, read text: string?, read placeholder: string?, read max_length: number?,

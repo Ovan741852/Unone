@@ -14,7 +14,14 @@ fn is_false(value: &bool) -> bool {
 pub enum UiNode {
     /// Nonvisual action/capture leaf using ordinary button boundaries and lifetime.
     #[serde(rename = "input_region")]
-    InputRegion { id: String, rect: UiRect, action: String },
+    InputRegion {
+        id: String,
+        rect: UiRect,
+        action: String,
+        /// The press that this leaf captures also moves the game's pointer.
+        #[serde(skip_serializing_if = "is_false")]
+        share_pointer: bool,
+    },
     #[serde(rename = "text_input")]
     TextInput {
         id: String,
