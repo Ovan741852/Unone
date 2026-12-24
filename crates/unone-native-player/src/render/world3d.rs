@@ -9,6 +9,7 @@ use super::{
     Gpu, R, Stats,
     batches::{Batch, Batches, LodCache, RECORD_BYTES, entity_instance},
     meshes::Meshes,
+    scene2d::Scene2d,
     scene_pass::ScenePass,
     textures::Textures,
 };
@@ -254,10 +255,18 @@ impl World3d {
         }
     }
 
-    /// The sun's shadows, then the sky, the batches and the particles into
-    /// `color` over `depth`. With `scene_visible` off (the world hidden or the
+    /// The sun's shadows, then the sky, the batches, the runtime meshes of
+    /// `scene` and the particles into `color` over `depth`. With `scene_visible` off (the world hidden or the
     /// declared scene pass disabled) the pass only clears.
-    pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: wgpu::RenderPassColorAttachment<'_>, depth: &wgpu::TextureView, scene_visible: bool, stats: &mut Stats) {
+    pub(super) fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: wgpu::RenderPassColorAttachment<'_>,
+        depth: &wgpu::TextureView,
+        scene: &Scene2d,
+        scene_visible: bool,
+        stats: &mut Stats,
+    ) {
         let lighting = &self.pass.lighting;
         if lighting.shadows && scene_visible {
             self.draw_shadows(encoder);
@@ -305,9 +314,11 @@ impl World3d {
                 stats.lod_counts[b.lod] += b.count as u64;
                 stats.draws += 1;
             }
-            // Particles draw with the camera group bound above.
+            scene.draw_world(&mut pass, false, stats);
+            pass.set_bind_group(0, &self.pass.camera_group, &[]);
             self.particles.draw(&mut pass);
             stats.draws += self.particles.draw_calls();
+            scene.draw_world(&mut pass, true, stats);
         }
     }
 }

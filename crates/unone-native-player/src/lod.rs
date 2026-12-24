@@ -103,6 +103,26 @@ impl View {
             10000.,
         ]
     }
+    /// View then projection by column, as GLSL reads them in the Web player: looking along -z, depth from -1 to 1.
+    pub fn matrices(&self) -> [f32; 32] {
+        let [.., near, _, _, _, far] = self.uniform();
+        let mut m = [0.; 32];
+        let back = self.f.map(|x| -x);
+        for (row, axis) in [self.r, self.u, back].into_iter().enumerate() {
+            for column in 0..3 {
+                m[column * 4 + row] = axis[column];
+                m[12 + row] -= axis[column] * self.position[column];
+            }
+        }
+        m[15] = 1.;
+        (m[16], m[21]) = (1. / (self.tan * self.aspect), 1. / self.tan);
+        (m[26], m[27], m[30]) = (-(far + near) / (far - near), -1., -2. * far * near / (far - near));
+        m
+    }
+    /// How far `p` is ahead of the camera.
+    pub fn depth(&self, p: [f32; 3]) -> f32 {
+        (0..3).map(|n| (p[n] - self.position[n]) * self.f[n]).sum()
+    }
     pub fn intersects(&self, p: [f32; 3], radius: f32) -> bool {
         let d = std::array::from_fn::<_, 3, _>(|n| p[n] - self.position[n]);
         let dot = |v: [f32; 3]| (0..3).map(|n| d[n] * v[n]).sum::<f32>();
@@ -125,6 +145,27 @@ mod view_tests {
         assert!(v.intersects([0.; 3], 1.));
         assert!(!v.intersects([1000., 0., 0.], 1.));
         assert!(!v.intersects([0., 0., 30.], 1.));
+    }
+    #[test]
+    fn the_matrices_place_a_point_where_render_wgsl_does() {
+        let camera = serde_json::json!({"position":{"x":3,"y":8,"z":10},"target":{"x":1,"y":0,"z":-2},"fov_degrees":40});
+        let c = serde_json::from_value(camera).unwrap();
+        let v = View::new(&c, 0.5);
+        let m = v.matrices();
+        let times = |m: &[f32], p: [f32; 4]| -> [f32; 4] {
+            std::array::from_fn(|row| (0..4).map(|column| m[column * 4 + row] * p[column]).sum())
+        };
+        for p in [[1., 0., -2.], [4., 1., -30.], [-2., 3., 5.]] {
+            let clip = times(&m[16..], times(&m[..16], [p[0], p[1], p[2], 1.]));
+            let d: [f32; 3] = std::array::from_fn(|n| p[n] - v.position[n]);
+            let dot = |a: [f32; 3]| (0..3).map(|n| d[n] * a[n]).sum::<f32>();
+            let depth = dot(v.f);
+            // The vertex stage of render.wgsl, whose depth runs from 0 to 1 (unone_place turns the one into the other).
+            let world = [dot(v.r) / (v.tan * v.aspect), dot(v.u) / v.tan, (10000. * depth - 1000.) / 9999.9, depth];
+            let placed = [clip[0], clip[1], (clip[2] + clip[3]) * 0.5, clip[3]];
+            assert!(placed.iter().zip(world).all(|(a, b)| (a - b).abs() < 2e-5 * depth), "{placed:?} {world:?}");
+            assert!((v.depth(p) - depth).abs() < 1e-5);
+        }
     }
     #[test]
     fn vertical_camera_has_nonzero_basis() {

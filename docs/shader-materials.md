@@ -7,8 +7,8 @@ and disposal. A request for custom shaders does not require `renderer_mode:
 "custom"` or game-owned WebGL/OpenGL calls.
 
 The interface targets 2D sprite materials and runtime `api.geometry3d` meshes in
-the official WebGL renderer and the native player (meshes there with the 2D
-camera only, see [Native players](#native-players)); meshes may add a vertex stage and per-vertex inputs
+the official WebGL renderer and the native player (see
+[Native players](#native-players)); meshes may add a vertex stage and per-vertex inputs
 (see [Mesh materials](#mesh-materials-and-the-vertex-stage)). It does not apply
 to mesh assets, instance batches, particle materials or arbitrary full-screen
 post-processing. The WebGPU renderer rejects active shader assignments rather
@@ -91,10 +91,14 @@ construct that naga does not read stops the export and names the material.
 Uniform defaults, `setUniform`, a prepared sprite's own uniforms,
 `unone_time` and `unone_frame` work alike.
 
+A `float` sampler reads an image asset there too, with `texture`, `textureLod`,
+`textureGrad`, `texelFetch` and `textureSize`. Name the sampler in the call
+itself: a sampler cannot be handed to a function of your own.
+
 Not on native players yet, each refused with its code instead of drawn
-differently: `samplers` (`HOST_SHADER_UNSUPPORTED`), and meshes or effects in
-a scene with `camera3d` (`HOST_GEOMETRY3D_UNSUPPORTED`,
-`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
+differently: `int` samplers (`HOST_SHADER_UNSUPPORTED`), data textures
+(`HOST_DATA_TEXTURE_UNSUPPORTED`), and effects in a scene with `camera3d`
+(`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
 player does with `bloom`; without `bloom`, half-transparent edges look a
 little different on the Web.
 

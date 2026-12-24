@@ -245,7 +245,7 @@ impl Effects2d {
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &EffectDraw, programs: &Programs, stats: &mut Stats) {
         let part = &self.parts[draw.part];
         pass.set_pipeline(&draw.pipeline);
-        programs.bind(pass, draw.block);
+        programs.bind(pass, draw.block, false);
         pass.set_bind_group(2, &*draw.picture, &[]);
         pass.set_bind_group(3, self.group.as_ref().expect("bound in prepare"), &[]);
         pass.set_vertex_buffer(0, part.vertices.get().slice(..));

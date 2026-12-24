@@ -215,8 +215,9 @@ standard projection chunk of world materials (meshes, terrain, mesh entities,
 instances), so custom shaders that do not use it are not bent. A rect cannot
 yet combine with bloom or a declared render pipeline (`CAMERA_RECT_UNSUPPORTED`).
 Shader meshes compile their stages in the official WebGL2 player. The native
-player draws meshes, with their shaders, in scenes with the 2D camera. It
-rejects meshes with `camera3d` and screen billboards
+player draws meshes, with their shaders, with the 2D camera and with
+`camera3d`; there, meshes that blend are painted over the scene's particles
+unless their `order` is below 0. It rejects screen billboards
 (`HOST_GEOMETRY3D_UNSUPPORTED`), and a curved,
 rect or left-handed camera (`HOST_CAMERA_PROJECTION_UNSUPPORTED`) instead of
 drawing them differently.

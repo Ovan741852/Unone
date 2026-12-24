@@ -31,7 +31,7 @@ use pipeline::PipelineFrame;
 pub(crate) use pipeline::srgb_to_linear;
 use post::PostChain;
 pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
-use scene2d::Scene2d;
+use scene2d::{Scene2d, Space};
 use scene_pass::ScenePass;
 use stats::Stats;
 use textures::{TextureResidency, Textures, solid_texture};
@@ -45,7 +45,7 @@ pub struct Renderer {
     textures: Textures,
     residency: TextureResidency,
     world: World3d,
-    /// Sprites, and in 2D scenes runtime meshes and timed effects between them.
+    /// Sprites, runtime meshes, and in 2D scenes timed effects between them.
     scene: Scene2d,
     /// Bloom, tone, grade, fog, vignette and FXAA. Present when presentation
     /// "bloom": true, or once a declared render pipeline first asks for a
@@ -280,7 +280,7 @@ impl Renderer {
             self.stats.begin_prepare();
             self.stats.lod_ms=0.;
             self.world.hide();
-            return self.prepare_sprites(s);
+            return self.prepare_scene(s, Space::Hidden);
         }
         self.world.forget_removed_heightfields(s);
         let Some(camera) = &s.camera3d else {
@@ -288,7 +288,7 @@ impl Renderer {
         };
         self.is_2d = false;
         self.stats.begin_prepare();
-        self.prepare_sprites(s)?;
+        self.prepare_scene(s, Space::World(crate::lod::View::new(camera, self.gpu.aspect())))?;
         self.world.prepare(&self.gpu, s, camera, &self.textures, &mut self.stats)
     }
 
@@ -300,11 +300,11 @@ impl Renderer {
         self.stats.begin_prepare();
         self.stats.lod_ms = 0.;
         self.world.clear_rows();
-        self.prepare_sprites(s)
+        self.prepare_scene(s, Space::Flat)
     }
 
-    fn prepare_sprites(&mut self, s: &WorldSnapshot) -> R<()> {
-        self.scene.prepare(&self.gpu, s, &mut self.textures, &self.residency, self.is_2d, &mut self.stats)
+    fn prepare_scene(&mut self, s: &WorldSnapshot, space: Space) -> R<()> {
+        self.scene.prepare(&self.gpu, s, &mut self.textures, &self.residency, space, &mut self.stats)
     }
 
     fn prepare_ui(&mut self, s: &WorldSnapshot, package: &Package) -> R<()> {
@@ -380,7 +380,7 @@ impl Renderer {
 
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.config.format)));
-        self.world.draw(encoder, color, self.targets.pass_depth(), self.scene_visible(), &mut self.stats);
+        self.world.draw(encoder, color, self.targets.pass_depth(), &self.scene, self.scene_visible(), &mut self.stats);
         self.targets.resolve_depth(encoder);
     }
 

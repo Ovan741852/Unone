@@ -1,8 +1,9 @@
-//! What a scene draws besides its 3D world: sprites, and with the 2D camera runtime meshes and timed effects between
-//! them, in the Web player's order.
+//! What a scene draws besides its 3D world's own meshes: sprites, runtime meshes and timed effects, in the Web player's
+//! order. With the 3D camera the runtime meshes are part of the world pass, and effects are not drawn yet.
 use unone_engine::WorldSnapshot;
 use unone_shader::Draw;
 
+use crate::lod::View;
 use super::{
     Gpu, R, Stats,
     effects2d::{self, EffectDraw, Effects2d},
@@ -41,6 +42,15 @@ pub(super) struct Item {
     pub(super) kind: Kind,
 }
 
+/// Who sees this frame's scene.
+#[derive(Clone, Copy)]
+pub(super) enum Space {
+    Flat,
+    World(View),
+    /// The projected world hides it: only sprites.
+    Hidden,
+}
+
 /// What preparing one frame works with.
 pub(super) struct Frame<'a> {
     pub(super) gpu: &'a Gpu,
@@ -48,6 +58,8 @@ pub(super) struct Frame<'a> {
     pub(super) programs: &'a mut Programs,
     pub(super) items: &'a mut Vec<Item>,
     pub(super) stats: &'a mut Stats,
+    /// The 3D camera; None for the 2D one.
+    pub(super) view: Option<View>,
     born: &'a mut u64,
 }
 
@@ -65,6 +77,8 @@ pub(super) struct Scene2d {
     effects: Effects2d,
     programs: Programs,
     items: Vec<Item>,
+    /// The meshes the 3D camera sees, drawn in the world pass.
+    world_items: Vec<Item>,
     /// Meshes and effects made so far.
     born: u64,
     /// This frame has the 2D camera, and so a depth buffer.
@@ -81,32 +95,40 @@ impl Scene2d {
             programs: Programs::new(gpu, texture_layout, &tables, samples),
             effects: Effects2d::new(gpu, tables),
             items: Vec::new(),
+            world_items: Vec::new(),
             born: 0,
             is_2d: false,
         }
     }
 
-    /// Lay out this frame's items and upload what changed. Without `is_2d`, only the sprites.
+    /// Lay out this frame's items and upload what changed. Effects need the 2D camera.
     pub(super) fn prepare(
         &mut self,
         gpu: &Gpu,
         s: &WorldSnapshot,
         textures: &mut Textures,
         residency: &TextureResidency,
-        is_2d: bool,
+        space: Space,
         stats: &mut Stats,
     ) -> R<()> {
-        self.is_2d = is_2d;
+        self.is_2d = matches!(space, Space::Flat);
+        let view = if let Space::World(view) = space { Some(view) } else { None };
         self.items.clear();
-        self.programs.begin(gpu, s);
+        self.world_items.clear();
+        self.programs.begin(gpu, s, view.as_ref());
         self.sprites.prepare(gpu, s, textures, residency, stats)?;
         self.sprite_items(gpu, s)?;
-        let Self { meshes, effects, programs, items, born, .. } = self;
-        if is_2d {
-            let mut frame = Frame { gpu, textures, programs, items, stats, born };
-            effects.prepare(s, &mut frame)?;
-            meshes.prepare(s, &mut frame)?;
+        let Self { meshes, effects, programs, items, world_items, born, .. } = self;
+        match space {
+            Space::Flat => {
+                let mut frame = Frame { gpu, textures, programs, items, stats, view, born };
+                effects.prepare(s, &mut frame)?;
+                meshes.prepare(s, &mut frame)?;
+            }
+            Space::World(_) => meshes.prepare(s, &mut Frame { gpu, textures, programs, items: world_items, stats, view, born })?,
+            Space::Hidden => {}
         }
+        self.world_items.sort_by(|a, b| a.order.cmp(&b.order));
         // Stable: sprites of one layer keep the order they were laid out in.
         self.items.sort_by(|a, b| a.order.cmp(&b.order));
         join_sprites(&mut self.items);
@@ -141,6 +163,18 @@ impl Scene2d {
         Ok(())
     }
 
+    /// The runtime meshes the 3D camera sees, into the world pass: the solid ones and those of an order below 0, or the
+    /// others, which are painted over the particles.
+    pub(super) fn draw_world(&self, pass: &mut wgpu::RenderPass<'_>, over_particles: bool, stats: &mut Stats) {
+        let split = self.world_items.partition_point(|item| !item.order.over || item.order.order < 0);
+        let items = if over_particles { &self.world_items[split..] } else { &self.world_items[..split] };
+        for item in items {
+            if let Kind::Mesh(draw) = &item.kind {
+                self.meshes.draw(pass, draw, &self.programs, true, stats);
+            }
+        }
+    }
+
     /// Draw the items into `color`, or only begin the pass when the declared pipeline's scene pass is off. `depth` is
     /// the 2D pass's own: cleared here and not read afterwards.
     pub(super) fn draw(
@@ -170,7 +204,7 @@ impl Scene2d {
         for item in &self.items {
             match &item.kind {
                 Kind::Sprites(draw) => self.sprites.draw(&mut pass, draw, textures, &self.programs, self.is_2d, stats),
-                Kind::Mesh(draw) => self.meshes.draw(&mut pass, draw, &self.programs, stats),
+                Kind::Mesh(draw) => self.meshes.draw(&mut pass, draw, &self.programs, false, stats),
                 Kind::Effect(draw) => self.effects.draw(&mut pass, draw, &self.programs, stats),
             }
         }

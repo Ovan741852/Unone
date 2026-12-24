@@ -1,4 +1,5 @@
-//! `api.geometry3d` meshes in scenes with the 2D camera: buffers kept per mesh and written again only when it changes.
+//! `api.geometry3d` meshes, seen by the 2D camera or the 3D one: buffers kept per mesh and written again only when it
+//! changes.
 use std::{collections::BTreeMap, sync::Arc};
 
 use unone_engine::{GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Transform3DData, WorldSnapshot};
@@ -19,9 +20,9 @@ struct Mesh {
     copies: Retained,
     copy_count: u32,
     placed: Placed,
-    /// The middle of the mesh's own vertices, and the height of the middle of all its copies.
+    /// The middle of the mesh's own vertices, and of all its copies' middles.
     middle: [f32; 3],
-    height: f32,
+    center: [f32; 3],
     /// When this mesh was made, among meshes and effects.
     born: u64,
 }
@@ -44,18 +45,12 @@ pub(super) struct MeshDraw {
     id: String,
     pipeline: Arc<wgpu::RenderPipeline>,
     picture: Arc<wgpu::BindGroup>,
+    /// What the material's samplers read.
+    samplers: Option<Arc<wgpu::BindGroup>>,
     block: u32,
 }
 
 pub(super) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
-    if s.geometry3d.is_empty() {
-        return Ok(());
-    }
-    if s.camera3d.is_some() {
-        return Err("HOST_GEOMETRY3D_UNSUPPORTED: native players draw api.geometry3d meshes with the 2D camera only so far; \
-            export Web for a scene with camera3d"
-            .into());
-    }
     match s.geometry3d.iter().find(|(_, mesh)| mesh.material.billboard == Geometry3DBillboard::Screen) {
         Some((id, _)) => {
             Err(format!("HOST_GEOMETRY3D_UNSUPPORTED: mesh '{id}' is a screen billboard, which native players do not draw yet; export Web"))
@@ -70,13 +65,6 @@ impl Meshes2d {
         self.meshes.retain(|id, _| s.geometry3d.contains_key(id));
         for (id, source) in &s.geometry3d {
             let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
-            if !source.visible {
-                continue;
-            }
-            mesh.sync(source, frame);
-            if mesh.copy_count == 0 {
-                continue;
-            }
             let m = &source.material;
             let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
             let material = material.transpose()?;
@@ -87,24 +75,43 @@ impl Meshes2d {
                 double_sided: m.double_sided,
                 depth: true,
             };
+            // Built before its first copy is seen, so that the first shot of a game does not wait for its program.
+            let pipeline = frame.programs.pipeline(frame.gpu, &look, material)?;
+            if !source.visible {
+                continue;
+            }
+            mesh.sync(source, frame);
+            if mesh.copy_count == 0 {
+                continue;
+            }
             let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
+            let samplers = match material.filter(|material| !material.samplers.is_empty()) {
+                Some(material) => Some(frame.textures.material_group(frame.gpu, material)?),
+                None => None,
+            };
             let draw = Draw { alpha_cutoff: cutoff(m.blend, m.alpha_cutoff), ..Default::default() };
+            // What is farther from the camera comes first; the 2D camera looks down from above.
+            let height = frame.view.map_or(mesh.center[2], |view| -view.depth(mesh.center));
             let draw = MeshDraw {
                 id: id.clone(),
-                pipeline: frame.programs.pipeline(frame.gpu, &look, material)?,
+                pipeline,
                 picture: picture.ok_or_else(|| format!("NATIVE_GEOMETRY3D_TEXTURE_MISSING: mesh '{id}'"))?,
+                samplers,
                 block: frame.programs.block(draw, material, |_| None),
             };
-            frame.items.push(Item { order: Order::new(m.blend, m.order, mesh.height, mesh.born), kind: Kind::Mesh(draw) });
+            frame.items.push(Item { order: Order::new(m.blend, m.order, height, mesh.born), kind: Kind::Mesh(draw) });
         }
         Ok(())
     }
 
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &MeshDraw, programs: &Programs, stats: &mut Stats) {
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &MeshDraw, programs: &Programs, in_3d: bool, stats: &mut Stats) {
         let mesh = &self.meshes[&draw.id];
         pass.set_pipeline(&draw.pipeline);
-        programs.bind(pass, draw.block);
+        programs.bind(pass, draw.block, in_3d);
         pass.set_bind_group(2, &*draw.picture, &[]);
+        if let Some(samplers) = &draw.samplers {
+            pass.set_bind_group(3, &**samplers, &[]);
+        }
         pass.set_vertex_buffer(0, mesh.vertices.get().slice(..));
         pass.set_vertex_buffer(1, mesh.copies.get().slice(..));
         pass.set_index_buffer(mesh.indices.get().slice(..), wgpu::IndexFormat::Uint32);
@@ -126,7 +133,7 @@ impl Mesh {
             copy_count: 0,
             placed: Placed::Nothing,
             middle: [0.; 3],
-            height: 0.,
+            center: [0.; 3],
             born,
         }
     }
@@ -157,7 +164,7 @@ impl Mesh {
             self.copies.write(frame.gpu, wgpu::BufferUsages::VERTEX, bytes, frame.stats);
             self.copy_count = (bytes.len() / GEOMETRY3D_INSTANCE_BYTES) as u32;
         }
-        self.height = height(bytes, self.middle);
+        self.center = center(bytes, self.middle);
         self.placed = placed;
     }
 }
@@ -179,13 +186,18 @@ fn middle(vertices: &[u8], stride: usize) -> [f32; 3] {
     if low[0] > high[0] { [0.; 3] } else { std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5) }
 }
 
-/// Halfway between the lowest and highest copy's middle: what equal orders are sorted by.
-fn height(copies: &[u8], middle: [f32; 3]) -> f32 {
-    let (low, high) = copies.chunks_exact(GEOMETRY3D_INSTANCE_BYTES).fold((f32::MAX, f32::MIN), |(low, high), copy| {
-        let height = middle[0] * float(copy, 2) + middle[1] * float(copy, 5) + middle[2] * float(copy, 8) + float(copy, 11);
-        (low.min(height), high.max(height))
-    });
-    if low > high { 0. } else { (low + high) * 0.5 }
+/// The middle of the box around the copies' middles: what equal orders are sorted by.
+fn center(copies: &[u8], middle: [f32; 3]) -> [f32; 3] {
+    let mut low = [f32::MAX; 3];
+    let mut high = [f32::MIN; 3];
+    for copy in copies.chunks_exact(GEOMETRY3D_INSTANCE_BYTES) {
+        for axis in 0..3 {
+            let at = (0..3).map(|n| middle[n] * float(copy, 3 * n + axis)).sum::<f32>() + float(copy, 9 + axis);
+            low[axis] = low[axis].min(at);
+            high[axis] = high[axis].max(at);
+        }
+    }
+    if low[0] > high[0] { [0.; 3] } else { std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5) }
 }
 
 /// Transforms as `setInstances` packs its copies: three axes, place, tint and opacity. The rotation is three.js's
@@ -236,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn equal_orders_sort_by_the_middle_height_of_all_copies() {
+    fn equal_orders_sort_by_the_middle_of_all_copies() {
         let mut vertices = Vec::new();
         for z in [0f32, 2.] {
             let vertex: Vec<f32> = [5., 6., z].into_iter().chain([0.; 6]).collect();
@@ -244,6 +256,7 @@ mod tests {
         }
         assert_eq!(middle(&vertices, 36), [5., 6., 1.]);
         let copies = copies(&[at([0.; 3])], &[]);
-        assert_eq!(height(bytemuck::cast_slice(&copies), [5., 6., 1.]), 7.);
+        let near = center(bytemuck::cast_slice(&copies), [5., 6., 1.]).iter().zip([11., 20., 7.]).all(|(a, b)| (a - b).abs() < 1e-5);
+        assert!(near);
     }
 }

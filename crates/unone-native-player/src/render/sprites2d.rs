@@ -147,7 +147,7 @@ impl Sprites2d {
         match &draw.material {
             Some((pipeline, block)) => {
                 pass.set_pipeline(pipeline);
-                programs.bind(pass, *block);
+                programs.bind(pass, *block, false);
                 pass.set_bind_group(2, picture, &[]);
             }
             None => {

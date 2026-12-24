@@ -2,7 +2,11 @@
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 
 use wgpu::util::DeviceExt;
-use unone_engine::{Geometry3DAddress, Geometry3DFilter, PresentationResourceInput, SpriteResourcePlan, SpriteResourcePlanUpdate, WorldSnapshot};
+use unone_engine::{
+    Geometry3DAddress, Geometry3DFilter, PresentationResourceInput, ShaderMaterialDefinition, ShaderTextureSource, SpriteResourcePlan,
+    SpriteResourcePlanUpdate, WorldSnapshot,
+};
+use unone_shader::SAMPLER_ROWS;
 
 use crate::{Package, asset_groups::{AssetGroups, Fetched}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
 use super::{Gpu, R, assets::indexed_texture, decode_ahead::DecodeAhead, texture_decode::{Pixels, read_texture}};
@@ -42,6 +46,9 @@ pub(super) struct Textures {
     views: BTreeMap<String, (wgpu::TextureView, wgpu::Buffer)>,
     /// Resident textures as meshes and effects read them; the empty id is plain white.
     sampled: HashMap<(String, u8), Arc<wgpu::BindGroup>>,
+    /// What the samplers of materials read, by the textures in the samplers' order; the empty id is a texture of zeros.
+    materials: HashMap<Vec<String>, Arc<wgpu::BindGroup>>,
+    zeros: Option<Uploaded>,
     /// GPU bytes of each resident texture.
     bytes: BTreeMap<String, u64>,
     /// GPU bytes of every texture whose size is known, resident or not.
@@ -100,6 +107,8 @@ impl Textures {
             bound: BTreeMap::new(),
             views: BTreeMap::new(),
             sampled: HashMap::new(),
+            materials: HashMap::new(),
+            zeros: None,
             bytes: BTreeMap::new(),
             estimates: BTreeMap::new(),
             dims: BTreeMap::new(),
@@ -199,6 +208,7 @@ impl Textures {
         self.bound.retain(|id, _| needed.contains(id));
         self.views.retain(|id, _| needed.contains(id));
         self.sampled.retain(|(id, _), _| id.is_empty() || needed.contains(id));
+        self.materials.retain(|ids, _| ids.iter().all(|id| id.is_empty() || needed.contains(id)));
         self.bytes.retain(|id, _| needed.contains(id));
     }
 
@@ -221,6 +231,30 @@ impl Textures {
         };
         self.sampled.insert(key, group.clone());
         Some(group)
+    }
+
+    /// Group 3 of a material with samplers, each read nearest and clamped as the Web player reads it.
+    pub(super) fn material_group(&mut self, gpu: &Gpu, material: &ShaderMaterialDefinition) -> R<Arc<wgpu::BindGroup>> {
+        let key: Vec<String> = material.samplers.values().map(|sampler| match &sampler.source {
+            Some(ShaderTextureSource::Asset(id)) => id.clone(),
+            _ => String::new(),
+        }).collect();
+        if let Some(group) = self.materials.get(&key) {
+            return Ok(group.clone());
+        }
+        let zeros = self.zeros.get_or_insert_with(|| {
+            upload(&gpu.device, &gpu.queue, &self.layout, &Pixels::rgba((1, 1), vec![0; 4]), [Some("native-unbound-sampler"); 2])
+        });
+        let mut read = Vec::new();
+        for id in &key {
+            read.push(match id.as_str() {
+                "" => (&zeros.view, &zeros.rows),
+                id => self.views.get(id).map(|(view, rows)| (view, rows)).ok_or_else(|| format!("SHADER_TEXTURE_MISSING: {id}"))?,
+            });
+        }
+        let group = sampler_group(gpu, &read);
+        self.materials.insert(key, group.clone());
+        Ok(group)
     }
 }
 
@@ -302,6 +336,11 @@ impl TextureResidency {
         needed.extend(s.heightfields.values().map(|field| field.definition().texture.clone()));
         needed.extend(self.particle.iter().cloned());
         needed.extend(s.geometry3d.values().filter_map(|mesh| mesh.texture.clone()));
+        let materials = s.geometry3d.values().filter_map(|mesh| s.shader_materials.get(mesh.material.shader.as_deref()?));
+        needed.extend(materials.flat_map(|material| material.samplers.values()).filter_map(|sampler| match &sampler.source {
+            Some(ShaderTextureSource::Asset(id)) => Some(id.clone()),
+            _ => None,
+        }));
         needed.extend(s.fx_kinds.values().flat_map(|kind| kind.parts.values()).filter_map(|part| part.texture.clone()));
         needed
     }
@@ -338,6 +377,46 @@ fn recent(idle: &BTreeMap<String, u64>, bytes: &BTreeMap<String, u64>, limit: u6
     order.into_iter()
         .take_while(|(id, _)| { used += bytes.get(*id).copied().unwrap_or(0); used <= limit })
         .map(|(id, _)| id.clone()).collect()
+}
+
+/// Group 3 of materials with `count` samplers (unone-shader): a texture and a sampler each, then their row orders.
+pub(super) fn sampler_layout(device: &wgpu::Device, count: usize) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty, count: None };
+    let mut entries: Vec<_> = (0..count as u32).flat_map(|i| [
+        entry(2 * i, wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        }),
+        entry(2 * i + 1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+    ]).collect();
+    entries.push(entry(SAMPLER_ROWS, wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32),
+    }));
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("native-material-samplers"), entries: &entries })
+}
+
+/// The pictures of a material's samplers. Each one's row order is copied out of the buffer made with it.
+fn sampler_group(gpu: &Gpu, pictures: &[(&wgpu::TextureView, &wgpu::Buffer)]) -> Arc<wgpu::BindGroup> {
+    let device = &gpu.device;
+    let rows = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("native-sampler-rows"), size: 32, mapped_at_creation: false,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    for (i, (_, row)) in pictures.iter().enumerate() {
+        encoder.copy_buffer_to_buffer(row, 0, &rows, 4 * i as u64, 4);
+    }
+    gpu.queue.submit([encoder.finish()]);
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+    let mut entries: Vec<_> = pictures.iter().zip(0u32..).flat_map(|((view, _), i)| [
+        wgpu::BindGroupEntry { binding: 2 * i, resource: wgpu::BindingResource::TextureView(view) },
+        wgpu::BindGroupEntry { binding: 2 * i + 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+    ]).collect();
+    entries.push(wgpu::BindGroupEntry { binding: SAMPLER_ROWS, resource: rows.as_entire_binding() });
+    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("native-material-samplers"), layout: &sampler_layout(device, pictures.len()), entries: &entries,
+    }))
 }
 
 fn texture_group(
@@ -392,7 +471,7 @@ fn upload(
         offset: 0, bytes_per_row: Some(width.div_ceil(block) * block_bytes), rows_per_image: Some(height.div_ceil(block)),
     }, size);
     let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("texture-rows"), usage: wgpu::BufferUsages::UNIFORM,
+        label: Some("texture-rows"), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_SRC,
         contents: bytemuck::cast_slice(&[f32::from(u8::from(pixels.bottom_row_first)), 0., 0., 0.]),
     });
     let view = texture.create_view(&Default::default());

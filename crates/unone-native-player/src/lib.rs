@@ -453,7 +453,7 @@ mod telemetry_tests {
     }
 
     #[test]
-    fn runtime_meshes_and_effects_are_admitted_with_the_2d_camera_only() {
+    fn runtime_meshes_are_admitted_with_either_camera() {
         let runtime=unone_engine::EngineRuntime::load_source("mesh-admission","main.luau",
             "return {start=function()end,update=function()end}",None).unwrap();
         let mut snapshot=runtime.observe();
@@ -465,7 +465,7 @@ mod telemetry_tests {
         assert_eq!(snapshot.geometry3d.len(),1);
         assert!(super::ensure_native_supported(&snapshot).is_ok());
         snapshot.camera3d=Some(serde_json::from_value(serde_json::json!({"position":{"x":0,"y":0,"z":5},"target":{"x":0,"y":0,"z":0}})).unwrap());
-        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("HOST_GEOMETRY3D_UNSUPPORTED:"));
+        assert!(super::ensure_native_supported(&snapshot).is_ok());
     }
 
     #[test]

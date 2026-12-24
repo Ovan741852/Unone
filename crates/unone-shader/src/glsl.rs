@@ -1,8 +1,8 @@
 //! The GLSL around a material's own functions, and its translation.
 use naga::{Module, ShaderStage, front::glsl, valid};
-use unone_engine::{ShaderInterpolation, ShaderMaterialDefinition, ShaderUniform};
+use unone_engine::{ShaderInterpolation, ShaderMaterialDefinition, ShaderSamplerType, ShaderUniform};
 
-use crate::{FIRST_ATTRIBUTE, FIRST_INSTANCE, FIRST_VARYING, fx_fragment};
+use crate::{FIRST_ATTRIBUTE, FIRST_INSTANCE, FIRST_VARYING, SAMPLER_ROWS, fx_fragment};
 
 pub(crate) const FRAME: &str =
     "layout(set=0,binding=0) uniform UnoneFrame{mat4 unone_view;mat4 unone_projection;vec4 unone_viewport;vec4 unone_clock;};
@@ -84,8 +84,43 @@ fn varyings(material: Option<&ShaderMaterialDefinition>, direction: &str) -> Str
         .collect()
 }
 
+/// Group 3 of a material with samplers: each one's picture and how it is read, then whether its rows are stored bottom
+/// first. Every way to read a sampler becomes a function of its own, because a picture may be stored either way up.
+fn samplers(material: Option<&ShaderMaterialDefinition>, stage: ShaderStage) -> String {
+    let Some(material) = material.filter(|m| !m.samplers.is_empty()) else { return String::new() };
+    let mut out = format!("layout(set=3,binding={SAMPLER_ROWS}) uniform UnoneSamplerRows{{vec4 unone_sampler_rows[2];}};\n");
+    for (i, name) in material.samplers.keys().enumerate() {
+        let read = format!("sampler2D(unone_image_{name},unone_reads_{name})");
+        let rows = format!("unone_sampler_rows[{}].{}", i / 4, ["x", "y", "z", "w"][i % 4]);
+        let at = format!("vec2(uv.x,mix(1.0-uv.y,uv.y,{rows}))");
+        // Only a fragment knows how fast its coordinates change.
+        let plain = if stage == ShaderStage::Fragment { format!("texture({read},{at})") } else { format!("textureLod({read},{at},0.0)") };
+        out.push_str(&format!(
+            "layout(set=3,binding={}) uniform texture2D unone_image_{name};
+layout(set=3,binding={}) uniform sampler unone_reads_{name};
+vec4 unone_texture_{name}(vec2 uv){{return {plain};}}
+vec4 unone_textureLod_{name}(vec2 uv,float lod){{return textureLod({read},{at},lod);}}
+vec4 unone_textureGrad_{name}(vec2 uv,vec2 dx,vec2 dy){{return textureGrad({read},{at},dx,dy);}}
+ivec2 unone_textureSize_{name}(int lod){{return textureSize({read},lod);}}
+vec4 unone_texelFetch_{name}(ivec2 p,int lod){{
+ int up=textureSize({read},lod).y-1-p.y;return texelFetch({read},ivec2(p.x,{rows}>0.5?p.y:up),lod);
+}}
+",
+            2 * i,
+            2 * i + 1,
+        ));
+    }
+    out
+}
+
+/// `(name,` at the start of `rest`, for one of the material's samplers: the name, and what follows the comma.
+fn sampler_argument<'a>(rest: &'a str, material: &ShaderMaterialDefinition) -> Option<(&'a str, &'a str)> {
+    let (name, after) = rest.trim_start().strip_prefix('(')?.split_once(',')?;
+    material.samplers.contains_key(name.trim()).then_some((name.trim(), after))
+}
+
 /// `source` with whole-word names of WebGL replaced by this interface's.
-fn adapted(source: &str) -> String {
+fn adapted(material: &ShaderMaterialDefinition, source: &str) -> String {
     let renamed = |word: &str| match word {
         "gl_FragCoord" => Some("unone_at"),
         "texture2D" => Some("unone_read"),
@@ -98,6 +133,18 @@ fn adapted(source: &str) -> String {
         let word = rest.find(|c| !part_of_word(c)).unwrap_or(rest.len());
         let end = if word == 0 { rest.find(part_of_word).unwrap_or(rest.len()) } else { word };
         let (piece, after) = rest.split_at(end);
+        let reads = match piece {
+            "texture" | "texture2D" => "texture",
+            "textureLod" | "textureGrad" | "textureSize" | "texelFetch" => piece,
+            _ => "",
+        };
+        if !reads.is_empty()
+            && let Some((name, after)) = sampler_argument(after, material)
+        {
+            out.push_str(&format!("unone_{reads}_{name}("));
+            rest = after;
+            continue;
+        }
         out.push_str(renamed(piece).unwrap_or(piece));
         rest = after;
     }
@@ -105,7 +152,7 @@ fn adapted(source: &str) -> String {
 }
 
 pub(crate) fn material_fragment(material: &ShaderMaterialDefinition) -> String {
-    adapted(&material.fragment)
+    adapted(material, &material.fragment)
 }
 
 pub(crate) fn translate(name: &str, stage: ShaderStage, source: &str) -> Result<Module, String> {
@@ -119,10 +166,12 @@ pub(crate) fn translate(name: &str, stage: ShaderStage, source: &str) -> Result<
 }
 
 fn unsupported(id: &str, material: &ShaderMaterialDefinition) -> Result<(), String> {
-    if material.samplers.is_empty() {
-        return Ok(());
+    match material.samplers.iter().find(|(_, sampler)| sampler.kind == ShaderSamplerType::Int) {
+        None => Ok(()),
+        Some((name, _)) => Err(format!(
+            "HOST_SHADER_UNSUPPORTED: material '{id}' declares the int sampler '{name}', which native players do not bind yet; export Web"
+        )),
     }
-    Err(format!("HOST_SHADER_UNSUPPORTED: material '{id}' declares samplers, which native players do not bind yet; export Web"))
 }
 
 /// The vertex stage of a sprite drawn with a material (the instances of `sprite.wgsl`).
@@ -157,7 +206,7 @@ pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>) -> R
     };
     let source = format!(
         "#version 450 core
-{FRAME}{}{PICTURE}layout(location=0) in vec2 unone_uv;
+{FRAME}{}{PICTURE}{}layout(location=0) in vec2 unone_uv;
 layout(location=1) in vec4 unone_color;
 {}layout(location=0) out vec4 unone_out;
 {shade}
@@ -166,6 +215,7 @@ void main(){{{FRAGMENT_START}
  if(unone_out.a<unone_draw.x)discard;
 }}",
         draw_block(material),
+        samplers(material, ShaderStage::Fragment),
         varyings(material, "in"),
     );
     translate(id, ShaderStage::Fragment, &source)
@@ -179,11 +229,12 @@ pub fn mesh_vertex(id: &str, material: Option<&ShaderMaterialDefinition>) -> Res
         .enumerate()
         .map(|(i, a)| format!("layout(location={}) in {} {};\n", FIRST_ATTRIBUTE as usize + i, vector(a.size.into()), a.name))
         .collect();
-    let vertex = material.and_then(|m| m.vertex.as_deref()).unwrap_or(DEFAULT_VERTEX);
+    let own = material.and_then(|m| m.vertex.as_deref().map(|vertex| adapted(m, vertex)));
+    let vertex = own.as_deref().unwrap_or(DEFAULT_VERTEX);
     let copy = |i: u32| FIRST_INSTANCE + i;
     let source = format!(
         "#version 450 core
-{FRAME}{}{VERTEX}{}layout(location=0) in vec3 position;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
+{FRAME}{}{}{VERTEX}{}layout(location=0) in vec3 position;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
 {attributes}layout(location={}) in vec3 unone_axis_x;layout(location={}) in vec3 unone_axis_y;layout(location={}) in vec3 unone_axis_z;
 layout(location={}) in vec3 unone_origin;layout(location={}) in vec4 unone_tint;
 {vertex}
@@ -193,6 +244,7 @@ void main(){{
  unone_place(unoneVertex(position,unone_model));
 }}",
         draw_block(material),
+        samplers(material, ShaderStage::Vertex),
         varyings(material, "out"),
         copy(0),
         copy(1),

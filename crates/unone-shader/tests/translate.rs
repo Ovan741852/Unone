@@ -45,8 +45,28 @@ fn an_error_names_the_material_and_the_line() {
     let broken = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return colour;}"}));
     let error = check("glow", &broken).unwrap_err();
     assert!(error.starts_with("SHADER_COMPILE_FAILED: glow\n") && error.contains("colour"), "{error}");
-    let sampled = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return color;}", "samplers": {"map": {}}}));
+    let sampled = material(serde_json::json!({
+        "fragment": "vec4 unoneShade(vec2 uv,vec4 color){return color;}", "samplers": {"map": {"type": "int"}}}));
     assert!(check("map", &sampled).unwrap_err().starts_with("HOST_SHADER_UNSUPPORTED: material 'map'"));
+}
+
+#[test]
+fn a_mesh_material_reads_its_samplers_in_both_stages() {
+    let m = material(serde_json::json!({
+        "vertex": "vec4 unoneVertex(vec3 position,mat4 model){float h=texture( heights , position.xy).r
+            +textureLod(heights,position.xy,0.0).g;
+            return unone_projection*unone_view*model*vec4(position.x,h,position.z,1.0);}",
+        "fragment": "vec3 lace(vec2 p){return textureGrad(foam,fract(p),dFdx(p),dFdy(p)).rgb;}
+            vec4 unoneShade(vec2 uv,vec4 color){vec2 size=vec2(textureSize(foam,0));
+            return vec4(lace(uv)+texture2D(foam,uv).rgb*texelFetch(foam,ivec2(uv*size),0).a,color.a);}",
+        "samplers": {"foam": {"source": {"asset": "texture://foam"}}, "heights": {}}}));
+    check("sea", &m).unwrap();
+    // In the order of their names: a picture and a way to read it each, then the rows.
+    let fragment = mesh_fragment("sea", Some(&m)).unwrap();
+    let mut bound: Vec<u32> =
+        fragment.global_variables.iter().filter_map(|(_, v)| v.binding.filter(|b| b.group == 3).map(|b| b.binding)).collect();
+    bound.sort_unstable();
+    assert_eq!(bound, [0, 1, 2, 3, unone_shader::SAMPLER_ROWS]);
 }
 
 #[test]

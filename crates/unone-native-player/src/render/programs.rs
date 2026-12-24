@@ -5,7 +5,8 @@ use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, Wor
 use unone_shader::{Draw, FIRST_ATTRIBUTE, FIRST_INSTANCE, FxDefines, naga::Module};
 use wgpu::VertexFormat;
 
-use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT};
+use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT, textures::sampler_layout};
+use crate::lod::View;
 
 /// The largest group 1 block: `Draw` and 32 vec4 uniforms, rounded up to an offset's alignment.
 const DRAW_WINDOW: u64 = 768;
@@ -64,13 +65,15 @@ pub(super) fn cutoff(blend: Geometry3DBlend, alpha_cutoff: f32) -> f32 {
 
 pub(super) struct Programs {
     samples: u32,
-    frame: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
+    /// The 2D camera and the 3D one, with the clock.
+    frames: [(wgpu::Buffer, wgpu::BindGroup); 2],
     draw_layout: wgpu::BindGroupLayout,
     draws: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     /// This frame's group 1 blocks, and what the buffer holds.
     blocks: Vec<u8>,
     uploaded: Vec<u8>,
+    /// Groups 0 to 2, for the layouts of materials with samplers.
+    groups: [wgpu::BindGroupLayout; 3],
     layout: wgpu::PipelineLayout,
     effect_layout: wgpu::PipelineLayout,
     /// The definition each material's pipelines were built from.
@@ -113,16 +116,19 @@ impl Programs {
         };
         let frame_layout = group_layout("native-shader-frame", false);
         let draw_layout = group_layout("native-shader-draw", true);
-        let frame = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("native-shader-frame"),
-            size: 160,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("native-shader-frame"),
-            layout: &frame_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
+        let frames = std::array::from_fn(|_| {
+            let frame = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("native-shader-frame"),
+                size: 160,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("native-shader-frame"),
+                layout: &frame_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
+            });
+            (frame, group)
         });
         let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -136,8 +142,8 @@ impl Programs {
             samples,
             layout: layout("native-shader-layout", &base),
             effect_layout: layout("native-fx-layout", &[base[0], base[1], base[2], Some(tables)]),
-            frame,
-            frame_group,
+            frames,
+            groups: [frame_layout, draw_layout.clone(), texture_layout.clone()],
             draw_layout,
             draws: None,
             blocks: Vec::new(),
@@ -147,14 +153,18 @@ impl Programs {
         }
     }
 
-    /// The camera and clock of this frame; forgets the last frame's draws.
-    pub(super) fn begin(&mut self, gpu: &Gpu, s: &WorldSnapshot) {
+    /// The cameras and clock of this frame; forgets the last frame's draws.
+    pub(super) fn begin(&mut self, gpu: &Gpu, s: &WorldSnapshot, view: Option<&View>) {
         self.blocks.clear();
         let (width, height) = (gpu.config.width as f32, gpu.config.height as f32);
         let view_height = (s.camera.view_height / s.camera.zoom).max(0.0001) as f32;
-        let mut frame = camera_2d(s.camera.position.x as f32, s.camera.position.y as f32, view_height, width / height.max(1.)).to_vec();
-        frame.extend([0., 0., width, height, s.time_seconds as f32, s.frame as f32, 0., 0.]);
-        gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+        let flat = camera_2d(s.camera.position.x as f32, s.camera.position.y as f32, view_height, width / height.max(1.));
+        for ((buffer, _), camera) in self.frames.iter().zip([Some(flat), view.map(View::matrices)]) {
+            let Some(camera) = camera else { continue };
+            let mut frame = camera.to_vec();
+            frame.extend([0., 0., width, height, s.time_seconds as f32, s.frame as f32, 0., 0.]);
+            gpu.queue.write_buffer(buffer, 0, bytemuck::cast_slice(&frame));
+        }
     }
 
     /// Keeps the uniforms of one draw; returns its offset for `bind`.
@@ -196,9 +206,9 @@ impl Programs {
         self.uploaded.clone_from(&self.blocks);
     }
 
-    /// Groups 0 and 1 for the draw `block` kept at `offset`.
-    pub(super) fn bind(&self, pass: &mut wgpu::RenderPass<'_>, offset: u32) {
-        pass.set_bind_group(0, &self.frame_group, &[]);
+    /// Groups 0 and 1 for the draw `block` kept at `offset`, seen by the 2D camera or by the 3D one.
+    pub(super) fn bind(&self, pass: &mut wgpu::RenderPass<'_>, offset: u32, in_3d: bool) {
+        pass.set_bind_group(0, &self.frames[usize::from(in_3d)].1, &[]);
         pass.set_bind_group(1, &self.draws.as_ref().expect("uploaded in prepare").1, &[offset]);
     }
 
@@ -240,9 +250,19 @@ impl Programs {
         let (vertex, fragment) = (module(vertex), module(fragment));
         let vertices = Vertices::of(look.shape, material);
         let write = look.blend == Blend::Replace;
+        let samplers = material.map_or(0, |m| m.samplers.len());
+        let sampled = (samplers > 0).then(|| {
+            let [a, b, c] = &self.groups;
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("native-shader-sampler-layout"),
+                bind_group_layouts: &[Some(a), Some(b), Some(c), Some(&sampler_layout(device, samplers))],
+                immediate_size: 0,
+            })
+        });
+        let layout = if matches!(look.shape, Shape::Effect(_)) { &self.effect_layout } else { sampled.as_ref().unwrap_or(&self.layout) };
         Ok(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(id),
-            layout: Some(if matches!(look.shape, Shape::Effect(_)) { &self.effect_layout } else { &self.layout }),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: &vertex,
                 entry_point: Some("main"),
