@@ -5,7 +5,7 @@ use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, Wor
 use unone_shader::{Draw, FIRST_ATTRIBUTE, FIRST_INSTANCE, FxDefines, naga::Module};
 use wgpu::VertexFormat;
 
-use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT, textures::sampler_layout};
+use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT, material_samplers::sampler_layout};
 use crate::lod::View;
 
 /// The largest group 1 block: `Draw` and 32 vec4 uniforms, rounded up to an offset's alignment.
@@ -250,12 +250,11 @@ impl Programs {
         let (vertex, fragment) = (module(vertex), module(fragment));
         let vertices = Vertices::of(look.shape, material);
         let write = look.blend == Blend::Replace;
-        let samplers = material.map_or(0, |m| m.samplers.len());
-        let sampled = (samplers > 0).then(|| {
+        let sampled = material.filter(|m| !m.samplers.is_empty()).map(|material| {
             let [a, b, c] = &self.groups;
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("native-shader-sampler-layout"),
-                bind_group_layouts: &[Some(a), Some(b), Some(c), Some(&sampler_layout(device, samplers))],
+                bind_group_layouts: &[Some(a), Some(b), Some(c), Some(&sampler_layout(device, material))],
                 immediate_size: 0,
             })
         });

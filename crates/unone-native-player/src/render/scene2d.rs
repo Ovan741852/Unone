@@ -116,6 +116,7 @@ impl Scene2d {
         self.items.clear();
         self.world_items.clear();
         self.programs.begin(gpu, s, view.as_ref());
+        textures.sync_data(gpu, s, stats);
         self.sprites.prepare(gpu, s, textures, residency, stats)?;
         self.sprite_items(gpu, s)?;
         let Self { meshes, effects, programs, items, world_items, born, .. } = self;

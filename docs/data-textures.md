@@ -51,5 +51,5 @@ texture before the tree that names it, keep its size, and write premultiplied
 alpha. A missing texture draws nothing. Only the official GPU UI can show one;
 other hosts report `UI_DATA_TEXTURE_UNSUPPORTED`.
 
-The official WebGL2 player supports data textures. The native player rejects
-them (`HOST_DATA_TEXTURE_UNSUPPORTED`) instead of drawing without them.
+Materials read data textures in the official WebGL2 player and in native
+players, with the same texels at the same places.

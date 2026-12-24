@@ -89,7 +89,11 @@ fn varyings(material: Option<&ShaderMaterialDefinition>, direction: &str) -> Str
 fn samplers(material: Option<&ShaderMaterialDefinition>, stage: ShaderStage) -> String {
     let Some(material) = material.filter(|m| !m.samplers.is_empty()) else { return String::new() };
     let mut out = format!("layout(set=3,binding={SAMPLER_ROWS}) uniform UnoneSamplerRows{{vec4 unone_sampler_rows[2];}};\n");
-    for (i, name) in material.samplers.keys().enumerate() {
+    for (i, (name, sampler)) in material.samplers.iter().enumerate() {
+        if sampler.kind == ShaderSamplerType::Int {
+            out.push_str(&int_sampler(2 * i, name));
+            continue;
+        }
         let read = format!("sampler2D(unone_image_{name},unone_reads_{name})");
         let rows = format!("unone_sampler_rows[{}].{}", i / 4, ["x", "y", "z", "w"][i % 4]);
         let at = format!("vec2(uv.x,mix(1.0-uv.y,uv.y,{rows}))");
@@ -111,6 +115,24 @@ vec4 unone_texelFetch_{name}(ivec2 p,int lod){{
         ));
     }
     out
+}
+
+/// An `isampler2D`: data textures only, stored bottom first. Integers are never filtered, so a coordinate names a texel.
+fn int_sampler(binding: usize, name: &str) -> String {
+    let read = format!("isampler2D(unone_image_{name},unone_reads_{name})");
+    format!(
+        "layout(set=3,binding={binding}) uniform itexture2D unone_image_{name};
+layout(set=3,binding={}) uniform sampler unone_reads_{name};
+ivec2 unone_textureSize_{name}(int lod){{return textureSize({read},lod);}}
+ivec4 unone_texelFetch_{name}(ivec2 p,int lod){{return texelFetch({read},p,lod);}}
+ivec4 unone_texture_{name}(vec2 uv){{
+ ivec2 size=textureSize({read},0);return texelFetch({read},clamp(ivec2(floor(uv*vec2(size))),ivec2(0),size-1),0);
+}}
+ivec4 unone_textureLod_{name}(vec2 uv,float lod){{return unone_texture_{name}(uv);}}
+ivec4 unone_textureGrad_{name}(vec2 uv,vec2 dx,vec2 dy){{return unone_texture_{name}(uv);}}
+",
+        binding + 1,
+    )
 }
 
 /// `(name,` at the start of `rest`, for one of the material's samplers: the name, and what follows the comma.
@@ -165,15 +187,6 @@ pub(crate) fn translate(name: &str, stage: ShaderStage, source: &str) -> Result<
     Ok(module)
 }
 
-fn unsupported(id: &str, material: &ShaderMaterialDefinition) -> Result<(), String> {
-    match material.samplers.iter().find(|(_, sampler)| sampler.kind == ShaderSamplerType::Int) {
-        None => Ok(()),
-        Some((name, _)) => Err(format!(
-            "HOST_SHADER_UNSUPPORTED: material '{id}' declares the int sampler '{name}', which native players do not bind yet; export Web"
-        )),
-    }
-}
-
 /// The vertex stage of a sprite drawn with a material (the instances of `sprite.wgsl`).
 pub fn sprite_vertex() -> Result<Module, String> {
     let source = format!(
@@ -198,10 +211,7 @@ pub fn sprite_fragment(id: &str, material: &ShaderMaterialDefinition) -> Result<
 /// The fragment stage of a mesh or a sprite; without a material, texture times colour.
 pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>) -> Result<Module, String> {
     let shade = match material {
-        Some(material) => {
-            unsupported(id, material)?;
-            material_fragment(material)
-        }
+        Some(material) => material_fragment(material),
         None => "vec4 unoneShade(vec2 uv,vec4 color){return color;}".into(),
     };
     let source = format!(
@@ -235,6 +245,7 @@ pub fn mesh_vertex(id: &str, material: Option<&ShaderMaterialDefinition>) -> Res
     let source = format!(
         "#version 450 core
 {FRAME}{}{}{VERTEX}{}layout(location=0) in vec3 position;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
+#define unone_copy gl_InstanceIndex
 {attributes}layout(location={}) in vec3 unone_axis_x;layout(location={}) in vec3 unone_axis_y;layout(location={}) in vec3 unone_axis_z;
 layout(location={}) in vec3 unone_origin;layout(location={}) in vec4 unone_tint;
 {vertex}

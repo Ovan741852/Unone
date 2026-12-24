@@ -2,19 +2,22 @@
   "api": "unone.plugin.v1",
   "id": "org.unone.gltf",
   "name": "Unone glTF",
-  "version": "0.1.0",
-  "description": "Import glTF 2.0 binary models (.glb) as static meshes with their base colour texture and a matching material, through the engine's import pipeline.",
+  "version": "0.2.0",
+  "description": "Import glTF 2.0 binary models (.glb) through the engine's import pipeline: static meshes with their base colour texture and a matching material, or models with skins and animations as crowds the graphics card moves, each copy playing its own clip.",
   "entry": {"command": "node", "args": ["plugin.mjs"]},
-  "capabilities": ["asset.import", "asset.import.gltf", "mesh.import"],
+  "capabilities": ["asset.import", "asset.import.gltf", "mesh.import", "animation.skeletal"],
   "permissions": ["project.read", "project.write"],
   "keywords": [
     "gltf", "glb", "3d model", "model import", "import model", "mesh import", "blender export", "sketchfab",
-    "模型", "匯入模型", "導入模型", "3D模型", "網格"
+    "模型", "匯入模型", "導入模型", "3D模型", "網格", "skeletal animation", "skinned mesh", "skin",
+    "bones", "joints", "rigged", "animated character", "crowd", "mixamo", "骨架動畫", "骨骼動畫",
+    "角色動作", "人群"
   ],
   "tools": [
     {"name": "plugin.test", "title": "Test the importer wiring", "description": "Parse a generated GLB the way inspect does and check the bundled Luau importer is present.", "input_schema": {"type": "object"}},
-    {"name": "gltf.inspect", "title": "Inspect a GLB", "description": "Meshes, triangles, materials, textures, required extensions and what the importer will and will not read.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
-    {"name": "gltf.plan", "title": "Plan an import", "description": "Show the importer module, import root, asset declarations and scene material that gltf.apply would add, without writing anything.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string", "description": "Base name for mesh://<name>, texture://<name> and the material; defaults to the file name."}}, "required": ["path"]}},
-    {"name": "gltf.apply", "title": "Import a GLB", "description": "Copy the importer to import/unone-gltf.luau, register it and an import root, declare mesh://<name> and texture://<name> assets imported from the GLB, and add a material from the GLB's first material to the main scene. The engine converts the model the next time the project runs, tests, verifies or exports.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}, "force": {"type": "boolean"}}, "required": ["path"]}}
+    {"name": "gltf.inspect", "title": "Inspect a GLB", "description": "Meshes, triangles, materials, textures, skins, clips, required extensions and what the importer will and will not read.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "gltf.plan", "title": "Plan an import", "description": "Show the importer module, import root, asset declarations and scene material that gltf.apply would add, without writing anything.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string", "description": "Base name for mesh://<name>, texture://<name> and the material; defaults to the file name."}, "moving": {"type": "boolean", "description": "Plan gltf.apply_moving instead."}}, "required": ["path"]}},
+    {"name": "gltf.apply", "title": "Import a GLB", "description": "Copy the importer to import/unone-gltf.luau, register it and an import root, declare mesh://<name> and texture://<name> assets imported from the GLB, and add a material from the GLB's first material to the main scene. The engine converts the model the next time the project runs, tests, verifies or exports.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}, "force": {"type": "boolean"}}, "required": ["path"]}},
+    {"name": "gltf.apply_moving", "title": "Import a GLB that moves", "description": "For a model with skins or animations: copy and register the importer, declare its baked poses and textures as assets, add a shader material named after it to the main scene, and copy unone-moving.luau beside the entry script. The game then draws many copies, each with its own clip, time and cross-fade.", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}, "fps": {"type": "number", "description": "Poses kept per second, default 30; the graphics card blends between two."}, "scale": {"type": "number"}, "clips": {"type": "array", "items": {"type": "string"}, "description": "Keep only these clips."}, "force": {"type": "boolean"}}, "required": ["path"]}}
   ]
 }

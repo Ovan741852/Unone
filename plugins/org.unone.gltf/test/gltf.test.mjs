@@ -4,6 +4,7 @@ import {mkdtemp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {call, inspectGltf, readGlb} from '../plugin.mjs';
+import {makeArm} from './make-arm.mjs';
 import {makeGlb} from './make-glb.mjs';
 
 async function project() {
@@ -52,4 +53,21 @@ test('plan writes nothing; apply wires the importer, root, assets and a material
   const again = await call('gltf.apply', {path: 'art/Crate Box.glb'}, root);
   assert.equal(again.diagnostics[0].code, 'GLTF_ASSET_EXISTS');
   assert.equal((await call('gltf.apply', {path: 'art/Crate Box.glb', name: 'crate2'}, root)).ok, true, 'a second name imports again under the same root');
+});
+
+test('apply_moving declares poses and textures, installs the module and a material of its own per model', async () => {
+  const root = await project();
+  await writeFile(join(root, 'art', 'Arm.glb'), makeArm());
+  const report = (await call('gltf.inspect', {path: 'art/Arm.glb'}, root)).value;
+  assert.deepEqual([report.importable, report.joints, report.clips], [true, 2, [{name: 'bend', seconds: 1}]]);
+  const applied = await call('gltf.apply_moving', {path: 'art/Arm.glb', fps: 20}, root);
+  assert.equal(applied.ok, true, JSON.stringify(applied.diagnostics));
+  assert.match(applied.value.next, /Moving.new/);
+  const manifest = await json(root, 'assets.json');
+  assert.deepEqual(manifest.assets.map(asset => asset.id), ['data://arm.info', 'data://arm.moving']);
+  assert.deepEqual(manifest.assets[1].import, {importer: 'unone.gltf.moving', inputs: {model: 'models:Arm.glb'}, params: {fps: 20}, product: 'data'});
+  assert.deepEqual((await json(root, 'project.unone.json')).import.importers['unone.gltf.image'], {module: 'import/unone-gltf.luau', node: 'image'});
+  assert.deepEqual(Object.keys((await json(root, 'scene.json')).shader_materials.arm.samplers), ['poses', 'copies']);
+  await writeFile(join(root, 'unone-moving.luau'), '-- mine');
+  assert.equal((await call('gltf.apply_moving', {path: 'art/Arm.glb', name: 'arm2'}, root)).diagnostics[0].code, 'GLTF_MODULE_MODIFIED');
 });

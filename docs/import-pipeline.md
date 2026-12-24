@@ -120,7 +120,9 @@ asset. Imports run in dependency order and report cycles.
 The `org.unone.gltf` plugin ships a glTF 2.0 binary (`.glb`) importer and the
 tools that wire it into a project: `gltf.apply` copies the importer, registers
 it as `unone.gltf.mesh`, adds an import root and declares the mesh and texture
-assets (see `plugins/org.unone.gltf/README.md`). `game find "import gltf model"`
+assets (see `plugins/org.unone.gltf/README.md`). `gltf.apply_moving` does the same
+for a model with skins and animations, and installs the Luau module that draws many
+copies of it, each playing its own clip. `game find "import gltf model"`
 finds it.
 
 ## Roots

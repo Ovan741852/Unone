@@ -23,10 +23,21 @@ fn leaves(tree: &UiTree) -> Vec<&UiNode> {
     }
     out
 }
+/// Whether a leaf shows a runtime data texture, which this UI cannot read.
+fn names_data_texture(node: &UiNode) -> bool {
+    let data = |asset: &str| asset.starts_with("data-texture://");
+    match node {
+        UiNode::Image { asset, .. } => data(asset),
+        UiNode::ImageBatch { quads, .. } => quads.iter().any(|quad| data(&quad.asset)),
+        _ => false,
+    }
+}
+
 pub(crate) fn ensure_retained_images_supported(tree: &UiTree) -> R<()> {
     fn unsupported(node:&UiNode)->Option<&'static str> {
         match node {
             UiNode::ImageBatch{content:Some(_),..}|UiNode::ImageBatch{transform:Some(_),..}=>Some("retained image_batch content/transform requires the official Web host; native retained image resources are not implemented"),
+            node if names_data_texture(node)=>Some("a data-texture:// picture requires the official GPU UI (UI_DATA_TEXTURE_UNSUPPORTED)"),
             UiNode::ImageBatch{pixel_snap:true,..}=>Some("image_batch pixel_snap requires the official Web host; native physical-pixel edge snapping is not implemented"),
             UiNode::Component{children,..}|UiNode::ScrollView{children,..}=>children.iter().find_map(unsupported),
             _=>None,

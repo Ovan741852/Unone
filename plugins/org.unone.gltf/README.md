@@ -41,12 +41,44 @@ material's base colour image (PNG or JPEG embedded in the GLB). A model
 without a texture gets a white one.
 
 Not read, with a clear `GLTF_IMPORT_FAILED`: `.gltf` text files (export GLB),
-Draco, meshopt and KTX2/Basis compression, quantized vertices, sparse
-accessors, external buffers or images, and non-triangle primitives. Skins and
-animations are ignored (bind pose), and only the first textured material's
-image is used for the whole mesh. `gltf.inspect` lists all of this before you
-import.
+Draco, meshopt and KTX2/Basis compression, sparse accessors, external buffers
+or images, and non-triangle primitives. Quantized vertices and WebP textures
+are read. `gltf.apply` takes the bind pose of a model with skins, and only the
+first textured material's image for the whole mesh. `gltf.inspect` lists all of
+this before you import.
+
+## Models that move
+
+`gltf.apply_moving` keeps skins and animations, for one character or a crowd:
+
+```luau
+local Moving = require("./unone-moving")
+local knights = Moving.new(api, {id = "knight", material = "knight", asset = "knight",
+    textures = {"texture://knight-0", "texture://knight-1"}})
+-- every frame
+knights:begin()
+for _, k in army do
+    knights:add({x = k.x, y = 0, z = k.z, turn = k.turn, clip = k.clip, time = k.time,
+        from = k.before, from_time = k.before_time, from_weight = k.fade})
+end
+knights:finish()
+```
+
+The importer samples every clip at `fps` (default 30) into a table of joint
+matrices, a data texture; the graphics card reads it, blends between two poses
+and between two clips, and moves the vertices. Luau writes 112 bytes per copy
+and frame, and a model costs one draw per material however many copies there
+are. What a joint holds without a skin, such as a weapon, moves with it.
+
+`gltf.apply_moving` adds a scene shader material named after the model. One per
+model: its samplers read that model's poses. Its fragment stage is yours to
+replace; it receives `world_facing`, `world_place` and `copy_extra`, the four
+numbers a copy passes as `extra`. A clip repeats unless the copy says `once`.
+
+Limits: 4096 poses and 1365 joints a model, 4 joints a vertex, two clips a
+copy. Morph targets are not read.
 
 Tests: `node --test plugins/org.unone.gltf/test/gltf.test.mjs`, and the engine
 test `the_bundled_gltf_importer_flattens_nodes_flips_uvs_and_keeps_the_texture`
-runs the importer on `test/fixtures/quad.glb`.
+runs the importer on `test/fixtures/quad.glb`;
+`the_bundled_gltf_importer_bakes_skins_held_meshes_and_clips` bakes `arm.glb`.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
-import {createShaderMaterials,fragmentSource} from './shader-materials.js';
+import {createShaderMaterials,fragmentSource,meshShaderSources} from './shader-materials.js';
 const definition={fragment:'vec4 unoneShade(vec2 uv,vec4 color){return color*strength;}',uniforms:{strength:.5,tint:[1,.5,.2]}};
 
 test('typed uniforms update without recompiling; entities keep independent textures and release resources',()=>{
@@ -27,4 +27,10 @@ test('declaration errors, unavailable backends and GPU compiler failures surface
  assert.throws(()=>pool.assign({id:'ship',shader_material:'shield'},base,{shader_materials:{shield:definition}}),/SHADER_BACKEND_UNSUPPORTED/);
  const gl={getShaderSource:()=> '// UNONE_MATERIAL:shield',getProgramInfoLog:()=> 'link error',getShaderInfoLog:()=> 'syntax error',deleteShader(){}};
  assert.throws(()=>renderer.debug.onShaderError(gl,{}, {}, {}),/SHADER_COMPILE_FAILED: shield/);pool.dispose();base.dispose();
+});
+
+test('a mesh vertex stage can tell which copy it draws',()=>{
+ const {vertexShader,fragmentShader}=meshShaderSources('crowd',{vertex:'vec4 unoneVertex(vec3 position, mat4 model){return texelFetch(places,ivec2(0,unone_copy),0);}',
+  fragment:definition.fragment,uniforms:definition.uniforms,samplers:{places:{}}});
+ assert.match(vertexShader,/#define unone_copy gl_InstanceID\nvec4 unoneVertex/);assert.doesNotMatch(fragmentShader,/unone_copy/);
 });

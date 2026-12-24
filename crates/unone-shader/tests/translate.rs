@@ -45,9 +45,18 @@ fn an_error_names_the_material_and_the_line() {
     let broken = material(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv,vec4 color){return colour;}"}));
     let error = check("glow", &broken).unwrap_err();
     assert!(error.starts_with("SHADER_COMPILE_FAILED: glow\n") && error.contains("colour"), "{error}");
-    let sampled = material(serde_json::json!({
-        "fragment": "vec4 unoneShade(vec2 uv,vec4 color){return color;}", "samplers": {"map": {"type": "int"}}}));
-    assert!(check("map", &sampled).unwrap_err().starts_with("HOST_SHADER_UNSUPPORTED: material 'map'"));
+}
+
+#[test]
+fn integer_tables_and_the_copy_a_vertex_belongs_to_translate() {
+    let m = material(serde_json::json!({
+        "vertex": "vec4 unoneVertex(vec3 position,mat4 model){ivec4 cell=texelFetch(heights,ivec2(0,unone_copy),0);
+            position.y+=float(cell.r>>2)+texelFetch(places,ivec2(1,unone_copy),0).x;
+            return unone_projection*unone_view*model*vec4(position,1.0);}",
+        "fragment": "vec4 unoneShade(vec2 uv,vec4 color){ivec2 size=textureSize(heights,0);
+            return color*float(texture(heights,uv).r+textureLod(heights,uv,0.0).g+size.x);}",
+        "samplers": {"heights": {"type": "int"}, "places": {}}}));
+    check("land", &m).unwrap();
 }
 
 #[test]

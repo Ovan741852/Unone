@@ -227,6 +227,42 @@ return {
         assert!(error.contains("GLTF_IMPORT_FAILED") && error.contains("GLB"), "{error}");
     }
 
+    /// A skinned arm whose elbow turns a quarter in a second, holding a torch that has no skin.
+    #[test]
+    fn the_bundled_gltf_importer_bakes_skins_held_meshes_and_clips() {
+        const IMPORTER: &str = include_str!("../../../../plugins/org.unone.gltf/importer/unone-gltf.luau");
+        const GLB: &[u8] = include_bytes!("../../../../plugins/org.unone.gltf/test/fixtures/arm.glb");
+        let inputs = BTreeMap::from([("model".into(), ImportValue::Bytes(GLB.to_vec()))]);
+        let bake = |params: serde_json::Value| run_import_node("unone-gltf.luau", IMPORTER, "moving", &inputs, &params);
+        let outputs = bake(serde_json::json!({"fps": 10, "scale": 2})).unwrap();
+        let (ImportValue::Json(info), ImportValue::Bytes(data)) = (&outputs["info"], &outputs["data"]) else { panic!("json and bytes") };
+        assert_eq!((info["joints"].as_u64(), info["poses"].as_u64()), (Some(3), Some(11)), "two joints and the torch; both ends kept");
+        assert_eq!(info["clips"]["bend"], serde_json::json!({"first": 0, "frames": 11, "seconds": 1}));
+        let float = |at: usize| f32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+        // Where the graphics card puts a vertex, for one that follows a single joint.
+        let place = |part: usize, vertex: usize, pose: usize| -> [f32; 3] {
+            let at = info["parts"][part]["vertices"].as_u64().unwrap() as usize + vertex * 80;
+            let (joint, weight) = (float(at + 36) as usize, float(at + 52));
+            assert_eq!(weight, 1.);
+            std::array::from_fn(|row| {
+                let line = (pose * 3 * 12 + joint * 12 + row * 4) * 4;
+                let turned: f32 = (0..3).map(|c| float(line + c * 4) * float(at + c * 4)).sum::<f32>() + float(line + 12);
+                (turned * 1000.).round() / 1000.
+            })
+        };
+        let parts = info["parts"].as_array().unwrap();
+        let named = |name: &str| parts.iter().position(|part| part["name"] == name).unwrap();
+        let (arm, torch) = (named("Skin"), named("Wood"));
+        assert_eq!(place(arm, 3, 0), [2., 4., 0.], "the first pose is the bind pose, at twice the size");
+        assert_eq!(place(arm, 3, 10), [-2., 4., 0.], "the hand turned a quarter around the elbow");
+        assert_eq!(place(arm, 1, 10), [2., 0., 0.], "the shoulder did not move");
+        assert_eq!(place(torch, 0, 10), [-2., 2., 0.], "what a joint holds moves with it");
+        let first = parts[arm]["vertices"].as_u64().unwrap() as usize;
+        assert_eq!([float(first + 68), float(first + 72), float(first + 76)], [0., 0., 1.], "quantized normals");
+        assert!(bake(serde_json::json!({"clips": ["wave"]})).unwrap_err().contains("params.clips"));
+        assert!(bake(serde_json::json!({"fps": 9000})).unwrap_err().contains("at most 4096 poses"));
+    }
+
     #[test]
     fn nodes_declare_typed_ports_and_run_pure() {
         let nodes = describe_import_nodes("nodes.luau", MODULE).unwrap();

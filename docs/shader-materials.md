@@ -95,10 +95,9 @@ A `float` sampler reads an image asset there too, with `texture`, `textureLod`,
 `textureGrad`, `texelFetch` and `textureSize`. Name the sampler in the call
 itself: a sampler cannot be handed to a function of your own.
 
-Not on native players yet, each refused with its code instead of drawn
-differently: `int` samplers (`HOST_SHADER_UNSUPPORTED`), data textures
-(`HOST_DATA_TEXTURE_UNSUPPORTED`), and effects in a scene with `camera3d`
-(`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
+`int` samplers and [data textures](data-textures.md) work alike too, in both
+stages. Not on native players yet, and refused instead of drawn differently:
+effects in a scene with `camera3d` (`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
 player does with `bloom`; without `bloom`, half-transparent edges look a
 little different on the Web.
 
@@ -155,7 +154,12 @@ none) times the vertex RGBA. A mesh material may also declare:
 
 The renderer supplies `unone_time`, `unone_frame` and `unone_viewport` (x, y,
 width, height of the world's drawing area in drawing-buffer pixels, lower-left
-origin) to both stages. Attributes and varyings need a vertex stage. Names of
+origin) to both stages, and `unone_copy` to the vertex stage: an `int`, the
+index from 0 of the copy being drawn (`setInstances`, `setTransforms`).
+Together with a float data texture of one row per copy, read with
+`texelFetch(places, ivec2(column, unone_copy), 0)`, each copy has as many
+numbers of its own as the material needs: a pose, an age, a flash, a phase.
+Attributes and varyings need a vertex stage. Names of
 uniforms, attributes and varyings are distinct identifiers; a material with a
 vertex stage also cannot reuse the renderer's inputs (`position`, `uv`,
 `color`, `normal`, `modelMatrix`, `viewMatrix`, `projectionMatrix`, ...).

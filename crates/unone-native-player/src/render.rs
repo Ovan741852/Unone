@@ -6,6 +6,7 @@ mod capture;
 mod decode_ahead;
 mod effects2d;
 mod gpu;
+mod material_samplers;
 mod meshes;
 mod meshes2d;
 mod particle_overlay;

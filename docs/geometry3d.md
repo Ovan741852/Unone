@@ -94,6 +94,9 @@ for i, v in {2,0,0, .5,1,0, 0,0,1, 3,0,0, 1,1,1,.5} do buffer.writef32(b, (i - 1
 api.geometry3d.setInstances("blade", b, 1)
 ```
 
+A copy that needs more than a place and a tint reads its row of a data texture
+by `unone_copy` ([shader materials](shader-materials.md#mesh-materials-and-the-vertex-stage)).
+
 Use it when the whole piece only moves as one. A piece whose vertices move
 relative to each other (a bending trail, a part pressed flat onto the ground)
 is still rebuilt, and a piece whose picture follows only its age belongs to

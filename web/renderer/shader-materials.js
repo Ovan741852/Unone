@@ -61,6 +61,8 @@ uniform mat4 unone_handedness;
 ${(definition.attributes??[]).map(a=>`attribute ${vecType(a.size)} ${a.name};`).join('\n')}
 // Each instance's tint and opacity (geometry3d.setTransforms colors).
 attribute vec4 unone_instance_color;
+// Which copy this is, from 0: the row of a table with values of each copy.
+#define unone_copy gl_InstanceID
 ${vertex}
 void main(){
  unone_uv=uv;unone_color=color*unone_instance_color;
