@@ -228,7 +228,7 @@ pub fn ios_main() {
         let mut settings: Settings =
             serde_json::from_slice(&read("native-player.json")?).map_err(|e| e.to_string())?;
         // HOME is the app's sandbox container; deleting the app removes the save with it.
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("IOS_HOME_UNAVAILABLE")?;
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).ok_or("IOS_HOME_UNAVAILABLE")?;
         // A packaged capture run cannot know the container path: a relative capture_dir
         // lands in Documents, where `devicectl device copy from` can fetch it.
         if let Some(dir) = settings.capture_dir.take() {

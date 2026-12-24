@@ -25,6 +25,8 @@ UnonePlayer *unone_player_start_installed(void *view, uint32_t width, uint32_t h
                                          const char *package_dir, const char *data_dir,
                                          const char *bundle_cache, char **error);
 bool unone_player_game_presented(const UnonePlayer *player);
+// Counts successful game frame submissions. Surface retries and loading frames do not increment it.
+uint64_t unone_player_presented_frames(const UnonePlayer *player);
 // One display frame (call from a CADisplayLink). Returns false once the game quit or failed to start.
 bool unone_player_frame(UnonePlayer *player);
 // Delivers the latest JSON on this channel at the next simulation tick. False while loading or for invalid data.

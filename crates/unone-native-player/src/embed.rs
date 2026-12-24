@@ -230,6 +230,14 @@ pub extern "C" fn unone_player_game_presented(player: *const EmbeddedPlayer) -> 
     unsafe { player.as_ref() }.and_then(|p| p.launcher.game()).is_some_and(|app| app.ready_emitted)
 }
 
+/// Number of game frames successfully submitted to the display surface.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_presented_frames(player: *const EmbeddedPlayer) -> u64 {
+    unsafe { player.as_ref() }
+        .and_then(|player| player.launcher.game())
+        .map_or(0, |app| app.drawn)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_frame(player: *mut EmbeddedPlayer) -> bool {
     unsafe { player.as_mut() }.is_some_and(|p| p.frame())
