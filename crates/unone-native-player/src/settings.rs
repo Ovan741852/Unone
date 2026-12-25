@@ -13,6 +13,8 @@ use crate::R;
 pub(crate) struct Settings {
     pub(crate) spatial_backend: Option<String>,
     pub(crate) input_sequence: Option<PathBuf>,
+    /// `--live-resources`: a replay whose data and pictures come from this machine, not from its frames.
+    pub(crate) live_resources: bool,
     pub(crate) width: Option<u32>,
     pub(crate) height: Option<u32>,
     pub(crate) frames: u64,
@@ -112,6 +114,7 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
             "--freeze-simulation" => settings.freeze_simulation = true,
             "--headless" => settings.headless = true,
             "--fixed-tick" => settings.fixed_tick = true,
+            "--live-resources" => settings.live_resources = true,
             "--seconds" | "--capture-dir" | "--root" | "--frames" | "--warmup" | "--seed"
             | "--report" | "--prewarm-ticks" | "--width" | "--height" | "--input-sequence" | "--spatial-backend"
             | "--save" | "--error-policy" => {
@@ -150,6 +153,9 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
     }
     if settings.headless && settings.measure_seconds > 0. {
         return Err("HEADLESS_REQUIRES_FRAME_LIMIT: use --frames instead of --seconds".into());
+    }
+    if settings.live_resources && settings.input_sequence.is_none() {
+        return Err("LIVE_RESOURCES_REQUIRE_INPUT_SEQUENCE: every other run has them already".into());
     }
     if settings.capture_dir.is_some() && settings.frames == 0 && settings.measure_seconds == 0. {
         return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());

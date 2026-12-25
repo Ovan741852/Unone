@@ -13,6 +13,7 @@ pub(crate) fn declaration() -> Value {
     json!({"contract":"unone.native-input-replay.v1", "argument":"--input-sequence",
         "format":"JSON array of normalized unone_engine::InputFrame", "max_bytes":MAX_BYTES,
         "max_frames":MAX_FRAMES, "live_input":false,
+        "live_resources":"--live-resources: on-demand data and picture reports arrive when this machine has them, not as recorded; runs may differ",
         "simulation_viewport":"fixed_at_startup_dimensions",
         "spatial_backend":"explicit_cpu_or_gpu; auto_rejected",
         "initial_window_focus":"disabled_on_windows",
@@ -80,15 +81,17 @@ pub(crate) struct InputSequence {
     sha256: String,
     applied_frames: usize,
     ticks: u64,
+    /// Data and pictures come as in play, from this machine (`--live-resources`).
+    pub(crate) live_resources: bool,
 }
 
 impl InputSequence {
-    pub(crate) fn load(path: &Path) -> Result<Self, String> {
+    pub(crate) fn load(path: &Path, live_resources: bool) -> Result<Self, String> {
         let file = File::open(path).map_err(|error| format!("NATIVE_INPUT_SEQUENCE_READ: {error}"))?;
         let mut bytes = Vec::new();
         file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)
             .map_err(|error| format!("NATIVE_INPUT_SEQUENCE_READ: {error}"))?;
-        Self::parse(&bytes)
+        Ok(Self { live_resources, ..Self::parse(&bytes)? })
     }
 
     fn parse(bytes: &[u8]) -> Result<Self, String> {
@@ -97,15 +100,15 @@ impl InputSequence {
         }
         let Frames(frames) = serde_json::from_slice(bytes)
             .map_err(|error| format!("NATIVE_INPUT_SEQUENCE_INVALID: {error}"))?;
-        Ok(Self { frames, sha256: format!("{:x}", Sha256::digest(bytes)), applied_frames: 0, ticks: 0 })
+        Ok(Self { frames, sha256: format!("{:x}", Sha256::digest(bytes)), applied_frames: 0, ticks: 0, live_resources: false })
     }
 
     /// Read without consuming. Commit only after the engine tick succeeds.
     pub(crate) fn frame(&self) -> InputFrame {
         let mut frame = self.frames.get(self.applied_frames).cloned().unwrap_or_default();
         // Omitted receipts in normalized input mean no completion on this
-        // tick, including after exhaustion. Never poll live storage in replay.
-        frame.data_assets.get_or_insert_with(Vec::new);
+        // tick, including after exhaustion. Live storage is polled only when asked for.
+        if !self.live_resources { frame.data_assets.get_or_insert_with(Vec::new); }
         frame
     }
 
@@ -121,7 +124,7 @@ impl InputSequence {
             "simulation_ticks":self.ticks,
             "empty_frames_after_sequence":self.ticks.saturating_sub(self.frames.len() as u64),
             "exhausted":self.applied_frames == self.frames.len(),
-            "live_input":false, "sequence_index_0_simulation_frame":1,
+            "live_input":false, "live_resources":self.live_resources, "sequence_index_0_simulation_frame":1,
             "evidence":"Normalized input replay is simulation evidence. Visual evidence also requires successful native GPU rendering and inspected captures; headless never emits readiness."
         })
     }

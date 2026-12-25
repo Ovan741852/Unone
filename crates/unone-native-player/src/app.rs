@@ -107,8 +107,8 @@ impl App {
             self.live_input()?
         };
         // Presentation readiness is recorded input. A replay's own receipts
-        // remain authoritative; never replace them with this machine's GPU.
-        if self.input_replay.is_none() && let Some(renderer)=&mut self.renderer {
+        // remain authoritative unless it asked for this machine's.
+        if self.input_replay.as_ref().is_none_or(|replay| replay.live_resources) && let Some(renderer)=&mut self.renderer {
             input.presentation_resources=renderer.sprite_feedback(&self.snapshot);
         }
         self.snapshot = self.runtime.tick_with_input(&input).map_err(|error| error.explanation)?;
@@ -330,7 +330,7 @@ impl Booted {
         let input_replay = if let Some(path) = &settings.input_sequence {
             replay::validate_options(settings.fixed_tick, settings.warmup, settings.prewarm_ticks,
                 settings.freeze_simulation, settings.frames, settings.measure_seconds)?;
-            Some(replay::InputSequence::load(path)?)
+            Some(replay::InputSequence::load(path, settings.live_resources)?)
         } else { None };
         let mut project = package.host_project()?;
         if let Some(safe_area) = settings.host_safe_area {

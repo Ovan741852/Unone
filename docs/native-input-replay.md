@@ -57,6 +57,13 @@ the initial `--width` / `--height` (defaults 1280 by 720), including during
 initial window creation, resizing and resume. Only the display surface resizes.
 Compare runs with the same startup simulation dimensions.
 
+A frame records what the machine had loaded by then: `data_assets` receipts and
+`presentation_resources`. Frames written by hand have none, so data loaded on
+demand stays `loading` and picture groups never report. To play such a sequence
+as a player would see it, add `--live-resources`: both come from this machine
+when they are ready. The run then depends on its speed, so do not compare
+digests between two of them.
+
 During replay all live keyboard, mouse and touch gameplay input is ignored,
 including semantic UI routing. Sequence actions and `ui_sliders` are already
 normalized semantic input; pointer coordinates are supplied directly to the

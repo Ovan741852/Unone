@@ -355,6 +355,40 @@ mod telemetry_tests {
         }
     }
     #[test]
+    fn a_replay_gets_on_demand_data_as_recorded_or_live_when_asked() {
+        use crate::{App, Package, Settings, hash, save};
+        let project = serde_json::json!({"config":{"name":"replay-lazy"},
+            "data_assets":[{"id":"data://x","source":"x.bin","loader":"bytes","on_demand":true}],
+            "script": r#"
+                return {start=function(a) a.assets.request('data://x') end, update=function(a)
+                    a.observation.set('state', a.assets.status('data://x').state)
+                end}
+            "#
+        }).to_string().into_bytes();
+        let manifest = serde_json::json!({"files":[
+            {"path":"content/project.json","bytes":project.len(),"sha256":hash(&project)},
+            {"path":"content/x.bin","bytes":3,"sha256":hash(b"abc")}
+        ]}).to_string().into_bytes();
+        let inputs = std::env::temp_dir().join(format!("unone-native-replay-lazy-{}.json", std::process::id()));
+        std::fs::write(&inputs, "[]").unwrap();
+        for (live_resources, state) in [(false, "loading"), (true, "ready")] {
+            let (project, manifest) = (project.clone(), manifest.clone());
+            let package = Package::load(move |path| match path {
+                "export.json" => Ok(manifest.clone()),
+                "content/project.json" => Ok(project.clone()),
+                "content/x.bin" => Ok(b"abc".to_vec()),
+                _ => Err(path.into()),
+            }).unwrap();
+            let settings = Settings { input_sequence: Some(inputs.clone()), live_resources, headless: true, fixed_tick: true, frames: 3, ..Default::default() };
+            let mut app = App::new(package, settings, None, std::time::Instant::now(), save::Store::desktop()).unwrap();
+            for _ in 0..3 { app.advance_tick().unwrap(); }
+            assert_eq!(app.snapshot.observations["state"], state);
+            assert_eq!(app.input_replay.as_ref().unwrap().report()["live_resources"], live_resources);
+        }
+        std::fs::remove_file(inputs).unwrap();
+    }
+
+    #[test]
     fn gui_executable_path_limit_counts_utf16_code_units() {
         let path = std::path::PathBuf::from(format!("C:/{}", "😀".repeat(130)));
         let error = super::ensure_gui_executable_path(&path).unwrap_err();
