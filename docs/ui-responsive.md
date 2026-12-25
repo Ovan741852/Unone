@@ -86,6 +86,10 @@ area. Full-bleed artwork can keep full-stage coordinates. A game that retains a
 view should rebuild its safe controls when `view.revision` changes. Repeating the
 same host insets or aspect preserves this revision.
 
+`game export` warns `SAFE_AREA_UNREAD` when a game that fills any screen draws a UI
+and no script names `safeBounds`, `safeInsets`, `safeRect` or `fitSafeArea`. A game
+of one fixed shape (`display.aspect = "keep"`) is left alone.
+
 Headless and older hosts default to zero insets. A custom host may provide
 `HostProject.viewport_safe_area = [left, top, right, bottom]` in the initial
 payload and use `EngineRuntime::set_viewport_safe_area` on later changes.

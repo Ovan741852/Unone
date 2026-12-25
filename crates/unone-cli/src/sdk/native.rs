@@ -60,6 +60,7 @@ pub(super) fn native_export_staged(
     // Native players are release players: the declared or release error policy.
     let error_policy = crate::export::resolve_error_policy(&mut presentation, &mut files, false)?;
     native_asset_gate(&assets, &metadata)?;
+    let safe_area_unread = crate::export::safe_area_unread(&files);
     // Native players are release builds and load the entry and modules as
     // bytecode compiled for their own codegen setting.
     let script_sources = crate::export::precompile_scripts(&mut files, metadata["native_codegen_compiled"] == true)?;
@@ -72,6 +73,9 @@ pub(super) fn native_export_staged(
     let mut report = json!({"version":1,"project":config.name,"target":host.id,"family":host.family,"profile":"release","renderer_mode":"official","renderer":host.renderer,"presentation":host.presentation,"dev_tools":false,"preview_tools":false,"error_policy":error_policy,"script_sources":script_sources,"files":files.iter().map(|(p,b)|json!({"path":p,"bytes":b.len(),"sha256":hash(b)})).collect::<Vec<_>>()});
     if let Some(profile) = presentation.windows_gpu_memory {
         report[unone_engine::WindowsGpuMemory::CONFIG_KEY] = json!(profile);
+    }
+    if safe_area_unread {
+        report["safe_area_unread"] = json!(true);
     }
     write_native_export(output, &files, &report)?;
     if host.packager == "native-activity-apk" {

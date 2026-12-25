@@ -49,6 +49,19 @@ fn engine_api(payload: &Value) -> Value {
     json!({"version": 1, "uses": unone_engine::api_used_by(sources)})
 }
 
+/// True for a game that draws a UI over the whole of any screen and never asks which part a phone leaves free. A game
+/// of one fixed shape is left alone: its host puts bars around it.
+pub(crate) fn safe_area_unread(files: &[(String, Vec<u8>)]) -> bool {
+    let Some((_, bytes)) = files.iter().find(|(path, _)| path == "content/project.json") else { return false };
+    let Ok(payload) = serde_json::from_slice::<Value>(bytes) else { return false };
+    let modules = payload["script_modules"].as_object().into_iter().flat_map(|all| all.values());
+    let sources: Vec<&str> = std::iter::once(&payload["script"]).chain(modules).filter_map(Value::as_str).collect();
+    let says = |words: &[&str]| sources.iter().any(|source| words.iter().any(|word| source.contains(word)));
+    payload["config"]["display"]["aspect"] != "keep"
+        && says(&["ui.setRoot"])
+        && !says(&["safeBounds", "safeInsets", "safeRect", "fitSafeArea"])
+}
+
 /// The payload the player ingests, already run through the player's own
 /// ingestion contract, with the data assets it declares.
 fn player_payload(

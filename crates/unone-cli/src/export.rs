@@ -15,7 +15,7 @@ use std::{
     rc::Rc,
 };
 
-pub(crate) use content::{content, native_shader_gate, precompile_scripts};
+pub(crate) use content::{content, native_shader_gate, precompile_scripts, safe_area_unread};
 use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
@@ -120,6 +120,7 @@ struct GameContent {
     settings: unone_engine::SystemSettings,
     assets: Value,
     script_sources: Option<Value>,
+    safe_area_unread: bool,
 }
 
 /// The presentation this export ships, with the error policy and font subset it settled on.
@@ -157,6 +158,7 @@ impl<'a> WebExport<'a> {
         // Font subsets cover the text this export ships, read before scripts become bytecode.
         let subset_requested = crate::hosts::load_presentation(self.project)?.is_some_and(|p| p.ui.subset_enabled());
         let game_text = if subset_requested { Some(crate::font_subset::collect_text(&self.files)?) } else { None };
+        let safe_area_unread = safe_area_unread(&self.files);
         // Production players load the entry script and its modules precompiled with
         // their exact compiler settings; development players keep source for hot reload.
         let script_sources = if self.development {
@@ -165,7 +167,7 @@ impl<'a> WebExport<'a> {
             let native_codegen = self.manifest["cargo_features"].as_array().is_some_and(|f| f.iter().any(|v| v == "native-codegen"));
             Some(precompile_scripts(&mut self.files, native_codegen)?)
         };
-        Ok((GameContent { config, settings, assets, script_sources }, game_text))
+        Ok((GameContent { config, settings, assets, script_sources, safe_area_unread }, game_text))
     }
 
     /// The systems compiled into the runtime, which must include every system the game enables.
@@ -324,6 +326,9 @@ fn web_export_report(
     if let Some(sources) = game.script_sources {
         report["script_sources"] = sources;
     }
+    if game.safe_area_unread {
+        report["safe_area_unread"] = json!(true);
+    }
     if let Some(font_subset) = player.font_subset {
         report["font_subset"] = font_subset;
     }
@@ -346,6 +351,17 @@ pub(crate) fn image_plan_warning(report: &Value) -> Option<unone_engine::Diagnos
         command: Some(command.to_string()),
     });
     Some(warning)
+}
+
+/// Buttons under a notch are found on a phone, long after the export: say it here, with the way out.
+pub(crate) fn safe_area_warning(report: &Value) -> Option<unone_engine::Diagnostic> {
+    (report["safe_area_unread"] == true).then(|| {
+        unone_engine::Diagnostic::warning(
+            "SAFE_AREA_UNREAD",
+            "The UI never asks for the safe area",
+            "This game fills any screen, and no script reads which part of it a phone's notch, round corners and home bar leave free: buttons and numbers near the edges can be covered. Lay out controls and words inside api.ui.getViewport().safeBounds (or map a rect with api.ui.fitSafeArea) and rebuild them when its revision changes; backgrounds stay on the whole stage. See docs/ui-responsive.md, \"Keep controls inside the safe area\". A game that wants one fixed shape with bars around it declares display.aspect = \"keep\" in project.unone.json.",
+        )
+    })
 }
 
 /// Writes the sealed generation and its report, removing the output tree again if any write fails.
@@ -652,6 +668,26 @@ mod tests {
         assert_eq!(payload["script_modules"]["world/a.luau"], "return require('../shared')");
         let report: Value = serde_json::from_slice(&fs::read(development.join("export.json")).unwrap()).unwrap();
         assert!(report.get("script_sources").is_none(), "a source export carries the source itself");
+    }
+
+    #[test]
+    fn an_export_says_when_its_ui_never_asks_for_the_safe_area() {
+        let files = |display: Value, script: &str, module: &str| {
+            let payload = json!({"config":{"display":display},"script":script,"script_modules":{"kit.luau":module}});
+            vec![("content/project.json".to_string(), serde_json::to_vec(&payload).unwrap())]
+        };
+        let (draws, reads) = ("api.ui.setRoot(tree)", "local free=api.ui.getViewport().safeBounds");
+        assert!(safe_area_unread(&files(Value::Null, draws, "return api.ui.getViewport().aspect")));
+        assert!(safe_area_unread(&files(json!({"width":1280,"height":720,"aspect":"expand"}), "", draws)));
+        assert!(!safe_area_unread(&files(Value::Null, draws, reads)), "a module may read it");
+        assert!(!safe_area_unread(&files(Value::Null, "api.ui.setRoot({rect=api.ui.fitSafeArea(r)})", "")));
+        assert!(!safe_area_unread(&files(json!({"width":1280,"height":720,"aspect":"keep"}), draws, "")), "bars keep it clear");
+        assert!(!safe_area_unread(&files(Value::Null, "return {}", "")), "a game without a UI");
+
+        let warning = safe_area_warning(&json!({"safe_area_unread":true})).unwrap();
+        assert_eq!(warning.code, "SAFE_AREA_UNREAD");
+        assert!(warning.explanation.contains("safeBounds") && warning.explanation.contains("fitSafeArea"));
+        assert!(safe_area_warning(&json!({})).is_none());
     }
 
     #[test]

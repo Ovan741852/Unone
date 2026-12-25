@@ -38,6 +38,7 @@ pub(crate) struct Globals {
 pub(crate) fn with_export_warnings(value: serde_json::Value) -> EngineResult<serde_json::Value> {
     let mut warnings = font_subset::diagnostics(&value);
     warnings.extend(crate::export::image_plan_warning(&value));
+    warnings.extend(crate::export::safe_area_warning(&value));
     let mut result = EngineResult::success(value);
     result.diagnostics.extend(warnings);
     result
