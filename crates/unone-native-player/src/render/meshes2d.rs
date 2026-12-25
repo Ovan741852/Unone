@@ -63,20 +63,16 @@ impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         self.meshes.retain(|id, _| s.geometry3d.contains_key(id));
+        let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
+        let wanted: Vec<_> = s.geometry3d.values().map(|mesh| (look(mesh), shader(mesh))).collect();
+        frame.programs.build_ahead(frame.gpu, &wanted)?;
         for (id, source) in &s.geometry3d {
             let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
             let m = &source.material;
             let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
             let material = material.transpose()?;
-            let look = Look {
-                shape: Shape::Mesh,
-                material: m.shader.clone(),
-                blend: Blend::of(m.blend),
-                double_sided: m.double_sided,
-                depth: true,
-            };
             // Built before its first copy is seen, so that the first shot of a game does not wait for its program.
-            let pipeline = frame.programs.pipeline(frame.gpu, &look, material)?;
+            let pipeline = frame.programs.pipeline(frame.gpu, &look(source), material)?;
             if !source.visible {
                 continue;
             }
@@ -167,6 +163,11 @@ impl Mesh {
         self.center = center(bytes, self.middle);
         self.placed = placed;
     }
+}
+
+fn look(mesh: &Geometry3D) -> Look {
+    let m = &mesh.material;
+    Look { shape: Shape::Mesh, material: m.shader.clone(), blend: Blend::of(m.blend), double_sided: m.double_sided, depth: true }
 }
 
 fn float(bytes: &[u8], at: usize) -> f32 {

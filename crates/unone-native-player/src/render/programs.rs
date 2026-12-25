@@ -1,5 +1,12 @@
 //! The programs of scene shader materials and timed effects (unone-shader), their pipelines, and the uniforms they read.
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    num::NonZero,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, WorldSnapshot};
 use unone_shader::{Draw, FIRST_ATTRIBUTE, FIRST_INSTANCE, FxDefines, naga::Module};
@@ -214,18 +221,43 @@ impl Programs {
 
     /// The pipeline of `look`, built the first time or after its material's stages changed.
     pub(super) fn pipeline(&mut self, gpu: &Gpu, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<Arc<wgpu::RenderPipeline>> {
-        if let (Some(id), Some(material)) = (&look.material, material)
-            && !self.built.get(id).is_some_and(|built| same_stages(built, material))
-        {
-            self.pipelines.retain(|known, _| known.material != look.material);
-            self.built.insert(id.clone(), material.clone());
-        }
+        self.forget_changed(look, material);
         if let Some(pipeline) = self.pipelines.get(look) {
             return Ok(pipeline.clone());
         }
         let pipeline = Arc::new(self.build(&gpu.device, gpu.format, look, material)?);
         self.pipelines.insert(look.clone(), pipeline.clone());
         Ok(pipeline)
+    }
+
+    /// Drops the pipelines of a material whose stages are no longer the ones they were built from.
+    fn forget_changed(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) {
+        if let (Some(id), Some(material)) = (&look.material, material)
+            && !self.built.get(id).is_some_and(|built| same_stages(built, material))
+        {
+            self.pipelines.retain(|known, _| known.material != look.material);
+            self.built.insert(id.clone(), material.clone());
+        }
+    }
+
+    /// Builds what `wanted` still lacks, on every core at once: a game's first picture may need dozens of programs, and
+    /// a phone's driver takes tens of milliseconds for each.
+    pub(super) fn build_ahead(&mut self, gpu: &Gpu, wanted: &[(Look, Option<&ShaderMaterialDefinition>)]) -> R<()> {
+        let mut missing: Vec<&(Look, Option<&ShaderMaterialDefinition>)> = Vec::new();
+        for entry @ (look, material) in wanted {
+            self.forget_changed(look, *material);
+            if !self.pipelines.contains_key(look) && !missing.iter().any(|(known, _)| known == look) {
+                missing.push(entry);
+            }
+        }
+        if missing.len() < 2 {
+            return Ok(());
+        }
+        let built = in_parallel(missing.len(), |i| self.build(&gpu.device, gpu.format, &missing[i].0, missing[i].1));
+        for ((look, _), pipeline) in missing.into_iter().zip(built) {
+            self.pipelines.insert(look.clone(), Arc::new(pipeline?));
+        }
+        Ok(())
     }
 
     fn build(
@@ -281,6 +313,26 @@ impl Programs {
             cache: None,
         }))
     }
+}
+
+/// `work` for each number below `count`, spread over the cores; the results keep their order.
+fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let take = || {
+        let numbers = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed)).take_while(|&i| i < count);
+        numbers.map(|i| (i, work(i))).collect::<Vec<_>>()
+    };
+    let workers = std::thread::available_parallelism().map_or(1, NonZero::get).min(count);
+    let mut done = std::thread::scope(|scope| {
+        let others: Vec<_> = (1..workers).map(|_| scope.spawn(take)).collect();
+        let mut done = take();
+        for other in others {
+            done.extend(other.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+        }
+        done
+    });
+    done.sort_unstable_by_key(|&(i, _)| i);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Nearer or equal passes, as in the Web player.
@@ -409,6 +461,18 @@ mod tests {
         for layer in [-40f32, 0., 7., 900.] {
             assert!((clip(0., 0., layer / 1000.)[2] - (0.505 - layer / 1000. / 2000.)).abs() < 2e-7);
         }
+    }
+
+    #[test]
+    fn parallel_work_keeps_its_order_and_does_everything_once() {
+        let calls = AtomicUsize::new(0);
+        let squares = in_parallel(100, |i| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            i * i
+        });
+        assert_eq!(squares, (0..100).map(|i| i * i).collect::<Vec<_>>());
+        assert_eq!(calls.into_inner(), 100);
+        assert!(in_parallel(0, |i| i).is_empty());
     }
 
     #[test]
