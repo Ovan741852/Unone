@@ -41,8 +41,7 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
 fn layout_node(leaf: &InspectionLeaf<'_>, aspect: f64) -> LayoutNode {
     let node = leaf.node;
     let (kind, id, rect, text, action, asset) = node_parts(node);
-    // Out-of-bounds rects cannot reach here: UiTree::from_json already
-    // rejects anything outside the 0..100 design space.
+    // A rect may reach over the edge of the stage: parts slide in and out.
     let text_fit = if text.is_empty() || rect.width <= 0.0 {
         0.0
     } else {

@@ -113,7 +113,7 @@ pub(super) struct RawSize {
 }
 
 /// The node's rect in its containing space, checked for that space: a stage
-/// rect stays inside 0..100; scroll content is local, top-left and y-down.
+/// rect stays on the stage or within one stage of it; scroll content is local, top-left and y-down.
 pub(super) fn node_rect(node: &RawUiNode, scroll_view: bool, aspect: f64, local: bool) -> Result<UiRect, String> {
     let rect = match node.viewport {
         Some(viewport) => viewport_rect(node, viewport, scroll_view, local)?,
@@ -190,6 +190,9 @@ fn anchored_rect(node: &RawUiNode, anchor: UiAnchor, aspect: f64) -> Result<UiRe
     Ok(UiRect { x, y, width, height })
 }
 
+/// A part may reach over the edge of the stage, or wait outside it, so that it
+/// can slide in and out; what is outside is not drawn. One stage length on each
+/// side is the limit, which still catches rects written in pixels.
 pub(super) fn validate_rect(rect: UiRect) -> Result<(), String> {
     if !rect.x.is_finite() || !rect.y.is_finite() || !rect.width.is_finite() || !rect.height.is_finite() {
         return Err("ui.setRoot rect values must be finite".to_string());
@@ -197,9 +200,13 @@ pub(super) fn validate_rect(rect: UiRect) -> Result<(), String> {
     if rect.width <= 0.0 || rect.height <= 0.0 {
         return Err("ui.setRoot rect width and height must be greater than zero".to_string());
     }
-    if rect.x < 0.0 || rect.y < 0.0 || rect.x + rect.width > UI_DESIGN_WIDTH || rect.y + rect.height > UI_DESIGN_HEIGHT {
+    if rect.x < -UI_DESIGN_WIDTH
+        || rect.y < -UI_DESIGN_HEIGHT
+        || rect.x + rect.width > 2.0 * UI_DESIGN_WIDTH
+        || rect.y + rect.height > 2.0 * UI_DESIGN_HEIGHT
+    {
         return Err(format!(
-            "ui.setRoot rect must stay inside the normalized 0..100 design space (x={}, y={}, width={}, height={})",
+            "ui.setRoot rect must stay within one stage of the normalized 0..100 design space, that is inside -100..200 (x={}, y={}, width={}, height={})",
             rect.x, rect.y, rect.width, rect.height
         ));
     }

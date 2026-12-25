@@ -355,7 +355,7 @@ If the game has dialogue, battle results, or other state that does not belong in
 
 Each node must use **exactly one** of these positioning forms:
 
-- `rect`: absolute coordinates in the 0..100 design space. Use this for layouts that are not edge-anchored, such as a ring of lights arranged with trigonometric functions.
+- `rect`: absolute coordinates in the 0..100 design space. Use this for layouts that are not edge-anchored, such as a ring of lights arranged with trigonometric functions. A rect may reach over the edge or wait up to one stage outside it (-100..200) so that parts can slide in and out; what is outside is not drawn.
 - `anchor` + `size` (optionally `offset` and `pivot`): edge-anchored positioning. `anchor` is one of nine named positions (`top_left`…`bottom_right`). Numeric values use **vertical units on both axes** (a percentage of viewport height), so the same declaration preserves its shape and margins at any screen aspect ratio. The engine resolves it to a rect from the viewport reported by the host; the host still receives only a rect.
 
 Declaring both forms, or declaring neither, is rejected. Headless tests use a 16:9 reference aspect ratio; the host reports the actual aspect ratio with `unone_web_set_viewport_aspect`, and tests can use a `{"ui":{"equals":{...}}}` assertion. The game owns the meaning of the ViewModel, View, hit-test, and actions; the engine only validates and transports the tree, while the host handles the viewport and actual rendering.

@@ -465,6 +465,8 @@ export type ObservationApi = {
 --
 -- `rect` is absolute in the 0..100 design space; use it when the layout is not
 -- edge relative, such as a ring laid out with trigonometry.
+-- It may reach over the edge, or wait up to one stage outside (-100..200), to
+-- slide in and out; what is outside the stage is not drawn.
 --
 -- `anchor` + `size` (+ optional `offset` and `pivot`) is edge relative. Its
 -- numbers are vertical units on both axes -- percent of the viewport height --

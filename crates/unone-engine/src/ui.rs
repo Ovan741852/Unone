@@ -537,6 +537,27 @@ mod tests {
         }))
         .unwrap_err();
         assert!(outside_design_space.contains("normalized 0..100"));
+    }
+
+    #[test]
+    fn parts_may_slide_over_the_edge_of_the_stage() {
+        let part = |x: f64, y: f64, width: f64| {
+            UiTree::from_json(serde_json::json!({
+                "kind": "screen", "id": "screen", "node": "main",
+                "children": [{"kind": "text", "id": "text", "rect": {"x": x, "y": y, "width": width, "height": 10}, "text": "a"}]
+            }))
+        };
+        // Half out, wholly out, larger than the stage: a panel on its way in.
+        for (x, y, width) in [(-14.0, 0.0, 28.0), (-28.0, 0.0, 28.0), (100.0, 95.0, 20.0), (-10.0, -10.0, 120.0)] {
+            assert!(part(x, y, width).is_ok(), "{x} {y} {width}");
+        }
+        for (x, y, width) in [(-101.0, 0.0, 10.0), (195.0, 0.0, 10.0), (0.0, 191.0, 10.0), (0.0, 0.0, f64::INFINITY)] {
+            assert!(part(x, y, width).is_err(), "{x} {y} {width}");
+        }
+    }
+
+    #[test]
+    fn rejects_images_without_a_stable_id() {
 
         let invalid_asset = UiTree::from_json(serde_json::json!({
             "kind": "screen",

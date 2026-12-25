@@ -27,6 +27,9 @@ pub fn draw(tree: &UiTree, cols: usize, rows: usize) -> String {
 /// the box's first row carries its text.
 fn paint(cells: &mut [Vec<char>], owners: &mut [Vec<usize>], node: &UiNode, cols: usize, rows: usize) {
     let (kind, _, rect, text, _, _) = node_parts(node);
+    if rect.x + rect.width <= 0.0 || rect.y + rect.height <= 0.0 || rect.x >= 100.0 || rect.y >= 100.0 {
+        return; // waits outside the stage
+    }
     let left = ((rect.x / 100.0) * cols as f64).round().max(0.0) as usize;
     let right = (((rect.x + rect.width) / 100.0) * cols as f64).round() as usize;
     // y is measured up from the bottom; rows are counted down from the top.
