@@ -117,9 +117,12 @@ async function adapter(t,lens={}) {
 }
 
 test('official host texture sampling matches native nearest clamp and one mip',async t=>{
-  const source=native('render/textures.rs');
-  assert.ok(source.includes('mag_filter: wgpu::FilterMode::Nearest'));
-  assert.ok(source.includes('min_filter: wgpu::FilterMode::Nearest'));
+  // An uploaded picture gets one mip and this sampler; a mesh that asks for another one gets its own.
+  const source=native('render/textures.rs').replaceAll(/\s+/g,' '),start=source.indexOf('fn upload('),upload=source.slice(start,source.indexOf(' fn ',start+1));
+  assert.ok(start>=0&&upload.includes('Sampling { filter: Geometry3DFilter::Nearest, address: Geometry3DAddress::Clamp }'));
+  assert.ok(upload.includes('mip_level_count: 1,'));
+  assert.ok(source.includes('Geometry3DFilter::Nearest => wgpu::FilterMode::Nearest')&&source.includes('Geometry3DAddress::Clamp => wgpu::AddressMode::ClampToEdge'));
+  assert.ok(source.includes('mag_filter: filter, min_filter: filter, address_mode_u: address, address_mode_v: address'));
   const {context}=await adapter(t),texture=context.root.children[0].material.map;
   assert.equal(texture.magFilter,THREE.NearestFilter,'native mag is nearest, not linear');
   assert.equal(texture.minFilter,THREE.NearestFilter,'native has one mip, no mip interpolation');

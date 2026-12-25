@@ -9,8 +9,8 @@ mod world;
 pub(crate) use compile::compile;
 pub use def::*;
 pub use layout::{
-    FX_LAYOUT, FX_RECORD, MAX_FX_CLOCKS, MAX_FX_KEYS, MAX_FX_KINDS, MAX_FX_PARAM_FLOATS, MAX_FX_PARTS, P_FIRST, PART_HEADER, POINTS, ROW_TEXELS,
-    SLOTS,
+    FX_LAYOUT, FX_RECORD, MAX_FX_CLOCKS, MAX_FX_KEYS, MAX_FX_KINDS, MAX_FX_PARAM_FLOATS, MAX_FX_PARTS, P_FIRST, PART_HEADER, POINTS,
+    ROW_TEXELS, SLOTS,
 };
 pub(crate) use world::FxWorld;
 pub use world::{FxDraw, FxDrawBytes, FxInputs, FxKindObservation, FxObservation, FxSample};

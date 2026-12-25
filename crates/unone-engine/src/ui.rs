@@ -558,7 +558,6 @@ mod tests {
 
     #[test]
     fn rejects_images_without_a_stable_id() {
-
         let invalid_asset = UiTree::from_json(serde_json::json!({
             "kind": "screen",
             "id": "screen",

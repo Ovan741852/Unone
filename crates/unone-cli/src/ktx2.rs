@@ -79,7 +79,11 @@ pub(crate) fn run(request: Ktx2Request) -> EngineResult<Ktx2Report> {
         return fail("KTX2_OUTPUT_INVALID", "--output takes a single input", "Use --output-dir for several inputs.");
     }
     if !(1..=100).contains(&request.quality) || request.effort > 10 {
-        return fail("KTX2_OPTIONS_INVALID", "Quality is 1 to 100 and effort 0 to 10", "Higher quality costs bytes; higher effort costs time.");
+        return fail(
+            "KTX2_OPTIONS_INVALID",
+            "Quality is 1 to 100 and effort 0 to 10",
+            "Higher quality costs bytes; higher effort costs time.",
+        );
     }
     let options = EncodeOptions {
         mode: match request.mode {
@@ -204,11 +208,14 @@ fn convert(input: &Path, output: &Path, options: EncodeOptions) -> Result<Ktx2Im
         std::fs::create_dir_all(parent)
             .map_err(|e| error("KTX2_OUTPUT_UNWRITABLE", format!("Could not create {}", parent.display()), e.to_string()))?;
     }
-    std::fs::write(output, &file).map_err(|e| error("KTX2_OUTPUT_UNWRITABLE", format!("Could not write {}", output.display()), e.to_string()))?;
+    std::fs::write(output, &file)
+        .map_err(|e| error("KTX2_OUTPUT_UNWRITABLE", format!("Could not write {}", output.display()), e.to_string()))?;
     let rgba_bytes = u64::from(width) * u64::from(height) * 4;
     let mut notes = Vec::new();
     let gpu_bytes = if !width.is_multiple_of(4) || !height.is_multiple_of(4) {
-        notes.push(format!("{width}x{height} is not a multiple of 4, so players upload it as uncompressed RGBA: resize it to keep the GPU saving"));
+        notes.push(format!(
+            "{width}x{height} is not a multiple of 4, so players upload it as uncompressed RGBA: resize it to keep the GPU saving"
+        ));
         rgba_bytes
     } else {
         u64::from(width / 4) * u64::from(height / 4) * 16

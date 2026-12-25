@@ -142,7 +142,9 @@ pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> 
                 "webp" => "webp",
                 "ktx2" => "ktx2",
                 "svg" => "svg-static",
-                _ => bail!(coded!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED", "{source}; native UI supports PNG, JPEG, WebP, KTX2 and static SVG")),
+                _ => {
+                    bail!(coded!("NATIVE_TEXTURE_FORMAT_UNSUPPORTED", "{source}; native UI supports PNG, JPEG, WebP, KTX2 and static SVG"))
+                }
             };
             ensure!(
                 metadata["ui"]["images"].as_array().is_some_and(|images| images.iter().any(|v| v == capability)),

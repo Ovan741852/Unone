@@ -10,7 +10,10 @@ pub fn declared<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Physica
 pub fn validate(profile: Option<PhysicalInputProfile>, official: bool) -> Result<()> {
     ensure!(
         profile.is_none() || official,
-        coded!("INPUT_PHYSICAL_OFFICIAL_ONLY", "ordered physical ingress is a capability of the official players, not of a custom renderer")
+        coded!(
+            "INPUT_PHYSICAL_OFFICIAL_ONLY",
+            "ordered physical ingress is a capability of the official players, not of a custom renderer"
+        )
     );
     Ok(())
 }

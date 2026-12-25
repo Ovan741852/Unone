@@ -124,6 +124,12 @@ fn finish_ui_publication(ui_tree: super::ui_tree_transport::Prepared, oversized:
         CANONICAL_HASHER.with(|v| *v.borrow_mut() = unone_engine::CanonicalHasher::default());
     }
 }
+/// What crosses as packed rows beside the world instead of inside it, where the publication packs it.
+type PackedRows<'a> = (
+    Option<&'a super::entity_pose_transport::Prepared>,
+    Option<&'a super::particle_transport::Prepared>,
+    Option<&'a super::table_transport::Prepared<'a>>,
+);
 fn envelope<W: Serialize + ?Sized>(
     project: &str,
     world: &W,
@@ -131,8 +137,7 @@ fn envelope<W: Serialize + ?Sized>(
     save: &super::save_transport::Prepared<'_>,
     (resources, ui_tree): (BTreeMap<String, Resource>, &super::ui_tree_transport::Prepared),
     world_fields: &super::world_transport::Prepared,
-    (entity_poses, particle_rows): (Option<&super::entity_pose_transport::Prepared>, Option<&super::particle_transport::Prepared>),
-    world_tables: Option<&super::table_transport::Prepared<'_>>,
+    (entity_poses, particle_rows, world_tables): PackedRows<'_>,
 ) -> Result<(), String> {
     let observation = Observation {
         compiled_systems: unone_engine::compiled_systems(),
@@ -238,8 +243,7 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
         save,
         (resources, &ui_tree),
         &world_fields,
-        (entity_poses.as_ref(), particle_rows.as_ref()),
-        tables.as_ref(),
+        (entity_poses.as_ref(), particle_rows.as_ref(), tables.as_ref()),
     )?;
     let envelope_ms = elapsed_ms(envelope_started);
     // Retire previous leases only after the complete envelope was written.
@@ -857,7 +861,7 @@ mod tests {
         }
         let save = super::super::save_transport::prepare(None, true, epoch).unwrap();
         let fields = super::super::world_transport::prepare(std::iter::empty(), epoch).unwrap();
-        assert!(envelope("failed", &Fails, Some("digest"), &save, (BTreeMap::new(), &candidate), &fields, (None, None), None).is_err());
+        assert!(envelope("failed", &Fails, Some("digest"), &save, (BTreeMap::new(), &candidate), &fields, (None, None, None)).is_err());
         drop(candidate);
         assert_eq!(ui(&first), old);
         let snapshot = RUNTIME.with(|r| r.borrow().as_ref().unwrap().observe());
