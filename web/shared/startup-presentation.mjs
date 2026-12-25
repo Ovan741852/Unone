@@ -37,19 +37,33 @@ function waitForContext(services,budget){
   if(!settled)timeout=timer(()=>finish(Error('PLAYER_STARTUP_CONTEXT_RECOVERY_TIMEOUT')),remaining);
  });
 }
+// A frame that waits for pictures is not an unstable presentation. Counting its redraws made the time a device had to
+// decode them depend on its screen: 32 frames are half a second at 60 Hz and a quarter at 120 Hz, and a phone that needed
+// longer never opened its game. So such a frame waits for what it asked for, and none of the attempts are spent.
+const ARRIVING=new Set(['world_assets_pending','frame_resources_pending','ui_assets_pending','cursor_assets_pending']);
 export async function completeStartupPresentation(options){
  const services={nextFrame:f=>requestAnimationFrame(f),cancelFrame:n=>cancelAnimationFrame(n),
   timer:(f,ms)=>setTimeout(f,ms),clearTimer:n=>clearTimeout(n),now:()=>performance.now(),...options};
- const {draw,waitForAssets,sample,commit,signal,onState=()=>{}}=services;
+ const {draw,waitForAssets,sample,commit,signal,now,onState=()=>{}}=services;
  const maxAttempts=options.maxAttempts??32,budget={limit:options.maxLostWaitMs??60000,used:0};let attempts=0;
- const emit=phase=>onState({phase,attempts,max_attempts:maxAttempts,lost_wait_ms:budget.used,max_lost_wait_ms:budget.limit});
+ // How long a frame may stay incomplete when nothing is left to wait for: an asset that will never come.
+ const maxPending=options.maxPendingWaitMs??10000;let pending=0,late=false;
+ const emit=phase=>onState({phase,attempts,max_attempts:maxAttempts,lost_wait_ms:budget.used,max_lost_wait_ms:budget.limit,pending_wait_ms:pending,max_pending_wait_ms:maxPending});
  function drawAttempt(){active(signal);if(attempts>=maxAttempts)throw Error('PLAYER_STARTUP_PRESENTATION_UNSTABLE');attempts++;emit('drawing');draw();}
+ function drawArriving(){active(signal);emit('drawing');draw();}
  async function assets(){emit('assets');await abortable(waitForAssets(),signal);active(signal);}
  try{
   drawAttempt();await assets();drawAttempt();
   for(;;){
    active(signal);const state=sample();
    if(state.state==='lost'){emit('waiting-context');await waitForContext(services,budget);continue;}
+   if(ARRIVING.has(state.reason)){
+    // One picture that never comes is no reason to keep a player out: the host may open with what there is.
+    if(pending>=maxPending){if(!late&&(late=options.openIncomplete?.(state.reason)===true))continue;throw Error('PLAYER_STARTUP_ASSETS_TIMEOUT: '+state.reason);}
+    await assets();const began=now();await nextStartupFrame(drawArriving,services);
+    // A hidden page gets no frames: a long gap counts as one second.
+    pending+=Math.min(1000,Math.max(0,now()-began));continue;
+   }
    if(state.state!=='presented'){emit('redraw');await nextStartupFrame(drawAttempt,services);await assets();continue;}
    emit('frame-barrier');const committed=await nextStartupFrame(()=>{
     emit('committing');if(sample().state!=='presented')return false;active(signal);

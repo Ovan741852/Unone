@@ -208,7 +208,9 @@ function drawFrame(pd,rafTime,rafStart,inFlight,drawSource,budgetMs){
 function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs){
  const began=performance.now(),display=interpolator?.sample({snap:frozen})??{snapshot};presentationMemory=display.memory;
  if(pd)profiler.mark(pd,'interpolation_sample');
- const outcome=pd?profiler.within(pd,'renderer_draw',()=>renderer.draw(display.snapshot)):renderer.draw(display.snapshot);
+ // The loading page still covers these: nothing on screen has to keep moving.
+ const drawOptions=drawSource==='startup'?{paced:false}:undefined;
+ const outcome=pd?profiler.within(pd,'renderer_draw',()=>renderer.draw(display.snapshot,drawOptions)):renderer.draw(display.snapshot,drawOptions);
  resourceHost?.collect();
   const uiOutcome=renderUi(snapshot,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});renderer.drawOverlay?.(snapshot);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
  const cursorOutcome=cursorHost.update(snapshot.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
@@ -286,14 +288,20 @@ async function finishStartup(presentation,kind){
  const checked=(presentation.renderer_mode??'official')==='official'&&presentation.projected_raster==='upper_left_checked';
  const gate=checked?renderer.startupPresentation:null;
  if(checked&&!gate)throw Error('PLAYER_STARTUP_PRESENTATION_CONTRACT_MISSING');
+ // These draws were made, with a hole where the missing picture belongs.
+ const INCOMPLETE=new Set(['world_assets_pending','ui_assets_pending','cursor_assets_pending']);let incomplete=false;
+ const openIncomplete=reason=>{if(!INCOMPLETE.has(reason))return false;incomplete=true;
+  console.error(`PLAYER_STARTUP_INCOMPLETE: ${reason}: ${renderer.images?.().loading.join(', ')||'an asset that never arrived'}; the game opens without it`);return true;};
  let contextLost=false;const listeners=new Set();
  const notify=()=>{for(const listener of listeners)listener();},lost=()=>{contextLost=true;notify();},restored=()=>{contextLost=false;notify();};
  const sample=()=>{
   const world=gate?gate.sample():{state:contextLost||renderer.isPresentationAvailable?.()===false?'lost':'presented'};
-  if(world.state!=='presented')return world;
   const combined=playerCompletion.outcome();
+  // reason: what the last draw still waited for, so that waiting is told apart from a picture that will not settle.
+  if(incomplete&&world.state!=='lost'&&(combined.status==='completed'||INCOMPLETE.has(combined.reason)))return {state:'presented',token:null};
+  if(world.state!=='presented')return world.state==='needs_draw'&&combined.reason?{...world,reason:combined.reason}:world;
   if(combined.status==='unknown')throw Error('PLAYER_COMPLETION_CONTRACT_MISSING: world, UI and cursor must report explicit completion');
-  return combined.status==='completed'?world:{state:'needs_draw'};
+  return combined.status==='completed'?world:{state:'needs_draw',reason:combined.reason};
  };
  // Without the checked gate, the renderer still reports a link-loss wait opening or closing (no context event).
  const subscribe=listener=>{listeners.add(listener);const unsubscribe=gate?gate.subscribe(listener):renderer.subscribePresentation?.(listener);return()=>{listeners.delete(listener);unsubscribe?.();};};
@@ -318,7 +326,7 @@ async function finishStartup(presentation,kind){
  };
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
  try{
-  await completeStartupPresentation({draw:()=>draw(null,null,false,'startup'),waitForAssets:()=>Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),sample,subscribe,
+  await completeStartupPresentation({draw:()=>draw(null,null,false,'startup'),waitForAssets:()=>Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),sample,subscribe,openIncomplete,
    commit,signal:startupAbort.signal,onState:state=>{metrics.startup_presentation=state;metrics.raster=renderer.metrics().raster;
     document.body.dataset.playerMetrics=JSON.stringify(metrics);document.body.dataset.playerStartupPresentation=JSON.stringify(state);}});
  }finally{canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);listeners.clear();}

@@ -16,13 +16,22 @@ const OPTIONS={
  ui:{imageOrientation:'none',premultiplyAlpha:'premultiply',colorSpaceConversion:'none'},
 };
 const SMALL_PIXELS=128*128,AT_ONCE=8,MAX_STAGED_BYTES=64*1024*1024,UNUSED_MS=4000;
+// A browser that never answers must not hold a picture back for good: the <img> is decoded already and always works.
+const DECODE_LIMIT_MS=8000;
 export const IMAGE_STAGE_PENDING=Symbol('image stage pending');
 
 /** @param {{probe:()=>Promise<boolean>,fileOf?:Function,createBitmap?:Function|null,maxSize?:number,now?:()=>number}} options */
-export function createImageStager({probe,fileOf=imageFileBlob,createBitmap=globalThis.createImageBitmap?.bind(globalThis)??null,maxSize=Infinity,now=()=>performance.now()}){
- const jobs=new Map(),refused=new WeakSet(),queue=[];
+export function createImageStager({probe,fileOf=imageFileBlob,createBitmap=globalThis.createImageBitmap?.bind(globalThis)??null,maxSize=Infinity,now=()=>performance.now(),timer=(f,ms)=>setTimeout(f,ms),clearTimer=n=>clearTimeout(n)}){
+ const jobs=new Map(),refused=new WeakSet(),queue=[],resting=[];
  let supported=createBitmap?null:false,probing=null,running=0,bytes=0,closed=false,staged=0,failures=0;
- function test(){return probing??=Promise.resolve().then(probe).then(ok=>{supported=ok===true;},()=>{supported=false;}).then(()=>{if(!supported)drop();else pump();});}
+ // Decoding, or finding out whether this browser can: what waits in the queue after that waits for take().
+ const busy=()=>!closed&&(running>0||probing!==null&&supported===null);
+ function rest(){if(!busy())while(resting.length)resting.pop()();}
+ function limited(work,late){return new Promise((done,fail)=>{
+  let over=false;const limit=timer(()=>{over=true;fail(Error('IMAGE_STAGE_TIMEOUT'));},DECODE_LIMIT_MS);limit?.unref?.();
+  Promise.resolve().then(work).then(value=>{if(over)late?.(value);else{clearTimer(limit);done(value);}},error=>{clearTimer(limit);fail(error);});
+ });}
+ function test(){return probing??=limited(probe).then(ok=>{supported=ok===true;},()=>{supported=false;}).then(()=>{if(!supported)drop();else pump();rest();});}
  function forget(job){
   if(jobs.get(job.image)?.get(job.use)===job){const uses=jobs.get(job.image);uses.delete(job.use);if(!uses.size)jobs.delete(job.image);}
   if(job.counted){job.counted=false;bytes-=job.bytes;}
@@ -32,11 +41,11 @@ export function createImageStager({probe,fileOf=imageFileBlob,createBitmap=globa
   while(supported&&!closed&&queue.length&&running<AT_ONCE&&(!bytes||bytes+queue[0].bytes<=MAX_STAGED_BYTES)){
    const job=queue.shift();if(job.dropped)continue;
    running++;bytes+=job.bytes;job.counted=true;
-   Promise.resolve().then(()=>createBitmap(job.blob,OPTIONS[job.use])).then(bitmap=>{
+   limited(()=>createBitmap(job.blob,OPTIONS[job.use]),bitmap=>bitmap.close?.()).then(bitmap=>{
     if(job.dropped){bitmap.close?.();return;}
     if(bitmap.width!==job.width||bitmap.height!==job.height){bitmap.close?.();throw Error('IMAGE_STAGE_SIZE');}
     job.bitmap=bitmap;job.readyAt=now();
-   }).catch(()=>{failures++;refused.add(job.image);forget(job);}).finally(()=>{running--;job.settled=true;for(const wake of job.wakes)wake();pump();});
+   }).catch(()=>{failures++;refused.add(job.image);forget(job);}).finally(()=>{running--;job.settled=true;for(const wake of job.wakes)wake();pump();rest();});
   }
  }
  // A page that was left before it was shown never asks for its bitmaps.
@@ -69,7 +78,9 @@ export function createImageStager({probe,fileOf=imageFileBlob,createBitmap=globa
     forget(job);staged++;pump();return job.bitmap;
    });
   },
-  close(){if(closed)return;closed=true;drop();},
+  /** Resolves when no picture is being decoded: whatever can be taken now is there. */
+  settled(){return busy()?new Promise(done=>resting.push(done)):Promise.resolve();},
+  close(){if(closed)return;closed=true;drop();rest();},
   metrics:()=>({image_stage_supported:supported,images_staged:staged,image_stage_failures:failures,image_stage_waiting:[...jobs.values()].reduce((n,uses)=>n+uses.size,0),image_stage_bytes:bytes}),
  });
 }

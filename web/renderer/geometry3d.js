@@ -126,12 +126,13 @@ function sameBytes(a,b){
 // Meshes that appear together bring theirs together: a battle that opens with a dozen new pictures would hold one
 // frame for 100 ms. So a picture is uploaded ahead of its first draw, as many a frame as fit UPLOAD_MS and one at
 // least; until its turn it counts as still loading, and its mesh waits for it. No uploadTexture: always ready.
+// Before the first frame there is nothing on screen to keep moving: a draw with paced false uploads all it has.
 const UPLOAD_MS=4;
 // stageTexture(texture): its picture decoded off this thread (../shared/image-staging.mjs), or that it is on its way.
 function createUploadPace(uploadTexture,stageTexture,now){
   let uploaded=new WeakSet(),spent=0;
   return {
-    begin(){spent=0;},
+    begin(paced){spent=paced?0:-Infinity;},
     ready(texture){
       if(!uploadTexture||uploaded.has(texture))return true;
       if(spent>=UPLOAD_MS)return false;
@@ -339,8 +340,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // Returns true while a declared texture is still loading. Placements are
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock.
-  function draw(meshes,placements,specs,world={}){
-    let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin();
+  function draw(meshes,placements,specs,world={},paced=true){
+    let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
     const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
     const keepsMeshes=keepsEntries(meshes);
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);

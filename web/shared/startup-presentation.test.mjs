@@ -74,3 +74,27 @@ test('committing observer cannot invalidate the final sample and still emit READ
  await flush();await h.frame();assert.ok(!h.trace.includes('READY'));assert.equal(h.result.settled,false);
  h.restore();await flush();await h.frame();await h.frame();await h.promise;assert.equal(h.result.error,null);
 });
+test('a frame that waits for pictures waits for them, and spends no attempts: 300 of them still start',async()=>{
+ let left=300;const h=fixture({sample:()=>left>0?{state:'needs_draw',token:null,reason:'world_assets_pending'}:{state:'presented',token:{}}});
+ await flush();for(let n=0;n<320&&!h.result.settled;n++){left--;await h.frame();}
+ await h.promise;assert.equal(h.result.error,null);assert.equal(h.trace.filter(x=>x==='READY').length,1);
+ assert.equal(h.phases.at(-1).attempts,2);assert.equal(h.frames.size+h.timers.size+h.listeners.size,0);
+});
+test('no redraw happens while the pictures a frame asked for are on their way, however long that takes',async()=>{
+ let release,asked=0,here=false;const h=fixture({waitForAssets:()=>++asked<2?Promise.resolve():new Promise(done=>{release=()=>{here=true;done();};}),
+  sample:()=>here?{state:'presented',token:{}}:{state:'needs_draw',token:null,reason:'world_assets_pending'}});
+ await flush();assert.equal(h.frames.size,0);await h.advance(45000);assert.equal(h.frames.size,0);assert.equal(h.trace.filter(x=>x==='draw').length,2);
+ release();await flush();await h.frame();await h.frame();await h.promise;
+ assert.equal(h.result.error,null);assert.equal(h.trace.filter(x=>x==='draw').length,3);assert.equal(h.phases.at(-1).pending_wait_ms,0);
+});
+test('an asset that never comes: the host may open without it, else the start ends with its reason',async()=>{
+ let open=false;const asked=[],late=fixture({maxPendingWaitMs:3000,openIncomplete:reason=>{asked.push(reason);return open=true;},
+  sample:()=>open?{state:'presented',token:null}:{state:'needs_draw',token:null,reason:'ui_assets_pending'}});
+ await flush();for(let n=0;n<20&&!late.result.settled;n++)await late.frame(()=>late.advance(500));
+ await late.promise;assert.equal(late.result.error,null);assert.deepEqual(asked,['ui_assets_pending']);assert.equal(late.trace.filter(x=>x==='READY').length,1);
+ const h=fixture({maxPendingWaitMs:3000,openIncomplete:()=>false,sample:()=>({state:'needs_draw',token:null,reason:'frame_resources_pending'})});await flush();
+ await h.frame(()=>h.advance(600000));assert.equal(h.result.settled,false,'a hidden page does not use up the wait');assert.equal(h.phases.at(-1).pending_wait_ms,1000);
+ for(let n=0;n<10&&!h.result.settled;n++)await h.frame(()=>h.advance(500));
+ await h.promise;assert.match(h.result.error.message,/PLAYER_STARTUP_ASSETS_TIMEOUT: frame_resources_pending/);assert.ok(!h.trace.includes('READY'));
+ assert.equal(h.frames.size+h.timers.size+h.listeners.size,0);
+});

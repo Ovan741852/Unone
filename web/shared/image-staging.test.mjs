@@ -4,11 +4,11 @@ import {createImageStager,uploadStaged,IMAGE_STAGE_PENDING} from './image-stagin
 
 const turn=()=>new Promise(done=>setImmediate(done));
 function fixture({ok=true,size=512,...options}={}){
- const made=[],closed=[],waiting=[];let clock=0;
+ const made=[],closed=[],waiting=[],timers=new Map();let clock=0,timerId=0;
  const image=(id,width=size)=>({src:'blob:'+id,naturalWidth:width,naturalHeight:width});
- const stager=createImageStager({probe:async()=>ok,fileOf:src=>src.startsWith('blob:')?{type:'image/webp',src}:null,now:()=>clock,
+ const stager=createImageStager({probe:async()=>ok,fileOf:src=>src.startsWith('blob:')?{type:'image/webp',src}:null,now:()=>clock,timer:(f,ms)=>{timers.set(++timerId,{f,at:clock+ms});return timerId;},clearTimer:n=>timers.delete(n),
   createBitmap:(blob,how)=>{made.push([blob.src,how.imageOrientation,how.premultiplyAlpha]);return new Promise((done,fail)=>waiting.push({fail,done:(width=size)=>done({src:blob.src,width,height:width,close(){closed.push(blob.src);}})}));},...options});
- return {stager,image,made,closed,waiting,tick:ms=>{clock+=ms;}};
+ return {stager,image,made,closed,waiting,timers,tick:ms=>{clock+=ms;for(const [n,t]of [...timers])if(t.at<=clock){timers.delete(n);t.f();}}};
 }
 
 test('a picture is decoded the way its owner uploads it, and handed over once',async()=>{
@@ -50,4 +50,23 @@ test('a texture keeps its <img> after a staged upload, also when the upload thro
  uploadStaged(texture,bitmap,value=>{seen=value.source.data;});
  assert.equal(seen,bitmap);assert.equal(texture.source.data,image);assert.equal(bitmap.closed,1);
  assert.throws(()=>uploadStaged(texture,bitmap,()=>{throw Error('LOST');}),/LOST/);assert.equal(texture.source.data,image);
+});
+
+test('settled() waits for every picture being decoded, and not for those that wait to be taken',async()=>{
+ const f=fixture({size:2048}),images=Array.from({length:6},(_,i)=>f.image('s'+i));let rested=0;
+ await f.stager.settled();for(const image of images)f.stager.take(image,'world');f.stager.settled().then(()=>rested++);
+ await turn();assert.equal(f.made.length,4);assert.equal(rested,0);
+ for(const wait of f.waiting.slice(0,3))wait.done();await turn();assert.equal(rested,0);
+ f.waiting[3].done();await turn();assert.equal(rested,1,'the last two wait for room, which only take() makes');
+ for(const image of images.slice(0,4))assert.equal(typeof f.stager.take(image,'world'),'object');
+ f.stager.settled().then(()=>rested++);await turn();assert.equal(f.made.length,6);assert.equal(rested,1);
+ f.waiting[4].done();f.waiting[5].done();await turn();assert.equal(rested,2);assert.equal(f.timers.size,0);
+});
+
+test('a decode that never answers gives way to the <img>, and its late bitmap is closed',async()=>{
+ const f=fixture(),a=f.image('a');let rested=false;assert.equal(f.stager.take(a,'world'),IMAGE_STAGE_PENDING);f.stager.settled().then(()=>{rested=true;});await turn();
+ f.tick(7999);await turn();assert.equal(rested,false);f.tick(1);await turn();assert.equal(rested,true);
+ assert.equal(f.stager.take(a,'world'),null);f.waiting[0].done();await turn();assert.deepEqual(f.closed,['blob:a']);
+ const never=createImageStager({probe:()=>new Promise(()=>{}),fileOf:()=>({type:'image/webp'}),createBitmap:async()=>null,timer:(run)=>{queueMicrotask(run);return 1;},clearTimer(){}});
+ assert.equal(never.take(a,'world'),IMAGE_STAGE_PENDING);await never.settled();assert.equal(never.take(a,'world'),null);
 });

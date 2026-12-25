@@ -614,7 +614,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     profile?.mark('scene_sync');
     heightfields.draw(worldVisible?terrain:[],specs);
     dataTextures.sync(world.data_textures);
-    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world))assetRequestPending=true;
+    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world,drawOptions.paced!==false))assetRequestPending=true;
     if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
     particles.draw(worldVisible?particleLayers(world).particles:[], activeCamera);
@@ -754,7 +754,9 @@ export async function createThreeRenderer(canvas, options = {}) {
     subscribePresentation(listener){presentationListeners.add(listener);return()=>presentationListeners.delete(listener);},
     startupPresentation,
     spriteResources:spriteResources?.public??Object.freeze({prepare(){throw Error('SPRITE_RESOURCE_BACKEND_UNSUPPORTED');},reset(){},takeUpdates(){return {resources:[],appearances:[]};}}),
-    async ready() { await Promise.all([...meshAssets.values(),...textureRecords.values()].map(r=>r.promise));await spriteResources?.ready(); for(const r of [...meshAssets.values(),...textureRecords.values()]) if(r.error) throw r.error; },
+    async ready() { await Promise.all([...meshAssets.values(),...textureRecords.values()].map(r=>r.promise));await spriteResources?.ready();
+      // Pictures of materials are still being decoded when their files are here (image-staging.mjs).
+      await stager?.settled(); for(const r of [...meshAssets.values(),...textureRecords.values()]) if(r.error) throw r.error; },
     // What drawn frames asked for and do not have, by asset id: draw() says only that something is missing.
     images(){
       const sprites=spriteResources?.images()??{loading:[],failed:[]},over=particleOverlay?.images()??{loading:[],failed:[]},loading=[...sprites.loading,...over.loading],failed=[...sprites.failed,...over.failed];
