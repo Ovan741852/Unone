@@ -32,5 +32,6 @@ test('declaration errors, unavailable backends and GPU compiler failures surface
 test('a mesh vertex stage can tell which copy it draws',()=>{
  const {vertexShader,fragmentShader}=meshShaderSources('crowd',{vertex:'vec4 unoneVertex(vec3 position, mat4 model){return texelFetch(places,ivec2(0,unone_copy),0);}',
   fragment:definition.fragment,uniforms:definition.uniforms,samplers:{places:{}}});
- assert.match(vertexShader,/#define unone_copy gl_InstanceID\nvec4 unoneVertex/);assert.doesNotMatch(fragmentShader,/unone_copy/);
+ assert.match(vertexShader,/#define unone_copy unone_copy_number\nvec4 unoneVertex/);assert.match(vertexShader,/unone_copy_number=int\(unone_placed\[0\]\[3\]/);assert.doesNotMatch(fragmentShader,/unone_copy/);
+ assert.doesNotMatch(meshShaderSources("plain",{fragment:definition.fragment,uniforms:definition.uniforms}).vertexShader,/unone_copy/);
 });

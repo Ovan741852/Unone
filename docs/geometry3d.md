@@ -136,6 +136,54 @@ mesh, and its first vertex, fields and values that broke the rule:
 must be within 0..1`. An error that escapes `Game.update` stops a
 development player.
 
+## Copies out of sight
+
+With the 3D camera, players leave out the copies it does not see (frustum culling), one by one: a street four screens
+long costs what the visible part does. Nothing has to be said for a mesh whose material has no vertex stage. A shader's
+own `vertex` stage may put vertices anywhere, so its meshes are always drawn until the game says where they stay:
+
+```luau
+api.geometry3d.setBounds("house", "vertices")   -- the stage places them as the engine would and only passes values on
+api.geometry3d.setBounds("flag", {radius = 2.5, center = {x = 0, y = 1, z = 0}}) -- a ball in the mesh's own coordinates
+api.geometry3d.setBounds("flag", nil)           -- always drawn again, as after `set`
+```
+
+Make the ball large enough for every pose and add what a shadow or a sway reaches, or copies vanish at the edge of the
+picture. `unone_copy` stays the number the game gave the copy. A mesh without a ball of its own whose vertices change
+every tick is drawn without being measured on the Web. Not culled: the 2D camera, screen billboards, a curved world, and
+Web hosts with a presentation hook of their own. The simulation never sees the difference.
+
+## Simpler copies far away
+
+A copy that is ten pixels high does not need its thousands of triangles (level of detail). Give the mesh simpler versions
+of itself and say how small a copy has to be for each:
+
+```luau
+api.geometry3d.setLevels("tree", {
+    {indices = half, size = .25},    -- a copy whose ball covers at most a quarter of the picture's height
+    {indices = quarter, size = .1},  -- and one that covers at most a tenth
+})
+api.geometry3d.setLevels("tree", nil) -- every copy in full again, as after `set` with other content
+```
+
+A level is another list of triangles over the mesh's own vertices, so it costs its indices and no vertex; a mesh takes
+three, each with fewer triangles and for smaller copies than the one before. `size` is measured with the ball that
+decides whether a copy is in sight, so a mesh with a vertex stage of its own needs `setBounds` too. It goes by how far
+away a copy is, not by where in the picture: turning the camera changes no copy. Copies of a `transparent` mesh blend in
+the order they are given and stay in full detail. Each level with copies in it is one more draw, which a mesh of a few
+hundred triangles does not win back.
+
+The [glTF plugin](../plugins/org.unone.gltf/README.md) makes the levels and the bounds of its moving models and sets them
+by itself. For a mesh made elsewhere any tool that reduces an index list will do: divide the mesh's radius by 400 times
+the farthest its surface moved, and the copy is off by a pixel at 800.
+
+Which copies are in sight, and which level each gets, is worked out in one place, `crates/unone-engine/src/sight.rs`. The
+native player asks it as it draws; the web runtime asks it for the page and publishes the answer beside the world
+(`geometry3d_shown`), so both draw the same copies of the same triangles. Both report it: `geometry3d_copies`,
+`geometry3d_copies_drawn` and `geometry3d_copies_simpler` in the Web renderer's metrics, `lod_instances_last_frame` and
+the submitted instances in the native report. A thousand villagers of 4,968 triangles each, in forty rows, came to 4.6
+million triangles in full and 1.2 million with the plugin's levels, on both, in three draws instead of one.
+
 ## Authored meshes and images
 
 A mesh made in a tool is data, not script: declare it as a

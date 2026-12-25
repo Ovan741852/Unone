@@ -101,6 +101,11 @@ impl Scene2d {
         }
     }
 
+    /// Whether small copies of meshes are drawn simpler.
+    pub(super) fn set_levels(&mut self, enabled: bool) {
+        self.meshes.levels = enabled;
+    }
+
     /// Lay out this frame's items and upload what changed. Effects need the 2D camera.
     pub(super) fn prepare(
         &mut self,

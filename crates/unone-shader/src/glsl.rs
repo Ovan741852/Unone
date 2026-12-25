@@ -245,13 +245,13 @@ pub fn mesh_vertex(id: &str, material: Option<&ShaderMaterialDefinition>) -> Res
     let source = format!(
         "#version 450 core
 {FRAME}{}{}{VERTEX}{}layout(location=0) in vec3 position;layout(location=1) in vec2 uv;layout(location=2) in vec4 color;
-#define unone_copy gl_InstanceIndex
+#define unone_copy int(unone_origin.w)
 {attributes}layout(location={}) in vec3 unone_axis_x;layout(location={}) in vec3 unone_axis_y;layout(location={}) in vec3 unone_axis_z;
-layout(location={}) in vec3 unone_origin;layout(location={}) in vec4 unone_tint;
+layout(location={}) in vec4 unone_origin;layout(location={}) in vec4 unone_tint;
 {vertex}
 void main(){{
  unone_uv=uv;unone_color=color*unone_tint;
- mat4 unone_model=mat4(vec4(unone_axis_x,0.0),vec4(unone_axis_y,0.0),vec4(unone_axis_z,0.0),vec4(unone_origin,1.0));
+ mat4 unone_model=mat4(vec4(unone_axis_x,0.0),vec4(unone_axis_y,0.0),vec4(unone_axis_z,0.0),vec4(unone_origin.xyz,1.0));
  unone_place(unoneVertex(position,unone_model));
 }}",
         draw_block(material),

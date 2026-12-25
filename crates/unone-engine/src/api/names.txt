@@ -95,7 +95,9 @@ fx.time
 fx.update
 geometry3d.remove
 geometry3d.set
+geometry3d.setBounds
 geometry3d.setInstances
+geometry3d.setLevels
 geometry3d.setTransform
 geometry3d.setTransforms
 geometry3d.setVisible

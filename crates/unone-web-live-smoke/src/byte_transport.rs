@@ -72,6 +72,8 @@ impl Serialize for Geometry3DTransport<'_> {
             material: &'a unone_engine::Geometry3DMaterial,
             vertex_count: usize,
             index_count: usize,
+            #[serde(skip_serializing_if = "<[_]>::is_empty")]
+            levels: &'a [unone_engine::Geometry3DLevel],
             revision: u64,
             #[serde(skip_serializing_if = "Option::is_none")]
             memory: Option<Views>,
@@ -94,6 +96,7 @@ impl Serialize for Geometry3DTransport<'_> {
                     material: &mesh.material,
                     vertex_count: mesh.vertex_count(),
                     index_count: mesh.index_count(),
+                    levels: &mesh.levels,
                     revision: mesh.revision,
                     memory: memory.then(|| Views { vertices: view(&mesh.vertices), indices: view(&mesh.indices) }),
                     vertices: encoded.map(|[vertices, _]| vertices.as_str()),

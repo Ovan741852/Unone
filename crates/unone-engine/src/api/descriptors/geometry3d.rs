@@ -125,6 +125,62 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["geometry3d.set"],
         ),
         descriptor(
+            "geometry3d.setBounds",
+            "presentation",
+            "Say where the copies of a mesh stay, so that players skip those out of the camera's sight (frustum culling).",
+            "Players leave out by themselves the copies of a mesh that the 3D camera does not see. A material with a \
+             vertex stage of its own may put vertices anywhere, so its meshes are always drawn until their bounds are \
+             known: 'vertices' when the stage only places them and passes values on, or a ball around everything it can \
+             reach (a baked walk, a flag, a shadow laid on the ground).",
+            "Not a way to hide a mesh: use setVisible. Not needed without a vertex stage. A ball that is too small makes \
+             copies vanish at the edge of the picture; make it large enough for every pose.",
+            vec![
+                parameter("id", "string", "Existing mesh ID"),
+                parameter(
+                    "bounds",
+                    "Geometry3DBounds?",
+                    "'vertices', or {radius=number,center={x,y,z}?} in the mesh's own coordinates (each copy's pose applies \
+                     to it); nil draws every copy again",
+                ),
+            ],
+            "nil",
+            vec!["Change what players draw"],
+            "Keeps the mesh revision. set replaces it, like a placement. The simulation never sees which copies were drawn.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "UI_PURE_VIEW inside renderItem"],
+            "api.geometry3d.setBounds('house','vertices')\napi.geometry3d.setBounds('flag',{radius=2.5,center={x=0,y=1,z=0}})",
+            vec!["geometry3d.set", "geometry3d.setInstances", "geometry3d.setVisible", "geometry3d.setLevels"],
+        ),
+        descriptor(
+            "geometry3d.setLevels",
+            "presentation",
+            "Give a mesh simpler versions of itself for copies that are small in the picture (level of detail).",
+            "A crowd or a forest drawn in full costs the same per copy near and far. With levels, players draw each copy \
+             with as few triangles as its size in the picture allows. The glTF plugin makes the levels of its moving \
+             models and sets them itself.",
+            "Not for a mesh whose vertices change: set drops the levels. Not needed for a mesh of a few hundred \
+             triangles, or for one that is always as large in the picture. A level that is too rough for its size shows \
+             as a jump when a copy comes nearer.",
+            vec![
+                parameter("id", "string", "Existing mesh ID"),
+                parameter(
+                    "levels",
+                    "{Geometry3DLevel}?",
+                    "At most 3, each {indices=buffer,size=number,index_count=number?}: u32LE triangle indices into the \
+                     mesh's own vertices, fewer than the level before, drawn while the copy's ball (geometry3d.setBounds) \
+                     covers no more than size of the picture's height (0.1 is a tenth); sizes fall from level to level; nil \
+                     or an empty list draws every copy in full again",
+                ),
+            ],
+            "nil",
+            vec!["Change mesh content"],
+            "Issues a new mesh revision, once: the same levels again keep it, and so does set with the same content. A \
+             mesh whose material has a vertex stage needs setBounds, or its copies have no known size and stay in full. \
+             The simulation never sees which level was drawn.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "GEOMETRY3D_LIMIT", "UI_PURE_VIEW inside renderItem"],
+            "api.geometry3d.setLevels('tree',{{indices=half,size=.25},{indices=quarter,size=.1}})",
+            vec!["geometry3d.set", "geometry3d.setBounds", "geometry3d.setInstances"],
+        ),
+        descriptor(
             "geometry3d.remove",
             "presentation",
             "Release a retained mesh.",

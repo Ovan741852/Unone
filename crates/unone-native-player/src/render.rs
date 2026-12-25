@@ -162,6 +162,7 @@ impl Renderer {
 
     pub fn set_lod_enabled(&mut self, enabled: bool) {
         self.world.set_lod_enabled(enabled);
+        self.scene.set_levels(enabled);
     }
 
     /// Whether the post chain is allocated (reported as "bloom_enabled").

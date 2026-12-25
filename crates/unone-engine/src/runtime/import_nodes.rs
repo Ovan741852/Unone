@@ -257,10 +257,113 @@ return {
         assert_eq!(place(arm, 3, 10), [-2., 4., 0.], "the hand turned a quarter around the elbow");
         assert_eq!(place(arm, 1, 10), [2., 0., 0.], "the shoulder did not move");
         assert_eq!(place(torch, 0, 10), [-2., 2., 0.], "what a joint holds moves with it");
+        // Players leave out copies whose ball is out of sight, so it has to hold every vertex of every pose, and not much more.
+        let center: [f64; 3] = serde_json::from_value(info["center"].clone()).unwrap();
+        let away = |p: [f32; 3]| (0..3).map(|axis| (f64::from(p[axis]) - center[axis]).powi(2)).sum::<f64>().sqrt();
+        let vertices = [(arm, 4), (torch, 3)].into_iter().flat_map(|(part, count)| (0..count).map(move |vertex| (part, vertex)));
+        let farthest = vertices
+            .flat_map(|(part, vertex)| (0..11).map(move |pose| (part, vertex, pose)))
+            .map(|(part, vertex, pose)| away(place(part, vertex, pose)))
+            .fold(0., f64::max);
+        let radius = info["radius"].as_f64().unwrap();
+        assert!(farthest <= radius + 0.001 && radius < farthest * 1.5, "{farthest} within {radius}");
         let first = parts[arm]["vertices"].as_u64().unwrap() as usize;
         assert_eq!([float(first + 68), float(first + 72), float(first + 76)], [0., 0., 1.], "quantized normals");
         assert!(bake(serde_json::json!({"clips": ["wave"]})).unwrap_err().contains("params.clips"));
         assert!(bake(serde_json::json!({"fps": 9000})).unwrap_err().contains("at most 4096 poses"));
+    }
+
+    /// A sheet of 20 by 20 squares with a low wave across it. Its texture has a seam down the middle: the right half's
+    /// coordinates start at 0.5 more, on vertices of its own.
+    fn sheet() -> Vec<u8> {
+        const SIDE: usize = 20;
+        let (mut places, mut coords, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+        for half in 0..2 {
+            let first = places.len() / 3;
+            for row in 0..=SIDE {
+                for column in half * SIDE / 2..=(half + 1) * SIDE / 2 {
+                    let (x, z) = (column as f32 / SIDE as f32, row as f32 / SIDE as f32);
+                    places.extend([x, 0.02 * (x * 9.).sin(), z]);
+                    coords.extend([x / 4. + half as f32 * 0.5, z]);
+                }
+            }
+            let wide = SIDE / 2 + 1;
+            for square in 0..SIDE * SIDE / 2 {
+                let at = (first + square / (SIDE / 2) * wide + square % (SIDE / 2)) as u32;
+                let below = at + wide as u32;
+                indices.extend([at, below, at + 1, at + 1, below, below + 1]);
+            }
+        }
+        let count = places.len() / 3;
+        let mut data: Vec<u8> = places.iter().chain(&coords).flat_map(|v| v.to_le_bytes()).collect();
+        data.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+        let view = |at: usize, length: usize| serde_json::json!({"buffer": 0, "byteOffset": at, "byteLength": length});
+        let mut json = serde_json::json!({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": count},
+                {"bufferView": 1, "componentType": 5126, "type": "VEC2", "count": count},
+                {"bufferView": 2, "componentType": 5125, "type": "SCALAR", "count": indices.len()}],
+            "bufferViews": [view(0, count * 12), view(count * 12, count * 8), view(count * 20, indices.len() * 4)],
+            "buffers": [{"byteLength": data.len()}]})
+        .to_string()
+        .into_bytes();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let header = [0x4654_6C67, 2, 28 + json.len() + data.len(), json.len(), 0x4E4F_534A];
+        let mut glb: Vec<u8> = header.iter().flat_map(|n| (*n as u32).to_le_bytes()).collect();
+        glb.extend(json);
+        glb.extend([data.len(), 0x004E_4942].iter().flat_map(|n| (*n as u32).to_le_bytes()));
+        glb.extend(data);
+        glb
+    }
+
+    #[test]
+    fn the_bundled_gltf_importer_makes_simpler_versions_that_keep_the_outline_and_the_textures_seams() {
+        const IMPORTER: &str = include_str!("../../../../plugins/org.unone.gltf/importer/unone-gltf.luau");
+        let inputs = BTreeMap::from([("model".into(), ImportValue::Bytes(sheet()))]);
+        let bake = |params: serde_json::Value| run_import_node("unone-gltf.luau", IMPORTER, "moving", &inputs, &params).unwrap();
+        let outputs = bake(serde_json::json!({"scale": 3}));
+        let (ImportValue::Json(info), ImportValue::Bytes(data)) = (&outputs["info"], &outputs["data"]) else { panic!("json and bytes") };
+        let part = &info["parts"][0];
+        let number = |value: &serde_json::Value| value.as_u64().unwrap() as usize;
+        let float = |vertex: usize, at: usize| {
+            let at = number(&part["vertices"]) + vertex * 80 + at * 4;
+            f32::from_le_bytes(data[at..at + 4].try_into().unwrap())
+        };
+        let levels = part["levels"].as_array().unwrap();
+        assert!(!levels.is_empty());
+        let (mut triangles, mut size) = (number(&part["index_count"]) / 3, 1.);
+        assert_eq!(triangles, 800);
+        for level in levels {
+            let (at, count) = (number(&level["indices"]), number(&level["index_count"]));
+            let indices: Vec<usize> =
+                data[at..at + count * 4].chunks_exact(4).map(|i| u32::from_le_bytes(i.try_into().unwrap()) as usize).collect();
+            assert!(count / 3 <= triangles * 4 / 5 && level["size"].as_f64().unwrap() <= size, "{level}");
+            (triangles, size) = (count / 3, level["size"].as_f64().unwrap());
+            // The area seen from above, and the edges that only one triangle has: the sheet's four sides and nothing else.
+            let (mut area, mut edges) = (0., BTreeMap::new());
+            for triangle in indices.chunks_exact(3) {
+                let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|v| [float(v, 0), float(v, 2)]);
+                let up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+                assert!(up > 0., "no triangle turns over");
+                area += up / 2.;
+                let right = triangle.iter().filter(|v| float(**v, 3) >= 0.5).count();
+                assert!(right == 0 || right == 3, "no triangle stretches the texture across the seam");
+                for k in 0..3 {
+                    let ends = [triangle[k], triangle[(k + 1) % 3]].map(|v| [float(v, 0), float(v, 2)].map(f32::to_bits));
+                    *edges.entry(ends.iter().min().copied().zip(ends.iter().max().copied()).unwrap()).or_insert(0) += 1;
+                }
+            }
+            assert!((area - 1.).abs() < 1e-4, "{area}: no hole, no corner cut");
+            for ((a, b), count) in edges {
+                let ([ax, az], [bx, bz]) = (a.map(f32::from_bits), b.map(f32::from_bits));
+                let side = ax == bx && (ax == 0. || ax == 1.) || az == bz && (az == 0. || az == 1.);
+                assert_eq!(count, if side { 1 } else { 2 }, "{ax},{az} to {bx},{bz}");
+            }
+        }
+        assert!(triangles <= 200, "{triangles}");
+        let none = bake(serde_json::json!({"levels": false}));
+        let ImportValue::Json(info) = &none["info"] else { panic!("json") };
+        assert!(info["parts"][0].get("levels").is_none());
     }
 
     #[test]

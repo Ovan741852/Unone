@@ -76,6 +76,21 @@ asset = "knight", textures = {}})` draws every copy once more with another
 material that has the same vertex inputs and `poses` and `copies` samplers,
 such as one that lays the model flat on the ground as its shadow.
 
+Players skip the copies the camera does not see: the importer measures how far
+the poses reach (`center` and `radius` in the info). A vertex stage of your own
+that reaches farther says by how much with `reach`, in the model's units; the
+copies of `also` are skipped only when they have one, such as
+`reach = 2` for a shadow that falls 2 units away.
+
+A part of 256 triangles or more also gets up to three simpler versions, each
+with about half the triangles of the one before, over the same vertices.
+Players draw a copy with the simplest one that is off by no more than an
+800th of the picture's height at its size, so nothing has to be chosen. What
+cannot be simplified is a texture cut into many small pieces: triangles keep to
+their own piece, and a model of such pieces keeps about half of them. `levels
+= false` in the import's `params` makes none. An `also` with a `reach` has them
+too.
+
 `gltf.apply_moving` adds a scene shader material named after the model. One per
 model: its samplers read that model's poses. Its fragment stage is yours to
 replace; it receives `world_facing`, `world_place` and `copy_extra`, the four
@@ -87,4 +102,6 @@ copy. Morph targets are not read.
 Tests: `node --test plugins/org.unone.gltf/test/gltf.test.mjs`, and the engine
 test `the_bundled_gltf_importer_flattens_nodes_flips_uvs_and_keeps_the_texture`
 runs the importer on `test/fixtures/quad.glb`;
-`the_bundled_gltf_importer_bakes_skins_held_meshes_and_clips` bakes `arm.glb`.
+`the_bundled_gltf_importer_bakes_skins_held_meshes_and_clips` bakes `arm.glb`, and
+`the_bundled_gltf_importer_makes_simpler_versions_that_keep_the_outline_and_the_textures_seams`
+simplifies a sheet with a seam.

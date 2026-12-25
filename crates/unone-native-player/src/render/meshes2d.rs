@@ -1,8 +1,11 @@
 //! `api.geometry3d` meshes, seen by the 2D camera or the 3D one: buffers kept per mesh and written again only when it
 //! changes.
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
-use unone_engine::{GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Transform3DData, WorldSnapshot};
+use unone_engine::{
+    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DLevel, ShaderMaterialDefinition, WorldSnapshot,
+    sight::{Ball, Shown, View, packed_copies, shown},
+};
 use unone_shader::Draw;
 
 use super::{
@@ -12,32 +15,57 @@ use super::{
     textures::Sampling,
 };
 
+/// One copy in its vertex buffer: `GEOMETRY3D_INSTANCE_BYTES` of the engine's, with the copy's number after its place. A
+/// buffer holds only the copies to draw, and a vertex stage may read a table by `unone_copy`.
+pub(super) const COPY_BYTES: usize = GEOMETRY3D_INSTANCE_BYTES + 4;
+
 struct Mesh {
     revision: u64,
     vertices: Retained,
+    /// The full mesh's triangles, then those of its levels; and where each is.
     indices: Retained,
-    index_count: u32,
-    copies: Retained,
-    copy_count: u32,
+    index_ranges: Vec<Range<u32>>,
     placed: Placed,
-    /// The middle of the mesh's own vertices, and of all its copies' middles.
-    middle: [f32; 3],
+    /// Around the mesh's own vertices; and the middle of all its copies' middles.
+    vertices_ball: Ball,
     center: [f32; 3],
+    /// The copies in the buffer: every one in full detail, or what the camera sees; and what that was found with. None
+    /// once the copies or the mesh change.
+    drawn: Option<Option<Shown>>,
+    seen_by: Option<(View, Ball, bool)>,
+    copies: Retained,
     /// When this mesh was made, among meshes and effects.
     born: u64,
 }
 
-/// What the copies buffer holds.
+/// Where the copies are.
 #[derive(PartialEq)]
 enum Placed {
     Nothing,
-    Packed(u64),
-    Listed(Vec<f32>),
+    Packed(u64, Arc<[u8]>),
+    Listed(Vec<u8>),
 }
 
-#[derive(Default)]
+impl Placed {
+    fn copies(&self) -> &[u8] {
+        match self {
+            Self::Nothing => &[],
+            Self::Packed(_, bytes) => bytes,
+            Self::Listed(bytes) => bytes,
+        }
+    }
+}
+
 pub(super) struct Meshes2d {
     meshes: BTreeMap<String, Mesh>,
+    /// Whether small copies are drawn simpler, for the meshes that have levels.
+    pub(super) levels: bool,
+}
+
+impl Default for Meshes2d {
+    fn default() -> Self {
+        Self { meshes: BTreeMap::new(), levels: true }
+    }
 }
 
 /// One mesh of this frame.
@@ -62,6 +90,7 @@ pub(super) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
 impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
+        let detail = self.levels;
         self.meshes.retain(|id, _| s.geometry3d.contains_key(id));
         let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
         let wanted: Vec<_> = s.geometry3d.values().map(|mesh| (look(mesh), shader(mesh))).collect();
@@ -77,7 +106,7 @@ impl Meshes2d {
                 continue;
             }
             mesh.sync(source, frame);
-            if mesh.copy_count == 0 {
+            if !mesh.choose_copies(source, material, detail, frame) {
                 continue;
             }
             let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
@@ -111,10 +140,15 @@ impl Meshes2d {
         pass.set_vertex_buffer(0, mesh.vertices.get().slice(..));
         pass.set_vertex_buffer(1, mesh.copies.get().slice(..));
         pass.set_index_buffer(mesh.indices.get().slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..mesh.index_count, 0, 0..mesh.copy_count);
-        stats.draws += 1;
-        stats.submitted += u64::from(mesh.copy_count);
-        stats.triangles += u64::from(mesh.index_count / 3) * u64::from(mesh.copy_count);
+        for (level, copies) in mesh.copies_by_level() {
+            let triangles = mesh.index_ranges[level].clone();
+            let count = copies.len() as u64;
+            stats.draws += 1;
+            stats.submitted += count;
+            stats.lod_counts[level] += count;
+            stats.triangles += triangles.len() as u64 / 3 * count;
+            pass.draw_indexed(triangles, 0, copies);
+        }
     }
 }
 
@@ -124,12 +158,13 @@ impl Mesh {
             revision: u64::MAX,
             vertices: Retained::default(),
             indices: Retained::default(),
-            index_count: 0,
-            copies: Retained::default(),
-            copy_count: 0,
+            index_ranges: Vec::new(),
             placed: Placed::Nothing,
-            middle: [0.; 3],
+            vertices_ball: Ball { center: [0.; 3], radius: 0. },
             center: [0.; 3],
+            drawn: None,
+            seen_by: None,
+            copies: Retained::default(),
             born,
         }
     }
@@ -139,30 +174,72 @@ impl Mesh {
         if changed {
             self.vertices.write(frame.gpu, wgpu::BufferUsages::VERTEX, &source.vertices, frame.stats);
             self.indices.write(frame.gpu, wgpu::BufferUsages::INDEX, &source.indices, frame.stats);
-            self.index_count = source.index_count() as u32;
-            self.middle = middle(&source.vertices, source.vertices.len() / source.vertex_count().max(1));
+            self.index_ranges = source.index_ranges().collect();
+            self.vertices_ball = Ball::around(&source.vertices, source.vertices.len() / source.vertex_count().max(1));
             self.revision = source.revision;
         }
         let placed = match &source.instances {
-            Some(packed) => Placed::Packed(packed.revision),
-            None => Placed::Listed(copies(&source.transforms, &source.colors)),
+            Some(packed) => Placed::Packed(packed.revision, packed.bytes.clone()),
+            None => Placed::Listed(packed_copies(&source.transforms, &source.colors)),
         };
-        let moved = placed != self.placed;
-        if !moved && !changed {
-            return;
-        }
-        let bytes: &[u8] = match (&source.instances, &placed) {
-            (Some(packed), _) => &packed.bytes,
-            (None, Placed::Listed(floats)) => bytemuck::cast_slice(floats),
-            _ => &[],
+        let same = match (&placed, &self.placed) {
+            (Placed::Packed(now, _), Placed::Packed(then, _)) => now == then,
+            (now, then) => now == then,
         };
-        if moved {
-            self.copies.write(frame.gpu, wgpu::BufferUsages::VERTEX, bytes, frame.stats);
-            self.copy_count = (bytes.len() / GEOMETRY3D_INSTANCE_BYTES) as u32;
+        if !same || changed {
+            self.placed = placed;
+            self.center = center(self.placed.copies(), self.vertices_ball.center);
+            (self.seen_by, self.drawn) = (None, self.drawn.take().filter(|_| same));
         }
-        self.center = center(bytes, self.middle);
-        self.placed = placed;
     }
+
+    /// Puts the copies to draw into their buffer: what the 3D camera sees, each in the detail its size needs; all of
+    /// them in full without that camera, or while nobody knows where they stay. False when there are none.
+    fn choose_copies(&mut self, source: &Geometry3D, material: Option<&ShaderMaterialDefinition>, detail: bool, frame: &mut Frame<'_>) -> bool {
+        let stage = material.is_some_and(|material| material.vertex.is_some());
+        let sight = frame.view.zip(Ball::of(source, stage, || Some(self.vertices_ball))).map(|(view, ball)| (view, ball, detail));
+        if self.drawn.is_none() || sight != self.seen_by {
+            let levels: &[Geometry3DLevel] = if detail { source.drawn_levels() } else { &[] };
+            let found = sight.and_then(|(view, ball, _)| shown(self.placed.copies(), ball, &view, levels));
+            if self.drawn.as_ref() != Some(&found) {
+                let bytes = match &found {
+                    Some(shown) => numbered(self.placed.copies(), shown.copies.iter().copied()),
+                    None => numbered(self.placed.copies(), 0..(self.placed.copies().len() / GEOMETRY3D_INSTANCE_BYTES) as u16),
+                };
+                self.copies.write(frame.gpu, wgpu::BufferUsages::VERTEX, &bytes, frame.stats);
+                self.drawn = Some(found);
+            }
+            self.seen_by = sight;
+        }
+        self.copies_by_level().next().is_some()
+    }
+
+    /// The levels with copies to draw, and where in the buffer those are.
+    fn copies_by_level(&self) -> impl Iterator<Item = (usize, Range<u32>)> {
+        let counts = match self.drawn.as_ref() {
+            None => Vec::new(),
+            Some(None) => vec![(self.placed.copies().len() / GEOMETRY3D_INSTANCE_BYTES) as u32],
+            Some(Some(shown)) => shown.counts.clone(),
+        };
+        let mut end = 0;
+        counts.into_iter().enumerate().filter_map(move |(level, count)| {
+            end += count;
+            (count > 0).then_some((level, end - count..end))
+        })
+    }
+}
+
+/// The records of `COPY_BYTES` of these packed copies, each with its number.
+fn numbered(copies: &[u8], numbers: impl ExactSizeIterator<Item = u16>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(numbers.len() * COPY_BYTES);
+    for number in numbers {
+        let at = usize::from(number) * GEOMETRY3D_INSTANCE_BYTES;
+        let (pose, colour) = copies[at..at + GEOMETRY3D_INSTANCE_BYTES].split_at(48);
+        out.extend_from_slice(pose);
+        out.extend_from_slice(&f32::from(number).to_le_bytes());
+        out.extend_from_slice(colour);
+    }
+    out
 }
 
 fn look(mesh: &Geometry3D) -> Look {
@@ -172,19 +249,6 @@ fn look(mesh: &Geometry3D) -> Look {
 
 fn float(bytes: &[u8], at: usize) -> f32 {
     f32::from_le_bytes(bytes[at * 4..at * 4 + 4].try_into().expect("four bytes"))
-}
-
-/// The middle of the box around a mesh's vertices.
-fn middle(vertices: &[u8], stride: usize) -> [f32; 3] {
-    let mut low = [f32::MAX; 3];
-    let mut high = [f32::MIN; 3];
-    for vertex in vertices.chunks_exact(stride.max(1)) {
-        for axis in 0..3 {
-            low[axis] = low[axis].min(float(vertex, axis));
-            high[axis] = high[axis].max(float(vertex, axis));
-        }
-    }
-    if low[0] > high[0] { [0.; 3] } else { std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5) }
 }
 
 /// The middle of the box around the copies' middles: what equal orders are sorted by.
@@ -201,24 +265,6 @@ fn center(copies: &[u8], middle: [f32; 3]) -> [f32; 3] {
     if low[0] > high[0] { [0.; 3] } else { std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5) }
 }
 
-/// Transforms as `setInstances` packs its copies: three axes, place, tint and opacity. The rotation is three.js's
-/// Euler XYZ.
-fn copies(transforms: &[Transform3DData], colors: &[[f32; 4]]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(transforms.len() * 16);
-    for (i, t) in transforms.iter().enumerate() {
-        let ((sx, cx), (sy, cy), (sz, cz)) = (t.rotation.x.sin_cos(), t.rotation.y.sin_cos(), t.rotation.z.sin_cos());
-        let axes = [
-            ([cy * cz, cx * sz + sx * sy * cz, sx * sz - cx * sy * cz], t.scale.x),
-            ([-cy * sz, cx * cz - sx * sy * sz, sx * cz + cx * sy * sz], t.scale.y),
-            ([sy, -sx * cy, cx * cy], t.scale.z),
-        ];
-        out.extend(axes.iter().flat_map(|(axis, scale)| axis.map(|v| (v * scale) as f32)));
-        out.extend([t.position.x as f32, t.position.y as f32, t.position.z as f32]);
-        out.extend(colors.get(i).copied().unwrap_or([1.; 4]));
-    }
-    out
-}
-
 impl Order {
     /// Solid meshes come first and rely on depth.
     pub(super) fn new(blend: Geometry3DBlend, order: i32, height: f32, born: u64) -> Self {
@@ -230,34 +276,35 @@ impl Order {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unone_engine::Vec3;
 
-    fn at(rotation: [f64; 3]) -> Transform3DData {
-        let v = |[x, y, z]: [f64; 3]| Vec3 { x, y, z };
-        Transform3DData { position: v([1., 2., 3.]), rotation: v(rotation), scale: v([2., 3., 4.]) }
+    fn copies(places: &[[f32; 3]]) -> Vec<u8> {
+        let record = |p: &[f32; 3]| [2., 0., 0., 0., 3., 0., 0., 0., 4., p[0], p[1], p[2], 0.5, 1., 1., 0.25];
+        places.iter().flat_map(record).flat_map(f32::to_le_bytes).collect()
     }
 
     #[test]
-    fn a_transform_packs_to_its_axes_place_and_tint() {
-        let quarter = std::f64::consts::FRAC_PI_2;
-        let turned = copies(&[at([0., 0., quarter]), at([0.; 3])], &[[0.5, 1., 1., 0.25]]);
-        let near = |a: &[f32], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
-        assert!(near(&turned[0..3], [0., 2., 0.]) && near(&turned[3..6], [-3., 0., 0.]) && near(&turned[6..9], [0., 0., 4.]));
-        assert_eq!(turned[9..16], [1., 2., 3., 0.5, 1., 1., 0.25]);
-        assert_eq!(turned[28..32], [1.; 4], "a copy without a tint is white and opaque");
-        assert!(near(&copies(&[at([0., quarter, 0.])], &[])[0..3], [0., 0., -2.]));
+    fn a_drawn_copy_brings_its_number() {
+        let records = numbered(&copies(&[[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]]), [2, 0].into_iter());
+        let floats: Vec<f32> = records.chunks_exact(4).map(|n| f32::from_le_bytes(n.try_into().unwrap())).collect();
+        assert_eq!(records.len(), 2 * COPY_BYTES);
+        assert_eq!(floats[..17], [2., 0., 0., 0., 3., 0., 0., 0., 4., 7., 8., 9., 2., 0.5, 1., 1., 0.25]);
+        assert_eq!(floats[17 + 9..17 + 13], [1., 2., 3., 0.]);
+    }
+
+    #[test]
+    fn each_level_draws_its_part_of_the_buffer() {
+        let mut mesh = Mesh::new(1);
+        assert_eq!(mesh.copies_by_level().count(), 0);
+        mesh.placed = Placed::Listed(copies(&[[0.; 3]; 5]));
+        mesh.drawn = Some(None);
+        assert_eq!(mesh.copies_by_level().collect::<Vec<_>>(), [(0, 0..5)]);
+        mesh.drawn = Some(Some(Shown { copies: vec![3, 0, 4], counts: vec![1, 0, 2] }));
+        assert_eq!(mesh.copies_by_level().collect::<Vec<_>>(), [(0, 0..1), (2, 1..3)]);
     }
 
     #[test]
     fn equal_orders_sort_by_the_middle_of_all_copies() {
-        let mut vertices = Vec::new();
-        for z in [0f32, 2.] {
-            let vertex: Vec<f32> = [5., 6., z].into_iter().chain([0.; 6]).collect();
-            vertices.extend(vertex.iter().flat_map(|v| v.to_le_bytes()));
-        }
-        assert_eq!(middle(&vertices, 36), [5., 6., 1.]);
-        let copies = copies(&[at([0.; 3])], &[]);
-        let near = center(bytemuck::cast_slice(&copies), [5., 6., 1.]).iter().zip([11., 20., 7.]).all(|(a, b)| (a - b).abs() < 1e-5);
+        let near = center(&copies(&[[1., 2., 3.]]), [5., 6., 1.]).iter().zip([11., 20., 7.]).all(|(a, b)| (a - b).abs() < 1e-5);
         assert!(near);
     }
 }

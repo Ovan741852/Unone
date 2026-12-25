@@ -18,13 +18,14 @@ pub(super) struct Packed {
     pub(super) tables: bool,
 }
 // Fields: the snapshot, whether its UI travels as a lease, the leased world fields,
-// the fields that travel packed, and the tables that travel by difference.
+// the fields that travel packed, the tables that travel by difference, and what is shown of the meshes.
 pub(super) struct Presentation<'a>(
     pub(super) &'a WorldSnapshot,
     pub(super) bool,
     pub(super) &'a super::world_transport::Prepared,
     pub(super) Packed,
     pub(super) Option<&'a Tables<'a>>,
+    pub(super) &'a super::sight_transport::Prepared,
 );
 impl Serialize for Presentation<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -39,6 +40,7 @@ impl Serialize for Presentation<'_> {
                 packed_entities: self.3.entities.then_some(self.0),
                 packed_particles: self.3.particles,
                 tables: self.4,
+                sight: Some(self.5),
                 ..Fields::default()
             },
             field_count: hidden,
@@ -47,10 +49,11 @@ impl Serialize for Presentation<'_> {
 }
 /// The canonical world with only its instance batches in transport form, for
 /// publications without the retained UI wire.
-pub(super) struct InstanceWorld<'a>(pub(super) &'a WorldSnapshot);
+pub(super) struct InstanceWorld<'a>(pub(super) &'a WorldSnapshot, pub(super) &'a super::sight_transport::Prepared);
 impl Serialize for InstanceWorld<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(WorldSerializer { serializer, fields: Fields { instances: Some(self.0), ..Fields::default() }, field_count: 0 })
+        let fields = Fields { instances: Some(self.0), sight: Some(self.1), ..Fields::default() };
+        self.0.serialize(WorldSerializer { serializer, fields, field_count: 0 })
     }
 }
 /// Byte span of each top-level field value in the canonical encoding.
@@ -75,6 +78,7 @@ struct Fields<'a> {
     packed_particles: bool,
     packed_tables: bool,
     tables: Option<&'a Tables<'a>>,
+    sight: Option<&'a super::sight_transport::Prepared>,
     ui: Option<&'a super::ui_node_encoding::Encoded>,
     children: Option<&'a super::ui_node_encoding::Encoded>,
 }
@@ -179,7 +183,10 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
         } else if key == "geometry3d"
             && let Some(world) = self.fields.instances
         {
-            self.serializer.serialize_field(key, &Geometry3DTransport(world, change))
+            // The presented world also carries which of their copies are drawn.
+            self.serializer.serialize_field(key, &Geometry3DTransport(world, change))?;
+            let change = self.fields.tables.and_then(|tables| tables.change("geometry3d_shown"));
+            self.fields.sight.map_or(Ok(()), |sight| sight.serialize_fields(change, &mut self.serializer))
         } else if key == "geometry3d_instances"
             && let Some(world) = self.fields.instances
         {

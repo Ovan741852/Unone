@@ -155,8 +155,9 @@ fn write_instance_snapshot(project: &str, snapshot: &WorldSnapshot, save: &save_
     let (observation_digest, hash_work) = hash_world(world.get().as_bytes());
     let hash_ms = elapsed_ms(hash_started);
     let presentation_started = measuring.then(std::time::Instant::now);
-    let world = serde_json::value::to_raw_value(&world_presentation::InstanceWorld(snapshot)).map_err(|e| e.to_string())?;
-    let retained = byte_transport::instance_leases(snapshot);
+    let sight = sight_transport::Prepared::prepare(snapshot);
+    let world = serde_json::value::to_raw_value(&world_presentation::InstanceWorld(snapshot, &sight)).map_err(|e| e.to_string())?;
+    let retained = byte_transport::instance_leases(snapshot).into_iter().chain(sight.leases()).collect();
     let presentation_ms = elapsed_ms(presentation_started);
     let envelope_started = measuring.then(std::time::Instant::now);
     let observation = ProjectObservation {
@@ -173,6 +174,7 @@ fn write_instance_snapshot(project: &str, snapshot: &WorldSnapshot, save: &save_
         serde_json::to_writer(&mut *bytes, &observation).map_err(|error| format!("snapshot serialization failed: {error}"))
     })?;
     INSTANCE_BUFFERS.with(|buffers| *buffers.borrow_mut() = retained);
+    sight.commit();
     if envelope_started.is_some() {
         let phases = [encode_ms, hash_ms, presentation_ms, elapsed_ms(envelope_started)];
         record(phases, hash_work, snapshot.frame, "instances");
@@ -361,6 +363,7 @@ pub(crate) fn publish_snapshot(project: &str, snapshot: &WorldSnapshot, save_pay
 
 pub(crate) fn write_runtime_observation(runtime: &EngineRuntime, snapshot: &WorldSnapshot) -> i32 {
     let save_payload = runtime.serialized_save_payload();
+    sight_transport::set_aspect(runtime.viewport_aspect());
     PROJECT_NAME.with(|project| publish_snapshot(project.borrow().as_str(), snapshot, save_payload.as_deref()))
 }
 

@@ -388,7 +388,8 @@ impl Vertices {
                 debug_assert_eq!(vertex.len(), FIRST_ATTRIBUTE as usize);
                 let own = material.iter().flat_map(|m| &m.attributes);
                 vertex.extend(own.map(|a| [Float32, Float32x2, Float32x3, Float32x4][usize::from(a.size) - 1]));
-                (vertex, vec![Float32x3, Float32x3, Float32x3, Float32x3, Float32x4], FIRST_INSTANCE)
+                // Three axes, the place and the copy's number, its colour: super::meshes2d::record.
+                (vertex, vec![Float32x3, Float32x3, Float32x3, Float32x4, Float32x4], FIRST_INSTANCE)
             }
         };
         let ((a, attributes), (b, copies)) = (packed(&vertex, 0), packed(&copy, first_copy));
@@ -493,7 +494,7 @@ mod tests {
         )
         .unwrap();
         let vertices = Vertices::of(Shape::Mesh, Some(&material));
-        assert_eq!(vertices.strides, [36 + 20, unone_engine::GEOMETRY3D_INSTANCE_BYTES as u64]);
+        assert_eq!(vertices.strides, [36 + 20, super::super::meshes2d::COPY_BYTES as u64]);
         assert_eq!(vertices.attributes[1].last().unwrap().shader_location, 15);
         assert_eq!(Vertices::of(Shape::Sprite, None).strides, [16, std::mem::size_of::<crate::sprites::Instance>() as u64]);
     }

@@ -114,6 +114,11 @@ export type Geometry3D = {
 }
 -- One instance's colour for setTransforms: tint r, g, b and opacity, each 0..1, multiplying its vertex colours.
 export type Geometry3DInstanceColor = { tint: {number}?, opacity: number? }
+-- Where a mesh's copies stay, in its own coordinates: around its vertices, or inside a ball (center 0,0,0 when left out).
+export type Geometry3DBounds = "vertices" | { radius: number, center: Vec3? }
+-- A simpler version of a mesh: u32LE triangle indices into the mesh's own vertices, drawn while a copy's ball (its bounds)
+-- covers no more than this share of the picture's height. index_count reads only the first part of the buffer.
+export type Geometry3DLevel = { indices: buffer, size: number, index_count: number? }
 export type Geometry3DApi = {
     -- Retained world-space mesh placed by the camera on the GPU, curvature included.
     -- Identical content keeps its revision; transform/visibility changes resend no vertices.
@@ -128,6 +133,13 @@ export type Geometry3DApi = {
     -- so any affine pose works, sheared or mirrored. Replaces setTransform(s) placements, and they replace these.
     setInstances: (id: string, instances: buffer, count: number) -> (),
     setVisible: (id: string, visible: boolean) -> (),
+    -- Players skip copies out of the 3D camera's sight. They know by themselves where a mesh stays unless its shader has
+    -- a vertex stage: say it here ("vertices" when that stage only places them), or every copy is always drawn.
+    -- nil takes it back, and so does set.
+    setBounds: (id: string, bounds: Geometry3DBounds?) -> (),
+    -- Level of detail: at most 3 simpler versions, each with fewer triangles and a smaller size than the one before.
+    -- Each copy is drawn with the simplest one its size in the picture allows. New content in set drops them.
+    setLevels: (id: string, levels: {Geometry3DLevel}?) -> (),
     remove: (id: string) -> (),
 }
 

@@ -52,6 +52,7 @@ ${samplers}
 varying vec2 unone_uv;
 varying vec4 unone_color;
 ${varyings}`;
+  const numbered=vertex.includes('unone_copy');
   const vertexShader=`${shared}
 // The host may mirror the world root for a left-handed camera; model and
 // unone_view stay in the game's coordinates, and their product is unchanged.
@@ -61,14 +62,17 @@ uniform mat4 unone_handedness;
 ${(definition.attributes??[]).map(a=>`attribute ${vecType(a.size)} ${a.name};`).join('\n')}
 // Each instance's tint and opacity (geometry3d.setTransforms colors).
 attribute vec4 unone_instance_color;
-// Which copy this is, from 0: the row of a table with values of each copy.
-#define unone_copy gl_InstanceID
-${vertex}
+${numbered?`// Which copy this is, from 0: the row of a table with values of each copy. geometry3d.js draws only the copies in
+// sight, so the number comes with the copy, in the corner of its matrix that is always 0.
+int unone_copy_number=0;
+#define unone_copy unone_copy_number
+`:''}${vertex}
 void main(){
  unone_uv=uv;unone_color=color*unone_instance_color;
  mat4 unone_model=unone_handedness*modelMatrix;
 #ifdef USE_INSTANCING
- unone_model=unone_model*instanceMatrix;
+${numbered?` mat4 unone_placed=instanceMatrix;unone_copy_number=int(unone_placed[0][3]+.5);unone_placed[0][3]=0.;
+ unone_model=unone_model*unone_placed;`:' unone_model=unone_model*instanceMatrix;'}
 #endif
  gl_Position=unoneVertex(position,unone_model);
 }`;

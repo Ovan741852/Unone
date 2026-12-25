@@ -10,8 +10,8 @@ const EXTENSION = {'image/jpeg': 'jpg', 'image/webp': 'webp'};
 const own = file => readFile(resolve(HERE, 'runtime', file), 'utf8');
 
 /** The data, image and texture assets of model `base`. */
-export function movingAssets(base, input, gltf, {fps, scale, clips} = {}) {
-  const bake = {importer: MOVING_ID, inputs: {model: input}, params: {...(fps ? {fps} : {}), ...(scale ? {scale} : {}), ...(clips ? {clips} : {})}};
+export function movingAssets(base, input, gltf, {fps, scale, clips, levels} = {}) {
+  const bake = {importer: MOVING_ID, inputs: {model: input}, params: {...(fps ? {fps} : {}), ...(scale ? {scale} : {}), ...(clips ? {clips} : {}), ...(levels === false ? {levels} : {})}};
   return [
     {id: `data://${base}.info`, kind: 'data', source: `assets/imported/${base}.info.json`,
       encoding: {format: 'json', mime: 'application/json', decoder: 'json'}, import: {...bake, product: 'info'}},

@@ -25,6 +25,8 @@ pub const MAX_GEOMETRY3D_INDICES: usize = 1_572_864;
 pub const MAX_WORLD_GEOMETRY3D_VERTICES: usize = 2_097_152;
 /// Placements per mesh, drawn as GPU instances of one mesh.
 pub const MAX_GEOMETRY3D_INSTANCES: usize = 4096;
+/// Simpler versions of one mesh beside the full one.
+pub const MAX_GEOMETRY3D_LEVELS: usize = 3;
 pub const GEOMETRY3D_INSTANCE_FORMAT: &str = "f32le-axes3-p3-rgba4-v1";
 /// One copy of `setInstances`: where the mesh's local x, y and z axes land (three xyz columns of an affine matrix,
 /// so any pose, sheared or mirrored), its position, then tint r, g, b and opacity in 0..1.
@@ -74,6 +76,26 @@ pub enum Geometry3DBillboard {
     /// Each vertex is a world anchor plus a pixel offset: sprites, labels and
     /// markers that keep their pixel size and face the screen at any distance.
     Screen,
+}
+
+/// Where everything a copy of a mesh draws stays, in the mesh's own coordinates (`setBounds`). A host may leave out the
+/// copies whose bounds the camera does not see.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Geometry3DBounds {
+    /// Around its vertices: the material's vertex stage puts each one where its transform does.
+    Vertices,
+    /// Inside a ball, wherever the vertex stage moves the vertices.
+    Ball { center: [f32; 3], radius: f32 },
+}
+
+/// A simpler version of a mesh (`setLevels`): fewer triangles over the same vertices, for copies that are small in the
+/// picture (level of detail).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Geometry3DLevel {
+    pub index_count: usize,
+    /// Drawn while a copy's ball (its bounds) covers no more than this share of the picture's height.
+    pub size: f32,
 }
 
 /// Unlit appearance: texture (when declared) times vertex color.
@@ -150,8 +172,13 @@ pub struct Geometry3D {
     /// Packed copies from `setInstances`, drawn in place of `transforms` (then empty).
     pub instances: Option<Geometry3DInstances>,
     pub visible: bool,
+    /// Declared bounds. Without them a mesh whose material has a vertex stage of its own is always drawn.
+    pub bounds: Option<Geometry3DBounds>,
     pub vertices: Arc<[u8]>,
+    /// The full mesh's indices, then those of each level.
     pub indices: Arc<[u8]>,
+    /// Simpler versions, each with fewer triangles and for smaller copies than the one before.
+    pub levels: Vec<Geometry3DLevel>,
     pub revision: u64,
     /// Floats per vertex the shader material declares after the color.
     attribute_floats: usize,
@@ -219,6 +246,8 @@ pub struct Geometry3DPlacement {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<[f32; 4]>,
     pub visible: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Geometry3DBounds>,
 }
 
 /// Validated content for `World::set_geometry3d`, before a revision is issued.
@@ -381,7 +410,7 @@ impl Geometry3DContent {
         self.texture == other.texture
             && self.material == other.material
             && *self.vertices == *other.vertices
-            && *self.indices == *other.indices
+            && *self.indices == other.indices[..other.index_count() * 4]
     }
 }
 
@@ -392,8 +421,18 @@ impl Geometry3D {
     pub fn vertex_count(&self) -> usize {
         self.vertices.len() / self.material.layout(self.attribute_floats).0
     }
+    /// Indices of the full mesh.
     pub fn index_count(&self) -> usize {
-        self.indices.len() / 4
+        self.indices.len() / 4 - self.levels.iter().map(|level| level.index_count).sum::<usize>()
+    }
+    /// Where the indices of the full mesh and of each level are.
+    pub fn index_ranges(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
+        let counts = std::iter::once(self.index_count()).chain(self.levels.iter().map(|level| level.index_count));
+        counts.scan(0, |end, count| {
+            let start = *end;
+            *end += count as u32;
+            Some(start..*end)
+        })
     }
     /// Base64 vertices and indices for hosts without memory views, encoded once
     /// per mesh generation.
@@ -404,7 +443,7 @@ impl Geometry3D {
         })
     }
     pub fn placement(&self) -> Geometry3DPlacement {
-        Geometry3DPlacement { transforms: self.transforms.clone(), colors: self.colors.clone(), visible: self.visible }
+        Geometry3DPlacement { transforms: self.transforms.clone(), colors: self.colors.clone(), visible: self.visible, bounds: self.bounds }
     }
 }
 
@@ -415,7 +454,8 @@ impl Geometry3D {
 /// receive them through their transport. Placement is published separately.
 impl Serialize for Geometry3D {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("Geometry3D", 5 + usize::from(self.texture.is_some()))?;
+        let mut s =
+            serializer.serialize_struct("Geometry3D", 5 + usize::from(self.texture.is_some()) + usize::from(!self.levels.is_empty()))?;
         s.serialize_field("format", self.format())?;
         if let Some(texture) = &self.texture {
             s.serialize_field("texture", texture)?;
@@ -423,6 +463,9 @@ impl Serialize for Geometry3D {
         s.serialize_field("material", &self.material)?;
         s.serialize_field("vertex_count", &self.vertex_count())?;
         s.serialize_field("index_count", &self.index_count())?;
+        if !self.levels.is_empty() {
+            s.serialize_field("levels", &self.levels)?;
+        }
         s.serialize_field("revision", &self.revision)?;
         s.end()
     }
@@ -463,11 +506,12 @@ impl crate::world::World {
         if let Some(current) = self.geometry3d.get_mut(&id)
             && content.same_mesh(current)
         {
-            // Placement-only change: keep the mesh generation and its encoding.
+            // Placement-only change: keep the mesh generation, its levels and its encoding.
             current.transforms = vec![content.transform];
             current.colors.clear();
             current.instances = None;
             current.visible = content.visible;
+            current.bounds = None;
             return Ok(());
         }
         if !self.geometry3d.contains_key(&id) && self.geometry3d.len() >= MAX_GEOMETRY3D_MESHES {
@@ -489,8 +533,10 @@ impl crate::world::World {
                 colors: Vec::new(),
                 instances: None,
                 visible: content.visible,
+                bounds: None,
                 vertices: content.vertices.into(),
                 indices: content.indices.into(),
+                levels: Vec::new(),
                 revision,
                 attribute_floats,
                 encoded: Arc::new(OnceLock::new()),
@@ -561,6 +607,61 @@ impl crate::world::World {
 
     pub(crate) fn set_geometry3d_visible(&mut self, id: &str, visible: bool) -> Result<(), String> {
         self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.visible = visible;
+        Ok(())
+    }
+
+    /// Says where the mesh's copies stay, so that hosts need not draw those out of sight; `None` takes it back.
+    pub(crate) fn set_geometry3d_bounds(&mut self, id: &str, bounds: Option<Geometry3DBounds>) -> Result<(), String> {
+        if let Some(Geometry3DBounds::Ball { center, radius }) = bounds {
+            let far = |v: f32| !(-MAX_COORDINATE..=MAX_COORDINATE).contains(&v);
+            if center.into_iter().any(far) || far(radius) || radius < 0. {
+                return Err(invalid("bounds need a center within +/-1000000 and a radius in 0..1000000"));
+            }
+        }
+        self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.bounds = bounds;
+        Ok(())
+    }
+
+    /// Gives a mesh simpler versions of itself, as indices into its own vertices, each with fewer triangles and for
+    /// smaller copies than the one before; none takes them back.
+    pub(crate) fn set_geometry3d_levels(&mut self, id: &str, levels: Vec<(Vec<u8>, f32)>) -> Result<(), String> {
+        if levels.len() > MAX_GEOMETRY3D_LEVELS {
+            return Err(format!("GEOMETRY3D_LIMIT: at most {MAX_GEOMETRY3D_LEVELS} levels per mesh"));
+        }
+        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        let (vertex_count, full) = (mesh.vertex_count(), mesh.index_count());
+        let (mut finer, mut larger) = (full, f32::INFINITY);
+        for (at, (indices, size)) in levels.iter().enumerate() {
+            let broken = |reason: String| Err(invalid(format!("mesh \"{id}\": level {} {reason}", at + 1)));
+            let count = indices.len() / 4;
+            if !indices.len().is_multiple_of(12) || count < 3 || count >= finer {
+                return broken(format!(
+                    "has {} index bytes; it needs whole triangles of three u32, and fewer than the {} before it",
+                    indices.len(),
+                    finer / 3
+                ));
+            }
+            let mut numbers = indices.chunks_exact(4).map(|i| u32::from_le_bytes(i.try_into().unwrap()));
+            if let Some(index) = numbers.find(|index| *index as usize >= vertex_count) {
+                return broken(format!("names vertex {index}, but the mesh has {vertex_count}, numbered 0..{}", vertex_count - 1));
+            }
+            if !size.is_finite() || *size <= 0. || *size >= larger {
+                return broken(format!("has size {size}; sizes are above 0 and fall from level to level"));
+            }
+            (finer, larger) = (count, *size);
+        }
+        let mut indices = mesh.indices[..full * 4].to_vec();
+        indices.extend(levels.iter().flat_map(|(indices, _)| indices));
+        let levels: Vec<_> = levels.iter().map(|(indices, size)| Geometry3DLevel { index_count: indices.len() / 4, size: *size }).collect();
+        if indices.len() > MAX_GEOMETRY3D_INDICES * 4 {
+            return Err(format!("GEOMETRY3D_LIMIT: at most {MAX_GEOMETRY3D_INDICES} indices per mesh, its levels included"));
+        }
+        if mesh.levels == levels && *mesh.indices == *indices {
+            return Ok(());
+        }
+        let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
+        self.geometry3d_revision = revision;
+        (mesh.indices, mesh.levels, mesh.revision, mesh.encoded) = (indices.into(), levels, revision, Arc::new(OnceLock::new()));
         Ok(())
     }
 
@@ -640,6 +741,62 @@ mod tests {
         assert!(world.snapshot().geometry3d_instances.is_empty());
         world.set_geometry3d_instances("blade", records(&[sheared])).unwrap();
         assert!(world.geometry3d["blade"].transforms.is_empty());
+    }
+    #[test]
+    fn bounds_travel_with_the_placement_and_go_with_the_next_set() {
+        let mut world = crate::world::World::default();
+        let (vertices, indices) = quad();
+        world.set_geometry3d("tree".into(), content(vertices.clone(), indices.clone())).unwrap();
+        let revision = world.geometry3d["tree"].revision;
+        let published = |world: &crate::world::World| serde_json::to_value(&world.snapshot().geometry3d_placements["tree"]).unwrap();
+        assert_eq!(published(&world).get("bounds"), None, "a mesh without bounds publishes what it did before");
+        world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Vertices)).unwrap();
+        assert_eq!(published(&world)["bounds"], "vertices");
+        world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Ball { center: [0., 1., 0.], radius: 2.5 })).unwrap();
+        assert_eq!(published(&world)["bounds"], serde_json::json!({"ball": {"center": [0., 1., 0.], "radius": 2.5}}));
+        assert_eq!(world.geometry3d["tree"].revision, revision);
+        for (center, radius) in [([0.; 3], -1.), ([0.; 3], f32::NAN), ([f32::INFINITY, 0., 0.], 1.)] {
+            assert!(world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Ball { center, radius })).unwrap_err().contains("bounds"));
+        }
+        assert!(world.set_geometry3d_bounds("missing", None).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.set_geometry3d("tree".into(), content(vertices, indices)).unwrap();
+        assert_eq!(world.geometry3d["tree"].bounds, None, "new content may reach elsewhere");
+    }
+    #[test]
+    fn levels_belong_to_the_content_and_follow_its_indices() {
+        let mut world = crate::world::World::default();
+        let (vertices, indices) = quad();
+        let bytes = |indices: &[u32]| -> Vec<u8> { indices.iter().flat_map(|i| i.to_le_bytes()).collect() };
+        world.set_geometry3d("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
+        let published = |world: &crate::world::World| serde_json::to_value(&world.snapshot().geometry3d["rock"]).unwrap();
+        assert_eq!(published(&world).get("levels"), None, "a mesh without levels publishes what it did before");
+        let first = world.geometry3d["rock"].revision;
+        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        let mesh = world.geometry3d["rock"].clone();
+        assert!(mesh.revision > first);
+        assert_eq!((mesh.index_count(), mesh.index_ranges().collect::<Vec<_>>()), (6, vec![0..6, 6..9]));
+        assert_eq!(*mesh.indices, bytes(&[0, 2, 1, 1, 2, 3, 0, 2, 3])[..]);
+        assert_eq!(published(&world)["index_count"], 6);
+        assert_eq!(published(&world)["levels"], serde_json::json!([{"index_count": 3, "size": 0.25}]));
+        // The same again changes nothing, and neither does the same content.
+        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        world.set_geometry3d("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
+        assert_eq!((world.geometry3d["rock"].revision, world.geometry3d["rock"].levels.len()), (mesh.revision, 1));
+        let refused = |world: &mut crate::world::World, levels| world.set_geometry3d_levels("rock", levels).unwrap_err();
+        assert!(refused(&mut world, vec![(bytes(&[0, 2, 4]), 0.25)]).contains("mesh \"rock\": level 1 names vertex 4"));
+        assert!(refused(&mut world, vec![(indices.clone(), 0.25)]).contains("fewer than the 2 before it"));
+        assert!(refused(&mut world, vec![(bytes(&[0, 2]), 0.25)]).contains("8 index bytes"));
+        for size in [0., -1., f32::NAN, f32::INFINITY] {
+            assert!(refused(&mut world, vec![(bytes(&[0, 2, 3]), size)]).contains("above 0"));
+        }
+        assert!(refused(&mut world, vec![(bytes(&[0, 2, 3]), 0.25); 4]).starts_with("GEOMETRY3D_LIMIT"));
+        assert_eq!(world.geometry3d["rock"].revision, mesh.revision, "a refusal leaves the mesh as it was");
+        assert!(world.set_geometry3d_levels("missing", Vec::new()).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.set_geometry3d_levels("rock", Vec::new()).unwrap();
+        assert_eq!((&*world.geometry3d["rock"].indices, world.geometry3d["rock"].levels.len()), (&indices[..], 0));
+        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        world.set_geometry3d("rock".into(), content(vertices, bytes(&[0, 2, 1]))).unwrap();
+        assert!(world.geometry3d["rock"].levels.is_empty(), "other content has no levels yet");
     }
     #[test]
     fn placement_changes_keep_the_mesh_generation_and_content_changes_advance_it() {

@@ -51,6 +51,9 @@ export type Options = {
 	copies: number?,
 	blend: string?,
 	double_sided: boolean?,
+	-- How far a vertex stage of your own puts vertices outside the model, in its units. Players skip copies the camera
+	-- does not see; those of `also` are only skipped when this is given, since only the game knows where they reach.
+	reach: number?,
 }
 
 type Clip = { first: number, frames: number, seconds: number }
@@ -84,7 +87,18 @@ local function reserve(self: Moving, room: number)
 	self.room, self.places, self.copies = room, places, copies
 end
 
-local function addMeshes(self: Moving, id: string, options: Options, info: any, data: buffer)
+-- Looked up by name, so that a game still starts on players whose engine has no setBounds or setLevels; those draw
+-- every copy in full detail.
+local function setIfKnown(api: any, name: string, mesh: string, value: any)
+	local known, set: any = pcall(function(): any
+		return api["geometry3d"][name]
+	end)
+	if known then
+		set(mesh, value)
+	end
+end
+
+local function addMeshes(self: Moving, id: string, options: Options, info: any, data: buffer, reach: number?)
 	local api = self.api
 	api.shader.setTexture(options.material, "poses", { data = self.id .. ".poses" })
 	api.shader.setTexture(options.material, "copies", { data = self.id .. ".copies" })
@@ -97,6 +111,15 @@ local function addMeshes(self: Moving, id: string, options: Options, info: any, 
 			material = { shader = options.material, blend = options.blend, double_sided = options.double_sided },
 		})
 		api.geometry3d.setInstances(mesh, self.places, 0)
+		if reach and info.radius then
+			local x, y, z = table.unpack(info.center)
+			setIfKnown(api, "setBounds", mesh, { center = { x = x, y = y, z = z }, radius = info.radius + reach })
+			local levels = {}
+			for _, level in part.levels or {} do
+				table.insert(levels, { indices = cut(data, level.indices, level.index_count * 4), size = level.size })
+			end
+			setIfKnown(api, "setLevels", mesh, levels)
+		end
 		table.insert(self.parts, mesh)
 	end
 end
@@ -118,15 +141,16 @@ function Moving.new(api: any, options: Options): Moving
 	local width = info.joints * 3
 	api.texture.set(self.id .. ".poses", { width = width, height = info.poses, format = "rgba32f", data = cut(data, 0, width * info.poses * 16) })
 	api.texture.set(self.id .. ".copies", { width = 3, height = self.room, format = "rgba32f", data = self.copies })
-	addMeshes(self, self.id, options, info, data)
+	addMeshes(self, self.id, options, info, data, options.reach or 0)
 	return self
 end
 
 -- Draws every copy once more with another material, such as one that lays the
--- model flat for its shadow. `options.id` names the new meshes.
+-- model flat for its shadow. `options.id` names the new meshes, and `options.reach`
+-- says how far that material puts vertices outside the model (a shadow's length).
 function Moving.also(self: Moving, options: Options)
 	local api = self.api
-	addMeshes(self, options.id, options, api.assets.load("data://" .. options.asset .. ".info"), api.assets.load("data://" .. options.asset .. ".moving"))
+	addMeshes(self, options.id, options, api.assets.load("data://" .. options.asset .. ".info"), api.assets.load("data://" .. options.asset .. ".moving"), options.reach)
 end
 
 -- The length of a clip in seconds.

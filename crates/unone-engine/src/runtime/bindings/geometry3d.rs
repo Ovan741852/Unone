@@ -2,7 +2,8 @@
 use super::namespace::{Arg, Args, Decode, Integer, Namespace, Ungated};
 use super::{Table, Value};
 use crate::{
-    GEOMETRY3D_INSTANCE_BYTES, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
+    GEOMETRY3D_INSTANCE_BYTES, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_LEVELS, MAX_GEOMETRY3D_VERTEX_BYTES,
+    MAX_GEOMETRY3D_VERTICES,
 };
 
 fn error(message: impl std::fmt::Display) -> mlua::Error {
@@ -37,6 +38,13 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     })?;
     ns.change("setVisible", |sim, (id, visible): (String, bool)| {
         sim.world_mut().set_geometry3d_visible(&id, visible).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setBounds", |sim, (id, bounds): (String, Option<Bounds>)| {
+        sim.world_mut().set_geometry3d_bounds(&id, bounds.map(|Bounds(bounds)| bounds)).map_err(mlua::Error::RuntimeError)
+    })?;
+    ns.change("setLevels", |sim, (id, levels): (String, Option<Levels>)| {
+        let levels = levels.map(|Levels(levels)| levels).unwrap_or_default();
+        sim.world_mut().set_geometry3d_levels(&id, levels).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("remove", |sim, id: String| sim.world_mut().remove_geometry3d(&id).map_err(mlua::Error::RuntimeError))
 }
@@ -87,6 +95,15 @@ fn prefix(buffer: mlua::Buffer, bytes: usize) -> mlua::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The first `count` indices of a buffer, or all of them.
+fn first_indices(indices: mlua::Buffer, count: Option<usize>) -> mlua::Result<Vec<u8>> {
+    match count {
+        None => Ok(indices.to_vec()),
+        Some(n) if n * 4 <= indices.len() => prefix(indices, n * 4),
+        Some(n) => Err(error(format!("index_count {n} needs {} bytes; the indices buffer holds {}", n * 4, indices.len()))),
+    }
+}
+
 /// An optional count: absent, or a whole number of 0 or more.
 fn count(t: &Table, key: &str) -> mlua::Result<Option<usize>> {
     match t.get::<Value>(key)? {
@@ -116,13 +133,7 @@ impl Arg for Content {
         if vertex_limit || index_limit {
             return Err(mlua::Error::RuntimeError("GEOMETRY3D_LIMIT: at most 262144 vertices and 1572864 indices per mesh".into()));
         }
-        let indices = match index_count {
-            None => indices.to_vec(),
-            Some(n) if n * 4 <= indices.len() => prefix(indices, n * 4)?,
-            Some(n) => {
-                return Err(error(format!("index_count {n} needs {} bytes; the indices buffer holds {}", n * 4, indices.len())));
-            }
-        };
+        let indices = first_indices(indices, index_count)?;
         let texture = match t.get::<Value>("texture")? {
             Value::Nil => None,
             Value::String(s) => Some(s.to_str()?.to_owned()),
@@ -173,6 +184,57 @@ impl Args for Packed {
             )));
         }
         Ok(Packed { id, bytes: prefix(buffer, bytes)? })
+    }
+}
+
+/// The bounds of `setBounds`: "vertices", or a ball `{radius = r, center = {x, y, z}?}` in the mesh's own coordinates.
+struct Bounds(crate::Geometry3DBounds);
+
+impl Arg for Bounds {
+    type Raw = Value;
+    fn decode(value: Value) -> mlua::Result<Self> {
+        match value {
+            Value::String(word) if word.to_str()?.as_ref() == "vertices" => Ok(Bounds(crate::Geometry3DBounds::Vertices)),
+            Value::Table(ball) => {
+                super::reject_unknown_keys(&ball, &["center", "radius"], "geometry3d.setBounds")?;
+                let radius = ball.get::<f32>("radius").map_err(|_| error("bounds need a number radius"))?;
+                let center = match ball.get::<Value>("center")? {
+                    Value::Nil => [0.; 3],
+                    center => {
+                        let at: crate::Vec3 = json(center, "bounds center")?;
+                        [at.x as f32, at.y as f32, at.z as f32]
+                    }
+                };
+                Ok(Bounds(crate::Geometry3DBounds::Ball { center, radius }))
+            }
+            _ => Err(error("bounds are \"vertices\" or {radius = number, center = {x, y, z}?}")),
+        }
+    }
+}
+
+/// The levels of `setLevels`: for each its indices into the mesh's vertices and the size it serves up to.
+struct Levels(Vec<(Vec<u8>, f32)>);
+
+impl Arg for Levels {
+    type Raw = Table;
+    fn decode(list: Table) -> mlua::Result<Self> {
+        let mut levels = Vec::new();
+        for level in list.sequence_values::<Table>() {
+            let level = level.map_err(|_| error("each level is a table {indices=buffer, size=number, index_count=number?}"))?;
+            super::reject_unknown_keys(&level, &["indices", "index_count", "size"], "geometry3d.setLevels")?;
+            let indices: mlua::Buffer = level.get("indices").map_err(|_| error("a level needs an indices buffer"))?;
+            let count = count(&level, "index_count")?;
+            // Reject what cannot fit before it is copied out of the VM.
+            if levels.len() == MAX_GEOMETRY3D_LEVELS || count.unwrap_or(indices.len() / 4) > MAX_GEOMETRY3D_INDICES {
+                return Err(mlua::Error::RuntimeError("GEOMETRY3D_LIMIT: at most 3 levels and 1572864 indices per mesh".into()));
+            }
+            let size = level.get::<f32>("size").map_err(|_| error("a level needs a number size, the share of the picture's height"))?;
+            levels.push((first_indices(indices, count)?, size));
+        }
+        if levels.len() != list.raw_len() {
+            return Err(error("levels must be a dense array"));
+        }
+        Ok(Levels(levels))
     }
 }
 

@@ -44,6 +44,8 @@ function sameTransforms(a,b){
   }
   return true;
 }
+// The indices a mesh's buffer holds: its own triangles, then those of its simpler levels (geometry3d.setLevels).
+const indexTotal=mesh=>(mesh.levels??[]).reduce((sum,level)=>sum+level.index_count,mesh.index_count);
 const invalid=message=>{throw Error(`GEOMETRY3D_INVALID: ${message}`);};
 // Packed copies (geometry3d.setInstances): 16 f32 each, x/y/z axes and position as the first three rows of the
 // matrix's columns, then tint r, g, b and opacity.
@@ -77,7 +79,8 @@ function layoutOf(mesh,materials){
 // decoded from base64. Views alias their source: copy before keeping them.
 function geometry3dViews(mesh,memory,materials){
   const layout=layoutOf(mesh,materials);
-  const vc=mesh.vertex_count,ic=mesh.index_count;
+  const vc=mesh.vertex_count,ic=indexTotal(mesh);
+  if((mesh.levels??[]).some(level=>!Number.isSafeInteger(level?.index_count)||level.index_count<3||level.index_count%3)||!(mesh.index_count>=3))invalid('levels');
   if(!Number.isSafeInteger(vc)||vc<3||vc>MAX_VERTICES||!Number.isSafeInteger(ic)||ic<3||ic>MAX_INDICES||ic%3)invalid('counts');
   let vertices,indices,aliased=false;
   if(mesh.memory){
@@ -91,7 +94,7 @@ function geometry3dViews(mesh,memory,materials){
 }
 // Copies one mesh's bytes out of the Wasm heap, a transferred buffer or base64.
 export function geometry3dBytes(mesh,memory,materials){
-  return ownedArrays(geometry3dViews(mesh,memory,materials),mesh.vertex_count,mesh.index_count);
+  return ownedArrays(geometry3dViews(mesh,memory,materials),mesh.vertex_count,indexTotal(mesh));
 }
 function ownedArrays({vertices,indices,aliased,...layout},vertexCapacity,indexCapacity){
   function own(bytes,length){
@@ -149,6 +152,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
   // Engine values every mesh shader reads; materials share these objects.
   const shared={unone_time:{value:0},unone_frame:{value:0},unone_viewport:{value:[0,0,1,1]},unone_handedness:{value:new THREE.Matrix4()}};
+  let copiesPlaced=0,copiesDrawn=0,copiesSimpler=0;
   let white=null;const blank=()=>{if(!white){white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;}return white;};
   // Meshes share the sampler variants of an image. A variant outlives its last mesh, so a mesh that comes back uploads
   // nothing; it goes when the texture cache retires the image, or with its last mesh after that.
@@ -208,8 +212,14 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     material.map=null; // a material no mesh uses holds no image
     spareLooks.set(look,material);
   }
+  // The meshes that draw a record's simpler copies share its vertex and index buffers, and so leave whenever its
+  // geometry does.
+  function dropSimpler(record){
+    for(const simpler of record.simpler)if(simpler){scene.remove(simpler);simpler.geometry.dispose();simpler.dispose();}
+    record.simpler=[];record.row=undefined;
+  }
   function dispose(record){
-    scene.remove(record.mesh);releaseSampler(record);record.mesh.geometry.dispose();record.mesh.dispose();
+    dropSimpler(record);scene.remove(record.mesh);releaseSampler(record);record.mesh.geometry.dispose();record.mesh.dispose();
     if(record.source)programs.release(record.source,record.mesh.material);else spare(record.mesh.material);
   }
   // Compare shader source strings directly. Serializing both stages per mesh
@@ -247,19 +257,20 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const views=geometry3dViews(mesh,memory,materials),geometry=record.mesh.geometry;
     const interleaved=geometry.attributes.position.data,index=geometry.index;
     const vertexCapacity=interleaved.array.length/interleaved.stride,indexCapacity=index.array.length;
-    const topologyChanged=interleaved.count!==mesh.vertex_count||index.count!==mesh.index_count;
-    if(mesh.vertex_count>vertexCapacity||mesh.index_count>indexCapacity){
+    const total=indexTotal(mesh),topologyChanged=interleaved.count!==mesh.vertex_count||index.count!==total||geometry.drawRange.count!==mesh.index_count;
+    if(mesh.levels?.length)record.row=undefined; // its triangles may be others
+    if(mesh.vertex_count>vertexCapacity||total>indexCapacity){
       record.mesh.geometry=setInstanceColors(buildGeometry(mesh,views,growCapacity(vertexCapacity,mesh.vertex_count,MAX_VERTICES),
-        growCapacity(indexCapacity,mesh.index_count,MAX_INDICES)),record.capacity,geometry);
-      geometry.dispose();bufferGrowths++;
+        growCapacity(indexCapacity,total,MAX_INDICES)),record.capacity,geometry);
+      dropSimpler(record);geometry.dispose();bufferGrowths++;
     }else{
       const {vertices,indices}=views;
       new Uint8Array(interleaved.array.buffer,interleaved.array.byteOffset,vertices.byteLength).set(vertices);
       markPrefix(interleaved,mesh.vertex_count*interleaved.stride);
       const current=new Uint8Array(index.array.buffer,index.array.byteOffset,indices.byteLength);
-      if(!sameBytes(current,indices)){current.set(indices);markPrefix(index,mesh.index_count);}
+      if(!sameBytes(current,indices)){current.set(indices);markPrefix(index,total);}
       if(topologyChanged){
-        interleaved.count=mesh.vertex_count;index.count=mesh.index_count;
+        interleaved.count=mesh.vertex_count;index.count=total;
         geometry.setDrawRange(0,mesh.index_count);geometry.boundingBox=null;geometry.computeBoundingSphere();
       }
     }
@@ -291,6 +302,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       vertices:new Uint8Array(v.array.buffer,v.array.byteOffset,v.count*v.stride*4),
       indices:new Uint8Array(index.array.buffer,index.array.byteOffset,index.count*4)};
     record.mesh.geometry=setInstanceColors(buildGeometry(mesh,views,vertexCapacity,indexCapacity,geometry),record.capacity,geometry);
+    dropSimpler(record);
     trimmedBytes+=v.array.byteLength+index.array.byteLength-(vertexCapacity*v.stride+indexCapacity)*4;
     bufferTrims++;pendingTrims.delete(id);nextTrim=time+TRIM_INTERVAL_MS;geometry.dispose();
   }
@@ -316,7 +328,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     geometry.setAttribute('uv',new THREE.InterleavedBufferAttribute(interleaved,2,3+at));
     geometry.setAttribute('color',new THREE.InterleavedBufferAttribute(interleaved,4,5+at));
     for(const a of attributes)geometry.setAttribute(a.name,new THREE.InterleavedBufferAttribute(interleaved,a.size,a.offset));
-    const index=new THREE.BufferAttribute(indices,1);index.count=mesh.index_count;
+    const index=new THREE.BufferAttribute(indices,1);index.count=indexTotal(mesh);
     geometry.setIndex(index);geometry.setDrawRange(0,mesh.index_count);
     if(previousBounds){geometry.boundingSphere=previousBounds.boundingSphere;geometry.boundingBox=previousBounds.boundingBox;}
     else geometry.computeBoundingSphere();
@@ -330,17 +342,74 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     return geometry;
   }
   function build(mesh,capacity,materials,source){
-    const views=geometry3dViews(mesh,memory,materials),geometry=setInstanceColors(buildGeometry(mesh,views,mesh.vertex_count,mesh.index_count),capacity);
+    const views=geometry3dViews(mesh,memory,materials),geometry=setInstanceColors(buildGeometry(mesh,views,mesh.vertex_count,indexTotal(mesh)),capacity);
     const {billboard}=views;
     const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,materials?.[m.shader],source),capacity);
     instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
     instanced.renderOrder=blendState(THREE,m.blend).transparent?(m.order??0):0;
     rebuilds++;return instanced;
   }
+  // The mesh that draws a record's copies of one simpler level: the same vertices and material, other triangles.
+  function simplerMesh(record,level){
+    const kept=record.simpler[level];if(kept)return kept;
+    const full=record.mesh,geometry=new THREE.BufferGeometry();
+    for(const [name,attribute]of Object.entries(full.geometry.attributes))if(name!==INSTANCE_COLOR)geometry.setAttribute(name,attribute);
+    geometry.setIndex(full.geometry.index);geometry.boundingSphere=full.geometry.boundingSphere;
+    const instanced=new THREE.InstancedMesh(setInstanceColors(geometry,record.capacity),full.material,record.capacity);
+    instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;instanced.renderOrder=full.renderOrder;
+    scene.add(instanced);return record.simpler[level]=instanced;
+  }
+  // The numbers of the copies a row of `geometry3d_shown` draws: those in full detail, then each level's; one copy has none.
+  function numbersOf(row,count){
+    const total=row.counts.reduce((sum,n)=>sum+n,0);
+    if(!row.memory)return total>count?invalid('shown copies'):new Uint16Array(total);
+    const view=row.memory,buffer=memory?.({memory:view});
+    if(!(buffer instanceof ArrayBuffer)||view.byte_length!==total*2||!Number.isSafeInteger(view.offset)||view.offset<0||view.offset+view.byte_length>buffer.byteLength)invalid('shown copies');
+    const numbers=view.offset%2===0?new Uint16Array(buffer,view.offset,total):new Uint16Array(buffer.slice(view.offset,view.offset+view.byte_length));
+    return numbers.some(n=>n>=count)?invalid('shown copies'):numbers;
+  }
+  // Puts the copies to draw one after the other into the buffers of the mesh of their level. While they are the same
+  // ones nothing is sent to the GPU.
+  function place(record,mesh,row,count){
+    const {all}=record;
+    if(record.row===row&&!all.changed)return;
+    const numbers=row?numbersOf(row,count):null,counts=row?.counts??[count];
+    if(counts.length>1+(mesh.levels?.length??0))invalid('shown levels');
+    const same=!all.changed&&record.row!==undefined&&all.counts.length===counts.length&&counts.every((n,level)=>n===all.counts[level])&&
+      (numbers?numbers.every((n,k)=>n===all.seen[k]):all.seen.subarray(0,count).every((n,k)=>n===k));
+    record.row=row;if(same)return;
+    let at=0,start=0;
+    for(let level=0;level<=record.simpler.length||level<counts.length;level++){
+      const shown=counts[level]??0,range=level?mesh.levels?.[level-1]?.index_count??0:mesh.index_count;
+      const target=level?shown?simplerMesh(record,level-1):record.simpler[level-1]:record.mesh;
+      if(target){
+        const matrices=target.instanceMatrix,colors=target.geometry.getAttribute(INSTANCE_COLOR);
+        for(let k=0;k<shown;k++){
+          const from=numbers?numbers[at+k]:k;all.seen[at+k]=from;
+          for(let n=0;n<16;n++)matrices.array[k*16+n]=all.matrices[from*16+n];
+          for(let n=0;n<4;n++)colors.array[k*4+n]=all.colors[from*4+n];
+        }
+        target.count=shown;target.geometry.setDrawRange(start,range);
+        if(shown){markPrefix(matrices,shown*16);markPrefix(colors,shown*4);}
+      }
+      at+=shown;start+=range;
+    }
+    all.changed=false;all.counts=[...counts];
+  }
+  // Three.js sorts blended meshes by the middle of all their copies when they are first drawn. Which of them are in
+  // sight just then must not change that, nor the number in a matrix's corner.
+  const sortMatrix=new THREE.Matrix4();
+  function measureCopies(record,count){
+    const matrices=record.all?.matrices??record.mesh.instanceMatrix.array,one=record.mesh.geometry.boundingSphere.clone(),sum=one.clone().makeEmpty();
+    for(let i=0;i<count;i++){sortMatrix.fromArray(matrices,i*16);sortMatrix.elements[3]=0;sum.union(one.copy(record.mesh.geometry.boundingSphere).applyMatrix4(sortMatrix));}
+    record.mesh.boundingSphere=sum;
+  }
   // Returns true while a declared texture is still loading. Placements are
   // published apart from mesh content; a mesh without one draws at the origin.
-  // `world` supplies the scene's shader materials and the simulation clock.
-  function draw(meshes,placements,specs,world={},paced=true){
+  // `world` supplies the scene's shader materials and the simulation clock. `shown` names the copies to draw of the
+  // meshes that are not drawn whole, and how detailed, as the core found them (crates/unone-engine/src/sight.rs).
+  function draw(meshes,placements,specs,world={},paced=true,shown=null){
+    copiesPlaced=copiesDrawn=copiesSimpler=0;
     let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
     const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
     const keepsMeshes=keepsEntries(meshes);
@@ -362,41 +431,51 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
         const previous=record;
         const source=shader?{shader,layout,vertex,fragment,side:null}:null;
-        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null};
+        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null,
+          numbered:Boolean(vertex?.includes('unone_copy')),all:null,row:undefined,simpler:[]};
         if(previous){
           pendingTrims.delete(id);
           if(mesh.texture){record.sampler=previous.sampler;previous.sampler=null;}
           dispose(previous);
         }
         records.set(id,record);scene.add(record.mesh);
-      }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==mesh.index_count){
+      }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==indexTotal(mesh)){
         update(id,record,mesh,materials);record.revision=revision;
       }
       record.entry=mesh;
-      const instanced=record.mesh;
+      const instanced=record.mesh,row=shown?.[id]??null;
+      // From the first time a mesh is not drawn whole its copies are kept here, and those to draw go to the GPU.
+      if(!record.all&&row&&(row.memory||row.counts.length>1)){
+        record.all={matrices:new Float32Array(record.capacity*16),colors:new Float32Array(record.capacity*4).fill(1),seen:new Uint16Array(record.capacity),counts:[],changed:true};
+        record.placement=null;record.colors=undefined;record.tinted=true;
+      }
+      const all=record.all,numbered=record.numbered,tints=instanced.geometry.getAttribute(INSTANCE_COLOR);
+      const placed=()=>{if(all)all.changed=true;else{instanced.count=count;instanced.instanceMatrix.needsUpdate=true;}};
+      const coloured=()=>{if(all)all.changed=true;else tints.needsUpdate=true;};
       let ready=true;
       if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(!bindSamplers(instanced.material,materials[shader],specs)){ready=false;pending=true;}}
       if(packed){
         // Each record is the matrix's first three rows by column; the bottom row is 0,0,0,1.
         const key=`packed:${packed.revision}`;
         if(record.placement!==key){
-          const f=instanceFloats(packed,memory),m=instanced.instanceMatrix.array,attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),c=attribute.array;
+          const f=instanceFloats(packed,memory),m=all?.matrices??instanced.instanceMatrix.array,c=all?.colors??tints.array;
           for(let i=0;i<count;i++){
             const s=i*INSTANCE_FLOATS;
-            m[s]=f[s];m[s+1]=f[s+1];m[s+2]=f[s+2];m[s+3]=0;m[s+4]=f[s+3];m[s+5]=f[s+4];m[s+6]=f[s+5];m[s+7]=0;
+            m[s]=f[s];m[s+1]=f[s+1];m[s+2]=f[s+2];m[s+3]=numbered?i:0;m[s+4]=f[s+3];m[s+5]=f[s+4];m[s+6]=f[s+5];m[s+7]=0;
             m[s+8]=f[s+6];m[s+9]=f[s+7];m[s+10]=f[s+8];m[s+11]=0;m[s+12]=f[s+9];m[s+13]=f[s+10];m[s+14]=f[s+11];m[s+15]=1;
             c[i*4]=f[s+12];c[i*4+1]=f[s+13];c[i*4+2]=f[s+14];c[i*4+3]=f[s+15];
           }
-          instanced.count=count;instanced.instanceMatrix.needsUpdate=true;attribute.needsUpdate=true;
+          placed();coloured();
           record.placement=key;record.colors=PACKED_COLORS;record.tinted=true;
         }
       }else{
         const key=leasedPlacements?transforms:JSON.stringify(transforms);
         if(record.placement!==key){
           if(!leasedPlacements||!Array.isArray(record.placement)||!sameTransforms(record.placement,transforms)){
+            const m=all?.matrices??instanced.instanceMatrix.array;
             transforms.forEach((t,i)=>{object.position.set(t.position.x,t.position.y,t.position.z);object.rotation.set(t.rotation.x,t.rotation.y,t.rotation.z);
-              object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();instanced.setMatrixAt(i,object.matrix);});
-            instanced.count=transforms.length;instanced.instanceMatrix.needsUpdate=true;
+              object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();object.matrix.toArray(m,i*16);if(numbered)m[i*16+3]=i;});
+            placed();
           }
           record.placement=key;
         }
@@ -404,9 +483,9 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         const colors=placement?.colors??null,colorKey=leasedPlacements?colors:JSON.stringify(colors);
         if(record.colors!==colorKey){
           if(!leasedPlacements||!sameColors(record.colors,colors)){
-            const attribute=instanced.geometry.getAttribute(INSTANCE_COLOR),array=attribute.array;
-            if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;attribute.needsUpdate=true;}
-            else if(record.tinted){array.fill(1);record.tinted=false;attribute.needsUpdate=true;}
+            const array=all?.colors??tints.array;
+            if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;coloured();}
+            else if(record.tinted){array.fill(1);record.tinted=false;coloured();}
           }
           record.colors=colorKey;
         }
@@ -422,7 +501,16 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         else pending=true;
       }
       // An untextured mesh draws at once; a textured one waits for its image.
-      instanced.visible=placement?.visible!==false&&ready&&count>0;
+      const wanted=placement?.visible!==false&&ready&&count>0;
+      if(wanted&&(all||numbered)&&!instanced.boundingSphere)measureCopies(record,count);
+      if(wanted&&all)place(record,mesh,row,count);
+      const drawn=row?row.counts.reduce((sum,n)=>sum+n,0):count,full=row?row.counts[0]:count;
+      instanced.visible=wanted&&full>0;
+      record.simpler.forEach((simpler,level)=>{
+        if(!simpler)return;
+        simpler.visible=wanted&&(row?.counts[level+1]??0)>0;simpler.material=instanced.material;simpler.boundingSphere=instanced.boundingSphere;
+      });
+      if(wanted){copiesPlaced+=count;copiesDrawn+=drawn;copiesSimpler+=drawn-full;}
     }
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);
@@ -438,7 +526,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // The area the world draws into, in drawing-buffer pixels (lower-left origin).
     viewport(x,y,width,height){const v=shared.unone_viewport.value;v[0]=x;v[1]=y;v[2]=Math.max(1,width);v[3]=Math.max(1,height);},
     contextLost(retire){
-      for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);}
+      for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);for(const simpler of record.simpler)if(simpler)retire(simpler.geometry);}
       for(const material of spareLooks.values())retire(material);spareLooks.clear();
       for(const group of variants.values())for(const sample of group.samples.values())retire(sample.texture);
       programs.contextLost(retire);if(white)retire(white);uploads.reset();},
@@ -446,5 +534,6 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     metrics:()=>({geometry3d_meshes:records.size,geometry3d_rebuilds:rebuilds,geometry3d_updates:updates,geometry3d_buffer_growths:bufferGrowths,
       geometry3d_pending_buffer_trims:pendingTrims.size,geometry3d_buffer_trims:bufferTrims,geometry3d_trimmed_bytes:trimmedBytes,
       geometry3d_sampler_variants:samplerBuilds-samplerDisposes,geometry3d_sampler_builds:samplerBuilds,geometry3d_sampler_disposes:samplerDisposes,geometry3d_idle_plain_materials:spareLooks.size,
+      geometry3d_copies:copiesPlaced,geometry3d_copies_drawn:copiesDrawn,geometry3d_copies_simpler:copiesSimpler,
       ...programs.metrics()})};
 }

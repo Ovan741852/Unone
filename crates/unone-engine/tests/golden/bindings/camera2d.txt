@@ -31,8 +31,8 @@ ns update api.entity [despawn:function setVelocity:function getTransform2D:funct
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
-ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.geometry3d [remove:function setVisible:function setTransforms:function set:function setBounds:function setLevels:function setInstances:function setTransform:function]
+ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
 ns update api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.hostTime [sample:function]
@@ -112,8 +112,8 @@ ns off api.entity [despawn:function setVelocity:function getTransform2D:function
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.geometry3d [setVisible:function setTransforms:function set:function remove:function setInstances:function setTransform:function]
-ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setInstances, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.geometry3d [remove:function setVisible:function setTransforms:function set:function setBounds:function setLevels:function setInstances:function setTransform:function]
+ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
 ns off api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.hostTime [sample:function]
@@ -162,7 +162,7 @@ ns off api.tween [stats:function to:function value:function passed:function isPl
 ns off api.tween.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.tween.goldenUnknownMember does not exist. api.tween has: clock, finish, isPlaying, list, passed, play, seek, stats, stop, time, to, value. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.ui []
 ns off api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
-## functions (158; excluded: [])
+## functions (160; excluded: [])
 update application.presenting() -> ok (true)
 update application.presenting(nil) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
 update application.presenting(int) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
@@ -4773,6 +4773,66 @@ off geometry3d.set(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: v
 off geometry3d.set(boom) -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#cf58b0f9
 off geometry3d.set(int, int, int) -> err error "runtime error: api.geometry3d.set: argument 2: expected a table, got number" tb#cf58b0f9
 off geometry3d:set() -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds() -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setBounds(nil) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setBounds(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9
+update geometry3d.setBounds(float) -> err error "runtime error: GEOMETRY3D_MISSING: 1.5" tb#cf58b0f9
+update geometry3d.setBounds(numstr) -> err error "runtime error: GEOMETRY3D_MISSING: 2" tb#cf58b0f9
+update geometry3d.setBounds(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setBounds(true) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setBounds(empty) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(proxy) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(fn) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setBounds(nil, nil) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setBounds(int, int) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(float, float) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(numstr, numstr) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, id) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(true, true) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setBounds(empty, empty) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(proxy, proxy) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(fn, fn) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setBounds(nil, nil, nil) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setBounds(int, int, int) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(float, float, float) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(numstr, numstr, numstr) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, id, id) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(true, true, true) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setBounds(empty, empty, empty) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(proxy, proxy, proxy) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(fn, fn, fn) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setBounds(buf) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got buffer" tb#cf58b0f9
+update geometry3d.setBounds(id, int) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, float) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, numstr) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, true) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, empty) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9
+update geometry3d.setBounds(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9 | log p2.radius
+update geometry3d.setBounds(id, fn) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, buf) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id3) -> err error "runtime error: GEOMETRY3D_MISSING: golden3d" tb#cf58b0f9
+update geometry3d.setBounds(id3, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9 | log p2.radius
+update geometry3d.setBounds(id, numstr, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, int, int) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(id, proxy, fn) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9 | log p2.radius
+update geometry3d.setBounds(proxy, fn) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(empty, fn) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(nil, id) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setBounds(numstr, buf) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+update geometry3d.setBounds(boom) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds(id, boom) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9 | log boom2.radius
+update geometry3d.setBounds(boom, boom) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setBounds() -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setBounds(id) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setBounds no call succeeded
+off geometry3d.setBounds() -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#cf58b0f9
+off geometry3d.setBounds(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+off geometry3d.setBounds(proxy) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setBounds(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: bounds need a number radius" tb#cf58b0f9 | log p2.radius
+off geometry3d.setBounds(boom) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setBounds(int, int, int) -> err error "runtime error: GEOMETRY3D_INVALID: bounds are \"vertices\" or {radius = number, center = {x, y, z}?}" tb#cf58b0f9
+off geometry3d:setBounds() -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got table" tb#cf58b0f9
 update geometry3d.setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setInstances(nil) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setInstances(int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got nil" tb#cf58b0f9
@@ -4833,6 +4893,66 @@ off geometry3d.setInstances(id, proxy) -> err error "runtime error: api.geometry
 off geometry3d.setInstances(boom) -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
 off geometry3d.setInstances(int, int, int) -> err error "runtime error: api.geometry3d.setInstances: argument 2: expected a buffer, got number" tb#cf58b0f9
 off geometry3d:setInstances() -> err error "runtime error: api.geometry3d.setInstances: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels() -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setLevels(nil) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setLevels(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9
+update geometry3d.setLevels(float) -> err error "runtime error: GEOMETRY3D_MISSING: 1.5" tb#cf58b0f9
+update geometry3d.setLevels(numstr) -> err error "runtime error: GEOMETRY3D_MISSING: 2" tb#cf58b0f9
+update geometry3d.setLevels(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setLevels(true) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setLevels(empty) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(fn) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setLevels(nil, nil) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setLevels(int, int) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(float, float) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(numstr, numstr) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(id, id) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(true, true) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setLevels(empty, empty) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(proxy, proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(fn, fn) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setLevels(nil, nil, nil) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setLevels(int, int, int) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(float, float, float) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(numstr, numstr, numstr) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(id, id, id) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(true, true, true) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got boolean" tb#cf58b0f9
+update geometry3d.setLevels(empty, empty, empty) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(proxy, proxy, proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(fn, fn, fn) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got function" tb#cf58b0f9
+update geometry3d.setLevels(buf) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got buffer" tb#cf58b0f9
+update geometry3d.setLevels(id, int) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(id, float) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(id, numstr) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(id, true) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got boolean" tb#cf58b0f9
+update geometry3d.setLevels(id, empty) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setLevels(id, proxy) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setLevels(id, fn) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got function" tb#cf58b0f9
+update geometry3d.setLevels(id, buf) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got buffer" tb#cf58b0f9
+update geometry3d.setLevels(id3) -> err error "runtime error: GEOMETRY3D_MISSING: golden3d" tb#cf58b0f9
+update geometry3d.setLevels(id3, proxy) -> err error "runtime error: GEOMETRY3D_MISSING: golden3d" tb#cf58b0f9
+update geometry3d.setLevels(id, numstr, proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(id, id, proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got string" tb#cf58b0f9
+update geometry3d.setLevels(id, int, int) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+update geometry3d.setLevels(id, proxy, fn) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setLevels(proxy, fn) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(empty, fn) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(nil, id) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+update geometry3d.setLevels(numstr, buf) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got buffer" tb#cf58b0f9
+update geometry3d.setLevels(boom) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels(id, boom) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+update geometry3d.setLevels(boom, boom) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setLevels() -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d:setLevels(id) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+update geometry3d.setLevels no call succeeded
+off geometry3d.setLevels() -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got nil" tb#cf58b0f9
+off geometry3d.setLevels(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+off geometry3d.setLevels(proxy) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setLevels(id, proxy) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#cf58b0f9
+off geometry3d.setLevels(boom) -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
+off geometry3d.setLevels(int, int, int) -> err error "runtime error: api.geometry3d.setLevels: argument 2: expected a table, got number" tb#cf58b0f9
+off geometry3d:setLevels() -> err error "runtime error: api.geometry3d.setLevels: argument 1: expected a string, got table" tb#cf58b0f9
 update geometry3d.setTransform() -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setTransform(nil) -> err error "runtime error: api.geometry3d.setTransform: argument 1: expected a string, got nil" tb#cf58b0f9
 update geometry3d.setTransform(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#cf58b0f9

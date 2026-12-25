@@ -129,7 +129,7 @@ test('official host texture sampling matches native nearest clamp and one mip',a
 });
 
 for(const [name,up] of [['y',undefined],['z',{x:0,y:0,z:1}],['a slanted direction',{x:.3,y:.2,z:2}]])test(`perspective basis with ${name} up, near/far and projected XYZ match native View`,async t=>{
-  const source=native('lod.rs').replaceAll(/\s+/g,' ');assert.ok(source.includes('f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]'));
+  const source=readFileSync(new URL('../../crates/unone-engine/src/sight.rs',import.meta.url),'utf8').replaceAll(/\s+/g,' ');assert.ok(source.includes('f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]'));
   assert.ok(source.includes('0.1,'));assert.ok(source.includes('10000.'));
   const {context,world}=await adapter(t,up&&{up}),camera=context.camera3d;
   assert.equal(camera.near,0.1);assert.equal(camera.far,10000);

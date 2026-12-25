@@ -7,6 +7,7 @@ mod particle_transport;
 mod publication;
 mod requests;
 mod save_transport;
+mod sight_transport;
 mod staging;
 mod table_transport;
 mod ui_node_encoding;

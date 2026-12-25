@@ -7,16 +7,17 @@ use super::*;
 use std::collections::BTreeMap;
 use unone_engine::Geometry3DPlacement;
 
-pub(super) const TABLES: [&str; 4] = ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures"];
+pub(super) const TABLES: [&str; 5] = ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures", "geometry3d_shown"];
 
 /// What tells an entry of the last publication from the present one. A mesh, its packed copies and a data texture
-/// issue a revision with every change; a placement has none and is compared whole.
+/// issue a revision with every change; a placement and what is shown of a mesh have none and are compared.
 #[derive(Default)]
 struct Known {
     meshes: BTreeMap<String, u64>,
     copies: BTreeMap<String, u64>,
     placements: BTreeMap<String, Geometry3DPlacement>,
     textures: BTreeMap<String, u64>,
+    shown: BTreeMap<String, super::sight_transport::Row>,
 }
 #[derive(Default)]
 struct State {
@@ -72,10 +73,10 @@ pub(super) struct Prepared<'a> {
     base: Option<u32>,
     revision: u32,
     memory: bool,
-    tables: [Change<'a>; 4],
+    tables: [Change<'a>; 5],
 }
 impl<'a> Prepared<'a> {
-    pub(super) fn prepare(snapshot: &'a WorldSnapshot) -> Option<Self> {
+    pub(super) fn prepare(snapshot: &'a WorldSnapshot, sight: &'a super::sight_transport::Prepared) -> Option<Self> {
         if observation_digest_enabled() {
             return None;
         }
@@ -91,6 +92,7 @@ impl<'a> Prepared<'a> {
                 Change::between(known.map(|k| &k.copies), &snapshot.geometry3d_instances, |&revision, copies| revision == copies.revision),
                 Change::between(known.map(|k| &k.placements), &snapshot.geometry3d_placements, |old, new| old == new),
                 Change::between(known.map(|k| &k.textures), &snapshot.data_textures, |&revision, texture| revision == texture.revision),
+                Change::between(known.map(|k| &k.shown), &sight.rows, |old, new| old.is(new)),
             ];
             // 0 names no publication.
             let revision = state.revision.checked_add(1).unwrap_or(1);
@@ -100,15 +102,16 @@ impl<'a> Prepared<'a> {
     pub(super) fn change(&self, key: &str) -> Option<&Change<'a>> {
         TABLES.iter().position(|table| *table == key).map(|index| &self.tables[index])
     }
-    pub(super) fn commit(self, snapshot: &WorldSnapshot) {
+    pub(super) fn commit(self, snapshot: &WorldSnapshot, sight: &super::sight_transport::Prepared) {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
             let known = state.known.get_or_insert_default();
-            let [meshes, copies, placements, textures] = &self.tables;
+            let [meshes, copies, placements, textures, shown] = &self.tables;
             meshes.settle(&mut known.meshes, &snapshot.geometry3d, |mesh| mesh.revision);
             copies.settle(&mut known.copies, &snapshot.geometry3d_instances, |copies| copies.revision);
             placements.settle(&mut known.placements, &snapshot.geometry3d_placements, Clone::clone);
             textures.settle(&mut known.textures, &snapshot.data_textures, |texture| texture.revision);
+            shown.settle(&mut known.shown, &sight.rows, Clone::clone);
             (state.revision, state.memory) = (self.revision, self.memory);
         });
     }

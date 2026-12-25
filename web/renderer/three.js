@@ -614,7 +614,10 @@ export async function createThreeRenderer(canvas, options = {}) {
     profile?.mark('scene_sync');
     heightfields.draw(worldVisible?terrain:[],specs);
     dataTextures.sync(world.data_textures);
-    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world,drawOptions.paced!==false))assetRequestPending=true;
+    // What the core left out it left out for its own camera and a picture of its shape: a host's hook may look with
+    // another, and a page may be wider for a moment.
+    const shown=world.camera3d&&presentationHooks.size===0&&aspectOf(canvas)<=world.geometry3d_shown_aspect*1.005?world.geometry3d_shown:null;
+    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world,drawOptions.paced!==false,shown))assetRequestPending=true;
     if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
     particles.draw(worldVisible?particleLayers(world).particles:[], activeCamera);

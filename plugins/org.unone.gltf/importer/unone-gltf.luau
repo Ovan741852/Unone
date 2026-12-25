@@ -543,31 +543,397 @@ local function joined(pieces: { buffer }): buffer
 	return out
 end
 
+-- The ball around everything any pose can show, for players that skip copies out of sight. A vertex lands between the
+-- places its joints would put it, so the boxes of the vertices each joint moves, posed, hold every pose and every blend.
+local function reachOf(parts: { Part }, joints: number, poses: buffer, rows: number): ({ number }, number, number)
+	local low, high = table.create(joints * 3, math.huge), table.create(joints * 3, -math.huge)
+	for _, part in parts do
+		for _, bytes in part.vertices do
+			for at = 0, buffer.len(bytes) - STRIDE, STRIDE do
+				for c = 0, 3 do
+					if buffer.readf32(bytes, at + (13 + c) * 4) > 0 then
+						local first = buffer.readf32(bytes, at + (9 + c) * 4) * 3
+						for axis = 1, 3 do
+							local value = buffer.readf32(bytes, at + (axis - 1) * 4)
+							low[first + axis] = math.min(low[first + axis], value)
+							high[first + axis] = math.max(high[first + axis], value)
+						end
+					end
+				end
+			end
+		end
+	end
+	local from, to, stretch = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }, 0
+	for pose = 0, rows - 1 do
+		for joint = 0, joints - 1 do
+			local first = joint * 3
+			if low[first + 1] <= high[first + 1] then
+				local longest = 0
+				for row = 1, 3 do
+					local at = (pose * joints * 12 + joint * 12 + (row - 1) * 4) * 4
+					local middle, half = buffer.readf32(poses, at + 12), 0
+					for axis = 1, 3 do
+						local m = buffer.readf32(poses, at + (axis - 1) * 4)
+						middle += m * (low[first + axis] + high[first + axis]) / 2
+						half += math.abs(m) * (high[first + axis] - low[first + axis]) / 2
+						longest += m * m
+					end
+					from[row], to[row] = math.min(from[row], middle - half), math.max(to[row], middle + half)
+				end
+				stretch = math.max(stretch, math.sqrt(longest / 3))
+			end
+		end
+	end
+	local sum = 0
+	for axis = 1, 3 do
+		sum += (to[axis] - from[axis]) ^ 2
+	end
+	return { (from[1] + to[1]) / 2, (from[2] + to[2]) / 2, (from[3] + to[3]) / 2 }, math.sqrt(sum) / 2, stretch
+end
+
+-- A part with fewer triangles between the same vertices, for copies that are small in the picture: `levels` of them,
+-- each with half the triangles of the one before, and how far its surface is from the part's (`away`, in the part's
+-- units). Edges collapse, a vertex onto its neighbour, where the surface moves least (Garland and Heckbert's quadrics).
+-- A vertex that follows other joints than its neighbour counts as moved, since a bend would show it; the seams of the
+-- texture and open borders only shorten along themselves; no triangle turns over.
+type Simpler = { indices: { number }, away: number }
+local FEWEST_TRIANGLES = 256
+local function simplified(vertices: buffer, indices: { number }, levels: number, limit: number): { Simpler }
+	local found: { Simpler } = {}
+	if #indices < FEWEST_TRIANGLES * 3 then
+		return found
+	end
+	-- `corners` holds vertices from 1. Vertices at one place that move alike share a `place`: where seams meet.
+	local places: { [string]: number }, place: { number }, first: { number } = {}, {}, {}
+	local corners: { number } = table.create(#indices)
+	local px: { number }, py: { number }, pz: { number }, skins: { string } = {}, {}, {}, {}
+	-- Vertices of one `look` differ in their normals only: where facets meet, not where the texture ends.
+	local looks: { [string]: number }, look: { number }, alike: { { number } } = {}, {}, {}
+	for v = 1, buffer.len(vertices) // STRIDE do
+		local at = (v - 1) * STRIDE
+		local seen, skin = buffer.readstring(vertices, at, 68), buffer.readstring(vertices, at + 36, 32)
+		local key = buffer.readstring(vertices, at, 12) .. skin
+		if not places[key] then
+			table.insert(first, v)
+			places[key] = #first
+			px[#first], py[#first], pz[#first] = buffer.readf32(vertices, at), buffer.readf32(vertices, at + 4), buffer.readf32(vertices, at + 8)
+			skins[#first] = skin
+		end
+		place[v] = places[key]
+		if not looks[seen] then
+			table.insert(alike, {})
+			looks[seen] = #alike
+		end
+		look[v] = looks[seen]
+		table.insert(alike[look[v]], v)
+	end
+	local total = #first
+	for i = 1, #indices, 3 do
+		local a, b, c = indices[i] + 1, indices[i + 1] + 1, indices[i + 2] + 1
+		if place[a] ~= place[b] and place[b] ~= place[c] and place[a] ~= place[c] then
+			table.insert(corners, a)
+			table.insert(corners, b)
+			table.insert(corners, c)
+		end
+	end
+
+	-- The squared distance to the planes of a place's triangles, each by its area: a symmetric matrix in ten numbers and
+	-- the areas' sum.
+	local quadrics: { { number } } = table.create(total)
+	for i = 1, total do
+		quadrics[i] = table.create(11, 0)
+	end
+	local function addPlane(to: number, x: number, y: number, z: number, d: number, weight: number)
+		local q = quadrics[to]
+		q[1] += x * x * weight
+		q[2] += y * y * weight
+		q[3] += z * z * weight
+		q[4] += x * y * weight
+		q[5] += x * z * weight
+		q[6] += y * z * weight
+		q[7] += x * d * weight
+		q[8] += y * d * weight
+		q[9] += z * d * weight
+		q[10] += d * d * weight
+		q[11] += weight
+	end
+	local function normal(a: number, b: number, c: number): (number, number, number)
+		local ux, uy, uz = px[b] - px[a], py[b] - py[a], pz[b] - pz[a]
+		local vx, vy, vz = px[c] - px[a], py[c] - py[a], pz[c] - pz[a]
+		return uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+	end
+	-- How many triangles each edge has, by its two places, and the edges in the order they come.
+	local function edgesOf(): ({ [number]: number }, { number })
+		local uses: { [number]: number }, edges: { number } = {}, {}
+		for i = 1, #corners, 3 do
+			local a, b, c = place[corners[i]], place[corners[i + 1]], place[corners[i + 2]]
+			for _, key in { math.min(a, b) * (total + 1) + math.max(a, b), math.min(b, c) * (total + 1) + math.max(b, c), math.min(a, c) * (total + 1) + math.max(a, c) } do
+				local count = uses[key]
+				if count then
+					uses[key] = count + 1
+				else
+					uses[key] = 1
+					table.insert(edges, key)
+				end
+			end
+		end
+		return uses, edges
+	end
+	local uses, edges = edgesOf()
+	for i = 1, #corners, 3 do
+		local at = { place[corners[i]], place[corners[i + 1]], place[corners[i + 2]] }
+		local x, y, z = normal(at[1], at[2], at[3])
+		local length = math.sqrt(x * x + y * y + z * z)
+		if length > 0 then
+			x, y, z = x / length, y / length, z / length
+			local d = -(x * px[at[1]] + y * py[at[1]] + z * pz[at[1]])
+			for k = 1, 3 do
+				addPlane(at[k], x, y, z, d, length / 2)
+			end
+			for k = 1, 3 do
+				local a, b = at[k], at[k % 3 + 1]
+				if uses[math.min(a, b) * (total + 1) + math.max(a, b)] == 1 then
+					-- A wall on the open border, square to its triangle, keeps the outline.
+					local ex, ey, ez = px[b] - px[a], py[b] - py[a], pz[b] - pz[a]
+					local wx, wy, wz = ey * z - ez * y, ez * x - ex * z, ex * y - ey * x
+					local long = math.sqrt(wx * wx + wy * wy + wz * wz)
+					if long > 0 then
+						wx, wy, wz = wx / long, wy / long, wz / long
+						local w = -(wx * px[a] + wy * py[a] + wz * pz[a])
+						addPlane(a, wx, wy, wz, w, long * long * 3)
+						addPlane(b, wx, wy, wz, w, long * long * 3)
+					end
+				end
+			end
+		end
+	end
+	-- The vertex of a look whose normal is the nearest to that of `v`.
+	local function nearest(to: number, v: number): number
+		local list, best, most = alike[to], 0, -math.huge
+		for _, other in list do
+			local sum = 0
+			for at = 68, 76, 4 do
+				sum += buffer.readf32(vertices, (v - 1) * STRIDE + at) * buffer.readf32(vertices, (other - 1) * STRIDE + at)
+			end
+			if sum > most then
+				best, most = other, sum
+			end
+		end
+		return best
+	end
+	-- How differently two places follow their joints: 0 the same way, 1 no joint in common.
+	local function unlike(a: number, b: number): number
+		if skins[a] == skins[b] then
+			return 0
+		end
+		local at, to, shared = (first[a] - 1) * STRIDE + 36, (first[b] - 1) * STRIDE + 36, 0
+		for i = 0, 12, 4 do
+			local weight = buffer.readf32(vertices, at + 16 + i)
+			if weight > 0 then
+				local joint = buffer.readf32(vertices, at + i)
+				for k = 0, 12, 4 do
+					if buffer.readf32(vertices, to + k) == joint then
+						shared += math.min(weight, buffer.readf32(vertices, to + 16 + k))
+					end
+				end
+			end
+		end
+		return math.max(0, 1 - shared)
+	end
+	-- The squared distance the surface moves when `a` goes to `b`.
+	local function costOf(a: number, b: number): number
+		local q, x, y, z = quadrics[a], px[b], py[b], pz[b]
+		local sum = x * x * q[1] + y * y * q[2] + z * z * q[3] + 2 * (x * y * q[4] + x * z * q[5] + y * z * q[6] + x * q[7] + y * q[8] + z * q[9]) + q[10]
+		local bend = unlike(a, b) / 2
+		return math.max(0, sum) / math.max(q[11], 1e-30) + ((x - px[a]) ^ 2 + (y - py[a]) ^ 2 + (z - pz[a]) ^ 2) * bend * bend
+	end
+
+	local worst, before = 0, #corners // 3
+	-- One round of collapses, each away from the others; false when none was possible.
+	local function round(want: number): boolean
+		local around: { { number } }, border: { [number]: boolean } = table.create(total), {}
+		for i = 1, total do
+			around[i] = {}
+		end
+		for i = 1, #corners, 3 do
+			for k = 0, 2 do
+				table.insert(around[place[corners[i + k]]], i)
+			end
+		end
+		for _, key in edges do
+			if uses[key] == 1 then
+				border[key // (total + 1)], border[key % (total + 1)] = true, true
+			end
+		end
+		local costs: { number }, from: { number }, to: { number }, order: { number } = {}, {}, {}, {}
+		for _, key in edges do
+			local a, b, count = key // (total + 1), key % (total + 1), uses[key]
+			local there = if count > 2 or border[a] and count > 1 then math.huge else costOf(a, b)
+			local back = if count > 2 or border[b] and count > 1 then math.huge else costOf(b, a)
+			if math.min(there, back) < math.huge then
+				table.insert(costs, math.min(there, back))
+				table.insert(from, if there <= back then a else b)
+				table.insert(to, if there <= back then b else a)
+				table.insert(order, #costs)
+			end
+		end
+		table.sort(order, function(a, b)
+			return costs[a] < costs[b] or costs[a] == costs[b] and a < b
+		end)
+		-- Not far above what this round needs: the next one finds cheaper ones.
+		local goal = math.ceil((#corners // 3 - want) / 2)
+		local most = math.min(limit * limit, if order[goal] then costs[order[goal]] * 1.5 else math.huge)
+		local taken: { [number]: boolean }, went: { [number]: number }, becomes: { [number]: number } = {}, {}, {}
+		local left = #corners // 3 - want
+		for _, k in order do
+			local a, b = from[k], to[k]
+			if left <= 0 or costs[k] > most then
+				break
+			end
+			if taken[a] or taken[b] then
+				continue
+			end
+			-- Each look at `a` goes to the one at `b` it shares a triangle with, on its own side of a seam.
+			local map: { [number]: number }, fits, gone = {}, true, 0
+			for _, i in around[a] do
+				local mine, theirs = 0, 0
+				for n = i, i + 2 do
+					if place[corners[n]] == a then
+						mine = look[corners[n]]
+					elseif place[corners[n]] == b then
+						theirs = look[corners[n]]
+					end
+				end
+				if theirs > 0 then
+					gone += 1
+					fits = fits and (map[mine] or theirs) == theirs
+					map[mine] = theirs
+				end
+			end
+			for _, i in around[a] do
+				if not fits then
+					break
+				end
+				local at, moved = {}, {}
+				for n = 0, 2 do
+					local v = corners[i + n]
+					local now = went[place[v]] or place[v]
+					if place[v] == a then
+						fits = fits and map[look[v]] ~= nil
+					end
+					at[n + 1], moved[n + 1] = now, if now == a then b else now
+				end
+				if fits and moved[1] ~= moved[2] and moved[2] ~= moved[3] and moved[1] ~= moved[3] then
+					local x, y, z = normal(at[1], at[2], at[3])
+					local u, v, w = normal(moved[1], moved[2], moved[3])
+					fits = x * u + y * v + z * w > 0.25 * math.sqrt((x * x + y * y + z * z) * (u * u + v * v + w * w))
+				end
+			end
+			if fits then
+				for _, i in around[a] do
+					for n = i, i + 2 do
+						local v = corners[n]
+						if place[v] == a and not becomes[v] then
+							becomes[v] = nearest(map[look[v]], v)
+						end
+					end
+				end
+				local q, more = quadrics[b], quadrics[a]
+				for n = 1, 11 do
+					q[n] += more[n]
+				end
+				taken[a], taken[b], went[a] = true, true, b
+				worst = math.max(worst, costs[k])
+				left -= gone
+			end
+		end
+		if next(went) == nil then
+			return false
+		end
+		local kept: { number } = {}
+		for i = 1, #corners, 3 do
+			local a, b, c = corners[i], corners[i + 1], corners[i + 2]
+			a, b, c = becomes[a] or a, becomes[b] or b, becomes[c] or c
+			if place[a] ~= place[b] and place[b] ~= place[c] and place[a] ~= place[c] then
+				table.insert(kept, a)
+				table.insert(kept, b)
+				table.insert(kept, c)
+			end
+		end
+		corners = kept
+		uses, edges = edgesOf()
+		return true
+	end
+	for level = 1, levels do
+		local want = before // 2 ^ level
+		while #corners // 3 > want and round(want) do
+		end
+		local last = found[#found]
+		-- One that saves next to nothing is not worth its place in memory.
+		if #corners > 0 and #corners <= 0.8 * (if last then #last.indices else #indices) then
+			local list = table.create(#corners)
+			for i, corner in corners do
+				list[i] = corner - 1
+			end
+			table.insert(found, { indices = list, away = math.sqrt(worst) })
+		end
+	end
+	return found
+end
+
+-- The most of the picture's height a surface may be off by when a simpler level draws it.
+local OFF = 1 / 800
+-- Levels only copies smaller than this share of the picture's height could use are not made.
+local SMALLEST = 0.02
+
 local function bakeMoving(glb: buffer, params: Json): (Json, buffer)
 	local model = open(glb)
 	local movers, firstOfSkin, holdNode = readMovers(model)
 	local parts = readParts(model, firstOfSkin, holdNode)
 	local poses, clips, rows = bakeClips(model, movers, params)
+	local center, radius, stretch = reachOf(parts, #movers, poses, rows)
 	local pieces: { buffer }, at, described = { poses }, buffer.len(poses), {}
-	for _, part in parts do
-		local vertices, indices = joined(part.vertices), buffer.create(#part.indices * 4)
-		for i, index in part.indices do
-			buffer.writeu32(indices, (i - 1) * 4, index)
+	local function putIndices(indices: { number }): number
+		local bytes = buffer.create(#indices * 4)
+		for i, index in indices do
+			buffer.writeu32(bytes, (i - 1) * 4, index)
 		end
+		table.insert(pieces, bytes)
+		at += buffer.len(bytes)
+		return at - buffer.len(bytes)
+	end
+	for _, part in parts do
+		local vertices = joined(part.vertices)
 		local material = part.material and model.gltf.materials[part.material + 1]
+		table.insert(pieces, vertices)
+		at += buffer.len(vertices)
+		-- A ball of this radius that fills a share s of the picture's height is off by s * away / (2 * radius) of it.
+		local levels, longest = {}, 2 * radius * OFF / math.max(stretch, 1e-30)
+		local simpler = if params.levels == false then {} else simplified(vertices, part.indices, 3, longest / SMALLEST)
+		for _, level in simpler do
+			local size = math.min(1, longest / math.max(level.away, 1e-30))
+			-- Each level serves smaller copies than the one before it; one no better than the next has no use.
+			while #levels > 0 and levels[#levels].size <= size do
+				table.remove(levels)
+			end
+			table.insert(levels, { size = size, list = level.indices })
+		end
+		local described_levels = {}
+		local first = at
 		table.insert(described, {
 			name = material and material.name or "part",
 			image = part.picture,
-			vertices = at,
+			vertices = first - buffer.len(vertices),
 			vertex_count = part.count,
-			indices = at + buffer.len(vertices),
+			indices = putIndices(part.indices),
 			index_count = #part.indices,
+			levels = if #levels > 0 then described_levels else nil,
 		})
-		table.insert(pieces, vertices)
-		table.insert(pieces, indices)
-		at += buffer.len(vertices) + buffer.len(indices)
+		for _, level in levels do
+			table.insert(described_levels, { indices = putIndices(level.list), index_count = #level.list, size = level.size })
+		end
 	end
-	return { version = 1, joints = #movers, poses = rows, clips = clips, parts = described }, joined(pieces)
+	return { version = 1, joints = #movers, poses = rows, clips = clips, parts = described, center = center, radius = radius }, joined(pieces)
 end
 
 return {
@@ -654,6 +1020,7 @@ return {
 		-- params.fps: poses kept per second (default 30); between two the GPU blends.
 		-- params.scale: uniform scale (default 1).
 		-- params.clips: the names of the clips to keep (default all).
+		-- params.levels: false makes no simpler versions for copies that are small in the picture.
 		run = function(inputs: { model: buffer }, params: Json)
 			local info, data = bakeMoving(inputs.model, if typeof(params) == "table" then params else {})
 			return { info = info, data = data }

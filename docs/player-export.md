@@ -536,6 +536,8 @@ Every export lists the engine APIs its scripts name in `content/engine-api.json`
 A native player whose engine lacks one refuses the package before the game starts with `ENGINE_TOO_OLD`, so an app can
 offer an older version of the game, the Web version or an update instead of failing in the middle of play. Exports without
 the file start as before. The scan follows `api.…` and locals such as `local ui = api.ui`; other indirect uses are not listed.
+Use that for an API the game can do without: `pcall(function() return api["geometry3d"]["setBounds"] end)` is false on an
+older player, and the game still starts there.
 A new API needs its name in `crates/unone-engine/src/api/names.txt`: run the `api::usage` tests once with
 `UNONE_UPDATE_API_NAMES=1`.
 

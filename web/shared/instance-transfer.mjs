@@ -103,7 +103,8 @@ export class InstanceTransfer {
         const transfer=(m,bufferId)=>{
           const key=`${entry.revision}|${m?.byte_length}`;alive.add(bufferId);
           const old=this.revisions.get(bufferId);let revision=old?.revision;
-          if(old?.key!==key){
+          // What is drawn of a mesh has no revision: as a field, not a table, it crosses every time.
+          if(entry.revision===undefined||old?.key!==key){
             if(!Number.isSafeInteger(m?.byte_length)||m.byte_length<0||m.byte_length>16*1024*1024||!Number.isSafeInteger(m.offset)||m.offset<0||m.offset+m.byte_length>heap.byteLength)throw Error('TRANSFER_SOURCE_INVALID');
             const buffer=this.copy(heap,m);revision=String(++this.serial);this.revisions.set(bufferId,{key,revision});updates.push({id:bufferId,buffer});
           }else this.metrics.unchanged_batches++;
@@ -142,7 +143,7 @@ export class InstanceTransfer {
 }
 // World fields whose entries carry memory views: named parts, or one view.
 // fx_draw holds one view each for the effect table, rows, records and members, beside plain values (format, clocks).
-const BYTE_FIELDS=[['geometry3d',['vertices','indices']],['geometry3d_instances',null],['data_textures',null],['fx_draw',null]];
+const BYTE_FIELDS=[['geometry3d',['vertices','indices']],['geometry3d_instances',null],['data_textures',null],['geometry3d_shown',null],['fx_draw',null]];
 // The buffers an entry of a byte field has: one for each named part, or one.
 const BYTE_PARTS=new Map(BYTE_FIELDS);
 const bufferIds=(field,id)=>BYTE_PARTS.has(field)?BYTE_PARTS.get(field)?.map(part=>`${field}:${part}:${id}`)??[`${field}:${id}`]:[];

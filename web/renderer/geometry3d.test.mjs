@@ -313,6 +313,74 @@ test('packed copies place each instance by its own axes, position and colour, an
   assert.deepEqual(colorOf(0),[1,1,1,1]);assert.equal(blades.visible,true);
 });
 
+const row=(...places)=>places.map(x=>({...placement,position:{x,y:0,z:0}}));
+const placesOf=mesh=>mesh.visible?Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array[i*16+12]):[];
+// What the core says is drawn of a mesh: how many in each detail, and their numbers in memory.
+const heapOf=numbers=>{const bytes=new Uint16Array(numbers);return {bytes,view:{offset:0,byte_length:bytes.byteLength}};};
+const shownOf=(counts,numbers)=>({counts,...(numbers?{memory:{...heapOf(numbers).view,numbers}}:{})});
+const readShown=batch=>heapOf(batch.memory.numbers).bytes.buffer;
+
+test('only the copies the core names are drawn, and nothing is sent while they are the same ones',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,memory:readShown,curvature:createWorldCurvature()});
+  const transforms=row(-40,-5,0,40,5),colors=transforms.map((_,i)=>[i/10,1,1,1]),meshes={posts:mesh(1)};
+  const draw=(posts,placed={transforms,colors})=>renderer.draw(meshes,{posts:placed},new Map(),{},true,posts&&{posts});
+  draw(null);const [posts]=scene.children;assert.deepEqual(placesOf(posts),[-40,-5,0,40,5],'not named: drawn whole');
+  draw(shownOf([3],[1,2,4]));assert.deepEqual(placesOf(posts),[-5,0,5]);
+  assert.deepEqual([0,1,2].map(i=>posts.geometry.getAttribute('unone_instance_color').getX(i).toFixed(1)),['0.1','0.2','0.4'],'each keeps its own colour');
+  assert.deepEqual([renderer.metrics().geometry3d_copies,renderer.metrics().geometry3d_copies_drawn],[5,3]);
+  const sent=posts.instanceMatrix.version;draw(shownOf([3],[1,2,4]));assert.equal(posts.instanceMatrix.version,sent,'the same ones, told again');
+  draw(shownOf([1],[3]));assert.deepEqual(placesOf(posts),[40]);
+  draw(shownOf([0],[]));assert.equal(posts.visible,false);
+  draw(shownOf([1],[0]),{transforms:row(1,300)});assert.deepEqual(placesOf(posts),[1]);
+  assert.equal(posts.geometry.getAttribute('unone_instance_color').getX(0),1,'no colours: white again');
+  draw(null,{transforms});assert.deepEqual(placesOf(posts),[-40,-5,0,40,5]);
+  draw(shownOf([0]),{transforms:row(60)});assert.equal(posts.visible,false,'one copy needs no number');
+  draw(null,{transforms:row(-13)});assert.deepEqual(placesOf(posts),[-13]);
+  assert.equal(scene.children.length,1);
+  for(const bad of [shownOf([1],[5]),shownOf([2],[1]),shownOf([1,1],[0,1]),shownOf([2])])assert.throws(()=>draw(bad,{transforms:row(1)}),/GEOMETRY3D_INVALID: shown/);
+  renderer.clear();assert.equal(scene.children.length,0);
+});
+
+test('a copy keeps the number the game gave it, whichever are drawn',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,memory:readShown,curvature:createWorldCurvature()});
+  const shader_materials={crowd:{vertex:'vec4 unoneVertex(vec3 position,mat4 model){return model*vec4(position+float(unone_copy),1.0);}',fragment:'vec4 unoneShade(vec2 uv,vec4 color){return color;}'}};
+  const meshes={crowd:mesh(1,{material:{shader:'crowd'}})},transforms=row(-40,-5,0,40,5);
+  const numbers=shown=>{renderer.draw(meshes,{crowd:{transforms}},new Map(),{shader_materials},true,shown&&{crowd:shown});const [m]=scene.children;return Array.from({length:m.count},(_,i)=>m.instanceMatrix.array[i*16+3]);};
+  assert.deepEqual(numbers(null),[0,1,2,3,4]);assert.deepEqual(numbers(shownOf([2],[1,4])),[1,4]);
+  // The middle of all copies, which sorts blended meshes: neither the choice nor the numbers move it.
+  assert.ok(Math.abs(scene.children[0].boundingSphere.center.x-1)<1e-6);
+  renderer.clear();
+});
+
+// A quad's two triangles and one simpler level, the first of them.
+function leveled(revision,options){
+  const indices=Buffer.from(new Uint32Array([0,1,2,2,1,0,0,1,2]).buffer).toString('base64');
+  return {...mesh(revision,options),index_count:6,levels:[{index_count:3,size:.1}],indices};
+}
+test('small copies draw the simpler triangles of the same buffers, and the meshes for it come and go with them',()=>{
+  const scene=new THREE.Scene(),image={state:'ready',texture:new THREE.Texture()};
+  const renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>image,memory:readShown,curvature:createWorldCurvature()});
+  const specs=new Map([['texture://bark',{kind:'texture2d'}]]),transforms=row(0,1,2,3),looks={texture:'texture://bark'};
+  const draw=(trees,meshes={trees:leveled(1,looks)},places=transforms)=>renderer.draw(meshes,{trees:{transforms:places}},specs,{},true,trees&&{trees});
+  draw(null);assert.equal(scene.children.length,1,'no copy is small: nothing more is made');
+  const [full]=scene.children;assert.deepEqual([full.geometry.index.count,full.geometry.drawRange],[9,{start:0,count:6}]);
+  draw(shownOf([1,2],[3,0,2]));
+  const small=scene.children[1];assert.deepEqual([placesOf(full),placesOf(small)],[[3],[0,2]]);
+  assert.deepEqual(small.geometry.drawRange,{start:6,count:3});
+  assert.equal(small.geometry.index,full.geometry.index);assert.equal(small.geometry.attributes.position,full.geometry.attributes.position);
+  assert.equal(small.material,full.material);assert.ok(small.material.map);
+  assert.deepEqual([renderer.metrics().geometry3d_copies_drawn,renderer.metrics().geometry3d_copies_simpler],[3,2]);
+  draw(shownOf([4,0],[0,1,2,3]));assert.deepEqual([placesOf(full),small.visible],[[0,1,2,3],false]);
+  draw(shownOf([0,1]),undefined,row(9));assert.deepEqual([full.visible,placesOf(small)],[false,[9]],'a mesh of one copy');
+  // More vertices need other buffers: the simpler mesh is made again from those.
+  const more=leveled(2,looks);more.vertex_count=6;more.vertices=base64(new Uint8Array([...triangle().vertices,...triangle(1).vertices]));
+  let gone=0;small.geometry.addEventListener('dispose',()=>gone++);
+  draw(shownOf([1,1],[0,1]),{trees:more});assert.equal(gone,1);
+  assert.equal(scene.children.length,2);assert.equal(scene.children[1].geometry.attributes.position,scene.children[0].geometry.attributes.position);
+  assert.throws(()=>draw(null,{trees:{...leveled(3,looks),levels:[{index_count:6,size:.1}]}}),/GEOMETRY3D_INVALID/);
+  draw(null,{});assert.equal(scene.children.length,0);renderer.clear();
+});
+
 test('the worker sends packed copies once per revision',()=>{
   const sender=new InstanceTransfer(),heap=new ArrayBuffer(256);
   const world=revision=>({world:{frame:revision,geometry3d_instances:{blades:{format:'f32le-axes3-p3-rgba4-v1',count:2,revision,memory:{offset:64,byte_length:128}}}}});
@@ -351,7 +419,7 @@ test('same-shape revisions upload heap bytes into the existing buffers without a
   assert.deepEqual(renderer.metrics(),{geometry3d_meshes:1,geometry3d_rebuilds:1,geometry3d_updates:2,geometry3d_buffer_growths:0,
     geometry3d_pending_buffer_trims:0,geometry3d_buffer_trims:0,geometry3d_trimmed_bytes:0,
     geometry3d_sampler_variants:0,geometry3d_sampler_builds:0,geometry3d_sampler_disposes:0,
-    geometry3d_idle_plain_materials:0,geometry3d_programs_prepared:0,geometry3d_programs_waiting:0,geometry3d_idle_materials:0});
+    geometry3d_idle_plain_materials:0,geometry3d_copies:1,geometry3d_copies_drawn:1,geometry3d_copies_simpler:0,geometry3d_programs_prepared:0,geometry3d_programs_waiting:0,geometry3d_idle_materials:0});
 });
 
 test('retained topology reserves on growth and draws only the current vertices and indices',()=>{

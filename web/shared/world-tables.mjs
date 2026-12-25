@@ -1,10 +1,11 @@
-// Keyed world tables (runtime meshes, their packed copies and placements, data textures) that travel by difference.
+// Keyed world tables (runtime meshes, their packed copies and placements, which of those are drawn, data textures)
+// that travel by difference.
 // A kept table is one object that moves on with every publication: an entry that did not change stays the same object,
 // so that a host works on what changed and knows the rest by identity. Hosts read it and never write it, and a world
 // read earlier shows the table as it is now.
 const steps=new WeakMap();let generations=0;
 /** The world fields that travel so (crates/unone-web-live-smoke/src/table_transport.rs). */
-export const TABLE_FIELDS=['geometry3d','geometry3d_instances','geometry3d_placements','data_textures'];
+export const TABLE_FIELDS=['geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown'];
 /** A kept table of these entries; the object becomes the table. */
 export function keepTable(entries){steps.set(entries,{generation:++generations,base:0,changed:entries,removed:[]});return entries;}
 /** Moves a kept table on. Without a change it stays at its generation. */
