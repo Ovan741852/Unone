@@ -53,6 +53,10 @@ void unone_player_suspend(UnonePlayer *player);
 void unone_player_resume(UnonePlayer *player);
 // The error that stopped the game, or NULL. Free with unone_player_free_string.
 char *unone_player_error(UnonePlayer *player);
+// What the package's error policy recovered from while the game went on (docs/player-export.md#runtime-errors), as JSON:
+// {"ui_rejections","last_ui_rejection","script_errors","consecutive_script_errors","last_script_error"}; the counts are
+// cumulative. NULL until the first recovery and under a strict policy. Free with unone_player_free_string.
+char *unone_player_recovered_errors(const UnonePlayer *player);
 void unone_player_stop(UnonePlayer *player);
 // Thread-safe. Plan from export.json and an array of installed export.json objects.
 // Returns plan JSON or NULL and sets *error. Free either string with unone_player_free_string.
