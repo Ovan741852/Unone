@@ -17,7 +17,7 @@ pub(crate) fn declaration() -> Value {
         "write":"synced_sibling_temp_file_then_rename",
         "disabled_by":["--input-sequence","--headless","--frames N>0","--seconds S>0",
             "--freeze-simulation","--prewarm-ticks N>0","--capture-dir","systems.save=false"],
-        "explicit_path":"--save also enables headless and bounded runs; rejected with --input-sequence",
+        "explicit_path":"--save also enables headless and bounded runs; with --input-sequence the run starts from the file and never writes it",
         "unreadable":"NATIVE_SAVE_READ_FAILED / NATIVE_SAVE_CORRUPT fail startup before Game.start"})
 }
 
@@ -104,17 +104,17 @@ impl SaveFile {
     /// Decide this run's policy and read the existing save before Game.start.
     pub(crate) fn open(settings: &crate::Settings, store: Store, project: &HostProject) -> Result<Self, String> {
         let replay = settings.input_sequence.is_some();
-        if replay && settings.save.is_some() {
-            return Err("NATIVE_SAVE_REPLAY_CONFLICT: --save cannot be combined with --input-sequence; replay never reads or writes saves so digests stay reproducible".into());
-        }
         let save_system = unone_engine::SystemSettings::from_config(&project.config)
             .map_err(|error| error.explanation)?.is_enabled("save");
         let measurement = settings.headless || settings.frames > 0 || settings.measure_seconds > 0.
             || settings.freeze_simulation || settings.prewarm_ticks > 0 || settings.capture_dir.is_some();
-        let (path, source) = if replay {
-            return Ok(Self::disabled("input_replay"));
-        } else if !save_system {
+        let (path, source) = if !save_system {
             return Ok(Self::disabled("save_system_disabled"));
+        } else if replay {
+            // A replay repeats itself: it starts from the file it is given or from none, and leaves none behind.
+            let start = settings.save.as_deref().map(read).transpose()?.flatten();
+            let (restored, restored_bytes) = start.unzip();
+            return Ok(Self { restored, restored_bytes, ..Self::disabled("input_replay") });
         } else if let Some(path) = &settings.save {
             (path.clone(), "argument")
         } else if measurement {
@@ -167,7 +167,8 @@ impl SaveFile {
                 "source":self.source, "restored":self.restored_bytes.is_some(),
                 "restored_bytes":self.restored_bytes, "writes":self.writes,
                 "last_write_bytes":(self.writes > 0).then(|| self.disk.get().len())}),
-            None => json!({"contract":CONTRACT, "enabled":false, "path":null, "disabled_reason":self.source}),
+            None => json!({"contract":CONTRACT, "enabled":false, "path":null, "disabled_reason":self.source,
+                "restored":self.restored_bytes.is_some()}),
         }
     }
 }
@@ -254,8 +255,6 @@ mod tests {
         }
         let explicit = crate::Settings { save: Some("never-read.json".into()), ..Default::default() };
         assert_eq!(open(explicit, json!({"save":false})).unwrap().report()["disabled_reason"], "save_system_disabled");
-        let conflict = crate::Settings { save: Some("save.json".into()), input_sequence: Some("inputs.json".into()), ..Default::default() };
-        assert!(open(conflict, json!({})).err().unwrap().starts_with("NATIVE_SAVE_REPLAY_CONFLICT"));
         // Ordinary play needs the platform store and fails loudly without it.
         assert!(open(Default::default(), json!({})).err().unwrap().starts_with("NATIVE_SAVE_LOCATION_UNAVAILABLE"));
     }

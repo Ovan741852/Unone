@@ -144,8 +144,38 @@ impl PipelineFrame {
     }
 }
 
+/// Whether the project declares a post pass, on or off: one that is off may be turned on later.
+pub(super) fn declares_post(package: &crate::Package) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Project {
+        config: Config,
+    }
+    #[derive(serde::Deserialize)]
+    struct Config {
+        #[serde(default)]
+        render_pipeline: Option<unone_engine::RenderPipeline>,
+    }
+    let project = package.get("content/project.json").ok().and_then(|bytes| serde_json::from_slice::<Project>(bytes).ok());
+    project.and_then(|project| project.config.render_pipeline).is_some_and(|mut pipeline| {
+        pipeline.passes.iter_mut().for_each(|pass| pass.enabled = true);
+        PipelineFrame::from_snapshot(&pipeline).post.any()
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_post_pass_counts_as_declared_while_it_is_off() {
+        let declares = |config: serde_json::Value| {
+            let project = serde_json::to_vec(&serde_json::json!({"config": config, "scene": {}})).unwrap();
+            super::declares_post(&crate::Package { files: [("content/project.json".into(), project)].into(), digest: String::new(), on_demand: None })
+        };
+        let pipeline = |passes: serde_json::Value| serde_json::json!({"render_pipeline": {"version": 1, "passes": passes}});
+        assert!(!declares(serde_json::json!({})));
+        assert!(!declares(pipeline(serde_json::json!([{"id": "scene", "kind": "scene"}, {"id": "ui", "kind": "ui"}]))));
+        assert!(declares(pipeline(serde_json::json!([{"id": "scene", "kind": "scene"}, {"id": "glow", "kind": "bloom", "enabled": false}]))));
+    }
+
     #[test]
     fn declared_post_passes_map_to_the_look_uniform_with_web_defaults() {
         let pipeline: unone_engine::RenderPipeline = serde_json::from_value(serde_json::json!({"version": 1, "passes": [

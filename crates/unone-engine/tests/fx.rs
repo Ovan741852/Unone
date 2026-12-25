@@ -171,12 +171,12 @@ return G"#;
 /// followed for two seconds, sampled while alive.
 #[test]
 fn every_example_in_the_guide_compiles_and_plays() {
-    let guide = include_str!("../../../docs/timed-fx.md");
+    let guide = include_str!("../../../docs/timed-fx.md").replace("\r\n", "\n");
     let mut examples = 0;
     let mut blocks = guide.split("```json\n").skip(1);
     for block in blocks.by_ref() {
-        let source = block.split("```").next().unwrap().replace("\r\n", "\n");
-        let value: serde_json::Value = serde_json::from_str(&source).unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let source = block.split("```").next().unwrap();
+        let value: serde_json::Value = serde_json::from_str(source).unwrap_or_else(|e| panic!("{e}\n{source}"));
         let Some(kinds) = value.get("fx_kinds") else { continue };
         examples += 1;
         let names: Vec<String> = kinds.as_object().unwrap().keys().map(|name| format!("{name:?}")).collect();

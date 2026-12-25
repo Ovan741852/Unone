@@ -46,6 +46,19 @@ test('each part draws its kind\'s pieces as instances, and unchanged bytes are n
   fx.clear();assert.equal(scene.children.length,0);
 });
 
+test('a part that outgrows its slots is let go, so three.js draws as many as there are now',()=>{
+  const scene=new THREE.Scene(),fx=createFxRenderer(THREE,scene,{textureFor:()=>null});
+  fx.draw(world(),new Map());
+  const [quad,ring]=scene.children,gone=[];
+  for(const mesh of [quad,ring])mesh.geometry.addEventListener('dispose',()=>gone.push(mesh));
+  const many=[...Array(40).keys()];
+  fx.draw(world({members:[0,40,40,1,...many,1],membersRevision:2}),new Map());
+  assert.equal(quad.geometry.instanceCount,40);assert.deepEqual([...quad.geometry.attributes.fxSlot.array.subarray(0,40)],many);
+  assert.deepEqual(gone,[quad],'only the one that grew');
+  fx.draw(world({members:[0,40,40,1,...many,1],membersRevision:3}),new Map());
+  assert.deepEqual(gone,[quad],'there is room for as many again');
+});
+
 test('every part\'s program is compiled in the background before its first piece, one started a call',()=>{
   const started=[],done=new Set();
   const compile=mesh=>{started.push(mesh);return {ready:()=>done.has(mesh),finish:()=>true};};

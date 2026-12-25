@@ -2,7 +2,10 @@
 //! and FXAA, drawn from the rendered scene.
 use wgpu::util::DeviceExt;
 
-use super::pipeline::{LOOK_FLOATS, PostSettings};
+use super::{
+    gpu::BRIGHT_FORMAT,
+    pipeline::{LOOK_FLOATS, PostSettings},
+};
 
 /// Native equivalent of the Web renderer's quarter-resolution Bloom pass.
 ///
@@ -28,6 +31,7 @@ pub(super) struct PostChain {
     settings: Option<PostSettings>,
     /// The look uniform last uploaded.
     look_values: [f32; LOOK_FLOATS],
+    scene_format: wgpu::TextureFormat,
     surface_format: wgpu::TextureFormat,
 }
 
@@ -49,11 +53,15 @@ struct PostTargets {
 
 
 impl PostChain {
-    const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     /// Presentation Bloom's extract params: threshold and threshold + 0.4.
     const PRESENTATION_EXTRACT: [f32; 4] = [0.55, 0.95, 0., 0.];
     /// Presentation Bloom's composite params: strength, and no tone mapping.
     const PRESENTATION_COMPOSITE: [f32; 4] = [0.75, 0., 0., 0.];
+
+    /// The glow of a scene in `scene_format`.
+    fn glow_format(scene_format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+        if scene_format == BRIGHT_FORMAT { BRIGHT_FORMAT } else { wgpu::TextureFormat::Rgba8Unorm }
+    }
 
     fn texture(
         device: &wgpu::Device,
@@ -168,9 +176,10 @@ impl PostChain {
     fn build_targets(&self, device: &wgpu::Device, width: u32, height: u32, depth: &wgpu::TextureView) -> PostTargets {
         let (width, height) = (width.max(1), height.max(1));
         let (bright_width, bright_height) = (width.div_ceil(4).max(1), height.div_ceil(4).max(1));
-        let scene_view = Self::texture(device, "native-bloom-scene", width, height, self.surface_format);
-        let bright_a_view = Self::texture(device, "native-bloom-bright-a", bright_width, bright_height, Self::BLOOM_FORMAT);
-        let bright_b_view = Self::texture(device, "native-bloom-bright-b", bright_width, bright_height, Self::BLOOM_FORMAT);
+        let scene_view = Self::texture(device, "native-bloom-scene", width, height, self.scene_format);
+        let glow_format = Self::glow_format(self.scene_format);
+        let bright_a_view = Self::texture(device, "native-bloom-bright-a", bright_width, bright_height, glow_format);
+        let bright_b_view = Self::texture(device, "native-bloom-bright-b", bright_width, bright_height, glow_format);
         let post_view = Self::texture(device, "native-post-composite", width, height, self.surface_format);
         let group = |image, bloom, params, label| Self::bind_group(device, &self.layout, image, bloom, &self.sampler, params, label);
         PostTargets {
@@ -258,6 +267,7 @@ impl PostChain {
 
     pub(super) fn new(
         device: &wgpu::Device,
+        scene_format: wgpu::TextureFormat,
         surface_format: wgpu::TextureFormat,
         width: u32,
         height: u32,
@@ -278,6 +288,7 @@ impl PostChain {
             ..Default::default()
         });
         let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+        let glow_format = Self::glow_format(scene_format);
         let mut bloom = Self {
             params_extract: Self::uniform(device, "native-bloom-extract-params", &Self::PRESENTATION_EXTRACT),
             params_blur_h: Self::uniform(device, "native-bloom-blur-h-params", &[1., 0., 0., 0.]),
@@ -285,8 +296,8 @@ impl PostChain {
             params_composite: Self::uniform(device, "native-bloom-composite-params", &Self::PRESENTATION_COMPOSITE),
             params_fxaa: Self::uniform(device, "native-fxaa-params", &[1. / w, 1. / h, 0., 0.]),
             look: Self::uniform(device, "native-post-look", &[0.; LOOK_FLOATS]),
-            extract_pipeline: Self::pipeline(device, &[&layout], &shader, "extract", Self::BLOOM_FORMAT, "native-bloom-extract-pipeline"),
-            blur_pipeline: Self::pipeline(device, &[&layout], &shader, "blur", Self::BLOOM_FORMAT, "native-bloom-blur-pipeline"),
+            extract_pipeline: Self::pipeline(device, &[&layout], &shader, "extract", glow_format, "native-bloom-extract-pipeline"),
+            blur_pipeline: Self::pipeline(device, &[&layout], &shader, "blur", glow_format, "native-bloom-blur-pipeline"),
             composite_pipeline: Self::pipeline(device, &[&layout, &look_layout], &shader, "composite", surface_format, "native-bloom-composite-pipeline"),
             fxaa_pipeline: Self::pipeline(device, &[&layout], &shader, "fxaa", surface_format, "native-fxaa-pipeline"),
             targets: None,
@@ -295,6 +306,7 @@ impl PostChain {
             sampler,
             settings: None,
             look_values: [0.; LOOK_FLOATS],
+            scene_format,
             surface_format,
         };
         bloom.targets = Some(bloom.build_targets(device, width, height, depth));
@@ -423,7 +435,7 @@ mod tests {
                 format: wgpu::TextureFormat::Depth32Float,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
             }).create_view(&Default::default());
-            let mut post = super::PostChain::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, 4, 4, &depth);
+            let mut post = super::PostChain::new(&device, super::BRIGHT_FORMAT, wgpu::TextureFormat::Rgba8UnormSrgb, 4, 4, &depth);
             let declared = super::PostSettings { fxaa: true, ..Default::default() };
             post.configure(&queue, declared, [0.5, 1., 0.1, 100.], true);
             assert_eq!(post.settings, Some(declared));

@@ -40,7 +40,7 @@ pub struct Host {
 
 const NATIVE_PRESENTATION: &[&str] = &[
     "mesh3d", "instances3d", "heightfield", "sprite2d", "particle", "ui", "audio", "bloom", "shader_materials", "geometry3d_2d_camera",
-    "fx_2d_camera",
+    "fx",
 ];
 const NATIVE_DECODERS: &[&str] = &["unone-mesh-json", "png-rgb-rgba", "jpeg-rgba", "webp-rgba", "ktx2-gpu", "svg-static", "audio-rodio"];
 const NATIVE_EXPORT_BLOCKED: &[&str] = &["spine", "effekseer"];
@@ -230,6 +230,21 @@ pub fn inspect_targets() -> Vec<Value> {
         .collect()
 }
 
+/// Extension passes are JavaScript for the official Web renderer. A native player leaves out those the game can do without.
+pub fn native_extension_gate(pipeline: Option<&unone_engine::RenderPipeline>) -> Result<()> {
+    let extension = |pass: &&unone_engine::RenderPass| !unone_engine::BUILTIN_RENDER_PASSES.contains(&pass.kind.as_str());
+    let needed = pipeline.and_then(|pipeline| pipeline.passes.iter().filter(extension).find(|pass| !pass.optional));
+    if let Some(pass) = needed {
+        bail!(coded!(
+            "HOST_RENDER_EXTENSIONS_UNSUPPORTED",
+            "render_pipeline pass '{}' ({}) is a JavaScript pass of the official Web renderer. Give it \"optional\": true if the game looks right without it on native players, or export --target web.",
+            pass.id,
+            pass.kind
+        ));
+    }
+    Ok(())
+}
+
 /// Native wgpu shares Luau/assets and UI fonts. Bloom is a renderer primitive
 /// implemented by the native post-process path; the remaining overlay options
 /// are still Web-only.
@@ -251,13 +266,6 @@ pub fn native_wgpu_export_gate(settings: &unone_engine::SystemSettings, presenta
     ensure!(
         presentation.renderer_mode == RendererMode::Official,
         coded!("HOST_RENDERER_UNSUPPORTED", "renderer_mode custom is a Web-only extension; native wgpu requires the official renderer")
-    );
-    ensure!(
-        presentation.render_extensions.is_empty(),
-        coded!(
-            "HOST_RENDER_EXTENSIONS_UNSUPPORTED",
-            "render_extensions are JavaScript passes for the official Web renderer; native wgpu has no pass registry yet"
-        )
     );
     projected_frame::native_gate(presentation.projected_material_profile)?;
     projected_raster::native_gate(presentation.projected_raster)?;
@@ -385,12 +393,16 @@ mod tests {
             serde_json::from_value::<PresentationSettings>(json!({"render_extensions":[{"kind":"a.b","module":"t.js","entry":"x"}]}))
                 .is_err()
         );
-        let quiet = unone_engine::SystemSettings::resolve(&std::collections::BTreeMap::from([
-            ("spine".into(), false),
-            ("effekseer".into(), false),
-        ]))
-        .unwrap();
-        assert!(native_wgpu_export_gate(&quiet, Some(&tint)).unwrap_err().to_string().contains("HOST_RENDER_EXTENSIONS_UNSUPPORTED"));
+        let pipeline = |optional: bool| -> unone_engine::RenderPipeline {
+            serde_json::from_value(json!({"version":1,"passes":[
+                {"id":"world","kind":"scene"},{"id":"glow","kind":"bloom"},{"id":"wash","kind":"studio.tint","optional":optional}
+            ]}))
+            .unwrap()
+        };
+        let refused = native_extension_gate(Some(&pipeline(false))).unwrap_err().to_string();
+        assert!(refused.contains("HOST_RENDER_EXTENSIONS_UNSUPPORTED") && refused.contains("'wash'"), "{refused}");
+        native_extension_gate(Some(&pipeline(true))).unwrap();
+        native_extension_gate(None).unwrap();
     }
 
     #[test]

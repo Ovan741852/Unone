@@ -110,6 +110,10 @@ pub struct RenderPass {
     pub kind: String,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
+    /// Only for an extension: a host that has no such pass (a native player) goes on without it instead of refusing the
+    /// game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
     /// Kind-specific settings; absent ones use the host default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, RenderParam>,
@@ -296,6 +300,9 @@ impl RenderPipeline {
                     BUILTIN_RENDER_PASSES.join(", ")
                 ));
             }
+            if builtin && pass.optional {
+                return Err(format!("pass '{}' ({}) is built in, so every host has it; optional is for extensions", pass.id, pass.kind));
+            }
             let stage = stage(&pass.kind);
             // Built-in kinds appear once; extensions may repeat within their stage.
             let repeated = builtin && self.passes[..index].iter().any(|earlier| earlier.kind == pass.kind);
@@ -397,6 +404,10 @@ mod tests {
                 "mode must be",
             ),
             (serde_json::json!([{"id": "w", "kind": "scene"}, {"id": "w", "kind": "ui"}]), "declared twice"),
+            (
+                serde_json::json!([{"id": "w", "kind": "scene"}, {"id": "a", "kind": "fxaa", "optional": true}]),
+                "optional is for extensions",
+            ),
             (
                 serde_json::json!([{"id": "w", "kind": "scene"}, {"id": "a", "kind": "fxaa"}, {"id": "v", "kind": "vignette"}]),
                 "out of order",

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use unone_engine::{UiNode, UiTree};
 
-use super::{ensure_retained_images_supported, leaves, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
+use super::{ensure_images_supported, kept_batches::{written_out, Contents}, leaves, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
 use crate::{Package, R};
 
 struct Texture {
@@ -288,6 +288,7 @@ impl Surface {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         tree: Option<&UiTree>,
+        contents: &Contents,
         width: u32,
         height: u32,
         package: &Package,
@@ -298,7 +299,8 @@ impl Surface {
         let Some(tree) = tree else {
             return Ok(());
         };
-        ensure_retained_images_supported(tree)?;
+        let tree = &*written_out(tree, contents);
+        ensure_images_supported(tree)?;
         let leaves = leaves(tree);
         if leaves.iter().any(|n| matches!(n, UiNode::ScrollView { .. })) {
             return Err("UI_HOST_CAPABILITY_UNSUPPORTED: scroll_view currently requires the Web scroll host; native scrolling is not implemented".into());
@@ -536,6 +538,8 @@ fn area([width, height]: [u32; 2]) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::Contents;
+
     #[test]
     #[ignore = "requires a native GPU; run explicitly on a verified host"]
     fn gpu_a_full_atlas_packs_again_only_once_freed_space_could_help() {
@@ -553,11 +557,11 @@ mod tests {
                 {"kind": "text", "text": "-", "id": "fill", "rect": {"x": 0, "y": 0, "width": 100, "height": 96}, "style": {"background": [0.2, 0.2, 0.2, 1]}},
                 {"kind": "text", "text": "-", "id": "mover", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "style": {"background": mover}},
                 {"kind": "text", "text": "-", "id": "label", "rect": {"x": 0, "y": 0, "width": label_width, "height": 4}, "style": {"background": [1, 1, 1, 1]}}]})).unwrap();
-            surface.prepare(&device, &queue, Some(&tree([1., 0., 0., 1.], 10)), 1000, 500, &package).unwrap();
+            surface.prepare(&device, &queue, Some(&tree([1., 0., 0., 1.], 10)), &Contents::new(), 1000, 500, &package).unwrap();
             assert!(surface.tiles["mover"].own.is_some() && surface.tiles["label"].own.is_none());
             // The label outgrows its window (2000 pixels wasted) while the
             // mover changes and still finds no atlas room (5000 pixels).
-            surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), 1000, 500, &package).unwrap();
+            surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), &Contents::new(), 1000, 500, &package).unwrap();
             assert!(surface.upload_bytes < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes);
             assert_eq!(surface.wasted, 2000);
         });

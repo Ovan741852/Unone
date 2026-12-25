@@ -424,13 +424,14 @@ pub(crate) fn preflight(
         !(selection.host.family == "native-wgpu" && development),
         coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE", "native player exports use the release runtime")
     );
-    let (_, settings, assets, mut files) = crate::export::content(project)?;
+    let (config, settings, assets, mut files) = crate::export::content(project)?;
     // Validate the same presentation payload and packaged font paths that the
     // exporters append, without writing export output.
     let presentation = crate::export::append_presentation(project, &mut files)?;
     if selection.host.family == "native-wgpu" {
         crate::export::native_shader_gate(&files)?;
         crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
+        crate::hosts::native_extension_gate(config.render_pipeline.as_ref())?;
         windows_gpu_memory_for_target(selection.host.id, presentation.windows_gpu_memory, &selection.runtime_manifest)?;
         native_asset_gate(&assets, &selection.runtime_manifest)?;
     }

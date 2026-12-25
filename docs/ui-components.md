@@ -639,8 +639,8 @@ Drop tree references before `api.ui.imageBatch.remove(id)`; in-use removal fails
 Old immutable snapshots may retain their own generation until released.
 
 The official Web player supports retained artwork and pixel snapping. Native
-currently rejects these new capabilities explicitly; inline unsnapped artwork
-keeps its existing native support. Stage coordinates are required: image batches
+players draw retained artwork too, its transform included; pixel snapping they
+refuse (`UI_HOST_CAPABILITY_UNSUPPORTED`). Stage coordinates are required: image batches
 inside scroll content fail `UI_IMAGE_BATCH_SPACE`.
 
 ### Labels that follow an entity

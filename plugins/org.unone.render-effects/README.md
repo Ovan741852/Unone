@@ -33,7 +33,8 @@ api.render.setPass("crt", {enabled = true, params = {curvature = 0.25}})
 Out-of-range params are clamped and wrong types fall back to the default.
 A module you edited is not overwritten unless you pass `"force": true`.
 
-Extension passes run in the official Web player only; native exports reject
-them (`NATIVE_RENDER_PASS_UNSUPPORTED`).
+Extension passes run in the official Web player only. A native export refuses
+one (`HOST_RENDER_EXTENSIONS_UNSUPPORTED`) unless its pass says
+`"optional": true`, which leaves it out there.
 
 Tests: `node --test plugins/org.unone.render-effects/test/render-effects.test.mjs`.

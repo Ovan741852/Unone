@@ -302,7 +302,7 @@ return G"#;
 /// The guide's timeline, as printed, plays; and every ease it names exists.
 #[test]
 fn the_guide_plays() {
-    let guide = include_str!("../../../docs/tween.md");
+    let guide = include_str!("../../../docs/tween.md").replace("\r\n", "\n");
     let blocks: Vec<&str> = guide.split("```luau\n").skip(1).map(|rest| rest.split("```").next().unwrap()).collect();
     assert!(blocks.len() >= 4);
     let script = format!(

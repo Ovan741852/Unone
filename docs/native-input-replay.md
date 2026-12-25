@@ -24,6 +24,9 @@ unone-native-player.exe --root <export-directory> --input-sequence inputs.json `
   --fixed-tick --warmup 0 --prewarm-ticks 0 --frames 120 --report result.json
 ```
 
+Add `--save <file.json>` to start from a save of the game, at the place the
+inputs are for; the run reads that file and never writes it.
+
 Add `--headless` for simulation-only testing, or `--capture-dir <new-directory>`
 to capture the actual native renderer. Existing capture sampling is at most ten
 images per wall-clock second; it does not capture every simulation tick.
@@ -71,10 +74,10 @@ also permits at most 256 actions and 1024 UTF-8 bytes per action name; the
 kernel's pointer, nonblank action and slider validators remain authoritative.
 Errors use `NATIVE_INPUT_SEQUENCE_*` codes and are never treated as empty input.
 
-Replay never reads or writes the player's save file, so `Game.start` sees no
-restored save and the digest does not depend on earlier play. The report shows
-`save.disabled_reason: "input_replay"`; `--save` is rejected with
-`NATIVE_SAVE_REPLAY_CONFLICT`.
+Replay never reads or writes the player's own save file, so the digest does not
+depend on earlier play: `Game.start` sees no restored save, or the one named by
+`--save`, which stays as it is. The report shows
+`save.disabled_reason: "input_replay"` and whether one was restored.
 
 Replay also runs the strict error policy, so it stops at the first refused UI
 publish or failing update. To replay a released session that recovered from

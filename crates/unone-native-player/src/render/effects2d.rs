@@ -1,5 +1,5 @@
-//! Timed effects (`api.fx`) in scenes with the 2D camera: the engine's tables go to the GPU as they are, and the Web
-//! player's own vertex stage places every piece from its age (web/renderer/fx.js).
+//! Timed effects (`api.fx`), seen by the 2D camera or the 3D one: the engine's tables go to the GPU as they are, and the
+//! Web player's own vertex stage places every piece from its age (web/renderer/fx.js).
 use std::sync::Arc;
 
 use unone_engine::{
@@ -70,6 +70,8 @@ struct Part {
     vertices: Retained,
     indices: Retained,
     index_count: u32,
+    /// The middle of the corner numbers, which the Web player sorts equal orders by as if it were a place.
+    middle: [f32; 3],
     born: u64,
 }
 
@@ -93,15 +95,6 @@ pub(super) struct EffectDraw {
     picture: Arc<wgpu::BindGroup>,
     block: u32,
     copies: std::ops::Range<u32>,
-}
-
-pub(super) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
-    if s.camera3d.is_some() && s.fx.as_ref().is_some_and(|fx| fx.kinds.values().any(|kind| kind.alive > 0)) {
-        return Err("HOST_FX_UNSUPPORTED: native players draw api.fx effects with the 2D camera only so far; \
-            export Web for a scene with camera3d"
-            .into());
-    }
-    Ok(())
 }
 
 fn numbers(bytes: &[u8]) -> Vec<f32> {
@@ -165,8 +158,8 @@ impl Effects2d {
             let block = frame.programs.block(draw, material, |name| m.uniforms.get(name));
             let start = 2 * self.kinds as u32 + first;
             let kind = Kind::Effect(EffectDraw { part: index, pipeline, picture, block, copies: start..start + count });
-            // The Web player sorts by the middle of the part's corner numbers, which run from 0 to 1.
-            frame.items.push(Item { order: Order::new(m.blend, m.order, 0.5, part.born), kind });
+            let height = frame.view.map_or(part.middle[2], |view| -view.depth(part.middle));
+            frame.items.push(Item { order: Order::new(m.blend, m.order, height, part.born), kind });
         }
         Ok(())
     }
@@ -236,16 +229,17 @@ impl Effects2d {
                 vertices,
                 indices,
                 index_count: triangles.len() as u32,
+                middle: middle(&positions),
                 born: frame.born(),
             });
         }
         Ok(())
     }
 
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &EffectDraw, programs: &Programs, stats: &mut Stats) {
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &EffectDraw, programs: &Programs, in_3d: bool, stats: &mut Stats) {
         let part = &self.parts[draw.part];
         pass.set_pipeline(&draw.pipeline);
-        programs.bind(pass, draw.block, false);
+        programs.bind(pass, draw.block, in_3d);
         pass.set_bind_group(2, &*draw.picture, &[]);
         pass.set_bind_group(3, self.group.as_ref().expect("bound in prepare"), &[]);
         pass.set_vertex_buffer(0, part.vertices.get().slice(..));
@@ -270,6 +264,14 @@ fn shared(wire: &FxDraw) -> Vec<u8> {
     let mut bytes = bytemuck::cast_slice(&floats).to_vec();
     bytes.extend_from_slice(bytemuck::cast_slice(&ints));
     bytes
+}
+
+/// The middle of the box around `positions`.
+fn middle(positions: &[[f32; 3]]) -> [f32; 3] {
+    std::array::from_fn(|axis| {
+        let values = || positions.iter().map(|position| position[axis]);
+        (values().fold(f32::MAX, f32::min) + values().fold(f32::MIN, f32::max)) * 0.5
+    })
 }
 
 /// `fxPartGeometry` of fx.js: per instance, (instance, a, b) for every vertex, and the triangles that join them.
@@ -313,6 +315,9 @@ mod tests {
         assert_eq!((ribbon.len(), triangles.len(), &triangles[..6]), (16, 42, &[0, 2, 1, 1, 2, 3][..]));
         let (disc, triangles) = part_geometry(2, 1, 8);
         assert_eq!((disc.len(), triangles.len()), (10, 24));
+        // As three.js centers their bounding sphere: what equal orders are sorted by.
+        assert_eq!(middle(&positions), [0.5, 0.5, 0.5]);
+        assert_eq!(middle(&part_geometry(3, 5, 8).0), [2., 3.5, 0.5]);
     }
 
     #[test]

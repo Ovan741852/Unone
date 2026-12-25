@@ -443,6 +443,10 @@
         "kind": {
           "type": "string"
         },
+        "optional": {
+          "description": "Only for an extension: a host that has no such pass (a native player) goes on without it instead of refusing the\ngame.",
+          "type": "boolean"
+        },
         "params": {
           "additionalProperties": {
             "$ref": "#/$defs/RenderParam"

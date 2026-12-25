@@ -40,8 +40,8 @@ impl ScenePass {
         let lighting = LightingGpu::new(device, &gpu.queue, texture_layout);
         let materials = MaterialsGpu::new(device);
         let layouts = [Some(camera_layout), Some(texture_layout), Some(&lighting.layout), Some(&materials.layout)];
-        let mesh_pipeline = mesh_pipeline(device, &shader, &layouts, gpu.format, samples);
-        let sky_pipeline = sky_pipeline(device, &shader, &layouts, gpu.format, samples);
+        let mesh_pipeline = mesh_pipeline(device, &shader, &layouts, gpu.scene_format, samples);
+        let sky_pipeline = sky_pipeline(device, &shader, &layouts, gpu.scene_format, samples);
         Self { camera, camera_group, mesh_pipeline, sky_pipeline, lighting, materials }
     }
 }

@@ -1,12 +1,12 @@
 //! What a scene draws besides its 3D world's own meshes: sprites, runtime meshes and timed effects, in the Web player's
-//! order. With the 3D camera the runtime meshes are part of the world pass, and effects are not drawn yet.
+//! order. With the 3D camera the runtime meshes and the effects are part of the world pass.
 use unone_engine::WorldSnapshot;
 use unone_shader::Draw;
 
 use crate::lod::View;
 use super::{
     Gpu, R, Stats,
-    effects2d::{self, EffectDraw, Effects2d},
+    effects2d::{EffectDraw, Effects2d},
     meshes2d::{self, MeshDraw, Meshes2d},
     programs::{Blend, Look, Programs, Shape, effect_tables_layout},
     sprites2d::{SpriteDraw, Sprites2d},
@@ -77,7 +77,7 @@ pub(super) struct Scene2d {
     effects: Effects2d,
     programs: Programs,
     items: Vec<Item>,
-    /// The meshes the 3D camera sees, drawn in the world pass.
+    /// The meshes and effects the 3D camera sees, drawn in the world pass.
     world_items: Vec<Item>,
     /// Meshes and effects made so far.
     born: u64,
@@ -106,7 +106,7 @@ impl Scene2d {
         self.meshes.levels = enabled;
     }
 
-    /// Lay out this frame's items and upload what changed. Effects need the 2D camera.
+    /// Lay out this frame's items and upload what changed.
     pub(super) fn prepare(
         &mut self,
         gpu: &Gpu,
@@ -125,14 +125,15 @@ impl Scene2d {
         self.sprites.prepare(gpu, s, textures, residency, stats)?;
         self.sprite_items(gpu, s)?;
         let Self { meshes, effects, programs, items, world_items, born, .. } = self;
-        match space {
-            Space::Flat => {
-                let mut frame = Frame { gpu, textures, programs, items, stats, view, born };
-                effects.prepare(s, &mut frame)?;
-                meshes.prepare(s, &mut frame)?;
-            }
-            Space::World(_) => meshes.prepare(s, &mut Frame { gpu, textures, programs, items: world_items, stats, view, born })?,
-            Space::Hidden => {}
+        let seen = match space {
+            Space::Flat => Some(items),
+            Space::World(_) => Some(world_items),
+            Space::Hidden => None,
+        };
+        if let Some(items) = seen {
+            let mut frame = Frame { gpu, textures, programs, items, stats, view, born };
+            effects.prepare(s, &mut frame)?;
+            meshes.prepare(s, &mut frame)?;
         }
         self.world_items.sort_by(|a, b| a.order.cmp(&b.order));
         // Stable: sprites of one layer keep the order they were laid out in.
@@ -169,14 +170,16 @@ impl Scene2d {
         Ok(())
     }
 
-    /// The runtime meshes the 3D camera sees, into the world pass: the solid ones and those of an order below 0, or the
-    /// others, which are painted over the particles.
+    /// The runtime meshes and effects the 3D camera sees, into the world pass: the solid ones and those of an order below
+    /// 0, or the others, which are painted over the particles.
     pub(super) fn draw_world(&self, pass: &mut wgpu::RenderPass<'_>, over_particles: bool, stats: &mut Stats) {
         let split = self.world_items.partition_point(|item| !item.order.over || item.order.order < 0);
         let items = if over_particles { &self.world_items[split..] } else { &self.world_items[..split] };
         for item in items {
-            if let Kind::Mesh(draw) = &item.kind {
-                self.meshes.draw(pass, draw, &self.programs, true, stats);
+            match &item.kind {
+                Kind::Mesh(draw) => self.meshes.draw(pass, draw, &self.programs, true, stats),
+                Kind::Effect(draw) => self.effects.draw(pass, draw, &self.programs, true, stats),
+                Kind::Sprites(_) => {}
             }
         }
     }
@@ -211,7 +214,7 @@ impl Scene2d {
             match &item.kind {
                 Kind::Sprites(draw) => self.sprites.draw(&mut pass, draw, textures, &self.programs, self.is_2d, stats),
                 Kind::Mesh(draw) => self.meshes.draw(&mut pass, draw, &self.programs, false, stats),
-                Kind::Effect(draw) => self.effects.draw(&mut pass, draw, &self.programs, stats),
+                Kind::Effect(draw) => self.effects.draw(&mut pass, draw, &self.programs, false, stats),
             }
         }
     }
@@ -219,8 +222,7 @@ impl Scene2d {
 
 /// Fail on what this host cannot draw yet.
 pub(crate) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
-    meshes2d::ensure_supported(s)?;
-    effects2d::ensure_supported(s)
+    meshes2d::ensure_supported(s)
 }
 
 /// Neighbouring runs of one picture draw together unless something is drawn between them.

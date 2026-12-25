@@ -83,11 +83,7 @@ pub(crate) fn descriptor() -> Value {
 fn ui_declaration() -> Value {
     json!({
         "backend": "cpu-raster-wgpu-overlay",
-        "retained_image_batch": {
-            "supported": false,
-            "error": "UI_HOST_CAPABILITY_UNSUPPORTED",
-            "required_host": "official-web"
-        },
+        "retained_image_batch": {"supported": true},
         "image_batch_pixel_snap": {
             "supported": false,
             "error": "UI_HOST_CAPABILITY_UNSUPPORTED",

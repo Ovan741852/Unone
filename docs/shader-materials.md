@@ -96,10 +96,9 @@ A `float` sampler reads an image asset there too, with `texture`, `textureLod`,
 itself: a sampler cannot be handed to a function of your own.
 
 `int` samplers and [data textures](data-textures.md) work alike too, in both
-stages. Not on native players yet, and refused instead of drawn differently:
-effects in a scene with `camera3d` (`HOST_FX_UNSUPPORTED`). A native player blends in linear light, as the Web
-player does with `bloom`; without `bloom`, half-transparent edges look a
-little different on the Web.
+stages. A native player blends in linear light, as the Web player does with
+`bloom`; without `bloom`, half-transparent edges look a little different on the
+Web.
 
 ## Failed links and lost contexts
 

@@ -60,8 +60,8 @@ Native tool runs neither read nor write the save, so replays and measurements
 cannot depend on earlier play: `--input-sequence`, `--headless`, `--frames N>0`,
 `--seconds S>0`, `--freeze-simulation`, `--prewarm-ticks N>0` and `--capture-dir`
 report `save.enabled: false` with a `disabled_reason`. `--save <path>` selects an
-explicit file and enables persistence for headless and bounded test runs; it is
-rejected with `NATIVE_SAVE_REPLAY_CONFLICT` under `--input-sequence`. Projects that
+explicit file and enables persistence for headless and bounded test runs; under
+`--input-sequence` the run starts from that file and never writes it. Projects that
 disable the `save` system persist nothing on either player.
 
 Production Web players and interactive native play keep a game running through

@@ -50,7 +50,7 @@ type R<T> = Result<T, String>;
 /// Fail on what this host cannot present: Web-only UI, geometry, textures,
 /// camera projections, blending and render pass extensions.
 pub(crate) fn ensure_native_supported(snapshot: &WorldSnapshot) -> R<()> {
-    if let Some(tree)=&snapshot.ui {ui::ensure_retained_images_supported(tree)?;}
+    if let Some(tree)=&snapshot.ui {ui::ensure_images_supported(tree)?;}
     if snapshot.projected_frame.is_some(){return Err("HOST_PROJECTED_FRAME_UNSUPPORTED: encoded reference Frame requires official WebGL2 profile".into());}
     render::ensure_scene_supported(snapshot)?;
     if snapshot.camera3d.as_ref().is_some_and(|c|c.curvature!=0.0||c.rect.is_some()||c.handedness!=unone_engine::CameraHandedness::Right){
@@ -60,13 +60,13 @@ pub(crate) fn ensure_native_supported(snapshot: &WorldSnapshot) -> R<()> {
         return Err("PROJECTED_BLEND_UNSUPPORTED: source_over and add require the official WebGL projected renderer; native sRGB hardware blending does not implement the encoded-color contract".into());
     }
     // Native executes every built-in pass kind (ADR 0048); host extensions
-    // are Web JavaScript modules.
+    // are Web JavaScript modules, left out here when the game says it can do without them.
     if let Some(pipeline) = &snapshot.render_pipeline {
         let unsupported: Vec<_> = pipeline.passes.iter()
-            .filter(|pass| !unone_engine::BUILTIN_RENDER_PASSES.contains(&pass.kind.as_str()))
+            .filter(|pass| !pass.optional && !unone_engine::BUILTIN_RENDER_PASSES.contains(&pass.kind.as_str()))
             .map(|pass| format!("{} ({})", pass.id, pass.kind)).collect();
         if !unsupported.is_empty() {
-            return Err(format!("NATIVE_RENDER_PASS_UNSUPPORTED: native wgpu executes the built-in passes ({}) but not host extensions, which are Web modules; remove or export Web for {}", unone_engine::BUILTIN_RENDER_PASSES.join(", "), unsupported.join(", ")));
+            return Err(format!("NATIVE_RENDER_PASS_UNSUPPORTED: native wgpu executes the built-in passes ({}) but not host extensions, which are Web modules; mark them \"optional\": true, remove them or export Web for {}", unone_engine::BUILTIN_RENDER_PASSES.join(", "), unsupported.join(", ")));
         }
     }
     Ok(())
@@ -436,6 +436,7 @@ mod telemetry_tests {
             let error = package(serde_json::json!([{"id":"world","kind":"scene"},{"id":id,"kind":kind}])).runtime(42).err().expect("native pass gate");
             assert!(error.contains("NATIVE_RENDER_PASS_UNSUPPORTED") && error.contains(id), "{error}");
         }
+        assert!(package(serde_json::json!([{"id":"world","kind":"scene"},{"id":"tint","kind":"studio.tint","optional":true}])).runtime(42).is_ok());
     }
 
     #[test]
@@ -483,16 +484,13 @@ mod telemetry_tests {
     }
 
     #[test]
-    fn native_retained_ui_is_rejected_before_any_gpu_or_asset_preparation() {
+    fn native_accepts_kept_image_batches() {
         let source=r#"return {start=function(api)
             api.ui.imageBatch.define('shared',{bounds={x=0,y=0,width=10,height=10},quads={{asset='texture://missing',rect={x=0,y=0,width=10,height=10}}}})
             api.ui.setRoot({kind='screen',id='s',node='s',children={{kind='component',id='nested',component='group',rect={x=0,y=0,width=10,height=10},children={{kind='image_batch',id='art',rect={x=0,y=0,width=10,height=10},content='shared'}}}}})
             end,update=function()end}"#;
         let runtime=unone_engine::EngineRuntime::load_source("retained-ui","main.luau",source,None).unwrap();
-        let mut snapshot=runtime.observe();
-        assert!(super::ensure_native_supported(&snapshot).unwrap_err().starts_with("UI_HOST_CAPABILITY_UNSUPPORTED: retained image_batch"));
-        snapshot.ui=None;
-        assert!(super::ensure_native_supported(&snapshot).is_ok(),"unused definitions require no host rendering");
+        super::ensure_native_supported(&runtime.observe()).unwrap();
     }
 
     #[test]
@@ -626,9 +624,14 @@ end}"#})).unwrap())])};
         std::fs::copy(&file,&default_file).unwrap();
         let inputs=dir.join("inputs.json");
         std::fs::write(&inputs,"[]").unwrap();
-        let replay=super::Settings {input_sequence:Some(inputs),fixed_tick:true,frames:5,..Default::default()};
-        let (restored,report)=boot(replay,super::save::Store::PerProject(dir.join("Unone")));
+        let replay=|save|super::Settings {input_sequence:Some(inputs.clone()),fixed_tick:true,frames:5,save,..Default::default()};
+        let (restored,report)=boot(replay(None),super::save::Store::PerProject(dir.join("Unone")));
         assert_eq!((restored,&report["enabled"],&report["disabled_reason"]),(serde_json::json!(0),&serde_json::json!(false),&serde_json::json!("input_replay")),"{report}");
+        // One it is given is where it starts, every time: it writes nothing.
+        for _ in 0..2 {
+            let (restored,report)=boot(replay(Some(default_file.clone())),no_store());
+            assert_eq!((restored,&report["enabled"],&report["restored"]),(serde_json::json!(4),&serde_json::json!(false),&serde_json::json!(true)),"{report}");
+        }
         assert_eq!(std::fs::read_to_string(&default_file).unwrap(),r#"{"count":4}"#);
         // Ordinary play restores that same file.
         let (restored,report)=boot(Default::default(),super::save::Store::PerProject(dir.join("Unone")));

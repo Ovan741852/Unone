@@ -6,6 +6,8 @@ use crate::host::SharedWindow;
 use super::{R, pipeline::srgb_to_linear};
 
 pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Keeps light brighter than white until the post passes ran, as the Web player's half-float targets do.
+pub(super) const BRIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// 4x MSAA targets for the world and sprite passes (presentation
 /// `"antialias": true`), and the pass that copies sample 0 of the multisampled
@@ -16,12 +18,13 @@ pub(super) struct Msaa {
     resolve_layout: wgpu::BindGroupLayout,
     resolve_group: wgpu::BindGroup,
     resolve_pipeline: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
 }
 
 impl Msaa {
     const SAMPLES: u32 = 4;
 
-    fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> (wgpu::TextureView, wgpu::TextureView) {
+    fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, format: wgpu::TextureFormat) -> (wgpu::TextureView, wgpu::TextureView) {
         let target = |label, format, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -37,7 +40,7 @@ impl Msaa {
                 .create_view(&Default::default())
         };
         (
-            target("native-msaa-color", config.format, wgpu::TextureUsages::RENDER_ATTACHMENT),
+            target("native-msaa-color", format, wgpu::TextureUsages::RENDER_ATTACHMENT),
             target("native-msaa-depth", DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING),
         )
     }
@@ -50,8 +53,8 @@ impl Msaa {
         })
     }
 
-    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Self {
-        let (color, depth) = Self::targets(device, config);
+    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, format: wgpu::TextureFormat) -> Self {
+        let (color, depth) = Self::targets(device, config, format);
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native-msaa-depth-resolve"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -91,11 +94,11 @@ impl Msaa {
             cache: None,
         });
         let resolve_group = Self::resolve_group(device, &resolve_layout, &depth);
-        Self { color, depth, resolve_layout, resolve_group, resolve_pipeline }
+        Self { color, depth, resolve_layout, resolve_group, resolve_pipeline, format }
     }
 
     fn resize(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
-        (self.color, self.depth) = Self::targets(device, config);
+        (self.color, self.depth) = Self::targets(device, config, self.format);
         self.resolve_group = Self::resolve_group(device, &self.resolve_layout, &self.depth);
     }
 
@@ -129,7 +132,8 @@ pub struct Gpu {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     pub(super) config: wgpu::SurfaceConfiguration,
-    pub(super) format: wgpu::TextureFormat,
+    /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
+    pub(super) scene_format: wgpu::TextureFormat,
     /// The adapter's description, for reports.
     pub(super) name: String,
     pub(super) memory_profile: WindowsGpuMemory,
@@ -185,7 +189,7 @@ impl Gpu {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        Ok(Self { surface, instance, window, adapter, device, queue, config, format, name, memory_profile })
+        Ok(Self { surface, instance, window, adapter, device, queue, config, scene_format: format, name, memory_profile })
     }
     /// Make the window surface again after it reported Lost, which
     /// configuring the old surface cannot recover (wgpu::CurrentSurfaceTexture::Lost).
@@ -203,12 +207,21 @@ impl Gpu {
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
     }
+    /// Draws the scene in BRIGHT_FORMAT where the adapter can; call it before anything is built for the scene.
+    pub(super) fn keep_bright_light(&mut self) {
+        let bright = self.adapter.get_texture_format_features(BRIGHT_FORMAT);
+        let usages = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let flags = wgpu::TextureFormatFeatureFlags::BLENDABLE | wgpu::TextureFormatFeatureFlags::FILTERABLE;
+        if bright.allowed_usages.contains(usages) && bright.flags.contains(flags) {
+            self.scene_format = BRIGHT_FORMAT;
+        }
+    }
     /// 4x when the presentation asks for antialias and this adapter can
-    /// multisample the surface and depth formats; otherwise 1. Fixed until
+    /// multisample the scene and depth formats; otherwise 1. Fixed until
     /// relaunch like the Web context option.
     pub(super) fn samples(&self, antialias: bool) -> u32 {
         let supports = |format: wgpu::TextureFormat| self.adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
-        if antialias && supports(self.format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
+        if antialias && supports(self.scene_format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
     }
     /// Width over height of the surface.
     pub(super) fn aspect(&self) -> f32 {
@@ -242,12 +255,12 @@ fn depth(device: &wgpu::Device, c: &wgpu::SurfaceConfiguration) -> wgpu::Texture
         .create_view(&Default::default())
 }
 /// The Web renderer's #111827 sRGB clear colour. wgpu clear values are linear
-/// and an sRGB target encodes them, so convert first; writing the sRGB bytes
+/// and an sRGB target encodes them (BRIGHT_FORMAT holds them as they are), so convert first; writing the sRGB bytes
 /// as linear made native backgrounds visibly lighter than Web.
 pub(super) fn clear_color(format: wgpu::TextureFormat) -> wgpu::Color {
     let channel = |byte: u8| {
         let value = byte as f32 / 255.;
-        (if format.is_srgb() { srgb_to_linear(value) } else { value }) as f64
+        (if format.is_srgb() || format == BRIGHT_FORMAT { srgb_to_linear(value) } else { value }) as f64
     };
     wgpu::Color { r: channel(0x11), g: channel(0x18), b: channel(0x27), a: 1. }
 }

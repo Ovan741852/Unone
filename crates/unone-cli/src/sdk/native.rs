@@ -55,6 +55,7 @@ pub(super) fn native_export_staged(
         files.push(("content/image-assets.json".into(), fs::read(plan)?));
     }
     crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
+    crate::hosts::native_extension_gate(config.render_pipeline.as_ref())?;
     let metadata: Value = serde_json::from_slice(&fs::read(runtime.join("runtime.json"))?)?;
     presentation.windows_gpu_memory = windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
     // Native players are release players: the declared or release error policy.

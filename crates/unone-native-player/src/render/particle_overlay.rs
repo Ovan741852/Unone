@@ -28,7 +28,7 @@ impl ParticleOverlay {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera.as_entire_binding() }],
         });
         let target = PassTarget { samples: 1, depth: false };
-        Self { particles: Particles::new(&gpu.device, gpu.format, camera_layout, texture_layout, white, target), camera, camera_group }
+        Self { particles: Particles::new(&gpu.device, gpu.config.format, camera_layout, texture_layout, white, target), camera, camera_group }
     }
 
     /// Takes the frame's particles over the UI. Returns the bytes uploaded.

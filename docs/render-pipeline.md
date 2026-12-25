@@ -121,6 +121,16 @@ compile it with your own build; export copies `module` and `files` into the
 player. Kinds must be namespaced and not built in. A custom renderer
 (`renderer_mode: custom`) cannot use extensions, since it owns its passes.
 
+A native player has no extension passes and refuses a game that declares one.
+When the game looks right without the pass, say so, and a native player leaves
+it out:
+
+```json
+{"id": "tint", "kind": "studio.tint", "optional": true}
+```
+
+`optional` is for extensions only; every host has the built-in passes.
+
 ## Hosts
 
 - **Official Web player:** runs every kind above on WebGL.
@@ -128,13 +138,14 @@ player. Kinds must be namespaced and not built in. A custom renderer
   defaults and formulas: the same bloom threshold window, the tone curves
   ported from three.js (ACES with `exposure / 0.6`, and linear), Web's
   12-sample depth AO and depth fog rebuilt from the native projection, and the
-  same grade, vignette and FXAA. It builds the post chain the first time a
-  declared post pass is enabled. It rejects extension kinds
-  (`NATIVE_RENDER_PASS_UNSUPPORTED`) and `render_extensions`
-  (`HOST_RENDER_EXTENSIONS_UNSUPPORTED`) instead of drawing them differently.
-- **Known differences:** native renders the scene into an 8-bit target, so tone
-  mapping sees values clamped at 1, while Web keeps half-float HDR. The native
-  2D path draws no depth, so `ao` and `fog` have no effect there.
+  same grade, vignette and FXAA. Like Web it keeps the scene in half-float
+  targets until the post passes ran, so bloom and tone see light brighter than
+  white (8-bit targets on a GPU that cannot blend into half-float ones). An
+  extension pass is left out when it is `optional`; any other stops the export
+  (`HOST_RENDER_EXTENSIONS_UNSUPPORTED`) and the player
+  (`NATIVE_RENDER_PASS_UNSUPPORTED`).
+- **Known differences:** the native 2D path draws no depth, so `ao` and `fog`
+  have no effect there.
 
 Until 2026-11-14 the native post chain drew the image upside down and the
 native clear colour was written as linear, which made backgrounds lighter than
@@ -142,7 +153,8 @@ Web's `#111827`. Both are fixed; native captures taken before then differ.
 
 The hosts already shade some content differently, primitive meshes for
 example, so their pixels are not identical. A pipeline change moves both the
-same way. On `tests/render-pipeline-native` (2026-10-31), turning bloom off
+same way. On `tests/render-pipeline-native` (2026-10-31, native still in 8-bit
+targets), turning bloom off
 scaled average brightness by 0.82 on Web (Chromium) and 0.75 on native
 (RTX 5080). Exposure 0.4 with stronger bloom scaled it by 0.85 and 0.76.
 

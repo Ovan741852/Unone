@@ -626,7 +626,9 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
         const first=members[2*part.kind],count=members[2*part.kind+1],start=2*(texels[2])+first;
         let array=part.slots.array;
         if(array.length<count){array=new Float32Array(2**Math.ceil(Math.log2(count)));part.slots=new THREE.InstancedBufferAttribute(array,1);
-          part.slots.setUsage(THREE.DynamicDrawUsage);part.mesh.geometry.setAttribute('fxSlot',part.slots);}
+          part.slots.setUsage(THREE.DynamicDrawUsage);part.mesh.geometry.setAttribute('fxSlot',part.slots);
+          // three.js draws no more instances than the first slots it met had room for, until the geometry is let go.
+          part.mesh.geometry.dispose();}
         array.set(members.subarray(start,start+count));part.slots.needsUpdate=true;part.mesh.geometry.instanceCount=count;
       }
     }

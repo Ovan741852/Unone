@@ -76,9 +76,9 @@ decision are planned, not currently implemented or a 60 FPS acceptance claim.
 4. Extend the implemented [AI-native particle v1](native-particles.md) alongside Effekseer. Keep Spine
    as an external format/runtime integration. Do not promise deterministic pixels
    from external renderers or force external formats into an invented DSL.
-5. [Timed effects](timed-fx.md) (`api.fx`) are implemented for the Web player and headless runs: effect kinds
+5. [Timed effects](timed-fx.md) (`api.fx`) are implemented for the Web player, native players and headless runs: effect kinds
    declared as scene data and drawn from their age, so Luau writes an effect once instead of rewriting its mesh
-   every tick. Open: native player drawing (with native meshes, item 34), `mesh` parts, and the proposal's open
+   every tick. Open: `mesh` parts, and the proposal's open
    questions (phase changes, attaching to entities, particles on a part).
 
 Audio decisions and Web/native playback exist; Android playback and native

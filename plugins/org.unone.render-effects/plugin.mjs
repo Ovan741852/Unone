@@ -92,7 +92,7 @@ export async function plan(project, choices, {enabled = false} = {}) {
     addedPasses.push(pass);
   }
   if (!enabled && addedPasses.length) notes.push(`passes are added disabled; turn one on with api.render.setPass("${addedPasses[0].id}", {enabled = true})`);
-  notes.push('extension passes run in the official Web player only; native exports reject them (NATIVE_RENDER_PASS_UNSUPPORTED)');
+  notes.push('extension passes run in the official Web player only; a native export refuses one (HOST_RENDER_EXTENSIONS_UNSUPPORTED) unless the pass says "optional": true, which leaves it out there');
   return {chosen, files, conflicts, notes,
     presentation: {path: 'player.presentation.json', value: {...presentation.value, render_extensions: extensions}, added: addedExtensions},
     pipeline: {path: 'project.unone.json', config: {...config.value, render_pipeline: pipeline}, created, added: addedPasses}};

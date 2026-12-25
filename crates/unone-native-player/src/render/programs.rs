@@ -225,7 +225,7 @@ impl Programs {
         if let Some(pipeline) = self.pipelines.get(look) {
             return Ok(pipeline.clone());
         }
-        let pipeline = Arc::new(self.build(&gpu.device, gpu.format, look, material)?);
+        let pipeline = Arc::new(self.build(&gpu.device, gpu.scene_format, look, material)?);
         self.pipelines.insert(look.clone(), pipeline.clone());
         Ok(pipeline)
     }
@@ -253,7 +253,7 @@ impl Programs {
         if missing.len() < 2 {
             return Ok(());
         }
-        let built = in_parallel(missing.len(), |i| self.build(&gpu.device, gpu.format, &missing[i].0, missing[i].1));
+        let built = in_parallel(missing.len(), |i| self.build(&gpu.device, gpu.scene_format, &missing[i].0, missing[i].1));
         for ((look, _), pipeline) in missing.into_iter().zip(built) {
             self.pipelines.insert(look.clone(), Arc::new(pipeline?));
         }

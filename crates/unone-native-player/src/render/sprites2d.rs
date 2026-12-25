@@ -61,7 +61,7 @@ impl Sprites2d {
             }],
         });
         let layouts = [Some(camera_layout), Some(texture_layout)];
-        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.format, samples, depth));
+        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.scene_format, samples, depth));
         let quad_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("native-sprite-quad"),
             contents: bytemuck::cast_slice(&[

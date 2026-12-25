@@ -1,6 +1,7 @@
 //! Host-owned UI raster surface and input routing; no game-specific actions.
 mod images;
 mod input;
+mod kept_batches;
 mod pictures;
 mod quads;
 mod raster;
@@ -34,10 +35,10 @@ fn names_data_texture(node: &UiNode) -> bool {
     }
 }
 
-pub(crate) fn ensure_retained_images_supported(tree: &UiTree) -> R<()> {
+/// Fail on the pictures this UI cannot draw yet.
+pub(crate) fn ensure_images_supported(tree: &UiTree) -> R<()> {
     fn unsupported(node:&UiNode)->Option<&'static str> {
         match node {
-            UiNode::ImageBatch{content:Some(_),..}|UiNode::ImageBatch{transform:Some(_),..}=>Some("retained image_batch content/transform requires the official Web host; native retained image resources are not implemented"),
             node if names_data_texture(node)=>Some("a data-texture:// picture requires the official GPU UI (UI_DATA_TEXTURE_UNSUPPORTED)"),
             UiNode::ImageBatch{pixel_snap:true,..}=>Some("image_batch pixel_snap requires the official Web host; native physical-pixel edge snapping is not implemented"),
             UiNode::Component{children,..}|UiNode::ScrollView{children,..}=>children.iter().find_map(unsupported),
@@ -508,7 +509,7 @@ mod tests {
             {"kind":"button","id":"b","text":"","action":"Hold","rect":{"x":0,"y":0,"width":50,"height":50}},
             {"kind":"text","id":"cjk","text":"中文 Unone","rect":{"x":0,"y":60,"width":100,"height":30}}]})).unwrap();
             surface
-                .prepare(&device, &queue, Some(&tree), 512, 256, &package)
+                .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
             assert!(surface.upload_bytes > 0);
             let size = wgpu::Extent3d {
@@ -602,7 +603,7 @@ mod tests {
             drop(data);
             buffer.unmap();
             surface
-                .prepare(&device, &queue, Some(&tree), 512, 256, &package)
+                .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
             assert_eq!(surface.upload_bytes, 0);
         });

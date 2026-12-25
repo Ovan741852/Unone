@@ -49,8 +49,8 @@ pub struct Renderer {
     /// Sprites, runtime meshes, and in 2D scenes timed effects between them.
     scene: Scene2d,
     /// Bloom, tone, grade, fog, vignette and FXAA. Present when presentation
-    /// "bloom": true, or once a declared render pipeline first asks for a
-    /// post pass; it then stays for the renderer's life.
+    /// "bloom": true, or once a frame first needs it; it then stays for the
+    /// renderer's life.
     post: Option<PostChain>,
     /// Presentation "bloom": true. Frames without a declared pipeline run
     /// the post chain only then.
@@ -76,12 +76,16 @@ impl Renderer {
 
     /// Builds the pipelines and package resources on a GPU context that may
     /// already have drawn the startup screen.
-    pub fn with_gpu(gpu: Gpu, package: &Package) -> R<Self> {
+    pub fn with_gpu(mut gpu: Gpu, package: &Package) -> R<Self> {
+        let presentation_bloom = presentation_flag(package, "bloom");
+        if presentation_bloom || pipeline::declares_post(package) {
+            gpu.keep_bright_light();
+        }
         // Explicit "antialias": true selects 4x MSAA for the world and sprite
         // passes. An adapter without 4x support for these formats keeps
         // single sampling.
         let samples = gpu.samples(presentation_flag(package, "antialias"));
-        let msaa = (samples > 1).then(|| Msaa::new(&gpu.device, &gpu.config));
+        let msaa = (samples > 1).then(|| Msaa::new(&gpu.device, &gpu.config, gpu.scene_format));
         let camera_layout = scene_pass::camera_layout(&gpu.device);
         let texture_layout = Textures::create_layout(&gpu.device);
         let pass = ScenePass::new(&gpu, &camera_layout, &texture_layout, samples);
@@ -95,16 +99,13 @@ impl Renderer {
         let white_texture = solid_texture(&gpu, &textures.layout, [255, 255, 255, 255]);
         meshes.add_builtins(&gpu.device, builtin_texture);
         let targets = FrameTargets::new(&gpu.device, &gpu.config, msaa);
-        let presentation_bloom = presentation_flag(package, "bloom");
-        let post = presentation_bloom.then(|| {
-            PostChain::new(&gpu.device, gpu.format, gpu.config.width, gpu.config.height, &targets.depth)
-        });
-        let particles = crate::particles::Particles::new(&gpu.device, gpu.format, &camera_layout, &textures.layout, white_texture.clone(), crate::particles::PassTarget { samples, depth: true });
+        let post = presentation_bloom.then(|| new_post(&gpu, &targets));
+        let particles = crate::particles::Particles::new(&gpu.device, gpu.scene_format, &camera_layout, &textures.layout, white_texture.clone(), crate::particles::PassTarget { samples, depth: true });
         let overlay = ParticleOverlay::new(&gpu, &camera_layout, &textures.layout, white_texture.clone());
-        let projected = crate::projected::Projected::new(&gpu.device, gpu.format, &textures.layout);
+        let projected = crate::projected::Projected::new(&gpu.device, gpu.config.format, &textures.layout);
         let budget = Budget::from_plan(package.files.get(crate::asset_groups::PLAN_PATH).map(Vec::as_slice))?;
         let groups = AssetGroups::new(package, &assets, budget)?;
-        let ui = crate::ui::Surface::new(&gpu.device, gpu.format, package)?;
+        let ui = crate::ui::Surface::new(&gpu.device, gpu.config.format, package)?;
         Ok(Self {
             residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
@@ -319,7 +320,7 @@ impl Renderer {
                 50.0+(entity.transform.x+follow.x-s.camera.position.x)/view_width*100.0,
                 50.0+(entity.transform.y+follow.y-s.camera.position.y)/view_height*100.0)))
         });
-        self.ui.prepare(&self.gpu.device,&self.gpu.queue,followed.as_ref().or(s.ui.as_deref()),width,height,package)?;
+        self.ui.prepare(&self.gpu.device,&self.gpu.queue,followed.as_ref().or(s.ui.as_deref()),&s.ui_image_batches,width,height,package)?;
         self.stats.uploaded+=self.ui.upload_bytes;
         Ok(())
     }
@@ -340,34 +341,24 @@ impl Renderer {
     }
 
     /// The view the scene draws into when this frame goes through the post
-    /// chain, or None to draw straight to the target. A declared pipeline
-    /// makes the chain the first time it asks for a post pass, sets it up each
-    /// frame, and skips it on frames that ask for none. A frame without a
-    /// declared pipeline runs the built-in passes: presentation Bloom with
-    /// its own settings, or no chain at all, whatever an earlier pipeline
-    /// made. Runs inside `draw`, so a capture runs it too.
+    /// chain, or None to draw straight to the target. The chain is made the
+    /// first time a frame needs it. A frame without a declared pipeline runs
+    /// presentation Bloom with its own settings, or no post pass, whatever an
+    /// earlier pipeline set. Runs inside `draw`, so a capture runs it too.
     fn prepare_post(&mut self, frame: Option<PipelineFrame>) -> Option<wgpu::TextureView> {
-        let Some(frame) = frame else {
-            if !self.presentation_bloom {
-                return None;
-            }
-            let post = self.post.as_mut()?;
-            post.use_presentation(&self.gpu.queue);
-            return Some(post.scene_view().clone());
-        };
-        let needs_post = frame.post.any();
-        if needs_post && self.post.is_none() {
-            self.post = Some(PostChain::new(&self.gpu.device, self.gpu.config.format, self.gpu.config.width, self.gpu.config.height, &self.targets.depth));
-        }
-        let lens = self.world.lens();
-        if let Some(post) = &mut self.post {
-            post.configure(&self.gpu.queue, frame.post, lens, !self.is_2d);
-        }
-        if !needs_post {
-            // The chain stays allocated for a later frame but is skipped.
+        let presentation = frame.is_none() && self.presentation_bloom;
+        let settings = frame.map(|frame| frame.post).unwrap_or_default();
+        // A scene in the target's own format is shown as it is; in any other the chain brings it there, with no pass on too.
+        if !presentation && !settings.any() && self.gpu.scene_format == self.gpu.config.format {
             return None;
         }
-        self.post.as_ref().map(|post| post.scene_view().clone())
+        let post = self.post.get_or_insert_with(|| new_post(&self.gpu, &self.targets));
+        if presentation {
+            post.use_presentation(&self.gpu.queue);
+        } else {
+            post.configure(&self.gpu.queue, settings, self.world.lens(), !self.is_2d);
+        }
+        Some(post.scene_view().clone())
     }
 
     /// The world and the sprites over it; the sprites alone on the 2D path.
@@ -381,14 +372,14 @@ impl Renderer {
     }
 
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.config.format)));
+        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)));
         self.world.draw(encoder, color, self.targets.pass_depth(), &self.scene, self.scene_visible(), &mut self.stats);
         self.targets.resolve_depth(encoder);
     }
 
     /// The sprites into `view`, cleared first on the 2D path.
     fn draw_sprites(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: bool) {
-        let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.config.format)) } else { wgpu::LoadOp::Load };
+        let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)) } else { wgpu::LoadOp::Load };
         let scene_pass = self.scene_pass_enabled();
         self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &mut self.stats);
     }
@@ -416,6 +407,10 @@ impl Renderer {
     fn scene_visible(&self) -> bool {
         self.world_visible && self.scene_pass_enabled()
     }
+}
+
+fn new_post(gpu: &Gpu, targets: &FrameTargets) -> PostChain {
+    PostChain::new(&gpu.device, gpu.scene_format, gpu.config.format, gpu.config.width, gpu.config.height, &targets.depth)
 }
 
 /// A boolean option of content/presentation.json; false when absent or unreadable.

@@ -127,7 +127,7 @@ impl Rasterizer {
     /// index, so leaves do not resolve each other's images, clips or filters.
     #[cfg(test)]
     pub(super) fn rasterize_tree(&self, tree: &unone_engine::UiTree, width: u32, height: u32) -> R<Vec<u8>> {
-        super::ensure_retained_images_supported(tree)?;
+        super::ensure_images_supported(tree)?;
         let mut svg = String::new();
         for (index, node) in super::leaves(tree).into_iter().enumerate() {
             if matches!(node,UiNode::InputRegion{..}) {continue;}

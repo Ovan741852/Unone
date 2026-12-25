@@ -280,7 +280,7 @@ mod tests {
 
     fn render(surface: &mut Surface, device: &wgpu::Device, queue: &wgpu::Queue, package: &crate::Package, children: serde_json::Value, [w, h]: [u32; 2]) -> Vec<u8> {
         let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":children})).unwrap();
-        surface.prepare(device, queue, Some(&tree), w, h, package).unwrap();
+        surface.prepare(device, queue, Some(&tree), &BTreeMap::new(), w, h, package).unwrap();
         let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let target = device.create_texture(&wgpu::TextureDescriptor { label: None, size, mip_level_count: 1, sample_count: 1,
             dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
