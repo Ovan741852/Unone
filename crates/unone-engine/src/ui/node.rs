@@ -332,8 +332,13 @@ impl UiNode {
                 rect.x += dx;
                 rect.y += dy;
                 for quad in quads {
-                    quad.rect.x += dx;
-                    quad.rect.y += dy;
+                    if let Some(transform) = &mut quad.transform {
+                        transform.tx += dx;
+                        transform.ty += dy;
+                    } else {
+                        quad.rect.x += dx;
+                        quad.rect.y += dy;
+                    }
                 }
                 if let Some(transform) = transform {
                     transform.tx += dx;

@@ -10,7 +10,7 @@ function translatedNode(node, dx, dy) {
   const out = { ...node };
   if (node.rect) out.rect = Object.freeze({ ...node.rect, x: node.rect.x + dx, y: node.rect.y + dy });
   if (Array.isArray(node.quads)) {
-    out.quads = Object.freeze(node.quads.map(quad => Object.freeze({ ...quad, rect: Object.freeze({ ...quad.rect, x: quad.rect.x + dx, y: quad.rect.y + dy }) })));
+    out.quads = Object.freeze(node.quads.map(quad => Object.freeze(quad.transform ? { ...quad, transform: Object.freeze({ ...quad.transform, tx: quad.transform.tx + dx, ty: quad.transform.ty + dy }) } : { ...quad, rect: Object.freeze({ ...quad.rect, x: quad.rect.x + dx, y: quad.rect.y + dy }) })));
   }
   if (node.transform) out.transform = Object.freeze({ ...node.transform, tx: node.transform.tx + dx, ty: node.transform.ty + dy });
   if (Array.isArray(node.children)) out.children = Object.freeze(node.children.map(child => translatedNode(child, dx, dy)));

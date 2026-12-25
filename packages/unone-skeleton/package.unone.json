@@ -1,0 +1,8 @@
+{
+  "name": "@unone/skeleton",
+  "version": "0.1.0",
+  "kind": "unone-luau-runtime",
+  "entry": "src/skeleton.luau",
+  "api": "api.ui.skeleton",
+  "license": "MIT OR Apache-2.0"
+}

@@ -13,6 +13,8 @@ pub(super) struct Instance {
     clip: [f32; 4],
     params: [f32; 4],
     tint: [f32; 4],
+    /// Of a turned picture: how far its top edge falls and its left edge runs sideways, in clip space.
+    slant: [f32; 2],
 }
 /// A surface-pixel rectangle's edges in clip space.
 fn clip_space([w, h]: [u32; 2], [x, y, rw, rh]: [f64; 4]) -> [f32; 4] {
@@ -22,13 +24,14 @@ fn clip_space([w, h]: [u32; 2], [x, y, rw, rh]: [f64; 4]) -> [f32; 4] {
 impl Instance {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn picture(
-        surface: [u32; 2], dest: [f64; 4], window: [f64; 4], limits: [f64; 4], clip: [f64; 4],
+        surface: [u32; 2], dest: [f64; 4], slant: [f64; 2], window: [f64; 4], limits: [f64; 4], clip: [f64; 4],
         radius: f64, opacity: f64, [r, g, b]: [f64; 3],
     ) -> Self {
         let f = |v: [f64; 4]| v.map(|v| v as f32);
         Self {
             rect: clip_space(surface, dest), window: f(window), limits: f(limits), clip: f(clip),
             params: f([radius, opacity, 1., 0.]), tint: f([r, g, b, 1.]),
+            slant: [(-slant[0] * 2. / f64::from(surface[1])) as f32, (slant[1] * 2. / f64::from(surface[0])) as f32],
         }
     }
     /// A filled and bordered rounded box; no picture is read.
@@ -37,13 +40,13 @@ impl Instance {
         // one pixel wider all round, for the soft edge of a box between two pixels
         Self {
             rect: clip_space(surface, [x - 1., y - 1., w + 2., h + 2.]), window: [0.; 4], limits: f(border), clip: f([x, y, w, h]),
-            params: f([radius, opacity, 2., width]), tint: f(fill),
+            params: f([radius, opacity, 2., width]), tint: f(fill), slant: [0.; 2],
         }
     }
     pub(super) fn tile(surface: [u32; 2], dest: [f64; 4], window: [f64; 4], opacity: f64) -> Self {
         Self {
             rect: clip_space(surface, dest), window: window.map(|v| v as f32), limits: [0.; 4], clip: [0.; 4],
-            params: [0., opacity as f32, 0., 0.], tint: [1.; 4],
+            params: [0., opacity as f32, 0., 0.], tint: [1.; 4], slant: [0.; 2],
         }
     }
 }
@@ -111,7 +114,7 @@ pub(super) fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, 
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: INSTANCE_BYTES,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4],
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x2],
             })],
             compilation_options: Default::default(),
         },

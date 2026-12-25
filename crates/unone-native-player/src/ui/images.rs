@@ -206,11 +206,19 @@ impl Rasterizer {
                 None => String::new(),
             };
             let r = quad.rect;
+            // The same map in the pixels of the picture, whose y runs down.
+            let turned = quad.transform.map(|t| {
+                let (w, h) = (f64::from(width), f64::from(height));
+                format!("<g transform='matrix({} {} {} {} {} {})'>", t.a, -t.b * h / w, -t.c * w / h, t.d,
+                    (t.c * 100. + t.tx) * w / 100., h - (t.d * 100. + t.ty) * h / 100.)
+            });
+            *svg += turned.as_deref().unwrap_or_default();
             *svg += &format!(
                 "<svg x='{}' y='{}' width='{}' height='{}' viewBox='{} {} {} {}' preserveAspectRatio='none' overflow='hidden' opacity='{}'><use xlink:href='#slice{node_index}_{image_id}'{filter}/></svg>",
                 r.x*width as f64/100., (100.-r.y-r.height)*height as f64/100.,
                 r.width*width as f64/100., r.height*height as f64/100.,
                 source.x, source.y, source.width, source.height, quad.opacity.unwrap_or(1.));
+            if turned.is_some() { *svg += "</g>"; }
         }
         Ok(())
     }

@@ -307,13 +307,18 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
   function imageBatch(node){
     const instance=batches.get(node);ctx.save();
     try{
-    if(instance.retained||instance.pixelSnap){const r=instance.clip;ctx.beginPath();ctx.rect(r.x*canvas.width/100,(100-r.y-r.height)*canvas.height/100,r.width*canvas.width/100,r.height*canvas.height/100);ctx.clip();
-      if(!instance.pixelSnap)ctx.transform(...imageBatchCanvasTransform(instance.transform,canvas.width,canvas.height,instance.definition.originX,instance.definition.originY));}
+    if(instance.retained||instance.pixelSnap||instance.definition.transformed){const r=instance.clip;ctx.beginPath();ctx.rect(r.x*canvas.width/100,(100-r.y-r.height)*canvas.height/100,r.width*canvas.width/100,r.height*canvas.height/100);ctx.clip();
+      if(instance.retained&&!instance.pixelSnap)ctx.transform(...imageBatchCanvasTransform(instance.transform,canvas.width,canvas.height,instance.definition.originX,instance.definition.originY));}
     for(const [index,q]of instance.definition.quads.entries()){
       const r=q.rect,leaf={id:node.id,asset:q.asset,fit:'stretch',...(q.source?{slice:{left:0,top:0,right:0,bottom:0,pixels_per_unit:1,source:q.source}}:{})};
       ctx.save();
       try{ctx.globalAlpha=(ctx.globalAlpha??1)*(q.opacity??1);if(instance.pixelSnap){const snapped=imageBatchSnappedRect(instance,r,canvas.width,canvas.height);if(!snapped.width||!snapped.height)continue;
           ctx.transform(Math.sign(snapped.width),0,0,Math.sign(snapped.height),snapped.x,snapped.y);image(leaf,0,0,Math.abs(snapped.width),Math.abs(snapped.height),ctx,index,q.tint);}
+        else if(q.transform){
+          // Local y runs up: with origin at the rect's top left, one unit of its width and height each way.
+          const t=q.transform,retained=instance.retained,ox=retained?instance.definition.originX:0,oy=retained?instance.definition.originY:0,kx=retained?1:canvas.width/100,ky=retained?1:canvas.height/100,top=r.y+r.height,
+            X=(t.a*r.x+t.c*top+t.tx-ox)*kx,Y=retained?-(t.b*r.x+t.d*top+t.ty-oy):canvas.height-(t.b*r.x+t.d*top+t.ty)*ky;
+          ctx.transform(t.a,-t.b*ky/kx,-t.c*kx/ky,t.d,X,Y);image(leaf,0,0,r.width*kx,r.height*ky,ctx,index,q.tint);}
         else if(instance.retained)image(leaf,r.x-instance.definition.originX,-(r.y-instance.definition.originY)-r.height,r.width,r.height,ctx,index,q.tint);
         else image(leaf,r.x*canvas.width/100,(100-r.y-r.height)*canvas.height/100,r.width*canvas.width/100,r.height*canvas.height/100,ctx,index,q.tint);}
       finally{ctx.restore();}

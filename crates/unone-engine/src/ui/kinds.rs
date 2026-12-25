@@ -309,8 +309,10 @@ fn image_batch(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, _: Scope) 
         }
         let resource = parser.resources().get(&content).ok_or_else(|| format!("UI_IMAGE_BATCH_CONTENT: unknown content '{content}'"))?;
         raw.transform.unwrap_or_default().validate(resource.bounds())?;
-        if raw.pixel_snap == Some(true) && raw.transform.is_some_and(|t| t.b != 0. || t.c != 0.) {
-            return Err("UI_IMAGE_BATCH_SNAP_TRANSFORM: pixel_snap requires an axis-aligned transform (b=c=0)".into());
+        if raw.pixel_snap == Some(true)
+            && (raw.transform.is_some_and(|t| t.b != 0. || t.c != 0.) || resource.quads().iter().any(|q| q.transform.is_some()))
+        {
+            return Err("UI_IMAGE_BATCH_SNAP_TRANSFORM: pixel_snap requires an axis-aligned transform (b=c=0) and quads without one".into());
         }
         return Ok(UiNode::ImageBatch {
             id: raw.id,
@@ -323,6 +325,9 @@ fn image_batch(raw: RawUiNode, rect: UiRect, parser: &mut Parser<'_>, _: Scope) 
             resource_quad_count: resource.quads().len(),
             background_for: raw.background_for,
         });
+    }
+    if raw.pixel_snap == Some(true) && raw.quads.iter().flatten().any(|q| q.transform.is_some()) {
+        return Err("UI_IMAGE_BATCH_SNAP_TRANSFORM: pixel_snap requires quads without a transform".into());
     }
     if raw.transform.is_some() {
         return Err("UI_IMAGE_BATCH_TRANSFORM: transform requires retained content; inline quads keep absolute stage coordinates".into());

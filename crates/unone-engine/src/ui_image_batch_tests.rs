@@ -190,6 +190,7 @@ fn image_batch_validates_every_quad_geometry_source_and_opacity() {
         source: None,
         opacity: Some(f64::NAN),
         tint: None,
+        transform: None,
     };
     assert!(quad.validate(UiRect { x: 0., y: 0., width: 100., height: 100. }).unwrap_err().contains("OPACITY"));
 }
@@ -235,6 +236,7 @@ fn image_batch_tint_is_an_optional_rgb_multiplier_in_unit_range() {
             source: None,
             opacity: None,
             tint: Some(bad),
+            transform: None,
         };
         assert!(quad.validate(UiRect { x: 0., y: 0., width: 100., height: 100. }).unwrap_err().contains("UI_IMAGE_BATCH_TINT"));
     }
@@ -248,7 +250,7 @@ fn image_batch_tint_is_an_optional_rgb_multiplier_in_unit_range() {
     .unwrap_err();
     assert!(error.to_string().contains("UI_IMAGE_BATCH_TINT"), "{error}");
     // Content definitions are not trees, but their quads refuse null the same way.
-    for field in ["source", "opacity", "tint"] {
+    for field in ["source", "opacity", "tint", "transform"] {
         let mut quad = json!({"asset":"texture://a","rect":{"x":0,"y":0,"width":10,"height":10}});
         quad[field] = Value::Null;
         let error =
@@ -321,4 +323,24 @@ fn image_batch_decoded_source_bounds_are_explicit() {
     q.source = Some(UiRect { x: 4., y: 0., width: 2., height: 1. });
     assert!(q.source_for_size(5., 8.).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
     assert!(q.source_for_size(f64::INFINITY, 8.).is_err());
+}
+
+#[test]
+fn a_transformed_quad_may_leave_the_batch_and_must_stay_finite() {
+    let mut node = batch();
+    node["quads"][1]["transform"] = json!({"a":0,"b":3,"c":-3,"d":0,"tx":50,"ty":-20});
+    let tree = UiTree::from_json(screen(node.clone())).unwrap();
+    let serialized = serde_json::to_value(&tree).unwrap();
+    assert_eq!(serialized["children"][0]["quads"][1]["transform"], json!({"a":0.0,"b":3.0,"c":-3.0,"d":0.0,"tx":50.0,"ty":-20.0}));
+    assert!(serialized["children"][0]["quads"][0].get("transform").is_none(), "absent transform is not serialized");
+    assert_eq!(UiTree::from_json(serialized).unwrap(), tree);
+    for bad in [json!([1, 0, 0, 1, 0, 0]), json!({"a":1}), json!({"a":1,"b":0,"c":0,"d":1,"tx":0,"ty":0,"r":1}), json!(null)] {
+        node["quads"][1]["transform"] = bad.clone();
+        assert!(UiTree::from_json(screen(node.clone())).is_err(), "accepted {bad}");
+    }
+    node["quads"][1]["transform"] = json!({"a":1.7e308,"b":0,"c":1.7e308,"d":1,"tx":1.7e308,"ty":0});
+    assert!(UiTree::from_json(screen(node.clone())).unwrap_err().contains("UI_IMAGE_BATCH_TRANSFORM"));
+    node["quads"][1]["transform"] = json!({"a":1,"b":0,"c":0,"d":1,"tx":0,"ty":0});
+    node["pixel_snap"] = json!(true);
+    assert!(UiTree::from_json(screen(node)).unwrap_err().contains("UI_IMAGE_BATCH_SNAP_TRANSFORM"));
 }

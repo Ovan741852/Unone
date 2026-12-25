@@ -207,18 +207,20 @@ struct Pen<'a> {
     out: &'a mut Vec<(String, Instance)>,
 }
 impl Pen<'_> {
+    /// `slant`: how far the top edge falls and the left edge runs sideways, in pixels; a turned picture may have negative sides.
     /// `bounds` is the part of the picture that may be read at all, so a crop never shows its neighbours.
-    fn put(&mut self, asset: &str, image: [f64; 2], dest: [f64; 4], source: [f64; 4], bounds: [f64; 4], opacity: f64, tint: [f64; 3]) {
-        if dest[2] <= 0. || dest[3] <= 0. { return; }
+    fn put(&mut self, asset: &str, image: [f64; 2], dest: [f64; 4], slant: [f64; 2], source: [f64; 4], bounds: [f64; 4], opacity: f64, tint: [f64; 3]) {
+        let size = [dest[2].hypot(slant[0]), dest[3].hypot(slant[1])];
+        if size[0] <= 0. || size[1] <= 0. { return; }
         let edge = |axis: usize| {
-            let shrink = (source[axis + 2] / dest[axis + 2]).max(1.);
+            let shrink = (source[axis + 2] / size[axis]).max(1.);
             (shrink * 0.5).min(bounds[axis + 2] / 2.)
         };
         let (ex, ey) = (edge(0), edge(1));
         let [iw, ih] = image;
         let window = [source[0] / iw, source[1] / ih, (source[0] + source[2]) / iw, (source[1] + source[3]) / ih];
         let limits = [(bounds[0] + ex) / iw, (bounds[1] + ey) / ih, (bounds[0] + bounds[2] - ex) / iw, (bounds[1] + bounds[3] - ey) / ih];
-        self.out.push((asset.to_owned(), Instance::picture(self.surface, dest, window, limits,
+        self.out.push((asset.to_owned(), Instance::picture(self.surface, dest, slant, window, limits,
             [self.leaf.x, self.leaf.y, self.leaf.w, self.leaf.h], self.leaf.radius, self.opacity * opacity, tint)));
     }
 }
@@ -235,14 +237,14 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
             let [cx, cy, cw, ch] = leaf.content;
             let Some(slice) = slice else {
                 let (dest, source) = fitted(*fit, [iw, ih], leaf.content);
-                pen.put(asset, [iw, ih], dest, source, [0., 0., iw, ih], 1., PLAIN);
+                pen.put(asset, [iw, ih], dest, [0.; 2], source, [0., 0., iw, ih], 1., PLAIN);
                 return Ok(out);
             };
             let patches = slice.patches(iw, ih, cw.max(f64::EPSILON), ch.max(f64::EPSILON), leaf.surface_height)
                 .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
             let whole = slice.source.unwrap_or(UiRect { x: 0., y: 0., width: iw, height: ih });
             for (s, d) in patches {
-                pen.put(asset, [iw, ih], [cx + d.x, cy + d.y, d.width, d.height], [s.x, s.y, s.width, s.height],
+                pen.put(asset, [iw, ih], [cx + d.x, cy + d.y, d.width, d.height], [0.; 2], [s.x, s.y, s.width, s.height],
                     [whole.x, whole.y, whole.width, whole.height], 1., PLAIN);
             }
         }
@@ -253,7 +255,15 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
                 let s = quad.source_for_size(iw, ih).map_err(|e| format!("{e}; asset={}; quad={at}; batch={id}", quad.asset))?;
                 let r = quad.rect;
                 let source = [s.x, s.y, s.width, s.height];
-                pen.put(&quad.asset, [iw, ih], [r.x * fw / 100., (100. - r.y - r.height) * fh / 100., r.width * fw / 100., r.height * fh / 100.],
+                let (dest, slant) = match quad.transform {
+                    None => ([r.x * fw / 100., (100. - r.y - r.height) * fh / 100., r.width * fw / 100., r.height * fh / 100.], [0.; 2]),
+                    Some(t) => {
+                        let (x, y) = t.point(r.x, r.y + r.height);
+                        ([x * fw / 100., (100. - y) * fh / 100., t.a * r.width * fw / 100., t.d * r.height * fh / 100.],
+                            [-t.b * r.width * fh / 100., -t.c * r.height * fw / 100.])
+                    }
+                };
+                pen.put(&quad.asset, [iw, ih], dest, slant,
                     source, source, quad.opacity.unwrap_or(1.), quad.tint.unwrap_or(PLAIN));
             }
         }
@@ -334,6 +344,37 @@ mod tests {
                     let from = if alpha < 1. { 3 } else { 0 };
                     assert!(a[from..].iter().zip(&b[from..]).all(|(a, b)| a.abs_diff(*b) <= 3), "colour at {x},{y}: {a:?} {b:?}");
                 }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_turned_quads_look_as_the_rasterizer_draws_them() {
+        pollster::block_on(async {
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let picture = image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([if x < 32 { 230 } else { 30 }, if y < 32 { 220 } else { 40 }, 90, 255]));
+            let mut png = Vec::new();
+            picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+                ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://p","source":"p.png"}]}"#.to_vec()),
+                ("content/presentation.json".into(), b"{}".to_vec()), ("content/p.png".into(), png)]) };
+            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            // turned, slanted, mirrored, and leaving the batch
+            for [a, b, c, d, tx, ty] in [[20., 30., -15., 40., 40., 20.], [30., 0., 12., 50., 30., 25.], [-40., 9., 0., 45., 70., 25.], [60., 50., -25., 60., 65., 30.]] {
+                let node = json!([{"kind":"image_batch","id":"q","rect":{"x":0,"y":0,"width":80,"height":100},"quads":[
+                    {"asset":"texture://p","rect":{"x":0,"y":0,"width":1,"height":1},"transform":{"a":a,"b":b,"c":c,"d":d,"tx":tx,"ty":ty}}]}]);
+                let pixels = render(&mut surface, &device, &queue, &package, node.clone(), [300, 200]);
+                let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":node})).unwrap();
+                let expected = super::super::raster::Rasterizer::new(&package).unwrap().rasterize_tree(&tree, 300, 200).unwrap();
+                let (mut inside, mut off) = (0, 0);
+                for (a, b) in pixels.chunks(4).zip(expected.chunks(4)) {
+                    inside += usize::from(b[3] == 255);
+                    off += usize::from(a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 24));
+                }
+                // Only the pixels along edges may differ.
+                assert!(inside > 2000 && off * 12 < inside, "{off} of {inside} pixels differ for {a} {b} {c} {d}");
             }
         });
     }

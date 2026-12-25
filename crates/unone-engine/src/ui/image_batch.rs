@@ -292,7 +292,17 @@ mod tests {
         let bounds = UiRect { x: -5., y: -5., width: 10., height: 10. };
         UiImageBatchDefinition {
             bounds,
-            quads: vec![UiImageQuad { asset: "texture://tile".into(), rect: bounds, source: None, opacity: None, tint: None }; count],
+            quads: vec![
+                UiImageQuad {
+                    asset: "texture://tile".into(),
+                    rect: bounds,
+                    source: None,
+                    opacity: None,
+                    tint: None,
+                    transform: None
+                };
+                count
+            ],
         }
     }
 

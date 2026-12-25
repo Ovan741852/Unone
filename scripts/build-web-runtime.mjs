@@ -16,10 +16,10 @@ export function bundledRuntimePackages(repo,systems,buildContract){
  const folders=new Set([...buildContract.matchAll(/'packages\/(unone-[a-z0-9-]+)\/package\.unone\.json'/g)].map(match=>match[1]));
  if(systems.includes('ui'))assert(folders.has('unone-ui'),'Missing official UI runtime package declaration');
  for(const folder of folders){
-  if(folder==='unone-ui'&&!systems.includes('ui'))continue;
-  assert(['unone-ui','unone-gestures'].includes(folder),'Unknown official runtime package policy: '+folder);
+  if(folder!=='unone-gestures'&&!systems.includes('ui'))continue;
+  assert(['unone-ui','unone-gestures','unone-skeleton'].includes(folder),'Unknown official runtime package policy: '+folder);
   const pkg=JSON.parse(fs.readFileSync(path.join(repo,'packages',folder,'package.unone.json'),'utf8'));
-  assert.equal(pkg.name,folder==='unone-ui'?'@unone/ui':'@unone/gestures');
+  assert.equal(pkg.name,folder.replace('unone-','@unone/'));
   assert(typeof pkg.version==='string'&&pkg.version,'Missing runtime package version');
   result[pkg.name]=pkg.version;
  }

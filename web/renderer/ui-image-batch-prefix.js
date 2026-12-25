@@ -83,7 +83,8 @@ export function createUiImageBatchPrefix(THREE,renderer,{enabled=true}={}){
   for(let i=0;i<count;i++){
    const q=definition.quads[i],source=byAsset.get(q.asset),iw=source.width,ih=source.height,s=q.source,r=q.rect,
     u0=s?s.x/iw:0,u1=s?(s.x+s.width)/iw:1,v0=s?1-(s.y+s.height)/ih:0,v1=s?1-s.y/ih:1,alpha=q.opacity??1,t=q.tint,x=r.x-ox,y=r.y-oy;
-   vertex(x,y,u0,v0,alpha,t);vertex(x+r.width,y,u1,v0,alpha,t);vertex(x+r.width,y+r.height,u1,v1,alpha,t);vertex(x,y+r.height,u0,v1,alpha,t);
+   if(q.transform){const m=q.transform,at=(px,py,u,v)=>vertex(m.a*px+m.c*py+m.tx-ox,m.b*px+m.d*py+m.ty-oy,u,v,alpha,t);at(r.x,r.y,u0,v0);at(r.x+r.width,r.y,u1,v0);at(r.x+r.width,r.y+r.height,u1,v1);at(r.x,r.y+r.height,u0,v1);}
+   else{vertex(x,y,u0,v0,alpha,t);vertex(x+r.width,y,u1,v0,alpha,t);vertex(x+r.width,y+r.height,u1,v1,alpha,t);vertex(x,y+r.height,u0,v1,alpha,t);}
    if(!group||group.asset!==q.asset){group=groups[groupCount]??{};groups[groupCount++]=group;group.start=i*6;group.count=0;group.materialIndex=0;group.asset=q.asset;group.texture=source.texture;}group.count+=6;
   }
   groups.length=groupCount;data.geometry.setDrawRange(0,count*6);

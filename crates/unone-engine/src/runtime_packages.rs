@@ -12,6 +12,16 @@ pub(crate) fn gestures_info() -> serde_json::Value {
 }
 
 #[cfg(feature = "ui")]
+pub(crate) fn skeleton_source() -> &'static str {
+    include_str!("../../../packages/unone-skeleton/src/skeleton.luau")
+}
+
+#[cfg(feature = "ui")]
+pub(crate) fn skeleton_info() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../packages/unone-skeleton/package.unone.json")).expect("bundled skeleton package manifest")
+}
+
+#[cfg(feature = "ui")]
 pub(crate) fn ui_components_source() -> &'static str {
     include_str!("../../../packages/unone-ui/src/components.luau")
 }
@@ -27,7 +37,7 @@ pub fn runtime_package_manifests() -> Vec<serde_json::Value> {
     #[allow(unused_mut)] // UI is an optional build feature.
     let mut manifests = vec![gestures_info()];
     #[cfg(feature = "ui")]
-    manifests.push(ui_components_info());
+    manifests.extend([ui_components_info(), skeleton_info()]);
     manifests
 }
 
@@ -42,9 +52,12 @@ pub fn compiled_runtime_packages(settings: &SystemSettings) -> BTreeMap<String, 
     )]);
     #[cfg(feature = "ui")]
     if settings.is_enabled("ui") {
-        let info = ui_components_info();
-        packages
-            .insert(info["name"].as_str().expect("package name").to_owned(), info["version"].as_str().expect("package version").to_owned());
+        for info in [ui_components_info(), skeleton_info()] {
+            packages.insert(
+                info["name"].as_str().expect("package name").to_owned(),
+                info["version"].as_str().expect("package version").to_owned(),
+            );
+        }
     }
     #[cfg(not(feature = "ui"))]
     let _ = settings;
@@ -85,6 +98,10 @@ pub fn runtime_package_files() -> Vec<(&'static str, &'static str)> {
         ("packages/unone-ui/package.unone.json", include_str!("../../../packages/unone-ui/package.unone.json")),
         ("packages/unone-ui/src/components.luau", include_str!("../../../packages/unone-ui/src/components.luau")),
         ("packages/unone-ui/README.md", include_str!("../../../packages/unone-ui/README.md")),
+        ("packages/unone-skeleton/package.unone.json", include_str!("../../../packages/unone-skeleton/package.unone.json")),
+        ("packages/unone-skeleton/src/skeleton.luau", skeleton_source()),
+        ("packages/unone-skeleton/README.md", include_str!("../../../packages/unone-skeleton/README.md")),
+        ("docs/skeleton-animation.md", include_str!("../../../docs/skeleton-animation.md")),
         ("docs/engine.d.luau", include_str!("engine.d.luau")),
         ("docs/ui-components.md", include_str!("../../../docs/ui-components.md")),
         ("docs/ui-styling.md", include_str!("../../../docs/ui-styling.md")),
@@ -119,6 +136,7 @@ mod tests {
         let available = compiled_runtime_packages(&settings);
         assert_eq!(available.get("@unone/ui").unwrap(), "0.6.0");
         assert_eq!(available.get("@unone/gestures").unwrap(), "0.1.0");
+        assert_eq!(available.get("@unone/skeleton").unwrap(), "0.1.0");
         validate_runtime_packages(&available, &settings).unwrap();
         for required in
             [BTreeMap::from([("@unone/ui".into(), "99.0.0".into())]), BTreeMap::from([("@unknown/package".into(), "0.1.0".into())])]

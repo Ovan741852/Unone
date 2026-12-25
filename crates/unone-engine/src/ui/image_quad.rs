@@ -2,7 +2,7 @@
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::UiRect;
-use super::image_batch;
+use super::image_batch::{self, UiImageTransform};
 use super::parse::ensure_asset_id;
 use super::placement::validate_rect;
 
@@ -25,6 +25,12 @@ pub struct UiImageQuad {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "image_quad_tint")]
     #[cfg_attr(feature = "dev-tools", schemars(with = "Option<[f64; 3]>"))]
     pub tint: Option<[f64; 3]>,
+    /// Turns, scales, slants or moves this quad: x'=a*x+c*y+tx, y'=b*x+d*y+ty
+    /// over the corners of `rect`, in the batch's own coordinates. A transformed
+    /// quad may leave the batch rectangle, which clips it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present_transform")]
+    #[cfg_attr(feature = "dev-tools", schemars(with = "Option<UiImageTransform>"))]
+    pub transform: Option<UiImageTransform>,
 }
 
 const IMAGE_QUAD_TINT_ERROR: &str = "UI_IMAGE_BATCH_TINT: tint must be an array of three finite numbers between 0 and 1";
@@ -44,6 +50,29 @@ fn present_source<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<U
 
 fn present_opacity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     present(deserializer, "opacity").map(Some)
+}
+
+/// Named fields only: a derived struct would also take a bare list, which Web hosts refuse.
+struct NamedTransform(UiImageTransform);
+
+impl<'de> Deserialize<'de> for NamedTransform {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = NamedTransform;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("UI_IMAGE_BATCH_TRANSFORM: transform needs finite a, b, c, d, tx and ty")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                UiImageTransform::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(NamedTransform)
+            }
+        }
+        deserializer.deserialize_map(Fields)
+    }
+}
+
+fn present_transform<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<UiImageTransform>, D::Error> {
+    present::<D, NamedTransform>(deserializer, "transform").map(|t| Some(t.0))
 }
 
 /// Name the tint rule for any malformed value, not serde's generic
@@ -72,7 +101,9 @@ impl UiImageQuad {
         let r = self.rect;
         let dx = r.x - bounds.x;
         let dy = r.y - bounds.y;
-        if dx < -1e-8 || dy < -1e-8 || r.width > bounds.width + 1e-8 - dx || r.height > bounds.height + 1e-8 - dy {
+        if let Some(transform) = self.transform {
+            transform.validate(r)?;
+        } else if dx < -1e-8 || dy < -1e-8 || r.width > bounds.width + 1e-8 - dx || r.height > bounds.height + 1e-8 - dy {
             return Err("UI_IMAGE_BATCH_BOUNDS: every quad must fit inside its batch rectangle".into());
         }
         if self.opacity.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {

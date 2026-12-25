@@ -21,13 +21,15 @@ function definition(value,id,token,stage=false){
  const bounds=rect(value.bounds,'UI_IMAGE_RESOURCE_BOUNDS',id,stage),quads=value.quads;
  if(!Array.isArray(quads)||quads.length>UI_CONTRACT.host_max_nodes)fail('UI_IMAGE_BATCH_QUADS',id);
  if(!quads.length)fail('UI_IMAGE_BATCH_EMPTY',id);
- const out=[],assets=new Set(),requirements=new Map();let stringBytes=0;
+ const out=[],assets=new Set(),requirements=new Map();let stringBytes=0,transformed=false;
  for(let i=0;i<quads.length;i++){
-  const q=fields(quads[i],['asset','rect','source','opacity','tint'],'UI_IMAGE_BATCH_FIELDS',id),asset=q.asset,
+  const q=fields(quads[i],['asset','rect','source','opacity','tint','transform'],'UI_IMAGE_BATCH_FIELDS',id),asset=q.asset,
    match=typeof asset==='string'?asset.match(/^([a-zA-Z0-9+.-]+):\/\/(.*)$/s):null;
   if(!match||!match[2].trim()||['http','https','file','data'].includes(match[1].toLowerCase()))fail('UI_IMAGE_BATCH_ASSET',id);
   const r=rect(q.rect,'UI_IMAGE_BATCH_BOUNDS',id,stage),dx=r.x-bounds.x,dy=r.y-bounds.y;
-  if(dx< -1e-8||dy< -1e-8||r.width>bounds.width+1e-8-dx||r.height>bounds.height+1e-8-dy)fail('UI_IMAGE_BATCH_BOUNDS',id);
+  // x'=a*x+c*y+tx, y'=b*x+d*y+ty over the corners of rect; the batch rectangle clips what leaves it.
+  const transform=q.transform==null?undefined:imageBatchTransform({id,transform:q.transform},r);if(transform)transformed=true;
+  if(!transform&&(dx< -1e-8||dy< -1e-8||r.width>bounds.width+1e-8-dx||r.height>bounds.height+1e-8-dy))fail('UI_IMAGE_BATCH_BOUNDS',id);
   if(q.opacity!=null&&(!Number.isFinite(q.opacity)||q.opacity<0||q.opacity>1))fail('UI_IMAGE_BATCH_OPACITY',id);
   // Three r,g,b multipliers of the texture colour; alpha is unchanged.
   const tint=q.tint==null?undefined:Array.isArray(q.tint)&&q.tint.length===3&&q.tint.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?Object.freeze([q.tint[0],q.tint[1],q.tint[2]]):fail('UI_IMAGE_BATCH_TINT',id);
@@ -36,9 +38,9 @@ function definition(value,id,token,stage=false){
   assets.add(asset);stringBytes+=encoder.encode(asset).length;
   let need=requirements.get(asset);if(!need){need={asset,maxX:0,maxY:0};requirements.set(asset,need);}if(source){need.maxX=Math.max(need.maxX,source.x+source.width);need.maxY=Math.max(need.maxY,source.y+source.height);}
   if(stringBytes>UI_CONTRACT.max_string_bytes)fail('UI_STRING_LIMIT',`${id}; quads[${i}]`);
-  out.push(Object.freeze({asset,rect:r,...(source?{source}:{}),...(q.opacity!=null?{opacity:q.opacity}:{}),...(tint?{tint}:{})}));
+  out.push(Object.freeze({asset,rect:r,...(source?{source}:{}),...(q.opacity!=null?{opacity:q.opacity}:{}),...(tint?{tint}:{}),...(transform?{transform}:{})}));
  }
- return Object.freeze({token,bounds,quads:Object.freeze(out),assets:Object.freeze([...assets]),requirements:Object.freeze([...requirements.values()].map(Object.freeze)),stringBytes,revision:value.revision,originX:bounds.x,originY:bounds.y});
+ return Object.freeze({token,bounds,quads:Object.freeze(out),assets:Object.freeze([...assets]),requirements:Object.freeze([...requirements.values()].map(Object.freeze)),stringBytes,transformed,revision:value.revision,originX:bounds.x,originY:bounds.y});
 }
 export function imageBatchTransform(node,bounds){
  const raw=node.transform;if(raw==null)return UI_IMAGE_IDENTITY;
@@ -76,13 +78,20 @@ export function createImageBatchResolver(){
    else{data=Object.freeze({...candidate,token:Object.freeze({})});inline.set(node.id,{key,result:data});}
   }
   const transform=imageBatchTransform(node,data.bounds),pixelSnap=node.pixel_snap===true;
-  if(pixelSnap&&(transform.b!==0||transform.c!==0))fail('UI_IMAGE_BATCH_PIXEL_SNAP_TRANSFORM',node.id);
+  if(pixelSnap&&(transform.b!==0||transform.c!==0||data.transformed))fail('UI_IMAGE_BATCH_PIXEL_SNAP_TRANSFORM',node.id);
   return {node,definition:data,transform,clip,retained,pixelSnap};
  }
  return {resolve,resource,
   prune(nodes){const ids=new Set(),inlineIds=new Set();for(const n of nodes)if(n.kind==='image_batch'){if(n.content!==undefined)ids.add(n.content);else inlineIds.add(n.id);}
    for(const id of raw.keys())if(!ids.has(id))raw.delete(id);for(const id of inline.keys())if(!inlineIds.has(id))inline.delete(id);},
   clear(){raw.clear();inline.clear();}};
+}
+
+// The corners of a quad, bottom left, bottom right, top right, top left, in the batch's coordinates.
+export function imageQuadCorners(q){
+ const r=q.rect,t=q.transform,x1=r.x+r.width,y1=r.y+r.height;
+ if(!t)return [r.x,r.y,x1,r.y,x1,y1,r.x,y1];
+ const out=[];for(const [x,y]of[[r.x,r.y],[x1,r.y],[x1,y1],[r.x,y1]])out.push(t.a*x+t.c*y+t.tx,t.b*x+t.d*y+t.ty);return out;
 }
 
 export function imageBatchCanvasTransform(t,width,height,originX=0,originY=0){

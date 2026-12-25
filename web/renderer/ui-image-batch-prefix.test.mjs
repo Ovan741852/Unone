@@ -121,3 +121,10 @@ test('a suspected context loss in the prefix render leaves the target unavailabl
  failure=null;assert.equal(h.presenter.drawPrefix([h.instance('a')],h.context),1);assert.equal(h.presenter.completion().status,'completed');
  failure=Error('SHADER_COMPILE_FAILED: engine-program');assert.throws(()=>h.presenter.drawPrefix([h.instance('a')],h.context),/SHADER_COMPILE_FAILED/);h.presenter.dispose();
 });
+test('a turned quad puts its own corners in the shared buffer and keeps its picture upright',()=>{
+ const h=harness(),turn={a:0,b:2,c:-1,d:0,tx:50,ty:-30},rect={x:10,y:10,width:20,height:20};
+ const p=h.resolver.resolve({kind:'image_batch',id:'turned',rect:bounds,quads:[{asset:'asset://a',rect,transform:turn}]},{});
+ assert.equal(h.presenter.drawPrefix([p],h.context),1);
+ const values=h.renderer.scene.children[0].geometry.getAttribute('position').data.array,at=i=>[values[i*9],values[i*9+1]];
+ assert.deepEqual([0,1,2,3].map(at),[[40,-10],[40,30],[20,30],[20,-10]]);h.presenter.dispose();
+});

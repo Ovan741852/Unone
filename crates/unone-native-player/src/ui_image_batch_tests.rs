@@ -120,3 +120,17 @@ fn image_leaves_in_one_document_resolve_their_own_definitions() {
         near(pixel(75, 50), [200,100,40,128]);
     }
 }
+
+#[test]
+fn a_turned_quad_stands_where_its_transform_puts_its_corners() {
+    // A quarter turn on a stage twice as wide as high: the atlas, 25 x 50 stage units, comes to lie on its side.
+    let turned = json!({"kind":"image_batch","id":"turned","rect":{"x":0,"y":0,"width":100,"height":100},"quads":[
+        {"asset":"texture://atlas","rect":{"x":0,"y":0,"width":1,"height":1},"transform":{"a":0,"b":50,"c":-25,"d":0,"tx":60,"ty":20}}]});
+    let pixels = raster().rasterize_tree(&tree(turned), 200, 100).unwrap();
+    let pixel = |x: usize, y: usize| &pixels[(y * 200 + x) * 4..][..4];
+    // Turned counter-clockwise: top left goes to bottom left, top right to top left, bottom right to top right.
+    for ((x, y), expected) in [((80, 70), [255, 0, 0, 255]), ((80, 40), [0, 0, 255, 255]), ((110, 40), [255, 255, 0, 255]), ((110, 70), [0, 255, 0, 255]),
+        ((60, 50), [0; 4]), ((130, 50), [0; 4]), ((95, 20), [0; 4]), ((95, 90), [0; 4])] {
+        assert!(pixel(x, y).iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 3), "{x},{y}: {:?} is not {expected:?}", pixel(x, y));
+    }
+}

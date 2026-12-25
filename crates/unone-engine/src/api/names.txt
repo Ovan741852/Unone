@@ -243,5 +243,7 @@ ui.inspect
 ui.scrollView
 ui.setCursor
 ui.setRoot
+ui.skeleton.create
+ui.skeleton.info
 ui.virtualGrid
 ui.virtualList

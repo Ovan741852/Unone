@@ -100,7 +100,7 @@ const UNMIGRATED: &[&str] = &[
 ];
 /// Bundled Luau packages: tables of Luau functions that keep their own state
 /// and borrow no cell, so they have no kind and the walk skips them.
-const PACKAGES: &[&str] = &["input.gestures", "ui.components"];
+const PACKAGES: &[&str] = &["input.gestures", "ui.components", "ui.skeleton"];
 
 fn namespaces() -> impl Iterator<Item = &'static str> {
     MIGRATED.iter().flat_map(|(_, _, namespaces)| namespaces.iter().copied())

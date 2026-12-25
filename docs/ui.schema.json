@@ -278,6 +278,10 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "transform": {
+          "$ref": "#/$defs/UiImageTransform",
+          "description": "Turns, scales, slants or moves this quad: x'=a*x+c*y+tx, y'=b*x+d*y+ty\nover the corners of `rect`, in the batch's own coordinates. A transformed\nquad may leave the batch rectangle, which clips it."
         }
       },
       "required": [

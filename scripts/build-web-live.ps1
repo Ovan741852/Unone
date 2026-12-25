@@ -114,6 +114,9 @@ if ($Player) {
         $uiPackage = Get-Content -LiteralPath (Join-Path $repoRoot 'packages/unone-ui/package.unone.json') -Raw | ConvertFrom-Json
         if ($uiPackage.name -ne '@unone/ui' -or [string]::IsNullOrWhiteSpace($uiPackage.version)) { throw 'Invalid canonical UI runtime package manifest' }
         $runtimePackages[$uiPackage.name] = [string]$uiPackage.version
+        $skeletonPackage = Get-Content -LiteralPath (Join-Path $repoRoot 'packages/unone-skeleton/package.unone.json') -Raw | ConvertFrom-Json
+        if ($skeletonPackage.name -ne '@unone/skeleton' -or [string]::IsNullOrWhiteSpace($skeletonPackage.version)) { throw 'Invalid canonical skeleton runtime package manifest' }
+        $runtimePackages[$skeletonPackage.name] = [string]$skeletonPackage.version
     }
     $features = @($selected | Where-Object { $_.build_feature } | ForEach-Object { $_.build_feature } | Sort-Object -Unique)
     if ($PhaseProfile) { $features += 'phase-profile' }

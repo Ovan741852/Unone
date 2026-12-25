@@ -10,7 +10,8 @@ function Assert-CurrentNativeRuntimePackages {
  param(
   [Parameter(Mandatory=$true)][object]$Descriptor,
   [Parameter(Mandatory=$true)][object]$UiPackage,
-  [Parameter(Mandatory=$true)][object]$GesturesPackage
+  [Parameter(Mandatory=$true)][object]$GesturesPackage,
+  [Parameter(Mandatory=$true)][object]$SkeletonPackage
  )
  $failure='NATIVE_RUNTIME_PACKAGES_STALE: Windows capability binary runtime package versions do not match current source. Rebuild the Windows runtime from current source before packaging this target'
  $expected=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -19,6 +20,8 @@ function Assert-CurrentNativeRuntimePackages {
  if(@($Descriptor.compiled_systems) -ccontains 'ui'){
   if($UiPackage.name -cne '@unone/ui' -or $UiPackage.version -isnot [string] -or [string]::IsNullOrWhiteSpace($UiPackage.version)){throw 'Invalid canonical UI runtime package manifest'}
   $expected.Add($UiPackage.name,$UiPackage.version)
+  if($SkeletonPackage.name -cne '@unone/skeleton' -or $SkeletonPackage.version -isnot [string] -or [string]::IsNullOrWhiteSpace($SkeletonPackage.version)){throw 'Invalid canonical skeleton runtime package manifest'}
+  $expected.Add($SkeletonPackage.name,$SkeletonPackage.version)
  }
  $declared=$Descriptor.runtime_packages
  if($null -eq $declared){throw "$failure; runtime_packages is missing"}
@@ -77,7 +80,8 @@ if($LASTEXITCODE -ne 0){throw 'Native capability query failed'}
 if($null -eq $descriptor.readiness){throw 'Native capability query missing readiness contract'}
 $uiPackage=Get-Content -LiteralPath (Join-Path $repo 'packages/unone-ui/package.unone.json') -Raw | ConvertFrom-Json
 $gesturesPackage=Get-Content -LiteralPath (Join-Path $repo 'packages/unone-gestures/package.unone.json') -Raw | ConvertFrom-Json
-Assert-CurrentNativeRuntimePackages -Descriptor $descriptor -UiPackage $uiPackage -GesturesPackage $gesturesPackage
+$skeletonPackage=Get-Content -LiteralPath (Join-Path $repo 'packages/unone-skeleton/package.unone.json') -Raw | ConvertFrom-Json
+Assert-CurrentNativeRuntimePackages -Descriptor $descriptor -UiPackage $uiPackage -GesturesPackage $gesturesPackage -SkeletonPackage $skeletonPackage
 New-Item -ItemType Directory -Path $output | Out-Null
 Copy-Item -LiteralPath $source -Destination (Join-Path $output $name)
 $files=@(@{path=$name;sha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()})

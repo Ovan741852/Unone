@@ -9,7 +9,7 @@
 // frames submit the same draw calls again.
 import {slicePatches} from '../shared/ui-geometry.mjs';
 import {textPaintBounds} from '../shared/ui-presentation.mjs';
-import {imageBatchSnappedRect} from '../shared/ui-image-batch.mjs';
+import {imageBatchSnappedRect,imageQuadCorners} from '../shared/ui-image-batch.mjs';
 import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {isSuspectedContextLoss} from './link-loss.js';
 import {parseUiTextAtlasSize} from './ui-text-atlas-policy.js';
@@ -387,7 +387,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
     if(s&&(s.x+s.width>iw||s.y+s.height>ih)){imageError(node,i,Error(`UI_SLICE_BOUNDS: source exceeds image ${iw}x${ih}`));return;}
     let origin,axisX,axisY;
     if(instance.pixelSnap){const snapped=imageBatchSnappedRect(instance,r,W,H);if(!snapped.width||!snapped.height)return;origin=[snapped.x,snapped.y];axisX=[snapped.width,0];axisY=[0,snapped.height];}
-    else{const tl=point(r.x,r.y+r.height),tr=point(r.x+r.width,r.y+r.height),bl=point(r.x,r.y);origin=tl;axisX=[tr[0]-tl[0],tr[1]-tl[1]];axisY=[bl[0]-tl[0],bl[1]-tl[1]];}
+    else{const c=q.transform?imageQuadCorners(q):null,tl=c?point(c[6],c[7]):point(r.x,r.y+r.height),tr=c?point(c[4],c[5]):point(r.x+r.width,r.y+r.height),bl=c?point(c[0],c[1]):point(r.x,r.y);origin=tl;axisX=[tr[0]-tl[0],tr[1]-tl[1]];axisY=[bl[0]-tl[0],bl[1]-tl[1]];}
     prims.push({mode:FREE,origin,axisX,axisY,uv:s?[s.x/iw,s.y/ih,(s.x+s.width)/iw,(s.y+s.height)/ih]:FULL_UV,color:q.tint?[q.tint[0],q.tint[1],q.tint[2],q.opacity??1]:[1,1,1,q.opacity??1],border:NONE,box:[0,0,0,0],radius:0,width:0,opacity:1,clip:stage,texture:entry.texture??imageTexture(q.asset,entry.image,usedImages,created,promoted)});
    });
   }

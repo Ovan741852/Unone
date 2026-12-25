@@ -53,6 +53,10 @@ The SDK root README and optional browser/font tools are bundled with its guides.
 scroll content and fixed-cell virtualization. The guide covers the local
 coordinate rule, stable keys, UI-only materialization and unsupported native hosts.
 
+The official [`@unone/skeleton` package](docs/skeleton-animation.md) moves
+cut-out characters by their bones from Spine-format JSON, on Web and native
+players alike. Declare version `0.1.0` and discover `ui.skeleton.create`.
+
 The official [`@unone/gestures` touch package](docs/input-gestures.md) supplies
 single-finger pan and two-finger translation, pinch and rotation as pure Luau.
 Declare version `0.1.0`, discover `input.gestures.create`, and feed every ordered

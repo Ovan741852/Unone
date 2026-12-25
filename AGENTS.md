@@ -88,6 +88,12 @@ Read [the gesture contract](docs/input-gestures.md), enable Web
 `physical_input: ordered_physical_v1`, and feed every physical row in order.
 Keep picking, camera bounds and game actions in project Luau.
 
+For cut-out characters moved by bones, Spine JSON, 骨架動畫 or 骨骼, search
+`game api search "skeleton"` and describe `ui.skeleton.create`. The official pure
+Luau package `@unone/skeleton` 0.1.0 plays on Web and native players; read
+[its contract and limits](docs/skeleton-animation.md). To turn one picture, give
+its `image_batch` quad a `transform`.
+
 Start shared controls with the official `@unone/ui` pure Luau package, bundled
 with Core and the SDK. Search `game api search "UI package"` / `"shared components"`
 / `"button component"` / `"card component"` / `"官方UI套件"` / `"共用元件"` /

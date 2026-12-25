@@ -20,6 +20,7 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
     ui_api.set("setRoot", Publisher::new(state).into_function(lua)?)?;
     let helpers = scroll_helpers(lua, state, &ui_api)?;
     ui_api.set("components", components(lua, state, helpers)?)?;
+    ui_api.set("skeleton", skeleton(lua, state)?)?;
     Ok(ui_api)
 }
 
@@ -335,6 +336,14 @@ fn scroll_helpers(lua: &Lua, state: &ApiState, ui_api: &Table) -> mlua::Result<T
     }
     ui_api.set("_materialize", helpers.get::<mlua::Function>("request")?)?;
     Ok(helpers)
+}
+
+/// `api.ui.skeleton`: the bundled @unone/skeleton package. It only computes
+/// quads, so it may also run inside a UI view.
+fn skeleton(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
+    let info = crate::runtime_packages::skeleton_info();
+    let declared = state.runtime_packages.get("@unone/skeleton").is_some_and(|version| info["version"].as_str() == Some(version.as_str()));
+    lua.load(crate::runtime_packages::skeleton_source()).set_name("@packages/unone-skeleton").call((json_to_lua(lua, info)?, declared))
 }
 
 /// `api.ui.components`: the bundled @unone/ui package, told whether the

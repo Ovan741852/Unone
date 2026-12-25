@@ -488,7 +488,7 @@ fn descriptors() -> Vec<SystemDescriptor> {
             vec!["api.animation.play", "api.animation.stop"],
             vec!["world.entities[].animation"],
             "When disabled, api.animation reports SYSTEM_DISABLED; animation declared by the scene still appears in the snapshot.",
-            "Games without skeletal animation; this system is disabled by default. Currently only the web/presentation Web host plays it with spine-webgl; native preview and Android still require a Spine host adapter. The engine only owns transport and determinism.",
+            "Games without skeletal animation; this system is disabled by default. Currently only the web/presentation Web host plays it with spine-webgl; native preview and Android still require a Spine host adapter. To play region skeletons on every host, use the @unone/skeleton package (ui.skeleton.create). The engine only owns transport and determinism.",
         ),
         descriptor(
             "particle",

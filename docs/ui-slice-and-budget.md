@@ -133,6 +133,11 @@ For explicit replacement, retain a `UiImageBatchDefinitionInput` builder, change
 its quad opacity/tint/crop as authored, and call `define(id,builder)` again. Use the
 readonly `UiImageBatchDefinition` view when no caller mutation is required.
 
+One quad may carry its own `transform={a,b,c,d,tx,ty}` over the corners of its
+`rect`, in both forms: turned cards, tumbling pieces, parts on bones
+([skeleton animation](skeleton-animation.md)). Such a quad may leave the batch
+rectangle, which clips it; `pixel_snap` refuses it.
+
 ```lua
 -- Game.start: source pixels and local artwork coordinates are independent.
 api.ui.imageBatch.define("background-art", {

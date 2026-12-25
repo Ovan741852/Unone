@@ -492,6 +492,7 @@ export type UiApi = {
     -- Stateful immutable artwork definitions; call outside pure View/renderItem.
     imageBatch: UiImageBatchApi,
     components: UiComponentsApi,
+    skeleton: SkeletonApi,
     -- True when published. A tree over a capacity limit (UI_NODE_LIMIT,
     -- UI_DEPTH_LIMIT, UI_STRING_LIMIT, UI_VIRTUAL_ITEM_LIMIT) raises under the
     -- strict default and returns false in a production Web or native player,
@@ -621,9 +622,12 @@ export type UiImageQuad = {
     read asset: string, read rect: UiRect,
     read source: {read x:number,read y:number,read width:number,read height:number}?, read opacity: number?,
     read tint: UiReadArray<number>?,
+    -- Turns, scales, slants or moves this quad over the corners of rect, in the batch's
+    -- coordinates; it may then leave the batch rectangle, which clips it. Not with pixel_snap.
+    read transform: UiImageTransform?,
 }
 export type UiImageQuadInput = {
-    asset:string,rect:UiRectInput,source:UiRectInput?,opacity:number?,tint:{number}?,
+    asset:string,rect:UiRectInput,source:UiRectInput?,opacity:number?,tint:{number}?,transform:UiImageTransform?,
 }
 -- x'=a*x+c*y+tx, y'=b*x+d*y+ty. Maps retained local coordinates to stage y-up.
 export type UiImageTransform = {read a:number,read b:number,read c:number,read d:number,read tx:number,read ty:number}
@@ -632,6 +636,33 @@ export type UiImageBatchDefinitionInput = {bounds:UiRectInput,quads:{UiImageQuad
 export type UiImageBatchApi = {
     define: (id:string, content:UiImageBatchDefinition) -> (),
     remove: (id:string) -> boolean,
+}
+-- @unone/skeleton (docs/skeleton-animation.md): bones for UI artwork from Spine-format JSON.
+-- x, y place the skeleton's origin and scale_x, scale_y are stage units per skeleton unit; the
+-- stage is 100 x 100, so keep scale_x = scale_y / aspect for an undistorted picture.
+export type SkeletonClip = {read animation:string?,read time:number?,read loop:boolean?}
+export type SkeletonPose = {
+    read animation:string?,read time:number?,read loop:boolean?,
+    -- Cross-fade: from is the clip left behind, mix 0..1 how much of the new one shows.
+    read from:SkeletonClip?,read mix:number?,
+    read x:number?,read y:number?,read scale_x:number?,read scale_y:number?,
+    read skin:string?,read opacity:number?,read tint:UiReadArray<number>?,
+    -- Draw only these slots.
+    read slots:{read [string]:boolean}?,
+}
+export type SkeletonRegion = {read asset:string,read source:UiRect?}
+export type SkeletonEvent = {read name:string,read time:number,read int:number?,read float:number?,read string:string?}
+export type Skeleton = {
+    -- Seconds of every animation.
+    read animations:{read [string]:number},
+    -- Appends the pose to image_batch quads and returns how many.
+    read draw:(out:{UiImageQuadInput},pose:SkeletonPose) -> number,
+    read point:(bone:string,pose:SkeletonPose,x:number?,y:number?) -> (number,number),
+    read events:(animation:string,after:number,upto:number) -> {SkeletonEvent},
+}
+export type SkeletonApi = {
+    info: () -> {read name:string,read version:string,read kind:string,read entry:string,read api:string,read license:string,read declared:boolean},
+    create: (data:any,regions:{read [string]:SkeletonRegion}) -> Skeleton,
 }
 export type UiInlineImageBatchNode = {
     read kind: "image_batch", read id: string, read rect: UiRect, read quads: UiReadArray<UiImageQuad>,

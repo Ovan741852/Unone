@@ -91,3 +91,19 @@ test('invalidation and disposal reject stale batch assets without late render re
  pending[0]({width:10,height:10,close(){closed.push('old')}});await flush();assert.deepEqual(closed,['old']);assert.equal(ui.report().assets[0].state,'loading');
  ui.dispose();pending[1]({width:10,height:10,close(){closed.push('new')}});await flush();assert.deepEqual(closed,['old','new']);assert.deepEqual(ui.report().assets,[]);
 });
+test('a quad transform is strict, frozen, part of the content, may leave the batch and refuses pixel snapping',()=>{
+ const r=createImageBatchResolver(),turn={a:0,b:3,c:-3,d:0,tx:60,ty:-40},node=t=>batch([quad(),quad('asset://a',{transform:t})],{rect:{x:0,y:0,width:40,height:40}});
+ const one=r.resolve(node(turn),{});assert.deepEqual(one.definition.quads[1].transform,turn);assert(Object.isFrozen(one.definition.quads[1].transform));assert(!('transform'in one.definition.quads[0]));
+ assert.equal(r.resolve(node({...turn}),{}).definition,one.definition);assert.notEqual(r.resolve(node({...turn,tx:61}),{}).definition,one.definition);
+ for(const bad of [[1,0,0,1,0,0],{a:1},{...turn,r:1},{...turn,a:NaN},'x'])assert.throws(()=>r.resolve(node(bad),{}),/UI_IMAGE_BATCH_TRANSFORM/);
+ assert.throws(()=>r.resolve({...node(turn),pixel_snap:true},{}),/PIXEL_SNAP_TRANSFORM/);
+});
+test('Canvas clips the batch and turns the quad about the same corners',async()=>{
+ const s=surface(),maps=[],clips=[];s.ctx.transform=(...m)=>maps.push(m);s.ctx.rect=(...r)=>clips.push(r);
+ const ui=createCanvasUi(s.canvas,{resolveAsset:()=>({width:40,height:40})}),turn={a:0,b:2,c:-1,d:0,tx:50,ty:-10};
+ const draw=()=>ui.draw(tree(batch([quad('asset://a',{transform:turn})])),{width:200,height:100,dpr:1});draw();await flush();maps.length=clips.length=s.calls.length=0;draw();
+ // rect 10,20 20x10 on a 200x100 canvas: its top left corner 10,30 goes to 20,10, its right side runs up and its bottom to the right.
+ const [a,b,c,d,x,y]=maps.at(-1),[,...args]=s.calls[0].args,[dx,dy,w,h]=args.slice(-4),at=(u,v)=>[a*u+c*v+x,b*u+d*v+y];
+ assert(clips.some(r=>r.join()==="0,0,200,100"));assert.deepEqual([dx,dy,w,h],[0,0,40,10]);
+ assert.deepEqual([at(0,0),at(w,0),at(0,h)].map(p=>p.map(v=>Math.round(v*1e6)/1e6+0)),[[40,90],[40,50],[60,90]]);ui.dispose();
+});

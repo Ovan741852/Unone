@@ -549,7 +549,17 @@ mod tests {
         let bounds = crate::ui::UiRect { x: 0., y: 0., width: 100., height: 100. };
         let definition = crate::ui::UiImageBatchDefinition {
             bounds,
-            quads: vec![crate::ui::UiImageQuad { asset: "texture://art".into(), rect: bounds, source: None, opacity: None, tint: None }; 2],
+            quads: vec![
+                crate::ui::UiImageQuad {
+                    asset: "texture://art".into(),
+                    rect: bounds,
+                    source: None,
+                    opacity: None,
+                    tint: None,
+                    transform: None
+                };
+                2
+            ],
         };
         let mut world = crate::world::World::default();
         world.define_ui_image_batch("shared-art".into(), definition.clone(), None).unwrap();

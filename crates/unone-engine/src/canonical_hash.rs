@@ -77,6 +77,7 @@ mod tests {
                         source: None,
                         opacity: None,
                         tint: None,
+                        transform: None,
                     }],
                 },
                 None,
