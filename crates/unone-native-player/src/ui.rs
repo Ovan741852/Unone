@@ -14,6 +14,7 @@ use unone_engine::{UiNode, UiTree};
 pub(crate) use svg::{parse_static_svg, validate_svg};
 pub use input::PointerRouter;
 pub use surface::Surface;
+pub(crate) use surface::share;
 pub(crate) use text::{escape, measure_text, wrap_lines};
 
 fn leaves(tree: &UiTree) -> Vec<&UiNode> {

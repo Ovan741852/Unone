@@ -104,7 +104,7 @@ fn raster_leaves(raster: &Rasterizer, live: &[Live], stale: &[usize], [width, he
     share(stale, |&i| one(i))
 }
 /// The work on each item, spread over the processor's cores; results in item order.
-pub(super) fn share<T: Sync, O: Send + Sync>(items: &[T], one: impl Fn(&T) -> O + Sync) -> Vec<O> {
+pub(crate) fn share<T: Sync, O: Send + Sync>(items: &[T], one: impl Fn(&T) -> O + Sync) -> Vec<O> {
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len());
     if workers < 2 {
         return items.iter().map(one).collect();

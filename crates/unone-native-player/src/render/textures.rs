@@ -165,6 +165,26 @@ impl Textures {
         Ok(self.keep(id, loaded))
     }
 
+    /// Decode the pictures of `ids` that are not resident on every core at once, and upload them: a scene opens with
+    /// dozens, and one after another they are most of what the player waits for. A picture that cannot be read is
+    /// left to `ensure`, which says why.
+    fn ensure_together(&mut self, gpu: &Gpu, package: &Package, ids: &BTreeSet<String>) {
+        let missing: Vec<(&str, &[u8])> = ids.iter().filter(|id| !self.bound.contains_key(*id)).filter_map(|id| {
+            let source = self.catalog.texture_source(id).ok()?;
+            Some((id.as_str(), package.get(&format!("content/{source}")).ok()?))
+        }).collect();
+        if missing.len() < 2 { return; }
+        let (features, max_side) = (gpu.device.features(), gpu.device.limits().max_texture_dimension_2d);
+        for group in missing.chunks(16) { // so many wait as pixels at once
+            let decoded = crate::ui::share(group, |(_, bytes)| read_texture(bytes, features, u64::MAX, max_side));
+            for ((id, _), decoded) in group.iter().zip(decoded) {
+                let Ok((size, bytes, pixels)) = decoded else { continue };
+                let texture = pixels.map(|pixels| upload(&gpu.device, &gpu.queue, &self.layout, &pixels, TEXTURE_LABELS));
+                self.keep(id, (texture, bytes, size));
+            }
+        }
+    }
+
     /// `ensure` for a picture that can wait: it is decoded on another thread and uploaded in a later frame.
     fn ensure_soon(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
         let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device.features(), gpu.device.limits().max_texture_dimension_2d));
@@ -275,6 +295,7 @@ impl TextureResidency {
         })?;
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
         let needed = self.needed(&textures.pinned, s);
+        textures.ensure_together(gpu, package, &needed);
         for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
         textures.retain(&needed);
         Ok(())

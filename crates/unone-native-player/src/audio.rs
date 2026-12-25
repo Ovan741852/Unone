@@ -4,6 +4,7 @@
 //! verified asset bytes and drives the host output device.
 
 use std::{
+    cell::{Cell, OnceCell},
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
     num::NonZero,
@@ -12,6 +13,7 @@ use std::{
         Arc,
         atomic::{AtomicU32, Ordering},
     },
+    thread::JoinHandle,
     time::Duration,
 };
 
@@ -87,7 +89,9 @@ impl<S: Source<Item = f32>> Source for PannedSource<S> {
 }
 
 pub struct NativeAudio {
-    stream: Option<MixerDeviceSink>,
+    output: OnceCell<Result<MixerDeviceSink, String>>,
+    /// The device while it opens on a thread of its own (`open_output`).
+    opening: Cell<Option<JoinHandle<Result<MixerDeviceSink, String>>>>,
     assets: BTreeMap<String, Vec<u8>>,
     bundled_assets: BTreeMap<String, String>,
     package: Option<Rc<Package>>,
@@ -96,7 +100,10 @@ pub struct NativeAudio {
     pans: BTreeMap<String, SharedPan>,
     one_shots: Vec<Player>,
     failures: Vec<String>,
-    unavailable: Option<String>,
+}
+
+fn open_output() -> Result<MixerDeviceSink, String> {
+    DeviceSinkBuilder::open_default_sink().map_err(|error| format!("native output device unavailable: {error}"))
 }
 
 #[cfg(test)]
@@ -169,7 +176,8 @@ mod tests {
         let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00".to_vec();
         wav.extend_from_slice(&[]);
         let mut audio = NativeAudio {
-            stream: None,
+            output: Default::default(),
+            opening: Default::default(),
             assets: BTreeMap::from([(String::from("audio://tone"), wav)]),
             bundled_assets: BTreeMap::new(),
             package: None,
@@ -178,7 +186,6 @@ mod tests {
             pans: BTreeMap::new(),
             one_shots: Vec::new(),
             failures: Vec::new(),
-            unavailable: None,
         };
         assert!(audio.decode("audio://tone", false).is_ok());
         let error = match audio.decode("audio://missing", false) {
@@ -192,7 +199,8 @@ mod tests {
 impl NativeAudio {
     pub fn new(package: Rc<Package>) -> Self {
         let mut audio = Self {
-            stream: None,
+            output: OnceCell::new(),
+            opening: Cell::new(None),
             assets: BTreeMap::new(),
             bundled_assets: BTreeMap::new(),
             package: package.on_demand.is_some().then(|| Rc::clone(&package)),
@@ -201,7 +209,6 @@ impl NativeAudio {
             pans: BTreeMap::new(),
             one_shots: Vec::new(),
             failures: Vec::new(),
-            unavailable: None,
         };
         if let Err(error) = audio.load_assets(&package) {
             audio.failures.push(error);
@@ -210,13 +217,29 @@ impl NativeAudio {
         if audio.assets.is_empty() && audio.bundled_assets.is_empty() {
             return audio;
         }
-        match DeviceSinkBuilder::open_default_sink() {
-            Ok(stream) => audio.stream = Some(stream),
-            Err(error) => {
-                audio.unavailable = Some(format!("native output device unavailable: {error}"))
-            }
+        // A phone takes a tenth of a second and more to open its output. The game's start does not wait for that;
+        // the first sound does, if it comes sooner.
+        let opening = cfg!(target_os = "ios").then(|| std::thread::Builder::new().name("unone-audio-open".into()).spawn(open_output).ok()).flatten();
+        match opening {
+            Some(thread) => audio.opening.set(Some(thread)),
+            None => { let _ = audio.output.set(open_output()); }
         }
         audio
+    }
+
+    fn is_opening(&self) -> bool {
+        let thread = self.opening.take();
+        let opening = thread.as_ref().is_some_and(|thread| !thread.is_finished());
+        self.opening.set(thread);
+        opening
+    }
+
+    /// The output device: None when this game has no sounds or the device did not open.
+    fn output(&self) -> Option<&MixerDeviceSink> {
+        if self.output.get().is_none() && let Some(thread) = self.opening.take() {
+            let _ = self.output.set(thread.join().unwrap_or_else(|_| Err("native output device unavailable: opening it failed".into())));
+        }
+        self.output.get()?.as_ref().ok()
     }
 
     fn load_assets(&mut self, package: &Package) -> Result<(), String> {
@@ -264,9 +287,7 @@ impl NativeAudio {
     }
 
     fn sink(&self) -> Option<Player> {
-        self.stream
-            .as_ref()
-            .map(|stream| Player::connect_new(stream.mixer()))
+        self.output().map(|output| Player::connect_new(output.mixer()))
     }
 
     fn decode(
@@ -351,7 +372,7 @@ impl NativeAudio {
     }
 
     fn start_loop(&mut self, source: &unone_engine::AudioLoop, snapshot: &WorldSnapshot) {
-        if self.loops.contains_key(&source.handle) || self.stream.is_none() {
+        if self.loops.contains_key(&source.handle) || self.output().is_none() {
             return;
         }
         let Some(sink) = self.sink() else {
@@ -406,7 +427,9 @@ impl NativeAudio {
 
     pub fn sync(&mut self, snapshot: &WorldSnapshot) {
         self.one_shots.retain(|sink| !sink.empty());
-        if self.stream.is_none() {
+        // Still opening: a loop starts in a later sync, and only a sound of this moment waits.
+        if snapshot.audio_events.is_empty() && self.is_opening() { return; }
+        if self.output().is_none() {
             return;
         }
         for event in &snapshot.audio_events {
@@ -450,11 +473,11 @@ impl NativeAudio {
 
     pub fn report(&self) -> Value {
         serde_json::json!({
-            "available": self.stream.is_some(),
+            "available": self.output().is_some(),
             "declared_assets": self.assets.len() + self.bundled_assets.len(),
             "live": self.loops.keys().collect::<Vec<_>>(),
             "failures": self.failures,
-            "unavailable": self.unavailable,
+            "unavailable": self.output.get().and_then(|output| output.as_ref().err()),
         })
     }
 }
