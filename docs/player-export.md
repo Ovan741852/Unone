@@ -280,6 +280,7 @@ The CLI's JSON report includes the resolved `startup_files` list.
 
 `unone-bundles/manifest.json` contains the version 1 Unone bundle manifest, a
 map from each exported content path to its bundle ID, and the startup path list.
+`content/packs.json` and its packs are left out: they are copies for the Web player.
 Archive entries use the original `content/...` paths. Art, audio, fonts, and
 bootstrap data are grouped separately, with larger groups split between files.
 Publish the manifest and its referenced archives with the export. Rebuilding in

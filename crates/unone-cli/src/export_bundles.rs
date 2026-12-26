@@ -70,6 +70,23 @@ fn archive(root: &Path, group: &str, part: usize, entries: Vec<(String, Vec<u8>)
     Ok(())
 }
 
+/// Takes out the copies a Web export makes of its files to send many at once
+/// (`content/packs.json`). The native player reads the files themselves.
+fn leave_out_web_packs(content: &Path, files: &mut BTreeMap<String, PathBuf>) -> Result<()> {
+    let index = content.join("packs.json");
+    if !index.is_file() {
+        return Ok(());
+    }
+    let plan: serde_json::Value = serde_json::from_slice(&fs::read(&index)?).with_context(|| format!("Reading {}", index.display()))?;
+    let packs = plan["packs"].as_array().context("content/packs.json has no list of packs")?;
+    for pack in packs {
+        let path = pack["path"].as_str().context("A pack in content/packs.json has no path")?;
+        files.remove(&format!("content/{path}"));
+    }
+    files.remove("content/packs.json");
+    Ok(())
+}
+
 /// Each content file in its delivery group. Bootstrap files and fonts are
 /// added to `startup`, and startup art and audio get groups of their own.
 fn bundle_groups(
@@ -118,6 +135,7 @@ pub fn export(package: &Path, requested_startup: &[String]) -> Result<serde_json
     let mut content_files = BTreeMap::new();
     files(&content, "content", &mut content_files)?;
     ensure!(content_files.contains_key("content/project.json"), "Missing content/project.json");
+    leave_out_web_packs(&content, &mut content_files)?;
     let mut startup: BTreeSet<_> = requested_startup.iter().cloned().collect();
     for name in &startup {
         ensure!(content_files.contains_key(name), "Startup file is absent from this export: {name}");
@@ -185,5 +203,23 @@ mod tests {
         }
         assert!(export(root, &["content/missing.png".into()]).is_err());
         assert_eq!(revised, read());
+    }
+
+    #[test]
+    fn the_packs_of_a_web_export_stay_out_of_the_native_bundles() {
+        let package = tempfile::tempdir().unwrap();
+        let root = package.path();
+        fs::create_dir_all(root.join("content/packs")).unwrap();
+        for name in ["project.json", "menu.png", "packs/start.bin"] {
+            fs::write(root.join("content").join(name), name).unwrap();
+        }
+        let plan = r#"{"version":1,"packs":[{"path":"packs/start.bin","bytes":15,"files":[["menu.png",0,8]]}]}"#;
+        fs::write(root.join("content/packs.json"), plan).unwrap();
+        export(root, &[]).unwrap();
+        let bytes = fs::read(root.join("unone-bundles/manifest.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let paths: Vec<_> = manifest["paths"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(paths, ["content/menu.png", "content/project.json"]);
+        assert_eq!(manifest["startup"], serde_json::json!(["content/project.json"]));
     }
 }
