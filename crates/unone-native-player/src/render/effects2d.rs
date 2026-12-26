@@ -10,7 +10,7 @@ use unone_shader::{Draw, FX_SHARED_BYTES, FX_TABLE_WIDTH, FxDefines};
 
 use super::{
     Gpu, R, Stats,
-    programs::{Blend, Look, Programs, Retained, Shape, cutoff},
+    programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
     scene2d::{Frame, Item, Kind, Order},
     textures::Sampling,
 };
@@ -127,11 +127,12 @@ impl Effects2d {
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         let Some(wire) = &s.fx_draw else { return Ok(()) };
         self.sync(s, wire, frame)?;
-        for (index, part) in self.parts.iter().enumerate() {
-            let [first, count] = [self.members[2 * part.kind] as u32, self.members[2 * part.kind + 1] as u32];
+        // A kind's programs are built from the moment the scene has it, so that a hit does not wait for them: beside the
+        // frames, for a game's first picture does not wait for them either.
+        let mut wanted = Vec::with_capacity(self.parts.len());
+        for part in &self.parts {
             let m = &part.definition.material;
             let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
-            let material = material.transpose()?;
             let look = Look {
                 shape: Shape::Effect(part.defines),
                 material: m.shader.clone(),
@@ -139,11 +140,16 @@ impl Effects2d {
                 double_sided: m.double_sided,
                 depth: true,
             };
-            // Built before its first piece, so that a hit does not wait for its program.
-            let pipeline = frame.programs.pipeline(&look, material)?;
-            if count == 0 {
+            wanted.push(Wanted { look, material: material.transpose()?, seen: self.members[2 * part.kind + 1] > 0. });
+        }
+        frame.programs.build_ahead(&wanted)?;
+        for ((index, part), Wanted { look, material, seen }) in self.parts.iter().enumerate().zip(wanted) {
+            if !seen {
                 continue;
             }
+            let [first, count] = [self.members[2 * part.kind] as u32, self.members[2 * part.kind + 1] as u32];
+            let m = &part.definition.material;
+            let pipeline = frame.programs.pipeline(&look, material)?;
             let texture = part.definition.texture.as_deref();
             if texture.is_some_and(|id| frame.textures.coming(id)) {
                 continue;

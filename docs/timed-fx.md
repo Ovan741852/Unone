@@ -638,6 +638,10 @@ api.fx.finish(hero.aura)
   waits for it in that draw. Direct3D (Windows) takes 0.2 to 1 s for a
   program: the vertex shader reads the channels at one place, as a driver
   that inlines copies every call.
+- **Native player.** The same, on threads beside the frames: a part's program
+  is built from the moment the scene has its kind, a few at a time, and the
+  game's first picture does not wait for them. A part drawn before its program
+  is ready waits for it in that frame.
 - **Headless runs and tests.** Pieces are evaluated on the CPU only when read
   (`sample`). Observations carry each kind's alive count and a hash of its
   pieces' inputs, so replay and refactor checks cover effects.
