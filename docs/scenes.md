@@ -8,7 +8,13 @@ Also searched as: loading screen between menu and level, scene bundles, player.s
 
 ## Choose what travels together
 
-Put `player.scenes.json` beside `project.unone.json`. Keep only one loading plan. Remove
+| Where you list it | How it travels on Web | When it enters memory |
+| --- | --- | --- |
+| `loose` | One request per file | Pass chosen IDs in `assets` during play. |
+| A scene's `fetch` | One background pack per bundle, split for large sets | Pass chosen IDs in `assets` during play. Downloading alone holds nothing. |
+| A scene's `bundles` | Start or scene packs | The scene loads and holds the whole bundle. |
+
+Put [`player.scenes.json`](scenes.schema.json) beside `project.unone.json`. Keep only one loading plan. Remove
 `player.image-assets.json` when switching to scenes. This example assumes the IDs are in the asset manifest.
 
 ```json
@@ -16,14 +22,14 @@ Put `player.scenes.json` beside `project.unone.json`. Keep only one loading plan
   "version": 1,
   "bundles": {
     "shared": ["texture://ui/atlas", "data://words/*"],
-    "beach": ["texture://mesh/palm", "data://mesh/palm", "audio://wild"]
+    "beach": ["texture://mesh/palm", "data://mesh/palm", "audio://wild"],
+    "cars": ["texture://cars/*", "data://cars/*"]
   },
   "scenes": {
-    "menu": {"bundles": ["shared"], "next": ["race"]},
+    "menu": {"bundles": ["shared"], "next": ["race"], "fetch": ["cars"]},
     "race": {"bundles": ["shared", "beach"], "next": ["menu"]}
   },
   "start": "menu",
-  "loose": ["texture://cars/*", "data://cars/*"],
   "budget": {"max_bytes": 134217728, "max_entries": 256}
 }
 ```
@@ -32,9 +38,10 @@ Put `player.scenes.json` beside `project.unone.json`. Keep only one loading plan
   Avoid one bundle with everything. The first scene would pay for every level and keep it in memory.
 - Name declared `texture2d`, `audio` and `data` assets. A single final `*` expands a prefix in sorted
   ID order. Unknown names, empty matches and unknown fields fail export.
-- Use `loose` for a choice made during play, such as the cars in this race. List the options here
-  and pass only the chosen IDs to `open`. The player can stream individual pictures and request
-  binary data. Give sounds a named bundle. The player's `streamable` list only accepts textures.
+- Choose `loose` for rare choices where downloading the other options would waste bandwidth.
+  For choices used across many races, list the bundle in `fetch` once. Its pictures and binary
+  data are selectable without repeating them in `loose`. Sounds still need a named group.
+  A different scene may list the same bundle in `bundles` to hold all of it.
 - `next` lists likely destinations in order. It does not limit where the game can go.
   Leave it out if the destination is hard to predict or memory is tight.
 
@@ -100,6 +107,10 @@ waiting. Ignore taps while `busy()` is true, apart from a cancel or retry contro
    This does not enter the scene. Both calls also take `bundles={"shop"}`: whole bundles for this
    change alone, for what depends on a save. A returning player can then wait for what stands in
    front of him and get the rest once the scene is open. A slow connection can still leave work for the cover.
+5. After the cover clears and the warm queue finishes, the controller sends the scene's `fetch`
+   list. Call `scenes.fetch({bundles={"cars"}})` to make that choice from a save instead.
+   Keep calling `update`. The hint goes out on an idle update and never adds work to `status()`.
+   Nothing calls `assets.request`, creates an owner or decodes a picture until something needs it.
 
 ## Export and memory
 
@@ -123,7 +134,7 @@ manifest settings. The CLI never rewrites the source manifest.
 
 The export report gives file bytes by kind, estimated decoded picture bytes (width times height
 times four) and a warning for each scene over budget. Allow room for the startup pictures the
-player keeps, the active scene, loose choices and anything fetched ahead. A required startup
+player keeps, the active scene, individual choices and scenes warmed by `next`. A required startup
 set over budget can prevent the player from starting. One owner can hold up to 4,096 selectors.
 The host can report 128 changes per tick, so large sets take several ticks.
 
@@ -137,8 +148,26 @@ keep files or decoded pixels. A return trip can reuse kept files. See
 Both Web exports group files to save requests. The page starts `content/packs/start.bin`
 with the manifests. It contains production bytecode, eager data, `scenes.json`, the pictures
 in `image_start` and the start bundles' sounds, in that order. Each file is usable as soon
-as its bytes arrive. Other bundles get a pack each. Loose files and files shared by those
-bundles stay single. No pack repeats a start file or holds just one file.
+as its bytes arrive. Other held bundles get their files next. Loose files
+and files shared between held bundles normally stay single. A fetch list does not turn
+another bundle's private files into shared files. It uses existing packs for overlaps and
+packs the remaining physical files once, splitting after about 4 MiB at a file boundary.
+A background part can contain a single file, including a large final file.
+
+The Web player starts one low-priority part at a time when foreground work is quiet.
+Hidden or offline pages defer new parts. Before a background part starts, an immediate
+request goes straight to the individual file. During transfer an urgent request can race
+the stream after half a second (three seconds for an ordinary pack). Complete files survive a broken stream. Ask again to retry
+the pack, or request a missing member normally. No download result goes back to the simulation.
+
+The player keeps complete background files as Blobs, which the browser can store on disk.
+Every read gets a fresh response, even after releasing the picture or deferred data.
+The oldest arrivals leave first above 64 MiB. Set `fetch_keep_bytes` in `player.presentation.json`
+to change this limit (0 disables background downloads, maximum 256 MiB). Evicted files can
+still load individually. The picture file cache and decoded picture budget are separate.
+See `export.json` under `fetch` for each declared download's file count, bytes and KB (1024 bytes).
+Overlapping hints can name the same pack. Inspect `window.unonePlayerPerformance.snapshot().packs.fetch`
+for retained files, bytes and each part's state. These diagnostics are only on the player.
 
 Four or more sounds that load automatically after the first frame travel in separate packs,
 split after about 1 MiB. The first request for a file starts its pack. A sound needed right
@@ -150,7 +179,10 @@ The phone app and the fallback path still need the original files. Each pack add
 copy of its files to the package, plus a small index in `content/packs.json`. See `packs`
 in `export.json` for the files and byte counts. Set `"packs": false` in `player.scenes.json`
 to keep the old loading behaviour when package size matters more than request count.
-Native exports always use single files.
+Native and App players ignore download hints and use local files. Without packs or on a host
+without the hint API, selected files still load on demand. Existing copies of `scenes.luau` can
+read the generated list of individual choices. Copy the new module and use an updated Web
+runtime to enable background hints.
 
 ## Source runs and replays
 

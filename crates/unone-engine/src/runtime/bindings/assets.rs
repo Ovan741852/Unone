@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn assets(ns: &Namespace<'_, Ungated>, loaders: Loaders) -> mlua::Result<()> {
     ns.unmigrated("load", loaders.load)?;
+    ns.change("fetchBundle", |sim, name: String| sim.image_groups_mut().fetch_bundle(&name).map_err(mlua::Error::RuntimeError))?;
     ns.change("request", |sim, id: String| sim.data_assets_mut().deferred.request(&id).map_err(mlua::Error::RuntimeError))?;
     ns.change("release", |sim, id: String| sim.data_assets_mut().deferred.release(&id).map_err(mlua::Error::RuntimeError))?;
     ns.read("status", |sim, id: String| sim.data_assets().deferred.status(&id).map(DeferredStatus).map_err(mlua::Error::RuntimeError))?;

@@ -3,11 +3,16 @@
 use serde_json::Value;
 
 pub const SCHEMA_NAMES: &[&str] = &[
-    "ui", "project", "scene", "test", "asset", "bundle", "particle", "shader", "mesh", "heightfield", "heightfield-patch", "input",
-    "host-project", "developer", "preview-request", "debug-control", "debug-tab", "body3d", "ray3d", "cast3d", "overlap3d", "joint3d",
+    "ui", "project", "scene", "scenes", "test", "asset", "bundle", "particle", "shader", "mesh", "heightfield", "heightfield-patch",
+    "input", "host-project", "developer", "preview-request", "debug-control", "debug-tab", "body3d", "ray3d", "cast3d", "overlap3d",
+    "joint3d",
 ];
 
 pub fn contract_schema(name: &str) -> Option<Value> {
+    // The scene loading declaration is validated by the bundled JS compiler.
+    if name == "scenes" {
+        return Some(serde_json::from_str(include_str!("../../../docs/scenes.schema.json")).expect("scene loading schema"));
+    }
     let schema = match name {
         "ui" => schemars::schema_for!(crate::ui::RawUiTree),
         "project" => schemars::schema_for!(crate::ProjectConfig),

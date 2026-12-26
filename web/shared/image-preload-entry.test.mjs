@@ -9,7 +9,7 @@ import {createStartupScreen} from './startup-screen.mjs';
 import {createImageGroupHost} from './image-group-host.mjs';
 import {createContentPacks} from './content-packs.mjs';
 import {createImageFiles} from './image-files.mjs';
-import {fetchProjectData} from './load-project.js';
+import {fetchContentBytes,fetchProjectData} from './load-project.js';
 
 const encoder=new TextEncoder(),MAX=1024*1024;
 const ID='texture://shared',URL_TEXT='https://player.invalid/releases/'+'a'.repeat(64)+'/content/image-assets.json';
@@ -174,4 +174,39 @@ test('actual start shares the page stream with data and pictures and stops at im
  await assert.rejects(h.start(),/expected-core-boundary/);
  assert.deepEqual(requests,[]);assert.deepEqual(c.unoneContent,{});
  assert.equal(c.metrics.packs.files_from_packs,2);c.packs.stop();
+});
+
+test('the player reads released pictures and deferred data twice from one background download',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const plan={version:1,groups:{cars:[ID]},streamable:[ID],startup:[],dimensions:{[ID]:{format:'png',width:2,height:2}}};
+ const h=host({reply:response([encoder.encode(JSON.stringify(plan))])}),c=h.context,requests=[];
+ const index={version:1,packs:[{path:'packs/cars.bin',background:true,fetch:['cars'],bytes:5,files:[['shared.png',0,3],['car.bin',3,2]]}]};
+ c.unoneContent={'content/packs.json':Promise.resolve(Response.json(index))};
+ const json=c.json;
+ c.json=path=>path==='content/presentation.json'?{image_keep_bytes:1024,image_ahead:'order',fetch_keep_bytes:10}:json(path);
+ let read,decoded=0;
+ Object.assign(c,{fetchContentBytes,audio:null,metrics:{},performance,host:{},localStorage:{getItem:()=>null},canvas:{clientWidth:1,clientHeight:1},
+  fitStage(){},physicalViewport:()=>[1,1],readSafeArea:()=>null,createPresentationInterpolator(){},sessionSeed:()=>1,
+  resizeStageViewport(){},renderExtensions(){},adoptStartupRenderer:()=>({}),disposeRenderer(){},createSpriteResourceHost:()=>({acceptSnapshot(){}}),
+  createAudioPlayback:()=>null,simulatesAhead:()=>false,assetUrl:a=>c.document.baseURI+'content/'+a.source,
+  createContentPacks:options=>createContentPacks({...options,fetchImpl:async url=>{requests.push(String(url));return new Response('abcde');}}),
+  createImageFiles:options=>createImageFiles({...options,createUrl:blob=>'blob:'+blob.size,revokeUrl(){}}),
+  createImageAssetBroker:(catalog,options)=>images.createImageAssetBroker(catalog,{...options,unusedMaxEntries:0,
+   loadImage:async file=>{assert.equal(file,'blob:3');decoded++;return {width:2,height:2};}}),
+  createRuntimeBackend:options=>{read=options.readDeferredSource;return {kind:'main',request:()=>({world:{},image_group_plan:{revision:1,groups:{},fetch:['cars']}})};},
+  acceptSnapshot(value){c.snapshot=value;c.imageGroupHost.acceptSnapshot(value);},
+ });
+ c.document.body={dataset:{}};
+ await h.start();t.mock.timers.tick(100);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(c.metrics.packs.fetch.bytes,5);assert.equal(c.metrics.packs.fetch.max_bytes,10);
+ assert.equal(decoded,0);assert.equal(c.imageGroupHost.report().held,0);
+ for(let i=0;i<2;i++){
+  await c.imageAssets.groups.load(ID);
+  assert.deepEqual([...(await read('car.bin'))],[100,101]);
+  c.imageAssets.groups.unload(ID);
+  assert.equal(c.imageAssets.report().resident_entries,0);
+  assert.equal(c.imageAssets.report().files.bytes,0);
+ }
+ assert.equal(decoded,2);assert.deepEqual(requests,[c.document.baseURI+'content/packs/cars.bin']);
+ c.imageAssets.dispose();c.packs.stop();
 });

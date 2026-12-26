@@ -123,6 +123,17 @@ pub fn web_export(
     let generation = seal_web_generation(export.files, &index)?;
     let mut report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
     if let Some(index) = packs {
+        let mut totals = std::collections::BTreeMap::new();
+        for row in index["packs"].as_array().unwrap() {
+            for name in row["fetch"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let (files, bytes) = totals.entry(name).or_insert((0usize, 0u64));
+                *files += row["files"].as_array().unwrap().len();
+                *bytes += row["bytes"].as_u64().unwrap();
+            }
+        }
+        for (name, (files, bytes)) in totals {
+            report["fetch"][name] = json!({"files":files, "bytes":bytes, "kb":bytes as f64 / 1024.0});
+        }
         report["packs"] = index["packs"].clone();
     }
     // All validation and reads finish first. Remove only our newly created tree on write failure.
@@ -1163,7 +1174,9 @@ mod tests {
             fs::write(runtime.join("runtime.json"), descriptor.to_string()).unwrap();
             let out = dir.path().join(development.to_string());
             let report = export_and_verify(&project, &out, &runtime, development, &repo);
-            assert_eq!(report["scenes"]["race"]["bytes"]["data"], 1);
+            assert_eq!(report["scenes"]["race"]["bytes"]["data"], 0);
+            assert_eq!(report["fetch"]["routes"]["files"], 2);
+            assert!(report["fetch"]["routes"]["kb"].as_f64().unwrap() > 0.0);
             assert_eq!(report["scenes"]["menu"]["decoded_bytes"], 640 * 360 * 4);
             assert!(report["first_pictures"]["reason"].as_str().unwrap().contains("player.scenes.json"));
             assert!(image_plan_warning(&report).is_none());
@@ -1181,11 +1194,11 @@ mod tests {
             let read = |path: &str| serde_json::from_slice::<Value>(&fs::read(release.join(path)).unwrap()).unwrap();
             let p = read("content/project.json");
             assert_eq!(p["image_streams"], json!(["texture://coast"]));
-            assert_eq!(p["image_groups"], json!(["coast", "garage"]));
+            assert_eq!(p["image_groups"], json!(["coast", "garage", "routes"]));
             assert_eq!(p["data_assets"][1]["id"], "data://unone/scenes");
             let presentation = read("content/presentation.json");
             assert_eq!(presentation["image_start"], json!(["texture://garage"]));
-            assert_eq!(presentation["image_order"], json!(["texture://garage", "texture://coast"]));
+            assert_eq!(presentation["image_order"], json!(["texture://garage"]));
             assert_eq!(presentation["image_keep_bytes"], 32 << 20);
             assert_eq!(presentation["image_ahead"], "order");
             let index = read("content/packs.json");
@@ -1195,7 +1208,10 @@ mod tests {
             start.extend(["scenes.json", "garage.png"]);
             let packs = index["packs"].as_array().unwrap();
             assert_eq!(packs.len(), 2);
-            for (row, (path, names)) in packs.iter().zip([("packs/start.bin", start), ("packs/coast.bin", vec!["length.bin", "beep.wav"])])
+            assert_eq!(packs[1]["background"], true);
+            assert_eq!(packs[1]["fetch"], json!(["routes"]));
+            for (row, (path, names)) in
+                packs.iter().zip([("packs/start.bin", start), ("packs/routes.bin", vec!["coast.png", "length.bin"])])
             {
                 assert_eq!(row["path"], path);
                 let mut bytes = Vec::new();

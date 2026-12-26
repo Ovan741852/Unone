@@ -4,17 +4,15 @@
     "garage": [
       "texture://garage"
     ],
-    "coast": [
-      "texture://coast",
-      "data://track/*",
-      "audio://beep"
-    ]
+    "coast": ["audio://beep"],
+    "routes": ["texture://coast", "data://track/*"]
   },
   "scenes": {
     "menu": {
       "bundles": [
         "garage"
       ],
+      "fetch": ["routes"],
       "next": [
         "race"
       ]
@@ -28,8 +26,5 @@
       ]
     }
   },
-  "start": "menu",
-  "loose": [
-    "texture://coast"
-  ]
+  "start": "menu"
 }

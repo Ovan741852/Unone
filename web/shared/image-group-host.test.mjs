@@ -120,7 +120,7 @@ test('runtime core attaches the image group plan beside the world only when it c
  const world=()=>publish({world:{frame,instances3d:{}},observation_digest:'sha256:untouched'});
  module._unone_web_load_project=world;module._unone_web_set_instance_transport=world;module._unone_web_set_input_frame=()=>0;
  module._unone_web_tick=()=>{frame++;return world();};
- module._unone_web_image_groups_request=()=>{const request=JSON.parse(decoder.decode(module.HEAPU8.subarray(0,inputLength)));requests.push(request);return publish(request.after===revision?{revision}:{revision,groups:{town:'preload'}});};
+ module._unone_web_image_groups_request=()=>{const request=JSON.parse(decoder.decode(module.HEAPU8.subarray(0,inputLength)));requests.push(request);return publish(request.after===revision?{revision}:{revision,groups:{town:'preload'},...(revision===2?{fetch:['map']}:{})});};
  const core=createRuntimeCore(module);
  const first=await core.execute({kind:'load',payload:{config:{}}});
  assert.deepEqual(first.image_group_plan,{revision:1,groups:{town:'preload'}});
@@ -129,6 +129,10 @@ test('runtime core attaches the image group plan beside the world only when it c
  assert.equal(second.image_group_plan,undefined);
  revision=2;const third=await core.execute({kind:'tick',input:{actions:{}}});
  assert.equal(third.image_group_plan.revision,2);
+ const hints=[],host=createImageGroupHost({getGroups:()=>({preload(){}}),fetchBundle:name=>hints.push(name)});
+ host.acceptSnapshot(third);host.acceptSnapshot(third);
+ assert.deepEqual(hints,['map']);assert.equal(host.report().held,1);
+ assert.equal(third.world.fetch,undefined);
  assert.deepEqual(requests,[{kind:'plan',after:null},{kind:'plan',after:1},{kind:'plan',after:1}]);
  core.close();
 });

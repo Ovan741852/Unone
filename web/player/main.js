@@ -398,10 +398,12 @@ async function start(){
  if(startupAbort.signal.aborted)throw startupCancelled();
  startupScreen.complete('content');withCatalog(project,assets);projectPayload=project;uiAssetManifest=assets;
  warmStartup(presentation);
+ let starting=true,readingData=0;
  const index=packing&&await packing;
  if(startupAbort.signal.aborted)throw startupCancelled();
  if(index){
-  try{packs=createContentPacks({index,baseURI:document.baseURI,early,assets:assets.assets});}
+  try{packs=createContentPacks({index,baseURI:document.baseURI,early,assets:assets.assets,fetchKeepBytes:presentation.fetch_keep_bytes,
+   busy:()=>starting||readingData>0||imageGroupHost?.busy()||imageAssets?.busy()||audio?.busy?.()});}
   catch(error){console.warn('CONTENT_PACK_INDEX_INVALID',error);}
  }
  if(packs){
@@ -419,10 +421,10 @@ async function start(){
  installKtx2Images(KTX2_IMAGE_SUPPORT);
  const ids=presentation.image_ahead==='order'?[]:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id);
  const direct=hasStart?[]:presentation.image_start;
- imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:assetUrl,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes||packs?createImageFiles({order:presentation.image_order,ids,direct,maxBytes:presentation.image_keep_bytes??0,urlFor,fetchImpl:packs?.fetch,urgent:packs?.urgent}):createImageAhead({order:presentation.image_order,urlFor})});
+ imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:assetUrl,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes||packs?createImageFiles({order:presentation.image_order,ids,direct,maxBytes:presentation.image_keep_bytes??0,urlFor,fetchImpl:packs?.fetch,urgent:packs?.urgent,packed:packs?.picture}):createImageAhead({order:presentation.image_order,urlFor})});
  const everyFile=presentation.load_all_first?createLoadAllFirst({pictures:everyPicture(presentation,assets),loadPicture:id=>imageAssets.fetchFile(id),sounds:project.config.systems?.audio===false?[]:assets.assets.filter(a=>a.kind==='audio'),soundUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,fetchImpl:packs?.fetch,signal:startupAbort.signal,onProgress:(done,total)=>startupScreen.progress('files',done,total)}):null;
  // Game requests (api.assets.groups) need a published plan; without one Core reports unsupported.
- if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
+ if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,fetchBundle:packs?.fetchBundle,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
  // Scene declarations own future render dependencies, including hidden sprites.
  // Prepare an explicitly bounded plan before simulation and the READY barrier.
  const preparation=await imageAssets.prepareScene(project.scene,{onProgress:({done,total})=>startupScreen.progress('images',done,total)});
@@ -443,7 +445,10 @@ async function start(){
  const requirePhysicalViewport=presentation.physical_input!==undefined||presentation.projected_raster==='upper_left_checked'||presentation.projected_material_profile!==undefined;
  startupScreen.start('runtime');
  backend=await createRuntimeBackend({kind,url:runtimeURL,jobPolicy:presentation.job_policy,spatialBackend:presentation.spatial_backend??'cpu',requirePhysicalViewport,
-  readDeferredSource:packs?(source,signal)=>fetchContentBytes(source,document.baseURI,packs.fetch,signal):undefined,
+  readDeferredSource:packs?async(source,signal)=>{
+   readingData++;
+   try{return await fetchContentBytes(source,document.baseURI,packs.fetch,signal);}finally{readingData--;}
+  }:undefined,
   // The player only presents: it skips the per-tick observation digest (?digest=1 keeps it for comparisons).
   observationDigest:new URLSearchParams(location.search).get('digest')==='1',
   // The page reads only the observation keys its presentation declares (its own host extensions);
@@ -485,6 +490,7 @@ async function start(){
  startupScreen.complete('audio');
  await finishStartup(presentation,kind);opened();
  if(!everyFile)imageAssets.startAhead();
+ starting=false;
 }
 // A canvas whose box has no size (collapsed mid-gesture, a pane still opening) maps pointers through the last box it
 // had, kept on the canvas (these functions also run on their own), so a release still lands as a release where the

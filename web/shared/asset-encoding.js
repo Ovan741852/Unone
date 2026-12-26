@@ -534,6 +534,7 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     // The latest preparation's background admission (image particles), settled: its frozen report, or null.
     deferredScene: () => deferredSettled,
     groups,
+    busy: () => running>0 || queue.length>0 || !!ahead?.busy?.(),
     startAhead: () => ahead?.start(),
     // The data the game needs to start is there and it is about to: the line is free for the pictures its first screens show.
     startAheadEarly: () => ahead?.startEarly?.(),

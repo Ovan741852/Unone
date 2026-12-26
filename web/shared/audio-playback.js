@@ -325,6 +325,7 @@ export async function createAudioPlayback({
     state.context.close?.();
   };
 
+  state.busy = () => decoding.size > 0;
   state.report = () => ({
     available: true,
     assets: state.buffers.size,

@@ -31,6 +31,11 @@ struct Pack {
     files: Vec<String>,
     #[serde(default)]
     later: bool,
+    bundle: Option<String>,
+    #[serde(default)]
+    background: bool,
+    #[serde(default)]
+    fetch: Vec<String>,
 }
 
 impl Scenes {
@@ -65,7 +70,7 @@ impl Scenes {
                     .extend(["script_bytecode", "script_module_bytecode"].map(|key| project[key]["source"].as_str()).into_iter().flatten());
             }
             paths.extend(pack.files.iter().map(String::as_str));
-            if paths.len() < 2 {
+            if paths.len() < 2 && pack.bundle.is_none() {
                 continue;
             }
             let path = format!("packs/{}.bin", pack.name);
@@ -77,6 +82,15 @@ impl Scenes {
                 bytes.extend_from_slice(data);
             }
             let mut row = json!({"path":path,"bytes":bytes.len(),"files":entries});
+            if let Some(bundle) = &pack.bundle {
+                row["bundle"] = json!(bundle);
+            }
+            if pack.background {
+                row["background"] = json!(true);
+            }
+            if !pack.fetch.is_empty() {
+                row["fetch"] = json!(pack.fetch);
+            }
             if pack.later {
                 row["later"] = json!(true);
             }

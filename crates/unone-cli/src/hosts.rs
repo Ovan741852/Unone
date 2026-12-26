@@ -564,6 +564,9 @@ mod tests {
     fn kept_picture_files_are_optional_and_bounded() {
         let read = |value| serde_json::from_value::<PresentationSettings>(value).unwrap();
         assert!(serde_json::to_value(read(json!({}))).unwrap().get("image_keep_bytes").is_none());
+        assert_eq!(serde_json::to_value(read(json!({"fetch_keep_bytes":0}))).unwrap()["fetch_keep_bytes"], 0);
+        let over = read(json!({"fetch_keep_bytes": (256 << 20) + 1}));
+        assert!(over.validate_renderer().unwrap_err().to_string().contains("FETCH_KEEP_BYTES_INVALID"));
         let kept = read(json!({"image_keep_bytes": 256 << 20}));
         kept.validate_renderer().unwrap();
         assert_eq!(serde_json::to_value(&kept).unwrap()["image_keep_bytes"], 256 << 20);

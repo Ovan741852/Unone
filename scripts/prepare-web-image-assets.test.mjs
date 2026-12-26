@@ -18,8 +18,8 @@ test('scene exports share the publisher format, including sounds, streams and he
  const resolve=()=>resolveScenes(input,manifest,files,f=>read(f.source));
  const canonical=fs.readFileSync(path.join(repo,'tests/fixtures/scene-image-assets.json'),'utf8');
  assert.equal(resolve().plan,canonical);
- const raw={version:1,groups:{coast:['texture://coast','audio://beep'],garage:['texture://garage']},startup:['garage'],
-  streamable:['texture://coast'],dimensions:Object.fromEntries(['coast','garage'].map(n=>['texture://'+n,{format:'png',width:640,height:360}]))};
+ const raw={version:1,groups:{coast:['audio://beep'],garage:['texture://garage'],routes:['texture://coast']},startup:['garage'],
+  streamable:['texture://coast'],dimensions:Object.fromEntries(['garage','coast'].map(n=>['texture://'+n,{format:'png',width:640,height:360}]))};
  assert.equal(JSON.stringify(validateImagePreloadPlan(raw,createAssetCatalog(manifest))),canonical);
  input.bundles.garage=['texture://*','texture://garage','data://track/length'];
  input.budget={max_entries:1};
@@ -35,6 +35,7 @@ test('scene declarations name bad references and use the plan validator for limi
  for(const [change,reason] of [
   [{typo:1},/typo/],[{start:'missing'},/missing/],[{version:2},/version/],[{packs:1},/packs/],
   [{scenes:{menu:{bundles:[],bad:true}}},/bad/],[{scenes:{menu:{bundles:[],next:['park']}}},/park/],
+  [{scenes:{menu:{bundles:[],fetch:['other']}}},/other/],[{scenes:{menu:{bundles:[],fetch:'a'}}},/menu.fetch/],
   [{scenes:{menu:{bundles:['other']}}},/other/],[{loose:['gone']},/gone/],[{loose:['a*']},/a\*/],
   [{loose:['ab*c']},/ab\*c/],[{budget:{max_bytes:0}},/budget/],[{budget:{bad:true}},/unknown/],
   [{bundles:{a:[],...Object.fromEntries(Array.from({length:128},(_,i)=>[i,[]]))}},/groups exceeds128/],
@@ -52,7 +53,7 @@ test('scene packs follow startup and bundle order, excluding loose, shared and s
  const result=resolve();
  assert.deepEqual(result.packs,[
   {name:'start',files:['eager','first','scenes.json','menu.png','icon.png','ding.wav','beep.wav']},
-  {name:'_A',files:['level.png','b','music.wav','a']},
+  {name:'_A',bundle:'../A',files:['level.png','b','music.wav','a']},
  ]);
  assert.deepEqual(resolve().packs,result.packs);
  const override=resolve({image_start:['level','icon']});
@@ -61,6 +62,30 @@ test('scene packs follow startup and bundle order, excluding loose, shared and s
  input.packs=false;
  const {packs,...without}=result;
  assert.deepEqual(resolve(),without);
+});
+test('fetch pools follow start and held packs, splitting physical files without making overlaps single',()=>{
+ const assets=['boot','shared','level','alias','a','b','c','d','e'].map(id=>({kind:'data',id,source:id}));
+ assets.push({kind:'texture2d',id:'car',source:'car.png'});
+ const files=Object.fromEntries(assets.map(a=>[a.source,{bytes:2<<20}]));
+ files.alias.shared='shared';
+ const input={version:1,start:'home',bundles:{boot:['boot'],cars:['boot','alias','a','b','c','d','e','car'],track:['shared','level'],more:['c','d']},
+  scenes:{home:{bundles:['boot'],fetch:['cars','more','cars']},race:{bundles:['track']}}};
+ const resolve=()=>resolveScenes(input,{assets},files,()=>png());
+ const r=resolve();
+ assert.deepEqual(r.packs.map(p=>p.files),[['boot','scenes.json'],['shared','level'],['a','b'],['c','d'],['e','car.png']]);
+ assert.deepEqual(r.packs[3].fetch,['cars','more']);
+ assert.equal(new Set(r.packs.map(p=>p.name)).size,r.packs.length);
+ assert.deepEqual(r.declaration.scenes.home.fetch,['cars','more']);
+ assert.deepEqual(r.declaration.loose,input.bundles.cars);
+ assert.deepEqual(JSON.parse(r.plan).streamable,['car']);
+ assert.deepEqual(r.image_order,[]);
+ assert.equal(r.report.home.bytes.data,2<<20);
+ input.scenes.race.fetch=['track'];
+ assert.deepEqual(resolve().packs[1].fetch,['cars','track']);
+ input.packs=false;
+ const off=resolve();
+ assert.equal(off.packs,undefined);assert.deepEqual(off.declaration.loose.includes('car'),true);
+ assert.deepEqual(JSON.parse(off.plan).streamable,['car']);
 });
 test('only four or more automatic sounds are packed, in manifest order, splitting after a MiB',()=>{
  const input={version:1,start:'one',scenes:{one:{bundles:[]}},bundles:{sounds:['group']}};

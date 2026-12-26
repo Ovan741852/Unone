@@ -234,11 +234,11 @@ assert(shade==0 and not paced.busy())
 paced.open("a")
 paced.update(0)
 assert(paced.current()=="a" and not paced.busy())
-assert(not pcall(paced.open,"b",{close=-1}))
+assert(not pcall(paced.open,"b",{close=-1} :: Scenes.Options))
 
 -- A change can wait for more bundles than its scene names; the next one lets go of them.
 local need: {[string]: string}, received: {[string]: string} = {}, {}
-local yard={start="a",bundles={ground={},shop={"data://shelf"},far={}},deferred={"data://shelf"},scenes={a={bundles={"ground"}},b={bundles={"ground","far"}}}}
+local yard: Scenes.Declaration={start="a",bundles={ground={},shop={"data://shelf"},far={}},deferred={"data://shelf"},scenes={a={bundles={"ground"}},b={bundles={"ground","far"}}}}
 local more=Scenes.create({assets={
 	load=function() end,request=function(id: string) received[id]="loading" end,release=function(id: string) received[id]=nil end,
 	status=function(id: string) return {state=received[id]} end,
@@ -259,5 +259,37 @@ more.update(0.1)
 more.open("b")
 more.update(0.1)
 assert(more.current()=="b" and not need.shop and not received["data://shelf"])
-assert(not pcall(more.open,"b",{bundles={"nowhere"}}))
+assert(not pcall(more.open,"b",{bundles={"nowhere"}} :: Scenes.Options))
+-- A hint has no owner, deferred request or receipt. Only selected members do.
+local hints: {string} = {}
+local pools: Scenes.Declaration = {
+	start="a", bundles={warm={}, cars={"texture://blue","data://blue"}, saved={"texture://red"}},
+	scenes={a={bundles={},next={"b"},fetch={"cars"}},b={bundles={"warm"}}},
+}
+local fake = table.clone(api.assets) :: any
+fake.fetchBundle = function(name: string) table.insert(hints,name) end
+local download=Scenes.create({assets=fake},{cover=false,close=0,open=0},pools)
+download.open("a")
+download.update(0)
+download.fetch({bundles={"saved"}})
+download.update(0)
+assert(not hints[1] and not download.busy() and desired.warm=="preload")
+rows.warm="ready"
+download.update(0)
+assert(table.concat(hints,",")=="saved,cars" and download.status().total==0)
+assert(not desired.cars and not desired.saved and not state["data://blue"])
+download.prepare("b",{assets={"texture://red"}})
+download.update(0)
+assert(desired["texture://red"]=="preload")
+download.open("b",{assets={"texture://blue","data://blue"}})
+download.update(0)
+assert(download.status().total==3 and desired["texture://blue"]=="load" and api.assets.status("data://blue").state=="loading")
+assert(not pcall(download.fetch,{bundles={"unknown"}} :: Scenes.FetchOptions))
+local legacy=Scenes.create(api,{cover=false},pools)
+legacy.open("a")
+legacy.update(0)
+legacy.fetch({bundles={"saved"}})
+legacy.update(0)
+legacy.update(0)
+assert(not legacy.busy() and #hints==2)
 print("scene transitions passed")

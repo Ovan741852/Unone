@@ -9,7 +9,7 @@ const validName=name=>typeof name==='string'&&name.length>0&&encoder.encode(name
 const message=error=>String(error?.message??error).slice(0,MAX_ERROR_CHARS)||'IMAGE_ASSET_GROUP_FAILED';
 const count=value=>Number.isSafeInteger(value)&&value>=0?value:0;
 
-export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=[],getAudio=()=>null}={}){
+export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=[],getAudio=()=>null,fetchBundle}={}){
  if(typeof getGroups!=='function')throw Error('IMAGE_GROUP_HOST_INVALID');
  const streamIds=new Set(streamable);
  let revision=-1,closed=false,issued=0;
@@ -36,7 +36,7 @@ export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=
  function claims(){const groups=getGroups();return groups?.forOwner?.(owner)??groups;}
  function acceptPlan(plan){
   if(closed||plan===undefined)return;
-  if(!plan||typeof plan!=='object'||!Number.isSafeInteger(plan.revision)||plan.revision<0||Object.keys(plan).some(key=>!['revision','groups','retries'].includes(key))
+  if(!plan||typeof plan!=='object'||!Number.isSafeInteger(plan.revision)||plan.revision<0||Object.keys(plan).some(key=>!['revision','groups','retries','fetch'].includes(key))
    ||!plan.groups||typeof plan.groups!=='object'||Array.isArray(plan.groups))throw Error('IMAGE_GROUP_PLAN_INVALID');
   const wanted=Object.entries(plan.groups);
   const retries=plan.retries===undefined?[]:plan.retries;
@@ -45,6 +45,7 @@ export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=
   if(retrySet.size!==retries.length||wanted.length>MAX_HELD_SELECTORS||
      wanted.filter(([name])=>!streamIds.has(name)).length>MAX_GROUPS||
      wanted.some(([name,mode])=>(!streamIds.has(name)&&!validName(name))||(mode!=='preload'&&mode!=='load')))throw Error('IMAGE_GROUP_PLAN_INVALID');
+  if(plan.fetch!==undefined&&(!Array.isArray(plan.fetch)||plan.fetch.length>MAX_GROUPS||plan.fetch.some(name=>!validName(name))))throw Error('IMAGE_GROUP_PLAN_INVALID');
   if(plan.revision<=revision)return;
   revision=plan.revision;
   const groups=claims();
@@ -69,6 +70,7 @@ export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=
    reported.set(name,{released:{name,state:'unloaded',total:count(total),ready:0,bytes:0}});
   }
   holdSounds();
+  for(const name of plan.fetch??[])fetchBundle?.(name);
  }
  function receipt(name){
   const failed=failures.get(name);
@@ -119,6 +121,7 @@ export function createImageGroupHost({getGroups,streamable=[],sounds={},startup=
  return Object.freeze({
   acceptSnapshot(snapshot){if(!closed)acceptPlan(snapshot?.image_group_plan);},
   leaseInput,commitInput,reset,
+  busy(){for(const name of held.keys())if(!admitted.has(name)||admitted.get(name).state==='loading')return true;return false;},
   close(){if(closed)return;reset();closed=true;},
   report:()=>Object.freeze({closed,revision,held:held.size,reported:reported.size,failures:failures.size}),
  });

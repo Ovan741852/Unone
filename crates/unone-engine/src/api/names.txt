@@ -3,6 +3,7 @@ animation.stop
 application.presenting
 application.requestQuit
 application.setEscapeBehavior
+assets.fetchBundle
 assets.groups.load
 assets.groups.owners
 assets.groups.preload

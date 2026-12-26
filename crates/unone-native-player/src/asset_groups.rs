@@ -242,7 +242,7 @@ mod tests {
     fn plan(revision: u64, names: &[&str], retries: &[&str]) -> ImageGroupPlanUpdate {
         ImageGroupPlanUpdate {
             revision, groups: Some(names.iter().map(|name| ((*name).to_owned(), Load)).collect()),
-            retries: retries.iter().map(|name| (*name).to_owned()).collect(),
+            fetch: vec![], retries: retries.iter().map(|name| (*name).to_owned()).collect(),
         }
     }
     /// Frames until nothing is missing, with what was uploaded.

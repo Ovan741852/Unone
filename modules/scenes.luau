@@ -17,11 +17,12 @@ type Host = {
 	read ui: {read setRoot: (Cover) -> boolean}?,
 }
 export type Declaration = {
-	start: string, scenes: {[string]: {bundles: {string}, next: {string}?}},
+	start: string, scenes: {[string]: {bundles: {string}, next: {string}?, fetch: {string}?}},
 	bundles: {[string]: {string}}, loose: {string}?, data: {string}?, deferred: {string}?,
 }
 -- bundles: more of them for this change alone, for what depends on a save or on where somebody comes from.
 -- close, open: seconds for this change alone, in place of the ones given to create.
+export type FetchOptions = {bundles: {string}}
 export type Options = {assets: {string}?, bundles: {string}?, with: any?, close: number?, open: number?}
 type Config = {
 	enter: {[string]: (Options) -> ()}?, build: {[string]: (Options) -> boolean}?,
@@ -46,6 +47,18 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	for _, id in plan.deferred or {} do deferred[id] = true end
 	local function isData(id: string): boolean
 		return dataIds[id] or deferred[id] or (not plan.data and string.sub(id, 1, 7) == "data://")
+	end
+	-- Older hosts reject unknown API members on lookup.
+	local hint = rawget(assets :: any, "fetchBundle") :: ((string) -> ())?
+	local function choices(name: string)
+		local ids = assert(plan.bundles[name], "unknown bundle " .. name)
+		if not given then return end
+		for _, id in ids do
+			if isData(id) or string.sub(id, 1, 8) ~= "audio://" then loose[id] = true end
+		end
+	end
+	for _, scene in plan.scenes do
+		for _, name in scene.fetch or {} do choices(name) end
 	end
 	local headless = false
 	if given then
@@ -160,6 +173,21 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	local current: string?, target: Need? = nil, nil
 	local queue: {Need} = {}
 	local ahead = 1
+	local pending: {string} = {}
+	local automatic: {string}? = nil
+	local function fetch(options: FetchOptions)
+		for _, name in options.bundles do
+			choices(name)
+			if hint and not headless and not table.find(pending, name) then table.insert(pending, name) end
+		end
+	end
+	local function send()
+		if automatic then fetch({bundles=automatic}); automatic = nil end
+		if hint then
+			for _, name in pending do hint(name) end
+		end
+		table.clear(pending)
+	end
 	local warming, crowded = false, false
 	local failing = 0
 	local progress: Progress = {ready=0, total=0, stuck=false}
@@ -185,14 +213,17 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 		target, phase, elapsed, started = nextScene, "closing", 0, false
 		progress = {ready=0, total=nextScene.total, stuck=false}
 		table.clear(queue)
-		ahead, warming = 1, false
+		ahead, warming, automatic = 1, false, nil
 	end
 	local function prepare(name: string, options: Options?)
 		table.insert(queue, need(name, options))
 	end
 	local function update(dt: number)
 		local t = target
-		if not t and not queue[ahead] then return end
+		if not t and not queue[ahead] then
+			if pending[1] then send() end
+			return
+		end
 		clock += dt
 		table.clear(fresh)
 		if not t then
@@ -208,7 +239,11 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			if done or failing >= 15 then
 				ahead += 1
 				warming, failing = false, 0
-				if not queue[ahead] then table.clear(queue); ahead = 1 end
+				if not queue[ahead] then
+					table.clear(queue)
+					ahead = 1
+					send()
+				end
 			end
 			return
 		end
@@ -266,10 +301,12 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 		if k > 0 or covered then cover(k, name) end
 		if k == 0 and target == t then
 			target, phase, progress.stuck = nil, "idle", false
+			automatic = plan.scenes[name].fetch
+			if not queue[ahead] then send() end
 		end
 	end
 	return {
-		open=go, prepare=prepare, update=update,
+		open=go, prepare=prepare, fetch=fetch, update=update,
 		current=function() return current end,
 		coming=function() return if target then target.name else nil end,
 		busy=function() return target ~= nil end,

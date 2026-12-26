@@ -10,8 +10,8 @@ export const IMAGE_FILES_EARLY_TASKS=16;
 const blobs=new Map();
 export const imageFileBlob=url=>blobs.get(url)??null;
 function makeUrl(blob){const url=URL.createObjectURL(blob);blobs.set(url,blob);return url;}
-/** @param {{order?:string[],ids?:Iterable<string>,direct?:Iterable<string>,maxBytes:number,urlFor:(id:string)=>Promise<string>,fetchImpl?:Function,urgent?:Function,fetchFile?:Function,createUrl?:Function,revokeUrl?:Function,tasks?:number}} options */
-export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetchImpl=globalThis.fetch,urgent,fetchFile=(url,options)=>fetchBlob(url,options,fetchImpl),tasks=IMAGE_FILES_TASKS,
+/** @param {{order?:string[],ids?:Iterable<string>,direct?:Iterable<string>,maxBytes:number,urlFor:(id:string)=>Promise<string>,fetchImpl?:Function,urgent?:Function,packed?:Function,fetchFile?:Function,createUrl?:Function,revokeUrl?:Function,tasks?:number}} options */
+export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetchImpl=globalThis.fetch,urgent,packed,fetchFile=(url,options)=>fetchBlob(url,options,fetchImpl),tasks=IMAGE_FILES_TASKS,
  createUrl=makeUrl,revokeUrl=url=>{setTimeout(()=>{blobs.delete(url);URL.revokeObjectURL(url);},30000);}}){
  // (An address may still be on its way to a decoder when its file is dropped, hence the late revoke.)
  const list=[...new Set([...order,...ids])],place=new Map(list.map((id,i)=>[id,i])),named=new Set(direct);
@@ -44,6 +44,8 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
   /** The address to decode `id` from: the kept file, or `url` itself when the file cannot be fetched. An abort ends
    * the wait at once, not the download: the file is kept for the next time. */
   async open(id,url,signal){
+   const blob=packed?.(url);
+   if(blob){const at=createUrl(blob);revokeUrl(at);return at;}
    const file=files.get(id);if(file){files.delete(id);files.set(id,file);return file.url;}
    // The page asked for these with <link rel="preload" as="image">, which only an image request picks up.
    if(named.delete(id)&&!coming.has(id))return url;
@@ -58,6 +60,7 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
   /** While the game starts: only the pictures of `order`, which are the ones its first screens show. */
   startEarly(){early=true;pump();},
   stop(){started=early=false;stopper.abort();for(const file of files.values())revokeUrl(file.url);files.clear();bytes=0;},
+  busy:()=>coming.size>0,
   /** Every picture asked for, in the order it was first asked for. */
   uses:()=>[...used],
   report:()=>({kept:files.size,bytes,max_bytes:maxBytes,coming:coming.size,failed:failed.size}),

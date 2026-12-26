@@ -118,6 +118,80 @@ test('a picture opening during ahead work promotes the same download, and a fail
  send(1,2,3,4,5,6,7);assert.equal(await picture,'blob:3');
  images.stop();packs.stop();
 });
+const pool={version:1,packs:[{...start,path:'packs/cars.bin',background:true,fetch:['cars']}]};
+test('background files go alone before the hint, race while travelling and stay for every later request',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let busy=true;
+ const {packs,send,calls,get}=fixture({index:pool,busy:()=>busy,maxBytes:0});
+ assert.equal(await (await get('a.bin')).text(),'single');
+ packs.fetchBundle('cars');packs.fetchBundle('cars');
+ t.mock.timers.tick(100);assert.equal(calls.length,1);
+ busy=false;t.mock.timers.tick(100);
+ assert.deepEqual(calls.at(-1),['packs/cars.bin','low']);
+ const waiting=get('a.bin');send(1,2);
+ assert.deepEqual(await read(waiting),[1,2]);
+ const fast=get('d.mp3',{priority:'high'});t.mock.timers.tick(3000);
+ assert.equal(await (await fast).text(),'single');
+ send(3,4,5,6,7);await settle();
+ for(let i=0;i<2;i++){
+  assert.deepEqual(await read(get('a.bin')),[1,2]);
+  assert.deepEqual(await read(get('d.mp3')),[6,7]);
+ }
+ assert.equal(calls.length,3);
+ const stats=packs.report();
+ assert.equal(stats.bytes_unclaimed,0);assert.equal(stats.fetch.bytes,7);
+ assert.equal(stats.fetch.max_bytes,64<<20);assert.equal(stats.fetch.parts[0].state,'ready');
+ packs.stop();assert.equal(packs.report().fetch.bytes,0);
+});
+test('a broken download keeps complete members and retries only on a later hint',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {packs,wire,send,get,calls}=fixture({index:pool});
+ packs.fetchBundle('cars');t.mock.timers.tick(100);
+ const missing=get('d.mp3');send(1,2,3);await settle();wire.error(Error('offline'));
+ assert.equal(await (await missing).text(),'single');
+ assert.deepEqual(await read(get('a.bin')),[1,2]);
+ assert.equal(await (await get('b c.webp')).text(),'single');
+ assert.equal(packs.report().fetch.parts[0].state,'failed');
+ assert.equal(packs.report().fetch.files,1);t.mock.timers.tick(1000);assert.equal(calls.length,3);
+ packs.stop();
+});
+test('oldest complete files leave first, independently of ordinary pack space',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {packs,send,get,calls}=fixture({index:pool,fetchKeepBytes:5});
+ packs.fetchBundle('cars');t.mock.timers.tick(100);send(1,2,3,4,5,6,7);await settle();
+ assert.equal(packs.report().fetch.bytes,5);assert.equal(packs.report().fetch.parts[0].state,'evicted');
+ assert.deepEqual(await read(get('b c.webp')),[3,4,5]);
+ assert.equal(await (await get('a.bin')).text(),'single');assert.equal(calls.length,2);
+ packs.stop();
+});
+test('a repeat hint after a short stream fills the gap without replacing the completed file',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let tries=0;
+ const packs=createContentPacks({baseURI,index:pool,fetchImpl:async()=>new Response(++tries===1?'ab':'XXcdefg')});
+ for(let i=0;i<2;i++){packs.fetchBundle('cars');t.mock.timers.tick(100);await settle();}
+ assert.equal(await (await packs.fetch(url('a.bin'))).text(),'ab');
+ assert.equal(await (await packs.fetch(url('d.mp3'))).text(),'fg');
+ assert.equal(tries,2);assert.equal(packs.report().fetch.bytes,7);packs.stop();
+});
+test('a save can hint an ordinary bundle, paused while hidden or offline, one part at a time',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const page={hidden:true},online={onLine:false};
+ const old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:online});
+ globalThis.document=page;
+ t.after(()=>{delete globalThis.document;Object.defineProperty(globalThis,'navigator',old);});
+ let finish;const calls=[];
+ const index={version:1,packs:[{...start,bundle:'cars'},{path:'packs/2.bin',bundle:'cars',bytes:2,files:[['x',0,1],['y',1,1]]}]};
+ const packs=createContentPacks({index,baseURI,fetchImpl:(at,o)=>{calls.push(o.priority);return new Promise(resolve=>{finish=body=>resolve(new Response(body));});}});
+ t.after(packs.stop);
+ packs.fetchBundle('cars');t.mock.timers.tick(100);
+ page.hidden=false;t.mock.timers.tick(100);assert.equal(calls.length,0);
+ online.onLine=true;t.mock.timers.tick(100);assert.deepEqual(calls,['low']);
+ t.mock.timers.tick(100);assert.equal(calls.length,1);
+ finish('abcdefg');await settle();t.mock.timers.tick(100);finish('xy');await settle();
+ for(let i=0;i<2;i++)assert.equal(await (await packs.fetch(url('x'))).text(),'x');
+ assert.deepEqual(calls,['low','low']);assert.equal(packs.report().fetch.bytes,9);
+});
 test('no index goes straight to fetch',async()=>{
  const {get,calls}=fixture({index:null});assert.equal(await (await get('a.bin',{priority:'high'})).text(),'single');
  assert.deepEqual(calls,[['a.bin','high']]);

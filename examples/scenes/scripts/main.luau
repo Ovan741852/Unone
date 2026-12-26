@@ -1197,6 +1197,8 @@ export type BytesApi = {
 -- (deep-frozen tables), or one registered at runtime.
 export type AssetLoader = (data: buffer, id: string) -> any
 export type AssetsApi = {
+    -- Web pack hint only. No hold, decode or receipt.
+    fetchBundle: (name: string) -> (),
     request: (id: string) -> (),
     status: (id: string) -> {state: "idle" | "loading" | "ready" | "failed", error: string?},
     release: (id: string) -> (),
@@ -1382,8 +1384,8 @@ function Game.start(api: EngineApi)
 	local ok, plan = pcall(api.assets.load, "data://unone/scenes")
 	if not ok then
 		assert(string.find(tostring(plan), "ASSET_ID_NOT_DECLARED", 1, true), tostring(plan))
-		plan = {start="menu", bundles={garage={}, coast={"data://track/length"}},
-			scenes={menu={bundles={"garage"}, next={"race"}}, race={bundles={"coast"}, next={"menu"}}}}
+		plan = {start="menu", bundles={garage={}, coast={}, routes={"texture://coast","data://track/length"}},
+			scenes={menu={bundles={"garage"}, next={"race"}, fetch={"routes"}}, race={bundles={"coast"}, next={"menu"}}}}
 	end
 	controller = Scenes.create(api, {
 		enter={menu=function() show(false) end, race=function() api.audio.play("audio://beep"); show(true) end},
@@ -1402,7 +1404,11 @@ end
 
 function Game.update(api: EngineApi, dt: number)
 	if not controller.busy() and api.input.wasPressed("ChangeScene") then
-		controller.open(if controller.current() == "menu" then "race" else "menu")
+		if controller.current() == "menu" then
+			controller.open("race", {assets={"texture://coast", "data://track/length"}})
+		else
+			controller.open("menu")
+		end
 	end
 	controller.update(dt)
 end

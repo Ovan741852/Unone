@@ -101,6 +101,9 @@ pub struct PresentationSettings {
     /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
     #[serde(default, skip_serializing_if = "is_zero", deserialize_with = "declared_bytes")]
     pub image_keep_bytes: Option<u64>,
+    /// Encoded files from background bundle downloads, separate from picture files.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "declared_bytes")]
+    pub fetch_keep_bytes: Option<u64>,
     /// The Web player starts the game once every picture and sound file is there, so nothing is
     /// downloaded during play. Needs `image_keep_bytes` with room for all pictures.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -264,6 +267,7 @@ impl PresentationSettings {
         let images = self.image_start.as_deref().unwrap_or_default();
         let start: std::collections::BTreeSet<&String> = images.iter().collect();
         ensure!(start.len() <= 512 && start.len() == images.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
+        ensure!(self.fetch_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("FETCH_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
         ensure!(self.image_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
         ensure!(
             !self.load_all_first || !is_zero(&self.image_keep_bytes),

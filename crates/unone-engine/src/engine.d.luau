@@ -1195,6 +1195,8 @@ export type BytesApi = {
 -- (deep-frozen tables), or one registered at runtime.
 export type AssetLoader = (data: buffer, id: string) -> any
 export type AssetsApi = {
+    -- Web pack hint only. No hold, decode or receipt.
+    fetchBundle: (name: string) -> (),
     request: (id: string) -> (),
     status: (id: string) -> {state: "idle" | "loading" | "ready" | "failed", error: string?},
     release: (id: string) -> (),

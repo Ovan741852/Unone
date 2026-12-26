@@ -7,8 +7,8 @@ ns update api.animation []
 ns update api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns update api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns update api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
-ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.assets [registerLoader:function imagePreloads:table fetchBundle:function groups:table imageGroups:table request:function status:function load:function release:function]
+ns update api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: fetchBundle, groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns update api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -88,8 +88,8 @@ ns off api.animation []
 ns off api.animation.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'spine' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
 ns off api.application [requestQuit:function presenting:function setEscapeBehavior:function]
 ns off api.application.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.application.goldenUnknownMember does not exist. api.application has: presenting, requestQuit, setEscapeBehavior. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.assets [imagePreloads:table imageGroups:table groups:table request:function release:function registerLoader:function load:function status:function]
-ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.assets [registerLoader:function imagePreloads:table fetchBundle:function groups:table imageGroups:table request:function status:function load:function release:function]
+ns off api.assets.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.goldenUnknownMember does not exist. api.assets has: fetchBundle, groups, imageGroups, imagePreloads, load, registerLoader, release, request, status. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.assets.groups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
 ns off api.assets.groups.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.assets.imagePreloads.goldenUnknownMember does not exist. api.assets.imagePreloads has: load, owners, preload, releaseOwner, retry, setOwner, status, unload. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.assets.imageGroups [preload:function releaseOwner:function retry:function unload:function status:function owners:function load:function setOwner:function]
@@ -162,7 +162,7 @@ ns off api.tween [stats:function to:function value:function passed:function isPl
 ns off api.tween.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.tween.goldenUnknownMember does not exist. api.tween has: clock, finish, isPlaying, list, passed, play, seek, stats, stop, time, to, value. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.ui []
 ns off api.ui.goldenUnknownMember -> err error "runtime error: SYSTEM_NOT_COMPILED: system 'ui' was excluded from this runtime. Enable it in project.unone.json and rebuild the player for that project." tb#2a3a453e
-## functions (164; excluded: [])
+## functions (165; excluded: [])
 update application.presenting() -> ok (true)
 update application.presenting(nil) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
 update application.presenting(int) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#cf58b0f9
@@ -345,6 +345,66 @@ off application.setEscapeBehavior(id, proxy) -> err error "runtime error: APPLIC
 off application.setEscapeBehavior(boom) -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#cf58b0f9
 off application.setEscapeBehavior(int, int, int) -> err error "runtime error: APPLICATION_ESCAPE_BEHAVIOR_INVALID: expected 'action' or 'quit'" tb#cf58b0f9
 off application:setEscapeBehavior() -> err error "runtime error: api.application.setEscapeBehavior: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle() -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.fetchBundle(nil) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.fetchBundle(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(true) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.fetchBundle(empty) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(proxy) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(fn) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.fetchBundle(nil, nil) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.fetchBundle(int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(true, true) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.fetchBundle(empty, empty) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(proxy, proxy) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(fn, fn) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.fetchBundle(nil, nil, nil) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.fetchBundle(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(float, float, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '1.5': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(numstr, numstr, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, id, id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(true, true, true) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got boolean" tb#cf58b0f9
+update assets.fetchBundle(empty, empty, empty) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(proxy, proxy, proxy) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(fn, fn, fn) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got function" tb#cf58b0f9
+update assets.fetchBundle(buf) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got buffer" tb#cf58b0f9
+update assets.fetchBundle(id, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, float) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, numstr) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, true) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, empty) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id3) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id3, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden3d': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, numstr, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(id, proxy, fn) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(proxy, fn) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(empty, fn) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(nil, id) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+update assets.fetchBundle(numstr, buf) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '2': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(boom) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle(id, boom) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+update assets.fetchBundle(boom, boom) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets:fetchBundle() -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets:fetchBundle(id) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+update assets.fetchBundle no call succeeded
+off assets.fetchBundle() -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got nil" tb#cf58b0f9
+off assets.fetchBundle(id) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.fetchBundle(proxy) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.fetchBundle(id, proxy) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: 'golden': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets.fetchBundle(boom) -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
+off assets.fetchBundle(int, int, int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9
+off assets:fetchBundle() -> err error "runtime error: api.assets.fetchBundle: argument 1: expected a string, got table" tb#cf58b0f9
 update assets.groups.load() -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
 update assets.groups.load(nil) -> err error "runtime error: api.assets.imageGroups.load: argument 1: expected a string, got nil" tb#cf58b0f9
 update assets.groups.load(int) -> err error "runtime error: IMAGE_GROUP_UNKNOWN: '3': the project declares no image groups; declare them in player.image-assets.json" tb#cf58b0f9

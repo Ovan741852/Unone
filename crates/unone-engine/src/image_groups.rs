@@ -94,6 +94,9 @@ pub struct ImageGroupPlanUpdate {
     pub groups: Option<BTreeMap<String, ImageGroupRequest>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub retries: Vec<String>,
+    /// Download hints only. No hold or receipt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fetch: Vec<String>,
 }
 
 pub(crate) fn validate_names(names: &[String]) -> Result<(), String> {
@@ -267,6 +270,7 @@ pub(crate) struct Registry {
     // It never grows with play time and does not participate in host plan publication.
     requested_once: Rc<Vec<u64>>,
     retries: Rc<BTreeMap<String, u64>>,
+    fetch: Rc<BTreeMap<String, u64>>,
     reports: Rc<BTreeMap<String, ImageGroupReceipt>>,
     revision: u64,
 }
@@ -290,6 +294,7 @@ impl Registry {
             requests: Rc::default(),
             requested_once,
             retries: Rc::default(),
+            fetch: Rc::default(),
             reports: Rc::default(),
             revision: 0,
         })
@@ -340,6 +345,15 @@ impl Registry {
 
     fn bump_revision(&mut self) {
         self.revision = (self.revision + 1).min(crate::MAX_PRESENTATION_INTEGER);
+    }
+
+    pub fn fetch_bundle(&mut self, name: &str) -> Result<(), String> {
+        self.known(name)?;
+        if self.host && self.selectors[name] < self.group_count {
+            self.bump_revision();
+            Rc::make_mut(&mut self.fetch).insert(name.to_owned(), self.revision);
+        }
+        Ok(())
     }
 
     /// Retry only a held group for which the host reported a failure. Keep all owners.
@@ -496,6 +510,13 @@ impl Registry {
             } else {
                 self.retries.iter().filter(|(_, rev)| after.is_some_and(|seen| seen < **rev)).map(|(name, _)| name.clone()).collect()
             },
+            fetch: if after == Some(self.revision) {
+                Vec::new()
+            } else {
+                let mut hints: Vec<_> = self.fetch.iter().filter(|(_, rev)| **rev > after.unwrap_or(0)).collect();
+                hints.sort_unstable_by_key(|(_, rev)| **rev);
+                hints.into_iter().map(|(name, _)| name.clone()).collect()
+            },
             groups: (after != Some(self.revision)).then(|| (*self.requests).clone()),
         }
     }
@@ -562,7 +583,10 @@ mod tests {
     #[test]
     fn the_plan_holds_preloaded_and_loaded_groups_and_moves_only_when_it_changes() {
         let mut groups = registry(true);
-        assert_eq!(groups.plan_since(None), ImageGroupPlanUpdate { revision: 0, groups: Some(BTreeMap::new()), retries: vec![] });
+        assert_eq!(
+            groups.plan_since(None),
+            ImageGroupPlanUpdate { revision: 0, groups: Some(BTreeMap::new()), retries: vec![], fetch: vec![] }
+        );
         groups.request("map", ImageGroupRequest::Unload).unwrap();
         assert_eq!(groups.plan_since(Some(0)).groups, None, "unloading a group nobody held changes nothing");
         groups.request("town", ImageGroupRequest::Preload).unwrap();

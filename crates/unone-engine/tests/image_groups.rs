@@ -49,6 +49,29 @@ fn observed(runtime: &EngineRuntime, key: &str) -> Value {
 }
 
 #[test]
+fn download_hints_are_ordered_and_never_hold_or_enter_world() {
+    let script = r#"local Scenes = require("./scenes")
+        return {start=function(api)
+            local plan={start="home",bundles={town={},map={}},scenes={home={bundles={},fetch={"map"}}}}
+            local s=Scenes.create(api,{cover=false},plan)
+            s.open("home")
+            s.fetch({bundles={"town"}})
+            s.update(0)
+            assert(not s.busy() and s.status().total==0 and not api.assets.groups.status("map").requested)
+        end, update=function(api) api.observation.set('frame_seen',true) end}"#;
+    let payload = json!({"config":{"name":"image-groups","entry_script":"main.luau"},"script":script,
+        "script_modules":{"scenes.luau":include_str!("../../../modules/scenes.luau")},
+        "image_groups":["town","map"],"image_group_host":true});
+    let mut game = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    let plan = game.image_group_plan_since(None);
+    assert_eq!(plan.fetch, ["town", "map"]);
+    assert!(plan.groups.unwrap().is_empty());
+    assert!(game.image_group_plan_since(Some(plan.revision)).fetch.is_empty());
+    let mut plain = load(PLAIN, &["town", "map"], true).unwrap();
+    assert_eq!(observation_digest(&game.tick().unwrap()).unwrap(), observation_digest(&plain.tick().unwrap()).unwrap());
+}
+
+#[test]
 fn the_host_sees_the_held_groups_and_status_follows_its_reports() {
     let mut game = load(TOWN, &["town", "map"], true).unwrap();
     let plan = game.image_group_plan_since(None);

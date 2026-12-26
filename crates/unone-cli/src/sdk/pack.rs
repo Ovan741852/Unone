@@ -236,7 +236,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 69] {
+fn authoring_files() -> [(&'static str, &'static str); 70] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -274,6 +274,7 @@ fn authoring_files() -> [(&'static str, &'static str); 69] {
         ("docs/ui-presentation-input.md", include_str!("../../../../docs/ui-presentation-input.md")),
         ("docs/ordered-physical-input.md", include_str!("../../../../docs/ordered-physical-input.md")),
         ("docs/rollback.md", include_str!("../../../../docs/rollback.md")),
+        ("docs/scenes.schema.json", include_str!("../../../../docs/scenes.schema.json")),
         ("docs/scenes.md", include_str!("../../../../docs/scenes.md")),
         ("modules/scenes.luau", include_str!("../../../../modules/scenes.luau")),
         ("docs/web-image-assets.md", include_str!("../../../../docs/web-image-assets.md")),
