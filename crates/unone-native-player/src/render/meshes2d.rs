@@ -10,7 +10,7 @@ use unone_shader::Draw;
 
 use super::{
     R, Stats,
-    programs::{Blend, Look, Programs, Retained, Shape, cutoff},
+    programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
     scene2d::{Frame, Item, Kind, Order},
     textures::Sampling,
 };
@@ -96,21 +96,26 @@ fn pictures<'a>(mesh: &'a Geometry3D, material: Option<&'a ShaderMaterialDefinit
     }))
 }
 
+/// Whether a mesh has anything to draw, in view or not.
+fn has_copies(mesh: &Geometry3D) -> bool {
+    mesh.visible && mesh.instances.as_ref().map_or(!mesh.transforms.is_empty(), |packed| packed.count > 0)
+}
+
 impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         let detail = self.levels;
         self.meshes.retain(|id, _| s.geometry3d.contains_key(id));
         let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
-        let wanted: Vec<_> = s.geometry3d.values().map(|mesh| (look(mesh), shader(mesh))).collect();
-        frame.programs.build_ahead(frame.gpu, &wanted)?;
+        let wanted = s.geometry3d.values().map(|mesh| Wanted { look: look(mesh), material: shader(mesh), seen: has_copies(mesh) });
+        let wanted: Vec<_> = wanted.collect();
+        frame.programs.build_ahead(&wanted)?;
         for (id, source) in &s.geometry3d {
             let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
             let m = &source.material;
             let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
             let material = material.transpose()?;
-            // Built before its first copy is seen, so that the first shot of a game does not wait for its program.
-            let pipeline = frame.programs.pipeline(frame.gpu, &look(source), material)?;
+            // Its program is being built by now, so that the first shot of a game does not wait for it.
             if !source.visible {
                 continue;
             }
@@ -122,6 +127,7 @@ impl Meshes2d {
             if pictures(source, material).any(|id| frame.textures.coming(id)) {
                 continue;
             }
+            let pipeline = frame.programs.pipeline(&look(source), material)?;
             let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
             let samplers = match material.filter(|material| !material.samplers.is_empty()) {
                 Some(material) => Some(frame.textures.material_group(frame.gpu, material)?),

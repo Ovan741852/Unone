@@ -140,7 +140,7 @@ impl Effects2d {
                 depth: true,
             };
             // Built before its first piece, so that a hit does not wait for its program.
-            let pipeline = frame.programs.pipeline(frame.gpu, &look, material)?;
+            let pipeline = frame.programs.pipeline(&look, material)?;
             if count == 0 {
                 continue;
             }

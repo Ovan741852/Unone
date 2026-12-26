@@ -586,6 +586,11 @@ missing. If one is, its place in `image_order` is too late.
 A line that breaks during the start does not end in an error page: the page waits until the server
 answers and loads itself again, twice at most (`unoneStartAgain`).
 
+In a native player a mesh's program (its material's shader) is built when the mesh is made, which takes a phone
+tens of milliseconds. One with no copies yet (`setInstances` with a count of 0) or not `visible` has it built
+beside the frames, two at a time, so make such meshes early and give them copies when they are needed. A mesh with
+copies waits for its program in the frame it is made: make those a few per tick while a still page is open.
+
 A native host can do the same with an installed package: `unone_player_start_installed` in
 [unone_player.h](../crates/unone-native-player/include/unone_player.h) starts a folder that still carries the
 file `arriving`, `unone_player_wanted_files` names what the game asks for and

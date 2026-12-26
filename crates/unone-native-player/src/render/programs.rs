@@ -6,6 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
+    thread::JoinHandle,
 };
 
 use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, WorldSnapshot};
@@ -79,7 +80,7 @@ pub(super) fn cutoff(blend: Geometry3DBlend, alpha_cutoff: f32) -> f32 {
 }
 
 pub(super) struct Programs {
-    samples: u32,
+    builder: Builder,
     /// The 2D camera and the 3D one, with the clock.
     frames: [(wgpu::Buffer, wgpu::BindGroup); 2],
     draw_layout: wgpu::BindGroupLayout,
@@ -87,13 +88,26 @@ pub(super) struct Programs {
     /// This frame's group 1 blocks, and what the buffer holds.
     blocks: Vec<u8>,
     uploaded: Vec<u8>,
+    /// The definition each material's pipelines were built from.
+    built: HashMap<String, ShaderMaterialDefinition>,
+    pipelines: HashMap<Look, Arc<wgpu::RenderPipeline>>,
+    /// Those of meshes nobody sees yet, built beside the frames.
+    coming: HashMap<Look, JoinHandle<R<wgpu::RenderPipeline>>>,
+}
+
+/// How many programs are built beside the frames at once: a phone has two fast cores, and the game needs one.
+const BESIDE: usize = 2;
+
+/// What every pipeline is built with.
+#[derive(Clone)]
+struct Builder {
+    device: wgpu::Device,
+    format: wgpu::TextureFormat,
+    samples: u32,
     /// Groups 0 to 2, for the layouts of materials with samplers.
     groups: [wgpu::BindGroupLayout; 3],
     layout: wgpu::PipelineLayout,
     effect_layout: wgpu::PipelineLayout,
-    /// The definition each material's pipelines were built from.
-    built: HashMap<String, ShaderMaterialDefinition>,
-    pipelines: HashMap<Look, Arc<wgpu::RenderPipeline>>,
 }
 
 fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -153,18 +167,24 @@ impl Programs {
             })
         };
         let base = [Some(&frame_layout), Some(&draw_layout), Some(texture_layout)];
-        Self {
+        let builder = Builder {
+            device: device.clone(),
+            format: gpu.scene_format,
             samples,
             layout: layout("native-shader-layout", &base),
             effect_layout: layout("native-fx-layout", &[base[0], base[1], base[2], Some(tables)]),
-            frames,
             groups: [frame_layout, draw_layout.clone(), texture_layout.clone()],
+        };
+        Self {
+            builder,
+            frames,
             draw_layout,
             draws: None,
             blocks: Vec::new(),
             uploaded: Vec::new(),
             built: HashMap::new(),
             pipelines: HashMap::new(),
+            coming: HashMap::new(),
         }
     }
 
@@ -228,12 +248,15 @@ impl Programs {
     }
 
     /// The pipeline of `look`, built the first time or after its material's stages changed.
-    pub(super) fn pipeline(&mut self, gpu: &Gpu, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<Arc<wgpu::RenderPipeline>> {
+    pub(super) fn pipeline(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<Arc<wgpu::RenderPipeline>> {
         self.forget_changed(look, material);
         if let Some(pipeline) = self.pipelines.get(look) {
             return Ok(pipeline.clone());
         }
-        let pipeline = Arc::new(self.build(&gpu.device, gpu.scene_format, look, material)?);
+        let pipeline = Arc::new(match self.coming.remove(look) {
+            Some(building) => arrived(building)?,
+            None => self.builder.build(look, material)?,
+        });
         self.pipelines.insert(look.clone(), pipeline.clone());
         Ok(pipeline)
     }
@@ -244,37 +267,73 @@ impl Programs {
             && !self.built.get(id).is_some_and(|built| same_stages(built, material))
         {
             self.pipelines.retain(|known, _| known.material != look.material);
+            self.coming.retain(|known, _| known.material != look.material);
             self.built.insert(id.clone(), material.clone());
         }
     }
 
-    /// Builds what `wanted` still lacks, on every core at once: a game's first picture may need dozens of programs, and
-    /// a phone's driver takes tens of milliseconds for each.
-    pub(super) fn build_ahead(&mut self, gpu: &Gpu, wanted: &[(Look, Option<&ShaderMaterialDefinition>)]) -> R<()> {
-        let mut missing: Vec<&(Look, Option<&ShaderMaterialDefinition>)> = Vec::new();
-        for entry @ (look, material) in wanted {
-            self.forget_changed(look, *material);
-            if !self.pipelines.contains_key(look) && !missing.iter().any(|(known, _)| known == look) {
+    /// Builds what `wanted` still lacks. What is seen this frame is built on every core at once, for a game's first
+    /// picture may need dozens of programs and a phone's driver takes tens of milliseconds for each. The rest is built
+    /// beside the frames, a few at a time, so that a game may make its meshes early without halting.
+    pub(super) fn build_ahead(&mut self, wanted: &[Wanted<'_>]) -> R<()> {
+        for wanted in wanted {
+            self.forget_changed(&wanted.look, wanted.material);
+        }
+        let done: Vec<Look> = self.coming.iter().filter(|(_, building)| building.is_finished()).map(|(look, _)| look.clone()).collect();
+        for look in done {
+            if let Some(building) = self.coming.remove(&look) {
+                self.pipelines.insert(look, Arc::new(arrived(building)?));
+            }
+        }
+        let mut missing: Vec<&Wanted<'_>> = Vec::new();
+        for entry in wanted.iter().filter(|wanted| wanted.seen) {
+            let look = &entry.look;
+            if !self.pipelines.contains_key(look) && !self.coming.contains_key(look) && !missing.iter().any(|known| known.look == *look) {
                 missing.push(entry);
             }
         }
-        if missing.len() < 2 {
-            return Ok(());
+        if missing.len() > 1 {
+            let built = in_parallel(missing.len(), |i| self.builder.build(&missing[i].look, missing[i].material));
+            for (wanted, pipeline) in missing.into_iter().zip(built) {
+                self.pipelines.insert(wanted.look.clone(), Arc::new(pipeline?));
+            }
         }
-        let built = in_parallel(missing.len(), |i| self.build(&gpu.device, gpu.scene_format, &missing[i].0, missing[i].1));
-        for ((look, _), pipeline) in missing.into_iter().zip(built) {
-            self.pipelines.insert(look.clone(), Arc::new(pipeline?));
+        for Wanted { look, material, .. } in wanted.iter().filter(|wanted| !wanted.seen) {
+            if self.coming.len() >= BESIDE {
+                break;
+            }
+            if self.pipelines.contains_key(look) || self.coming.contains_key(look) {
+                continue;
+            }
+            let (builder, look, material) = (self.builder.clone(), look.clone(), material.cloned());
+            let build = {
+                let look = look.clone();
+                move || builder.build(&look, material.as_ref())
+            };
+            // Without a thread to spare it is built when it is first seen.
+            if let Ok(building) = std::thread::Builder::new().name("unone-program".into()).spawn(build) {
+                self.coming.insert(look, building);
+            }
         }
         Ok(())
     }
+}
 
-    fn build(
-        &self,
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        look: &Look,
-        material: Option<&ShaderMaterialDefinition>,
-    ) -> R<wgpu::RenderPipeline> {
+/// A program a mesh of this frame is drawn with, now (`seen`) or once it has copies in view.
+pub(super) struct Wanted<'a> {
+    pub(super) look: Look,
+    pub(super) material: Option<&'a ShaderMaterialDefinition>,
+    pub(super) seen: bool,
+}
+
+/// What a thread built.
+fn arrived(building: JoinHandle<R<wgpu::RenderPipeline>>) -> R<wgpu::RenderPipeline> {
+    building.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+impl Builder {
+    fn build(&self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<wgpu::RenderPipeline> {
+        let Self { device, format, .. } = self;
         let id = look.material.as_deref().unwrap_or("engine");
         let cutout = look.blend == Blend::Cutout;
         let (vertex, fragment) = match look.shape {
@@ -311,7 +370,7 @@ impl Programs {
             fragment: Some(wgpu::FragmentState {
                 module: &fragment,
                 entry_point: Some("main"),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: look.blend.state(), write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: *format, blend: look.blend.state(), write_mask: wgpu::ColorWrites::ALL })],
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState { cull_mode: (!look.double_sided).then_some(wgpu::Face::Back), ..Default::default() },

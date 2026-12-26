@@ -133,7 +133,7 @@ impl Scene2d {
         self.programs.begin(gpu, s, view.as_ref());
         textures.sync_data(gpu, s, stats);
         self.sprites.prepare(gpu, s, textures, residency, stats)?;
-        self.sprite_items(gpu, s)?;
+        self.sprite_items(s)?;
         let Self { meshes, effects, programs, items, world_items, born, .. } = self;
         let seen = match space {
             Space::Flat => Some(items),
@@ -153,7 +153,7 @@ impl Scene2d {
         Ok(())
     }
 
-    fn sprite_items(&mut self, gpu: &Gpu, s: &WorldSnapshot) -> R<()> {
+    fn sprite_items(&mut self, s: &WorldSnapshot) -> R<()> {
         for run in self.sprites.runs() {
             let material = match &run.material {
                 None => None,
@@ -166,7 +166,7 @@ impl Scene2d {
                         double_sided: true,
                         depth: self.is_2d,
                     };
-                    let pipeline = self.programs.pipeline(gpu, &look, Some(definition))?;
+                    let pipeline = self.programs.pipeline(&look, Some(definition))?;
                     // A prepared appearance has values of its own (api.sprite); other sprites read the material's.
                     let own = run.owner.as_ref().and_then(|entity| s.entities.get(entity)).map(|entity| &entity.sprite_uniforms);
                     let draw = Draw { alpha_cutoff: -1., ..Default::default() };
