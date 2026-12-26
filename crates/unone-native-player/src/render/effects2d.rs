@@ -101,6 +101,51 @@ fn numbers(bytes: &[u8]) -> Vec<f32> {
     bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().expect("four bytes"))).collect()
 }
 
+/// A part in the table, with what declares it.
+struct Declared<'a> {
+    kind: usize,
+    name: String,
+    address: usize,
+    header: &'a [f32; 12],
+    definition: &'a FxPart,
+}
+
+/// The parts, from the table's directory and the scene's kinds, in the same order (fx/layout.rs).
+fn declared<'a>(s: &'a WorldSnapshot, texels: &'a [f32]) -> R<Vec<Declared<'a>>> {
+    let invalid = || "FX_TRANSPORT_INVALID: kinds do not match the table".to_string();
+    if texels[0] != FX_LAYOUT as f32 || texels[2] as usize != s.fx_kinds.len() {
+        return Err(invalid());
+    }
+    let entries = texels[4..].chunks_exact(4).take(texels[1] as usize);
+    entries
+        .map(|entry| {
+            let (address, kind, place) = (entry[0] as usize, entry[1] as usize, entry[2] as usize);
+            let (kind_name, declared) = s.fx_kinds.iter().nth(kind).ok_or_else(invalid)?;
+            let (part_name, definition) = declared.parts.iter().nth(place).ok_or_else(invalid)?;
+            let header = texels[address * 4..address * 4 + 12].try_into().expect("twelve floats");
+            Ok(Declared { kind, name: format!("{kind_name}.{part_name}"), address, header, definition })
+        })
+        .collect()
+}
+
+/// The program of a part.
+fn program<'a>(defines: FxDefines, part: &FxPart, s: &'a WorldSnapshot, seen: bool) -> R<Wanted<'a>> {
+    let m = &part.material;
+    let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
+    let look =
+        Look { shape: Shape::Effect(defines), material: m.shader.clone(), blend: Blend::of(m.blend), double_sided: m.double_sided, depth: true };
+    Ok(Wanted { look, material: material.transpose()?, seen })
+}
+
+/// The programs of every kind the scene has, with live pieces or without.
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
+    let Some(wire) = &s.fx_draw else { return Ok(Vec::new()) };
+    let (texels, members) = (numbers(&wire.bytes.texels), numbers(&wire.bytes.members));
+    let parts = declared(s, &texels)?;
+    parts.iter().map(|part| program(FxDefines::new(part.header), part.definition, s, members[2 * part.kind + 1] > 0.)).collect()
+}
+
 impl Effects2d {
     pub(super) fn new(gpu: &Gpu, layout: wgpu::BindGroupLayout) -> Self {
         let shared = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -129,19 +174,8 @@ impl Effects2d {
         self.sync(s, wire, frame)?;
         // A kind's programs are built from the moment the scene has it, so that a hit does not wait for them: beside the
         // frames, for a game's first picture does not wait for them either.
-        let mut wanted = Vec::with_capacity(self.parts.len());
-        for part in &self.parts {
-            let m = &part.definition.material;
-            let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
-            let look = Look {
-                shape: Shape::Effect(part.defines),
-                material: m.shader.clone(),
-                blend: Blend::of(m.blend),
-                double_sided: m.double_sided,
-                depth: true,
-            };
-            wanted.push(Wanted { look, material: material.transpose()?, seen: self.members[2 * part.kind + 1] > 0. });
-        }
+        let wanted = self.parts.iter().map(|part| program(part.defines, &part.definition, s, self.members[2 * part.kind + 1] > 0.));
+        let wanted = wanted.collect::<R<Vec<_>>>()?;
         frame.programs.build_ahead(&wanted)?;
         for ((index, part), Wanted { look, material, seen }) in self.parts.iter().enumerate().zip(wanted) {
             if !seen {
@@ -211,26 +245,18 @@ impl Effects2d {
         }));
     }
 
-    /// The parts, from the table's directory and the scene's kinds, in the same order (fx/layout.rs).
     fn build(&mut self, s: &WorldSnapshot, texels: &[f32], frame: &mut Frame<'_>) -> R<()> {
-        let invalid = || "FX_TRANSPORT_INVALID: kinds do not match the table".to_string();
-        if texels[0] != FX_LAYOUT as f32 || texels[2] as usize != s.fx_kinds.len() {
-            return Err(invalid());
-        }
+        let declared = declared(s, texels)?;
         self.kinds = s.fx_kinds.len();
         self.parts.clear();
-        for entry in texels[4..].chunks_exact(4).take(texels[1] as usize) {
-            let (address, kind, place) = (entry[0] as usize, entry[1] as usize, entry[2] as usize);
-            let (kind_name, declared) = s.fx_kinds.iter().nth(kind).ok_or_else(invalid)?;
-            let (part_name, definition) = declared.parts.iter().nth(place).ok_or_else(invalid)?;
-            let header: &[f32; 12] = texels[address * 4..address * 4 + 12].try_into().expect("twelve floats");
+        for Declared { kind, name, address, header, definition } in declared {
             let (positions, triangles) = part_geometry(header[0] as u32, header[1] as u32, header[2] as u32);
             let (mut vertices, mut indices) = (Retained::default(), Retained::default());
             vertices.write(frame.gpu, wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&positions), frame.stats);
             indices.write(frame.gpu, wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&triangles), frame.stats);
             self.parts.push(Part {
                 kind,
-                name: format!("{kind_name}.{part_name}"),
+                name,
                 address: address as u32,
                 shape: header[0] as u32,
                 defines: FxDefines::new(header),

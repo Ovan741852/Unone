@@ -1,7 +1,7 @@
 // Unone native player embedded in an iOS host app (crates/unone-native-player/src/embed.rs).
 // Link the iOS static library built with:
 //   cargo rustc --release --lib --crate-type staticlib --target aarch64-apple-ios --manifest-path crates/unone-native-player/Cargo.toml
-// All calls must come from the main thread.
+// All calls must come from the main thread, but for unone_player_prepare.
 #ifndef UNONE_PLAYER_H
 #define UNONE_PLAYER_H
 
@@ -29,6 +29,16 @@ UnonePlayer *unone_player_start(void *view, uint32_t width, uint32_t height, dou
 UnonePlayer *unone_player_start_installed(void *view, uint32_t width, uint32_t height, double scale,
                                          const char *package_dir, const char *data_dir,
                                          const char *bundle_cache, char **error);
+// Makes an installed package ready before the player opens it: runs it for a moment without a view, a sound or a save
+// written, sees what its first pictures are drawn with and builds those shader programs, which take a phone seconds the
+// first time. The next unone_player_start_installed of that package takes them over, also while this still runs, and
+// waits only for what is not done. Returns when it is through: call it on a background thread. A call for another
+// package ends the one before, and only the package made ready last is kept.
+// Two good moments: while the player looks at the game's page; and during a download, once package_dir holds
+// export.json, native-player.json, "arriving", project.json, presentation.json, assets.json, the scripts and the data
+// assets that are not on demand (so bring the fonts last).
+// False, with *error set (free with unone_player_free_string), when it could not; the game opens all the same.
+bool unone_player_prepare(const char *package_dir, const char *data_dir, const char *bundle_cache, char **error);
 // The files the game asked for since the last call that are not there yet, one path a line: download these first.
 // NULL for none. Free with unone_player_free_string.
 char *unone_player_wanted_files(UnonePlayer *player);

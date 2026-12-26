@@ -103,16 +103,19 @@ fn has_copies(mesh: &Geometry3D) -> bool {
     mesh.visible && mesh.instances.as_ref().map_or(!mesh.transforms.is_empty(), |packed| packed.count > 0)
 }
 
+/// The programs these meshes are drawn with, seen or not.
+pub(super) fn wanted<'a>(meshes: impl Iterator<Item = &'a Geometry3D>, s: &'a WorldSnapshot) -> Vec<Wanted<'a>> {
+    let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
+    meshes.map(|mesh| Wanted { look: look(mesh), material: shader(mesh), seen: has_copies(mesh) }).collect()
+}
+
 impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         let detail = self.levels;
         let drawn = self.batches.drawn(&s.geometry3d, &s.shader_materials);
         self.meshes.retain(|id, _| drawn.contains_key(id));
-        let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
-        let wanted = drawn.values().map(|mesh| Wanted { look: look(mesh), material: shader(mesh), seen: has_copies(mesh) });
-        let wanted: Vec<_> = wanted.collect();
-        frame.programs.build_ahead(&wanted)?;
+        frame.programs.build_ahead(&wanted(drawn.values(), s))?;
         for (id, source) in &*drawn {
             let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
             let m = &source.material;

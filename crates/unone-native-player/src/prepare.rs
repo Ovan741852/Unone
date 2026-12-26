@@ -1,0 +1,83 @@
+//! Making a game ready before it is opened. A phone's driver takes seconds for the programs of a game it has never
+//! drawn, and the first picture waits for them. So while the player looks at the game's page, or waits for the end of
+//! its download, the game runs for a moment without a window and without a sound, to see what it is drawn with; those
+//! programs are built, and the player that opens the game takes them over (render::ahead).
+use std::time::{Duration, Instant};
+
+use unone_engine::InputFrame;
+
+use crate::{PackageLoader, R, Settings, app::Booted, render::ahead::{Ahead, Turn}, save};
+
+/// How far the game runs for what comes after its first picture, and for how long at most.
+const TICKS: usize = 60;
+const RUNNING: Duration = Duration::from_millis(500);
+
+/// Needs what the game starts with: its metadata, its scripts and the data they read. A picture, a sound, a font or a
+/// model may be missing.
+pub(crate) fn prepare<F>(read: F, settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
+where
+    F: FnMut(&str) -> R<Vec<u8>> + 'static,
+{
+    let package = PackageLoader::open_with_startup(read, startup)?;
+    let turn = Turn::begin(package.digest());
+    let package = package.finish()?;
+    let Some(ahead) = Ahead::open(&package.0, turn)? else { return Ok(()) };
+    let Booted { mut runtime, mut snapshot, .. } = Booted::start(package, settings, store)?;
+    ahead.build_seen(&snapshot)?;
+    let begun = Instant::now();
+    for _ in 0..TICKS {
+        if ahead.over() || begun.elapsed() > RUNNING {
+            break;
+        }
+        snapshot = runtime.tick_with_input(&InputFrame::default()).map_err(|error| error.explanation)?;
+    }
+    ahead.build_rest(&snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{hash, render::ahead::{built, take}};
+
+    /// Draws a shield seen from the start, and has a storm nobody sees yet.
+    const SCRIPT: &str = "return {
+        start = function(api)
+            local corners, order = buffer.create(3 * 36), buffer.create(3 * 4)
+            for i = 0, 2 do buffer.writeu32(order, i * 4, i) end
+            api.geometry3d.set('shield', {vertices = corners, indices = order, material = {shader = 'shield'}})
+            api.geometry3d.set('storm', {vertices = corners, indices = order, material = {shader = 'storm', blend = 'additive'}})
+            api.geometry3d.setVisible('storm', false)
+        end,
+        update = function(api) end,
+    }";
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn a_game_made_ready_leaves_its_programs_to_the_player_that_opens_it() {
+        let material = json!({"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color; }"});
+        let project = json!({
+            "config": {"name": "ready", "entry_script": "main.luau"},
+            "scene": {"shader_materials": {"shield": material, "storm": material}},
+            "script": SCRIPT,
+        })
+        .to_string()
+        .into_bytes();
+        let listed = json!([{"path": "content/project.json", "bytes": project.len(), "sha256": hash(&project)}]);
+        let manifest = json!({"files": listed}).to_string().into_bytes();
+        let digest = hash(&manifest);
+        let read = move |path: &str| match path {
+            "export.json" => Ok(manifest.clone()),
+            "content/project.json" => Ok(project.clone()),
+            _ => Err(format!("NATIVE_FILE_MISSING: {path}")),
+        };
+        let nowhere = || save::Store::ReadOnly(std::env::temp_dir().join("unone-nothing-is-saved-here"));
+        prepare(read, Settings::default(), nowhere(), Some(Vec::new())).unwrap();
+        assert!(take("another package").is_none());
+        assert_eq!(take(&digest).map(|device| built(&device)), Some(2), "the shield and the storm");
+        assert!(take(&digest).is_none(), "one player takes it");
+        let early = Turn::begin(&digest);
+        assert!(take(&digest).is_none() && early.over(), "a player that opens first does everything itself");
+    }
+}

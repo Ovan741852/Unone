@@ -309,20 +309,20 @@ impl App {
 
 /// What `App::new` sets up before any window: the started runtime, its
 /// first snapshot and the settings it ran with.
-struct Booted {
+pub(crate) struct Booted {
     package: Rc<Package>,
     settings: Settings,
     gpu_memory: WindowsGpuMemory,
     input_replay: Option<replay::InputSequence>,
     save: save::SaveFile,
-    runtime: EngineRuntime,
-    snapshot: WorldSnapshot,
+    pub(crate) runtime: EngineRuntime,
+    pub(crate) snapshot: WorldSnapshot,
     error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
     physical: Option<physical::Queue>,
 }
 
 impl Booted {
-    fn start(loaded: LoadedPackage, mut settings: Settings, store: save::Store) -> R<Self> {
+    pub(crate) fn start(loaded: LoadedPackage, mut settings: Settings, store: save::Store) -> R<Self> {
         let LoadedPackage(package, lazy) = loaded;
         let package = Rc::new(package);
         if !settings.measure_seconds.is_finite() || settings.measure_seconds < 0. {

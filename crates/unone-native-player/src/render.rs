@@ -1,5 +1,6 @@
 //! The native world renderer: the 3D world, 2D sprites, projected geometry,
 //! the post chain and UI drawn to the window surface each frame.
+pub(crate) mod ahead;
 mod assets;
 mod batches;
 mod capture;
@@ -14,6 +15,7 @@ mod pace;
 mod particle_overlay;
 mod pipeline;
 mod post;
+mod program_store;
 mod programs;
 mod scene2d;
 mod scene_pass;
@@ -96,7 +98,7 @@ impl Renderer {
     /// already have drawn the startup screen.
     pub fn with_gpu(mut gpu: Gpu, package: &Package) -> R<Self> {
         let presentation_bloom = presentation_flag(package, "bloom");
-        if presentation_bloom || pipeline::declares_post(package) {
+        if keeps_bright_light(package) {
             gpu.keep_bright_light();
         }
         // Explicit "antialias": true selects 4x MSAA for the world and sprite
@@ -534,10 +536,15 @@ fn sizes(gpu: &Gpu) -> Sizes {
 }
 
 fn new_post(gpu: &Gpu, targets: &FrameTargets) -> PostChain {
-    PostChain::new(&gpu.device, gpu.scene_format, gpu.config.format, sizes(gpu), &targets.depth)
+    PostChain::new(&gpu.device, gpu.programs.post(&gpu.device, gpu.scene_format, gpu.config.format), sizes(gpu), &targets.depth)
 }
 
 /// A boolean option of content/presentation.json; false when absent or unreadable.
+/// Whether the scene is drawn for a post chain (Gpu::keep_bright_light).
+fn keeps_bright_light(package: &Package) -> bool {
+    presentation_flag(package, "bloom") || pipeline::declares_post(package)
+}
+
 fn presentation_flag(package: &Package, key: &str) -> bool {
     package
         .get("content/presentation.json")

@@ -8,7 +8,7 @@
 mod painter;
 mod screen;
 
-use crate::render::{Gpu, Renderer};
+use crate::render::{Gpu, Renderer, ahead};
 use crate::{App, Package, PackageLoader, R, Settings, save};
 use painter::{Painter, Shown};
 use screen::{Fonts, Look, Screen, read_presentation};
@@ -253,7 +253,9 @@ impl Launcher {
             }
         }
         if self.gpu.is_none() && self.renderer.is_none() && let Some(window) = &self.window {
-            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) {
+            // What the app has made ready for this package.
+            let ready = self.loader.as_ref().and_then(|loader| ahead::take(loader.digest()));
+            match pollster::block_on(Gpu::on(window.clone(), self.gpu_memory, ready)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
                 Err(error) => { self.error = Some(error); event_loop.exit(); return; }
             }

@@ -159,14 +159,7 @@ impl Scene2d {
                 None => None,
                 Some(id) => {
                     let definition = s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}"))?;
-                    let look = Look {
-                        shape: Shape::Sprite,
-                        material: Some(id.clone()),
-                        blend: Blend::Over,
-                        double_sided: true,
-                        depth: self.is_2d,
-                    };
-                    let pipeline = self.programs.pipeline(&look, Some(definition))?;
+                    let pipeline = self.programs.pipeline(&sprite_look(id, self.is_2d), Some(definition))?;
                     // A prepared appearance has values of its own (api.sprite); other sprites read the material's.
                     let own = run.owner.as_ref().and_then(|entity| s.entities.get(entity)).map(|entity| &entity.sprite_uniforms);
                     let draw = Draw { alpha_cutoff: -1., ..Default::default() };
@@ -229,6 +222,11 @@ impl Scene2d {
             }
         }
     }
+}
+
+/// How sprites with a shader material are drawn.
+pub(super) fn sprite_look(material: &str, is_2d: bool) -> Look {
+    Look { shape: Shape::Sprite, material: Some(material.into()), blend: Blend::Over, double_sided: true, depth: is_2d }
 }
 
 /// Fail on what this host cannot draw yet.

@@ -81,12 +81,48 @@ impl HostLoop for HostRun<'_> {
     }
 }
 
+/// Files the game asked for that the app is still downloading.
+type Wanted = Rc<RefCell<BTreeSet<String>>>;
+
+/// How a package on this device is read.
+struct PackageFiles {
+    read: Box<dyn FnMut(&str) -> R<Vec<u8>>>,
+    /// The files the first screen needs, of an installed package (PackageLoader::open_with_startup).
+    startup: Option<Vec<String>>,
+    settings: Settings,
+    wanted: Wanted,
+}
+
+impl PackageFiles {
+    /// `installed`: whether the package is an installed one, and then where its bundles are, if it has them.
+    fn open(package: &Path, installed: Option<Option<PathBuf>>) -> R<Self> {
+        let base = package.canonicalize().map_err(|e| format!("EMBED_PACKAGE_MISSING: {} ({e})", package.display()))?;
+        let (mut bundles, startup) = match installed {
+            Some(Some(cache)) => {
+                let (bundles, startup) = crate::bundle_package::BundlePackage::open(&base, cache)?;
+                (Some(bundles), Some(startup))
+            }
+            Some(None) => (None, Some(Vec::new())),
+            None => (None, None),
+        };
+        let wanted = Wanted::default();
+        let asked = Rc::clone(&wanted);
+        let mut read = move |p: &str| -> R<Vec<u8>> {
+            if p.starts_with("content/") && let Some(bundles) = &mut bundles {
+                return bundles.read(p);
+            }
+            crate::package::read_installed(&base, p, &asked)
+        };
+        let settings = serde_json::from_slice(&read("native-player.json")?).map_err(|e| e.to_string())?;
+        Ok(Self { read: Box::new(read), startup, settings, wanted })
+    }
+}
+
 pub struct EmbeddedPlayer {
     launcher: Launcher,
     view: Arc<HostView>,
     exited: Cell<bool>,
-    /// Files the game asked for that the app is still downloading.
-    wanted: Rc<RefCell<BTreeSet<String>>>,
+    wanted: Wanted,
 }
 
 impl EmbeddedPlayer {
@@ -100,24 +136,7 @@ impl EmbeddedPlayer {
         view: NonNull<c_void>, size: PhysicalSize<u32>, scale: f64, package: &Path, data: &Path,
         installed: Option<Option<PathBuf>>,
     ) -> R<Self> {
-        let base = package.canonicalize().map_err(|e| format!("EMBED_PACKAGE_MISSING: {} ({e})", package.display()))?;
-        let (mut bundles, startup) = match installed {
-            Some(Some(cache)) => {
-                let (bundles, startup) = crate::bundle_package::BundlePackage::open(&base, cache)?;
-                (Some(bundles), Some(startup))
-            }
-            Some(None) => (None, Some(Vec::new())),
-            None => (None, None),
-        };
-        let wanted = Rc::new(RefCell::new(BTreeSet::new()));
-        let asked = Rc::clone(&wanted);
-        let mut read = move |p: &str| -> R<Vec<u8>> {
-            if p.starts_with("content/") && let Some(bundles) = &mut bundles {
-                return bundles.read(p);
-            }
-            crate::package::read_installed(&base, p, &asked)
-        };
-        let mut settings: Settings = serde_json::from_slice(&read("native-player.json")?).map_err(|e| e.to_string())?;
+        let PackageFiles { read, startup, mut settings, wanted } = PackageFiles::open(package, installed)?;
         std::fs::create_dir_all(data).map_err(|e| format!("EMBED_DATA_UNAVAILABLE: {e}"))?;
         if let Some(dir) = settings.capture_dir.take() {
             settings.capture_dir = Some(if dir.is_relative() { data.join(dir) } else { dir });
@@ -125,7 +144,7 @@ impl EmbeddedPlayer {
         let store = save::Store::App(data.to_path_buf());
         let report = Some(data.join("report.json"));
         let mut player = Self {
-            launcher: Launcher::new_with_startup(Box::new(read), settings, report, Instant::now(), store, startup),
+            launcher: Launcher::new_with_startup(read, settings, report, Instant::now(), store, startup),
             view: Arc::new(HostView { view, size: Mutex::new((size, scale)) }),
             exited: Cell::new(false),
             wanted,
@@ -223,6 +242,37 @@ pub extern "C" fn unone_player_start_installed(
         Err(message) => {
             set_error(error, message);
             std::ptr::null_mut()
+        }
+    }
+}
+
+/// Makes an installed package ready before it is opened (crate::prepare). Called on a thread of the app's own; it takes
+/// a second or more. False, with `*error` set, when the game could not be made ready; it opens all the same.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_prepare(
+    package_dir: *const c_char, data_dir: *const c_char, bundle_cache: *const c_char, error: *mut *mut c_char,
+) -> bool {
+    let (Some(package), Some(data)) = (path_arg(package_dir), path_arg(data_dir)) else {
+        set_error(error, "EMBED_ARGUMENT_MISSING: package_dir and data_dir are required".into());
+        return false;
+    };
+    let bundle_cache = path_arg(bundle_cache);
+    let make = move || {
+        let PackageFiles { read, startup, settings, .. } = PackageFiles::open(&package, Some(bundle_cache))?;
+        crate::prepare::prepare(read, settings, save::Store::ReadOnly(data), startup)
+    };
+    // Scripts may need the stack a main thread has, and the threads of a dispatch queue have little.
+    let made = std::thread::Builder::new().name("unone-prepare".into()).stack_size(8 << 20).spawn(make).map(|making| making.join());
+    let made = match made {
+        Ok(Ok(made)) => made,
+        Ok(Err(_)) => Err("EMBED_PREPARE_FAILED: the game stopped while it was made ready".into()),
+        Err(error) => Err(format!("EMBED_PREPARE_FAILED: no thread to make the game ready on: {error}")),
+    };
+    match made {
+        Ok(()) => true,
+        Err(message) => {
+            set_error(error, message);
+            false
         }
     }
 }

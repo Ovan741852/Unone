@@ -277,6 +277,13 @@ generation when needed. Call `unone_player_frame` from the display link.
 submitted. A host can also check the game's own ready observation if the
 first interactive screen needs game-specific setup.
 
+A phone needs one to three seconds to build a game's shader programs the first
+time, and the first picture waits for them. `unone_player_prepare` builds them
+before the game is opened, on a thread of the host's own: while the player looks
+at the game's page, or during the download as soon as everything but the fonts,
+pictures and sounds is there. The game runs for a moment without a view, a sound
+or a save written, so a script's `start` runs once more than the game is played.
+
 ## Screen shape
 
 The official players read the project's `display` (see

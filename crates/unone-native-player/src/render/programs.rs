@@ -1,11 +1,7 @@
 //! The programs of scene shader materials and timed effects (unone-shader), their pipelines, and the uniforms they read.
 use std::{
     collections::HashMap,
-    num::NonZero,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
     thread::JoinHandle,
 };
 
@@ -13,7 +9,7 @@ use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, Wor
 use unone_shader::{Draw, FIRST_ATTRIBUTE, FIRST_INSTANCE, FxDefines, naga::Module};
 use wgpu::VertexFormat;
 
-use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT, material_samplers::sampler_layout};
+use super::{Gpu, R, Stats, gpu::DEPTH_FORMAT, material_samplers::sampler_layout, program_store::{ProgramStore, in_parallel}};
 use crate::lod::View;
 
 /// The largest group 1 block: `Draw` and 32 vec4 uniforms, rounded up to an offset's alignment.
@@ -96,12 +92,13 @@ pub(super) struct Programs {
 }
 
 /// How many programs are built beside the frames at once: a phone has two fast cores, and the game needs one.
-const BESIDE: usize = 2;
+pub(super) const BESIDE: usize = 2;
 
 /// What every pipeline is built with.
 #[derive(Clone)]
-struct Builder {
+pub(super) struct Builder {
     device: wgpu::Device,
+    programs: Arc<ProgramStore>,
     format: wgpu::TextureFormat,
     samples: u32,
     /// Groups 0 to 2, for the layouts of materials with samplers.
@@ -140,11 +137,8 @@ pub(super) fn effect_tables_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
 impl Programs {
     pub(super) fn new(gpu: &Gpu, texture_layout: &wgpu::BindGroupLayout, tables: &wgpu::BindGroupLayout, samples: u32) -> Self {
         let device = &gpu.device;
-        let group_layout = |label, dynamic| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &[uniform(0, dynamic)] })
-        };
-        let frame_layout = group_layout("native-shader-frame", false);
-        let draw_layout = group_layout("native-shader-draw", true);
+        let builder = Builder::new(device, gpu.programs.clone(), gpu.scene_format, texture_layout, tables, samples);
+        let [frame_layout, draw_layout, _] = &builder.groups;
         let frames = std::array::from_fn(|_| {
             let frame = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("native-shader-frame"),
@@ -154,31 +148,15 @@ impl Programs {
             });
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("native-shader-frame"),
-                layout: &frame_layout,
+                layout: frame_layout,
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
             });
             (frame, group)
         });
-        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: groups,
-                immediate_size: 0,
-            })
-        };
-        let base = [Some(&frame_layout), Some(&draw_layout), Some(texture_layout)];
-        let builder = Builder {
-            device: device.clone(),
-            format: gpu.scene_format,
-            samples,
-            layout: layout("native-shader-layout", &base),
-            effect_layout: layout("native-fx-layout", &[base[0], base[1], base[2], Some(tables)]),
-            groups: [frame_layout, draw_layout.clone(), texture_layout.clone()],
-        };
         Self {
+            draw_layout: draw_layout.clone(),
             builder,
             frames,
-            draw_layout,
             draws: None,
             blocks: Vec::new(),
             uploaded: Vec::new(),
@@ -263,13 +241,17 @@ impl Programs {
 
     /// Drops the pipelines of a material whose stages are no longer the ones they were built from.
     fn forget_changed(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) {
-        if let (Some(id), Some(material)) = (&look.material, material)
-            && !self.built.get(id).is_some_and(|built| same_stages(built, material))
-        {
+        let (Some(id), Some(material)) = (&look.material, material) else { return };
+        let built = self.built.get(id);
+        if built.is_some_and(|built| same_stages(built, material)) {
+            return;
+        }
+        if built.is_some() {
             self.pipelines.retain(|known, _| known.material != look.material);
             self.coming.retain(|known, _| known.material != look.material);
-            self.built.insert(id.clone(), material.clone());
+            self.builder.programs.forget(id);
         }
+        self.built.insert(id.clone(), material.clone());
     }
 
     /// Builds what `wanted` still lacks. What is seen this frame is built on every core at once, for a game's first
@@ -293,17 +275,21 @@ impl Programs {
             }
         }
         if missing.len() > 1 {
-            let built = in_parallel(missing.len(), |i| self.builder.build(&missing[i].look, missing[i].material));
+            let built = in_parallel(missing.len(), usize::MAX, |i| self.builder.build(&missing[i].look, missing[i].material));
             for (wanted, pipeline) in missing.into_iter().zip(built) {
                 self.pipelines.insert(wanted.look.clone(), Arc::new(pipeline?));
             }
         }
         for Wanted { look, material, .. } in wanted.iter().filter(|wanted| !wanted.seen) {
-            if self.coming.len() >= BESIDE {
-                break;
-            }
             if self.pipelines.contains_key(look) || self.coming.contains_key(look) {
                 continue;
+            }
+            if self.builder.has(look, *material) {
+                self.pipelines.insert(look.clone(), Arc::new(self.builder.build(look, *material)?));
+                continue;
+            }
+            if self.coming.len() >= BESIDE {
+                break;
             }
             let (builder, look, material) = (self.builder.clone(), look.clone(), material.cloned());
             let build = {
@@ -332,7 +318,48 @@ fn arrived(building: JoinHandle<R<wgpu::RenderPipeline>>) -> R<wgpu::RenderPipel
 }
 
 impl Builder {
-    fn build(&self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<wgpu::RenderPipeline> {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        programs: Arc<ProgramStore>,
+        format: wgpu::TextureFormat,
+        texture_layout: &wgpu::BindGroupLayout,
+        tables: &wgpu::BindGroupLayout,
+        samples: u32,
+    ) -> Self {
+        let group_layout = |label, dynamic| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &[uniform(0, dynamic)] })
+        };
+        let groups = [group_layout("native-shader-frame", false), group_layout("native-shader-draw", true), texture_layout.clone()];
+        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
+        };
+        let [a, b, c] = groups.each_ref().map(Some);
+        Self {
+            device: device.clone(),
+            programs,
+            format,
+            samples,
+            layout: layout("native-shader-layout", &[a, b, c]),
+            effect_layout: layout("native-fx-layout", &[a, b, c, Some(tables)]),
+            groups,
+        }
+    }
+
+    /// The program of `look`: a new one, or the one already built or being built for this device.
+    pub(super) fn build(&self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<wgpu::RenderPipeline> {
+        self.programs.program(self.key(look), material, || self.compile(look, material))
+    }
+
+    /// Whether `build` answers at once.
+    pub(super) fn has(&self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> bool {
+        self.programs.has(&self.key(look), material)
+    }
+
+    fn key(&self, look: &Look) -> (Look, wgpu::TextureFormat, u32) {
+        (look.clone(), self.format, self.samples)
+    }
+
+    fn compile(&self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<wgpu::RenderPipeline> {
         let Self { device, format, .. } = self;
         let id = look.material.as_deref().unwrap_or("engine");
         let cutout = look.blend == Blend::Cutout;
@@ -382,26 +409,6 @@ impl Builder {
     }
 }
 
-/// `work` for each number below `count`, spread over the cores; the results keep their order.
-fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let next = AtomicUsize::new(0);
-    let take = || {
-        let numbers = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed)).take_while(|&i| i < count);
-        numbers.map(|i| (i, work(i))).collect::<Vec<_>>()
-    };
-    let workers = std::thread::available_parallelism().map_or(1, NonZero::get).min(count);
-    let mut done = std::thread::scope(|scope| {
-        let others: Vec<_> = (1..workers).map(|_| scope.spawn(take)).collect();
-        let mut done = take();
-        for other in others {
-            done.extend(other.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
-        }
-        done
-    });
-    done.sort_unstable_by_key(|&(i, _)| i);
-    done.into_iter().map(|(_, result)| result).collect()
-}
-
 /// Nearer or equal passes, as in the Web player.
 pub(super) fn depth_state(write: bool) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
@@ -426,7 +433,7 @@ fn camera_2d(x: f32, y: f32, view_height: f32, aspect: f32) -> [f32; 32] {
 }
 
 /// Whether two definitions build the same programs: only uniform values may differ.
-fn same_stages(a: &ShaderMaterialDefinition, b: &ShaderMaterialDefinition) -> bool {
+pub(super) fn same_stages(a: &ShaderMaterialDefinition, b: &ShaderMaterialDefinition) -> bool {
     let types = |m: &ShaderMaterialDefinition| -> Vec<(String, std::mem::Discriminant<ShaderUniform>)> {
         m.uniforms.iter().map(|(name, value)| (name.clone(), std::mem::discriminant(value))).collect()
     };
@@ -529,18 +536,6 @@ mod tests {
         for layer in [-40f32, 0., 7., 900.] {
             assert!((clip(0., 0., layer / 1000.)[2] - (0.505 - layer / 1000. / 2000.)).abs() < 2e-7);
         }
-    }
-
-    #[test]
-    fn parallel_work_keeps_its_order_and_does_everything_once() {
-        let calls = AtomicUsize::new(0);
-        let squares = in_parallel(100, |i| {
-            calls.fetch_add(1, Ordering::Relaxed);
-            i * i
-        });
-        assert_eq!(squares, (0..100).map(|i| i * i).collect::<Vec<_>>());
-        assert_eq!(calls.into_inner(), 100);
-        assert!(in_parallel(0, |i| i).is_empty());
     }
 
     #[test]

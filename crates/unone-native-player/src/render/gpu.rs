@@ -1,9 +1,11 @@
 //! The window's GPU context and the targets the world and sprite passes draw
 //! through: depth and, with antialias, 4x MSAA.
+use std::sync::Arc;
+
 use unone_engine::WindowsGpuMemory;
 
 use crate::host::SharedWindow;
-use super::{R, clock::GpuClock, pipeline::srgb_to_linear};
+use super::{R, clock::GpuClock, pipeline::srgb_to_linear, program_store::ProgramStore};
 
 pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Keeps light brighter than white until the post passes ran, as the Web player's half-float targets do.
@@ -121,41 +123,29 @@ impl Msaa {
     }
 }
 
-/// The window's GPU context: created first, so the startup screen can draw
-/// while the package loads, then handed to the renderer.
-pub struct Gpu {
-    pub(super) surface: wgpu::Surface<'static>,
-    /// What the surface was made from, to make it again once it is lost.
+/// The GPU without a window, and the programs built for it: what is made ready before a game opens (super::ahead) is
+/// drawn with once there is a window.
+#[derive(Clone)]
+pub(crate) struct Device {
     instance: wgpu::Instance,
-    window: SharedWindow,
-    adapter: wgpu::Adapter,
+    pub(super) adapter: wgpu::Adapter,
     pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
-    pub(super) config: wgpu::SurfaceConfiguration,
-    /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
-    pub(super) scene_format: wgpu::TextureFormat,
-    /// How large the scene is drawn, of the surface: with less than 1 a post chain brings it to the surface's size.
-    pub(super) scene_share: f64,
-    /// The adapter's description, for reports.
-    pub(super) name: String,
-    pub(super) memory_profile: WindowsGpuMemory,
+    queue: wgpu::Queue,
+    pub(super) programs: Arc<ProgramStore>,
 }
-impl Gpu {
-    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|e| e.to_string())?;
+
+impl Device {
+    /// `surface`: what the adapter has to be able to draw into.
+    pub(super) async fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'static>>, memory_profile: WindowsGpuMemory) -> R<Self> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
+                compatible_surface: surface,
                 force_fallback_adapter: false,
                 apply_limit_buckets: false,
             })
             .await
             .map_err(|e| e.to_string())?;
-        let name = format!("{:?}", adapter.get_info());
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("Unone native player"),
@@ -171,6 +161,61 @@ impl Gpu {
             })
             .await
             .map_err(|e| e.to_string())?;
+        Ok(Self { instance, adapter, device, queue, programs: Arc::default() })
+    }
+}
+
+/// BRIGHT_FORMAT where the adapter can draw the scene in it.
+pub(super) fn bright_format(adapter: &wgpu::Adapter) -> Option<wgpu::TextureFormat> {
+    let bright = adapter.get_texture_format_features(BRIGHT_FORMAT);
+    let usages = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let flags = wgpu::TextureFormatFeatureFlags::BLENDABLE | wgpu::TextureFormatFeatureFlags::FILTERABLE;
+    (bright.allowed_usages.contains(usages) && bright.flags.contains(flags)).then_some(BRIGHT_FORMAT)
+}
+
+/// 4x when the presentation asks for antialias and this adapter can
+/// multisample the scene and depth formats; otherwise 1. Fixed until
+/// relaunch like the Web context option.
+pub(super) fn samples(adapter: &wgpu::Adapter, scene_format: wgpu::TextureFormat, antialias: bool) -> u32 {
+    let supports = |format: wgpu::TextureFormat| adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
+    if antialias && supports(scene_format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
+}
+
+/// The window's GPU context: created first, so the startup screen can draw
+/// while the package loads, then handed to the renderer.
+pub struct Gpu {
+    pub(super) surface: wgpu::Surface<'static>,
+    /// What the surface was made from, to make it again once it is lost.
+    instance: wgpu::Instance,
+    window: SharedWindow,
+    adapter: wgpu::Adapter,
+    pub(super) device: wgpu::Device,
+    pub(super) queue: wgpu::Queue,
+    pub(super) programs: Arc<ProgramStore>,
+    pub(super) config: wgpu::SurfaceConfiguration,
+    /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
+    pub(super) scene_format: wgpu::TextureFormat,
+    /// How large the scene is drawn, of the surface: with less than 1 a post chain brings it to the surface's size.
+    pub(super) scene_share: f64,
+    /// The adapter's description, for reports.
+    pub(super) name: String,
+    pub(super) memory_profile: WindowsGpuMemory,
+}
+impl Gpu {
+    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
+        Self::on(window, memory_profile, None).await
+    }
+    /// The same on a device that was opened before the window.
+    pub(crate) async fn on(window: SharedWindow, memory_profile: WindowsGpuMemory, ready: Option<Device>) -> R<Self> {
+        let instance = ready.as_ref().map_or_else(wgpu::Instance::default, |ready| ready.instance.clone());
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let Device { instance, adapter, device, queue, programs } = match ready {
+            Some(ready) => ready,
+            None => Device::open(instance, Some(&surface), memory_profile).await?,
+        };
+        let name = format!("{:?}", adapter.get_info());
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let format = caps
@@ -191,7 +236,7 @@ impl Gpu {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        Ok(Self { surface, instance, window, adapter, device, queue, config, scene_format: format, scene_share: 1., name, memory_profile })
+        Ok(Self { surface, instance, window, adapter, device, queue, programs, config, scene_format: format, scene_share: 1., name, memory_profile })
     }
     /// Make the window surface again after it reported Lost, which
     /// configuring the old surface cannot recover (wgpu::CurrentSurfaceTexture::Lost).
@@ -211,19 +256,11 @@ impl Gpu {
     }
     /// Draws the scene in BRIGHT_FORMAT where the adapter can; call it before anything is built for the scene.
     pub(super) fn keep_bright_light(&mut self) {
-        let bright = self.adapter.get_texture_format_features(BRIGHT_FORMAT);
-        let usages = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let flags = wgpu::TextureFormatFeatureFlags::BLENDABLE | wgpu::TextureFormatFeatureFlags::FILTERABLE;
-        if bright.allowed_usages.contains(usages) && bright.flags.contains(flags) {
-            self.scene_format = BRIGHT_FORMAT;
-        }
+        self.scene_format = bright_format(&self.adapter).unwrap_or(self.scene_format);
     }
-    /// 4x when the presentation asks for antialias and this adapter can
-    /// multisample the scene and depth formats; otherwise 1. Fixed until
-    /// relaunch like the Web context option.
+    /// The samples of the world and sprite passes (`samples` above).
     pub(super) fn samples(&self, antialias: bool) -> u32 {
-        let supports = |format: wgpu::TextureFormat| self.adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
-        if antialias && supports(self.scene_format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
+        samples(&self.adapter, self.scene_format, antialias)
     }
     /// The size of what the world and the sprites draw into.
     pub(super) fn scene_size(&self) -> [u32; 2] {

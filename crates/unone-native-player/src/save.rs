@@ -29,6 +29,9 @@ pub(crate) enum Store {
     /// `<dir>/save.json` in an app-private directory such as Android's.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     App(PathBuf),
+    /// `<dir>/save.json`, which the game starts from and never writes: it is not being played.
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    ReadOnly(PathBuf),
     Unavailable(String),
 }
 
@@ -50,7 +53,7 @@ impl Store {
     fn path(self, project: &str) -> Result<PathBuf, String> {
         match self {
             Self::PerProject(root) => Ok(root.join(directory_name(project)?).join("save.json")),
-            Self::App(dir) => Ok(dir.join("save.json")),
+            Self::App(dir) | Self::ReadOnly(dir) => Ok(dir.join("save.json")),
             Self::Unavailable(why) => Err(format!("NATIVE_SAVE_LOCATION_UNAVAILABLE: {why}; Fix: pass --save <path>")),
         }
     }
@@ -119,6 +122,9 @@ impl SaveFile {
             (path.clone(), "argument")
         } else if measurement {
             return Ok(Self::disabled("measurement"));
+        } else if matches!(store, Store::ReadOnly(_)) {
+            let (restored, restored_bytes) = read(&store.path(&project.config.name)?)?.unzip();
+            return Ok(Self { restored, restored_bytes, ..Self::disabled("read_only") });
         } else {
             (store.path(&project.config.name)?, "platform_default")
         };
@@ -269,6 +275,10 @@ mod tests {
         let android = SaveFile::open(&play, Store::App(dir.join("files")), &project("ignored", json!({}))).unwrap();
         assert_eq!(android.path.as_deref(), Some(dir.join("files").join("save.json").as_path()));
         assert!(!dir.join("Unone").exists() && !dir.join("files").exists(), "opening never creates directories");
+        fs::write(dir.join("save.json"), r#"{"gold":3}"#).unwrap();
+        let mut shown = SaveFile::open(&play, Store::ReadOnly(dir.clone()), &project("ignored", json!({}))).unwrap();
+        assert_eq!(shown.take_restored(), Some(json!({"gold":3})));
+        assert!(shown.path.is_none(), "there is nowhere to write to");
         fs::remove_dir_all(dir).unwrap();
     }
 

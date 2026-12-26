@@ -213,6 +213,10 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         }
         Ok(self.next == self.entries.len())
     }
+    /// sha256 of export.json.
+    pub(crate) fn digest(&self) -> &str {
+        &self.digest
+    }
     /// Loaded and declared bytes, then loaded and declared files.
     pub(crate) fn progress(&self) -> (u64, u64, usize, usize) {
         (self.loaded_bytes, self.total_bytes, self.files.len(), self.entries.len())

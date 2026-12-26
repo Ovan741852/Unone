@@ -26,6 +26,8 @@ mod app;
 mod describe;
 mod events;
 mod package;
+#[cfg(any(target_os = "ios", test))]
+mod prepare;
 mod report;
 mod settings;
 #[cfg(any(target_os = "ios", test))]
