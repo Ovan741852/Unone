@@ -73,6 +73,11 @@ players, native tool runs and every CLI run fail fast. See
 interpolation) and shared UI/font settings, including the [startup screen](#startup-screen). Native wgpu packages the UI/font
 settings and fails closed on web-only keys. Host identities and capability tables live in `game sdk inspect --json`;
 see [portable SDK](portable-sdk.md).
+Production Web exports default to `"image_start_auto": true` in `player.presentation.json`.
+Set it to false to skip recording and slow-line trials. Explicit `image_start` and `image_order`
+lists take precedence independently. See [Start fast](web-image-assets.md#start-fast-and-fetch-the-rest-behind-it)
+for the measurement, the project record and the limits of an input-free play.
+
 For shared UI fonts, declare named/weighted TTF or OTF faces in `ui.fonts` and
 use typed styles on the existing UI leaves; see [typography and styling](ui-styling.md).
 Web exports cut faces marked `"subset": true` down to the text the game shows

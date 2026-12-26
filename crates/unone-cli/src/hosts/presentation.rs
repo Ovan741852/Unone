@@ -43,9 +43,9 @@ pub struct PresentationSettings {
     pub renderer_files: Vec<String>,
     pub ui: PresentationUi,
     pub bloom: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "declared_antialias")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "declared_bool")]
     pub antialias: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "declared_antialias")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "declared_bool")]
     pub webgl_desynchronized: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "projected_raster::declared")]
     pub projected_raster: Option<projected_raster::ProjectedRasterPolicy>,
@@ -84,14 +84,17 @@ pub struct PresentationSettings {
     /// `?unone_observations=all` and `?digest=1` restore every observation for tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_keys: Option<Vec<String>>,
+    /// An export option only. Absent means enabled.
+    #[serde(default, skip_serializing, deserialize_with = "declared_bool")]
+    pub image_start_auto: Option<bool>,
     /// Pictures in the order a recorded play first used them; the Web player downloads the next
     /// ones before the game asks. scripts/play-report.mjs writes it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub image_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
+    pub image_order: Option<Vec<String>>,
     /// Pictures the first screens need. The page asks for them at once, with standard preload links
     /// any host understands; every other picture loads when the game asks (docs/web-image-assets.md).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub image_start: Vec<String>,
+    #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
+    pub image_start: Option<Vec<String>>,
     /// Bytes of downloaded picture files the Web page keeps, so that a picture used again is decoded
     /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -100,6 +103,14 @@ pub struct PresentationSettings {
     /// downloaded during play. Needs `image_keep_bytes` with room for all pictures.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub load_all_first: bool,
+}
+
+// An explicitly empty list belongs to the author too, but ships no bytes.
+fn declared_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<String>>, D::Error> {
+    <Vec<String> as serde::Deserialize>::deserialize(deserializer).map(Some)
+}
+fn empty_list(list: &Option<Vec<String>>) -> bool {
+    list.as_ref().is_none_or(Vec::is_empty)
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -198,7 +209,7 @@ pub enum RendererMode {
     Custom,
 }
 
-fn declared_antialias<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+fn declared_bool<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
     <bool as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
@@ -240,9 +251,10 @@ impl PresentationSettings {
                 coded!("OBSERVATION_KEYS_INVALID", "at most 256 distinct non-empty observation keys")
             );
         }
-        ensure!(self.image_order.len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
-        let start: std::collections::BTreeSet<&String> = self.image_start.iter().collect();
-        ensure!(start.len() <= 512 && start.len() == self.image_start.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
+        ensure!(self.image_order.as_deref().unwrap_or_default().len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
+        let images = self.image_start.as_deref().unwrap_or_default();
+        let start: std::collections::BTreeSet<&String> = images.iter().collect();
+        ensure!(start.len() <= 512 && start.len() == images.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
         ensure!(self.image_keep_bytes <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
         ensure!(
             !self.load_all_first || self.image_keep_bytes > 0,

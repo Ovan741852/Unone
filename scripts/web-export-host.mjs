@@ -95,12 +95,21 @@ export function validateDependencies(files){let edges=0;for(const [name,file]of 
  return edges;
 }
 
+const address=source=>source.replace(/[% #?]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+export function imagePreloads(ids,assets){
+ return ids.map(id=>{
+  const asset=assets.find(a=>a.id===id&&a.kind==='texture2d');requireThat(asset,'IMAGE_START_UNKNOWN',id);
+  const kind=/\.ktx2$/i.test(asset.source)?'as="fetch" crossorigin':'as="image"';
+  return '<link rel="preload" '+kind+' href="content/'+address(asset.source)+'">';
+ }).join('');
+}
+
 // Names every file startup needs in the page, exactly as crates/unone-cli/src/export/preload.rs does and for its reasons.
 export function addStartupPreloads(html,files,presentation,runtime){
  const player='web/player/main.js',three='web/vendor/three/three.player.min.js',tag='<script type="module" src="web/player/main.js">';let links=`<meta name="asset-loading" content="${presentation.load_all_first?'everything':'on-demand'}">`;
  if((presentation.runtime_backend??'main')==='main')links+=`<link rel="preload" as="fetch" crossorigin href="runtime/${runtime.wasm}"><link rel="preload" as="script" href="runtime/${runtime.javascript}">`;
  for(const name of ['content/script.luaubc','content/script-modules.luaubc'])if(files.has(name))links+=`<link rel="preload" as="fetch" crossorigin href="${name}">`;
- const read=name=>files.has(name)?JSON.parse(moduleText(files.get(name))):{},address=source=>source.replace(/[% #?]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+ const read=name=>files.has(name)?JSON.parse(moduleText(files.get(name))):{};
  const data=new Set([...read('content/project.json').data_assets??[],...read('content/presentation.json').ui?.fonts??[]].filter(entry=>entry.on_demand!==true&&files.has('content/'+entry.source)).map(entry=>entry.source));
  for(const source of data)links+=`<link rel="preload" as="fetch" crossorigin href="content/${address(source)}">`;
  const found=[],seen=new Set([player]),queue=[player];
@@ -108,7 +117,6 @@ export function addStartupPreloads(html,files,presentation,runtime){
  if(files.has(three))found.push(three);
  if(presentation.renderer_mode==='custom')for(const file of presentation.renderer_files??[])if(/\.m?js$/.test(file)&&files.has('content/'+file))found.push('content/'+file);
  for(const name of found)links+=`<link rel="modulepreload" href="${name}">`;
- if(presentation.image_start?.length){const {assets}=JSON.parse(moduleText(files.get('content/assets.json')));for(const id of presentation.image_start){const asset=assets.find(a=>a.id===id&&a.kind==='texture2d');requireThat(asset,'IMAGE_START_UNKNOWN',id);
-  links+=`<link rel="preload" as="image" href="content/${address(asset.source)}">`;}}
+ if(presentation.image_start?.length)links+=imagePreloads(presentation.image_start,read('content/assets.json').assets);
  return replace(html,tag,links+tag);
 }

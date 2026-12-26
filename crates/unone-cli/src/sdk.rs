@@ -470,12 +470,25 @@ fn select_runtime(project: &Path, explicit: Option<&Path>, target: &str, id: Opt
     })
 }
 
-pub fn export(project: &Path, output: &Path, explicit: Option<&Path>, target: &str, id: Option<&str>, development: bool) -> Result<Value> {
+pub fn export(
+    project: &Path,
+    output: &Path,
+    explicit: Option<&Path>,
+    target: &str,
+    id: Option<&str>,
+    development: bool,
+    measure: bool,
+) -> Result<Value> {
     let selection = select_runtime(project, explicit, target, id, development)?;
     let mut result = match selection.host.packager {
-        "web-directory" => {
-            crate::export::web_with_templates(project, output, Some(&selection.runtime_root), development, &selection.templates_root)?
-        }
+        "web-directory" => crate::export::web_export(
+            project,
+            output,
+            Some(&selection.runtime_root),
+            development,
+            &selection.templates_root,
+            measure.then_some(selection.sdk_root.as_path()),
+        )?,
         "native-directory" | "native-activity-apk" => {
             native_export(project, output, &selection.sdk_root, &selection.runtime_root, selection.host, development)?
         }
@@ -809,6 +822,7 @@ mod tests {
             "scripts/web-export-content.mjs",
             "scripts/web-export-validate-worker.mjs",
             "scripts/measure-web-export.mjs",
+            "scripts/first-pictures.mjs",
             "scripts/play-report.mjs",
             "scripts/measure-web-scenario.mjs",
             "scripts/web-bundle-trace.mjs",
@@ -864,9 +878,9 @@ mod tests {
     fn unsupported_target_never_creates_output() {
         let root = tempfile::tempdir().unwrap();
         let out = root.path().join("game");
-        assert!(export(root.path(), &out, None, "ios", None, false).unwrap_err().to_string().contains("SDK_TARGET_UNSUPPORTED"));
+        assert!(export(root.path(), &out, None, "ios", None, false, false).unwrap_err().to_string().contains("SDK_TARGET_UNSUPPORTED"));
         assert!(!out.exists());
-        assert!(export(root.path(), &out, None, "android-webview", None, false).unwrap_err().to_string().contains("WebView"));
+        assert!(export(root.path(), &out, None, "android-webview", None, false, false).unwrap_err().to_string().contains("WebView"));
         assert!(!out.exists());
     }
 

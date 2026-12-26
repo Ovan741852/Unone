@@ -52,7 +52,7 @@ pub(crate) fn run(globals: &Globals, command: ProjectCommand) -> Result<ExitCode
             globals.json,
         ),
         ProjectCommand::Prepare { target, output, runtime_id, development } => print_result(
-            prepare::project_prepare(&globals.project, globals.sdk.as_deref(), &target, &output, runtime_id.as_deref(), development),
+            prepare::project_prepare(&globals.project, globals.sdk.as_deref(), &target, &output, runtime_id.as_deref(), development, true),
             globals.json,
         ),
         ProjectCommand::Init { name } => print_result(init_project(&globals.project, &name), globals.json),

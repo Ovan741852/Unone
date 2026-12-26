@@ -49,7 +49,7 @@ pub(super) fn add_startup_preloads(
     for path in modules {
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
     }
-    for path in start_images(files, &presentation.image_start)? {
+    for path in start_images(files, presentation.image_start.as_deref().unwrap_or_default())? {
         // The player fetches a KTX2 file as data; a preload of another kind would be downloaded twice.
         let kind = if path.to_ascii_lowercase().ends_with(".ktx2") { "fetch\" crossorigin" } else { "image\"" };
         links += &format!("<link rel=\"preload\" as=\"{kind} href=\"{path}\">");

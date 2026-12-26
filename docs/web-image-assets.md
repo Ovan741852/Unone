@@ -533,8 +533,9 @@ got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
   puts the newest order first and keeps what earlier plays reached. With `image_keep_bytes` the
   fetching begins while the game still starts, sixteen at a time, see
   [Start fast](#start-fast-and-fetch-the-rest-behind-it).
-- `image_start` in `player.presentation.json` (the first group), only when the project has none:
-  the pictures of the first screens, which the exported page asks for while the player loads.
+- `image_start` in `player.presentation.json`, only when the project has no such list. The report
+  takes the pictures used when the loading screen opens the game. The two-second pauses above
+  separate groups only. Adopting this list pins it to that play and screen size.
 - the groups in `player.image-assets.json`, only when the project has none. Rename and move them
   as you like, ask for them with `api.assets.imageGroups`, and
   [publish the plan](#publish-after-host-integration).
@@ -565,16 +566,64 @@ reports what is kept.
 
 ### Start fast, and fetch the rest behind it
 
-What a player waits for at the door is only what the first screen shows. For a game of 10 to 40 MB this
-is usually the difference between 8 and 2 seconds on a phone:
+Also searched as: image_start_auto, image_start, image_order, first pictures, preload the first screen, faster Web startup, 首屏圖片, 加快開場, 自動預載首屏.
 
-1. `image_start`: the pictures of the first screen and of the very next one, nothing else.
-2. `image_order`: all others in the order of play. Record it with the report above.
-3. `image_keep_bytes` with room for all picture files. The page then fetches `image_order` while the
-   runtime and `Game.start` get ready, where the line is idle anyway, and everything else after the first
-   frame. Sounds wait for the first frame too. Nothing is downloaded in the middle of play when the order
-   is right.
-4. No `load_all_first`, and no checks of the whole project in `Game.start`: run those in the tests.
+Production Web commands choose the first pictures automatically. To turn this off, put
+`"image_start_auto": false` in `player.presentation.json`. The exporter never edits that file.
+Each list you write yourself wins, even an empty list. Leave both out to let the export choose both.
+
+`game export web`, `game export platform --target web` and `game project prepare --target web` do
+this for games with pictures and at least one missing list. Development builds, preflight, native
+targets and `load_all_first` skip it. The command reports the outcome under `first_pictures`
+(inside `export` for prepare). The result describes the proposal and how many automatic entries
+shipped. Timings belong to the command and the project record, outside the published inventory.
+
+1. Headless Edge or Chrome opens the official page without input in fresh profiles at 390x844,
+   844x390 and 1366x768. At `first_presented_ms` it records the pictures the loading screen waited
+   for. It follows first uses for two more seconds. A picture counts as seen if the image-fit
+   report includes `ui` in `drawn_in` and both drawn dimensions are positive. A world draw alone
+   can be hidden behind a full-screen menu.
+2. `image_start` preloads alongside the engine. It lists pictures waited for on at least two screens,
+   then pictures seen on at least two screens. The two counts are independent. Remaining pictures
+   waited for or seen on just one screen lead `image_order`, followed by all other pictures first
+   used in the two seconds. Each group keeps first-use order and each picture appears only once.
+3. Three pairs of fresh 390x844 pages compare the original with the proposal. Both start together
+   over HTTP/2 with TLS. Each page has its own 8 Mbit/s TCP line shared across connections, with
+   30 ms delay each way. Text and WebAssembly are gzipped before the first visit. `opens_ms`
+   measures the first presentation from player boot. `whole_ms` stops when the game has opened and every
+   picture the portrait recording waited for or saw is ready. World-only pictures first used after
+   opening do not count. The exporter compares the medians for each time. It adopts
+   the proposal only if their sum falls by at least 5% and neither time rises by more than 10%.
+   Otherwise the original ships, with no partial retry.
+4. Commit `player.first-pictures.json` with the project. Version 2 remembers both wins and rejections.
+   Version 1 is ignored. The next export records again but reuses the decision if `image_start` names
+   the same pictures in any order, the authored choices, backend and picture byte budget match, and
+   each compared file is within 5% of its last measured size. `image_order` may differ: what falls
+   within two seconds depends on the machine's load. This checks the page and all packaged files
+   except pictures outside `image_start` and the authored lists. A path change also triggers new
+   trials. Size cannot detect every content change. Remove the record for a fresh measurement.
+5. Use Node 24 and Edge or Chrome to measure. If tools are missing, a page fails to open in a
+   minute or the three-minute overall limit is reached, export continues. Only previously accepted
+   lists are reused and removed pictures drop out. Source refresh uses that same fallback without
+   launching a browser. The command says why a measurement was skipped.
+
+For a waited-on sheet of at least 150,000 bytes, `advice` reports the share of the source area
+the UI drew across the screens. If it is under one third, putting those parts on a separate sheet
+can shorten startup. Overlaps count once. Unknown uses such as shaders and 3D are omitted.
+No pictures are split automatically.
+
+The recording reaches only the first screen without input. A changing opening may give different
+results each time, and a sign-in screen can hide everything behind it. The recorder cannot tell
+whether the world is visible behind the interface. In a 3D game that opens on a car in a garage,
+it can preload the interface and leave the car and garage textures for `image_order`. Put the
+important world pictures in your own `image_start` to have more of the scene ready at opening.
+
+For games where players will see most of the pictures, give `image_keep_bytes` room for all
+picture files. The page fetches `image_order` while the runtime and `Game.start` get ready,
+then fetches the remaining pictures after the first frame. Sounds also wait for that frame.
+Record a play with `play-report.mjs` for the order of later screens. With the right order the
+files arrive ahead of use and nothing needs downloading in the middle of play. Leave
+`load_all_first` off and run whole-project checks in tests instead of `Game.start`.
 
 Data files and fonts that are not `on_demand` hold the start up, because `Game.start` may read them at
 once. The exported page asks for them in its head. Mark large data that belongs to later levels
@@ -615,7 +664,7 @@ files at hand and ignore the setting.
 
 None of this depends on where the game is served. An export says how it loads in plain HTML:
 `<meta name="asset-loading" content="on-demand">` (the game loads its own pictures; `everything` with `load_all_first`) and
-`<link rel="preload" as="image">` for each picture of `image_start`. A platform that fetches files
+`<link rel="preload" as="image">` for each picture of `image_start` (KTX2 uses a cross-origin-enabled fetch preload). A platform that fetches files
 ahead only has to respect those tags; on a site that knows nothing about them the browser follows
 the links itself.
 

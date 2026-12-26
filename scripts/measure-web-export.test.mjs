@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {connect} from 'node:http2';
+import https from 'node:https';
+import {gunzipSync} from 'node:zlib';
+import {trialCertificate,trialFiles,trialServer} from './first-pictures.mjs';
 import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
@@ -386,4 +391,69 @@ test('report: an attached run says what was measured where, without host OS memo
  assert.equal(attachedOsMemory().supported,false);assert.match(attachedOsMemory().error,/^MEASURE_OS_MEMORY_UNAVAILABLE/);
  assert.match(touchCondition([{touch:{emulated:true,max_touch_points:0}}],true),/reported no touch points/);
  assert.match(touchCondition([],false),/touch emulation with 5 points from before the game loads/);
+});
+
+test('only a headless first pictures trial ignores certificate errors',()=>{
+ const args=options=>browserArgs({profileDir:'p',viewport:{width:390,height:844},...options}).includes('--ignore-certificate-errors');
+ assert(!args({}));assert(args({firstPicturesTrial:true}));assert(!args({firstPicturesTrial:true,headed:true}));
+});
+
+test('a fresh localhost certificate works as the only CA of an HTTPS client',async t=>{
+ const tls=trialCertificate();
+ assert.notEqual(tls.cert,trialCertificate().cert);
+ const server=https.createServer(tls,(_,res)=>res.end('ok'));
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>server.close());
+ const request=https.get({hostname:'localhost',family:4,port:server.address().port,ca:tls.cert,agent:false});
+ const [response]=await once(request,'response');
+ assert(response.socket.authorized);assert.equal(response.statusCode,200);response.resume();
+});
+
+test('the trial speaks HTTP/2 through a shared 8 Mbit/s TCP line with 30 ms each way',{timeout:10000},async t=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'unone-line-')),tls=trialCertificate();
+ const binary=Buffer.alloc(250000,42),page='<html>first visit</html>';
+ await Promise.all([writeFile(path.join(dir,'index.html'),page),writeFile(path.join(dir,'a.png'),binary)]);
+ const files=await trialFiles(dir,['index.html','a.png']);
+ await writeFile(path.join(dir,'index.html'),'changed after compression');
+ const server=await trialServer(files,tls);
+ // Leave enough flow-control credit to measure the link itself.
+ const clients=[0,1].map(()=>connect(server.url,{ca:tls.cert,family:4,settings:{initialWindowSize:2**20}}));
+ t.after(async()=>{for(const client of clients)client.destroy();await server.close();await rm(dir,{recursive:true,force:true});});
+ await Promise.all(clients.map(client=>once(client,'connect')));
+ for(const client of clients){assert.equal(client.alpnProtocol,'h2');assert(client.socket.authorized);client.setLocalWindowSize(2**20);}
+ async function get(client,name){
+  const stream=client.request({':path':name,'accept-encoding':'gzip'}),chunks=[];
+  const [headers]=await once(stream,'response');
+  assert.equal(headers[':status'],200);
+  for await(const chunk of stream)chunks.push(chunk);
+  return {headers,body:Buffer.concat(chunks)};
+ }
+ const {headers,body}=await get(clients[0],'/');
+ assert.equal(headers['content-encoding'],'gzip');assert.equal(gunzipSync(body).toString(),page);
+ // A PING never reaches the response handler.
+ const roundTrip=await new Promise((resolve,reject)=>clients[0].ping((err,ms)=>err?reject(err):resolve(ms)));
+ assert(roundTrip>=58&&roundTrip<200,'round trip in '+roundTrip+' ms');
+ const began=performance.now(),received=await Promise.all([0,1,0,1].map(i=>get(clients[i],'/a.png')));
+ const elapsed=performance.now()-began;
+ for(const item of received)assert(item.body.equals(binary));
+ t.diagnostic('round trip '+Math.round(roundTrip)+' ms, 1 MB across four streams on two connections '+Math.round(elapsed)+' ms');
+ assert(elapsed>=1040&&elapsed<1300,'1 MB in '+elapsed+' ms');
+ const http1=https.get(server.url,{ca:tls.cert,family:4,agent:false,ALPNProtocols:['http/1.1']});
+ await assert.rejects(once(http1,'response'),error=>error.code==='ECONNRESET'||/application protocol/i.test(error.message));
+});
+
+test('a page that closes in the middle of its downloads leaves the trial server standing',async t=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'unone-trial-'));
+ await writeFile(path.join(dir,'a.png'),Buffer.alloc(250000,7));
+ const tls=trialCertificate(),server=await trialServer(await trialFiles(dir,['a.png']),tls);
+ t.after(async()=>{await server.close();await rm(dir,{recursive:true,force:true});});
+ for(let round=0;round<4;round++){
+  const client=connect(server.url,{ca:tls.cert,family:4});client.on('error',()=>{});await once(client,'connect');
+  const streams=Array.from({length:24},()=>client.request({':path':'/a.png'}));
+  for(const stream of streams)stream.on('error',()=>{}).resume();
+  await once(streams[0],'data');client.destroy();
+ }
+ const client=connect(server.url,{ca:tls.cert,family:4});await once(client,'connect');
+ const stream=client.request({':path':'/a.png'});let bytes=0;for await(const chunk of stream)bytes+=chunk.length;
+ client.destroy();assert.equal(bytes,250000);
 });

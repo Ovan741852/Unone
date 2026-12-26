@@ -1,4 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
+import {proposal,adopt,advice,reusable,observeFirst} from './first-pictures.mjs';
 import {mergeOrder,buildReport,couldStayCompressed,suggestGroups,summary} from './play-report.mjs';
 test('a new play leads, earlier plays keep what it did not reach, removed pictures leave',()=>{
  assert.deepEqual(mergeOrder(['b','a','page:x'],['a','c','gone'],new Set(['a','b','c'])),['b','a','c']);
@@ -26,4 +28,77 @@ test('sounds join the group of the part they first played in',()=>{
  const first=new Map([['a',0],['click',1],['b',1],['boss',9],['c',9],['d',9],['e',10]]);
  const groups=suggestGroups(first,new Map(['a','b','c','d','e'].map(id=>[id,10])),new Map([['click',3],['boss',4],['unused',5]]));
  assert.deepEqual(groups.map(g=>[g.pictures,g.sounds,g.file_bytes,g.ids.join(' ')]),[[2,1,23,'a click b'],[3,1,34,'boss c d e']]);
+});
+
+test('two screens must agree on waiting or on seeing UI, in first-use order within each group',()=>{
+ const ui=(id,drawn_in=['ui'],drawn_width=8,drawn_height=8)=>({id,drawn_in,drawn_width,drawn_height});
+ const images=[ui('ship',['world']),ui('zero',['ui'],0),ui('flat',['ui'],4,0),ui('button'),ui('title',['world','ui'])];
+ const screen=(waited,later,images)=>({waited,uses:[...waited,...later],images});
+ const screens=[
+  screen(['b','a','p','p'],['ship','title','zero','button','flat','portrait','held'],[...images,ui('portrait'),ui('portrait')]),
+  screen(['a','q','b'],['button','title','p','gone'],[...images,ui('p'),ui('gone')]),
+  screen(['a','title'],['desktop','ship'],[ui('desktop'),ui('ship',['world'])])
+ ];
+ const pictures=new Set(screens.flatMap(r=>r.uses));pictures.delete('gone');
+ assert.deepEqual(proposal(screens,pictures),{
+  image_start:['b','a','title','button'],image_order:['p','portrait','q','desktop','ship','zero','flat','held'],
+  required:['b','a','p','title','button','portrait']
+ });
+});
+test('the page captures the wait before the next frame, even if a play reads much later',async()=>{
+ let callback,timer,source;
+ await observeFirst(async(method,params)=>{if(method==='Page.addScriptToEvaluateOnNewDocument')source=params.source;},'record');
+ const uses=['waited'],window={playerBoot:10,unonePlayerAssets:{snapshot:()=>({uses:[...uses]})}};
+ const row={id:'later',drawn_width:20,drawn_height:30,drawn_in:['ui'],through_shader:false};
+ window.unonePlayerImageFit={start({every}){assert.equal(every,1);},report:()=>({images:[row]})};
+ const dataset={playerMetrics:'{}'};
+ runInNewContext(source,{window,document:{body:{dataset}},performance:{now:()=>110},MutationObserver:class{constructor(fn){callback=fn;}observe(){}disconnect(){}},
+  setTimeout(fn,ms){timer=fn;assert.equal(ms,2000);}});
+ callback();dataset.playerMetrics='{"first_presented_ms":100}';callback();
+ uses.push('later');timer();uses.push('after');
+ const seen=JSON.parse(JSON.stringify(window.__firstResult));
+ assert.deepEqual(seen,{waited:['waited'],uses:['waited','later'],images:[{...row,regions:[]}]});
+ const report=buildReport({...seen,uses,fit:{images:[]},first:new Map([['waited',0],['later',1]])},uses,new Map(uses.map(id=>[id,1])));
+ assert.deepEqual(report.image_start,['waited']);assert.deepEqual(report.suggested_groups[0].ids,['waited','later']);
+});
+test('the sum must fall at least 5 percent and neither median can rise over 10 percent',()=>{
+ const times=(opens_ms,whole_ms)=>({opens_ms,whole_ms}),before=times(1000,2000);
+ assert(adopt(before,times(1100,1750)));assert(!adopt(before,times(1100,1751)));
+ assert(!adopt(before,times(1101,1700)));assert(adopt(before,times(650,2200)));assert(!adopt(before,times(600,2201)));
+ assert(!adopt(before,times(950,2000)));assert(adopt(before,times(950,1900)));
+ assert(adopt(times(3951,8157),times(4291,4291)));assert(!adopt(times(3951,8157),times(4350,4350)));
+ for(const bad of [0,-1,NaN,Infinity,undefined])assert(!adopt(before,times(bad,1000)));
+});
+test('only version 2 decisions with the same plan and sizes within 5 percent can be reused',()=>{
+ const before={opens_ms:1000,whole_ms:2000};
+ const plan={image_start:['a'],image_order:['b'],required:['a']},old={version:2,...plan,sizes:{a:1000},adopted:false,before,after:before};
+ assert(!reusable({...old,version:1},plan,{a:1000}));assert(reusable(old,{...plan,required:['b']},{a:1000}));
+ assert(reusable(old,plan,{a:1050}));assert(!reusable(old,plan,{a:949}));assert(!reusable(old,{...plan,image_start:['a','c']},{a:1000}));
+ // What falls within the two seconds changes with the machine's load; so does the order of first use.
+ assert(reusable(old,{...plan,image_order:['c']},{a:1000}));assert(reusable({...old,image_start:['c','a']},{...plan,image_start:['a','c']},{a:1000}));
+ assert(!reusable(old,plan,{a:1000,b:1}));assert(!reusable({...old,adopted:true},plan,{a:1000}));
+});
+test('sheet advice uses the union of UI regions across screens and skips unknown uses',()=>{
+ const row=(id,extra={})=>({id,regions:[[0,0,.2,1],[.25,1,.1,0]],drawn_in:['ui'],...extra});
+ const images=[row('sheet'),row('small'),row('shader',{through_shader:true}),row('world',{drawn_in:['world','ui']}),row('third',{regions:[[0,0,1/3,1]]}),row('later'),row('wide')];
+ const pictures=new Map(images.map(({id})=>[id,id==='small'?149999:150000]));
+ const lines=advice([{waited:[...pictures.keys()].filter(id=>id!=='later'),uses:[...pictures.keys()],images},
+  {waited:['wide','sheet'],uses:['wide','sheet'],images:[row('wide',{regions:[[.25,0,.5,1]]}),row('sheet')]}],pictures);
+ assert.deepEqual(lines.map(({id,bytes,share})=>[id,bytes,share]),[['sheet',150000,.25]]);
+ assert.match(lines[0].advice,/sheet/);
+});
+
+test('whole uses picture readiness on the player clock, even after earlier timings fall out of the ring',async()=>{
+ let callback,sample,finish,source,recent=[];
+ const uses=['first','next','world'],images=uses.map(id=>({id,drawn_width:20,drawn_height:20,drawn_in:[id==='next'?'ui':'world']}));
+ const {required}=proposal([{waited:['first'],uses,images}],new Set(uses));
+ await observeFirst(async(_,params)=>{if(params)source=params.source;},'measure',required);
+ const window={playerBoot:20,unonePlayerAssets:{snapshot:()=>({uses:['first'],loading:{recent}})}};
+ runInNewContext(source,{window,document:{body:{dataset:{playerMetrics:'{"first_presented_ms":150}'}}},
+  MutationObserver:class{constructor(fn){callback=fn;}observe(){}disconnect(){}},
+  setInterval(fn){sample=fn;return 1;},clearInterval(){},setTimeout(fn){finish=fn;}});
+ recent=[{id:'first',state:'ready',completed_at_ms:100}];sample();recent=[];callback();
+ assert.equal(window.__firstResult,undefined);
+ recent=[{id:'next',state:'ready',completed_at_ms:410},{id:'world',state:'ready',completed_at_ms:520}];finish();
+ assert.deepEqual({...window.__firstResult},{opens_ms:150,whole_ms:390});
 });

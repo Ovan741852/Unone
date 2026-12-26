@@ -79,3 +79,15 @@ test('the page accessor says when no renderer runs and leaves an existing name a
   remove();assert.equal('unonePlayerImageFit' in target,false);
   const taken={unonePlayerImageFit:1};installImageFitAccessor(taken,()=>renderer)();assert.equal(taken.unonePlayerImageFit,1);
 });
+
+test('the recording server collects UI source cells without changing the shipped module',async()=>{
+  const {recordingModule}=await import('../../scripts/first-pictures.mjs');
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('./image-fit.js',import.meta.url),'utf8');
+  const url='data:text/javascript;base64,'+Buffer.from('const window={};export {window};\n'+recordingModule(source)).toString('base64');
+  const probe=await import(url),fit=probe.createImageFit(THREE),sheet=texture('sheet',512,512);
+  fit.start({every:1});
+  for(let i=0;i<3;i++)fit.ui(sheet,[40,0],[0,40],[0,.25,.25,0]);
+  assert.deepEqual([...probe.window.__regions.get('sheet').values()],[[0,.25,.25,0]]);
+  assert.deepEqual(fit.report().images[0].drawn_in,['ui']);
+});

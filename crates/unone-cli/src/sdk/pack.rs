@@ -232,7 +232,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 66] {
+fn authoring_files() -> [(&'static str, &'static str); 67] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -283,6 +283,7 @@ fn authoring_files() -> [(&'static str, &'static str); 66] {
         ("scripts/web-export-content.mjs", include_str!("../../../../scripts/web-export-content.mjs")),
         ("scripts/web-export-validate-worker.mjs", include_str!("../../../../scripts/web-export-validate-worker.mjs")),
         ("scripts/measure-web-export.mjs", include_str!("../../../../scripts/measure-web-export.mjs")),
+        ("scripts/first-pictures.mjs", include_str!("../../../../scripts/first-pictures.mjs")),
         ("scripts/play-report.mjs", include_str!("../../../../scripts/play-report.mjs")),
         ("scripts/measure-web-scenario.mjs", include_str!("../../../../scripts/measure-web-scenario.mjs")),
         ("scripts/web-bundle-trace.mjs", include_str!("../../../../scripts/web-bundle-trace.mjs")),

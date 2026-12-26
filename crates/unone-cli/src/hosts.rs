@@ -546,6 +546,21 @@ mod tests {
     }
 
     #[test]
+    fn first_pictures_is_on_by_default_and_never_changes_the_player_schema() {
+        let read = |v| serde_json::from_value::<PresentationSettings>(v);
+        let defaults = read(json!({})).unwrap();
+        assert!(defaults.image_start_auto.unwrap_or(true));
+        assert!(defaults.image_start.is_none() && defaults.image_order.is_none());
+        let off = read(json!({"image_start_auto":false,"image_start":[],"image_order":[]})).unwrap();
+        assert_eq!(off.image_start_auto, Some(false));
+        assert!(off.image_start.is_some() && off.image_order.is_some());
+        assert_eq!(serde_json::to_vec(&defaults).unwrap(), serde_json::to_vec(&off).unwrap());
+        for invalid in [json!(null), json!(1), json!("false"), json!([])] {
+            assert!(read(json!({"image_start_auto":invalid})).is_err());
+        }
+    }
+
+    #[test]
     fn kept_picture_files_are_optional_and_bounded() {
         let read = |value| serde_json::from_value::<PresentationSettings>(value).unwrap();
         assert!(serde_json::to_value(read(json!({}))).unwrap().get("image_keep_bytes").is_none());

@@ -85,13 +85,38 @@ export function startupFor(project,files,startup){
  if(startup.background!=null){requireThat(typeof startup.background==='string'&&/^#[0-9a-fA-F]{6}$/.test(startup.background),'STARTUP_BACKGROUND_INVALID',String(startup.background));result.background=startup.background;}
  return result;
 }
-function presentationFor(project,files,base){
+function pictureSettings(project,result,assets){
+ const invalid='WEB_REFRESH_PRESENTATION_INVALID';
+ for(const key of ['image_start_auto','load_all_first'])if(key in result)requireThat(typeof result[key]==='boolean',invalid,key);
+ if('image_keep_bytes'in result)requireThat(Number.isSafeInteger(result.image_keep_bytes)&&result.image_keep_bytes>=0&&result.image_keep_bytes<=256*1024*1024,invalid,'image_keep_bytes');
+ requireThat(!result.load_all_first||result.image_keep_bytes,'LOAD_ALL_FIRST_KEEPS_NOTHING');
+ const pictures=new Set(assets.filter(a=>a.kind==='texture2d').map(a=>a.id));
+ let saved;
+ if(result.image_start_auto!==false&&!result.load_all_first&&pictures.size&&(!('image_start'in result)||!('image_order'in result))){
+  try{saved=json(sourceFile(project,'player.first-pictures.json'),16<<20);}catch{}
+ }
+ for(const [key,max] of [['image_start',512],['image_order',16384]]){
+  if(!(key in result)&&saved?.version===2&&saved.adopted===true&&Array.isArray(saved[key])){
+   const ids=[...new Set(saved[key].filter(id=>pictures.has(id)))];
+   if(ids.length<=max)result[key]=ids;
+  }
+  if(!(key in result))continue;
+  const ids=result[key];
+  requireThat(Array.isArray(ids)&&ids.every(id=>typeof id==='string')&&ids.length<=max&&(key!=='image_start'||new Set(ids).size===ids.length),invalid,key);
+  if(!ids.length)delete result[key];
+ }
+ delete result.image_start_auto;
+ if(!result.load_all_first)delete result.load_all_first;
+ if(!result.image_keep_bytes)delete result.image_keep_bytes;
+}
+function presentationFor(project,files,base,assets){
  const file=path.join(project,'player.presentation.json');const raw=fs.existsSync(file)?json(sourceFile(project,'player.presentation.json')):{};
- const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
+ const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_start','image_order','image_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
  if(Object.hasOwn(raw,'windows_gpu_memory'))requireThat(['performance','memory_usage'].includes(raw.windows_gpu_memory),'WEB_REFRESH_PRESENTATION_INVALID','windows_gpu_memory');
  requireThat((raw.renderer_mode??'official')==='official'&&raw.renderer_module==null&&(raw.renderer_files??[]).length===0,'WEB_REFRESH_OFFICIAL_ONLY');
  const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,runtime_backend:'main',job_policy:{mode:'auto',max_workers:2,memory_budget_mb:128},interpolation:false,interpolate_instances:[],...raw};
  delete result.windows_gpu_memory;
+ pictureSettings(project,result,assets);
  for(const key of ['bloom','show_performance','interpolation'])requireThat(typeof result[key]==='boolean','WEB_REFRESH_PRESENTATION_INVALID',key);
  requireThat(['cpu','gpu','auto'].includes(result.spatial_backend)&&['main','worker'].includes(result.runtime_backend),'WEB_REFRESH_PRESENTATION_INVALID');
  // Like game export web: an undeclared or false simulate_ahead is not written.
@@ -143,7 +168,7 @@ export function assembleContent(project,base){
  });
  if(data.length)payload.data_assets=data;
  const declared=new Map(assets.assets.map(a=>[a.id,a]));for(const entity of scene?.entities??[]){if(entity.sprite)requireThat(declared.get(entity.sprite.asset)?.kind==='texture2d','WEB_REFRESH_SPRITE_ASSET_UNDECLARED',entity.sprite.asset);if(entity.mesh3d)requireThat(['mesh://primitive/box','mesh://primitive/sphere'].includes(entity.mesh3d.asset)||declared.get(entity.mesh3d.asset)?.kind==='mesh3d','WEB_REFRESH_MESH_ASSET_UNDECLARED',entity.mesh3d.asset);}
- const presentation=presentationFor(project,files,oldPresentation?json(oldPresentation.source):{});
+ const presentation=presentationFor(project,files,oldPresentation?json(oldPresentation.source):{},assets.assets);
  put(files,dataRecord('content/project.json',encodeJson(payload)));put(files,dataRecord('content/assets.json',encodeJson(assets)));put(files,dataRecord('content/presentation.json',encodeJson(presentation)));
  const startupData=data.filter(row=>!row.on_demand).map(row=>({id:row.id,source:files.get('content/'+row.source).source}));
  return{files,payload,assets,presentation,font_subset_skipped:presentation.fontSubsetSkipped,rawConfig,data:startupData,reused,project_pins:{config_sha256:fileRecord(sourceFile(project,'project.unone.json'),'').sha256,script_sha256:fileRecord(sourceFile(project,entry),'').sha256,module_sources:Object.keys(script_modules).sort(order)}};

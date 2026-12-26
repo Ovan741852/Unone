@@ -108,7 +108,7 @@ test('literal closure rejects missing dependencies while respecting comments, st
  const files=new Map([['web/main.js',dataRecord('web/main.js',Buffer.from(source))],['web/a.mjs',dataRecord('web/a.mjs',Buffer.from('export const x=1;'))],['web/worker.js',dataRecord('web/worker.js',Buffer.from(''))]]);assert.equal(validateDependencies(files),3);files.delete('web/worker.js');assert.throws(()=>validateDependencies(files),/DEPENDENCY_MISSING/);
 });
 test('hash pin rejection cannot create output or execute the runtime',async t=>{
- const root=temporary(t),dir=project(root),b=base(root),out=path.join(root,'out');await assert.rejects(refreshOfficialWeb({project:dir,inputExport:b.root,hostRoot:repo,hostSha256:'0'.repeat(64),hostCommit:'1'.repeat(40),runtime:repo,runtimeSha256:'2'.repeat(64),output:out}),/HOST_PIN_MISMATCH/);assert(!fs.existsSync(out));
+ const root=temporary(t),dir=project(root),b=base(root),out=path.join(root,'out');await assert.rejects(refreshOfficialWeb({project:dir,inputExport:b.root,hostRoot:repo,hostSha256:'0'.repeat(64),hostCommit:'1'.repeat(40),runtime:path.join(repo,'web'),runtimeSha256:'2'.repeat(64),output:out}),/HOST_PIN_MISMATCH/);assert(!fs.existsSync(out));
 });
 
 // Independent boundary tests: no browser, native executable or imported base JS.
@@ -242,4 +242,19 @@ test('actual Core JSON decoder rejection and entry compile failure never publish
  await assert.rejects(refreshOfficialWeb(args),error=>{t.diagnostic(JSON.stringify({actual_failure:'invalid_json_data',error:String(error)}));return /ASSET_JSON_INVALID/.test(String(error));});assert(!fs.existsSync(args.output));
  write(dir,'data/level.json','{"answer":42,"name":"new payload"}');write(dir,'scripts/main.luau','return {start=function( this is not valid Luau');
  await assert.rejects(refreshOfficialWeb(args),error=>{t.diagnostic(JSON.stringify({actual_failure:'entry_compile',error:String(error)}));return /HOST_PROJECT_REJECTED/.test(String(error));});assert(!fs.existsSync(args.output));
+});
+
+test('refresh uses accepted first pictures only for missing lists and existing textures',t=>{
+ const root=temporary(t),dir=project(root),b=base(root);
+ write(dir,'a.png','a');write(dir,'assets.json',{assets:[{id:'a',kind:'texture2d',source:'a.png'}]});
+ write(dir,'player.first-pictures.json',{version:2,adopted:true,image_start:['a','gone'],image_order:['gone','a']});
+ const read=p=>{write(dir,'player.presentation.json',p);const c=assembleContent(dir,b);return JSON.parse(c.files.get('content/presentation.json').data);};
+ assert.deepEqual(read({}).image_start,['a']);assert.deepEqual(read({image_start:[]}).image_order,['a']);
+ assert.equal(read({image_start:[]}).image_start,undefined);assert.deepEqual(read({image_order:['own']}).image_order,['own']);
+ assert.equal(read({image_start_auto:false}).image_start,undefined);assert.equal(read({image_start_auto:false}).image_start_auto,undefined);
+ assert.equal(read({load_all_first:true,image_keep_bytes:1000}).image_start,undefined);
+ assert.throws(()=>read({image_start_auto:null}),/PRESENTATION_INVALID/);
+ write(dir,'player.first-pictures.json',{version:1,adopted:true,image_start:['a'],image_order:['a']});
+ assert.equal(read({}).image_start,undefined);assert.equal(read({}).image_order,undefined);
+ write(dir,'player.first-pictures.json',{version:2,adopted:false,image_start:['a']});assert.equal(read({}).image_start,undefined);
 });

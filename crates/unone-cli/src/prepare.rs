@@ -128,6 +128,7 @@ pub(crate) fn project_prepare(
     output: &Path,
     runtime_id: Option<&str>,
     development: bool,
+    measure: bool,
 ) -> EngineResult<ProjectPrepareReport> {
     let request = RuntimeRequest { sdk_root, target, id: runtime_id, development };
     let output = match absolute_path(output) {
@@ -172,7 +173,7 @@ pub(crate) fn project_prepare(
     };
     report.runtime = Some(selection.report());
 
-    prepare_generation(report, project, &output, &selection, request)
+    prepare_generation(report, project, &output, &selection, request, measure)
 }
 
 /// A target prepare does not support, or an output that already exists:
@@ -218,6 +219,7 @@ fn prepare_generation(
     output: &Path,
     selection: &sdk::SdkSelection,
     request: RuntimeRequest<'_>,
+    measure: bool,
 ) -> EngineResult<ProjectPrepareReport> {
     let synchronized = sync::sync_project(project);
     report.sync = synchronized.value;
@@ -228,7 +230,7 @@ fn prepare_generation(
         return sync_failed(result);
     }
 
-    let exported = match sdk::export(project, output, request.sdk_root, request.target, request.id, request.development) {
+    let exported = match sdk::export(project, output, request.sdk_root, request.target, request.id, request.development, measure) {
         Ok(value) => value,
         Err(error) => {
             let diagnostic = prepare_diagnostic(
@@ -424,7 +426,7 @@ mod tests {
         let project = tempdir().unwrap();
         let output = project.path().join("existing");
         fs::create_dir(&output).unwrap();
-        let result = project_prepare(project.path(), None, "web", &output, None, false);
+        let result = project_prepare(project.path(), None, "web", &output, None, false, false);
         assert!(!result.ok);
         assert_eq!(result.value.unwrap().status, "output_rejected");
         assert_eq!(result.diagnostics[0].code, "PROJECT_PREPARE_OUTPUT_EXISTS");
@@ -433,7 +435,7 @@ mod tests {
     #[test]
     fn unsupported_target_is_rejected_before_any_sdk_or_sync_work() {
         let project = tempdir().unwrap();
-        let result = project_prepare(project.path(), None, "android-x86_64", &project.path().join("output"), None, false);
+        let result = project_prepare(project.path(), None, "android-x86_64", &project.path().join("output"), None, false, false);
         assert!(!result.ok);
         assert_eq!(result.value.unwrap().status, "preflight_failed");
         assert_eq!(result.diagnostics[0].code, "PROJECT_PREPARE_TARGET_UNSUPPORTED");
@@ -442,7 +444,7 @@ mod tests {
     #[test]
     fn prepare_and_preflight_reject_an_unsupported_target_in_their_own_words() {
         let project = tempdir().unwrap();
-        let prepared = project_prepare(project.path(), None, "ios", &project.path().join("output"), None, false);
+        let prepared = project_prepare(project.path(), None, "ios", &project.path().join("output"), None, false, false);
         let checked = project_preflight(project.path(), None, "ios", None, false);
         assert_eq!(checked.value.unwrap()["status"], "unsupported");
         for (result, explanation) in [

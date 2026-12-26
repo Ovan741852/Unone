@@ -2,6 +2,7 @@
 //! templates its systems use and the presentation, sealed into one
 //! content-addressed generation.
 mod content;
+mod first_pictures;
 mod preload;
 mod presentation;
 mod templates;
@@ -38,10 +39,11 @@ fn replace_required(text: String, old: &str, new: &str) -> Result<String> {
     Ok(text.replacen(old, new, 1))
 }
 
-pub fn web(project: &Path, output: &Path, runtime: Option<&Path>, development: bool) -> Result<Value> {
+pub fn web(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, measure: bool) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
     let root = crate::sdk::template_root(None)?;
-    web_with_templates(project, output, runtime, development, &root)
+    let sdk = crate::sdk::root(None).ok();
+    web_export(project, output, runtime, development, &root, measure.then_some(sdk.as_deref().unwrap_or(&root)))
 }
 
 /// The runtime `export web` packs when none is named: the one `build-web-live.ps1 -Player -Project` writes.
@@ -49,7 +51,19 @@ pub fn default_runtime(project: &Path, development: bool) -> PathBuf {
     project.join(if development { "dist/player-development-runtime" } else { "dist/player-runtime" })
 }
 
+#[cfg(test)]
 pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, repo: &Path) -> Result<Value> {
+    web_export(project, output, runtime, development, repo, None)
+}
+
+pub fn web_export(
+    project: &Path,
+    output: &Path,
+    runtime: Option<&Path>,
+    development: bool,
+    repo: &Path,
+    tools: Option<&Path>,
+) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
     let runtime = runtime.map(Path::to_path_buf).unwrap_or_else(|| default_runtime(project, development));
     let manifest = read_runtime_manifest(project, &runtime, development)?;
@@ -76,12 +90,17 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
     if ktx2 {
         export.push_web_files(KTX2_FILES)?;
     }
-    let index = export.player_index(&player.presentation, &game.config.name)?;
+    let mut index = export.player_index(&player.presentation, &game.config.name)?;
     let module_dependencies = crate::web_dependencies::validate(&export.files)?;
+    let pictures =
+        tools.filter(|_| !development).and_then(|root| first_pictures::choose(root, &mut export, &game, &player.presentation, &mut index));
     let generation = seal_web_generation(export.files, &index)?;
     let mut report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
     // All validation and reads finish first. Remove only our newly created tree on write failure.
     write_web_export(output, &generation, &report)?;
+    if let Some(result) = pictures {
+        report["first_pictures"] = result;
+    }
     if project.join(unone_engine::IMAGE_PLAN_FILE).is_file() {
         // For this command's caller, not for export.json: publishing the plan would leave it untrue there.
         report["unpublished_image_plan"] = json!(format!(
@@ -834,6 +853,78 @@ mod tests {
     }
 
     #[test]
+    fn automatic_pictures_fall_back_before_sealing_and_respect_authored_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let (runtime, repo, descriptor) = package_export_fixture(project);
+        fs::write(runtime.join("runtime.json"), serde_json::to_vec(&descriptor).unwrap()).unwrap();
+        fs::write(project.join("project.unone.json"), br#"{"name":"pictures","entry_script":"main.luau","asset_manifest":"assets.json"}"#)
+            .unwrap();
+        fs::write(project.join("main.luau"), "return {start=function()end,update=function()end}").unwrap();
+        let assets: Vec<_> = ["a", "b"]
+            .iter()
+            .map(|id| {
+                let source = format!("{id}.svg");
+                fs::write(project.join(&source), br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#).unwrap();
+                json!({"id":format!("texture://{id}"),"kind":"texture2d","source":source,"bundle":"content"})
+            })
+            .collect();
+        fs::write(project.join("assets.json"), json!({"version":1,"assets":assets}).to_string()).unwrap();
+        let mut record = json!({"version":2,"adopted":true,"image_start":["gone","texture://a"],"image_order":["texture://b","gone"]});
+        fs::write(project.join("player.first-pictures.json"), record.to_string()).unwrap();
+        let path = project.join("player.presentation.json");
+        let baseline = export_and_verify(project, &project.join("base"), &runtime, false, &repo);
+        // Simulate a missing browser without opening one or changing the process PATH.
+        fs::create_dir(project.join("scripts")).unwrap();
+        fs::write(
+            project.join("scripts/first-pictures.mjs"),
+            r#"
+            import {writeFileSync} from 'node:fs';
+            writeFileSync(process.argv[2]+'/result.json',JSON.stringify({reason:'MEASURE_BROWSER_MISSING'}));
+        "#,
+        )
+        .unwrap();
+        let run = |name: &str, p: Value| {
+            fs::write(&path, p.to_string()).unwrap();
+            let output = project.join(name);
+            let report = web_export(project, &output, Some(&runtime), false, &repo, Some(project)).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), p.to_string());
+            let inventory: Value = serde_json::from_slice(&fs::read(output.join("export.json")).unwrap()).unwrap();
+            assert_eq!(inventory["total_bytes"], verify_written_inventory(&output, inventory["files"].as_array().unwrap()));
+            assert!(inventory.get("first_pictures").is_none());
+            let release = output.join(inventory["release_root"].as_str().unwrap());
+            let bytes = fs::read(release.join("content/presentation.json")).unwrap();
+            assert_eq!(bytes, fs::read(output.join("content/presentation.json")).unwrap());
+            (report, fs::read_to_string(output.join("index.html")).unwrap(), serde_json::from_slice::<Value>(&bytes).unwrap())
+        };
+        assert_eq!(run("off", json!({"image_start_auto":false})).0, baseline);
+        assert_eq!(run("empty", json!({"image_start":[],"image_order":[]})).0, baseline);
+        let (report, page, p) = run("auto", json!({}));
+        assert_eq!(report["first_pictures"]["status"], "skipped");
+        assert_eq!(report["first_pictures"]["remembered"], true);
+        let reason = report["first_pictures"]["reason"].as_str().unwrap();
+        assert!(reason.contains("MEASURE_BROWSER_MISSING") || reason.contains("could not start Node.js"), "{reason}");
+        assert_eq!(p["image_start"], json!(["texture://a"]));
+        assert_eq!(p["image_order"], json!(["texture://b"]));
+        assert!(page.contains(r#"as="image" href="content/a.svg""#));
+        let (_, page, p) = run("own", json!({"image_start":["texture://b"]}));
+        assert_eq!(p["image_start"], json!(["texture://b"]));
+        assert!(page.contains("content/b.svg") && !page.contains("content/a.svg"));
+        let (_, _, p) = run("order", json!({"image_order":["texture://a"]}));
+        assert_eq!(p["image_order"], json!(["texture://a"]));
+        assert_eq!(p["image_start"], json!(["texture://a"]));
+        assert!(run("all", json!({"load_all_first":true,"image_keep_bytes":1024})).0.get("first_pictures").is_none());
+        fs::write(project.join("player.first-pictures.json"), record.to_string().replace("true", "false")).unwrap();
+        assert_eq!(run("rejected", json!({})).0["files"], baseline["files"]);
+        record["version"] = json!(1);
+        fs::write(project.join("player.first-pictures.json"), record.to_string()).unwrap();
+        let (report, _, _) = run("old", json!({}));
+        assert_eq!(report["first_pictures"]["remembered"], false);
+        assert!(report["first_pictures"].get("proposed").is_none());
+        assert_eq!(report["files"], baseline["files"]);
+    }
+
+    #[test]
     fn development_asset_usage_export_with_inventory_preserves_authoritative_scan() {
         let dir = tempfile::tempdir().unwrap();
         let (runtime, repo, mut descriptor) = package_export_fixture(dir.path());
@@ -1200,6 +1291,6 @@ mod tests {
     fn rejects_parent_paths_and_existing_output() {
         let dir = tempfile::tempdir().unwrap();
         assert!(inside(dir.path(), "../secret").is_err());
-        assert!(web(dir.path(), dir.path(), None, false).unwrap_err().to_string().contains("already exists"));
+        assert!(web(dir.path(), dir.path(), None, false, false).unwrap_err().to_string().contains("already exists"));
     }
 }

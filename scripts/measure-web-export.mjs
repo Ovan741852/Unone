@@ -386,10 +386,10 @@ export async function readExport(root,{allowDevelopment=false}={}){
    sampling_profile:runtime.sampling_profile??null,profile_mode:runtime.profile_mode??null,bytecode_optimization_level:runtime.bytecode_optimization_level??null}};
 }
 
-const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.png':'image/png',
+export const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.png':'image/png',
  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif','.ttf':'font/ttf','.otf':'font/otf','.woff':'font/woff','.woff2':'font/woff2',
  '.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.flac':'audio/flac','.m4a':'audio/mp4','.txt':'text/plain; charset=utf-8','.bin':'application/octet-stream','.glb':'model/gltf-binary','.css':'text/css'};
-const COMPRESSIBLE=new Set(['.html','.js','.mjs','.wasm','.json','.svg','.txt','.css','.bin']);
+export const COMPRESSIBLE=new Set(['.html','.js','.mjs','.wasm','.json','.svg','.txt','.css','.bin']);
 
 // The export declares how a host should cache it (export.json cache_policy): index.html revalidates,
 // the immutable release generation is cached for a year. --cache-control replaces it for every file.
@@ -401,7 +401,7 @@ export function cacheControlFor(relative,policy,override){
  return 'no-cache';
 }
 
-export async function startServer(root,{cachePolicy=null,cacheControl=null,compress='none',port=0}={}){
+export async function startServer(root,{cachePolicy=null,cacheControl=null,compress='none',port=0,overrides=new Map()}={}){
  const base=path.resolve(root),log=[],cache=new Map();
  const server=createServer(async(request,response)=>{
   const entry={path:null,status:0,bytes:0,conditional:Boolean(request.headers['if-none-match']),encoding:'identity'};
@@ -412,7 +412,7 @@ export async function startServer(root,{cachePolicy=null,cacheControl=null,compr
    const file=path.resolve(base,relative);entry.path='/'+relative;
    if(file!==base&&!file.toLowerCase().startsWith((base+path.sep).toLowerCase()))throw Object.assign(Error('outside export'),{status:403});
    let item=cache.get(file);
-   if(!item){const info=await stat(file);if(!info.isFile())throw Object.assign(Error('not a file'),{status:404});const bytes=await readFile(file);item={bytes,etag:`"${sha256(bytes).slice(0,32)}"`,modified:info.mtime.toUTCString(),gzip:null};cache.set(file,item);}
+   if(!item){const info=await stat(file);if(!info.isFile())throw Object.assign(Error('not a file'),{status:404});const bytes=overrides.get(relative)??await readFile(file);item={bytes,etag:`"${sha256(bytes).slice(0,32)}"`,modified:info.mtime.toUTCString(),gzip:null};cache.set(file,item);}
    const ext=path.extname(file).toLowerCase();
    const headers={'content-type':MIME[ext]??'application/octet-stream','cache-control':cacheControlFor(relative,cachePolicy,cacheControl),etag:item.etag,'last-modified':item.modified,'timing-allow-origin':'*'};
    if(request.headers['if-none-match']===item.etag){entry.status=304;response.writeHead(304,headers);response.end();return;}
@@ -462,15 +462,15 @@ export function findBrowser(explicit){
 
 // Flags that keep a headless tab treated as a foreground one, plus muted audio: a headless tab
 // plays through the speakers with no window to find it by.
-export function browserArgs({profileDir,headed,viewport}){
- return [...(headed?[]:['--headless=new']),'--mute-audio','--remote-debugging-port=0',`--user-data-dir=${profileDir}`,'--no-first-run','--no-default-browser-check',
+export function browserArgs({profileDir,headed,viewport,firstPicturesTrial=false}){
+ return [...(headed?[]:['--headless=new']),...(!headed&&firstPicturesTrial?['--ignore-certificate-errors']:[]),'--mute-audio','--remote-debugging-port=0',`--user-data-dir=${profileDir}`,'--no-first-run','--no-default-browser-check',
   '--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-component-update','--disable-sync',
   `--window-size=${viewport.width},${viewport.height}`,'about:blank'];
 }
 
 export async function launchBrowser(executable,options){
  const profileDir=await mkdtemp(path.join(os.tmpdir(),'unone-measure-'));
- const args=browserArgs({profileDir,headed:options.headed,viewport:options.viewport});
+ const args=browserArgs({...options,profileDir});
  // On Windows msedge.exe can hand the profile to a browser process of its own and exit at once,
  // so the launcher's exit means nothing; the profile's DevToolsActivePort says the browser is up.
  const child=spawn(executable,args,{stdio:['ignore','ignore','ignore'],windowsHide:true});

@@ -59,7 +59,7 @@ pub(crate) enum ExportCommand {
 pub(crate) fn run(globals: &Globals, command: ExportCommand) -> Result<ExitCode> {
     match command {
         ExportCommand::Platform { target, output, runtime_id, development } => print_report(
-            sdk::export(&globals.project, &output, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development),
+            sdk::export(&globals.project, &output, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development, true),
             globals.json,
         ),
         ExportCommand::Bundles { package, startup } => print_result(bundles(&package, &startup), globals.json),
@@ -111,12 +111,12 @@ fn player_sdk(project: &Path, sdk: Option<&Path>, runtime: Option<&Path>, develo
 
 fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool) -> Result<ExitCode> {
     let result = if let Some(root) = player_sdk(&globals.project, globals.sdk.as_deref(), runtime.as_deref(), development) {
-        sdk::export(&globals.project, &output, Some(&root), "web", None, development)
+        sdk::export(&globals.project, &output, Some(&root), "web", None, development, true)
     } else if let Some(root) = globals.sdk.as_deref() {
         sdk::template_root(Some(root))
-            .and_then(|templates| export::web_with_templates(&globals.project, &output, runtime.as_deref(), development, &templates))
+            .and_then(|templates| export::web_export(&globals.project, &output, runtime.as_deref(), development, &templates, Some(root)))
     } else {
-        export::web(&globals.project, &output, runtime.as_deref(), development)
+        export::web(&globals.project, &output, runtime.as_deref(), development, true)
     };
     match result {
         Ok(value) => print_result(with_export_warnings(value), globals.json),
