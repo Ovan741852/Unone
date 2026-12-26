@@ -53,6 +53,10 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
+    // Only the official renderer calls into the joined Three adapter.
+    if ships("web/shared/common.js") && presentation.renderer_mode == RendererMode::Official {
+        modules.push("web/renderer/three.js".into());
+    }
     if ships(THREE) {
         modules.push(THREE.to_owned());
     }

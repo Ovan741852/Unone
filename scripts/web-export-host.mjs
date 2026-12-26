@@ -49,7 +49,7 @@ function player(source,on,ktx2){
  if(!on.has('audio'))source=replace(source,"import {createAudioPlayback} from '../shared/audio-playback.js';","const createAudioPlayback=async()=>null;");
  if(!on.has('save')){
   source=replace(source,'const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}','');
-  source=replace(source,"try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}", 'project.restored_save=null;');
+  source=replace(source,"try{saved=localStorage.getItem(key);if(host.restore)saved=await host.restore(saved);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}", 'project.restored_save=null;');
  }
  for(const marker of profileMarkers)source=replace(source,`/* ${marker} */`,'');return source;
 }

@@ -56,6 +56,25 @@ silently. An absent file means no save. The native report's `save` object record
 the path, its source, whether a save was restored and how many writes happened;
 `--describe` declares the contract under `save`.
 
+### Joining a page to the player
+
+A package that needs its own code around the Web player (accounts, cloud saves, sharing, analytics)
+replaces `web/player/host.js`. Do not search and replace inside `web/player/main.js`: the SDK joins the
+player's scripts, so their text is not a contract. The file is one module; every export is optional:
+
+| Export | When |
+| --- | --- |
+| `saveKey` | The `localStorage` key of the save, in place of one made from the path and the project's name. |
+| `restore(text)` | Before `Game.start`. Gets the stored text or `null` and returns the save to begin with as JSON text or `null`, or a promise of it. |
+| `update(observations)` | After every accepted state of the game, before it is drawn. |
+| `actions(hostActions)` | Once. Returns the host actions the player uses, wrapped or as they came. |
+| `drawn()` | After every drawn frame. |
+
+```js
+export const saveKey='my-game:save';
+export {restore, update} from '../../bridge.js';
+```
+
 Native tool runs neither read nor write the save, so replays and measurements
 cannot depend on earlier play: `--input-sequence`, `--headless`, `--frames N>0`,
 `--seconds S>0`, `--freeze-simulation`, `--prewarm-ticks N>0` and `--capture-dir`
@@ -125,9 +144,17 @@ pictures and sounds is a separate step; see
 [publish after host integration](web-image-assets.md#publish-after-host-integration)
 and [game requests](web-image-assets.md#game-requests). The output has one game, local JS/WASM/assets,
 no project switcher, no debug panel, no authoring source directory dependency,
-and no CDN. It can be served from a subdirectory. Export currently requires this
-source checkout's presentation files; a standalone installed CLI distribution
-must ship them before it can support this command.
+and no CDN. It can be served from a subdirectory.
+
+`game sdk pack` builds Web templates once with Node and esbuild 0.25.12
+(`UNONE_ESBUILD_BINARY` or pinned npx). Export needs no bundler or network.
+The page preloads the shared code, Core and the selected renderer. Keep the
+relative `web/player/main.js` module tag for hosts that delay startup. Workers
+and the spatial GPU module load on demand. Development adds the developer
+module. Both variants include linked source maps and vendor licences.
+For individual modules use `game export web --single-files` or
+`game export platform --target web --single-files`. Checkouts and SDKs
+without joined templates already use that layout.
 
 The player build requires Node.js 22+ and the current native CLI. Its acceptance
 gate runs `game export web` on the replay fixture, loads the emitted

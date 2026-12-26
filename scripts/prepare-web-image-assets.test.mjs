@@ -121,9 +121,10 @@ function fixture(t,{html='<html><head><meta name="unone-image-preload-version" c
  return{root,project,input,output,logical,assets,plan,seal,reindex,get release(){return release},args:()=>({project,inputExport:input,output})};
 }
 async function rejectsBeforeOutput(f,error){await assert.rejects(prepareWebImageAssets(f.args()),error);assert.equal(fs.existsSync(f.output),false);}
-function relocatedSdk(f,{entry=encoding,leaf=dimensions,omitDependency=false}={}){
+function relocatedSdk(f,{entry=encoding,leaf=dimensions,omitDependency=false,joined}={}){
  const sdk=path.join(f.root,'sdk'),script=fs.readFileSync(path.join(repo,'scripts/prepare-web-image-assets.mjs'));
  const files=new Map([['scripts/prepare-web-image-assets.mjs',script],['templates/web/shared/asset-encoding.js',entry],['templates/web/shared/image-dimensions.mjs',leaf]]);
+ if(joined)files.set('templates/joined/shared/common-1.js',joined);
  for(const [name,bytes]of files)write(sdk,name,bytes);
  write(sdk,'sdk.json',JSON.stringify({version:1,templates:'templates',files:[...files].filter(([name])=>!omitDependency||!name.endsWith('/image-dimensions.mjs')).map(([name,bytes])=>({path:name,bytes:bytes.length,sha256:hash(bytes)}))}));
  return{sdk,invoke:(output=f.output)=>spawnSync(process.execPath,[path.join(sdk,'scripts/prepare-web-image-assets.mjs'),'--project',f.project,'--input-export',f.input,'--output',output],{encoding:'utf8',windowsHide:true})};
@@ -234,6 +235,14 @@ test('portable paths, fresh output and non-reparse roots are enforced',async t=>
 test('an SDK relocation imports only its indexed trusted template and tool',async t=>{
  const f=fixture(t),s=relocatedSdk(f),run=s.invoke();assert.equal(run.status,0,run.stderr);assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'export.json'))).image_assets.validator_origin,'sdk');
  write(s.sdk,'templates/web/shared/asset-encoding.js','throw Error("tampered trusted template")');const failed=s.invoke(path.join(f.root,'other'));assert.equal(failed.status,1);assert.match(failed.stderr,/HASH_MISMATCH/);
+});
+test('the joined validator host must match the SDK and never runs during publication',t=>{
+ const f=fixture(t),joined=Buffer.from('throw Error("export code ran")'),s=relocatedSdk(f,{joined});
+ f.logical.delete('web/shared/asset-encoding.js');f.logical.delete('web/shared/image-dimensions.mjs');
+ f.logical.set('web/shared/common.js',joined);f.seal();
+ const run=s.invoke();assert.equal(run.status,0,run.stderr);
+ f.logical.set('web/shared/common.js',Buffer.from('changed'));f.seal();
+ const stale=s.invoke(path.join(f.root,'stale'));assert.equal(stale.status,1);assert.match(stale.stderr,/HOST_UNSUPPORTED/);
 });
 test('an export must contain the exact trusted dependency and never executes stale export code',async t=>{
  for(const missing of [true,false]){

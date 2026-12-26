@@ -21,7 +21,7 @@ pub(crate) use content::{content, native_shader_gate, precompile_scripts, safe_a
 use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
-pub(crate) use templates::{KTX2_FILES, WEB_FILES};
+pub(crate) use templates::{KTX2_FILES, WEB_FILES, join_scripts, joined_files};
 use templates::{patch_player_template, patch_renderer_template, template_unused};
 
 fn digest(bytes: &[u8]) -> String {
@@ -40,11 +40,25 @@ fn replace_required(text: String, old: &str, new: &str) -> Result<String> {
     Ok(text.replacen(old, new, 1))
 }
 
-pub fn web(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, measure: bool) -> Result<Value> {
+#[derive(Clone, Copy, Default)]
+pub struct WebOptions {
+    pub measure: bool,
+    pub single_files: bool,
+}
+
+pub fn web(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, options: WebOptions) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
     let root = crate::sdk::template_root(None)?;
     let sdk = crate::sdk::root(None).ok();
-    web_export(project, output, runtime, development, &root, measure.then_some(sdk.as_deref().unwrap_or(&root)))
+    web_export(
+        project,
+        output,
+        runtime,
+        development,
+        &root,
+        options.measure.then_some(sdk.as_deref().unwrap_or(&root)),
+        options.single_files,
+    )
 }
 
 /// The runtime `export web` packs when none is named: the one `build-web-live.ps1 -Player -Project` writes.
@@ -54,7 +68,7 @@ pub fn default_runtime(project: &Path, development: bool) -> PathBuf {
 
 #[cfg(test)]
 pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>, development: bool, repo: &Path) -> Result<Value> {
-    web_export(project, output, runtime, development, repo, None)
+    web_export(project, output, runtime, development, repo, None, false)
 }
 
 pub fn web_export(
@@ -64,6 +78,7 @@ pub fn web_export(
     development: bool,
     repo: &Path,
     tools: Option<&Path>,
+    single_files: bool,
 ) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
     let runtime = runtime.map(Path::to_path_buf).unwrap_or_else(|| default_runtime(project, development));
@@ -85,15 +100,17 @@ pub fn web_export(
         Some(scenes) => scenes.pack(&mut export.files)?,
         None => None,
     };
-    export.push_player_templates(&game.settings, compiled, ktx2, packs.is_some())?;
+    let joined = !single_files && repo.join("joined").is_dir();
+    export.push_player_templates(&game.settings, compiled, ktx2, packs.is_some(), joined)?;
     if development {
-        export.push_developer_files(&game.config)?;
+        export.push_developer_files(&game.config, joined)?;
     }
     if uses_effekseer(&game.settings, &game.assets) {
         export.push_effekseer_vendor()?;
     }
     if ktx2 {
-        export.push_web_files(KTX2_FILES)?;
+        // The joined entry already contains the first module, the transcoder host.
+        export.push_web_files(if joined { &KTX2_FILES[1..] } else { KTX2_FILES })?;
     }
     let mut index = export.player_index(&player.presentation, &game.config.name, packs.as_ref())?;
     let module_dependencies = crate::web_dependencies::validate(&export.files)?;
@@ -253,8 +270,18 @@ impl<'a> WebExport<'a> {
         compiled: &[Value],
         ktx2: bool,
         packs: bool,
+        joined: bool,
     ) -> Result<()> {
+        if joined {
+            templates::joined(self.repo, settings, self.development, ktx2, packs, &mut self.files)?;
+        }
         for &path in WEB_FILES {
+            if joined
+                && !path.starts_with("vendor/")
+                && !matches!(path, "player/host.js" | "shared/spatial.wgsl" | "shared/spatial-gpu.mjs")
+            {
+                continue;
+            }
             if (!packs && path == "shared/content-packs.mjs") || template_unused(path, settings, compiled, self.development) {
                 continue;
             }
@@ -278,9 +305,12 @@ impl<'a> WebExport<'a> {
     }
 
     /// Development players also ship the asset usage index and the developer panel.
-    fn push_developer_files(&mut self, config: &unone_engine::ProjectConfig) -> Result<()> {
+    fn push_developer_files(&mut self, config: &unone_engine::ProjectConfig, joined: bool) -> Result<()> {
         self.files.push(("content/asset-usages.json".into(), serde_json::to_vec(&development_asset_usage_index(self.project, config)?)?));
         for path in ["main.js", "api.js", "asset-usages.js", "image-advice.js", "panel.js", "panel.css"] {
+            if joined && path.ends_with(".js") {
+                continue;
+            }
             self.files.push((format!("web/developer/{path}"), fs::read(self.repo.join("web/developer").join(path))?));
         }
         Ok(())
@@ -771,6 +801,52 @@ mod tests {
     }
 
     #[test]
+    fn sdk_player_selects_only_the_matching_scripts_and_keeps_the_held_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let (runtime, repo, mut descriptor) = package_export_fixture(project);
+        fs::write(project.join("main.luau"), "return {start=function()end,update=function()end}").unwrap();
+        fs::write(project.join("project.unone.json"), r#"{"name":"joined","entry_script":"main.luau","systems":{"ui":true,"audio":false,"save":false,"particle":false,"effekseer":false}}"#).unwrap();
+        let templates = project.join("templates");
+        for &path in WEB_FILES.iter().chain(["player/index.html", "developer/panel.css"].iter()) {
+            let path = Path::new("web").join(path);
+            fs::create_dir_all(templates.join(&path).parent().unwrap()).unwrap();
+            fs::copy(repo.join(&path), templates.join(path)).unwrap();
+        }
+        for path in joined_files() {
+            let file = templates.join("joined").join(&path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let code = match path.as_str() {
+                "player/main-1.js" => "import '../shared/common.js'; import('../renderer/three.js');",
+                "player/main-9.js" => "import '../shared/common.js'; import '../developer/main.js';",
+                "shared/common-1.js" => "import './core.js';",
+                "renderer/three-1.js" => "export const renderer=1;",
+                _ => "",
+            };
+            fs::write(file, code).unwrap();
+        }
+        for (name, development, single) in [("production", false, false), ("original", false, true), ("dev", true, false)] {
+            descriptor["preview_tools"] = json!(development);
+            fs::write(runtime.join("runtime.json"), descriptor.to_string()).unwrap();
+            let output = project.join(name);
+            let report = web_export(project, &output, Some(&runtime), development, &templates, None, single).unwrap();
+            let index = fs::read_to_string(output.join("index.html")).unwrap();
+            assert_eq!(index.matches(r#"<script type="module" src="web/player/main.js"></script>"#).count(), 1);
+            assert!(index.contains("window.unoneContent") && index.contains("runtime/fixture.wasm"));
+            let web = output.join(report["release_root"].as_str().unwrap()).join("web");
+            assert_eq!(web.join("shared/canvas-ui.mjs").exists(), single);
+            if single {
+                continue;
+            }
+            assert!(web.join("shared/common-1.js.map").exists());
+            assert!(fs::read_to_string(web.join("renderer/three.js")).unwrap().contains("renderer=1"));
+            assert_eq!(web.join("developer/main.js").exists(), development);
+            assert_eq!(index.matches("rel=\"modulepreload\"").count(), 4 + usize::from(development));
+            assert!(!index.contains("spatial-gpu") && !index.contains("-worker.js"));
+        }
+    }
+
+    #[test]
     fn actual_official_web_exports_have_complete_static_local_dependency_closure() {
         let dir = tempfile::tempdir().unwrap();
         let (runtime, repo, descriptor) = package_export_fixture(dir.path());
@@ -925,7 +1001,7 @@ mod tests {
         let run = |name: &str, p: Value| {
             fs::write(&path, p.to_string()).unwrap();
             let output = project.join(name);
-            let report = web_export(project, &output, Some(&runtime), false, &repo, Some(project)).unwrap();
+            let report = web_export(project, &output, Some(&runtime), false, &repo, Some(project), false).unwrap();
             assert_eq!(fs::read_to_string(&path).unwrap(), p.to_string());
             let inventory: Value = serde_json::from_slice(&fs::read(output.join("export.json")).unwrap()).unwrap();
             assert_eq!(inventory["total_bytes"], verify_written_inventory(&output, inventory["files"].as_array().unwrap()));
@@ -1467,6 +1543,6 @@ mod tests {
     fn rejects_parent_paths_and_existing_output() {
         let dir = tempfile::tempdir().unwrap();
         assert!(inside(dir.path(), "../secret").is_err());
-        assert!(web(dir.path(), dir.path(), None, false, false).unwrap_err().to_string().contains("already exists"));
+        assert!(web(dir.path(), dir.path(), None, false, WebOptions::default()).unwrap_err().to_string().contains("already exists"));
     }
 }

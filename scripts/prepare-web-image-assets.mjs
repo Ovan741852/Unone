@@ -129,7 +129,8 @@ async function trustedValidator(checks){
  // Data modules retain ESM semantics in relocated SDKs without package.json.
  const module=await import('data:text/javascript;base64,'+Buffer.from(executable,'utf8').toString('base64'));
  requireThat(module.IMAGE_PRELOAD_PLAN_VERSION===1&&module.IMAGE_PRELOAD_PLAN_MAX_BYTES===1048576&&typeof module.validateImagePreloadPlan==='function'&&typeof module.createAssetCatalog==='function','IMAGE_PRELOAD_HOST_UNSUPPORTED','SDK validator is missing');
- return{...module,sourceFile:entry.sourceFile,sha256:entry.sha256,dependencies,mode};
+ const joined=sdk?.files.filter(record=>[0,1].some(i=>record.path===sdk.templates+'/joined/shared/common-'+i+'.js'))??[];
+ return{...module,sourceFile:entry.sourceFile,sha256:entry.sha256,dependencies,mode,joined};
 }
 function validateProject(project,payload,assets,logical,checks,manifest){
  requireThat(payload&&payload.config&&typeof payload.config==='object'&&Array.isArray(assets?.assets),'IMAGE_PRELOAD_EXPORT_INVALID','project/catalog shape');
@@ -206,8 +207,16 @@ export async function prepareWebImageAssets({project,inputExport,output,plan}){
  for(const name of indexed.keys())if(name.startsWith(release))requireThat(logical.has(name.slice(release.length)),'IMAGE_PRELOAD_GENERATION_UNPAIRED',name);
  const originalHtml=utf8(fs.readFileSync(indexed.get('index.html').source),true),htmlWithoutBase=unbase(originalHtml,release),oldGenerationMatches=webGeneration(htmlWithoutBase,[...logical.values()])===release;
  const validator=await trustedValidator(checks),hostEncoding=logical.get('web/shared/asset-encoding.js'),hostMain=logical.get('web/player/main.js');
- requireThat(hostEncoding?.sha256===validator.sha256&&hostMain,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must use matching SDK image-plan host');
- for(const dependency of validator.dependencies)requireThat(logical.get(dependency.path)?.sha256===dependency.sha256,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must include matching SDK dependency '+dependency.path);
+ const common=logical.get('web/shared/common.js');
+ if(common){
+  // Both validator modules are inside this file. Compare bytes, never execute the export.
+  const matches=validator.joined.filter(record=>record.sha256===common.sha256);
+  requireThat(!hostEncoding&&hostMain&&matches.length===1,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must use matching SDK player');
+  indexedFile(TOOL_ROOT,matches[0],checks);
+ }else{
+  requireThat(hostEncoding?.sha256===validator.sha256&&hostMain,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must use matching SDK image-plan host');
+  for(const dependency of validator.dependencies)requireThat(logical.get(dependency.path)?.sha256===dependency.sha256,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must include matching SDK dependency '+dependency.path);
+ }
  const version=metadataTags(htmlWithoutBase,'unone-image-preload-version'),headStart=htmlWithoutBase.indexOf('<head>'),headEnd=htmlWithoutBase.indexOf('</head>');
  requireThat(version.length===1&&version[0].content==='1'&&version[0].at>headStart&&version[0].at<headEnd&&utf8(fs.readFileSync(hostMain.source),true).includes('readImagePreloadPlan'),'IMAGE_PRELOAD_HOST_UNSUPPORTED','image-plan loader/version marker missing');
  const assetFile=logical.get('content/assets.json'),projectFile=logical.get('content/project.json'),presentationFile=logical.get('content/presentation.json');requireThat(assetFile&&projectFile&&presentationFile,'IMAGE_PRELOAD_EXPORT_INVALID','missing content');

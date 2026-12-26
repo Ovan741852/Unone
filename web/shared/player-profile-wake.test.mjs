@@ -10,7 +10,7 @@ function registration(search){
  assert(start>=0&&end>start,'Actual main wake recorder is present');
  const begin=source.indexOf('scheduler=createAsyncScheduler({'),finish=source.indexOf('\n /* DEVELOPER_CONNECT */',begin);
  assert(begin>=0&&finish>begin);let options;
- const context={profiler,metrics:{},draw(){},fail(){},createAsyncScheduler:value=>{options=value;return{};},document:{body:{dataset:{}}}};
+ const context={host:{},profiler,metrics:{},draw(){},fail(){},createAsyncScheduler:value=>{options=value;return{};},document:{body:{dataset:{}}}};
  vm.createContext(context);vm.runInContext(source.slice(start,end)+source.slice(begin,finish),context);
  return{profiler,options,context};
 }

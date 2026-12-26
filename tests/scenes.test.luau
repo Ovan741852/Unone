@@ -235,4 +235,29 @@ paced.open("a")
 paced.update(0)
 assert(paced.current()=="a" and not paced.busy())
 assert(not pcall(paced.open,"b",{close=-1}))
+
+-- A change can wait for more bundles than its scene names; the next one lets go of them.
+local need: {[string]: string}, received: {[string]: string} = {}, {}
+local yard={start="a",bundles={ground={},shop={"data://shelf"},far={}},deferred={"data://shelf"},scenes={a={bundles={"ground"}},b={bundles={"ground","far"}}}}
+local more=Scenes.create({assets={
+	load=function() end,request=function(id: string) received[id]="loading" end,release=function(id: string) received[id]=nil end,
+	status=function(id: string) return {state=received[id]} end,
+	groups={setOwner=function(_, wanted: {[string]: any}) need=table.clone(wanted) end,retry=function() end,
+		status=function(id: string) return {state=received[id],requested=need[id]} end},
+}} :: any,{cover=function() end,close=0,open=0,declaration=yard},yard)
+more.open("a",{bundles={"shop"}})
+more.update(0)
+assert(need.shop=="load" and received["data://shelf"]=="loading" and not more.current() and more.status().total==3)
+received.shop,received["data://shelf"]="ready","ready"
+more.update(0.1)
+assert(more.current()=="a" and not more.busy())
+more.prepare("a",{bundles={"far"}})
+more.update(0.1)
+assert(need.far=="preload" and need.shop)
+received.far,received.ground="ready","ready"
+more.update(0.1)
+more.open("b")
+more.update(0.1)
+assert(more.current()=="b" and not need.shop and not received["data://shelf"])
+assert(not pcall(more.open,"b",{bundles={"nowhere"}}))
 print("scene transitions passed")

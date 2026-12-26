@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {createRuntimeBackend} from './runtime-backend.mjs';
-const workerURL=new URL('./runtime-worker.js',import.meta.url),workerSource=fs.readFileSync(workerURL,'utf8');
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const exported=process.env.UNONE_JOINED_EXPORT,shared=exported?pathToFileURL(resolve(exported,'web/shared')+'/'):import.meta.url;
+const {createRuntimeBackend}=await import(new URL(exported?'./common.js':'./runtime-backend.mjs',shared));
+const workerURL=new URL('./runtime-worker.js',shared),workerSource=fs.readFileSync(workerURL,'utf8');
 const heap=new Uint8Array(1<<20),OBSERVATION=65536,abi={frame:0,presenting:[],length:0};
 function publish(value){const bytes=new TextEncoder().encode(JSON.stringify(value));heap.set(bytes,OBSERVATION);abi.length=bytes.length;return 0;}
 const world=()=>({world:{frame:abi.frame,instances3d:{}}});

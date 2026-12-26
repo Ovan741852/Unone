@@ -1,9 +1,106 @@
 //! The player and renderer modules a web export ships, and the patches that
 //! stub the systems a game leaves disabled.
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use serde_json::Value;
+use std::{fs, path::Path, process::Command};
 
 use super::replace_required;
+
+// Only the switches that change each template. Keep one copy of the shared code across variants.
+const PLAYER: [&str; 3] = ["ui", "audio", "save"];
+const RENDERER: [&str; 3] = ["ui", "particle", "effekseer"];
+const SHARED: [&str; 2] = ["shared/core.js", "developer/main.js"];
+const STANDALONE: [&str; 4] = ["shared/runtime-core.mjs", "shared/load-project.js", "shared/runtime-worker.js", "shared/job-worker.js"];
+const DEVELOPMENT: usize = 8;
+const KTX2: usize = 16;
+const PACKS: usize = 32;
+
+pub(crate) fn joined_files() -> impl Iterator<Item = String> {
+    SHARED
+        .map(String::from)
+        .into_iter()
+        .chain((0..2).map(|i| format!("shared/common-{i}.js")))
+        .chain((0..64).map(|i| format!("player/main-{i}.js")))
+        .chain((0..8).map(|i| format!("renderer/three-{i}.js")))
+        .flat_map(|name| [format!("{name}.map"), name])
+        .chain(STANDALONE.map(String::from))
+}
+
+pub(crate) fn join_scripts(files: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    for (path, bytes) in files.iter() {
+        if let Some(name) = path.strip_prefix("templates/web/")
+            && (name.ends_with(".js") || name.ends_with(".mjs"))
+            && !name.starts_with("vendor/")
+        {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, bytes)?;
+        }
+    }
+    let settings = |keys: [&str; 3], i: usize| {
+        unone_engine::SystemSettings::resolve(
+            &keys.into_iter().enumerate().map(|(bit, key)| (key.to_owned(), i & (1 << bit) != 0)).collect(),
+        )
+        .map_err(|error| anyhow::anyhow!(error.explanation))
+    };
+    let player = fs::read(root.join("player/main.js"))?;
+    for i in 0..64 {
+        let bytes = patch_player_template(player.clone(), &settings(PLAYER, i)?, i & DEVELOPMENT != 0, i & KTX2 != 0, i & PACKS != 0)?;
+        let bytes = replace_required(
+            String::from_utf8(bytes)?,
+            "import {createThreeRenderer,THREE_LIBRARY_URL} from '../renderer/three.js';",
+            "const THREE_LIBRARY_URL=new URL('../vendor/three/three.player.min.js',import.meta.url).href; async function createThreeRenderer(...args){return (await import('../renderer/three.js')).createThreeRenderer(...args);}",
+        )?;
+        fs::write(root.join(format!("player/main-{i}.js")), bytes)?;
+    }
+    let renderer = fs::read(root.join("renderer/three.js"))?;
+    for i in 0..8 {
+        fs::write(root.join(format!("renderer/three-{i}.js")), patch_renderer_template(renderer.clone(), &settings(RENDERER, i)?)?)?;
+    }
+    fs::write(root.join("build.mjs"), include_bytes!("../../../../scripts/build-player.mjs"))?;
+    let built = Command::new("node").arg("build.mjs").current_dir(root).output().context("SDK_PLAYER_BUILD: Node.js required")?;
+    ensure!(built.status.success(), "SDK_PLAYER_BUILD: {}", String::from_utf8_lossy(&built.stderr));
+    for file in joined_files() {
+        files.push((
+            format!("templates/joined/{file}"),
+            fs::read(root.join("out").join(&file)).with_context(|| format!("SDK_PLAYER_BUILD: {file}"))?,
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn joined(
+    repo: &Path,
+    settings: &unone_engine::SystemSettings,
+    development: bool,
+    ktx2: bool,
+    packs: bool,
+    files: &mut Vec<(String, Vec<u8>)>,
+) -> Result<()> {
+    let mask = |keys: [&str; 3]| keys.iter().enumerate().map(|(bit, key)| (settings.is_enabled(key) as usize) << bit).sum::<usize>();
+    let player = mask(PLAYER) | (development as usize * DEVELOPMENT) | (ktx2 as usize * KTX2) | (packs as usize * PACKS);
+    let renderer = mask(RENDERER);
+    for file in STANDALONE {
+        files.push((format!("web/{file}"), fs::read(repo.join("joined").join(file))?));
+    }
+    let mut add = |source: &str, name: &str| -> Result<()> {
+        for suffix in ["", ".map"] {
+            let path = format!("{source}{suffix}");
+            files.push((format!("web/{}", if suffix.is_empty() { name } else { &path }), fs::read(repo.join("joined").join(&path))?));
+        }
+        Ok(())
+    };
+    for path in SHARED {
+        if development || !path.starts_with("developer/") {
+            add(path, path)?;
+        }
+    }
+    add(&format!("player/main-{player}.js"), "player/main.js")?;
+    add(&format!("shared/common-{}.js", player & 1), "shared/common.js")?;
+    add(&format!("renderer/three-{renderer}.js"), "renderer/three.js")
+}
 
 /// The KTX2 Worker and Basis transcoder, shipped only when an asset is a KTX2 texture.
 pub(crate) const KTX2_FILES: &[&str] = &[
@@ -16,6 +113,7 @@ pub(crate) const KTX2_FILES: &[&str] = &[
 
 pub(crate) const WEB_FILES: &[&str] = &[
     "player/main.js",
+    "player/host.js",
     "renderer/three.js",
     "renderer/webgl-desynchronized.js",
     "renderer/mesh.js",
@@ -236,7 +334,7 @@ pub(super) fn patch_player_template(
         )?;
         text = replace_required(
             text,
-            "try{saved=localStorage.getItem(key);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
+            "try{saved=localStorage.getItem(key);if(host.restore)saved=await host.restore(saved);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
             "project.restored_save=null;",
         )?;
     }

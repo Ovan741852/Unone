@@ -21,11 +21,17 @@ const call=(id,argv,opt={})=>check(id,cli,[...argv,'--json'],{...opt,verify:r=>{
 function mutate(file,change,fn){const raw=fs.readFileSync(file);try{fs.writeFileSync(file,change(raw));fn();}finally{fs.writeFileSync(file,raw);}}
 const platform=(target,output)=>['--project',project,'export','platform','--target',target,'--output',path.join(out,output)];
 call('SDK-UI-001',['sdk','inspect'],{verify:r=>{const v=JSON.parse(r.stdout).value;if(!v.sources?.cli?.sha256||!v.sources?.runtimes?.length)throw Error('missing source evidence');}});
-call('SDK-UI-002',platform('web','web'),{verify:()=>{if(!fs.existsSync(path.join(out,'web/web/shared/canvas-ui.mjs')))throw Error('missing Canvas module');}});
+const joined=manifest.files.find(f=>f.path==='templates/joined/shared/common-1.js');
+call('SDK-UI-002',platform('web','web'),{verify:()=>{
+ const shared=path.join(out,'web/web/shared');
+ if(joined){
+  if(sha(fs.readFileSync(path.join(shared,'common.js')))!==joined.sha256)throw Error('wrong SDK UI bundle');
+ }else if(!fs.existsSync(path.join(shared,'canvas-ui.mjs')))throw Error('missing Canvas module');
+}});
 call('SDK-UI-003',platform('windows','native'),{verify:()=>{if(!fs.existsSync(path.join(out,'native/content/presentation.json')))throw Error('missing presentation');}});
 const player=path.join(out,'native/unone-native-player.exe');
 check('SDK-UI-004',player,['--root',path.join(out,'native'),'--frames','3','--warmup','0','--fixed-tick','--report',path.join(out,'native-render.json')],{verify:()=>{const r=JSON.parse(fs.readFileSync(path.join(out,'native-render.json')));if(r.error||r.frame!==3)throw Error('native frame failed');const image=fs.readFileSync(path.join(out,'native-render.png'));if(!image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Error('missing PNG screenshot');evidence.artifacts=[{path:'native-render.png',sha256:sha(image),bytes:image.length,interpretation:'artifact creation checked automatically; appearance requires visual inspection'}];}});
-const template=path.join(sdk,'templates/web/shared/canvas-ui.mjs');
+const template=path.join(sdk,joined?.path??'templates/web/shared/canvas-ui.mjs');
 mutate(template,b=>Buffer.concat([b,Buffer.from('tamper')]),()=>call('SDK-UI-005',['sdk','inspect'],{ok:false,code:'SDK_HASH_MISMATCH'}));
 fs.renameSync(template,template+'.held');try{call('SDK-UI-006',['sdk','inspect'],{ok:false,code:'SDK_FILE_MISSING'});}finally{fs.renameSync(template+'.held',template);}
 const wasm=manifest.files.find(f=>f.path.endsWith('.wasm')&&f.path.startsWith('runtimes/'));

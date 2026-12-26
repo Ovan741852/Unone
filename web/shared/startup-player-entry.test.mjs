@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
 import {adoptStartupRenderer,completeStartupPresentation,startupCancelled} from './startup-presentation.mjs';
 import {assertRasterReady} from './raster-diagnostics.mjs';
 import {createStartupPresentationState} from '../renderer/startup-presentation-state.js';
@@ -11,6 +13,66 @@ import {createCanvasUi} from './canvas-ui.mjs';
 import {serializedSavePayload,createSavePublication,attachSavePublication} from './save-publication.mjs';
 import {createStartupScreen} from './startup-screen.mjs';
 import {createRendererHostActions} from './host-input.js';
+
+// Run against the sealed generation, including the import.meta URLs the browser sees.
+const exported=process.env.UNONE_JOINED_EXPORT;
+if(exported){
+ const read=url=>fs.readFileSync(url,'utf8'),base=pathToFileURL(resolve(exported)+'/');
+ const report=JSON.parse(read(new URL('export.json',base))),root=new URL(report.release_root,base);
+ test('each joined module has one owner and every module-relative resource ships',async()=>{
+  const owners=new Map(),urls=[];
+  for(const path of ['player/main.js','shared/core.js','shared/common.js','renderer/three.js',...(report.preview_tools?['developer/main.js']:[])]){
+   const file=new URL('web/'+path,root),source=read(file);
+   const map=JSON.parse(read(new URL(source.match(/sourceMappingURL=(\S+)/)[1],file)));
+   assert(map.mappings&&map.sourcesContent.length===map.sources.length);
+   for(const name of map.sources){
+    const id=name.split('?')[0];assert(!owners.has(id),id+' in '+owners.get(id)+' and '+path);owners.set(id,path);
+   }
+   for(const [,name] of source.matchAll(/new URL\(["']([^"']+)["'],\s*import\.meta\.url\)/g)){
+    const url=new URL(name,file);assert(fs.statSync(url).isFile(),url.href);urls.push(name);
+   }
+  }
+  for(const name of ['runtime-worker.js','job-worker.js','three.player.min.js'])assert(urls.some(url=>url.endsWith('/'+name)),name);
+  const gpu=new URL('web/shared/spatial-gpu.mjs',root);
+  assert(read(gpu).includes("new URL('./spatial.wgsl',import.meta.url)")&&fs.existsSync(new URL('./spatial.wgsl',gpu)));
+  const core=await import(new URL('web/shared/core.js',root));
+  for(const [path,key] of [['load-project.js','loadProject'],['runtime-core.mjs','createRuntimeCore']]){
+   assert.equal(typeof core[key],'function');assert.equal((await import(new URL('web/shared/'+path,root)))[key],core[key]);
+  }
+  await import(new URL('web/renderer/three.js',root));
+ });
+ test('held entry consumes the page responses once and advances to runtime startup',async t=>{
+  const events=new EventTarget(),doc=new EventTarget(),links=[],requests=[];
+  function element(){return Object.assign(new EventTarget(),{ownerDocument:doc,style:{},dataset:{},getContext:()=>({}),setAttribute(){},replaceChildren(){},append(){},relList:{supports:()=>true}});}
+  const canvas=element(),stage=element(),screen=element();
+  Object.assign(doc,{baseURI:root.href,body:element(),documentElement:element(),defaultView:events,createElement:element,
+   head:{append(link){links.push(link);if(link.src)link.onerror();}},querySelectorAll:()=>[],
+   querySelector:q=>({'#game':canvas,'#ui-layer':stage,'#unone-startup':screen,'meta[name="unone-runtime"]':{content:'runtime/unone-player.js'}})[q]});
+  const html=read(new URL('index.html',base)),page=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const data={'content/project.json':{config:{name:'test'},scene:{entities:[]}},'content/assets.json':{assets:[]},'content/presentation.json':{}};
+  vm.runInNewContext(page,{window:events,document:doc,performance,AbortController,addEventListener(){},
+   fetch:async path=>data[path]?Response.json(data[path]):new Response(null,{status:404})});
+  const early=events.unoneContent;
+  assert.deepEqual(Object.keys(early).filter(path=>path in data),Object.keys(data));
+  assert.equal(html.match(/<script type="module" src="web\/player\/main.js"><\/script>/g)?.length,1);
+  for(const [key,value] of Object.entries({window:events,document:doc,location:{search:''},unoneContent:early,
+   fetch:async url=>{requests.push(String(url));return new Response(new Uint8Array([0,97,115,109,1,0,0,0]),{headers:{'Content-Type':'application/wasm'}});}})){
+   const previous=Object.getOwnPropertyDescriptor(globalThis,key);t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);globalThis[key]=value;
+  }
+  const errors=[];t.mock.method(console,'error',e=>errors.push(e));
+  if(report.preview_tools){
+   const original={...console};t.after(()=>Object.assign(console,original));
+  }
+  const entry=new URL('web/player/main.js',root);
+  assert.equal(links.length,0);await import(entry);await import(entry);await flush();
+  assert(!Object.keys(early).some(path=>path in data));
+  assert.deepEqual(requests,[new URL('runtime/unone_player.wasm',root).href]);
+  assert.equal(links.filter(link=>link.src).length,1,errors.join());
+  assert.equal(doc.body.dataset.playerError,'RUNTIME_LOAD_FAILED',errors.join());
+  assert.equal(JSON.parse(doc.body.dataset.playerStartup).failed_step,'runtime');
+  assert.equal(!!events.unoneDeveloper,report.preview_tools);
+ });
+}
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 function fixture({checked=true,uiRenderer,uiSnapshot,worldOutcome=DRAW_COMPLETED,cursorOutcome=()=>DRAW_COMPLETED,cursorReady=async()=>{},restoredSave='{}',savePayload={},storageError=null}={}){
  let lost=false,id=0,draws=0,validations=0,starts=0,made=0,disposed=0;
@@ -58,10 +120,29 @@ test('actual production startup entry pagehide cancellation prevents late READY 
 test('actual production factory assignment disposes a late resolved renderer after pagehide',async()=>{
  const source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
  const assignment=source.split('\n').find(line=>line.trimStart().startsWith('renderer=await '));let release,disposed=0;
- const context={imagePreloadPlan:null,adoptStartupRenderer,createRendererHostActions,input:{},renderPasses:{},createPlayerRenderer:()=>new Promise(r=>release=r),canvas:{},presentation:{},createThreeRenderer(){},
+ const context={host:{},imagePreloadPlan:null,adoptStartupRenderer,createRendererHostActions,input:{},renderPasses:{},createPlayerRenderer:()=>new Promise(r=>release=r),canvas:{},presentation:{},createThreeRenderer(){},
   startupAbort:new AbortController(),resizeStageViewport:async()=>{},disposeRenderer:()=>disposed++,profiler:null};vm.createContext(context);
  vm.runInContext('async function construct(){'+assignment+'}',context);const promise=context.construct();
  context.startupAbort.abort();release({});await assert.rejects(promise,{name:'AbortError'});assert.equal(disposed,1);assert.equal(context.renderer,undefined);
+});
+test('a package joins its page to the player through web/player/host.js, and every export is optional',async()=>{
+ const source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
+ const template=await import('../player/host.js');assert.deepEqual(Object.keys(template),[]);
+ const take=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
+ const restore=take(' document.title=project.config.name;key=','catch(error){throw new Error(`SAVE_READ_FAILED')+'catch(e){throw e}';
+ const accept='function acceptSnapshot'+take('(value,{reset=false,newSession=false','if(newSession)')+'}';
+ const actions='actions='+take('(host.actions??',',kind:\'three-webgl\'').replace(/,$/,'');
+ for(const [host,key,save,kept] of [[{},'unone-player:/g/:name',{old:1},'renderer'],
+  [{saveKey:'mine',restore:async text=>JSON.stringify({...JSON.parse(text??'{}'),more:2}),actions:own=>'page+'+own,update:o=>seen.push(o)},'mine',{more:2},'page+renderer']]){
+  const seen=globalThis.seen=[],order=[];
+  const context={host,JSON,Error,document:{},location:{pathname:'/g/'},project:{config:{name:'name'}},key:null,saved:null,actions:null,snapshot:null,seen,
+   localStorage:{getItem:k=>k==='mine'?null:'{"old":1}'},recovery:{accept:()=>order.push(seen.length)},input:{},startupAbort:new AbortController(),createRendererHostActions:()=>'renderer'};
+  vm.createContext(context);await vm.runInContext('(async()=>{'+restore+'\n'+actions+'})()',context);
+  assert.equal(context.key,key);assert.equal(JSON.stringify(context.project.restored_save),JSON.stringify(save));assert.equal(context.saved,JSON.stringify(save));assert.equal(context.actions,kept);
+  vm.runInContext(accept+';acceptSnapshot({world:{observations:{score:3}}})',context);
+  assert.equal(JSON.stringify(seen),host.update?JSON.stringify([{score:3}]):"[]");assert.deepEqual(order,[seen.length],'the page hears of a state before the recovery point');
+ }
+ delete globalThis.seen;assert.match(source,/onRafEnd:\([^)]*\)=>\{host\.drawn\?\.\(\);/);
 });
 test('actual READY commit resamples/cancels after metrics callbacks, without a later await gap',async()=>{
  const h=fixture();await flush();const original=h.context.renderer.metrics;let committing=0;

@@ -314,6 +314,12 @@ fn load(root: &Path) -> Result<Manifest> {
     );
     ensure!(paths.contains("scripts/pack-native-android.ps1"), coded!("SDK_PACKAGER_UNLISTED"));
     verify_runtimes(root, &m, &paths)?;
+    if safe(root, &m.templates)?.join("joined").try_exists()? {
+        for file in crate::export::joined_files() {
+            let path = format!("{}/joined/{file}", m.templates);
+            ensure!(paths.contains(&path.to_lowercase()), coded!("SDK_TEMPLATE_UNLISTED", "{file}"));
+        }
+    }
     for file in template_files() {
         let path = format!("{}/web/{file}", m.templates);
         ensure!(paths.contains(&path.to_lowercase()), coded!("SDK_TEMPLATE_UNLISTED", "{file}"));
@@ -480,7 +486,7 @@ pub fn export(
     target: &str,
     id: Option<&str>,
     development: bool,
-    measure: bool,
+    options: crate::export::WebOptions,
 ) -> Result<Value> {
     let selection = select_runtime(project, explicit, target, id, development)?;
     let mut result = match selection.host.packager {
@@ -490,7 +496,8 @@ pub fn export(
             Some(&selection.runtime_root),
             development,
             &selection.templates_root,
-            measure.then_some(selection.sdk_root.as_path()),
+            options.measure.then_some(selection.sdk_root.as_path()),
+            options.single_files,
         )?,
         "native-directory" | "native-activity-apk" => {
             native_export(project, output, &selection.sdk_root, &selection.runtime_root, selection.host, development)?
@@ -805,17 +812,11 @@ mod tests {
     #[cfg(not(debug_assertions))]
     fn packed_sdk_contains_documented_authoring_guides_and_tools_without_requiring_them_in_older_sdks() {
         let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("templates");
-        // These bytes only exercise packaging/inventory, never player execution.
-        for name in template_files().into_iter().map(|name| format!("web/{name}")).chain(["scripts/pack-native-android.ps1".to_owned()]) {
-            let path = source.join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, b"packaging fixture").unwrap();
-        }
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let runtime = temp.path().join("runtime");
         fs::create_dir(&runtime).unwrap();
-        let javascript = b"packaging fixture, not executable";
-        let wasm = b"packaging fixture, not executable";
+        let javascript = b"// packaging fixture";
+        let wasm = b"\0asm\x01\0\0\0";
         fs::write(runtime.join("player.js"), javascript).unwrap();
         fs::write(runtime.join("player.wasm"), wasm).unwrap();
         fs::write(
@@ -824,7 +825,7 @@ mod tests {
                 "profile":"release", "dev_tools":false, "preview_tools":false,
                 "javascript":"player.js", "javascript_sha256":hash(javascript),
                 "wasm":"player.wasm", "wasm_sha256":hash(wasm),
-                "compiled_systems":["world","input","observation"]
+                "compiled_systems":unone_engine::SystemSettings::default().enabled_ids()
             }))
             .unwrap(),
         )
@@ -832,6 +833,21 @@ mod tests {
         let output = temp.path().join("sdk");
         pack(&source, &[runtime], None, &output).unwrap();
         let mut manifest = load(&output).unwrap();
+        let project = source.join("tests/host-parity-project");
+        let page = temp.path().join("page");
+        export(&project, &page, Some(&output), "web", None, false, Default::default()).unwrap();
+        let test = std::process::Command::new("node")
+            .args(["--test", "--test-name-pattern", "joined module|held entry"])
+            .arg(source.join("web/shared/startup-player-entry.test.mjs"))
+            .env("UNONE_JOINED_EXPORT", &page)
+            .status()
+            .unwrap();
+        assert!(test.success());
+        let bundle = output.join("templates/joined/shared/core.js");
+        let original = fs::read(&bundle).unwrap();
+        fs::write(&bundle, b"changed core").unwrap();
+        assert!(inspect(Some(&output)).unwrap_err().to_string().contains("SDK_HASH_MISMATCH"));
+        fs::write(bundle, original).unwrap();
         let added = [
             "README.md",
             "llms.txt",
@@ -902,16 +918,31 @@ mod tests {
         for name in added {
             fs::remove_file(output.join(name)).unwrap();
         }
+        manifest.files.retain(|file| !file.path.starts_with("templates/joined/"));
         fs::write(output.join(NAME), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-        assert!(inspect(Some(&output)).is_ok());
+        assert!(inspect(Some(&output)).unwrap_err().to_string().contains("SDK_TEMPLATE_UNLISTED"));
+        fs::remove_dir_all(output.join("templates/joined")).unwrap();
+        let legacy = temp.path().join("legacy");
+        export(&project, &legacy, Some(&output), "web", None, false, Default::default()).unwrap();
+        assert!(legacy.join("web/shared/asset-encoding.js").is_file());
     }
     #[test]
     fn unsupported_target_never_creates_output() {
         let root = tempfile::tempdir().unwrap();
         let out = root.path().join("game");
-        assert!(export(root.path(), &out, None, "ios", None, false, false).unwrap_err().to_string().contains("SDK_TARGET_UNSUPPORTED"));
+        assert!(
+            export(root.path(), &out, None, "ios", None, false, Default::default())
+                .unwrap_err()
+                .to_string()
+                .contains("SDK_TARGET_UNSUPPORTED")
+        );
         assert!(!out.exists());
-        assert!(export(root.path(), &out, None, "android-webview", None, false, false).unwrap_err().to_string().contains("WebView"));
+        assert!(
+            export(root.path(), &out, None, "android-webview", None, false, Default::default())
+                .unwrap_err()
+                .to_string()
+                .contains("WebView")
+        );
         assert!(!out.exists());
     }
 

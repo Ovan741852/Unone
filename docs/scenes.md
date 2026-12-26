@@ -97,7 +97,9 @@ waiting. Ignore taps while `busy()` is true, apart from a cancel or retry contro
    `api.assets.status(id).state` before you load deferred data in such a game.
 4. Once open, the controller warms the next scenes one at a time. Use
    `scenes.prepare("race", {assets={"texture://cars/red"}})` to queue an extra choice.
-   This does not enter the scene. A slow connection can still leave work for the cover.
+   This does not enter the scene. Both calls also take `bundles={"shop"}`: whole bundles for this
+   change alone, for what depends on a save. A returning player can then wait for what stands in
+   front of him and get the rest once the scene is open. A slow connection can still leave work for the cover.
 
 ## Export and memory
 

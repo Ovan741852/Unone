@@ -28,7 +28,7 @@ async function fixture(profiler,{throwDraw=false,drawOutcome,uiOutcome={status:'
  const log=[],storage=new Map(),body={dataset:{}};
  const renderer={draw(s){log.push(['render',s.world.frame]);profiler?.renderer.mark('frame_decode_validate');if(throwDraw)throw Error('RENDER_FAILED');profiler?.renderer.outcome('completed');return drawOutcome;},
   metrics:()=>({}),};
- const context={recovery:createRecoveryReporter({target:body,log:null,doc:null}),resourceHost:null,imageGroupHost:null,profiler,profileFlight:null,profileLastSource:null,backend,renderer,imageAssets:null,serializedSavePayload,playerCompletion:createPlayerCompletionMetrics(),snapshot:{world:{frame:0,entities:{}}},interpolator:createPresentationInterpolator(),presentationMemory:null,tickFlight:null,
+ const context={host:{},recovery:createRecoveryReporter({target:body,log:null,doc:null}),resourceHost:null,imageGroupHost:null,profiler,profileFlight:null,profileLastSource:null,backend,renderer,imageAssets:null,serializedSavePayload,playerCompletion:createPlayerCompletionMetrics(),snapshot:{world:{frame:0,entities:{}}},interpolator:createPresentationInterpolator(),presentationMemory:null,tickFlight:null,
   bridgeMs:0,renderMs:0,renderCount:0,frozen:false,manualInput:null,lastStats:null,hasWorldPointer:false,saved:'null',key:'k',orderedQueue:null,orderedRouter:null,networkHost:null,scheduler:null,audio:null,
   gamepadInput:createGamepadPolling({navigator:null,document:null}),input:{setGamepads(){},consumeFrame:()=>({actions:[]})},renderUi:()=>{log.push(['ui']);return uiOutcome;},uiRenderer:{report:()=>({}),assetDiagnostics:()=>null},cursorHost:{update:()=>cursorOutcome,report:()=>({})},canvas:{width:1,height:1},
   document:{body},localStorage:{setItem:(k,v)=>{storage.set(k,v);log.push(['save']);}},publishPhysical(){},performance,JSON,Error,String};
@@ -152,7 +152,7 @@ test('actual tick persistence skips unchanged saves and commits the marker only 
 });
 
 test('actual public accessor forwards opt-in paired RAF samples and rejects unknown or malformed options without backend work',()=>{
- const context={window:{},packs:null,gamepadInput:createGamepadPolling({navigator:null,document:null}),playerCompletion:createPlayerCompletionMetrics({now:()=>10}),installPlayerPerformanceAccessor,installImageFitAccessor(){return ()=>{};},scheduler:null,frozen:false,backend:{kind:'worker'}};
+ const context={host:{},window:{},packs:null,gamepadInput:createGamepadPolling({navigator:null,document:null}),playerCompletion:createPlayerCompletionMetrics({now:()=>10}),installPlayerPerformanceAccessor,installImageFitAccessor(){return ()=>{};},scheduler:null,frozen:false,backend:{kind:'worker'}};
  const begin=source.indexOf('function readPlayerPerformance('),end=source.indexOf('let performanceFeed=',begin);
  assert(begin>=0&&end>begin,'execute the actual shared read function and accessor installation');
  vm.createContext(context);vm.runInContext(source.slice(begin,end),context);

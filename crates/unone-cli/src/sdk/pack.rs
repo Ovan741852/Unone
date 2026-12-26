@@ -22,6 +22,9 @@ pub fn pack(source: &Path, runtimes: &[PathBuf], analyzer: Option<&Path>, output
         files.push((analyzer_name, fs::read(path).with_context(|| format!("SDK_ANALYZER: {}", path.display()))?));
     }
     let entries = packed_runtimes(runtimes, &mut files)?;
+    if entries.iter().any(|entry| entry.target == "web") {
+        crate::export::join_scripts(&mut files)?;
+    }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut unique = BTreeSet::new();
     for (name, _) in &files {

@@ -58,12 +58,13 @@ try{
  const manifest=JSON.parse(await fs.readFile(path.join(exportRoot,'export.json'),'utf8'));report.release=manifest.release_root;
  check(manifest.renderer_mode==='official'&&manifest.renderer==='three-webgl','Isolated project exported with the official renderer');
  const releaseRoot=path.join(exportRoot,manifest.release_root);
+ const joined=manifest.files.some(f=>f.path==='web/shared/common.js');
  report.binding={sdkJsonSha256:hash(await fs.readFile(path.join(sdk,'sdk.json'))),cliSha256:hash(await fs.readFile(cli)),scriptSha256:hash(Buffer.from(script)),
-  sdkPolicySha256:hash(await fs.readFile(path.join(sdk,'templates/web/renderer/texture-cache-policy.js'))),
-  exportedPolicySha256:hash(await fs.readFile(path.join(releaseRoot,'web/renderer/texture-cache-policy.js'))),
-  sdkThreeSha256:hash(await fs.readFile(path.join(sdk,'templates/web/renderer/three.js'))),
+  sdkPolicySha256:hash(await fs.readFile(path.join(sdk,joined?'templates/joined/shared/common-1.js':'templates/web/renderer/texture-cache-policy.js'))),
+  exportedPolicySha256:hash(await fs.readFile(path.join(releaseRoot,joined?'web/shared/common.js':'web/renderer/texture-cache-policy.js'))),
+  sdkThreeSha256:hash(await fs.readFile(path.join(sdk,joined?'templates/joined/renderer/three-1.js':'templates/web/renderer/three.js'))),
   exportedThreeSha256:hash(await fs.readFile(path.join(releaseRoot,'web/renderer/three.js'))),
-  exportedCoreSha256:hash(await fs.readFile(path.join(releaseRoot,'web/shared/runtime-core.mjs'))),
+  exportedCoreSha256:hash(await fs.readFile(path.join(releaseRoot,joined?'web/shared/core.js':'web/shared/runtime-core.mjs'))),
   wasmSha256:hash(await fs.readFile(path.join(sdk,'runtimes/web-development-1/unone_player.wasm')))};
  check(report.binding.sdkPolicySha256===report.binding.exportedPolicySha256,'Native test executes the exact SDK cache policy bytes');
  server=http.createServer(async(req,res)=>{try{let name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);if(name==='/favicon.ico'){res.writeHead(204).end();return;}

@@ -301,7 +301,7 @@ async function run(dir){
  const {assets}=JSON.parse(await read('content/assets.json')),presentation=JSON.parse(await read('content/presentation.json'));
  const names=Object.keys(sizes);
  const pictures=new Map(assets.filter(a=>a.kind==='texture2d').map(a=>[a.id,sizes['content/'+a.source]]));
- const fit='web/renderer/image-fit.js',source=await read(fit);
+ const fit=Object.hasOwn(sizes,'web/shared/common.js')?'web/shared/common.js':'web/renderer/image-fit.js',source=await read(fit);
  const overrides=new Map([[fit,Buffer.from(recordingModule(source))]]);
  const server=await startServer(root,{overrides});
  let records;

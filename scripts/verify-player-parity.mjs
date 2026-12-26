@@ -26,7 +26,8 @@ try {
   const wasmExports=WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(join(output,'runtime',manifest.wasm))));
   const hasDeveloperABI=wasmExports.some(e=>e.name==='unone_web_developer_request');
   const hasPanel=existsSync(join(output,'web/developer'));
-  const hasHostProfiler=existsSync(join(output,'web/shared/profile-window.js'));
+  const hasHostProfiler=existsSync(join(output,'web/shared/profile-window.js'))||
+    hasPanel&&readFileSync(join(output,'web/developer/main.js'),'utf8').includes('createProfileWindow');
   if([manifest.preview_tools,hasDeveloperABI,hasPanel,hasHostProfiler].some(v=>v!==values.development))
     throw new Error('PLAYER_VARIANT_ISOLATION_FAILED: manifest, actual WASM ABI and shipped tools must match development mode');
   const playerScript=readFileSync(join(output,'web/player/main.js'),'utf8');

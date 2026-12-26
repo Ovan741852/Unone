@@ -20,8 +20,9 @@ export type Declaration = {
 	start: string, scenes: {[string]: {bundles: {string}, next: {string}?}},
 	bundles: {[string]: {string}}, loose: {string}?, data: {string}?, deferred: {string}?,
 }
+-- bundles: more of them for this change alone, for what depends on a save or on where somebody comes from.
 -- close, open: seconds for this change alone, in place of the ones given to create.
-export type Options = {assets: {string}?, with: any?, close: number?, open: number?}
+export type Options = {assets: {string}?, bundles: {string}?, with: any?, close: number?, open: number?}
 type Config = {
 	enter: {[string]: (Options) -> ()}?, build: {[string]: (Options) -> boolean}?,
 	-- false: the game shows curtain() itself, as the last child of its own root.
@@ -58,11 +59,13 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	local function need(name: string, options: Options?): Need
 		local scene = assert(plan.scenes[name], "unknown scene " .. name)
 		local g: Set, d: Set = {}, {}
-		for _, bundle in scene.bundles do
-			local entries = assert(plan.bundles[bundle], "unknown bundle " .. bundle)
-			if not headless then g[bundle] = true end
-			for _, id in entries do
-				if deferred[id] or (not plan.deferred and isData(id)) then d[id] = true end
+		for _, list in {scene.bundles, if options and options.bundles then options.bundles else {}} do
+			for _, bundle in list do
+				local entries = assert(plan.bundles[bundle], "unknown bundle " .. bundle)
+				if not headless then g[bundle] = true end
+				for _, id in entries do
+					if deferred[id] or (not plan.deferred and isData(id)) then d[id] = true end
+				end
 			end
 		end
 		if options and options.assets then

@@ -42,6 +42,9 @@ pub(crate) enum ExportCommand {
         runtime_id: Option<String>,
         #[arg(long)]
         development: bool,
+        /// Web only. Keep the individual player modules for debugging.
+        #[arg(long)]
+        single_files: bool,
     },
     /// Export the Web player and game to an empty directory, with a compatible player from --sdk unless --runtime names one.
     Web {
@@ -53,18 +56,29 @@ pub(crate) enum ExportCommand {
         /// Include development inspection APIs and the human debug panel.
         #[arg(long)]
         development: bool,
+        /// Keep the individual player modules for debugging.
+        #[arg(long)]
+        single_files: bool,
     },
 }
 
 pub(crate) fn run(globals: &Globals, command: ExportCommand) -> Result<ExitCode> {
     match command {
-        ExportCommand::Platform { target, output, runtime_id, development } => print_report(
-            sdk::export(&globals.project, &output, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development, true),
+        ExportCommand::Platform { target, output, runtime_id, development, single_files } => print_report(
+            sdk::export(
+                &globals.project,
+                &output,
+                globals.sdk.as_deref(),
+                &target,
+                runtime_id.as_deref(),
+                development,
+                export::WebOptions { measure: true, single_files },
+            ),
             globals.json,
         ),
         ExportCommand::Bundles { package, startup } => print_result(bundles(&package, &startup), globals.json),
         ExportCommand::Diff { from, to } => print_result(diff(&from, &to), globals.json),
-        ExportCommand::Web { output, runtime, development } => web(globals, output, runtime, development),
+        ExportCommand::Web { output, runtime, development, single_files } => web(globals, output, runtime, development, single_files),
     }
 }
 
@@ -109,14 +123,16 @@ fn player_sdk(project: &Path, sdk: Option<&Path>, runtime: Option<&Path>, develo
     sdk::root(sdk).ok()
 }
 
-fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool) -> Result<ExitCode> {
+fn web(globals: &Globals, output: PathBuf, runtime: Option<PathBuf>, development: bool, single_files: bool) -> Result<ExitCode> {
+    let options = export::WebOptions { measure: true, single_files };
     let result = if let Some(root) = player_sdk(&globals.project, globals.sdk.as_deref(), runtime.as_deref(), development) {
-        sdk::export(&globals.project, &output, Some(&root), "web", None, development, true)
+        sdk::export(&globals.project, &output, Some(&root), "web", None, development, options)
     } else if let Some(root) = globals.sdk.as_deref() {
-        sdk::template_root(Some(root))
-            .and_then(|templates| export::web_export(&globals.project, &output, runtime.as_deref(), development, &templates, Some(root)))
+        sdk::template_root(Some(root)).and_then(|templates| {
+            export::web_export(&globals.project, &output, runtime.as_deref(), development, &templates, Some(root), single_files)
+        })
     } else {
-        export::web(&globals.project, &output, runtime.as_deref(), development, true)
+        export::web(&globals.project, &output, runtime.as_deref(), development, options)
     };
     match result {
         Ok(value) => print_result(with_export_warnings(value), globals.json),

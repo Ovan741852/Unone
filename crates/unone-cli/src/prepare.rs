@@ -230,7 +230,15 @@ fn prepare_generation(
         return sync_failed(result);
     }
 
-    let exported = match sdk::export(project, output, request.sdk_root, request.target, request.id, request.development, measure) {
+    let exported = match sdk::export(
+        project,
+        output,
+        request.sdk_root,
+        request.target,
+        request.id,
+        request.development,
+        crate::export::WebOptions { measure, single_files: false },
+    ) {
         Ok(value) => value,
         Err(error) => {
             let diagnostic = prepare_diagnostic(
