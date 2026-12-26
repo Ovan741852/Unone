@@ -1,0 +1,238 @@
+--!strict
+local Scenes = require("../modules/scenes")
+local plan: Scenes.Declaration = {
+	start="menu", bundles={shared={"data://start"}, town={"data://town"}, beach={"data://beach"}, cave={}},
+	scenes={
+		menu={bundles={"shared","town"},next={"race","end"}},
+		race={bundles={"shared","beach"},next={"end"}},
+		["end"]={bundles={"cave"}},
+	},
+	loose={"data://car","texture://car"}, deferred={"data://town","data://beach","data://car"},
+}
+local rows: {[string]: string} = {}
+local modes: {[string]: string} = {}
+local state: {[string]: string} = {}
+local desired: {[string]: string} = {}
+local calls, retries, requests, builds = 0, 0, 0, 0
+local owners: {[string]: boolean} = {}
+local function receipt(id: string)
+	calls += 1
+	return {state=rows[id] or "idle", requested=modes[id], error="offline"}
+end
+local api = {assets={
+	load=function(id: string) assert(id=="data://unone/scenes"); return plan end,
+	groups={
+		setOwner=function(key: string, wanted: {[string]: "load" | "preload"})
+			calls += 1
+			owners[key]=true
+			desired=table.clone(wanted) :: any
+		end,
+		status=receipt,
+		retry=function(id: string) assert(rows[id]=="error"); retries+=1 end,
+	},
+	request=function(id: string)
+		assert(id~="data://start")
+		requests+=1
+		state[id]="loading"
+	end,
+	release=function(id: string) state[id]=nil end,
+	status=function(id: string) return {state=state[id], error="read failed"} end,
+},ui={setRoot=function(root: any) assert(root.children[1].kind=="panel"); return true end}}
+local k, entered = 0, ""
+local s=Scenes.create(api,{
+	close=0.2,open=0.3,
+	cover=function(x) k=x end,
+	enter={menu=function() entered..="M" end,race=function(o) assert(o.with==42); entered..="R" end},
+	build={race=function(o) assert(o.with==42); builds+=1; return builds==2 end},
+})
+s.open("menu")
+s.update(0)
+-- The start scene's groups are in before their receipts are; deferred data still counts.
+assert(k==1 and not s.current() and s.status().ready==2 and desired.beach==nil and state["data://beach"]==nil)
+rows.shared, rows.town="ready","ready"
+s.update(0.1)
+assert(not s.current() and s.status().ready==2)
+state["data://town"]="ready"
+s.update(0.1)
+assert(not s.busy() and k==0 and entered=="M")
+s.update(0.1)
+assert(desired.beach=="preload" and desired.cave==nil and state["data://beach"]=="loading")
+rows.beach="ready"
+s.update(0.1)
+assert(not desired.cave)
+state["data://beach"]="ready"
+s.update(0.1)
+s.update(0.1)
+assert(desired.cave=="preload")
+rows.cave="ready"
+s.update(0.1)
+local before=calls
+for _=1,5000 do s.update(1/60) end
+assert(calls==before)
+s.prepare("race",{assets=plan.loose})
+s.update(0.1)
+assert(desired["texture://car"]=="preload" and state["data://car"]=="loading" and not s.busy())
+rows["texture://car"],state["data://car"]="ready","ready"
+s.update(0.1)
+s.open("race",{assets=plan.loose,with=42})
+s.update(0.1)
+assert(k==0.5 and s.current()=="menu" and s.coming()=="race" and s.busy())
+s.update(0.1)
+assert(k==1 and builds==1 and entered=="MR" and s.current()=="race")
+assert(not desired.town and not state["data://town"] and desired.shared=="load" and desired.cave=="preload")
+s.update(0.15)
+assert(k==0.5 and builds==2)
+s.update(0.15)
+assert(not s.coming() and not s.busy() and k==0 and entered=="MR")
+s.open("end")
+s.update(0.2)
+s.update(0.3)
+assert(s.current()=="end" and not s.busy() and not desired.shared and not state["data://car"])
+-- Released selectors still report ready in the tick that asks for them again.
+s.open("race",{assets={"texture://car"},with=42})
+s.update(0.2)
+assert(s.current()=="end" and s.status().ready==0)
+rows.beach,rows["texture://car"]="error","loading"
+state["data://beach"]="failed"
+s.update(0.1)
+assert(k==1 and s.status().error and retries==0)
+local n=requests
+s.update(0.26)
+assert(retries==1 and requests==n+1)
+s.update(0.26)
+assert(retries==1)
+s.update(0.26)
+assert(retries==2)
+s.update(20)
+assert(s.status().stuck and k==1)
+-- A scene that fails to arrive gives up what was only fetched ahead.
+assert(desired.beach=="load" and not desired.cave)
+s.open("end")
+s.update(0)
+s.update(0.3)
+assert(not s.busy() and not s.status().stuck and entered=="MR" and k==0)
+s.open("menu")
+s.update(0.1)
+s.open("end")
+s.update(0.1)
+assert(k==1 and entered=="MR")
+s.update(0.3)
+assert(not s.busy() and entered=="MR")
+
+-- Headless ignores the group, never the data. Instances own separate holds.
+rows.shared,rows.town="unsupported","unsupported"
+local h=Scenes.create(api,{},plan)
+h.open("menu")
+h.update(0)
+assert(h.busy() and not h.current())
+state["data://town"]="ready"
+h.update(0)
+assert(h.current()=="menu" and not h.busy())
+local count=0
+for _ in owners do count+=1 end
+assert(count==2)
+
+-- A late loose receipt alone must keep the cover closed.
+local items: {string}={}
+for i=1,300 do
+	local id="texture://"..i
+	items[i]=id
+	rows[id]="ready"
+end
+local large=Scenes.create(api,{}, {start="a",bundles={},loose=items,scenes={a={bundles={}}}})
+large.open("a",{assets=items})
+large.update(0)
+assert(large.busy() and large.status().ready==0)
+for _,limit in {128,256,300} do
+	for i,id in items do rows[id]=if i<=limit then "ready" else "loading" end
+	large.update(0.01)
+	assert(large.status().ready==limit and large.busy()==(limit<300))
+end
+assert(large.current()=="a")
+
+-- An immediate first scene never flashes a curtain. A release can still be
+-- queued behind other receipts when the very same loose ID is wanted again.
+local draws=0
+local back=Scenes.create(api,{open=0,close=0,cover=function() draws+=1 end},
+	{start="a",bundles={},loose=items,scenes={a={bundles={}},b={bundles={}}}})
+back.open("a")
+back.update(0)
+assert(draws==0 and not back.busy())
+local id=items[300]
+back.open("b",{assets={id}})
+back.update(0)
+assert(back.busy())
+back.update(0)
+assert(back.current()=="b")
+back.open("a")
+back.update(0)
+modes[id]="unload"
+back.open("b",{assets={id}})
+for _=1,3 do back.update(0) end
+assert(back.current()=="a" and not desired[id])
+rows[id]="unloaded"
+back.update(0)
+assert(back.busy() and desired[id]=="load")
+modes[id], rows[id]="load","ready"
+back.update(0)
+assert(back.current()=="b" and not back.busy())
+
+-- The loading screen left with the start scene's pictures in, so the first picture is the game, receipts or not.
+rows, modes, state = {}, {}, {}
+local first=Scenes.create(api,{cover=false})
+first.open("menu")
+state["data://town"]="ready"
+first.update(0)
+state["data://town"]="ready"
+first.update(0)
+assert(first.current()=="menu" and not first.busy() and not first.curtain())
+-- A curtain in the game's own root. Afterwards a receipt counts for the same groups like for any other.
+first.open("race",{with=42})
+first.update(0.11)
+local panel=assert(first.curtain())
+assert(math.abs(panel.style.background[4]-0.5)<1e-6)
+first.update(1)
+assert(first.busy() and first.status().ready==0)
+rows.shared,rows.beach,state["data://beach"]="ready","ready","ready"
+first.update(0)
+first.update(1)
+assert(first.current()=="race" and not first.busy() and not first.curtain())
+-- One scene that cannot be fetched ahead does not hold up the others for ever.
+local shy=Scenes.create(api,{cover=false},{start="a",bundles={x={"texture://x"},y={"texture://y"}},scenes={a={bundles={},next={"b","c"}},b={bundles={"x"}},c={bundles={"y"}}}})
+shy.open("a")
+shy.update(0)
+rows.x="error"
+for _=1,14 do shy.update(1) end
+assert(desired.x=="preload" and not desired.y)
+shy.update(1);shy.update(1);shy.update(1)
+assert(desired.y=="preload")
+-- One file that never comes does not keep a patient game behind the curtain for ever.
+local late=0
+local patient=Scenes.create(api,{cover=false,patience=5,enter={b=function() late+=1 end}},{start="a",bundles={x={"texture://x"}},scenes={a={bundles={}},b={bundles={"x"}}}})
+patient.open("a")
+patient.update(0)
+patient.open("b")
+for _=1,4 do patient.update(1) end
+assert(late==0 and patient.busy() and patient.status().ready==0)
+patient.update(1)
+patient.update(1)
+assert(late==1 and patient.current()=="b" and not patient.busy())
+-- One change of scene may take its own time.
+local shade=0
+local paced=Scenes.create(api,{close=0,open=0,cover=function(k) shade=k end},{start="a",bundles={},scenes={a={bundles={}},b={bundles={}}}})
+paced.open("a")
+paced.update(0)
+assert(not paced.busy())
+paced.open("b",{close=1,open=2})
+paced.update(0.5)
+assert(math.abs(shade-0.5)<1e-6 and paced.current()=="a")
+paced.update(0.5)
+paced.update(1)
+assert(math.abs(shade-0.5)<1e-6 and paced.current()=="b")
+paced.update(1)
+assert(shade==0 and not paced.busy())
+paced.open("a")
+paced.update(0)
+assert(paced.current()=="a" and not paced.busy())
+assert(not pcall(paced.open,"b",{close=-1}))
+print("scene transitions passed")

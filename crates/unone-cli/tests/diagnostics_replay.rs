@@ -43,6 +43,15 @@ fn replay(dir: &Path, r: &Value) -> Value {
     command(dir, &["replay", "scenario", "--request", input.to_str().unwrap()])
 }
 #[test]
+fn scene_transitions_repeat_in_the_source_runner() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scenes");
+    let run = || command(&project, &["run", "--frames", "50", "--action", "ChangeScene"]);
+    let first = run();
+    assert!(first["world"]["ui"].to_string().contains("7 KM"));
+    assert_eq!(first["observation_digest"], run()["observation_digest"]);
+}
+
+#[test]
 fn real_runtime_reproduces_override_regression_and_never_pads_inputs() {
     let (d, mut r) = fixture();
     let p = replay(d.path(), &r);

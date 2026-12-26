@@ -7,6 +7,9 @@ This is the minimum workflow for an AI or human operating Unone. The CLI and `ga
 
 ## Default presentation route
 
+For a loading screen between a menu and a level, start with [Scenes and bundles](scenes.md).
+Copy `modules/scenes.luau` into the game and declare the bundles in `player.scenes.json`.
+
 Build game presentation with the official Unone player. With a portable SDK,
 run `game --project <game-root> --json project preflight --target web`, then
 `game --project <game-root> --json project prepare --target web --output <new-directory>`

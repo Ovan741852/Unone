@@ -80,7 +80,8 @@ For immutable binary data (loaded tables, maps, palettes, original game images),
 freeze an ordinary buffer with `api.bytes.freeze` and read it with `buffer.read*`;
 see the bundled [immutable bytes guide](docs/immutable-bytes.md). Declare level, table and
 binary files as `kind: "data"` assets and read them with `api.assets.load`; see the bundled
-[data assets guide](docs/data-assets.md). Declare post-processing (AO, fog, bloom, tone mapping, colour grade,
+[data assets guide](docs/data-assets.md). To load each level with its pictures, sounds and data,
+copy [the scenes module](modules/scenes.luau) and follow [Scenes and bundles](docs/scenes.md). Declare post-processing (AO, fog, bloom, tone mapping, colour grade,
 vignette, FXAA) as a `render_pipeline` in
 `project.unone.json` and tune it with `api.render.setPass`; see the bundled
 [render pipeline guide](docs/render-pipeline.md).

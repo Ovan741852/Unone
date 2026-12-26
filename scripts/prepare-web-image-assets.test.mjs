@@ -7,8 +7,86 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {prepareWebImageAssets,portablePath,webGeneration} from './prepare-web-image-assets.mjs';
+import {resolveScenes} from './scene-bundles.mjs';
+import {createAssetCatalog,validateImagePreloadPlan} from '../web/shared/asset-encoding.js';
 
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+test('scene exports share the publisher format, including sounds, streams and header dimensions',()=>{
+ const read=name=>fs.readFileSync(path.join(repo,'examples/scenes',name));
+ const manifest=JSON.parse(read('assets.json')),input=JSON.parse(read('player.scenes.json'));
+ const files=Object.fromEntries(manifest.assets.map(a=>[a.source,{source:a.source,bytes:read(a.source).length}]));
+ const resolve=()=>resolveScenes(input,manifest,files,f=>read(f.source));
+ const canonical=fs.readFileSync(path.join(repo,'tests/fixtures/scene-image-assets.json'),'utf8');
+ assert.equal(resolve().plan,canonical);
+ const raw={version:1,groups:{coast:['texture://coast','audio://beep'],garage:['texture://garage']},startup:['garage'],
+  streamable:['texture://coast'],dimensions:Object.fromEntries(['coast','garage'].map(n=>['texture://'+n,{format:'png',width:640,height:360}]))};
+ assert.equal(JSON.stringify(validateImagePreloadPlan(raw,createAssetCatalog(manifest))),canonical);
+ input.bundles.garage=['texture://*','texture://garage','data://track/length'];
+ input.budget={max_entries:1};
+ const r=resolve();
+ assert.deepEqual(r.image_order,['texture://coast','texture://garage']);
+ assert.deepEqual(r.declaration.deferred,[]);
+ assert.match(r.report.menu.warning,/SCENE_OVER_BUDGET/);
+ assert.equal(r.report.menu.decoded_bytes,640*360*8);
+ assert.equal(r.report.menu.bytes.data,1);
+});
+test('scene declarations name bad references and use the plan validator for limits',()=>{
+ const base={version:1,bundles:{a:[]},scenes:{menu:{bundles:['a']}},start:'menu'};
+ for(const [change,reason] of [
+  [{typo:1},/typo/],[{start:'missing'},/missing/],[{version:2},/version/],[{packs:1},/packs/],
+  [{scenes:{menu:{bundles:[],bad:true}}},/bad/],[{scenes:{menu:{bundles:[],next:['park']}}},/park/],
+  [{scenes:{menu:{bundles:['other']}}},/other/],[{loose:['gone']},/gone/],[{loose:['a*']},/a\*/],
+  [{loose:['ab*c']},/ab\*c/],[{budget:{max_bytes:0}},/budget/],[{budget:{bad:true}},/unknown/],
+  [{bundles:{a:[],...Object.fromEntries(Array.from({length:128},(_,i)=>[i,[]]))}},/groups exceeds128/],
+ ])assert.throws(()=>resolveScenes({...base,...change},{assets:[]},{},()=>null),reason);
+});
+test('scene packs follow startup and bundle order, excluding loose, shared and single files',()=>{
+ const manifest={assets:['menu','icon','unlisted','level'].map(id=>({kind:'texture2d',id,source:id+'.png'}))};
+ for(const id of ['eager','first','a','b','shared','alias','loose','only','lazy'])manifest.assets.push({kind:'data',id,source:id,encoding:{on_demand:id==='lazy'}});
+ for(const id of ['beep','ding','music'])manifest.assets.push({kind:'audio',id,source:id+'.wav'});
+ const files=Object.fromEntries(manifest.assets.map(a=>[a.source,{bytes:1}]));
+ files.alias.shared='shared';
+ const input={version:1,start:'one',scenes:{one:{bundles:['z','intro']}},loose:['loose'],
+  bundles:{z:['ding','menu','first'],intro:['icon','beep'],'../A':['level','b','music','shared','a','loose','icon'],other:['only','alias']}};
+ const resolve=(options={})=>resolveScenes(input,manifest,files,()=>png(),options);
+ const result=resolve();
+ assert.deepEqual(result.packs,[
+  {name:'start',files:['eager','first','scenes.json','menu.png','icon.png','ding.wav','beep.wav']},
+  {name:'_A',files:['level.png','b','music.wav','a']},
+ ]);
+ assert.deepEqual(resolve().packs,result.packs);
+ const override=resolve({image_start:['level','icon']});
+ assert.deepEqual(override.packs[0].files,['eager','first','scenes.json','level.png','icon.png','ding.wav','beep.wav']);
+ assert.deepEqual(override.packs[1].files,['b','music.wav','a']);
+ input.packs=false;
+ const {packs,...without}=result;
+ assert.deepEqual(resolve(),without);
+});
+test('only four or more automatic sounds are packed, in manifest order, splitting after a MiB',()=>{
+ const input={version:1,start:'one',scenes:{one:{bundles:[]}},bundles:{sounds:['group']}};
+ const assets=['group','later','z','a','c','b','d'].map(id=>({kind:'audio',id,source:id,encoding:id==='later'?{decoder:'audio',format:'wav',mime:'audio/wav',on_demand:true}:null}));
+ const files=Object.fromEntries(assets.map(a=>[a.source,{bytes:600000}]));
+ const packs=n=>resolveScenes(input,{assets:assets.slice(0,n)},files,()=>null).packs.filter(p=>p.later);
+ assert.deepEqual(packs(5),[]);
+ assert.deepEqual(packs(6),[{name:'sounds-1',later:true,files:['z','a']},{name:'sounds-2',later:true,files:['c','b']}]);
+ assert.deepEqual(packs(7),packs(6));
+});
+test('startup dimensions use the publisher header reader, and bundles keep their order',()=>{
+ const headers={
+  png:png(7,8),
+  jpeg:Buffer.from('ffd8ffc0000b080008000701011100','hex'),
+  webp:Buffer.from('524946461600000057454250565038580a00000000000000060000070000','hex'),
+  ktx2:Buffer.from('ab4b5458203230bb0d0a1a0a00000000010000000700000008000000','hex'),
+ };
+ const assets=Object.keys(headers).map(id=>({kind:'texture2d',id,source:id}));
+ const files=Object.fromEntries(assets.map(a=>[a.id,{id:a.id,bytes:headers[a.id].length}]));
+ const input={version:1,bundles:{z:['webp','png'],a:['*']},scenes:{menu:{bundles:['z','a']}},start:'menu'};
+ const result=resolveScenes(input,{assets},files,f=>headers[f.id]);
+ assert.deepEqual(result.image_start,['webp','png','jpeg','ktx2']);
+ const {dimensions}=JSON.parse(result.plan);
+ for(const format of Object.keys(headers))assert.deepEqual(dimensions[format],{format,width:7,height:8});
+ assert.throws(()=>resolveScenes(input,{assets},files,()=>Buffer.alloc(3)),/raster header for jpeg/);
+});
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const encoding=fs.readFileSync(path.join(repo,'web/shared/asset-encoding.js'));
 const dimensions=fs.readFileSync(path.join(repo,'web/shared/image-dimensions.mjs'));

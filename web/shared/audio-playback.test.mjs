@@ -94,6 +94,26 @@ test("sounds wait for the first frame, a few at a time; one that plays before it
   assert.equal(done, true);
 });
 
+test("playing a sound marks a download urgent, including one already loading in the background", async () => {
+  const asked = [], urgent = [], context = fakeContext();
+  let show, finish;
+  const state = await createAudioPlayback({
+    assetManifest: { assets: ["a", "b"].map(id => ({ id, kind: "audio", source: id + ".wav", encoding: wav })) },
+    audioContextFactory: () => context, projectRoot: "https://game.test/content/",
+    after: new Promise(resolve => { show = resolve; }),
+    urgent: url => urgent.push(url.pathname),
+    fetchImpl: (url, { priority }) => {
+      asked.push([url.pathname, priority]);
+      return priority === "high" ? new Response("sound") : new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const play = (frame, asset) => state.sync({ frame, audio_events: [{ kind: "play", asset, handle: asset }] });
+  play(1, "a");show();await settle();play(2, "b");
+  assert.deepEqual(asked, [["/content/a.wav", "high"], ["/content/b.wav", "low"]]);
+  assert.deepEqual(urgent, ["/content/b.wav"]);
+  finish(new Response("sound"));await state.settled;state.dispose();
+});
+
 test("nothing waits for the sounds; one asked for early plays when it arrives", async () => {
   const context = fakeContext();
   const arrive = {};

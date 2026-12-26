@@ -1,0 +1,35 @@
+{
+  "asset_manifest": "assets.json",
+  "bundle_manifest": "bundles/manifest.json",
+  "display": {
+    "aspect": "keep",
+    "height": 720,
+    "width": 1280
+  },
+  "entry_script": "scripts/main.luau",
+  "input_actions": [
+    "ChangeScene"
+  ],
+  "name": "Coast Run",
+  "runtime_packages": {
+    "@unone/ui": "0.6.0"
+  },
+  "script_time_limit_seconds": 60,
+  "systems": {
+    "audio": true,
+    "camera2d": true,
+    "camera3d": false,
+    "effekseer": false,
+    "jobs": false,
+    "particle": false,
+    "physics2d": false,
+    "physics3d": false,
+    "random": false,
+    "save": false,
+    "spine": false,
+    "ui": true
+  },
+  "test_files": [
+    "drive.test.json"
+  ]
+}

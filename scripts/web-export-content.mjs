@@ -88,6 +88,7 @@ export function startupFor(project,files,startup){
 function pictureSettings(project,result,assets){
  const invalid='WEB_REFRESH_PRESENTATION_INVALID';
  for(const key of ['image_start_auto','load_all_first'])if(key in result)requireThat(typeof result[key]==='boolean',invalid,key);
+ if('image_ahead'in result)requireThat(['order','all'].includes(result.image_ahead),invalid,'image_ahead');
  if('image_keep_bytes'in result)requireThat(Number.isSafeInteger(result.image_keep_bytes)&&result.image_keep_bytes>=0&&result.image_keep_bytes<=256*1024*1024,invalid,'image_keep_bytes');
  requireThat(!result.load_all_first||result.image_keep_bytes,'LOAD_ALL_FIRST_KEEPS_NOTHING');
  const pictures=new Set(assets.filter(a=>a.kind==='texture2d').map(a=>a.id));
@@ -111,7 +112,7 @@ function pictureSettings(project,result,assets){
 }
 function presentationFor(project,files,base,assets){
  const file=path.join(project,'player.presentation.json');const raw=fs.existsSync(file)?json(sourceFile(project,'player.presentation.json')):{};
- const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_start','image_order','image_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
+ const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_start','image_order','image_ahead','image_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
  if(Object.hasOwn(raw,'windows_gpu_memory'))requireThat(['performance','memory_usage'].includes(raw.windows_gpu_memory),'WEB_REFRESH_PRESENTATION_INVALID','windows_gpu_memory');
  requireThat((raw.renderer_mode??'official')==='official'&&raw.renderer_module==null&&(raw.renderer_files??[]).length===0,'WEB_REFRESH_OFFICIAL_ONLY');
  const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,runtime_backend:'main',job_policy:{mode:'auto',max_workers:2,memory_budget_mb:128},interpolation:false,interpolate_instances:[],...raw};

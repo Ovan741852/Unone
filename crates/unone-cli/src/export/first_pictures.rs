@@ -86,7 +86,7 @@ pub(super) fn choose(
                 let mut candidate: PresentationSettings = serde_json::from_slice(&export.files[slot].1)?;
                 candidate.image_start = candidate.image_start.or(start);
                 candidate.image_order = candidate.image_order.or(order);
-                let page = export.player_index(&candidate, &game.config.name)?;
+                let page = export.player_index(&candidate, &game.config.name, None)?;
                 export.files[slot].1 = serde_json::to_vec(&candidate)?;
                 *index = page;
                 Ok(())

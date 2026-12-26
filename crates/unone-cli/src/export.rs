@@ -5,6 +5,7 @@ mod content;
 mod first_pictures;
 mod preload;
 mod presentation;
+mod scenes;
 mod templates;
 
 use anyhow::{Context, Result, ensure};
@@ -77,10 +78,14 @@ pub fn web_export(
     export.push_runtime_binaries(&runtime)?;
     let (game, game_text) = export.push_game_content()?;
     let compiled = export.compiled_systems(&game.settings)?;
-    let player = export.push_presentation(&game.assets, game_text)?;
+    let player = export.push_presentation(&game.assets, game_text, game.scenes.as_ref())?;
     export.files.push(("runtime/runtime.json".into(), serde_json::to_vec(&manifest)?));
     let ktx2 = uses_ktx2(&game.assets);
-    export.push_player_templates(&game.settings, compiled, ktx2)?;
+    let packs = match &game.scenes {
+        Some(scenes) => scenes.pack(&mut export.files)?,
+        None => None,
+    };
+    export.push_player_templates(&game.settings, compiled, ktx2, packs.is_some())?;
     if development {
         export.push_developer_files(&game.config)?;
     }
@@ -90,12 +95,19 @@ pub fn web_export(
     if ktx2 {
         export.push_web_files(KTX2_FILES)?;
     }
-    let mut index = export.player_index(&player.presentation, &game.config.name)?;
+    let mut index = export.player_index(&player.presentation, &game.config.name, packs.as_ref())?;
     let module_dependencies = crate::web_dependencies::validate(&export.files)?;
-    let pictures =
-        tools.filter(|_| !development).and_then(|root| first_pictures::choose(root, &mut export, &game, &player.presentation, &mut index));
+    let pictures = if game.scenes.is_some() {
+        index = replace_required(index, "<head>", r#"<head><meta name="unone-image-assets" content="content/image-assets.json">"#)?;
+        None
+    } else {
+        tools.filter(|_| !development).and_then(|root| first_pictures::choose(root, &mut export, &game, &player.presentation, &mut index))
+    };
     let generation = seal_web_generation(export.files, &index)?;
     let mut report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
+    if let Some(index) = packs {
+        report["packs"] = index["packs"].clone();
+    }
     // All validation and reads finish first. Remove only our newly created tree on write failure.
     write_web_export(output, &generation, &report)?;
     if let Some(result) = pictures {
@@ -140,6 +152,7 @@ struct GameContent {
     assets: Value,
     script_sources: Option<Value>,
     safe_area_unread: bool,
+    scenes: Option<scenes::Scenes>,
 }
 
 /// The presentation this export ships, with the error policy and font subset it settled on.
@@ -168,7 +181,7 @@ impl<'a> WebExport<'a> {
     /// Packages the game's content and, for production, its scripts as bytecode.
     /// Also returns the game's text when the font subset needs it.
     fn push_game_content(&mut self) -> Result<(GameContent, Option<crate::font_subset::GameText>)> {
-        let (config, settings, assets, content) = content(self.project)?;
+        let (config, settings, assets, content, scenes) = content(self.project)?;
         ensure_on_demand_data_exports(&assets, self.manifest)?;
         // Validate the configuration actually serialized into this export as well,
         // in case authoring files changed after the early compatibility preflight.
@@ -186,7 +199,7 @@ impl<'a> WebExport<'a> {
             let native_codegen = self.manifest["cargo_features"].as_array().is_some_and(|f| f.iter().any(|v| v == "native-codegen"));
             Some(precompile_scripts(&mut self.files, native_codegen)?)
         };
-        Ok((GameContent { config, settings, assets, script_sources, safe_area_unread }, game_text))
+        Ok((GameContent { config, settings, assets, script_sources, safe_area_unread, scenes }, game_text))
     }
 
     /// The systems compiled into the runtime, which must include every system the game enables.
@@ -213,8 +226,17 @@ impl<'a> WebExport<'a> {
 
     /// Packages the presentation with the error policy this variant runs, then the
     /// font subset for the game's text.
-    fn push_presentation(&mut self, assets: &Value, game_text: Option<crate::font_subset::GameText>) -> Result<PlayerPresentation> {
+    fn push_presentation(
+        &mut self,
+        assets: &Value,
+        game_text: Option<crate::font_subset::GameText>,
+        scenes: Option<&scenes::Scenes>,
+    ) -> Result<PlayerPresentation> {
         let mut presentation = append_presentation(self.project, &mut self.files)?;
+        if let Some(scenes) = scenes {
+            scenes.presentation(&mut presentation);
+            scenes.web_defaults(&mut presentation);
+        }
         presentation.windows_gpu_memory = None;
         let error_policy = resolve_error_policy(&mut presentation, &mut self.files, self.development)?;
         let font_subset = match game_text {
@@ -225,9 +247,15 @@ impl<'a> WebExport<'a> {
     }
 
     /// Ships the player and renderer modules the enabled systems use, each patched for them.
-    fn push_player_templates(&mut self, settings: &unone_engine::SystemSettings, compiled: &[Value], ktx2: bool) -> Result<()> {
+    fn push_player_templates(
+        &mut self,
+        settings: &unone_engine::SystemSettings,
+        compiled: &[Value],
+        ktx2: bool,
+        packs: bool,
+    ) -> Result<()> {
         for &path in WEB_FILES {
-            if template_unused(path, settings, compiled, self.development) {
+            if (!packs && path == "shared/content-packs.mjs") || template_unused(path, settings, compiled, self.development) {
                 continue;
             }
             let source = self.repo.join("web").join(path);
@@ -242,7 +270,7 @@ impl<'a> WebExport<'a> {
                 bytes = patch_renderer_template(bytes, settings)?;
             }
             if path == "player/main.js" {
-                bytes = patch_player_template(bytes, settings, self.development, ktx2)?;
+                bytes = patch_player_template(bytes, settings, self.development, ktx2, packs)?;
             }
             self.files.push((format!("web/{path}"), bytes));
         }
@@ -274,11 +302,11 @@ impl<'a> WebExport<'a> {
     }
 
     /// The player page, pointed at this runtime's script and showing the project's startup screen.
-    fn player_index(&self, presentation: &crate::hosts::PresentationSettings, name: &str) -> Result<String> {
+    fn player_index(&self, presentation: &crate::hosts::PresentationSettings, name: &str, packs: Option<&Value>) -> Result<String> {
         let index = fs::read_to_string(self.repo.join("web/player/index.html"))?
             .replace("__RUNTIME_JS__", self.manifest["javascript"].as_str().unwrap());
         let runtime = (self.manifest["javascript"].as_str().unwrap(), self.manifest["wasm"].as_str().unwrap());
-        let index = add_startup_preloads(index, &self.files, presentation, runtime)?;
+        let index = add_startup_preloads(index, &self.files, presentation, runtime, packs)?;
         apply_startup_screen(index, presentation.startup.as_ref(), name)
     }
 }
@@ -342,6 +370,9 @@ fn web_export_report(
     let (config, settings, presentation) = (&game.config, &game.settings, &player.presentation);
     let mut report = json!({"version":1,"project":config.name,"release_root":generation.root,"module_dependencies_checked":module_dependencies,"cache_policy":{"index.html":"no-cache, must-revalidate","releases/":"public, max-age=31536000, immutable","deployment":"publish complete generation before index; retain old generations for open clients","legacy_aliases":"unversioned files retained for existing CLI inspection tools; browser entry uses only release_root"},"enabled_systems":settings.enabled_ids(),"compiled_systems":compiled,"profile":"release","variant":if development {"development"} else {"production"},"dev_tools":false,"preview_tools":development,"renderer_mode":presentation.renderer_mode,"renderer_module":presentation.renderer_module,"renderer":if presentation.renderer_mode == crate::hosts::RendererMode::Official {"three-webgl"} else {"custom-module"},"total_bytes":generation.files.iter().map(|(_, content)| content.bytes.len()).sum::<usize>(),"files":generation.inventory()});
     report["error_policy"] = serde_json::to_value(player.error_policy)?;
+    if let Some(scenes) = game.scenes {
+        scenes.report(&mut report);
+    }
     if let Some(sources) = game.script_sources {
         report["script_sources"] = sources;
     }
@@ -352,6 +383,13 @@ fn web_export_report(
         report["font_subset"] = font_subset;
     }
     Ok(report)
+}
+
+pub(crate) fn scene_warnings(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
+    report["scenes"].as_object().into_iter().flat_map(|all| all.values()).filter_map(|scene| {
+        let warning = scene["warning"].as_str()?;
+        Some(unone_engine::Diagnostic::warning("SCENE_OVER_BUDGET", "Scene exceeds the picture budget", warning.to_owned()))
+    })
 }
 
 /// A web export ignores the image plan until a separate step publishes it; say so, with the command.
@@ -511,9 +549,9 @@ mod tests {
         // Without KTX2 assets the player keeps no import of the transcoder module it does not ship.
         let main = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/player/main.js")).unwrap();
         let settings = unone_engine::SystemSettings::default();
-        let without = String::from_utf8(patch_player_template(main.clone(), &settings, false, false).unwrap()).unwrap();
+        let without = String::from_utf8(patch_player_template(main.clone(), &settings, false, false, false).unwrap()).unwrap();
         assert!(without.contains("const KTX2_IMAGE_SUPPORT = null;") && !without.contains("ktx2-transcoder.mjs"));
-        let with = String::from_utf8(patch_player_template(main, &settings, false, true).unwrap()).unwrap();
+        let with = String::from_utf8(patch_player_template(main, &settings, false, true, false).unwrap()).unwrap();
         assert!(with.contains("../shared/ktx2-transcoder.mjs"));
     }
     #[test]
@@ -1037,6 +1075,144 @@ mod tests {
         }
     }
     #[test]
+    fn scene_bundles_are_in_both_sealed_web_variants() {
+        let dir = tempfile::tempdir().unwrap();
+        let (runtime, repo, mut descriptor) = package_export_fixture(dir.path());
+        let project = repo.join("examples/scenes");
+        assert_eq!(fs::read(project.join("scripts/scenes.luau")).unwrap(), include_bytes!("../../../modules/scenes.luau"));
+        descriptor["runtime_packages"] = json!({"@unone/ui":"0.6.0"});
+        descriptor["exports"] = json!(["data_requests", "deferred_reserve"]);
+        for development in [false, true] {
+            descriptor["preview_tools"] = json!(development);
+            fs::write(runtime.join("runtime.json"), descriptor.to_string()).unwrap();
+            let out = dir.path().join(development.to_string());
+            let report = export_and_verify(&project, &out, &runtime, development, &repo);
+            assert_eq!(report["scenes"]["race"]["bytes"]["data"], 1);
+            assert_eq!(report["scenes"]["menu"]["decoded_bytes"], 640 * 360 * 4);
+            assert!(report["first_pictures"]["reason"].as_str().unwrap().contains("player.scenes.json"));
+            assert!(image_plan_warning(&report).is_none());
+            let page = fs::read_to_string(out.join("index.html")).unwrap();
+            assert_eq!(page.matches(r#"name="unone-image-assets""#).count(), 1);
+            assert_eq!(page.matches("content/packs/start.bin").count(), 1);
+            assert_eq!(page.matches("content/packs.json").count(), 1);
+            assert!(!page.contains("content/garage.png") && !page.contains("content/scenes.json") && !page.contains(".luaubc"));
+            assert!(!page.contains("content/length.bin") && !page.contains("content/coast.png"));
+            let release = out.join(report["release_root"].as_str().unwrap());
+            assert_eq!(
+                fs::read(release.join("content/image-assets.json")).unwrap(),
+                include_bytes!("../../../tests/fixtures/scene-image-assets.json")
+            );
+            let read = |path: &str| serde_json::from_slice::<Value>(&fs::read(release.join(path)).unwrap()).unwrap();
+            let p = read("content/project.json");
+            assert_eq!(p["image_streams"], json!(["texture://coast"]));
+            assert_eq!(p["image_groups"], json!(["coast", "garage"]));
+            assert_eq!(p["data_assets"][1]["id"], "data://unone/scenes");
+            let presentation = read("content/presentation.json");
+            assert_eq!(presentation["image_start"], json!(["texture://garage"]));
+            assert_eq!(presentation["image_order"], json!(["texture://garage", "texture://coast"]));
+            assert_eq!(presentation["image_keep_bytes"], 32 << 20);
+            assert_eq!(presentation["image_ahead"], "order");
+            let index = read("content/packs.json");
+            assert_eq!(index["version"], 1);
+            assert_eq!(index["packs"], report["packs"]);
+            let mut start = if development { vec![] } else { vec!["script.luaubc", "script-modules.luaubc"] };
+            start.extend(["scenes.json", "garage.png"]);
+            let packs = index["packs"].as_array().unwrap();
+            assert_eq!(packs.len(), 2);
+            for (row, (path, names)) in packs.iter().zip([("packs/start.bin", start), ("packs/coast.bin", vec!["length.bin", "beep.wav"])])
+            {
+                assert_eq!(row["path"], path);
+                let mut bytes = Vec::new();
+                let mut entries = Vec::new();
+                for name in names {
+                    let file = fs::read(release.join("content").join(name)).unwrap();
+                    entries.push((name, bytes.len(), file.len()));
+                    bytes.extend(file);
+                }
+                assert_eq!(row["files"], json!(entries));
+                assert_eq!(row["bytes"], bytes.len());
+                assert_eq!(fs::read(release.join("content").join(path)).unwrap(), bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn scene_packs_can_be_disabled_and_respect_picture_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let (runtime, repo, descriptor) = package_export_fixture(dir.path());
+        fs::write(runtime.join("runtime.json"), descriptor.to_string()).unwrap();
+        let root = dir.path().join("scene");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("project.unone.json"), r#"{"name":"fixture","entry_script":"main.luau"}"#).unwrap();
+        fs::write(root.join("main.luau"), "return {start=function()end,update=function()end}").unwrap();
+        let run = |enabled: bool, settings: Value, name: &str| {
+            let input = json!({"version":1,"packs":enabled,"bundles":{},"scenes":{"one":{"bundles":[]}},"start":"one"});
+            fs::write(root.join("player.scenes.json"), input.to_string()).unwrap();
+            fs::write(root.join("player.presentation.json"), settings.to_string()).unwrap();
+            let out = dir.path().join(name);
+            let report = export_and_verify(&root, &out, &runtime, false, &repo);
+            let p: Value = serde_json::from_slice(&fs::read(out.join("content/presentation.json")).unwrap()).unwrap();
+            let page = fs::read_to_string(out.join("index.html")).unwrap();
+            assert_eq!(out.join("content/packs.json").exists(), enabled);
+            assert_eq!(out.join("web/shared/content-packs.mjs").exists(), enabled);
+            assert_eq!(report.get("packs").is_some(), enabled);
+            assert_eq!(page.contains("content/script.luaubc") && page.contains("content/scenes.json"), !enabled);
+            assert_eq!(page.contains("content/packs.json"), enabled);
+            p
+        };
+        let off = run(false, json!({}), "off");
+        assert!(off.get("image_keep_bytes").is_none() && off.get("image_ahead").is_none());
+        let own = run(true, json!({"image_keep_bytes":8192,"image_ahead":"all"}), "own");
+        assert_eq!(own["image_keep_bytes"], 8192);
+        assert_eq!(own["image_ahead"], "all");
+        assert_eq!(run(true, json!({"load_all_first":true}), "everything")["image_keep_bytes"], 32 << 20);
+    }
+
+    #[test]
+    fn scenes_change_only_packaged_data_and_preserve_explicit_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, value: Value| fs::write(root.join(name), value.to_string()).unwrap();
+        write("project.unone.json", json!({"name":"test","entry_script":"main.luau","asset_manifest":"assets.json"}));
+        fs::write(root.join("main.luau"), "return {start=function()end,update=function()end}").unwrap();
+        let assets = json!({"assets":[
+            {"kind":"data","id":"early","source":"a","encoding":{"format":"raw","mime":"application/octet-stream","decoder":"bytes","on_demand":true}},
+            {"kind":"data","id":"later","source":"b"},{"kind":"data","id":"unused","source":"c"},
+            {"kind":"data","id":"car","source":"d"},{"kind":"texture2d","id":"pic","source":"garage.png"}]});
+        write("assets.json", assets.clone());
+        for name in ["a", "b", "c", "d"] {
+            fs::write(root.join(name), name).unwrap();
+        }
+        fs::write(root.join("garage.png"), include_bytes!("../../../examples/scenes/garage.png")).unwrap();
+        write(
+            "player.scenes.json",
+            json!({"version":1,"start":"one","bundles":{"a":["early","pic"],"b":["early","later"]},
+            "scenes":{"one":{"bundles":["a"]},"two":{"bundles":["b"]}},"loose":["car"],"budget":{"max_bytes":1}}),
+        );
+        let (_, _, manifest, files, scenes) = content(root).unwrap();
+        assert_eq!(fs::read_to_string(root.join("assets.json")).unwrap(), assets.to_string());
+        let payload: Value = serde_json::from_slice(&files.iter().find(|(p, _)| p == "content/project.json").unwrap().1).unwrap();
+        for (i, late) in [false, true, false, true, false].into_iter().enumerate() {
+            assert_eq!(manifest["assets"][i]["encoding"]["on_demand"] == true, late);
+            if i < 4 {
+                assert_eq!(payload["data_assets"][i]["on_demand"] == true, late);
+            }
+        }
+        let mut presentation = serde_json::from_value(json!({"image_start":[]})).unwrap();
+        let scenes = scenes.unwrap();
+        scenes.presentation(&mut presentation);
+        assert_eq!(presentation.image_start, Some(vec![]));
+        assert_eq!(presentation.image_order.unwrap(), ["pic"]);
+        let mut report = json!({});
+        scenes.report(&mut report);
+        assert_eq!(scene_warnings(&report).count(), 1);
+        write("player.image-assets.json", json!({}));
+        assert!(content(root).err().unwrap().to_string().contains("Keep player.scenes.json"));
+        write("assets.json", json!({"assets":[{"id":"data://unone/scenes","kind":"data","source":"a"}]}));
+        assert!(content(root).err().unwrap().to_string().contains("reserved"));
+    }
+
+    #[test]
     fn exports_carry_the_image_plans_group_names_and_refuse_an_unknown_one() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
@@ -1051,7 +1227,7 @@ mod tests {
             serde_json::to_vec(&json!({"version":1,"groups":{"town":[],"map":[]},"startup":[]})).unwrap(),
         )
         .unwrap();
-        let (_, _, _, files) = content(root).unwrap();
+        let (_, _, _, files, _) = content(root).unwrap();
         let project = &files.iter().find(|(path, _)| path == "content/project.json").unwrap().1;
         let payload: Value = serde_json::from_slice(project).unwrap();
         assert_eq!(payload["image_groups"], json!(["map", "town"]));
@@ -1073,7 +1249,7 @@ mod tests {
         write("assets.json", json!({"version":1,"assets":[{"id":"art","kind":"texture2d","source":"art.png"}]}));
         fs::write(root.join("art.png"), b"image fixture").unwrap();
         write("player.image-assets.json", json!({"version":1,"groups":{},"streamable":["art"]}));
-        let (_, _, _, files) = content(root).unwrap();
+        let (_, _, _, files, _) = content(root).unwrap();
         let payload: Value = serde_json::from_slice(&files.iter().find(|(path, _)| path == "content/project.json").unwrap().1).unwrap();
         assert!(payload.get("image_groups").is_none());
         assert_eq!(payload["image_streams"], json!(["art"]));

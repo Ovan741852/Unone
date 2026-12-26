@@ -61,6 +61,7 @@ export async function createAudioPlayback({
   loadAssetBytes = null,
   projectRoot = null,
   fetchImpl = globalThis.fetch,
+  urgent,
   audioContextFactory = null,
   grouped = [],
   after = null,
@@ -170,7 +171,8 @@ export async function createAudioPlayback({
     const buffer = state.buffers.get(assetId);
     if (buffer) return buffer;
     if (onDemand.has(assetId)) {
-      decodeOnDemand(assetId);
+      if (decoding.has(assetId)) urgent?.(new URL(onDemand.get(assetId).source, projectRoot));
+      else decodeOnDemand(assetId, urgent ? "high" : undefined);
       return null;
     }
     if (!state.missing.has(assetId)) state.missing.add(assetId);

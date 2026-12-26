@@ -620,7 +620,7 @@ mod tests {
                     {"id": "data://reserved", "kind": "data", "source": reserved}
                 ]});
                 fs::write(root.join("assets.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
-                let (_, _, _, common) = crate::export::content(root).unwrap();
+                let (_, _, _, common, _) = crate::export::content(root).unwrap();
                 for path in [font, alias] {
                     assert_eq!(common.iter().find(|(p, _)| p == &format!("content/{path}")).unwrap().1, whole);
                 }

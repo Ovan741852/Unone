@@ -9,8 +9,8 @@ function mixed(a,b){
  return out;
 }
 /** @param {{pictures?:string[],loadPicture?:(id:string)=>Promise<unknown>,sounds?:any[],soundUrl?:(asset:any)=>string|Promise<string>,signal?:AbortSignal,
- * onProgress?:(done:number,total:number)=>void,fetchFile?:Function,tasks?:number,tries?:number,stallMs?:number,timer?:Function,clearTimer?:Function}} options */
-export function createLoadAllFirst({pictures=[],loadPicture,sounds=[],soundUrl,signal,onProgress=()=>{},fetchFile=fetchBlob,tasks=LOAD_ALL_TASKS,tries=LOAD_ALL_TRIES,
+ * onProgress?:(done:number,total:number)=>void,fetchImpl?:Function,fetchFile?:Function,tasks?:number,tries?:number,stallMs?:number,timer?:Function,clearTimer?:Function}} options */
+export function createLoadAllFirst({pictures=[],loadPicture,sounds=[],soundUrl,signal,onProgress=()=>{},fetchImpl=globalThis.fetch,fetchFile=(url,options)=>fetchBlob(url,options,fetchImpl),tasks=LOAD_ALL_TASKS,tries=LOAD_ALL_TRIES,
  stallMs=LOAD_ALL_STALL_MS,timer=(f,ms)=>setTimeout(f,ms),clearTimer=id=>clearTimeout(id)}){
  const kept=new Map(),failed=[];
  const work=mixed(pictures.map(id=>({id,load:()=>loadPicture(id)})),sounds.map(asset=>({id:asset.id,load:async()=>{kept.set(asset.id,await fetchFile(await soundUrl(asset),{signal}));}})));
@@ -31,7 +31,7 @@ export function createLoadAllFirst({pictures=[],loadPicture,sounds=[],soundUrl,s
   async sound(asset){const file=kept.get(asset.id)??await fetchFile(await soundUrl(asset),{signal});return file.arrayBuffer();},
  });
 }
-async function fetchBlob(url,{signal}){
- const response=await fetch(url,{priority:'low',signal});if(!response.ok)throw Error(`HTTP ${response.status}`);
+async function fetchBlob(url,{signal},fetchImpl){
+ const response=await fetchImpl(url,{priority:'low',signal});if(!response.ok)throw Error(`HTTP ${response.status}`);
  return response.blob();
 }

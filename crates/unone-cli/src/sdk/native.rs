@@ -46,9 +46,12 @@ pub(super) fn native_export_staged(
     );
     ensure!(!development, coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE"));
     ensure!(!output.exists(), coded!("SDK_OUTPUT_EXISTS"));
-    let (config, settings, assets, mut files) = crate::export::content(project)?;
+    let (config, settings, assets, mut files, scenes) = crate::export::content(project)?;
     crate::export::native_shader_gate(&files)?;
     let mut presentation = crate::export::append_presentation(project, &mut files)?;
+    if let Some(scenes) = &scenes {
+        scenes.presentation(&mut presentation);
+    }
     // The player holds the groups the game asks for (api.assets.groups).
     let plan = project.join(unone_engine::IMAGE_PLAN_FILE);
     if plan.is_file() {
@@ -60,7 +63,7 @@ pub(super) fn native_export_staged(
     presentation.windows_gpu_memory = windows_gpu_memory_for_target(host.id, presentation.windows_gpu_memory, &metadata)?;
     // Native players are release players: the declared or release error policy.
     let error_policy = crate::export::resolve_error_policy(&mut presentation, &mut files, false)?;
-    native_asset_gate(&assets, &metadata)?;
+    native_asset_gate(&assets, &metadata, scenes.is_some())?;
     let safe_area_unread = crate::export::safe_area_unread(&files);
     // Native players are release builds and load the entry and modules as
     // bytecode compiled for their own codegen setting.
@@ -72,6 +75,9 @@ pub(super) fn native_export_staged(
         }
     }
     let mut report = json!({"version":1,"project":config.name,"target":host.id,"family":host.family,"profile":"release","renderer_mode":"official","renderer":host.renderer,"presentation":host.presentation,"dev_tools":false,"preview_tools":false,"error_policy":error_policy,"script_sources":script_sources,"files":files.iter().map(|(p,b)|json!({"path":p,"bytes":b.len(),"sha256":hash(b)})).collect::<Vec<_>>()});
+    if let Some(scenes) = scenes {
+        scenes.report(&mut report);
+    }
     if let Some(profile) = presentation.windows_gpu_memory {
         report[unone_engine::WindowsGpuMemory::CONFIG_KEY] = json!(profile);
     }
@@ -124,12 +130,14 @@ fn pack_android(sdk: &Path, output: &Path, runtime: &Path, host: &crate::hosts::
     Ok(())
 }
 
-pub(super) fn native_asset_gate(assets: &Value, metadata: &Value) -> Result<()> {
+pub(super) fn native_asset_gate(assets: &Value, metadata: &Value, scenes: bool) -> Result<()> {
     for asset in assets["assets"].as_array().with_context(|| coded!("ASSETS_INVALID"))? {
         // Any runtime that says it can play sounds gets them.
         let plays_audio = || metadata["decoders"].as_array().is_some_and(|names| names.iter().any(|name| name == "audio-rodio"));
         ensure!(
-            ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or("")) || (asset["kind"] == "audio" && plays_audio()),
+            (scenes && asset["kind"] == "data")
+                || ["mesh3d", "texture2d"].contains(&asset["kind"].as_str().unwrap_or(""))
+                || (asset["kind"] == "audio" && plays_audio()),
             coded!("NATIVE_DECODER_UNAVAILABLE", "{}", asset["kind"])
         );
         if asset["kind"] == "texture2d" {

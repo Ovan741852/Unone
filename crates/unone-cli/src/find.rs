@@ -643,6 +643,7 @@ mod tests {
 
     #[test]
     fn shipping_questions_lead_to_commands_and_guides() {
+        assert_eq!(offline("loading screen between menu and level").candidates[0].id, "docs/scenes.md");
         let late = offline("effect image missing the first time it is shown");
         assert_eq!(late.candidates[0].id, "docs/web-image-assets.md", "{:?}", late.candidates);
         for need in ["compress images", "make the web download smaller", "shrink web download images too big", "資源太大"] {

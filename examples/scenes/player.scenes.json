@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "bundles": {
+    "garage": [
+      "texture://garage"
+    ],
+    "coast": [
+      "texture://coast",
+      "data://track/*",
+      "audio://beep"
+    ]
+  },
+  "scenes": {
+    "menu": {
+      "bundles": [
+        "garage"
+      ],
+      "next": [
+        "race"
+      ]
+    },
+    "race": {
+      "bundles": [
+        "coast"
+      ],
+      "next": [
+        "menu"
+      ]
+    }
+  },
+  "start": "menu",
+  "loose": [
+    "texture://coast"
+  ]
+}

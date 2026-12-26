@@ -6,11 +6,24 @@ const MAX_TICKS=32;
 const SETS=new Set(['safeArea','aspect']);
 // Opt-in profiling (init profile:true): worker-clock span boundaries plus performance.timeOrigin.
 const profiled=extra=>profile?{profile:{time_origin:performance.timeOrigin,...extra,core:core?.trace()??null}}:{};
+function pageReader(port){
+ const reads=new Map();let serial=0;
+ port.onmessage=({data:{id,bytes}})=>reads.get(id)?.(bytes);
+ return (source,signal)=>new Promise((resolve,reject)=>{
+  const id=++serial;
+  const abort=()=>{port.postMessage({id});finish();};
+  function finish(bytes){
+   reads.delete(id);signal.removeEventListener('abort',abort);
+   if(bytes)resolve(bytes);else reject(Error('CONTENT_LOAD_FAILED'));
+  }
+  reads.set(id,finish);signal.addEventListener('abort',abort,{once:true});port.postMessage({id,source});
+ });
+}
 onmessage=async({data})=>{
  const {id,command,recycled=[]}=data??{};const received=profile?performance.now():0;
  try{
   if(!Number.isSafeInteger(id)||id<1||failed)throw Error('WORKER_SESSION_INVALID');
-  if(!core){if(command?.kind!=='init'||Object.keys(command).some(k=>!['kind','url','jobPolicy','device','spatialBackend','requirePhysicalViewport','observationDigest','observationKeys','profile'].includes(k))||![undefined,true].includes(command.profile))throw Error('WORKER_INIT_REQUIRED');profile=command.profile===true;const [{createRuntimeCore,loadRuntime},{InstanceTransfer,...packets}]=await Promise.all([import('./runtime-core.mjs'),import('./instance-transfer.mjs')]);const url=new URL(command.url);if(url.origin!==location.origin)throw Error('WORKER_RUNTIME_ORIGIN_INVALID');core=createRuntimeCore(await loadRuntime(url.href,url=>importScripts(url)),{url:url.href,jobPolicy:command.jobPolicy,device:command.device,spatialBackend:command.spatialBackend,requirePhysicalViewport:command.requirePhysicalViewport,observationDigest:command.observationDigest!==false,packEntityPoses:true,packParticles:'rows',observationKeys:command.observationKeys??null,profile});transfer=new InstanceTransfer();packetBuffers=packets.packetBuffers;postMessage({id,ok:true,packet:{value:null,updates:[],removed:[]}});return;}
+  if(!core){if(command?.kind!=='init'||Object.keys(command).some(k=>!['kind','url','jobPolicy','device','spatialBackend','requirePhysicalViewport','observationDigest','observationKeys','profile'].includes(k))||![undefined,true].includes(command.profile))throw Error('WORKER_INIT_REQUIRED');profile=command.profile===true;const [{createRuntimeCore,loadRuntime},{InstanceTransfer,...packets}]=await Promise.all([import('./runtime-core.mjs'),import('./instance-transfer.mjs')]);const url=new URL(command.url);if(url.origin!==location.origin)throw Error('WORKER_RUNTIME_ORIGIN_INVALID');core=createRuntimeCore(await loadRuntime(url.href,url=>importScripts(url)),{url:url.href,readDeferredSource:data.content?pageReader(data.content):undefined,jobPolicy:command.jobPolicy,device:command.device,spatialBackend:command.spatialBackend,requirePhysicalViewport:command.requirePhysicalViewport,observationDigest:command.observationDigest!==false,packEntityPoses:true,packParticles:'rows',observationKeys:command.observationKeys??null,profile});transfer=new InstanceTransfer();packetBuffers=packets.packetBuffers;postMessage({id,ok:true,packet:{value:null,updates:[],removed:[]}});return;}
   transfer.recycle(recycled);if(command.kind==='load')transfer.reset();
   // `ticks` runs several due ticks as one command, each with its own packet: what a tick publishes once (audio, saves)
   // is never lost to the next. Its executor marks are the last tick's.

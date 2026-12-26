@@ -250,6 +250,7 @@ test('refresh uses accepted first pictures only for missing lists and existing t
  write(dir,'player.first-pictures.json',{version:2,adopted:true,image_start:['a','gone'],image_order:['gone','a']});
  const read=p=>{write(dir,'player.presentation.json',p);const c=assembleContent(dir,b);return JSON.parse(c.files.get('content/presentation.json').data);};
  assert.deepEqual(read({}).image_start,['a']);assert.deepEqual(read({image_start:[]}).image_order,['a']);
+ assert.equal(read({image_ahead:'order'}).image_ahead,'order');assert.throws(()=>read({image_ahead:'more'}),/image_ahead/);
  assert.equal(read({image_start:[]}).image_start,undefined);assert.deepEqual(read({image_order:['own']}).image_order,['own']);
  assert.equal(read({image_start_auto:false}).image_start,undefined);assert.equal(read({image_start_auto:false}).image_start_auto,undefined);
  assert.equal(read({load_all_first:true,image_keep_bytes:1000}).image_start,undefined);

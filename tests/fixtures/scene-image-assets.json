@@ -1,0 +1,1 @@
+{"version":1,"groups":{"coast":["texture://coast"],"garage":["texture://garage"]},"startup":["garage"],"budget":{"max_bytes":67108864,"max_entries":128},"sounds":{"coast":["audio://beep"]},"streamable":["texture://coast"],"dimensions":{"texture://coast":{"format":"png","width":640,"height":360},"texture://garage":{"format":"png","width":640,"height":360}}}

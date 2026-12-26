@@ -23,7 +23,22 @@ pub(super) fn add_startup_preloads(
     files: &[(String, Vec<u8>)],
     presentation: &PresentationSettings,
     runtime: (&str, &str),
+    packs: Option<&serde_json::Value>,
 ) -> Result<String> {
+    let mut index = index;
+    let mut packed = std::collections::HashSet::new();
+    if let Some(index_data) = packs {
+        let start = index_data["packs"].as_array().unwrap().iter().find(|p| p["path"] == "packs/start.bin");
+        let early = if let Some(start) = start {
+            for entry in start["files"].as_array().unwrap() {
+                packed.insert(format!("content/{}", href(entry[0].as_str().unwrap())));
+            }
+            "'content/packs.json','content/packs/start.bin',"
+        } else {
+            "'content/packs.json',"
+        };
+        index = replace_required(index, "/*UNONE_PACKS*/", early)?;
+    }
     let ships = |path: &str| files.iter().any(|(name, _)| name == path);
     let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
     // A Worker fetches the engine by itself and cannot use what the page preloaded.
@@ -31,10 +46,10 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
         links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
     }
-    for path in SCRIPTS.into_iter().filter(|path| ships(path)) {
+    for path in SCRIPTS.into_iter().filter(|path| ships(path) && !packed.contains(*path)) {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
-    for path in start_data(files)? {
+    for path in start_data(files)?.into_iter().filter(|path| !packed.contains(path)) {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
@@ -50,6 +65,9 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
     }
     for path in start_images(files, presentation.image_start.as_deref().unwrap_or_default())? {
+        if packed.contains(&path) {
+            continue;
+        }
         // The player fetches a KTX2 file as data; a preload of another kind would be downloaded twice.
         let kind = if path.to_ascii_lowercase().ends_with(".ktx2") { "fetch\" crossorigin" } else { "image\"" };
         links += &format!("<link rel=\"preload\" as=\"{kind} href=\"{path}\">");
@@ -122,7 +140,7 @@ mod tests {
 
     fn hrefs(presentation: &str) -> Vec<String> {
         let settings = serde_json::from_str(presentation).unwrap();
-        let page = add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm")).unwrap();
+        let page = add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm"), None).unwrap();
         assert!(page.starts_with(ON_DEMAND) && page.ends_with(PLAYER_TAG));
         page.split("href=\"").skip(1).map(|rest| rest.split('"').next().unwrap().to_owned()).collect()
     }
@@ -156,7 +174,8 @@ mod tests {
             blocks.push((path.to_owned(), text.as_bytes().to_vec()));
         }
         assert_eq!(start_data(&blocks).unwrap(), ["content/data/a%20b.bin", "content/fonts/ui.ttf"]);
-        let page = add_startup_preloads(PLAYER_TAG.into(), &blocks, &serde_json::from_str("{}").unwrap(), ("p.js", "p.wasm")).unwrap();
+        let page =
+            add_startup_preloads(PLAYER_TAG.into(), &blocks, &serde_json::from_str("{}").unwrap(), ("p.js", "p.wasm"), None).unwrap();
         assert!(page.contains(r#"<link rel="preload" as="fetch" crossorigin href="content/data/a%20b.bin">"#), "{page}");
     }
 
@@ -164,7 +183,7 @@ mod tests {
     fn the_page_says_how_the_game_loads() {
         let page = |presentation: &str| {
             let settings = serde_json::from_str(presentation).unwrap();
-            add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm")).unwrap()
+            add_startup_preloads(PLAYER_TAG.into(), &files(), &settings, ("p.js", "p.wasm"), None).unwrap()
         };
         assert!(page("{}").starts_with(ON_DEMAND));
         assert!(page("{\"load_all_first\":true}").starts_with(EVERYTHING));
@@ -178,7 +197,7 @@ mod tests {
             *bytes = br#"{"assets":[{"id":"a","kind":"texture2d","source":"fx.ktx2"}]}"#.to_vec();
         });
         let presentation = serde_json::from_str(r#"{"image_start":["a"]}"#).unwrap();
-        let page = add_startup_preloads(PLAYER_TAG.into(), &blocks, &presentation, ("r.js", "r.wasm")).unwrap();
+        let page = add_startup_preloads(PLAYER_TAG.into(), &blocks, &presentation, ("r.js", "r.wasm"), None).unwrap();
         assert!(page.contains("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"content/fx.ktx2\">"), "{page}");
         for id in ["gone", "s"] {
             assert!(start_images(&files(), &[id.to_owned()]).unwrap_err().to_string().contains("IMAGE_START_UNKNOWN"));

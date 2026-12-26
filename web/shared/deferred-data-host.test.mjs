@@ -157,4 +157,13 @@ test('the production worker entry fetches directly in its own realm and returns 
     const snapshot=await backend.request({kind:'tick',input:{data_assets:[receipt]}});
     assert.deepEqual(snapshot.world.receipts,[receipt]);
   }finally{backend.close();}
+  const sources=[];
+  const shared=await createRuntimeBackend({kind:'worker',url:'https://test.invalid/runtime.js',WorkerClass:BrowserWorker,
+    readDeferredSource:async source=>{sources.push(source);return bytes.slice();}});
+  try{
+    await shared.request({kind:'load',payload,contentBaseURL:'https://test.invalid/exports/content/',data:[]});
+    const snapshot=await shared.request({kind:'tick',input:{data_assets:[ready(movie)]}});
+    assert.deepEqual(snapshot.world.receipts,[ready(movie)]);
+    assert.deepEqual(sources,['cutscene.smk']);
+  }finally{shared.close();}
 });

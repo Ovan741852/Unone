@@ -1,0 +1,91 @@
+{
+  "name": "drive",
+  "frames": 55,
+  "seed": 42,
+  "input_sequence": [
+    {},
+    {},
+    {
+      "actions": {
+        "ChangeScene": true
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "ui": {
+        "equals": {
+          "kind": "screen",
+          "id": "trip",
+          "node": "trip",
+          "children": [
+            {
+              "kind": "image",
+              "id": "view",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100
+              },
+              "asset": "texture://coast",
+              "fit": "cover",
+              "background_for": {
+                "screen": true
+              }
+            },
+            {
+              "kind": "text",
+              "id": "name",
+              "rect": {
+                "x": 8,
+                "y": 65,
+                "width": 84,
+                "height": 16
+              },
+              "text": "BAY ROAD  /  7 KM",
+              "style": {
+                "font_size": 7,
+                "font_weight": 700,
+                "color": [
+                  1,
+                  0.94,
+                  0.78,
+                  1
+                ]
+              }
+            },
+            {
+              "kind": "button",
+              "id": "go",
+              "rect": {
+                "x": 37,
+                "y": 14,
+                "width": 26,
+                "height": 11
+              },
+              "text": "Back to garage",
+              "action": "ChangeScene",
+              "style": {
+                "font_size": 3.2,
+                "font_weight": 700,
+                "color": [
+                  0.11,
+                  0.1,
+                  0.19,
+                  1
+                ],
+                "background": [
+                  1,
+                  0.77,
+                  0.45,
+                  1
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

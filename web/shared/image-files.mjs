@@ -10,8 +10,8 @@ export const IMAGE_FILES_EARLY_TASKS=16;
 const blobs=new Map();
 export const imageFileBlob=url=>blobs.get(url)??null;
 function makeUrl(blob){const url=URL.createObjectURL(blob);blobs.set(url,blob);return url;}
-/** @param {{order?:string[],ids?:Iterable<string>,direct?:Iterable<string>,maxBytes:number,urlFor:(id:string)=>Promise<string>,fetchFile?:Function,createUrl?:Function,revokeUrl?:Function,tasks?:number}} options */
-export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetchFile=fetchBlob,tasks=IMAGE_FILES_TASKS,
+/** @param {{order?:string[],ids?:Iterable<string>,direct?:Iterable<string>,maxBytes:number,urlFor:(id:string)=>Promise<string>,fetchImpl?:Function,urgent?:Function,fetchFile?:Function,createUrl?:Function,revokeUrl?:Function,tasks?:number}} options */
+export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetchImpl=globalThis.fetch,urgent,fetchFile=(url,options)=>fetchBlob(url,options,fetchImpl),tasks=IMAGE_FILES_TASKS,
  createUrl=makeUrl,revokeUrl=url=>{setTimeout(()=>{blobs.delete(url);URL.revokeObjectURL(url);},30000);}}){
  // (An address may still be on its way to a decoder when its file is dropped, hence the late revoke.)
  const list=[...new Set([...order,...ids])],place=new Map(list.map((id,i)=>[id,i])),named=new Set(direct);
@@ -47,6 +47,7 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
    const file=files.get(id);if(file){files.delete(id);files.set(id,file);return file.url;}
    // The page asked for these with <link rel="preload" as="image">, which only an image request picks up.
    if(named.delete(id)&&!coming.has(id))return url;
+   if(coming.has(id))urgent?.(url);
    wanted++;
    let gone;const left=new Promise(done=>{gone=()=>done(url);signal?.addEventListener('abort',gone,{once:true});});
    try{return await Promise.race([download(id,url,'high').catch(()=>url),left]);}finally{signal?.removeEventListener('abort',gone);wanted--;pump();}
@@ -62,7 +63,7 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
   report:()=>({kept:files.size,bytes,max_bytes:maxBytes,coming:coming.size,failed:failed.size}),
  });
 }
-async function fetchBlob(url,{priority,signal}){
- const response=await fetch(url,{priority,signal});if(!response.ok)throw Error(`IMAGE_FILE_FAILED: ${url} (${response.status})`);
+async function fetchBlob(url,{priority,signal},fetchImpl){
+ const response=await fetchImpl(url,{priority,signal});if(!response.ok)throw Error(`IMAGE_FILE_FAILED: ${url} (${response.status})`);
  return response.blob();
 }

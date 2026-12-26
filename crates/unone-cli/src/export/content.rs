@@ -8,7 +8,8 @@ use unone_engine::MeshAsset as StaticMesh;
 
 use super::{digest, inside};
 
-type ExportContent = (unone_engine::ProjectConfig, unone_engine::SystemSettings, Value, Vec<(String, Vec<u8>)>);
+type ExportContent =
+    (unone_engine::ProjectConfig, unone_engine::SystemSettings, Value, Vec<(String, Vec<u8>)>, Option<super::scenes::Scenes>);
 
 pub(crate) fn content(project: &Path) -> Result<ExportContent> {
     // Imported assets' files are produced before any export reads them.
@@ -20,8 +21,9 @@ pub(crate) fn content(project: &Path) -> Result<ExportContent> {
         unone_engine::SystemSettings::from_config(&config).map_err(|e| unone_engine::CodedError::with_text(e.code, e.explanation))?;
     let scene: Value =
         if let Some(path) = &config.main_scene { serde_json::from_slice(&fs::read(inside(project, path)?)?)? } else { Value::Null };
-    let (mut payload, mut data_assets) = player_payload(project, &config, &scene)?;
-    let assets = packaged_assets(project, &config, &settings, &mut files)?;
+    let mut assets = packaged_assets(project, &config, &settings, &mut files)?;
+    let scenes = super::scenes::compile(project, &mut assets, &mut files)?;
+    let (mut payload, mut data_assets) = player_payload(project, &config, &scene, &assets, &files, scenes.as_ref())?;
     for entity in scene["entities"].as_array().into_iter().flatten() {
         if let Some(mesh) = entity["mesh3d"]["asset"].as_str() {
             ensure!(
@@ -38,7 +40,7 @@ pub(crate) fn content(project: &Path) -> Result<ExportContent> {
     push_unique_content_file(&mut files, "content/engine-api.json".into(), serde_json::to_vec(&engine_api(&payload))?)?;
     push_unique_content_file(&mut files, "content/project.json".into(), serde_json::to_vec(&payload)?)?;
     push_unique_content_file(&mut files, "content/assets.json".into(), serde_json::to_vec(&assets)?)?;
-    Ok((config, settings, assets, files))
+    Ok((config, settings, assets, files, scenes))
 }
 
 /// The engine APIs the game's scripts name. A player that lacks one says so before the game starts. This is a file
@@ -68,6 +70,9 @@ fn player_payload(
     project: &Path,
     config: &unone_engine::ProjectConfig,
     scene: &Value,
+    assets: &Value,
+    files: &[(String, Vec<u8>)],
+    scenes: Option<&super::scenes::Scenes>,
 ) -> Result<(Value, Vec<unone_engine::DataAssetDecl>)> {
     let job_sources: std::collections::BTreeMap<_, _> =
         config.job_scripts.iter().map(|(id, path)| Ok((id.clone(), fs::read_to_string(inside(project, path)?)?))).collect::<Result<_>>()?;
@@ -79,20 +84,27 @@ fn player_payload(
     }
     // Every player validates api.assets.imageGroups names against the plan the
     // project declares, whether or not its host holds the images.
-    let preloads = unone_engine::image_preload_declarations(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
-    if !preloads.groups.is_empty() {
-        payload["image_groups"] = json!(preloads.groups);
-    }
-    if !preloads.streams.is_empty() {
-        payload["image_streams"] = json!(preloads.streams);
+    if let Some(scenes) = scenes {
+        super::scenes::selectors(scenes, &mut payload)?;
+    } else {
+        let preloads =
+            unone_engine::image_preload_declarations(project).map_err(|e| unone_engine::CodedError::new(e.code, e.explanation))?;
+        if !preloads.groups.is_empty() {
+            payload["image_groups"] = json!(preloads.groups);
+        }
+        if !preloads.streams.is_empty() {
+            payload["image_streams"] = json!(preloads.streams);
+        }
     }
     // Data assets travel as content files; the payload only declares them.
-    let (data_assets, asset_catalog) = manifest_declarations(project, config)?;
+    let (data_assets, asset_catalog) = manifest_declarations(assets)?;
+    let packaged: std::collections::HashMap<_, _> =
+        files.iter().filter_map(|(path, bytes)| Some((path.strip_prefix("content/")?, bytes))).collect();
     let data = data_assets
         .iter()
         .filter(|asset| !asset.on_demand)
-        .map(|asset| Ok((asset.id.clone(), fs::read(inside(project, &asset.source)?)?)))
-        .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+        .map(|asset| (asset.id.clone(), packaged[asset.source.as_str()].clone()))
+        .collect();
     if !data_assets.is_empty() {
         payload["data_assets"] = serde_json::to_value(&data_assets)?;
     }
@@ -114,9 +126,8 @@ fn player_payload(
 
 /// The data assets the asset manifest declares, and the catalog of the assets
 /// that can back sprite resources; both empty without a manifest.
-fn manifest_declarations(project: &Path, config: &unone_engine::ProjectConfig) -> Result<(Vec<unone_engine::DataAssetDecl>, Vec<Value>)> {
-    let Some(path) = &config.asset_manifest else { return Ok((Vec::new(), Vec::new())) };
-    let manifest: unone_engine::AssetManifest = serde_json::from_slice(&fs::read(inside(project, path)?)?)?;
+pub(super) fn manifest_declarations(assets: &Value) -> Result<(Vec<unone_engine::DataAssetDecl>, Vec<Value>)> {
+    let manifest: unone_engine::AssetManifest = serde_json::from_value(assets.clone())?;
     // Only textures can back sprite resources.
     let asset_catalog =
         manifest.assets.iter().filter(|asset| asset.kind == "texture2d").map(|asset| json!({"id":asset.id,"kind":asset.kind})).collect();
@@ -229,7 +240,7 @@ fn validate_mesh(project: &Path, asset: &unone_engine::AssetSpec, manifest: &uno
 
 // Logical IDs and their decoders remain independent. Pick the first declared
 // source for identical packaged bytes, even when their original paths differ.
-fn share_data_sources(assets: &mut [unone_engine::DataAssetDecl], files: &[(String, Vec<u8>)]) -> Result<()> {
+pub(super) fn share_data_sources(assets: &mut [unone_engine::DataAssetDecl], files: &[(String, Vec<u8>)]) -> Result<()> {
     use std::collections::HashMap;
     let packaged: HashMap<_, _> =
         files.iter().filter_map(|(path, bytes)| Some((path.strip_prefix("content/")?, bytes.as_slice()))).collect();

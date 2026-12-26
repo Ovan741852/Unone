@@ -17,10 +17,11 @@ import {createImageFiles} from '../shared/image-files.mjs';
 import {prefetchRuntime} from '../shared/runtime-core.mjs';
 import {createSpriteResourceHost} from '../shared/sprite-resource-host.mjs';
 import {createImageGroupHost} from '../shared/image-group-host.mjs';
-import {fetchProjectData,playerSeed,textureCatalog} from '../shared/load-project.js';
+import {fetchContentBytes,fetchProjectData,playerSeed,textureCatalog} from '../shared/load-project.js';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createAudioPlayback} from '../shared/audio-playback.js';
 import {createLoadAllFirst} from '../shared/load-all-first.mjs';
+import {createContentPacks} from '../shared/content-packs.mjs';
 import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups,installKtx2Images,IMAGE_PRELOAD_PLAN_MAX_BYTES} from '../shared/asset-encoding.js';
 import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';
 import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.js';
@@ -81,7 +82,7 @@ function readPlayerPerformance(options={}){
  if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>!['windowMs','includeRafSamples','includeRafTicks','includeMemory'].includes(key))||Object.hasOwn(options,'includeMemory')&&typeof options.includeMemory!=='boolean')throw Error('PLAYER_PERFORMANCE_OPTIONS_INVALID');
  // Memory owners are read on request only: renderer and UI reports walk their resources.
  const memory=options.includeMemory?{memory:playerMemorySnapshot({backend:backend?.report()??null,images:imageAssets?.report()??null,renderer:renderer?.metrics()??null,ui:uiRenderer.report(),audio:audio?.report()??null,drawingBuffer:[canvas.width,canvas.height]})}:{};
- return Object.freeze({...playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend?.kind??null,windowMs:Object.hasOwn(options,'windowMs')?options.windowMs:5000,includeRafSamples:Object.hasOwn(options,'includeRafSamples')?options.includeRafSamples:false,includeRafTicks:Object.hasOwn(options,'includeRafTicks')?options.includeRafTicks:false}),image_assets:window.unonePlayerAssets?.snapshot()??null,gamepad_input:gamepadInput.report(),...memory});
+ return Object.freeze({...playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend?.kind??null,windowMs:Object.hasOwn(options,'windowMs')?options.windowMs:5000,includeRafSamples:Object.hasOwn(options,'includeRafSamples')?options.includeRafSamples:false,includeRafTicks:Object.hasOwn(options,'includeRafTicks')?options.includeRafTicks:false}),image_assets:window.unonePlayerAssets?.snapshot()??null,gamepad_input:gamepadInput.report(),...(packs?{packs:packs.report()}:{}),...memory});
 }
 const removePerformanceAccessor=installPlayerPerformanceAccessor(window,readPlayerPerformance);
 const removeImageFitAccessor=installImageFitAccessor(window,()=>renderer);
@@ -110,6 +111,8 @@ function recordSchedulerWake(wake){
 }
 const metrics={};
 const startupAbort=new AbortController();
+let packs=null;
+startupAbort.signal.addEventListener('abort',()=>{window.unonePackAbort?.abort();packs?.stop();},{once:true});
 const disposeRenderer=createRendererDisposer();
 function fail(error){/* DEVELOPER_FAIL */errors.fatal(error);profiler?.publish();disposePerformanceFeed();startupAbort.abort();cursorHost.dispose();textInputs.dispose();uiScroll.dispose();uiRenderer.dispose?.();if(orderedQueue&&!orderedQueue.report().fault)try{orderedQueue.terminate('PLAYER_FAILED: '+String(error?.message??error));}catch{}orderedRouter?.dispose();publishPhysical();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(cleanupError){console.error(cleanupError);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();/* PROFILE_ERROR */const message=String(error?.message??error);document.body.dataset.playerError=message;startupScreen.fail(message);console.error(error);}
 function publishPhysical(){if(!orderedRouter)return;metrics.physical_input=orderedRouter.report();document.body.dataset.playerPhysicalInput=JSON.stringify(metrics.physical_input);}
@@ -139,7 +142,7 @@ function uiPassHidden(snapshot){return Boolean(snapshot.world?.render_pipeline?.
 // Core checks sprite resources against the manifest this player loads anyway.
 function withCatalog(project,manifest){const catalog=textureCatalog(manifest);if(catalog.length)project.asset_catalog=catalog;return project;}
 // Declared data assets are fetched as bytes for the core's api.assets loaders.
-function dataAssets(project,onProgress=null){return fetchProjectData(project,document.baseURI,onProgress);}
+function dataAssets(project,onProgress=null){return fetchProjectData(project,document.baseURI,onProgress,packs?.fetch);}
 // The project's display (project.unone.json): with aspect "keep" the stage is the largest
 // rectangle of the design shape that fits the window, centred, the page showing around it;
 // otherwise it fills the window and the game takes the device's shape.
@@ -384,11 +387,24 @@ async function start(){
  const profileOptions=playerProfileOptions(location.search);
  if(profileOptions){profiler=createPlayerProfiler({limit:profileOptions.limit,publishTarget:document.body});document.body.dataset.playerProfileEnabled='1';
   uiRenderer.setAssetObserver(attrs=>profiler.record('ui_asset','ok',attrs));
-  window.unonePlayerProfile=Object.freeze({report:()=>profiler.report(),clear:()=>profiler.clear(),publish:()=>profiler.publish()});}
+  window.unonePlayerProfile=Object.freeze({report:()=>packs?{...profiler.report(),packs:packs.report()}:profiler.report(),clear:()=>profiler.clear(),publish:()=>profiler.publish()});}
+ const early=globalThis.unoneContent;
+ const hasStart=!!early?.['content/packs/start.bin'];
+ const packing=early?.['content/packs.json']?.then(r=>r.ok?r.json():null).catch(()=>null);
+ if(packing)delete early['content/packs.json'];
  const [project,assets,presentation]=await Promise.all([json('content/project.json'),json('content/assets.json'),json('content/presentation.json')]);
  if(startupAbort.signal.aborted)throw startupCancelled();
  startupScreen.complete('content');withCatalog(project,assets);projectPayload=project;uiAssetManifest=assets;
  warmStartup(presentation);
+ const index=packing&&await packing;
+ if(startupAbort.signal.aborted)throw startupCancelled();
+ if(index){
+  try{packs=createContentPacks({index,baseURI:document.baseURI,early,assets:assets.assets});}
+  catch(error){console.warn('CONTENT_PACK_INDEX_INVALID',error);}
+ }
+ if(packs){
+  Object.defineProperty(metrics,'packs',{enumerable:true,get:packs.report});
+ }else window.unonePackAbort?.abort();
  // Data assets load beside image preparation, fonts and the runtime; Game.start waits for them.
  startupScreen.start('images');startupScreen.start('data');
  const dataLoad=dataAssets(project,(loaded,total)=>startupScreen.progress('data',loaded,total));dataLoad.then(()=>startupScreen.complete('data'),()=>{});
@@ -399,8 +415,10 @@ async function start(){
  if(startupAbort.signal.aborted)throw startupCancelled();
  imagePreloadPlan=preloadPlan;
  installKtx2Images(KTX2_IMAGE_SUPPORT);
- imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes?createImageFiles({order:presentation.image_order,ids:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id),direct:presentation.image_start,maxBytes:presentation.image_keep_bytes,urlFor}):createImageAhead({order:presentation.image_order,urlFor})});
- const everyFile=presentation.load_all_first?createLoadAllFirst({pictures:everyPicture(presentation,assets),loadPicture:id=>imageAssets.fetchFile(id),sounds:project.config.systems?.audio===false?[]:assets.assets.filter(a=>a.kind==='audio'),soundUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,signal:startupAbort.signal,onProgress:(done,total)=>startupScreen.progress('files',done,total)}):null;
+ const ids=presentation.image_ahead==='order'?[]:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id);
+ const direct=hasStart?[]:presentation.image_start;
+ imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes||packs?createImageFiles({order:presentation.image_order,ids,direct,maxBytes:presentation.image_keep_bytes??0,urlFor,fetchImpl:packs?.fetch,urgent:packs?.urgent}):createImageAhead({order:presentation.image_order,urlFor})});
+ const everyFile=presentation.load_all_first?createLoadAllFirst({pictures:everyPicture(presentation,assets),loadPicture:id=>imageAssets.fetchFile(id),sounds:project.config.systems?.audio===false?[]:assets.assets.filter(a=>a.kind==='audio'),soundUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,fetchImpl:packs?.fetch,signal:startupAbort.signal,onProgress:(done,total)=>startupScreen.progress('files',done,total)}):null;
  // Game requests (api.assets.groups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
  // Scene declarations own future render dependencies, including hidden sprites.
@@ -423,6 +441,7 @@ async function start(){
  const requirePhysicalViewport=presentation.physical_input!==undefined||presentation.projected_raster==='upper_left_checked'||presentation.projected_material_profile!==undefined;
  startupScreen.start('runtime');
  backend=await createRuntimeBackend({kind,url:runtimeURL,jobPolicy:presentation.job_policy,spatialBackend:presentation.spatial_backend??'cpu',requirePhysicalViewport,
+  readDeferredSource:packs?(source,signal)=>fetchContentBytes(source,document.baseURI,packs.fetch,signal):undefined,
   // The player only presents: it skips the per-tick observation digest (?digest=1 keeps it for comparisons).
   observationDigest:new URLSearchParams(location.search).get('digest')==='1',
   // The page reads only the observation keys its presentation declares (its own host extensions);
@@ -458,7 +477,7 @@ async function start(){
   startupScreen.complete('files');}
  startupScreen.start('audio');
  let opened;const firstFrame=new Promise(resolve=>{opened=resolve;});
- audio=await createAudioPlayback({after:everyFile?null:firstFrame,assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive once the game is on screen; one asked for early plays when it is there.
+ audio=await createAudioPlayback({after:everyFile?null:firstFrame,assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),fetchImpl:packs?.fetch,urgent:packs?.urgent,loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive once the game is on screen; one asked for early plays when it is there.
  audio?.settled.then(()=>{const {failures}=audio?.report()??{failures:[]};if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(startupAbort.signal.aborted){const retiringAudio=audio;audio=null;retiringAudio?.dispose();throw startupCancelled();}
  startupScreen.complete('audio');

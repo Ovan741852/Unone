@@ -424,16 +424,19 @@ pub(crate) fn preflight(
         !(selection.host.family == "native-wgpu" && development),
         coded!("NATIVE_DEVELOPMENT_VARIANT_UNAVAILABLE", "native player exports use the release runtime")
     );
-    let (config, settings, assets, mut files) = crate::export::content(project)?;
+    let (config, settings, assets, mut files, scenes) = crate::export::content(project)?;
     // Validate the same presentation payload and packaged font paths that the
     // exporters append, without writing export output.
-    let presentation = crate::export::append_presentation(project, &mut files)?;
+    let mut presentation = crate::export::append_presentation(project, &mut files)?;
+    if let Some(scenes) = &scenes {
+        scenes.presentation(&mut presentation);
+    }
     if selection.host.family == "native-wgpu" {
         crate::export::native_shader_gate(&files)?;
         crate::hosts::native_wgpu_export_gate(&settings, Some(&presentation))?;
         crate::hosts::native_extension_gate(config.render_pipeline.as_ref())?;
         windows_gpu_memory_for_target(selection.host.id, presentation.windows_gpu_memory, &selection.runtime_manifest)?;
-        native_asset_gate(&assets, &selection.runtime_manifest)?;
+        native_asset_gate(&assets, &selection.runtime_manifest, scenes.is_some())?;
     }
     if selection.host.id == "windows" {
         let executable = verified_windows_executable(&selection)?;
@@ -504,6 +507,7 @@ mod tests {
 
     #[test]
     fn native_texture_gate_checks_installed_ui_jpeg_support() {
+        let native_asset_gate = |assets: &Value, metadata: &Value| super::native_asset_gate(assets, metadata, false);
         let older = serde_json::json!({"decoders":["jpeg-rgba"],"ui":{"images":["png","svg-static"]}});
         let current = serde_json::json!({"ui":{"images":["png","jpeg","svg-static"]}});
         let manifest = |source: &str| serde_json::json!({"assets":[{"kind":"texture2d","source":source}]});
@@ -591,6 +595,31 @@ mod tests {
         let report = native_export_staged(&project, &output, dir.path(), &runtime, host, false).unwrap();
         assert_eq!(report["windows_gpu_memory"], "memory_usage");
         assert_eq!(read_presentation(&output)["windows_gpu_memory"], "memory_usage");
+    }
+
+    #[test]
+    fn scene_bundles_reach_the_native_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scenes");
+        let host = crate::hosts::require_exportable("windows").unwrap();
+        fs::write(dir.path().join("player.exe"), b"stub").unwrap();
+        fs::write(
+            dir.path().join("runtime.json"),
+            json!({"target":"windows","decoders":["audio-rodio"],
+            "files":[{"path":"player.exe","sha256":hash(b"stub")}]})
+            .to_string(),
+        )
+        .unwrap();
+        let out = dir.path().join("export");
+        let report = native_export_staged(&project, &out, dir.path(), dir.path(), host, false).unwrap();
+        assert_eq!(report["scenes"]["race"]["bytes"]["audio"], 844);
+        assert!(report.get("packs").is_none() && !out.join("content/packs.json").exists() && !out.join("content/packs").exists());
+        assert_eq!(
+            fs::read(out.join("content/image-assets.json")).unwrap(),
+            include_bytes!("../../../tests/fixtures/scene-image-assets.json")
+        );
+        let data: Value = serde_json::from_slice(&fs::read(out.join("content/scenes.json")).unwrap()).unwrap();
+        assert_eq!(data["deferred"], json!(["data://track/length"]));
     }
 
     #[test]
@@ -813,6 +842,8 @@ mod tests {
             "scripts/audit-ui-fonts.py",
             "scripts/prepare-web-image-assets.mjs",
             "docs/web-image-assets.md",
+            "docs/scenes.md",
+            "modules/scenes.luau",
             "scripts/audit-web-bundle.mjs",
             "scripts/web-export-files.mjs",
             "scripts/compare-web-replay.mjs",

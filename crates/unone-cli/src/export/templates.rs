@@ -55,6 +55,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/startup-presentation.mjs",
     "shared/startup-screen.mjs",
     "shared/load-all-first.mjs",
+    "shared/content-packs.mjs",
     "shared/player-completion.mjs",
     "shared/player-performance-feed.mjs",
     "shared/player-memory.mjs",
@@ -203,8 +204,13 @@ pub(super) fn patch_player_template(
     settings: &unone_engine::SystemSettings,
     development: bool,
     ktx2: bool,
+    packs: bool,
 ) -> Result<Vec<u8>> {
     let mut text = String::from_utf8(bytes)?;
+    if !packs {
+        text =
+            replace_required(text, "import {createContentPacks} from '../shared/content-packs.mjs';", "const createContentPacks = null;")?;
+    }
     if !ktx2 {
         text = replace_required(
             text,

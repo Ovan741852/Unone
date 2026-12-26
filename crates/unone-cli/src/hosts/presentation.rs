@@ -91,14 +91,16 @@ pub struct PresentationSettings {
     /// ones before the game asks. scripts/play-report.mjs writes it.
     #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
     pub image_order: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_ahead: Option<String>,
     /// Pictures the first screens need. The page asks for them at once, with standard preload links
     /// any host understands; every other picture loads when the game asks (docs/web-image-assets.md).
     #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
     pub image_start: Option<Vec<String>>,
     /// Bytes of downloaded picture files the Web page keeps, so that a picture used again is decoded
     /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub image_keep_bytes: u64,
+    #[serde(default, skip_serializing_if = "is_zero", deserialize_with = "declared_bytes")]
+    pub image_keep_bytes: Option<u64>,
     /// The Web player starts the game once every picture and sound file is there, so nothing is
     /// downloaded during play. Needs `image_keep_bytes` with room for all pictures.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -113,8 +115,11 @@ fn empty_list(list: &Option<Vec<String>>) -> bool {
     list.as_ref().is_none_or(Vec::is_empty)
 }
 
-fn is_zero(value: &u64) -> bool {
-    *value == 0
+fn declared_bytes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    <u64 as serde::Deserialize>::deserialize(deserializer).map(Some)
+}
+fn is_zero(value: &Option<u64>) -> bool {
+    value.unwrap_or_default() == 0
 }
 
 /// What the official players show while they start: a logo over a
@@ -252,12 +257,16 @@ impl PresentationSettings {
             );
         }
         ensure!(self.image_order.as_deref().unwrap_or_default().len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
+        ensure!(
+            matches!(self.image_ahead.as_deref(), None | Some("order" | "all")),
+            coded!("IMAGE_AHEAD_INVALID", "expected order or all")
+        );
         let images = self.image_start.as_deref().unwrap_or_default();
         let start: std::collections::BTreeSet<&String> = images.iter().collect();
         ensure!(start.len() <= 512 && start.len() == images.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
-        ensure!(self.image_keep_bytes <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
+        ensure!(self.image_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
         ensure!(
-            !self.load_all_first || self.image_keep_bytes > 0,
+            !self.load_all_first || !is_zero(&self.image_keep_bytes),
             coded!("LOAD_ALL_FIRST_KEEPS_NOTHING", "load_all_first needs image_keep_bytes with room for every picture file")
         );
         projected_frame::validate(
@@ -492,7 +501,16 @@ pub fn load_presentation(project: &Path) -> Result<Option<PresentationSettings>>
     if !path.is_file() {
         return Ok(None);
     }
-    let presentation: PresentationSettings = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let mut presentation: PresentationSettings = serde_json::from_slice(&std::fs::read(&path)?)?;
+    // load_all_first checks its room before the Web exporter applies scene defaults.
+    let scenes = project.join("player.scenes.json");
+    if presentation.load_all_first
+        && presentation.image_keep_bytes.is_none()
+        && scenes.is_file()
+        && serde_json::from_slice::<serde_json::Value>(&std::fs::read(scenes)?)?["packs"] != false
+    {
+        presentation.image_keep_bytes = Some(32 << 20);
+    }
     presentation.validate_renderer()?;
     presentation.ui.validate_fonts()?;
     if let Some(startup) = &presentation.startup {

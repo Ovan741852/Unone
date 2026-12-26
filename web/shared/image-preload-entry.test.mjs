@@ -7,6 +7,9 @@ import {startupCancelled} from './startup-presentation.mjs';
 import {playerErrorPolicy} from './player-errors.mjs';
 import {createStartupScreen} from './startup-screen.mjs';
 import {createImageGroupHost} from './image-group-host.mjs';
+import {createContentPacks} from './content-packs.mjs';
+import {createImageFiles} from './image-files.mjs';
+import {fetchProjectData} from './load-project.js';
 
 const encoder=new TextEncoder(),MAX=1024*1024;
 const ID='texture://shared',URL_TEXT='https://player.invalid/releases/'+'a'.repeat(64)+'/content/image-assets.json';
@@ -32,7 +35,7 @@ function host({metas=[meta('content/image-assets.json')],reply=response([encoder
       querySelector:()=>({content:'https://player.invalid/runtime.js'})},
     fetch:async(url,options)=>{fetches.push({url:String(url),options});return typeof reply==='function'?reply(context):reply.value;},
     playerProfileOptions:()=>null,playerErrorPolicy,location:{search:''},profiler:null,projectPayload:null,uiAssetManifest:null,withCatalog:project=>project,imageAssets:null,imagePreloadPlan:null,imageGroupHost:null,createImageGroupHost,
-    dataAssets:async()=>[],
+    packs:null,dataAssets:async()=>[],
     json:async url=>url==='content/project.json'?{config:{name:'preload-entry'},scene:{entities:[]}}:url==='content/assets.json'?{assets:[{id:ID,kind:'texture2d',source:'shared.png'}]}:{},
     createAssetCatalog:value=>{counts.catalogs++;return images.createAssetCatalog(value);},
     installKtx2Images(){},KTX2_IMAGE_SUPPORT:{},createImageAssetBroker(){counts.brokers++;return {async prepareScene(){counts.preparations++;context.steps.push('prepare');return preparation;}};},
@@ -145,4 +148,30 @@ test('actual start warms the runtime and renderer before image preparation, and 
   h.context.createRuntimeBackend=async()=>{h.context.steps.push('core');throw Error('expected-core-boundary');};
   await assert.rejects(h.start(),/expected-core-boundary/);
   assert.deepEqual(h.context.steps,['warm','prepare','core'],'download and compile overlap image preparation; construction follows it');
+});
+
+test('actual start shares the page stream with data and pictures and stops at image_order',async()=>{
+ const h=host({metas:[]}),c=h.context,base=c.document.baseURI,requests=[];
+ const index={version:1,packs:[{path:'packs/start.bin',bytes:3,files:[['scenes.json',0,2],['shared.png',2,1]]}]};
+ c.unoneContent={'content/packs.json':Promise.resolve(Response.json(index)),'content/packs/start.bin':Promise.resolve(new Response('abc'))};
+ c.metrics={};c.fetchProjectData=fetchProjectData;
+ vm.runInContext(actualFunction('dataAssets').split('\n')[0],c);
+ const manifests={
+  'content/project.json':{config:{},data_assets:[{id:'plan',source:'scenes.json'}]},
+  'content/assets.json':{assets:[{id:ID,kind:'texture2d',source:'shared.png'},{id:'other',kind:'texture2d',source:'other.png'}]},
+  'content/presentation.json':{image_start:[ID],image_order:[ID],image_ahead:'order',image_keep_bytes:1024},
+ };
+ c.json=async path=>manifests[path];
+ c.createContentPacks=options=>createContentPacks({...options,fetchImpl:async url=>{requests.push(String(url));return new Response('extra');}});
+ c.createImageFiles=options=>createImageFiles({...options,createUrl:blob=>'kept:'+blob.size,revokeUrl(){}});
+ c.createImageAssetBroker=(_,options)=>({async prepareScene(){
+  const files=options.createAhead(async id=>base+'content/'+(id===ID?'shared':'other')+'.png');
+  assert.equal(await files.open(ID,base+'content/shared.png'),'kept:1');
+  files.startEarly();files.start();await new Promise(resolve=>setImmediate(resolve));files.stop();
+  return {required_entries:0,required_ready_entries:0};
+ }});
+ c.createRuntimeBackend=async()=>{throw Error('expected-core-boundary');};
+ await assert.rejects(h.start(),/expected-core-boundary/);
+ assert.deepEqual(requests,[]);assert.deepEqual(c.unoneContent,{});
+ assert.equal(c.metrics.packs.files_from_packs,2);c.packs.stop();
 });

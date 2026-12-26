@@ -245,6 +245,7 @@ fn prepare_generation(
         }
     };
     result.diagnostics.extend(crate::font_subset::diagnostics(&exported));
+    result.diagnostics.extend(crate::export::scene_warnings(&exported));
     result.diagnostics.extend(crate::export::image_plan_warning(&exported));
     result.diagnostics.extend(crate::export::safe_area_warning(&exported));
     if let Some(report) = result.value.as_mut() {

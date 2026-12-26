@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "texture://garage",
+      "kind": "texture2d",
+      "source": "garage.png"
+    },
+    {
+      "id": "texture://coast",
+      "kind": "texture2d",
+      "source": "coast.png"
+    },
+    {
+      "id": "data://track/length",
+      "kind": "data",
+      "source": "length.bin",
+      "encoding": {
+        "format": "raw",
+        "decoder": "bytes",
+        "mime": "application/octet-stream",
+        "on_demand": true
+      }
+    },
+    {
+      "id": "audio://beep",
+      "kind": "audio",
+      "source": "beep.wav",
+      "encoding": {
+        "format": "wav",
+        "decoder": "audio",
+        "mime": "audio/wav"
+      }
+    }
+  ]
+}

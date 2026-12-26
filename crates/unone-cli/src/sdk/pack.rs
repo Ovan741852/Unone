@@ -208,6 +208,7 @@ pub(crate) fn llms_txt() -> String {
          - `game ui import-html --help`: import an HTML/CSS view as native Unone layout, textures and input actions.\n\
          - `game export bundles --help`: create content-addressed, uncompressed archives for installing a native player. The Web player does not read them; to shrink a Web download see docs/web-download-size.md.\n\
          - `game export diff --help`: compare two export.json inventories by SHA-256 and size.\n\
+         - Copy `modules/scenes.luau` into scripts/ for scene loading and transitions.\n\
          - For embedded iOS startup, see the `unone_player_start_installed` contract in docs/player-export.md.\n\
          - `node scripts/audit-web-bundle.mjs --export <export>`: inspect bundle sizes, overlapping groups and duplicate content.\n\
          - `node scripts/measure-web-export.mjs --export <export> --scenario <scenario.json> --output <report.json>`: trace loaded and released groups across real player transitions with bundle_trace.\n\n## Guides\n\n",
@@ -232,7 +233,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 67] {
+fn authoring_files() -> [(&'static str, &'static str); 69] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -270,6 +271,8 @@ fn authoring_files() -> [(&'static str, &'static str); 67] {
         ("docs/ui-presentation-input.md", include_str!("../../../../docs/ui-presentation-input.md")),
         ("docs/ordered-physical-input.md", include_str!("../../../../docs/ordered-physical-input.md")),
         ("docs/rollback.md", include_str!("../../../../docs/rollback.md")),
+        ("docs/scenes.md", include_str!("../../../../docs/scenes.md")),
+        ("modules/scenes.luau", include_str!("../../../../modules/scenes.luau")),
         ("docs/web-image-assets.md", include_str!("../../../../docs/web-image-assets.md")),
         ("scripts/serve-player.py", include_str!("../../../../scripts/serve-player.py")),
         ("scripts/verify-ui-example-browser.mjs", include_str!("../../../../scripts/verify-ui-example-browser.mjs")),

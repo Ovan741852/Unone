@@ -1,10 +1,11 @@
 import {createRuntimeCore,loadRuntime} from './runtime-core.mjs';
 import {InstanceReceiver} from './instance-transfer.mjs';
-export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobPolicy={},spatialBackend='cpu',requirePhysicalViewport=true,observationDigest=true,observationKeys=null,device={cores:globalThis.navigator?.hardwareConcurrency,memoryGB:globalThis.navigator?.deviceMemory},WorkerClass=globalThis.Worker,profiler=null}){
+export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobPolicy={},spatialBackend='cpu',requirePhysicalViewport=true,observationDigest=true,observationKeys=null,device={cores:globalThis.navigator?.hardwareConcurrency,memoryGB:globalThis.navigator?.deviceMemory},WorkerClass=globalThis.Worker,profiler=null,readDeferredSource}){
  if(!['main','worker'].includes(kind))throw Error('RUNTIME_BACKEND_INVALID');
  let closed=false,pending=0,tail=Promise.resolve(),metrics={backend:kind},serial=0,current=null;
- const receiver=new InstanceReceiver();let worker,core;
- function shutdown(error=Error('RUNTIME_CLOSED')){closed=true;worker?.terminate();core?.close();receiver.clear();if(current){clearTimeout(current.timer);current.reject(error);current=null;}}
+ const receiver=new InstanceReceiver();let worker,core,port;
+ const reads=new Map();
+ function shutdown(error=Error('RUNTIME_CLOSED')){closed=true;port?.close();for(const read of reads.values())read.abort();reads.clear();worker?.terminate();core?.close();receiver.clear();if(current){clearTimeout(current.timer);current.reject(error);current=null;}}
  if(kind==='worker'){
   if(!WorkerClass)throw Error('WORKER_UNAVAILABLE');worker=new WorkerClass(new URL('./runtime-worker.js',import.meta.url));
   worker.onerror=event=>shutdown(Error('WORKER_FAILED: '+event.message));
@@ -25,7 +26,7 @@ export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobP
    catch(error){shutdown(error);return;}
    metrics=data.metrics??metrics;current=null;clearTimeout(request.timer);request.resolve(value);
   };
- }else core=createRuntimeCore(await loadRuntime(url),{url,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
+ }else core=createRuntimeCore(await loadRuntime(url),{url,readDeferredSource,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
  async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
    const id=++serial,recycled=receiver.takeRecycled();
@@ -38,7 +39,21 @@ export async function createRuntimeBackend({kind='main',url,timeoutMs=30000,jobP
      for(const asset of command.data)buffers.add(asset.bytes.buffer);
      transfer=[...buffers];
     }
-    worker.postMessage({id,command,recycled},transfer);
+    // Deferred data shares the page's picture and sound downloads, even between simulation ticks.
+    if(command.kind==='init'&&readDeferredSource){
+     const {port1,port2}=new MessageChannel();port=port1;
+     port.onmessage=async({data:{id,source}})=>{
+      if(closed)return;
+      if(source===undefined){reads.get(id)?.abort();return;}
+      const read=new AbortController();reads.set(id,read);
+      try{
+       const bytes=await readDeferredSource(source,read.signal);
+       if(!read.signal.aborted)port.postMessage({id,bytes},[bytes.buffer]);
+      }catch{if(!read.signal.aborted)port.postMessage({id});}
+      finally{reads.delete(id);}
+     };
+     worker.postMessage({id,command,recycled,content:port2},[...transfer,port2]);
+    }else worker.postMessage({id,command,recycled},transfer);
    }catch(error){shutdown(error);}
   });
  }

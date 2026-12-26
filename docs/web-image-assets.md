@@ -1,5 +1,8 @@
 # Shared decoded images in the official Web player
 
+For a menu and levels that open when their pictures, sounds and data are ready, see
+[Scenes and bundles](scenes.md). The CLI publishes that plan during export.
+
 Making a game? Read [Game requests](#game-requests) and
 [which images load by themselves](#which-images-load-by-themselves); the parts before
 them describe the player's internals.
@@ -147,6 +150,8 @@ partial convenience. Budgets estimate decoded RGBA image storage; they do not
 raise the renderer's GPU texture-cache budget or represent total driver memory.
 
 ### Publish after host integration
+
+This separate step applies only to a hand-written `player.image-assets.json`.
 
 `game export web` and `game project prepare` do **not** put the plan in the
 export; they warn `IMAGE_PLAN_NOT_PUBLISHED`. Without this step the game's holds do
@@ -543,6 +548,8 @@ got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
 Use `--play <module.mjs>` to let a script play.
 
 ### Keep the files, not the pixels
+
+`"image_ahead": "order"` stops after `image_order` (the default with [scene packs](scenes.md#web-packs)). `"all"` continues through the other pictures. `load_all_first` still fetches everything.
 
 A page that lets go of its pictures downloads them again when the player comes back, wherever the
 browser keeps no cache: a game in a sandboxed frame has none. With
