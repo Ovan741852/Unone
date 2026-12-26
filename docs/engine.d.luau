@@ -137,6 +137,11 @@ export type Geometry3DApi = {
     -- a vertex stage: say it here ("vertices" when that stage only places them), or every copy is always drawn.
     -- nil takes it back, and so does set.
     setBounds: (id: string, bounds: Geometry3DBounds?) -> (),
+    -- Batching: players draw the meshes of one batch that share a texture and a material as one mesh, in one draw. Each
+    -- keeps its id and is moved, tinted, hidden and removed as before. Things that stand still make a static batch; for
+    -- small moving ones the joined vertices are worked out again whenever one moves (a dynamic batch). Off unless you
+    -- name a batch; nil takes it back, and so does set. When it pays: docs/geometry3d.md, "Batches".
+    setBatch: (id: string, batch: string?) -> (),
     -- Level of detail: at most 3 simpler versions, each with fewer triangles and a smaller size than the one before.
     -- Each copy is drawn with the simplest one its size in the picture allows. New content in set drops them.
     setLevels: (id: string, levels: {Geometry3DLevel}?) -> (),

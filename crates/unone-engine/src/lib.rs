@@ -49,6 +49,7 @@ pub use geometry3d::{
     Geometry3DPlacement, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_LEVELS, MAX_GEOMETRY3D_MESHES,
     MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
 };
+pub mod batch;
 pub mod sight;
 pub use heightfield::{Heightfield, HeightfieldDefinition, HeightfieldPatch};
 mod projected;

@@ -42,6 +42,9 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setBounds", |sim, (id, bounds): (String, Option<Bounds>)| {
         sim.world_mut().set_geometry3d_bounds(&id, bounds.map(|Bounds(bounds)| bounds)).map_err(mlua::Error::RuntimeError)
     })?;
+    ns.change("setBatch", |sim, (id, batch): (String, Option<String>)| {
+        sim.world_mut().set_geometry3d_batch(&id, batch).map_err(mlua::Error::RuntimeError)
+    })?;
     ns.change("setLevels", |sim, (id, levels): (String, Option<Levels>)| {
         let levels = levels.map(|Levels(levels)| levels).unwrap_or_default();
         sim.world_mut().set_geometry3d_levels(&id, levels).map_err(mlua::Error::RuntimeError)

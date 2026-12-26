@@ -1,9 +1,14 @@
-//! What the page draws of the runtime meshes: the answer of `unone_engine::sight` for the published camera, worked out
-//! here and sent beside the world, so that a page neither looks for the copies in the picture nor decides how detailed
-//! each one is. A mesh drawn whole has no row. Presentation only, never in the canonical world or its digest.
+//! What the page draws of the runtime meshes, worked out here so that a page decides none of it: the meshes themselves,
+//! those of a batch joined into one (`unone_engine::batch`), and beside the world which of their copies are in the
+//! picture of the published camera and how detailed each one is (`unone_engine::sight`). A mesh drawn whole has no row.
+//! Presentation only, never in the canonical world or its digest.
 use super::*;
-use std::{cell::Cell, collections::BTreeMap, sync::Arc};
-use unone_engine::sight::{Ball, View, packed_copies, shown};
+use std::{borrow::Cow, cell::Cell, collections::BTreeMap, sync::Arc};
+use unone_engine::{
+    Geometry3D, Geometry3DInstances, Geometry3DPlacement,
+    batch::Batches,
+    sight::{Ball, View, packed, shown},
+};
 
 /// The copies of one mesh that are drawn.
 #[derive(Clone, PartialEq)]
@@ -29,6 +34,7 @@ struct State {
     rows: BTreeMap<String, Row>,
     /// The ball around the vertices of each mesh, by its revision; None for one that has just changed.
     balls: BTreeMap<String, (u64, Option<Ball>)>,
+    batches: Batches,
 }
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
@@ -42,47 +48,50 @@ pub(super) fn set_aspect(aspect: f64) {
 /// A page rounds its canvas to whole pixels: what is this much beyond the picture's sides counts as in it.
 const WIDER: f64 = 1.01;
 
-/// One publication's rows, private until its envelope is written.
-#[derive(Default)]
-pub(super) struct Prepared {
+/// The meshes a page draws, with the tables that tell where: the world's own, or with each batch joined.
+pub(super) struct Meshes<'a> {
+    pub(super) geometry3d: Cow<'a, BTreeMap<String, Geometry3D>>,
+    pub(super) placements: Cow<'a, BTreeMap<String, Geometry3DPlacement>>,
+    pub(super) instances: Cow<'a, BTreeMap<String, Geometry3DInstances>>,
+}
+impl<'a> Meshes<'a> {
+    /// A page that takes complete JSON draws every mesh by itself.
+    fn prepare(snapshot: &'a WorldSnapshot) -> Self {
+        let meshes = match INSTANCE_MEMORY.with(Cell::get) {
+            true => STATE.with(|state| state.borrow_mut().batches.drawn(&snapshot.geometry3d, &snapshot.shader_materials)),
+            false => Cow::Borrowed(&snapshot.geometry3d),
+        };
+        match meshes {
+            Cow::Borrowed(_) => Self {
+                geometry3d: meshes,
+                placements: Cow::Borrowed(&snapshot.geometry3d_placements),
+                instances: Cow::Borrowed(&snapshot.geometry3d_instances),
+            },
+            Cow::Owned(meshes) => Self {
+                placements: Cow::Owned(meshes.iter().map(|(id, mesh)| (id.clone(), mesh.placement())).collect()),
+                instances: Cow::Owned(meshes.iter().filter_map(|(id, mesh)| Some((id.clone(), mesh.instances.clone()?))).collect()),
+                geometry3d: Cow::Owned(meshes),
+            },
+        }
+    }
+    /// Whether these are not the world's own.
+    pub(super) fn joined(&self) -> bool {
+        matches!(self.geometry3d, Cow::Owned(_))
+    }
+}
+
+/// One publication's meshes and rows, private until its envelope is written.
+pub(super) struct Prepared<'a> {
+    pub(super) meshes: Meshes<'a>,
     pub(super) rows: BTreeMap<String, Row>,
-    /// The shape they hold for; None when nobody looked, and the page draws every copy.
+    /// The shape the rows hold for; None when nobody looked, and the page draws every copy.
     aspect: Option<f64>,
 }
-impl Prepared {
-    /// Looks through the 3D camera, for a page that reads memory views. Bent ground reaches into the picture from outside.
-    pub(super) fn prepare(snapshot: &WorldSnapshot) -> Self {
-        let camera = snapshot.camera3d.as_ref().filter(|camera| camera.curvature == 0. && INSTANCE_MEMORY.with(Cell::get));
-        let Some(camera) = camera.filter(|_| !snapshot.geometry3d.is_empty()) else {
-            return Self::default();
-        };
-        let aspect = ASPECT.with(Cell::get);
-        let view = View::new(camera, (aspect * camera.rect.map_or(1., |rect| rect.width / rect.height) * WIDER) as f32);
-        STATE.with(|state| {
-            let State { rows: published, balls } = &mut *state.borrow_mut();
-            balls.retain(|id, _| snapshot.geometry3d.contains_key(id));
-            let mut rows = BTreeMap::new();
-            for (id, mesh) in snapshot.geometry3d.iter().filter(|(_, mesh)| mesh.visible) {
-                let stage =
-                    mesh.material.shader.as_ref().and_then(|id| snapshot.shader_materials.get(id)).is_some_and(|m| m.vertex.is_some());
-                let Some(ball) = Ball::of(mesh, stage, || vertices_ball(balls, id, mesh)) else { continue };
-                let listed;
-                let (copies, count) = match &mesh.instances {
-                    Some(packed) => (&packed.bytes[..], packed.count),
-                    None => {
-                        listed = packed_copies(&mesh.transforms, &[]);
-                        (&listed[..], mesh.transforms.len())
-                    }
-                };
-                let Some(found) = shown(copies, ball, &view, mesh.drawn_levels()) else { continue };
-                let numbers = || found.copies.iter().flat_map(|copy| copy.to_le_bytes()).collect::<Vec<u8>>().into();
-                let row = Row { counts: found.counts, copies: (count > 1).then(numbers) };
-                // An equal row stays the one the page may still have to read.
-                let row = published.get(id).filter(|published| **published == row).cloned().unwrap_or(row);
-                rows.insert(id.clone(), row);
-            }
-            Self { rows, aspect: Some(aspect) }
-        })
+impl<'a> Prepared<'a> {
+    pub(super) fn prepare(snapshot: &'a WorldSnapshot) -> Self {
+        let meshes = Meshes::prepare(snapshot);
+        let (rows, aspect) = look(snapshot, &meshes.geometry3d);
+        Self { meshes, rows, aspect }
     }
     pub(super) fn commit(self) {
         STATE.with(|state| state.borrow_mut().rows = self.rows);
@@ -102,9 +111,36 @@ impl Prepared {
     }
 }
 
+/// Looks at the meshes through the 3D camera, for a page that reads memory views. Bent ground reaches into the picture
+/// from outside.
+fn look(snapshot: &WorldSnapshot, meshes: &BTreeMap<String, Geometry3D>) -> (BTreeMap<String, Row>, Option<f64>) {
+    let camera = snapshot.camera3d.as_ref().filter(|camera| camera.curvature == 0. && INSTANCE_MEMORY.with(Cell::get));
+    let Some(camera) = camera.filter(|_| !meshes.is_empty()) else {
+        return Default::default();
+    };
+    let aspect = ASPECT.with(Cell::get);
+    let view = View::new(camera, (aspect * camera.rect.map_or(1., |rect| rect.width / rect.height) * WIDER) as f32);
+    STATE.with(|state| {
+        let State { rows: published, balls, .. } = &mut *state.borrow_mut();
+        balls.retain(|id, _| meshes.contains_key(id));
+        let mut rows = BTreeMap::new();
+        for (id, mesh) in meshes.iter().filter(|(_, mesh)| mesh.visible) {
+            let stage = mesh.material.shader.as_ref().and_then(|id| snapshot.shader_materials.get(id)).is_some_and(|m| m.vertex.is_some());
+            let Some(ball) = Ball::of(mesh, stage, || vertices_ball(balls, id, mesh)) else { continue };
+            let Some(found) = shown(&packed(mesh), ball, &view, mesh.drawn_levels()) else { continue };
+            let numbers = || found.copies.iter().flat_map(|copy| copy.to_le_bytes()).collect::<Vec<u8>>().into();
+            let row = Row { counts: found.counts, copies: (mesh.copy_count() > 1).then(numbers) };
+            // An equal row stays the one the page may still have to read.
+            let row = published.get(id).filter(|published| **published == row).cloned().unwrap_or(row);
+            rows.insert(id.clone(), row);
+        }
+        (rows, Some(aspect))
+    })
+}
+
 /// The ball around a mesh's vertices. One that changes tick after tick is not measured, only drawn.
-fn vertices_ball(balls: &mut BTreeMap<String, (u64, Option<Ball>)>, id: &str, mesh: &unone_engine::Geometry3D) -> Option<Ball> {
-    let measure = || Some(Ball::around(&mesh.vertices, mesh.vertices.len() / mesh.vertex_count().max(1)));
+fn vertices_ball(balls: &mut BTreeMap<String, (u64, Option<Ball>)>, id: &str, mesh: &Geometry3D) -> Option<Ball> {
+    let measure = || Some(Ball::around(&mesh.vertices, mesh.vertex_bytes()));
     match balls.get_mut(id) {
         None => {
             let ball = measure();
@@ -240,5 +276,63 @@ mod tests {
             assert_eq!(vertices_ball(&mut balls, "far", &mesh), None, "it may be another again");
             assert_eq!(vertices_ball(&mut balls, "far", &mesh), ball);
         });
+    }
+
+    /// Three triangles of one look and one of another in a batch; tick 2 moves one, tick 3 takes the batch apart.
+    fn load_batch() {
+        let script = r#"local v=buffer.create(3*36);local ix=buffer.create(12);local n=0
+   for i,at in {{-.4,0},{.4,0},{0,.6}} do buffer.writef32(v,(i-1)*36,at[1]);buffer.writef32(v,(i-1)*36+4,at[2]);buffer.writeu32(ix,(i-1)*4,i-1) end
+   local ids={'a','b','c','glow'}
+   return {start=function(api)
+     api.camera.setTransform({projection='perspective',position={x=0,y=0,z=20},target={x=0,y=0,z=0},fovDegrees=60})
+     for i,id in ids do api.geometry3d.set(id,{vertices=v,indices=ix,transform={position={x=i,y=0,z=0}},
+       material=if id=='glow' then {blend='additive'} else nil}) api.geometry3d.setBatch(id,'yard') end end,
+    update=function(api) n+=1
+     if n==2 then api.geometry3d.setTransform('b',{position={x=500,y=0,z=0}})
+     elseif n==3 then for _,id in ids do api.geometry3d.setBatch(id) end end end}"#;
+        let bytes = serde_json::to_vec(&serde_json::json!({"config":{"name":"batch","entry_script":"main.luau"},"script":script})).unwrap();
+        assert_eq!(unsafe { super::super::unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+    }
+    fn keys(table: &serde_json::Value) -> Vec<&str> {
+        table.as_object().unwrap().keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_page_gets_a_batch_as_one_mesh_and_the_digest_every_member() {
+        load_batch();
+        let whole = tick();
+        assert_eq!(keys(&whole["world"]["geometry3d"]), ["a", "b", "c", "glow"], "a page that takes complete JSON draws each");
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        let read = output();
+        for table in ["geometry3d", "geometry3d_placements"] {
+            assert_eq!(keys(&read["world"][table]), ["a", "glow"], "{table}");
+        }
+        let joined = &read["world"]["geometry3d"]["a"];
+        assert_eq!((&joined["vertex_count"], &joined["index_count"]), (&serde_json::json!(9), &serde_json::json!(9)));
+        assert_eq!(read["world"]["geometry3d_placements"]["a"]["transforms"][0]["position"]["x"], 0.0);
+        assert_eq!(read["observation_digest"], whole["observation_digest"], "the world is the same");
+        let offset = joined["memory"]["vertices"]["offset"].as_u64().unwrap() as usize;
+        assert!(INSTANCE_BUFFERS.with(|leases| leases.borrow().iter().any(|bytes| bytes.as_ptr() as usize == offset)), "leased");
+    }
+
+    #[test]
+    fn a_batch_travels_by_difference_and_comes_apart_again() {
+        load_batch();
+        assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
+        assert_eq!(super::super::unone_web_set_instance_transport(1), 0);
+        // Without tables by difference the placements could be read from the canonical bytes, which have every mesh.
+        assert_eq!(ui_transport::unone_web_set_ui_transport(1), 0);
+        assert_eq!(keys(&output()["world"]["geometry3d_placements"]), ["a", "glow"]);
+        table_transport::unone_web_world_tables_read(0);
+        assert_eq!(keys(&tick()["world"]["geometry3d"]), ["a", "glow"]);
+        table_transport::unone_web_world_tables_read(1);
+        let moved = tick();
+        assert_eq!(keys(&moved["world"]["geometry3d"]), ["a"]);
+        assert_eq!(moved["world"]["geometry3d_placements"], serde_json::json!({}));
+        table_transport::unone_web_world_tables_read(2);
+        let apart = tick();
+        assert_eq!(keys(&apart["world"]["geometry3d"]), ["a", "b", "c"]);
+        assert_eq!(apart["world"]["geometry3d"]["a"]["vertex_count"], 3);
+        assert_eq!(apart["world"]["geometry3d_shown"], serde_json::json!({"b": {"counts": [0]}}), "alone it is out of sight");
     }
 }

@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use unone_engine::{
     GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DLevel, ShaderMaterialDefinition, ShaderTextureSource, WorldSnapshot,
+    batch::Batches,
     sight::{Ball, Shown, View, packed_copies, shown},
 };
 use unone_shader::Draw;
@@ -58,13 +59,14 @@ impl Placed {
 
 pub(super) struct Meshes2d {
     meshes: BTreeMap<String, Mesh>,
+    batches: Batches,
     /// Whether small copies are drawn simpler, for the meshes that have levels.
     pub(super) levels: bool,
 }
 
 impl Default for Meshes2d {
     fn default() -> Self {
-        Self { meshes: BTreeMap::new(), levels: true }
+        Self { meshes: BTreeMap::new(), batches: Batches::default(), levels: true }
     }
 }
 
@@ -105,12 +107,13 @@ impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         let detail = self.levels;
-        self.meshes.retain(|id, _| s.geometry3d.contains_key(id));
+        let drawn = self.batches.drawn(&s.geometry3d, &s.shader_materials);
+        self.meshes.retain(|id, _| drawn.contains_key(id));
         let shader = |mesh: &Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
-        let wanted = s.geometry3d.values().map(|mesh| Wanted { look: look(mesh), material: shader(mesh), seen: has_copies(mesh) });
+        let wanted = drawn.values().map(|mesh| Wanted { look: look(mesh), material: shader(mesh), seen: has_copies(mesh) });
         let wanted: Vec<_> = wanted.collect();
         frame.programs.build_ahead(&wanted)?;
-        for (id, source) in &s.geometry3d {
+        for (id, source) in &*drawn {
             let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
             let m = &source.material;
             let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));

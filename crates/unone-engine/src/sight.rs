@@ -5,6 +5,7 @@ use crate::{
     Camera3DData, GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DBounds, Geometry3DLevel,
     Transform3DData,
 };
+use std::borrow::Cow;
 
 /// A perspective camera and the shape of the picture it fills. A left-handed one sees the same copies: its host mirrors
 /// the world and the camera together.
@@ -114,14 +115,14 @@ impl Ball {
     }
 
     /// This ball of one packed copy, in the world.
-    fn placed(&self, copy: &[u8]) -> Ball {
+    pub(crate) fn placed(&self, copy: &[u8]) -> Ball {
         let axes: [[f32; 3]; 3] = std::array::from_fn(|axis| std::array::from_fn(|n| float(copy, axis * 3 + n)));
         let center = std::array::from_fn(|n| (0..3).map(|axis| self.center[axis] * axes[axis][n]).sum::<f32>() + float(copy, 9 + n));
         Ball { center, radius: self.radius * stretch(axes) }
     }
 }
 
-fn float(bytes: &[u8], at: usize) -> f32 {
+pub(crate) fn float(bytes: &[u8], at: usize) -> f32 {
     f32::from_le_bytes(bytes[at * 4..at * 4 + 4].try_into().expect("four bytes"))
 }
 
@@ -147,6 +148,14 @@ pub fn packed_copies(transforms: &[Transform3DData], colors: &[[f32; 4]]) -> Vec
         out.extend(pose.chain(colors.get(i).copied().unwrap_or([1.; 4])).flat_map(f32::to_le_bytes));
     }
     out
+}
+
+/// The copies of a mesh, packed as `setInstances` does it.
+pub fn packed(mesh: &Geometry3D) -> Cow<'_, [u8]> {
+    match &mesh.instances {
+        Some(packed) => Cow::Borrowed(&packed.bytes),
+        None => Cow::Owned(packed_copies(&mesh.transforms, &mesh.colors)),
+    }
 }
 
 /// The copies one picture draws, by their numbers: those in full detail first, then those of each simpler level.

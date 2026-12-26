@@ -195,6 +195,62 @@ effect can be over before it shows. Set the mesh early with `visible = false`: t
 renderer loads a hidden mesh's texture and shader images too, and
 `setVisible(id, true)` then draws it at once.
 
+## Batches
+
+Every mesh is a draw of its own, and a few hundred draws cost a page or a phone more than the triangles in them. Meshes
+that look the same (one texture, one material) can be drawn together: name a batch for each.
+
+```luau
+for _, id in {"house", "well", "fence"} do api.geometry3d.setBatch(id, "market") end
+api.geometry3d.setBatch("well", nil) -- drawn by itself again, as after `set`
+```
+
+Nothing is batched unless a game asks. Everything else stays as it was: `setTransform`, `setTransforms`, `setInstances`,
+`setVisible` and `remove` work on the members, and an observation shows each mesh. Leaving the call out gives the
+same picture with more draws. One name may cover meshes of several looks; each look is a draw.
+
+- **Members that stand still** (a static batch) are joined once and then cost nothing more.
+- **Members that move** (a dynamic batch) have their vertices written again on the processor, and the joined mesh is sent
+  whole. So keep what moves apart from what stands: one walker in the batch of a town sends the town every tick.
+
+A batch is in the picture or out of it as a whole, and always in full detail. Name one for each area the camera sees at
+once (`"market"`, `"harbour"`) instead of one for the world. Members of a `transparent` or `additive` batch are painted in
+the order of their ids, all at the batch's place. A batch larger than one mesh may be is split. Screen billboards and
+materials whose vertex stage reads `unone_copy` are refused; a vertex stage gets the position in the world and an
+identity `model`, so one that works in the mesh's own coordinates does not suit a batch, and needs `setBounds` on every
+member to be left out when out of sight.
+
+Which of the three to take, by what the game draws:
+
+| | |
+| --- | --- |
+| Many copies of **one** mesh | `setInstances` or `setTransforms`: also one draw, and only placements are sent |
+| **Different** small meshes that stand still | a batch for each area |
+| **Different** small meshes that all move | a batch, when there are hundreds of them and each is small |
+| Large meshes, or fewer than some fifty draws | nothing: there is little to win |
+
+Milliseconds a frame, for houses of about 50 triangles and moving boxes of 12, half of them in the picture. The page is
+Chrome on a desktop slowed four times, all its work; the native player is an M4 at full clock, `prepare` and
+`encode_submit`:
+
+| | draws | page | native |
+| --- | --- | --- | --- |
+| 800 different houses, each by itself | 405 | 32.1 | 0.60 |
+| in one batch | 2 | 8.5 | 0.16 |
+| in 16 batches by area | 15 | 9.8 | 0.19 |
+| one of the 800 moves, each by itself | 406 | 25.7 | 0.85 |
+| in one batch | 2 | 12.4 (3 MB sent) | 0.80 |
+| in 16 batches by area | 16 | 10.6 | 0.28 |
+| 400 different boxes, all moving, each by itself | 203 | 39.0 | 1.18 |
+| in one batch | 2 | 13.5 | 0.20 |
+| 400 copies of one box, all moving, `setInstances` | 2 | 9.0 | 0.13 |
+| in one batch | 2 | 13.4 | 0.28 |
+
+Measure your own scene both ways: `geometry3d_meshes` in the Web renderer's metrics and `draw_calls_last_frame` in the
+native report count the draws, and the frame's time decides. Where they are joined is one place,
+`crates/unone-engine/src/batch.rs`, for both players. A Web host that takes complete JSON instead of memory views draws
+each member by itself.
+
 ## Revisions and transport
 
 Identical content (vertices, indices, texture and material) keeps the mesh's

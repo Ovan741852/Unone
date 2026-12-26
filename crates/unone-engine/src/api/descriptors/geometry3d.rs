@@ -151,6 +151,31 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             vec!["geometry3d.set", "geometry3d.setInstances", "geometry3d.setVisible", "geometry3d.setLevels"],
         ),
         descriptor(
+            "geometry3d.setBatch",
+            "presentation",
+            "Draw a mesh together with the others of its batch that share its texture and material, as one mesh in one \
+             draw call (static batching, dynamic batching).",
+            "Many different small meshes with the same picture and material each cost a draw call: walls, props, plants, \
+             the parts of a town. Give those that stand still, one batch per area the camera sees at once. For many \
+             copies of one mesh use setInstances instead: it stores and moves its vertices once.",
+            "Not a free win, and off unless you ask: a batch's vertices are stored once per copy, it is in sight or out \
+             of sight as a whole, its members are drawn in full detail (no levels), and every tick in which a member \
+             moves writes and sends the joined vertices again. Measure both ways; see docs/geometry3d.md, 'Batches'. Not \
+             for screen billboards or for a vertex stage that reads unone_copy.",
+            vec![
+                parameter("id", "string", "Existing mesh ID"),
+                parameter("batch", "string?", "The batch's name, 1..128 bytes, new or used before; nil draws the mesh by itself again"),
+            ],
+            "nil",
+            vec!["Change what players draw"],
+            "Keeps the mesh, its revision and everything a game reads back; set takes the mesh out of its batch. Blended \
+             members are painted in the order of their ids. A vertex stage gets positions that are already in the world \
+             and the identity as model.",
+            vec!["GEOMETRY3D_MISSING", "GEOMETRY3D_INVALID", "UI_PURE_VIEW inside renderItem"],
+            "for _,id in {'house','fence','well'} do api.geometry3d.setBatch(id,'square') end",
+            vec!["geometry3d.set", "geometry3d.setInstances", "geometry3d.setBounds"],
+        ),
+        descriptor(
             "geometry3d.setLevels",
             "presentation",
             "Give a mesh simpler versions of itself for copies that are small in the picture (level of detail).",

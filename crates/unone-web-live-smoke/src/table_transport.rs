@@ -76,7 +76,7 @@ pub(super) struct Prepared<'a> {
     tables: [Change<'a>; 5],
 }
 impl<'a> Prepared<'a> {
-    pub(super) fn prepare(snapshot: &'a WorldSnapshot, sight: &'a super::sight_transport::Prepared) -> Option<Self> {
+    pub(super) fn prepare(snapshot: &'a WorldSnapshot, sight: &'a super::sight_transport::Prepared<'_>) -> Option<Self> {
         if observation_digest_enabled() {
             return None;
         }
@@ -88,9 +88,9 @@ impl<'a> Prepared<'a> {
             }
             let known = state.known.as_ref();
             let tables = [
-                Change::between(known.map(|k| &k.meshes), &snapshot.geometry3d, |&revision, mesh| revision == mesh.revision),
-                Change::between(known.map(|k| &k.copies), &snapshot.geometry3d_instances, |&revision, copies| revision == copies.revision),
-                Change::between(known.map(|k| &k.placements), &snapshot.geometry3d_placements, |old, new| old == new),
+                Change::between(known.map(|k| &k.meshes), &sight.meshes.geometry3d, |&revision, mesh| revision == mesh.revision),
+                Change::between(known.map(|k| &k.copies), &sight.meshes.instances, |&revision, copies| revision == copies.revision),
+                Change::between(known.map(|k| &k.placements), &sight.meshes.placements, |old, new| old == new),
                 Change::between(known.map(|k| &k.textures), &snapshot.data_textures, |&revision, texture| revision == texture.revision),
                 Change::between(known.map(|k| &k.shown), &sight.rows, |old, new| old.is(new)),
             ];
@@ -102,14 +102,14 @@ impl<'a> Prepared<'a> {
     pub(super) fn change(&self, key: &str) -> Option<&Change<'a>> {
         TABLES.iter().position(|table| *table == key).map(|index| &self.tables[index])
     }
-    pub(super) fn commit(self, snapshot: &WorldSnapshot, sight: &super::sight_transport::Prepared) {
+    pub(super) fn commit(self, snapshot: &WorldSnapshot, sight: &super::sight_transport::Prepared<'_>) {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
             let known = state.known.get_or_insert_default();
             let [meshes, copies, placements, textures, shown] = &self.tables;
-            meshes.settle(&mut known.meshes, &snapshot.geometry3d, |mesh| mesh.revision);
-            copies.settle(&mut known.copies, &snapshot.geometry3d_instances, |copies| copies.revision);
-            placements.settle(&mut known.placements, &snapshot.geometry3d_placements, Clone::clone);
+            meshes.settle(&mut known.meshes, &sight.meshes.geometry3d, |mesh| mesh.revision);
+            copies.settle(&mut known.copies, &sight.meshes.instances, |copies| copies.revision);
+            placements.settle(&mut known.placements, &sight.meshes.placements, Clone::clone);
             textures.settle(&mut known.textures, &snapshot.data_textures, |texture| texture.revision);
             shown.settle(&mut known.shown, &sight.rows, Clone::clone);
             (state.revision, state.memory) = (self.revision, self.memory);

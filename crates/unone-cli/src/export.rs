@@ -755,6 +755,14 @@ mod tests {
             }
             let player = fs::read_to_string(output.join("web/player/main.js")).unwrap();
             assert_eq!(player.contains("localStorage.setItem"), !minimal, "a save-disabled export neither persists nor restores saves");
+            if minimal {
+                let start = player.find("const createCanvasUi = () => ({").expect("the UI has a stand-in");
+                let stand_in = player[start..].split("const loadPresentationFonts").next().unwrap();
+                for call in player.split("uiRenderer.").skip(1) {
+                    let name: String = call.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+                    assert!(stand_in.contains(&name), "the player calls uiRenderer.{name}, which the disabled UI does not have");
+                }
+            }
             let renderer = fs::read_to_string(output.join("web/renderer/three.js")).unwrap();
             assert!(
                 renderer.contains("particles.contextLost(retire);"),

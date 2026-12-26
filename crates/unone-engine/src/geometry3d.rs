@@ -174,6 +174,8 @@ pub struct Geometry3D {
     pub visible: bool,
     /// Declared bounds. Without them a mesh whose material has a vertex stage of its own is always drawn.
     pub bounds: Option<Geometry3DBounds>,
+    /// The batch it is drawn with (`setBatch`): see `crate::batch`.
+    pub batch: Option<String>,
     pub vertices: Arc<[u8]>,
     /// The full mesh's indices, then those of each level.
     pub indices: Arc<[u8]>,
@@ -248,6 +250,8 @@ pub struct Geometry3DPlacement {
     pub visible: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<Geometry3DBounds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
 }
 
 /// Validated content for `World::set_geometry3d`, before a revision is issued.
@@ -418,8 +422,15 @@ impl Geometry3D {
     pub fn format(&self) -> &'static str {
         self.material.layout(self.attribute_floats).1
     }
+    pub fn vertex_bytes(&self) -> usize {
+        self.material.layout(self.attribute_floats).0
+    }
     pub fn vertex_count(&self) -> usize {
-        self.vertices.len() / self.material.layout(self.attribute_floats).0
+        self.vertices.len() / self.vertex_bytes()
+    }
+    /// How many copies it draws.
+    pub fn copy_count(&self) -> usize {
+        self.instances.as_ref().map_or(self.transforms.len(), |packed| packed.count)
     }
     /// Indices of the full mesh.
     pub fn index_count(&self) -> usize {
@@ -443,7 +454,32 @@ impl Geometry3D {
         })
     }
     pub fn placement(&self) -> Geometry3DPlacement {
-        Geometry3DPlacement { transforms: self.transforms.clone(), colors: self.colors.clone(), visible: self.visible, bounds: self.bounds }
+        Geometry3DPlacement {
+            transforms: self.transforms.clone(),
+            colors: self.colors.clone(),
+            visible: self.visible,
+            bounds: self.bounds,
+            batch: self.batch.clone(),
+        }
+    }
+    /// A mesh that looks as this one does and draws `vertices` once, where they are.
+    pub(crate) fn joined(&self, vertices: Arc<[u8]>, indices: Arc<[u8]>, bounds: Option<Geometry3DBounds>, revision: u64) -> Self {
+        Self {
+            texture: self.texture.clone(),
+            material: self.material.clone(),
+            transforms: vec![Transform3DData::default()],
+            colors: Vec::new(),
+            instances: None,
+            visible: true,
+            bounds,
+            batch: self.batch.clone(),
+            vertices,
+            indices,
+            levels: Vec::new(),
+            revision,
+            attribute_floats: self.attribute_floats,
+            encoded: Arc::new(OnceLock::new()),
+        }
     }
 }
 
@@ -512,6 +548,7 @@ impl crate::world::World {
             current.instances = None;
             current.visible = content.visible;
             current.bounds = None;
+            current.batch = None;
             return Ok(());
         }
         if !self.geometry3d.contains_key(&id) && self.geometry3d.len() >= MAX_GEOMETRY3D_MESHES {
@@ -534,6 +571,7 @@ impl crate::world::World {
                 instances: None,
                 visible: content.visible,
                 bounds: None,
+                batch: None,
                 vertices: content.vertices.into(),
                 indices: content.indices.into(),
                 levels: Vec::new(),
@@ -619,6 +657,25 @@ impl crate::world::World {
             }
         }
         self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.bounds = bounds;
+        Ok(())
+    }
+
+    /// Draws the mesh with the others of `batch` that look as it does, as one mesh; `None` draws it by itself again.
+    pub(crate) fn set_geometry3d_batch(&mut self, id: &str, batch: Option<String>) -> Result<(), String> {
+        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        if let Some(batch) = &batch {
+            validate_id(batch).map_err(|_| invalid("a batch's name must contain 1..128 UTF-8 bytes"))?;
+            // What a joined mesh has not: a mesh of its own around each anchor, and numbered copies.
+            let refused = |reason: &str| Err(invalid(format!("mesh \"{id}\" cannot be batched: {reason}")));
+            if mesh.material.billboard == Geometry3DBillboard::Screen {
+                return refused("it is a screen billboard");
+            }
+            let shader = mesh.material.shader.as_ref().and_then(|shader| self.shader_materials.get(shader));
+            if shader.and_then(|shader| shader.vertex.as_ref()).is_some_and(|vertex| vertex.contains("unone_copy")) {
+                return refused("its material's vertex stage reads unone_copy, the number of a copy");
+            }
+        }
+        mesh.batch = batch;
         Ok(())
     }
 

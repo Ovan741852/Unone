@@ -229,11 +229,15 @@ pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_
     let sight = super::sight_transport::Prepared::prepare(snapshot);
     let tables = super::table_transport::Prepared::prepare(snapshot, &sight);
     let packed = Packed { entities: entity_poses.is_some(), particles: particle_rows.is_some(), tables: tables.is_some() };
-    let encoded = encode_canonical(snapshot, packed, measuring)?;
+    let mut encoded = encode_canonical(snapshot, packed, measuring)?;
+    if sight.meshes.joined() {
+        // The canonical bytes place every mesh of a batch, not the joined one.
+        encoded.spans.retain(|(key, ..)| *key != "geometry3d_placements");
+    }
     let presentation_started = measuring.then(std::time::Instant::now);
     let (ui_tree, world_fields) = prepare_span_leases(&encoded.spans)?;
     let (resources, leases) = image_batch_resources(snapshot);
-    let instances = instance_leases(snapshot).into_iter().chain(sight.leases()).collect();
+    let instances = instance_leases(snapshot, &sight);
     let presentation_ms = elapsed_ms(presentation_started);
     let envelope_started = measuring.then(std::time::Instant::now);
     envelope(
@@ -427,10 +431,8 @@ mod tests {
         let mut expected = serde_json::to_value(&snapshot).unwrap();
         expected.as_object_mut().unwrap().remove("ui_image_batches");
         let fields = super::super::world_transport::prepare(std::iter::empty(), epoch()).unwrap();
-        assert_eq!(
-            serde_json::to_value(Presentation(&snapshot, false, &fields, Packed::default(), None, &Default::default())).unwrap(),
-            expected
-        );
+        let sight = super::super::sight_transport::Prepared::prepare(&snapshot);
+        assert_eq!(serde_json::to_value(Presentation(&snapshot, false, &fields, Packed::default(), None, &sight)).unwrap(), expected);
         let save = serde_json::value::to_raw_value(&serde_json::json!({"large":"x".repeat(64*1024)})).unwrap();
         for memory in [false, true] {
             INSTANCE_MEMORY.with(|v| v.set(memory));

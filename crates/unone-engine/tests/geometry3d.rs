@@ -215,3 +215,34 @@ fn counts_make_a_mesh_of_the_first_part_of_larger_buffers() {
     assert_eq!(*counted.vertices, *exact.vertices, "only the counted vertices are kept");
     assert_eq!(*counted.indices, *exact.indices, "only the counted indices are kept");
 }
+
+const BATCHED: &str = r#"
+return {start=function(api)
+  local v=buffer.create(3*36);local ix=buffer.create(12)
+  for i=0,2 do buffer.writef32(v,i*36,i);buffer.writeu32(ix,i*4,i) end
+  for _,id in {'house','fence'} do
+    api.geometry3d.set(id,{vertices=v,indices=ix})
+    api.geometry3d.setBatch(id,'square')
+  end
+  assert(not pcall(api.geometry3d.setBatch,'missing','square'))
+  assert(not pcall(api.geometry3d.setBatch,'house',''))
+  local flag=buffer.create(3*44)
+  api.geometry3d.set('sign',{vertices=flag,indices=ix,material={billboard='screen'}})
+  local fine,why=pcall(api.geometry3d.setBatch,'sign','square')
+  assert(not fine and string.find(tostring(why),'mesh "sign" cannot be batched: it is a screen billboard',1,true))
+end,update=function(api)
+  api.geometry3d.setBatch('fence')
+end}"#;
+
+#[test]
+fn a_batch_is_a_name_beside_the_placement_and_the_meshes_stay_themselves() {
+    let mut runtime = EngineRuntime::load_source("batched", "main.luau", BATCHED, None).unwrap();
+    let before = serde_json::to_value(runtime.observe()).unwrap();
+    assert_eq!(before["geometry3d_placements"]["house"]["batch"], "square");
+    assert!(before["geometry3d_placements"]["sign"].get("batch").is_none(), "a mesh without one publishes what it did before");
+    assert_eq!(before["geometry3d"]["fence"]["vertex_count"], 3);
+    runtime.tick_with_input(&InputFrame::default()).unwrap();
+    let after = serde_json::to_value(runtime.observe()).unwrap();
+    assert!(after["geometry3d_placements"]["fence"].get("batch").is_none());
+    assert_eq!(after["geometry3d"], before["geometry3d"]);
+}

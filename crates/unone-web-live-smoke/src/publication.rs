@@ -157,7 +157,7 @@ fn write_instance_snapshot(project: &str, snapshot: &WorldSnapshot, save: &save_
     let presentation_started = measuring.then(std::time::Instant::now);
     let sight = sight_transport::Prepared::prepare(snapshot);
     let world = serde_json::value::to_raw_value(&world_presentation::InstanceWorld(snapshot, &sight)).map_err(|e| e.to_string())?;
-    let retained = byte_transport::instance_leases(snapshot).into_iter().chain(sight.leases()).collect();
+    let retained = byte_transport::instance_leases(snapshot, &sight);
     let presentation_ms = elapsed_ms(presentation_started);
     let envelope_started = measuring.then(std::time::Instant::now);
     let observation = ProjectObservation {

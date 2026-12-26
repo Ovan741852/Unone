@@ -1,6 +1,7 @@
 //! Presentation bytes beside the canonical JSON: instance batches, mesh
 //! vertices/indices and data-texture texels travel as Wasm memory views or
 //! base64 in the presented world, never in the canonical one.
+use super::sight_transport::{Meshes, Prepared};
 use super::table_transport::Change;
 use super::*;
 // Instance batches publish their presentation transport in place of the
@@ -50,7 +51,7 @@ impl Serialize for InstanceTransport<'_> {
 // Canonical meshes carry no bytes. The wire adds them to each entry: memory
 // views of the immutable bytes, or base64 encoded once per mesh generation.
 // With a change named, this table and the two below hold only what changed.
-pub(super) struct Geometry3DTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
+pub(super) struct Geometry3DTransport<'a>(pub(super) &'a Meshes<'a>, pub(super) Option<&'a Change<'a>>);
 impl Serialize for Geometry3DTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -151,7 +152,7 @@ impl Serialize for DataTextureTransport<'_> {
 // Packed mesh copies (`geometry3d.setInstances`) carry count and revision
 // canonically; the wire adds their bytes as a memory view or base64 encoded
 // once per revision, like data textures.
-pub(super) struct Geometry3DInstanceTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
+pub(super) struct Geometry3DInstanceTransport<'a>(pub(super) &'a Meshes<'a>, pub(super) Option<&'a Change<'a>>);
 impl Serialize for Geometry3DInstanceTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -171,7 +172,7 @@ impl Serialize for Geometry3DInstanceTransport<'_> {
             data: Option<&'a str>,
         }
         let memory = INSTANCE_MEMORY.with(|m| m.get());
-        let rows = super::table_transport::rows(&self.0.geometry3d_instances, self.1);
+        let rows = super::table_transport::rows(&self.0.instances, self.1);
         let mut map = serializer.serialize_map(Some(rows.len()))?;
         for (id, instances) in rows {
             map.serialize_entry(
@@ -237,16 +238,16 @@ impl Serialize for FxTransport<'_> {
         .serialize(serializer)
     }
 }
-// Where meshes draw, when the tables travel by difference.
-pub(super) struct Geometry3DPlacementTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) &'a Change<'a>);
+// Where meshes draw, when the tables travel by difference or are not the world's own.
+pub(super) struct Geometry3DPlacementTransport<'a>(pub(super) &'a Meshes<'a>, pub(super) Option<&'a Change<'a>>);
 impl Serialize for Geometry3DPlacementTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(super::table_transport::rows(&self.0.geometry3d_placements, Some(self.1)))
+        serializer.collect_map(super::table_transport::rows(&self.0.placements, self.1))
     }
 }
 /// Packed instance, mesh and texel bytes the published memory views point
 /// into; kept alive until the next complete publication.
-pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u8]>> {
+pub(super) fn instance_leases(snapshot: &WorldSnapshot, sight: &Prepared<'_>) -> Vec<std::sync::Arc<[u8]>> {
     if !INSTANCE_MEMORY.with(|m| m.get()) {
         return Vec::new();
     }
@@ -254,13 +255,14 @@ pub(super) fn instance_leases(snapshot: &WorldSnapshot) -> Vec<std::sync::Arc<[u
         .instances3d
         .values()
         .map(|batch| batch.packed.clone())
-        .chain(snapshot.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
-        .chain(snapshot.geometry3d_instances.values().map(|instances| instances.bytes.clone()))
+        .chain(sight.meshes.geometry3d.values().flat_map(|mesh| [mesh.vertices.clone(), mesh.indices.clone()]))
+        .chain(sight.meshes.instances.values().map(|instances| instances.bytes.clone()))
         .chain(snapshot.data_textures.values().map(|texture| texture.bytes.clone()))
         .chain(snapshot.fx_draw.iter().flat_map(|draw| {
             let bytes = &draw.bytes;
             [bytes.texels.clone(), bytes.rows.clone(), bytes.records.clone(), bytes.members.clone()]
         }))
+        .chain(sight.leases())
         .collect()
 }
 /// Whether the world has presentation bytes that travel beside the canonical JSON.

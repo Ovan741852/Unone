@@ -31,8 +31,8 @@ ns update api.entity [despawn:function setVelocity:function getTransform2D:funct
 ns update api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns update api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns update api.geometry3d [remove:function setVisible:function setTransforms:function set:function setBounds:function setLevels:function setInstances:function setTransform:function]
-ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns update api.geometry3d [setBatch:function setTransform:function setLevels:function setTransforms:function setInstances:function setBounds:function remove:function setVisible:function set:function]
+ns update api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBatch, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.heightfield [remove:function update:function set:function]
 ns update api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns update api.hostTime [sample:function]
@@ -119,8 +119,8 @@ ns off api.entity [despawn:function setVelocity:function getTransform2D:function
 ns off api.entity.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.entity.goldenUnknownMember does not exist. api.entity has: despawn, getPosition, getSpriteFrame, getTransform2D, getTransform3D, getVelocity, playSpriteAnimation, setPosition, setSprite, setSpriteFrame, setSpriteVisible, setTransform2D. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.fx [stats:function emit:function emitMany:function time:function sample:function clock:function stop:function update:function finish:function]
 ns off api.fx.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.fx.goldenUnknownMember does not exist. api.fx has: clock, emit, emitMany, finish, sample, stats, stop, time, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
-ns off api.geometry3d [remove:function setVisible:function setTransforms:function set:function setBounds:function setLevels:function setInstances:function setTransform:function]
-ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
+ns off api.geometry3d [setBatch:function setTransform:function setLevels:function setTransforms:function setInstances:function setBounds:function remove:function setVisible:function set:function]
+ns off api.geometry3d.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.geometry3d.goldenUnknownMember does not exist. api.geometry3d has: remove, set, setBatch, setBounds, setInstances, setLevels, setTransform, setTransforms, setVisible. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.heightfield [remove:function update:function set:function]
 ns off api.heightfield.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.heightfield.goldenUnknownMember does not exist. api.heightfield has: remove, set, update. Find the right API with: game api search \"golden unknown member\"" tb#2a3a453e
 ns off api.hostTime [sample:function]
@@ -175,7 +175,7 @@ ns off api.ui.imageBatch [define:function remove:function]
 ns off api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns off api.ui.skeleton [info:function create:function]
 ns off api.ui.skeleton.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.skeleton.goldenUnknownMember does not exist. api.ui.skeleton has: create, info. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
-## functions (251; excluded: [])
+## functions (252; excluded: [])
 update animation.play() -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(nil) -> err error "runtime error: api.animation.play: argument 1: expected a string, got nil" tb#9278abd5
 update animation.play(int) -> err error "runtime error: api.animation.play: argument 2: expected a string, got nil" tb#9278abd5
@@ -11162,6 +11162,118 @@ off geometry3d.set(id, proxy) -> err error "runtime error: GEOMETRY3D_INVALID: v
 off geometry3d.set(boom) -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#9278abd5
 off geometry3d.set(int, int, int) -> err error "runtime error: api.geometry3d.set: argument 2: expected a table, got number" tb#9278abd5
 off geometry3d:set() -> err error "runtime error: api.geometry3d.set: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch() -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setBatch(nil) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setBatch(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5
+update geometry3d.setBatch(float) -> err error "runtime error: GEOMETRY3D_MISSING: 1.5" tb#9278abd5
+update geometry3d.setBatch(numstr) -> err error "runtime error: GEOMETRY3D_MISSING: 2" tb#9278abd5
+update geometry3d.setBatch(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(true) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setBatch(empty) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(fn) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setBatch(nil, nil) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setBatch(int, int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5
+update geometry3d.setBatch(float, float) -> err error "runtime error: GEOMETRY3D_MISSING: 1.5" tb#9278abd5
+update geometry3d.setBatch(numstr, numstr) -> err error "runtime error: GEOMETRY3D_MISSING: 2" tb#9278abd5
+update geometry3d.setBatch(id, id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(true, true) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setBatch(empty, empty) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(proxy, proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(fn, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setBatch(nil, nil, nil) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setBatch(int, int, int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5
+update geometry3d.setBatch(float, float, float) -> err error "runtime error: GEOMETRY3D_MISSING: 1.5" tb#9278abd5
+update geometry3d.setBatch(numstr, numstr, numstr) -> err error "runtime error: GEOMETRY3D_MISSING: 2" tb#9278abd5
+update geometry3d.setBatch(id, id, id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(true, true, true) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got boolean" tb#9278abd5
+update geometry3d.setBatch(empty, empty, empty) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(proxy, proxy, proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(fn, fn, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got function" tb#9278abd5
+update geometry3d.setBatch(buf) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got buffer" tb#9278abd5
+update geometry3d.setBatch(id, int) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, float) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, numstr) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, true) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got boolean" tb#9278abd5
+update geometry3d.setBatch(id, empty) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(id, proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(id, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got function" tb#9278abd5
+update geometry3d.setBatch(id, buf) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got buffer" tb#9278abd5
+update geometry3d.setBatch(id3) -> err error "runtime error: GEOMETRY3D_MISSING: golden3d" tb#9278abd5
+update geometry3d.setBatch(id3, proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(id, numstr, proxy) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, id, proxy) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, int, int) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+update geometry3d.setBatch(id, proxy, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(proxy, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(empty, fn) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(nil, id) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+update geometry3d.setBatch(numstr, buf) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got buffer" tb#9278abd5
+update geometry3d.setBatch(boom) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(id, boom) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch(boom, boom) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d:setBatch() -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d:setBatch(id) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+update geometry3d.setBatch no call succeeded
+view geometry3d.setBatch() -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(float, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(true, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(nil, nil, nil) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(int, int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(float, float, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(numstr, numstr, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, id, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(true, true, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(empty, empty, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(proxy, proxy, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(fn, fn, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, float) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, numstr) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, true) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, empty) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id3) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id3, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, numstr, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, id, proxy) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, int, int) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(proxy, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(empty, fn) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(nil, id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(numstr, buf) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d.setBatch(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d:setBatch() -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+view geometry3d:setBatch(id) -> err error "runtime error: UI_PURE_VIEW: api.geometry3d.setBatch changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
+off geometry3d.setBatch() -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got nil" tb#9278abd5
+off geometry3d.setBatch(id) -> err error "runtime error: GEOMETRY3D_MISSING: golden" tb#9278abd5
+off geometry3d.setBatch(proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+off geometry3d.setBatch(id, proxy) -> err error "runtime error: api.geometry3d.setBatch: argument 2: expected a string, got table" tb#9278abd5
+off geometry3d.setBatch(boom) -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
+off geometry3d.setBatch(int, int, int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5
+off geometry3d:setBatch() -> err error "runtime error: api.geometry3d.setBatch: argument 1: expected a string, got table" tb#9278abd5
 update geometry3d.setBounds() -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#9278abd5
 update geometry3d.setBounds(nil) -> err error "runtime error: api.geometry3d.setBounds: argument 1: expected a string, got nil" tb#9278abd5
 update geometry3d.setBounds(int) -> err error "runtime error: GEOMETRY3D_MISSING: 3" tb#9278abd5
