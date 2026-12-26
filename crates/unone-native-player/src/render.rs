@@ -10,6 +10,7 @@ mod gpu;
 mod material_samplers;
 mod meshes;
 mod meshes2d;
+mod pace;
 mod particle_overlay;
 mod pipeline;
 mod post;
@@ -22,6 +23,8 @@ mod texture_decode;
 mod textures;
 mod world3d;
 
+use std::collections::BTreeMap;
+
 use unone_engine::{WindowsGpuMemory, WorldSnapshot};
 
 use crate::{Package, asset_groups::AssetGroups, host::SharedWindow, sprite_resources::{Budget, TextureCatalog}};
@@ -29,6 +32,7 @@ use clock::GpuClock;
 use gpu::{FrameTargets, Msaa, clear_color};
 pub use gpu::{Gpu, Target};
 use meshes::Meshes;
+use pace::Pace;
 use particle_overlay::ParticleOverlay;
 use pipeline::PipelineFrame;
 pub(crate) use pipeline::srgb_to_linear;
@@ -44,6 +48,8 @@ type R<T> = Result<T, String>;
 
 /// The most pixels to a point a 3D world is drawn with, as in the Web player.
 const MOST_WORLD_PIXELS: f64 = 2.;
+/// A world that may shrink has one frame of so many timed.
+const PACED_FRAMES: u64 = 4;
 
 pub struct Renderer {
     gpu: Gpu,
@@ -73,11 +79,17 @@ pub struct Renderer {
     is_2d: bool,
     pub(crate) stats: Stats,
     clock: GpuClock,
+    /// Every frame is timed, for a report.
+    timed: bool,
+    /// The times of frames that came back and nobody has asked for yet.
+    gpu_times: Vec<BTreeMap<&'static str, f64>>,
+    pace: Pace,
+    drawn: u64,
 }
 
 impl Renderer {
-    pub async fn new(window: SharedWindow, package: &Package, memory_profile: WindowsGpuMemory, timed: bool) -> R<Self> {
-        Self::with_gpu(Gpu::new(window, memory_profile, timed).await?, package)
+    pub async fn new(window: SharedWindow, package: &Package, memory_profile: WindowsGpuMemory) -> R<Self> {
+        Self::with_gpu(Gpu::new(window, memory_profile).await?, package)
     }
 
     /// Builds the pipelines and package resources on a GPU context that may
@@ -115,7 +127,11 @@ impl Renderer {
         Ok(Self {
             residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
-            clock: GpuClock::new(&gpu.device, &gpu.queue),
+            clock: GpuClock::default(),
+            timed: false,
+            gpu_times: Vec::new(),
+            pace: Pace::default(),
+            drawn: 0,
             gpu,
             targets,
             textures,
@@ -147,16 +163,38 @@ impl Renderer {
         }
     }
 
-    /// How large this frame's scene is drawn. A 3D world on a screen of three pixels to a point is as many again as on
-    /// one of two, and nobody sees them; the UI keeps them all. Projected geometry is drawn over the finished picture
-    /// with the scene's depth, so that needs its full size.
+    /// How large this frame's scene is drawn: a 3D world as large as the game says (`scale` of the scene pass), and on a
+    /// screen of three pixels to a point with the pixels of one of two, since nobody sees the others. The UI keeps them
+    /// all. Projected geometry is drawn over the finished picture with the scene's depth, so that needs its full size.
     fn size_scene(&mut self, s: &WorldSnapshot) {
+        let world = s.camera3d.is_some() && s.projected_world_visible && s.projected_geometry.is_empty();
+        let range = self.scale_range().filter(|_| world);
+        if self.timed || range.is_some_and(|[least, most]| least < most) {
+            self.clock.start(&self.gpu.device, &self.gpu.queue);
+        }
+        // A post chain that runs anyway brings a smaller picture to the surface for nothing.
         let shown_by_post = self.gpu.scene_format != self.gpu.config.format;
-        let fewer = shown_by_post && s.camera3d.is_some() && s.projected_world_visible && s.projected_geometry.is_empty();
-        let share = if fewer { world_share(self.gpu.pixel_ratio()) } else { 1. };
+        let full = if world && shown_by_post { world_share(self.gpu.pixel_ratio()) } else { 1. };
+        let share = full * range.map_or(1., |range| self.pace.scale(range));
         if share != self.gpu.scene_share {
             self.gpu.scene_share = share;
             self.resize_targets();
+        }
+    }
+
+    /// The least and the most of its full size the game has a 3D world drawn at on this screen.
+    fn scale_range(&self) -> Option<[f64; 2]> {
+        self.render_pipeline.map(|frame| on_screen(frame.scale, self.gpu.pixel_ratio()))
+    }
+
+    /// Takes the GPU times that have come back: for a report, and to keep pace.
+    fn take_gpu_times(&mut self) {
+        let frames = self.clock.times(&self.gpu.device);
+        if let Some(range @ [least, most]) = self.scale_range() && least < most && !self.is_2d {
+            frames.iter().filter_map(|frame| frame.get("frame")).for_each(|ms| self.pace.took(*ms, range));
+        }
+        if self.timed {
+            self.gpu_times.extend(frames);
         }
     }
 
@@ -212,8 +250,18 @@ impl Renderer {
     }
 
     /// The GPU times of the frames that came back since the last call (`--gpu-times`), by pass.
-    pub(crate) fn gpu_times(&mut self) -> Vec<std::collections::BTreeMap<&'static str, f64>> {
-        self.clock.times(&self.gpu.device)
+    pub(crate) fn gpu_times(&mut self) -> Vec<BTreeMap<&'static str, f64>> {
+        std::mem::take(&mut self.gpu_times)
+    }
+
+    /// Have every frame timed (`--gpu-times`).
+    pub(crate) fn time_frames(&mut self) {
+        self.timed = true;
+    }
+
+    /// What was drawn last: how large the world, and each visible mesh with its triangles.
+    pub(crate) fn world_report(&self, s: &WorldSnapshot) -> serde_json::Value {
+        serde_json::json!({"size": self.gpu.scene_size(), "meshes": self.scene.mesh_report(s)})
     }
 
     pub(crate) fn gpu_allocator_report(&self) -> Option<serde_json::Value> {
@@ -287,6 +335,8 @@ impl Renderer {
         self.draw(&mut encoder, &view);
         self.gpu.queue.submit([encoder.finish()]);
         self.clock.submitted(&self.gpu.device, &self.gpu.queue);
+        self.take_gpu_times();
+        self.drawn += 1;
         self.residency.submitted(s,self.scene_visible());
         self.stats.submit_ms = started.elapsed().as_secs_f64() * 1000.;
         let started = std::time::Instant::now();
@@ -367,16 +417,11 @@ impl Renderer {
         // Capture redraws this same frame. Report its counts, not a sum of the
         // presentation and capture (the 2D path used to double them).
         self.stats.clear_draws();
-        self.clock.begin();
+        self.clock.begin(self.timed || self.drawn.is_multiple_of(PACED_FRAMES));
         let frame = self.render_pipeline;
-        match self.prepare_post(frame) {
-            Some(scene_view) => {
-                self.draw_scene(encoder, &scene_view);
-                self.post.as_ref().expect("prepare_post returned its scene view").encode(encoder, view, &self.clock);
-            }
-            None => self.draw_scene(encoder, view),
-        }
-        self.finish_frame(encoder, view, frame);
+        let scene_view = self.prepare_post(frame);
+        self.draw_scene(encoder, scene_view.as_ref().unwrap_or(view));
+        self.finish_frame(encoder, view, frame, scene_view.is_some());
     }
 
     /// The view the scene draws into when this frame goes through the post
@@ -387,8 +432,8 @@ impl Renderer {
     fn prepare_post(&mut self, frame: Option<PipelineFrame>) -> Option<wgpu::TextureView> {
         let presentation = frame.is_none() && self.presentation_bloom;
         let settings = frame.map(|frame| frame.post).unwrap_or_default();
-        // A scene in the target's own format is shown as it is; in any other the chain brings it there, with no pass on too.
-        if !presentation && !settings.any() && self.gpu.scene_format == self.gpu.config.format {
+        // A scene in the target's own format and size is shown as it is; any other the chain brings there, with no pass on too.
+        if !presentation && !settings.any() && self.gpu.scene_format == self.gpu.config.format && self.gpu.scene_share == 1. {
             return None;
         }
         let post = self.post.get_or_insert_with(|| new_post(&self.gpu, &self.targets));
@@ -414,28 +459,51 @@ impl Renderer {
     }
 
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)));
-        self.world.draw(encoder, color, self.targets.pass_depth(), &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
-        self.targets.resolve_depth(encoder);
+        // Bringing a picture out of the GPU's own memory costs a phone a good part of drawing it: only what is read again.
+        let keep_depth = self.post.as_ref().is_some_and(PostChain::reads_depth) || self.projected.shows();
+        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)), self.scene.has_sprites());
+        self.world.draw(encoder, color, (self.targets.pass_depth(), keep_depth), &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
+        if keep_depth {
+            self.targets.resolve_depth(encoder);
+        }
     }
 
     /// The sprites into `view`, cleared first on the 2D path.
     fn draw_sprites(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: bool) {
         let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)) } else { wgpu::LoadOp::Load };
         let scene_pass = self.scene_pass_enabled();
-        self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &self.clock, &mut self.stats);
+        self.scene.draw(encoder, self.targets.color(view, load, false), self.targets.pass_depth(), &self.textures, scene_pass, &self.clock, &mut self.stats);
     }
 
-    /// Projected geometry, the UI and the particles over it, over the finished
-    /// scene.
-    fn finish_frame(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, frame: Option<PipelineFrame>) {
-        if frame.is_none_or(|frame| frame.projected) {
+    /// The post chain, then projected geometry, the UI and the particles over it. The UI is drawn in the chain's last pass
+    /// where nothing comes between, so that the picture leaves the GPU once.
+    fn finish_frame(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, frame: Option<PipelineFrame>, post: bool) {
+        let post = self.post.as_ref().filter(|_| post);
+        let ui = frame.is_none_or(|frame| frame.ui) && self.ui.shows();
+        let particles = self.overlay.draw_calls();
+        self.stats.draws += u64::from(ui) + particles;
+        let over = |mut pass: wgpu::RenderPass<'_>| {
+            if ui {
+                self.ui.draw(&mut pass);
+            }
+            self.overlay.draw(&mut pass);
+        };
+        let projected = frame.is_none_or(|frame| frame.projected) && self.projected.shows();
+        if let Some(post) = post {
+            let pass = post.encode(encoder, view, &self.clock);
+            if !projected {
+                over(pass);
+                return;
+            }
+        }
+        if projected {
             self.projected.draw(encoder,view,&self.targets.depth,self.is_2d,self.gpu.config.width,self.gpu.config.height);
             self.stats.draws+=self.projected.draws;self.stats.triangles+=self.projected.triangles;
             self.stats.submitted+=self.projected.draws;
         }
-        if frame.is_none_or(|frame| frame.ui) && self.ui.draw(encoder,view,self.clock.pass("ui")){self.stats.draws+=1;}
-        self.stats.draws+=self.overlay.draw(encoder,view,&self.clock);
+        if ui || particles > 0 {
+            over(crate::ui::Surface::over(encoder, view, self.clock.pass("ui")));
+        }
     }
 
     /// Whether this frame runs the scene pass: always without a declared
@@ -454,6 +522,11 @@ impl Renderer {
 /// How large a 3D world is drawn on a screen of so many pixels to a point, of the screen.
 fn world_share(pixel_ratio: f64) -> f64 {
     (MOST_WORLD_PIXELS / pixel_ratio).min(1.)
+}
+
+/// A game's own share leaves every point a pixel: a phone's three to a point can do with fewer, a monitor's one cannot.
+fn on_screen([least, most]: [f64; 2], pixel_ratio: f64) -> [f64; 2] {
+    [least, most.max(1. / pixel_ratio.clamp(1., MOST_WORLD_PIXELS))]
 }
 
 fn sizes(gpu: &Gpu) -> Sizes {
@@ -479,5 +552,10 @@ mod tests {
     #[test]
     fn a_world_has_two_pixels_to_a_point_at_most() {
         assert_eq!([1., 2., 4.].map(super::world_share), [1., 1., 0.5]);
+    }
+
+    #[test]
+    fn a_games_own_scale_leaves_every_point_a_pixel() {
+        assert_eq!([1., 1.6, 2., 3.].map(|ratio| super::on_screen([0.25, 0.5], ratio)), [[0.25, 1.], [0.25, 0.625], [0.25, 0.5], [0.25, 0.5]]);
     }
 }

@@ -161,6 +161,7 @@ impl App {
             "draw_calls_last_frame": r.map(|r| r.stats.draws),
             "upload_bytes_last_frame": r.map(|r| r.stats.uploaded),
             "mesh_triangles_last_frame": r.map(|r| r.stats.triangles),
+            "world_last_frame": r.map(|r| r.world_report(&self.snapshot)),
             "lod_instances_last_frame": r.map(|r| r.stats.lod_counts),
             "presentation_batches": r.map(|r| r.presentation_report(&self.snapshot)),
             "projected_buffer_bytes_last_frame": r.map(|r| r.projected_buffer_bytes()),

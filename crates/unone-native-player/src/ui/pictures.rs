@@ -287,7 +287,8 @@ mod tests {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: u64::from(row * h),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(surface.draw(&mut encoder, &target.create_view(&Default::default()), None));
+        assert!(surface.shows());
+        surface.draw(&mut Surface::over(&mut encoder, &target.create_view(&Default::default()), None));
         encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } }, size);
         queue.submit([encoder.finish()]);

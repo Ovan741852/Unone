@@ -117,6 +117,8 @@ impl Projected {
             self.records.insert(id.clone(),record);
         }Ok(())
     }
+    /// Whether there is anything to draw.
+    pub fn shows(&self)->bool {!self.order.is_empty()}
     pub fn draw(&mut self,encoder:&mut wgpu::CommandEncoder,view:&wgpu::TextureView,depth:&wgpu::TextureView,clear_depth:bool,width:u32,height:u32) {
         self.draws=0;self.triangles=0;if self.order.is_empty() {return;}
         let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor {label:Some("projected-passthrough"),

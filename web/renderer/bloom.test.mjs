@@ -4,13 +4,13 @@ import * as THREE from '../vendor/three/three.core.js';
 import {createBloom,bloomMeasurementMode,normalizePostProcessing} from './bloom.js';
 import {createThreeRenderer} from './three.js';
 
-function fixture({timerAvailable=true,postprocessing}={}){
+function fixture({timerAvailable=true,postprocessing,size=[1,1]}={}){
   let ready=false,id=0,disjoint=false;const draws=[],states=[],deleted=[];
   const timer={TIME_ELAPSED_EXT:1,GPU_DISJOINT_EXT:2};
   const gl={QUERY_RESULT_AVAILABLE:3,QUERY_RESULT:4,getExtension:n=>n==='EXT_disjoint_timer_query_webgl2'&&timerAvailable?timer:null,getParameter:()=>disjoint,
     createQuery:()=>({id:++id}),beginQuery(){},endQuery(){},deleteQuery:q=>deleted.push(q.id),
     getQueryParameter:(q,p)=>p===3?ready:q.id*1e6};
-  const renderer={toneMapping:THREE.NoToneMapping,toneMappingExposure:1,getContext:()=>gl,getDrawingBufferSize:v=>v.set(1,1),setRenderTarget(){},render:s=>{draws.push(s.children?.[0]?.material);states.push({toneMapping:renderer.toneMapping,exposure:renderer.toneMappingExposure});}};
+  const renderer={toneMapping:THREE.NoToneMapping,toneMappingExposure:1,getContext:()=>gl,getDrawingBufferSize:v=>v.set(...size),setRenderTarget(){},render:s=>{draws.push(s.children?.[0]?.material);states.push({toneMapping:renderer.toneMapping,exposure:renderer.toneMappingExposure});}};
   return {bloom:createBloom(THREE,renderer,postprocessing),renderer,draws,states,deleted,ready:()=>ready=true,disjoint:value=>disjoint=value,queries:()=>id};
 }
 function assertNoGpuSamples(metrics){
@@ -53,6 +53,18 @@ test('overlay state changes apply next frame without relabelling the in-flight G
   const f=fixture(),camera=new THREE.PerspectiveCamera();f.bloom.setEnabled(false);
   f.bloom.draw({},camera,()=>{f.bloom.setAO(true);f.bloom.setEnabled(true);});
   f.ready();f.bloom.draw({},camera);assert.equal(f.bloom.metrics().gpu_off.median_ms,1);
+});
+
+test('a scaled scene pass draws a smaller world, and only its last reader fills the canvas',()=>{
+  const f=fixture({timerAvailable:false,size:[800,400]}),camera=new THREE.PerspectiveCamera(),off={on:false};
+  const frame=scale=>({ids:['scene','ui'],scene:true,scale,ao:off,fog:off,bloom:off,grade:off,vignette:off,tone:null,fxaa:false});
+  assert.equal(f.bloom.active(frame(1)),false);assert.equal(f.bloom.active(frame(.75)),true);
+  f.bloom.draw({},camera,undefined,frame(.75));
+  assert.deepEqual(f.bloom.metrics().scene_target_size,[600,300]);
+  assert.deepEqual(f.draws.at(-1).uniforms.pixels.value.toArray(),[1/600,1/300]);
+  f.bloom.draw({},camera,undefined,frame(.5));
+  assert.deepEqual(f.bloom.metrics().scene_target_size,[400,200]);
+  const before=f.draws.length;f.bloom.draw({},camera,undefined,frame(1));assert.equal(f.draws.length-before,1);
 });
 
 test('postprocessing rejects unknown, nonfinite and out-of-range settings before GPU allocation',async()=>{

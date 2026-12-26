@@ -22,6 +22,8 @@ pub(super) struct PostChain {
     look: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     look_layout: wgpu::BindGroupLayout,
+    /// One texel, bound where no depth is read.
+    no_depth: wgpu::TextureView,
     extract_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
@@ -49,6 +51,8 @@ struct PostTargets {
     blur_v_group: wgpu::BindGroup,
     composite_group: wgpu::BindGroup,
     look_group: wgpu::BindGroup,
+    /// Without the scene's depth, for a look that does not read it.
+    flat_look_group: wgpu::BindGroup,
     fxaa_group: wgpu::BindGroup,
 }
 
@@ -197,6 +201,14 @@ impl PostChain {
         let bright_b_view = Self::texture(device, "native-bloom-bright-b", bright_width, bright_height, glow_format);
         let [width, height] = sizes.surface;
         let post_view = Self::texture(device, "native-post-composite", width, height, self.surface_format);
+        let look_group = |depth| device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("native-post-look-bindings"),
+            layout: &self.look_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
+                wgpu::BindGroupEntry { binding: 1, resource: self.look.as_entire_binding() },
+            ],
+        });
         let group = |image, bloom, params, label| Self::bind_group(device, &self.layout, image, bloom, &self.sampler, params, label);
         PostTargets {
             extract_group: group(&scene_view, &scene_view, &self.params_extract, "native-bloom-extract-bindings"),
@@ -204,20 +216,8 @@ impl PostChain {
             blur_v_group: group(&bright_b_view, &bright_b_view, &self.params_blur_v, "native-bloom-blur-v-bindings"),
             composite_group: group(&scene_view, &bright_a_view, &self.params_composite, "native-bloom-composite-bindings"),
             fxaa_group: group(&post_view, &post_view, &self.params_fxaa, "native-fxaa-bindings"),
-            look_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("native-post-look-bindings"),
-                layout: &self.look_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.look.as_entire_binding(),
-                    },
-                ],
-            }),
+            look_group: look_group(depth),
+            flat_look_group: look_group(&self.no_depth),
             scene_view,
             bright_a_view,
             bright_b_view,
@@ -317,6 +317,7 @@ impl PostChain {
             targets: None,
             layout,
             look_layout,
+            no_depth: super::gpu::depth(device, [1, 1]),
             sampler,
             settings: None,
             look_values: [0.; LOOK_FLOATS],
@@ -374,14 +375,20 @@ impl PostChain {
         }
     }
 
-    fn fullscreen(
-        encoder: &mut wgpu::CommandEncoder,
+    /// Whether the passes read the scene's depth.
+    pub(super) fn reads_depth(&self) -> bool {
+        self.settings.is_some_and(|post| post.ao.is_some() || post.fog.is_some())
+    }
+
+    /// One pass over the whole target. It is returned open, so that more can be drawn over it.
+    fn fullscreen<'a>(
+        encoder: &'a mut wgpu::CommandEncoder,
         label: &'static str,
         target: &wgpu::TextureView,
         pipeline: &wgpu::RenderPipeline,
         groups: &[&wgpu::BindGroup],
         clock: &GpuClock,
-    ) {
+    ) -> wgpu::RenderPass<'a> {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -403,9 +410,11 @@ impl PostChain {
             pass.set_bind_group(index as u32, *group, &[]);
         }
         pass.draw(0..3, 0..1);
+        pass
     }
 
-    pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, clock: &GpuClock) {
+    /// Draws the finished picture into `target`; the last pass is returned open for what goes over it.
+    pub(super) fn encode<'a>(&self, encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView, clock: &GpuClock) -> wgpu::RenderPass<'a> {
         let t = self.sized();
         // Presentation Bloom (no declared pipeline) always runs the glow.
         if self.settings.is_none_or(|post| post.bloom.is_some()) {
@@ -415,11 +424,13 @@ impl PostChain {
             Self::fullscreen(encoder, "native-bloom-blur-vertical", &t.bright_a_view, &self.blur_pipeline, &[&t.blur_v_group], clock);
         }
         let antialias = self.settings.is_some_and(|post| post.fxaa);
-        let composite_target = if antialias { &t.post_view } else { target };
-        Self::fullscreen(encoder, "native-bloom-composite", composite_target, &self.composite_pipeline, &[&t.composite_group, &t.look_group], clock);
-        if antialias {
-            Self::fullscreen(encoder, "native-fxaa", target, &self.fxaa_pipeline, &[&t.fxaa_group], clock);
+        let look = if self.reads_depth() { &t.look_group } else { &t.flat_look_group };
+        let composite = [&t.composite_group, look];
+        if !antialias {
+            return Self::fullscreen(encoder, "native-bloom-composite", target, &self.composite_pipeline, &composite, clock);
         }
+        Self::fullscreen(encoder, "native-bloom-composite", &t.post_view, &self.composite_pipeline, &composite, clock);
+        Self::fullscreen(encoder, "native-fxaa", target, &self.fxaa_pipeline, &[&t.fxaa_group], clock)
     }
 }
 

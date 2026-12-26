@@ -455,29 +455,30 @@ impl Surface {
             self.upload_bytes += bytes.len() as u64;
         }
     }
-    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>) -> bool {
-        if !self.visible || self.runs.is_empty() {
-            return false;
-        }
-        let (Some(buffer), Some(Atlas { texture: atlas, .. })) = (&self.instances, &self.atlas) else {
-            return false;
-        };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    /// A pass that draws over the picture in `view`.
+    pub fn over<'a>(encoder: &'a mut wgpu::CommandEncoder, view: &wgpu::TextureView, timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ui"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
-            depth_stencil_attachment: None,
             timestamp_writes,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+            ..Default::default()
+        })
+    }
+
+    /// Whether there is anything to draw.
+    pub fn shows(&self) -> bool {
+        self.visible && !self.runs.is_empty() && self.instances.is_some() && self.atlas.is_some()
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let (true, Some(buffer), Some(Atlas { texture: atlas, .. })) = (self.shows(), &self.instances, &self.atlas) else {
+            return;
+        };
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..));
         for run in &self.runs {
@@ -490,7 +491,6 @@ impl Surface {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..6, run.first..run.first + run.count);
         }
-        true
     }
 }
 

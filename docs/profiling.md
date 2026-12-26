@@ -1206,11 +1206,21 @@ An Apple M4 has the same kind of GPU as an iPhone and is about four times as
 fast, so what it saves the phone saves too. Compare runs of the same input and
 the same frames. Nothing else should use the GPU meanwhile.
 
+To see where it goes, take the same fight at several `--pixel-ratio`s: what
+does not shrink with the pixels are the vertices. `world_last_frame` in the
+report has the size the world was drawn at and every visible mesh with its
+triangles, those with the most first, so it says which one a
+[simpler version](geometry3d.md#simpler-copies-far-away) would help, and how
+many copies of each level were drawn. `--capture-dir <new-directory>
+--capture-frame 150` keeps a picture of that frame alone, to compare two builds.
+
 What the player does by itself:
 
 - It draws a 3D world with at most two pixels to a point, as the Web player
   does, and the UI with all the screen has. A game whose post chain is off, or
   that uses projected geometry, is drawn at the screen's full size.
+  [`scale` and `min_scale`](render-pipeline.md#a-smaller-world) draw it smaller
+  still, always or only while the GPU cannot keep up.
 - Only a cutout material can drop a pixel (`discard`). Any other opaque one is
   shaded once for each pixel, however many surfaces lie behind it.
 - When a frame needs several ticks to catch up, `api.application.presenting()`

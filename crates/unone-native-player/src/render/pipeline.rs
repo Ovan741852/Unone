@@ -88,6 +88,8 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct PipelineFrame {
     pub(super) scene: bool,
+    /// The least and the most of its full size a 3D world is drawn at.
+    pub(super) scale: [f64; 2],
     pub(super) post: PostSettings,
     pub(super) projected: bool,
     pub(super) ui: bool,
@@ -113,6 +115,10 @@ impl PipelineFrame {
         let aces = text("tonemap", "mode").as_deref() == Some("aces");
         Self {
             scene: enabled("scene"),
+            scale: {
+                let most = number("scene", "scale", 1.);
+                [number("scene", "min_scale", most).min(most), most].map(f64::from)
+            },
             post: PostSettings {
                 ao: enabled("ao").then(|| number("ao", "strength", 1.7)),
                 fog: enabled("fog").then(|| Fog {
@@ -144,7 +150,8 @@ impl PipelineFrame {
     }
 }
 
-/// Whether the project declares a post pass, on or off: one that is off may be turned on later.
+/// Whether the project declares a post pass, on or off (one that is off may be turned on later), or a smaller world,
+/// which the post chain brings to the surface's size.
 pub(super) fn declares_post(package: &crate::Package) -> bool {
     #[derive(serde::Deserialize)]
     struct Project {
@@ -158,7 +165,8 @@ pub(super) fn declares_post(package: &crate::Package) -> bool {
     let project = package.get("content/project.json").ok().and_then(|bytes| serde_json::from_slice::<Project>(bytes).ok());
     project.and_then(|project| project.config.render_pipeline).is_some_and(|mut pipeline| {
         pipeline.passes.iter_mut().for_each(|pass| pass.enabled = true);
-        PipelineFrame::from_snapshot(&pipeline).post.any()
+        let frame = PipelineFrame::from_snapshot(&pipeline);
+        frame.post.any() || frame.scale[0] < 1.
     })
 }
 
@@ -173,6 +181,7 @@ mod tests {
         let pipeline = |passes: serde_json::Value| serde_json::json!({"render_pipeline": {"version": 1, "passes": passes}});
         assert!(!declares(serde_json::json!({})));
         assert!(!declares(pipeline(serde_json::json!([{"id": "scene", "kind": "scene"}, {"id": "ui", "kind": "ui"}]))));
+        assert!(declares(pipeline(serde_json::json!([{"id": "scene", "kind": "scene", "params": {"min_scale": 0.5}}]))));
         assert!(declares(pipeline(serde_json::json!([{"id": "scene", "kind": "scene"}, {"id": "glow", "kind": "bloom", "enabled": false}]))));
     }
 

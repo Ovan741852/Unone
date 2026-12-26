@@ -134,16 +134,14 @@ pub struct Gpu {
     pub(super) config: wgpu::SurfaceConfiguration,
     /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
     pub(super) scene_format: wgpu::TextureFormat,
-    /// How large the scene is drawn, of the surface: less than 1 only with a post chain after it, which brings it to
-    /// the surface's size.
+    /// How large the scene is drawn, of the surface: with less than 1 a post chain brings it to the surface's size.
     pub(super) scene_share: f64,
     /// The adapter's description, for reports.
     pub(super) name: String,
     pub(super) memory_profile: WindowsGpuMemory,
 }
 impl Gpu {
-    /// `timed`: the frames' passes are to be timed, where the adapter can (GpuClock).
-    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory, timed: bool) -> R<Self> {
+    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
         let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
@@ -161,7 +159,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("Unone native player"),
-                required_features: crate::ktx2::features(&adapter) | if timed { adapter.features() & GpuClock::FEATURE } else { wgpu::Features::empty() },
+                required_features: crate::ktx2::features(&adapter) | adapter.features() & GpuClock::FEATURE,
                 required_limits: wgpu::Limits::downlevel_defaults()
                     .using_resolution(adapter.limits()),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
@@ -247,7 +245,7 @@ pub struct Target<'a> {
     pub surface: &'a wgpu::Surface<'static>,
     pub config: &'a wgpu::SurfaceConfiguration,
 }
-fn depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
+pub(super) fn depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -300,13 +298,13 @@ impl FrameTargets {
     }
 
     /// A colour attachment that ends in `view`. MSAA draws into its
-    /// multisampled target and resolves to view.
-    pub(super) fn color<'a>(&'a self, view: &'a wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPassColorAttachment<'a> {
+    /// multisampled target and resolves to view; only `more` to draw into it keeps that target.
+    pub(super) fn color<'a>(&'a self, view: &'a wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>, more: bool) -> wgpu::RenderPassColorAttachment<'a> {
         wgpu::RenderPassColorAttachment {
             view: self.msaa.as_ref().map_or(view, |msaa| &msaa.color),
             depth_slice: None,
             resolve_target: self.msaa.as_ref().map(|_| view),
-            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations { load, store: if more || self.msaa.is_none() { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard } },
         }
     }
 

@@ -107,6 +107,10 @@ impl Scene2d {
         !self.items.is_empty()
     }
 
+    pub(super) fn mesh_report(&self, s: &WorldSnapshot) -> serde_json::Value {
+        self.meshes.report(s)
+    }
+
     /// Whether small copies of meshes are drawn simpler.
     pub(super) fn set_levels(&mut self, enabled: bool) {
         self.meshes.levels = enabled;

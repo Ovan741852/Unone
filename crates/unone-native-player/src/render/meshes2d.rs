@@ -163,6 +163,17 @@ impl Meshes2d {
             pass.draw_indexed(triangles, 0, copies);
         }
     }
+
+    /// What each visible mesh last drew, those with the most triangles first.
+    pub(super) fn report(&self, s: &WorldSnapshot) -> serde_json::Value {
+        let mut rows: Vec<_> = self.meshes.iter().filter(|(id, _)| s.geometry3d.get(*id).is_some_and(|mesh| mesh.visible)).map(|(id, mesh)| {
+            let levels: Vec<_> = mesh.copies_by_level().map(|(level, copies)| (level, copies.len(), mesh.index_ranges[level].len() / 3)).collect();
+            (levels.iter().map(|(_, copies, triangles)| copies * triangles).sum::<usize>(), id, levels)
+        }).filter(|(triangles, ..)| *triangles > 0).collect();
+        rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+        rows.iter().map(|(triangles, id, levels)| serde_json::json!({"id": id, "triangles": triangles, "levels": levels.iter()
+            .map(|(level, copies, triangles)| serde_json::json!({"level": level, "copies": copies, "triangles": triangles})).collect::<Vec<_>>()})).collect()
+    }
 }
 
 impl Mesh {

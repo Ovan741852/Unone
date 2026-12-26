@@ -265,7 +265,7 @@ impl World3d {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         color: wgpu::RenderPassColorAttachment<'_>,
-        depth: &wgpu::TextureView,
+        (depth, keep_depth): (&wgpu::TextureView, bool),
         scene: &Scene2d,
         scene_visible: bool,
         clock: &GpuClock,
@@ -282,7 +282,7 @@ impl World3d {
                 view: depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.),
-                    store: wgpu::StoreOp::Store,
+                    store: if keep_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
                 }),
                 stencil_ops: None,
             }),

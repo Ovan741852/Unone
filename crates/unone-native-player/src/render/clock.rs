@@ -21,8 +21,8 @@ struct Timer {
     resolved: wgpu::Buffer,
     /// Nanoseconds of one tick.
     period: f64,
-    /// This frame's passes, in the order they began.
-    passes: RefCell<Vec<&'static str>>,
+    /// This frame's passes, in the order they began; None when it is not timed.
+    passes: RefCell<Option<Vec<&'static str>>>,
     under_way: Vec<Frame>,
     idle: Vec<wgpu::Buffer>,
 }
@@ -37,8 +37,11 @@ impl GpuClock {
     pub(super) const FEATURE: wgpu::Features = wgpu::Features::TIMESTAMP_QUERY;
 
     /// Runs when the device was made with `FEATURE`.
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let timer = device.features().contains(Self::FEATURE).then(|| Timer {
+    pub(super) fn start(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.timer.is_some() {
+            return;
+        }
+        self.timer = device.features().contains(Self::FEATURE).then(|| Timer {
             queries: device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("pass times"), ty: wgpu::QueryType::Timestamp, count: PASSES * 2 }),
             resolved: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("pass times"), size: BYTES, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }),
@@ -47,13 +50,12 @@ impl GpuClock {
             under_way: Vec::new(),
             idle: Vec::new(),
         });
-        Self { timer }
     }
 
-    /// A frame starts: whatever was drawn and never closed (a capture) is not part of it.
-    pub(super) fn begin(&self) {
+    /// A frame starts, `timed` or not: whatever was drawn and never closed (a capture) is not part of it.
+    pub(super) fn begin(&self, timed: bool) {
         if let Some(timer) = &self.timer {
-            timer.passes.borrow_mut().clear();
+            *timer.passes.borrow_mut() = timed.then(Vec::new);
         }
     }
 
@@ -61,6 +63,7 @@ impl GpuClock {
     pub(super) fn pass(&self, name: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
         let timer = self.timer.as_ref()?;
         let mut passes = timer.passes.borrow_mut();
+        let passes = passes.as_mut()?;
         let at = passes.len() as u32 * 2;
         if at >= PASSES * 2 {
             return None;
@@ -73,7 +76,7 @@ impl GpuClock {
     /// the last pass has not ended yet on Metal.
     pub(super) fn submitted(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let Some(timer) = &mut self.timer else { return };
-        let passes = timer.passes.take();
+        let passes = timer.passes.take().unwrap_or_default();
         if passes.is_empty() || timer.under_way.len() >= UNDER_WAY {
             return;
         }

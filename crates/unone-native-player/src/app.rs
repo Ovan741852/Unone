@@ -269,6 +269,9 @@ impl App {
             return Err("WINDOWS_GPU_MEMORY_MISMATCH: startup and game device settings differ".into());
         }
         renderer.set_lod_enabled(!self.settings.disable_lod);
+        if self.settings.gpu_times {
+            renderer.time_frames();
+        }
         let size = window.inner_size();
         replay::update_runtime_viewport(&mut self.runtime, self.input_replay.is_some(), size.width, size.height)?;
         self.snapshot = self.runtime.observe();

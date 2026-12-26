@@ -39,7 +39,7 @@ impl App {
             }
             let window = event_loop.create_window(attributes)?;
             let renderer =
-                pollster::block_on(render::Renderer::new(window.clone(), &self.package, self.gpu_memory, self.settings.gpu_times))?;
+                pollster::block_on(render::Renderer::new(window.clone(), &self.package, self.gpu_memory))?;
             Ok((window, renderer))
         })();
         match result.and_then(|(window, renderer)| self.adopt(window, renderer)) {
@@ -381,7 +381,7 @@ impl App {
             }
         }
     }
-    /// Save this frame to --capture-dir, at most every 0.1 s of wall time.
+    /// Save this frame to --capture-dir: the one --capture-frame names, or one every 0.1 s of wall time.
     fn capture_frame(&mut self) -> R<()> {
         let Some(dir) = &self.settings.capture_dir else {
             return Ok(());
@@ -389,7 +389,8 @@ impl App {
         let now = Instant::now();
         let start = *self.capture_start.get_or_insert(now);
         let time = now.duration_since(start).as_secs_f64();
-        if self.captures.last().is_some_and(|(_, t)| time - *t < 0.1) {
+        let only = self.settings.capture_frame;
+        if if only > 0 { self.drawn != only } else { self.captures.last().is_some_and(|(_, t)| time - *t < 0.1) } {
             return Ok(());
         }
         if self.captures.is_empty() {

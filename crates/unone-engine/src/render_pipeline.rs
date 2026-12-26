@@ -21,9 +21,12 @@ pub struct RenderPassGuide {
 pub const RENDER_PASS_GUIDE: &[RenderPassGuide] = &[
     RenderPassGuide {
         kind: "scene",
-        summary: "The world: sprites, meshes, instances, heightfields and particles. Required and first.",
-        params: "none",
-        keywords: &["scene", "world", "場景"],
+        summary: "The world: sprites, meshes, instances, heightfields and particles. Required and first. A 3D world can be drawn smaller than the screen, always or while the GPU cannot keep up; the UI stays sharp.",
+        params: "scale [0.25,1] (1), min_scale [0.25,scale] (scale)",
+        keywords: &[
+            "scene", "world", "render scale", "resolution", "downscale", "upscale", "dynamic resolution", "slow gpu", "heat", "場景",
+            "解析度", "降解析度", "動態解析度", "發燙",
+        ],
     },
     RenderPassGuide {
         kind: "ao",
@@ -90,6 +93,8 @@ pub const RENDER_PASS_GUIDE: &[RenderPassGuide] = &[
 /// The order passes must be declared in, as people read it in errors.
 const ORDER: &str = "scene, then ao, fog, bloom, tonemap, grade, vignette, fxaa, then extensions, then projected, then ui";
 const MAX_PASSES: usize = 32;
+/// The smallest a 3D world is drawn, of its full width and height.
+const MIN_SCENE_SCALE: f64 = 0.25;
 const MAX_EXTENSION_PARAMS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,7 +200,8 @@ fn builtin_params(kind: &str) -> Option<&'static [&'static str]> {
         "tonemap" => &["mode", "exposure"],
         "grade" => &["saturation", "contrast", "brightness", "tint"],
         "vignette" => &["strength", "radius", "softness", "color"],
-        "scene" | "fxaa" | "projected" | "ui" => &[],
+        "scene" => &["scale", "min_scale"],
+        "fxaa" | "projected" | "ui" => &[],
         _ => return None,
     })
 }
@@ -226,6 +232,10 @@ fn extension_params(pass: &RenderPass) -> Result<(), String> {
 /// The ranges and modes of a built-in pass's params.
 fn builtin_values(pass: &RenderPass) -> Result<(), String> {
     match pass.kind.as_str() {
+        "scene" => {
+            number(pass, "scale", MIN_SCENE_SCALE, 1.0, false)?;
+            number(pass, "min_scale", MIN_SCENE_SCALE, number_or(pass, "scale", 1.0), false)
+        }
         "ao" => number(pass, "strength", 0.0, 4.0, false),
         "bloom" => number(pass, "threshold", 0.0, 16.0, false).and_then(|()| number(pass, "strength", 0.0, 4.0, false)),
         "tonemap" => {
@@ -358,7 +368,7 @@ mod tests {
     fn order_kinds_and_params_follow_the_contract() {
         assert!(
             pipeline(serde_json::json!([
-                {"id": "world", "kind": "scene"},
+                {"id": "world", "kind": "scene", "params": {"scale": 0.8, "min_scale": 0.5}},
                 {"id": "ao", "kind": "ao", "params": {"strength": 1.2}},
                 {"id": "haze", "kind": "fog", "params": {"mode": "linear", "color": "#9AB0c8", "start": 10, "end": 80}},
                 {"id": "glow", "kind": "bloom", "params": {"threshold": 0.8, "strength": 1.0}},
@@ -374,6 +384,8 @@ mod tests {
         );
         let cases = [
             (serde_json::json!([{"id": "glow", "kind": "bloom"}]), "first pass"),
+            (serde_json::json!([{"id": "w", "kind": "scene", "params": {"scale": 1.5}}]), "scale must be"),
+            (serde_json::json!([{"id": "w", "kind": "scene", "params": {"scale": 0.7, "min_scale": 0.8}}]), "min_scale must be"),
             (
                 serde_json::json!([{"id": "w", "kind": "scene"}, {"id": "t", "kind": "tonemap"}, {"id": "b", "kind": "bloom"}]),
                 "out of order",

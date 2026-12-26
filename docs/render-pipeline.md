@@ -38,7 +38,7 @@ current state, including every `setPass`, is published in the snapshot as
 
 | Kind | Params (default) | What it does |
 |---|---|---|
-| `scene` | none | The world: sprites, meshes, instances, heightfields, particles. Required and first; disabled clears instead. |
+| `scene` | `scale` [0.25,1] (1), `min_scale` [0.25,`scale`] (`scale`) | The world: sprites, meshes, instances, heightfields, particles. Required and first; disabled clears instead. The params: [A smaller world](#a-smaller-world). |
 | `ao` | `strength` [0,4] (1.7) | Depth-based ambient occlusion. |
 | `fog` | `mode` `"exp2"`/`"linear"` ("exp2"), `color` `"#rrggbb"` ("#c8d0dc"), `density` [0,10] (0.02), `start` [0,1e6] (0), `end` > start (100) | Fog by view depth. exp2: `1 - exp(-(density * max(depth - start, 0))^2)`; linear: 0 at `start` to 1 at `end`. Pixels with no geometry (the background) stay clear. |
 | `bloom` | `threshold` [0,16] (0.55), `strength` [0,4] (0.75) | Quarter-resolution bloom. |
@@ -55,6 +55,36 @@ Order is fixed by stage: `scene`, then `ao`, `fog`, `bloom`, `tonemap`,
 any pass may be omitted except `scene`. `setPass` changes `enabled` and merges
 `params`; it cannot add, remove or reorder passes. An invalid change fails
 (`RENDER_PIPELINE_INVALID`, `RENDER_PASS_UNKNOWN`) and leaves the pass as it was.
+
+## A smaller world
+
+A 3D world costs a GPU as much as it has pixels, and a phone that draws many of
+them grows hot. The `scene` pass can draw it smaller and have it enlarged to the
+screen; the UI, projected geometry and particles over the UI keep every pixel:
+
+```json
+{"id": "world", "kind": "scene", "params": {"scale": 0.875, "min_scale": 0.625}}
+```
+
+`scale` is the share of its full width and height it is drawn at: 0.75 is a
+little over half the pixels. It never leaves a point less than a pixel, so the
+same value makes a phone's world smaller and leaves it as it is on a monitor
+with one pixel to a point. `min_scale` lets a player go down to that while its
+GPU cannot keep up 60 frames a second, on any screen, and back up once there is room. It
+changes the size at most about once a second and never touches the simulation.
+Only a native player whose GPU can time its frames does so; any other, the Web
+too, stays at `scale`.
+
+Both can change while the game plays (`api.render.setPass("world", {params =
+{scale = 0.75}})`), for instance from a graphics setting; every new size makes
+the targets anew, so it is not for an animation. They do nothing in a 2D scene,
+nor, in a native player, while projected geometry is shown. Full size is at most
+two pixels to a point: what a screen of three has more is not seen.
+
+Which size does: compare pictures at the player's own size. What suffers first
+are lines a pixel or two wide. `world_last_frame.size` in a native player's
+report and `scene_target_size` in the Web renderer's metrics say how large the
+world was drawn.
 
 ## Extension passes (Web)
 
@@ -81,8 +111,8 @@ export function createPass({THREE, renderer, id, params}) {
 }
 ```
 
-`depth` is the depth texture of the world as the `scene` pass drew it, at the
-picture's own size, and `inverseProjection` the matrix from clip space back to
+`depth` is the depth texture of the world as the `scene` pass drew it, as large
+as `scene` (smaller than `width` by `height` with a `scale`), and `inverseProjection` the matrix from clip space back to
 the camera's: with them a pass can draw outlines or blur by distance. What does
 not write depth (particles, transparent sprites) is not in it.
 

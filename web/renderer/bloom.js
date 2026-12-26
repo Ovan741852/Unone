@@ -22,7 +22,7 @@ export function normalizePostProcessing(value) {
 export function createBloom(THREE,renderer,settings) {
   const postprocessing=normalizePostProcessing(settings);
   const gl=renderer.getContext(),timer=createBloomTimer(gl,renderer.domElement??gl.canvas);
-  let enabled=true, aoEnabled=false,width=0,height=0,disposed=false,lastPipeline=null,targetReleases=0;
+  let enabled=true, aoEnabled=false,width=0,height=0,share=1,disposed=false,lastPipeline=null,targetReleases=0;
   const hdr=Boolean(gl.getExtension('EXT_color_buffer_float'));
   const target=()=>new THREE.WebGLRenderTarget(1,1,{type:hdr?THREE.HalfFloatType:THREE.UnsignedByteType,depthBuffer:false});
   const base=target(),a=target(),b=target(),chain=[target(),target()];base.depthBuffer=true;
@@ -126,7 +126,7 @@ export function createBloom(THREE,renderer,settings) {
   // last one writes the screen. They get a full-screen helper and their params.
   function active(pipeline){
     const bloomOn=pipeline?pipeline.bloom.on:enabled,aoOn=pipeline?pipeline.ao.on:aoEnabled,tone=pipeline?pipeline.tone:configuredTone;
-    return Boolean(bloomOn||aoOn||tone||pipeline?.fog?.on||pipeline?.grade?.on||pipeline?.vignette?.on||pipeline?.fxaa||(pipeline?.extensions??[]).length);
+    return Boolean(bloomOn||aoOn||tone||pipeline?.fog?.on||pipeline?.grade?.on||pipeline?.vignette?.on||pipeline?.fxaa||pipeline?.scale<1||(pipeline?.extensions??[]).length);
   }
   // Presentation can disable every post-processing pass for a scene (for
   // example a UI-only town) and enable it again later. Reset to 1x1 rather
@@ -198,10 +198,14 @@ export function createBloom(THREE,renderer,settings) {
       if(active(pipeline)) {
         const size=renderer.getDrawingBufferSize(new THREE.Vector2());
         size.x=Math.max(1,size.x);size.y=Math.max(1,size.y);
-        if(width!==size.x||height!==size.y){width=size.x;height=size.y;base.setSize(width,height);a.setSize(Math.max(1,Math.ceil(width/4)),Math.max(1,Math.ceil(height/4)));b.setSize(a.width,a.height);chain[0].setSize(width,height);chain[1].setSize(width,height);}
+        // The world may be smaller than the picture (the scene pass's scale); the last pass that reads it brings it there.
+        const scale=pipeline?.scale??1;
+        if(width!==size.x||height!==size.y||share!==scale){
+          width=size.x;height=size.y;share=scale;base.setSize(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
+          a.setSize(Math.max(1,Math.ceil(base.width/4)),Math.max(1,Math.ceil(base.height/4)));b.setSize(a.width,a.height);chain[0].setSize(width,height);chain[1].setSize(width,height);}
         renderer.setRenderTarget(base);world();
         combine.uniforms.inverseProjection.value=worldCamera.projectionMatrixInverse;
-        combine.uniforms.pixels.value.set(1/width,1/height);
+        combine.uniforms.pixels.value.set(1/base.width,1/base.height);
         combine.uniforms.aoStrength.value=aoOn?(pipeline?.ao.strength??postprocessing?.aoStrength??1.7):0;
         combine.uniforms.strength.value=bloomOn?(pipeline?.bloom.strength??postprocessing?.bloomStrength??.75):0;
         bright.uniforms.threshold.value=pipeline?.bloom.threshold??postprocessing?.bloomThreshold??.55;
@@ -223,7 +227,7 @@ export function createBloom(THREE,renderer,settings) {
     },
     metrics(){
       const timing=timer.metrics(),gpu=timing.samples;
-      return {render_pipeline:lastPipeline,bloom:enabled,ao:aoEnabled,ao_method:'depth-ssao-12',postprocessing:postprocessing?{...postprocessing}:null,output_pipeline:postprocessing?'linear-tone-srgb':'legacy',bloom_resolution:[a.width,a.height],postprocess_target_size:[width,height],postprocess_target_releases:targetReleases,hdr,gpu_timer_available:timing.available,gpu_timer_context:timing.context,gpu_on:gpu.bloom_on_ao_off,gpu_off:gpu.bloom_off_ao_off,gpu_ao_only:gpu.bloom_off_ao_on,gpu_bloom_with_ao:gpu.bloom_on_ao_on,gpu_samples_by_mode:gpu,gpu_comparison:{gpu_on_off_same_ao_only:true,active_mode:bloomMeasurementMode(enabled,aoEnabled)}};
+      return {render_pipeline:lastPipeline,bloom:enabled,ao:aoEnabled,ao_method:'depth-ssao-12',postprocessing:postprocessing?{...postprocessing}:null,output_pipeline:postprocessing?'linear-tone-srgb':'legacy',bloom_resolution:[a.width,a.height],postprocess_target_size:[width,height],scene_target_size:[width&&base.width,height&&base.height],postprocess_target_releases:targetReleases,hdr,gpu_timer_available:timing.available,gpu_timer_context:timing.context,gpu_on:gpu.bloom_on_ao_off,gpu_off:gpu.bloom_off_ao_off,gpu_ao_only:gpu.bloom_off_ao_on,gpu_bloom_with_ao:gpu.bloom_on_ao_on,gpu_samples_by_mode:gpu,gpu_comparison:{gpu_on_off_same_ao_only:true,active_mode:bloomMeasurementMode(enabled,aoEnabled)}};
     },
     dispose(){
       if(disposed)return;disposed=true;

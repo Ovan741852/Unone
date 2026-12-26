@@ -25,6 +25,8 @@ pub(crate) struct Settings {
     pub(crate) fixed_tick: bool,
     pub(crate) prewarm_ticks: u64,
     pub(crate) capture_dir: Option<PathBuf>,
+    /// `--capture-frame`: only this drawn frame is captured, counted from 1; 0 for one every 0.1 s.
+    pub(crate) capture_frame: u64,
     pub(crate) freeze_simulation: bool,
     /// `--gpu-times`: the report says how long the GPU took for each pass.
     pub(crate) gpu_times: bool,
@@ -125,7 +127,7 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
             "--live-resources" => settings.live_resources = true,
             "--seconds" | "--capture-dir" | "--root" | "--frames" | "--warmup" | "--seed"
             | "--report" | "--prewarm-ticks" | "--width" | "--height" | "--input-sequence" | "--spatial-backend"
-            | "--save" | "--error-policy" | "--pixel-ratio" => {
+            | "--save" | "--error-policy" | "--pixel-ratio" | "--capture-frame" => {
                 let key = &args[i];
                 i += 1;
                 let v = args.get(i).ok_or("NATIVE_ARGUMENT_VALUE_REQUIRED")?;
@@ -152,6 +154,7 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
                             v.parse().map_err(|_| "INVALID_MEASUREMENT_DURATION")?
                     }
                     "--capture-dir" => settings.capture_dir = Some(PathBuf::from(v)),
+                    "--capture-frame" => settings.capture_frame = v.parse().map_err(|_| "INVALID_CAPTURE_FRAME")?,
                     "--prewarm-ticks" => {
                         settings.prewarm_ticks = v.parse().map_err(|_| "INVALID_PREWARM")?
                     }

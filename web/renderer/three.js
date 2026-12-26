@@ -177,6 +177,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     return {
       ids:passes.filter(pass=>pass.enabled).map(pass=>pass.id),
       scene:on(find('scene')),
+      // How large a 3D world is drawn, of the canvas.
+      scale:number(find('scene'),'scale',1),
       ao:{on:on(ao),strength:number(ao,'strength',1.7)},
       fog:{on:on(fog),mode:text(fog,'mode','exp2'),color:text(fog,'color','#c8d0dc'),density:number(fog,'density',.02),start:number(fog,'start',0),end:number(fog,'end',100)},
       bloom:{on:on(glow),threshold:number(glow,'threshold',.55),strength:number(glow,'strength',.75)},
@@ -631,6 +633,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(frameProfile)assertFrameGpuError(renderer.getContext(),'official.prepare');
     const overlay=worldVisible&&effects?()=>{effects.draw(world,activeCamera);renderer.resetState();}:null;
     const pipeline=world.render_pipeline?pipelineFrame(world.render_pipeline):null;
+    // A game's own scale leaves every point a pixel: a phone's two to a point can do with fewer, a monitor's one cannot.
+    if(pipeline)pipeline.scale=world.camera3d?Math.max(pipeline.scale,Math.min(1,1/(renderer.getPixelRatio?.()??1))):1;
     // Projected batches composite after the world, so they cannot follow an
     // active post-processing pass; plain world rendering is fine.
     if(projectedBatches.length&&worldVisible&&bloom?.active(pipeline))throw Error('PROJECTED_POSTPROCESSING_UNSUPPORTED: disable Bloom or hide normal world3D');
@@ -638,6 +642,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     curvature.prepare(scene,world.camera3d);
     const rect=world.camera3d?.rect;
     if(renderer.getDrawingBufferSize){renderer.getDrawingBufferSize(bufferSize);
+      if(pipeline&&pipeline.scale<1)bufferSize.multiplyScalar(pipeline.scale).round();
       const w=bufferSize.x*(rect?rect.width:1),h=bufferSize.y*(rect?rect.height:1);
       curvature.viewport(w,h);geometry3d.viewport(bufferSize.x*(rect?rect.x:0),bufferSize.y*(rect?rect.y:0),w,h);}
     // A sprite batch hides the meshes it packs for this submission only. The

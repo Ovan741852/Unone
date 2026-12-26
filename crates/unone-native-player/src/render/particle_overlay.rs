@@ -2,7 +2,7 @@
 //! the scene's camera, depth and post-processing.
 use unone_engine::{Geometry3DAddress, Geometry3DFilter, WorldSnapshot};
 
-use super::{Gpu, clock::GpuClock, textures::{Sampling, Textures}};
+use super::{Gpu, textures::{Sampling, Textures}};
 use crate::particles::{Particles, PassTarget, plan_overlay, stage_camera, write_overlay_instance};
 
 /// As the UI shows an image: a sheet's cells are rarely drawn at their size.
@@ -53,24 +53,14 @@ impl ParticleOverlay {
     }
 
     /// Draws over what `view` holds. Returns the draw calls, 0 when there is nothing to draw.
-    pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clock: &GpuClock) -> u64 {
-        let draws = self.particles.draw_calls();
-        if draws == 0 {
-            return 0;
+    pub(super) fn draw_calls(&self) -> u64 {
+        self.particles.draw_calls()
+    }
+
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.draw_calls() > 0 {
+            pass.set_bind_group(0, &self.camera_group, &[]);
+            self.particles.draw(pass);
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("native-particle-overlay"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            timestamp_writes: clock.pass("particles over the ui"),
-            ..Default::default()
-        });
-        pass.set_bind_group(0, &self.camera_group, &[]);
-        self.particles.draw(&mut pass);
-        draws
     }
 }
