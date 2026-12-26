@@ -118,6 +118,7 @@ test('a picture opening during ahead work promotes the same download, and a fail
  send(1,2,3,4,5,6,7);assert.equal(await picture,'blob:3');
  images.stop();packs.stop();
 });
+const quiet=t=>{for(let i=0;i<3;i++)t.mock.timers.tick(100);};
 const pool={version:1,packs:[{...start,path:'packs/cars.bin',background:true,fetch:['cars']}]};
 test('background files go alone before the hint, race while travelling and stay for every later request',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
@@ -125,8 +126,10 @@ test('background files go alone before the hint, race while travelling and stay 
  const {packs,send,calls,get}=fixture({index:pool,busy:()=>busy,maxBytes:0});
  assert.equal(await (await get('a.bin')).text(),'single');
  packs.fetchBundle('cars');packs.fetchBundle('cars');
- t.mock.timers.tick(100);assert.equal(calls.length,1);
- busy=false;t.mock.timers.tick(100);
+ quiet(t);assert.equal(calls.length,1);
+ busy=false;for(let i=0;i<2;i++)t.mock.timers.tick(100);
+ busy=true;t.mock.timers.tick(100);busy=false;for(let i=0;i<2;i++)t.mock.timers.tick(100);
+ assert.equal(calls.length,1,'a short pause is not a quiet line');t.mock.timers.tick(100);
  assert.deepEqual(calls.at(-1),['packs/cars.bin','low']);
  const waiting=get('a.bin');send(1,2);
  assert.deepEqual(await read(waiting),[1,2]);
@@ -146,7 +149,7 @@ test('background files go alone before the hint, race while travelling and stay 
 test('a broken download keeps complete members and retries only on a later hint',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const {packs,wire,send,get,calls}=fixture({index:pool});
- packs.fetchBundle('cars');t.mock.timers.tick(100);
+ packs.fetchBundle('cars');quiet(t);
  const missing=get('d.mp3');send(1,2,3);await settle();wire.error(Error('offline'));
  assert.equal(await (await missing).text(),'single');
  assert.deepEqual(await read(get('a.bin')),[1,2]);
@@ -158,7 +161,7 @@ test('a broken download keeps complete members and retries only on a later hint'
 test('oldest complete files leave first, independently of ordinary pack space',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const {packs,send,get,calls}=fixture({index:pool,fetchKeepBytes:5});
- packs.fetchBundle('cars');t.mock.timers.tick(100);send(1,2,3,4,5,6,7);await settle();
+ packs.fetchBundle('cars');quiet(t);send(1,2,3,4,5,6,7);await settle();
  assert.equal(packs.report().fetch.bytes,5);assert.equal(packs.report().fetch.parts[0].state,'evicted');
  assert.deepEqual(await read(get('b c.webp')),[3,4,5]);
  assert.equal(await (await get('a.bin')).text(),'single');assert.equal(calls.length,2);
@@ -168,7 +171,7 @@ test('a repeat hint after a short stream fills the gap without replacing the com
  t.mock.timers.enable({apis:['setTimeout']});
  let tries=0;
  const packs=createContentPacks({baseURI,index:pool,fetchImpl:async()=>new Response(++tries===1?'ab':'XXcdefg')});
- for(let i=0;i<2;i++){packs.fetchBundle('cars');t.mock.timers.tick(100);await settle();}
+ for(let i=0;i<2;i++){packs.fetchBundle('cars');quiet(t);await settle();}
  assert.equal(await (await packs.fetch(url('a.bin'))).text(),'ab');
  assert.equal(await (await packs.fetch(url('d.mp3'))).text(),'fg');
  assert.equal(tries,2);assert.equal(packs.report().fetch.bytes,7);packs.stop();
@@ -184,11 +187,11 @@ test('a save can hint an ordinary bundle, paused while hidden or offline, one pa
  const index={version:1,packs:[{...start,bundle:'cars'},{path:'packs/2.bin',bundle:'cars',bytes:2,files:[['x',0,1],['y',1,1]]}]};
  const packs=createContentPacks({index,baseURI,fetchImpl:(at,o)=>{calls.push(o.priority);return new Promise(resolve=>{finish=body=>resolve(new Response(body));});}});
  t.after(packs.stop);
- packs.fetchBundle('cars');t.mock.timers.tick(100);
- page.hidden=false;t.mock.timers.tick(100);assert.equal(calls.length,0);
- online.onLine=true;t.mock.timers.tick(100);assert.deepEqual(calls,['low']);
- t.mock.timers.tick(100);assert.equal(calls.length,1);
- finish('abcdefg');await settle();t.mock.timers.tick(100);finish('xy');await settle();
+ packs.fetchBundle('cars');quiet(t);
+ page.hidden=false;quiet(t);assert.equal(calls.length,0);
+ online.onLine=true;quiet(t);assert.deepEqual(calls,['low']);
+ quiet(t);assert.equal(calls.length,1);
+ finish('abcdefg');await settle();quiet(t);finish('xy');await settle();
  for(let i=0;i<2;i++)assert.equal(await (await packs.fetch(url('x'))).text(),'x');
  assert.deepEqual(calls,['low','low']);assert.equal(packs.report().fetch.bytes,9);
 });

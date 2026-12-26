@@ -174,19 +174,16 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	local queue: {Need} = {}
 	local ahead = 1
 	local pending: {string} = {}
-	local automatic: {string}? = nil
+	-- Held back only while a scene opens. After that the player waits for a quiet line by itself.
 	local function fetch(options: FetchOptions)
 		for _, name in options.bundles do
 			choices(name)
 			if hint and not headless and not table.find(pending, name) then table.insert(pending, name) end
 		end
-	end
-	local function send()
-		if automatic then fetch({bundles=automatic}); automatic = nil end
-		if hint then
+		if hint and current and not target then
 			for _, name in pending do hint(name) end
+			table.clear(pending)
 		end
-		table.clear(pending)
 	end
 	local warming, crowded = false, false
 	local failing = 0
@@ -213,17 +210,14 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 		target, phase, elapsed, started = nextScene, "closing", 0, false
 		progress = {ready=0, total=nextScene.total, stuck=false}
 		table.clear(queue)
-		ahead, warming, automatic = 1, false, nil
+		ahead, warming = 1, false
 	end
 	local function prepare(name: string, options: Options?)
 		table.insert(queue, need(name, options))
 	end
 	local function update(dt: number)
 		local t = target
-		if not t and not queue[ahead] then
-			if pending[1] then send() end
-			return
-		end
+		if not t and not queue[ahead] then return end
 		clock += dt
 		table.clear(fresh)
 		if not t then
@@ -239,11 +233,7 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			if done or failing >= 15 then
 				ahead += 1
 				warming, failing = false, 0
-				if not queue[ahead] then
-					table.clear(queue)
-					ahead = 1
-					send()
-				end
+				if not queue[ahead] then table.clear(queue); ahead = 1 end
 			end
 			return
 		end
@@ -301,8 +291,7 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 		if k > 0 or covered then cover(k, name) end
 		if k == 0 and target == t then
 			target, phase, progress.stuck = nil, "idle", false
-			automatic = plan.scenes[name].fetch
-			if not queue[ahead] then send() end
+			fetch({bundles=plan.scenes[name].fetch or {}})
 		end
 	end
 	return {

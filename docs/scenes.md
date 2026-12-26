@@ -107,9 +107,10 @@ waiting. Ignore taps while `busy()` is true, apart from a cancel or retry contro
    This does not enter the scene. Both calls also take `bundles={"shop"}`: whole bundles for this
    change alone, for what depends on a save. A returning player can then wait for what stands in
    front of him and get the rest once the scene is open. A slow connection can still leave work for the cover.
-5. After the cover clears and the warm queue finishes, the controller sends the scene's `fetch`
-   list. Call `scenes.fetch({bundles={"cars"}})` to make that choice from a save instead.
-   Keep calling `update`. The hint goes out on an idle update and never adds work to `status()`.
+5. Once the scene is open, the controller tells the player about its `fetch` list. Call
+   `scenes.fetch({bundles={"cars"}})` to make that choice from a save or at a better moment.
+   The player starts when the line has been quiet for a moment, so scenes warmed by `next` come
+   first, and it goes on during play. The hint never adds work to `status()`.
    Nothing calls `assets.request`, creates an owner or decodes a picture until something needs it.
 
 ## Export and memory
@@ -154,7 +155,7 @@ another bundle's private files into shared files. It uses existing packs for ove
 packs the remaining physical files once, splitting after about 4 MiB at a file boundary.
 A background part can contain a single file, including a large final file.
 
-The Web player starts one low-priority part at a time when foreground work is quiet.
+The Web player starts one low-priority part at a time, after 0.3 seconds without other downloads.
 Hidden or offline pages defer new parts. Before a background part starts, an immediate
 request goes straight to the individual file. During transfer an urgent request can race
 the stream after half a second (three seconds for an ordinary pack). Complete files survive a broken stream. Ask again to retry

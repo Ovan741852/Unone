@@ -9,7 +9,7 @@ function response({type},bytes){
 export function createContentPacks({index,baseURI,fetchImpl=globalThis.fetch,early={},assets=[],maxBytes=32<<20,fetchKeepBytes=64<<20,busy=()=>false}={}){
  const files=new Map(),started=new Set(),stopper=new AbortController(),signals=new WeakMap();
  const bundles=new Map(),pending=new Set(),kept=new Set(),downloads=[];
- let retained=0,reading=0,wanted=0,timer;
+ let retained=0,reading=0,wanted=0,quiet=0,timer;
  const stats={packs_loaded:0,files_from_packs:0,files_alone:0,bytes_unclaimed:0};
  const address=path=>new URL('content/'+path,baseURI).href;
  if(index&&index.version!==1)throw Error('CONTENT_PACK_INDEX_INVALID');
@@ -59,12 +59,14 @@ export function createContentPacks({index,baseURI,fetchImpl=globalThis.fetch,ear
   }
   for(const ask of file.waiting){stats.files_from_packs++;ask.end(response(file,bytes));}
  }
- // One part at a time. Recheck after the current turn so fresh scene requests go first.
+ // One part at a time, and only on a line that has been quiet for a while: a scene asks for its files in several turns.
  function schedule(){
   if(timer!=null||!pending.size||stopper.signal.aborted)return;
   timer=setTimeout(()=>{
    timer=null;
-   if(reading||wanted||busy()||globalThis.document?.hidden||globalThis.navigator?.onLine===false){schedule();return;}
+   if(reading||wanted||busy()||globalThis.document?.hidden||globalThis.navigator?.onLine===false)quiet=-1;
+   if(++quiet<3){schedule();return;}
+   quiet=0;
    const pack=pending.values().next().value;
    if(pack)read(pack,'low');
   },100);

@@ -197,7 +197,7 @@ test('the player reads released pictures and deferred data twice from one backgr
   acceptSnapshot(value){c.snapshot=value;c.imageGroupHost.acceptSnapshot(value);},
  });
  c.document.body={dataset:{}};
- await h.start();t.mock.timers.tick(100);await new Promise(resolve=>setImmediate(resolve));
+ await h.start();for(let i=0;i<3;i++)t.mock.timers.tick(100);await new Promise(resolve=>setImmediate(resolve));
  assert.equal(c.metrics.packs.fetch.bytes,5);assert.equal(c.metrics.packs.fetch.max_bytes,10);
  assert.equal(decoded,0);assert.equal(c.imageGroupHost.report().held,0);
  for(let i=0;i<2;i++){

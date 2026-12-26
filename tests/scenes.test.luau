@@ -270,15 +270,16 @@ local fake = table.clone(api.assets) :: any
 fake.fetchBundle = function(name: string) table.insert(hints,name) end
 local download=Scenes.create({assets=fake},{cover=false,close=0,open=0},pools)
 download.open("a")
-download.update(0)
 download.fetch({bundles={"saved"}})
+assert(not hints[1],"not while a scene opens")
 download.update(0)
-assert(not hints[1] and not download.busy() and desired.warm=="preload")
-rows.warm="ready"
 download.update(0)
+assert(not download.busy() and desired.warm=="preload")
 assert(table.concat(hints,",")=="saved,cars" and download.status().total==0)
 assert(not desired.cars and not desired.saved and not state["data://blue"])
+rows.warm="ready"
 download.prepare("b",{assets={"texture://red"}})
+download.update(0)
 download.update(0)
 assert(desired["texture://red"]=="preload")
 download.open("b",{assets={"texture://blue","data://blue"}})
