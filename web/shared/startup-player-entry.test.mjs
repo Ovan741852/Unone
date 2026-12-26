@@ -142,6 +142,9 @@ test('a package joins its page to the player through web/player/host.js, and eve
   vm.runInContext(accept+';acceptSnapshot({world:{observations:{score:3}}})',context);
   assert.equal(JSON.stringify(seen),host.update?JSON.stringify([{score:3}]):"[]");assert.deepEqual(order,[seen.length],'the page hears of a state before the recovery point');
  }
+ const where=vm.runInNewContext('host=>{'+take('const assetUrl=','\n')+'return assetUrl}',{URL,document:{baseURI:'https://site/g/'}});
+ assert.equal(where({})({source:'a.webp'}),'https://site/g/content/a.webp');assert.equal(where({assetUrl:a=>'blob:'+a.source})({source:'a.webp'}),'blob:a.webp');
+ assert.match(source,/resolveAssetUrl:assetUrl,/);assert.match(source,/return assetUrl\(asset\);\}\},presentation/);
  delete globalThis.seen;assert.match(source,/onRafEnd:\([^)]*\)=>\{host\.drawn\?\.\(\);/);
 });
 test('actual READY commit resamples/cancels after metrics callbacks, without a later await gap',async()=>{

@@ -36,6 +36,7 @@ import {playerMemorySnapshot} from '../shared/player-memory.mjs';
 import {serializedSavePayload} from '../shared/save-publication.mjs';
 import {playerErrorPolicy,createRecoveryReporter,createPlayerErrorChannel} from '../shared/player-errors.mjs';
 import {createStartupScreen} from '../shared/startup-screen.mjs';
+const assetUrl=host.assetUrl??(asset=>new URL('content/'+asset.source,document.baseURI).href);
 /* PROFILE_IMPORT */
 /* DEVELOPER_IMPORT */
 const canvas=document.querySelector('#game');
@@ -418,7 +419,7 @@ async function start(){
  installKtx2Images(KTX2_IMAGE_SUPPORT);
  const ids=presentation.image_ahead==='order'?[]:assets.assets.filter(a=>a.kind==='texture2d').map(a=>a.id);
  const direct=hasStart?[]:presentation.image_start;
- imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes||packs?createImageFiles({order:presentation.image_order,ids,direct,maxBytes:presentation.image_keep_bytes??0,urlFor,fetchImpl:packs?.fetch,urgent:packs?.urgent}):createImageAhead({order:presentation.image_order,urlFor})});
+ imageAssets=createImageAssetBroker(assetCatalog,{resolveAssetUrl:assetUrl,preloadPlan,createAhead:urlFor=>presentation.image_keep_bytes||packs?createImageFiles({order:presentation.image_order,ids,direct,maxBytes:presentation.image_keep_bytes??0,urlFor,fetchImpl:packs?.fetch,urgent:packs?.urgent}):createImageAhead({order:presentation.image_order,urlFor})});
  const everyFile=presentation.load_all_first?createLoadAllFirst({pictures:everyPicture(presentation,assets),loadPicture:id=>imageAssets.fetchFile(id),sounds:project.config.systems?.audio===false?[]:assets.assets.filter(a=>a.kind==='audio'),soundUrl:asset=>new URL('content/'+asset.source,document.baseURI).href,fetchImpl:packs?.fetch,signal:startupAbort.signal,onProgress:(done,total)=>startupScreen.progress('files',done,total)}):null;
  // Game requests (api.assets.groups) need a published plan; without one Core reports unsupported.
  if(preloadPlan)imageGroupHost=createImageGroupHost({getGroups:()=>imageAssets?.groups,streamable:preloadPlan.streamable,sounds:preloadPlan.sounds,startup:preloadPlan.startup,getAudio:()=>audio});
@@ -466,7 +467,7 @@ async function start(){
  await resizeStageViewport();
  startupScreen.complete('game');startupScreen.start('renderer');
  const renderPasses=await renderExtensions(presentation.render_extensions);
- renderer=await adoptStartupRenderer(()=>createPlayerRenderer(canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>!startupAbort.signal.aborted})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),onRasterState:raster=>publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory:batch=>presentationMemory?.(batch)??backend.memory(batch),getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return new URL('content/'+asset.source,document.baseURI).href;}},presentation,{createOfficial:createThreeRenderer}),{signal:startupAbort.signal,dispose:disposeRenderer});
+ renderer=await adoptStartupRenderer(()=>createPlayerRenderer(canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>!startupAbort.signal.aborted})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),onRasterState:raster=>publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory:batch=>presentationMemory?.(batch)??backend.memory(batch),getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:startupAbort.signal,dispose:disposeRenderer});
  appliedPixelRatio=renderer.pixelRatio?.()??null;
  resourceHost=createSpriteResourceHost(renderer);resourceHost.acceptSnapshot(snapshot);
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;

@@ -68,6 +68,7 @@ player's scripts, so their text is not a contract. The file is one module; every
 | `restore(text)` | Before `Game.start`. Gets the stored text or `null` and returns the save to begin with as JSON text or `null`, or a promise of it. |
 | `update(observations)` | After every accepted state of the game, before it is drawn. |
 | `actions(hostActions)` | Once. Returns the host actions the player uses, wrapped or as they came. |
+| `assetUrl(asset)` | Before a picture or a model's picture is fetched. Returns its address in place of `content/<source>`, or a promise of it. Leave such files out of `content/packs/`: a file in a pack is not asked for. |
 | `drawn()` | After every drawn frame. |
 
 ```js
