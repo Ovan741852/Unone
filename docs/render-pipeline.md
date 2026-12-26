@@ -144,6 +144,8 @@ it out:
   extension pass is left out when it is `optional`; any other stops the export
   (`HOST_RENDER_EXTENSIONS_UNSUPPORTED`) and the player
   (`NATIVE_RENDER_PASS_UNSUPPORTED`).
+  A 3D world is drawn with at most two pixels to a point, and the composite pass
+  brings it to the screen's size ([profiling](profiling.md#gpu-time-of-the-native-player)).
 - **Known differences:** the native 2D path draws no depth, so `ao` and `fog`
   have no effect there.
 

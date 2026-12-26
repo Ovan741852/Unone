@@ -6,6 +6,7 @@ use unone_engine::{Camera3DData, WorldSnapshot};
 
 use crate::{lod::View, particles::Particles};
 use super::{
+    clock::GpuClock,
     Gpu, R, Stats,
     batches::{Batch, Batches, LodCache, RECORD_BYTES, entity_instance},
     meshes::Meshes,
@@ -245,8 +246,8 @@ impl World3d {
     }
 
     /// Every batch into the sun's shadow map.
-    fn draw_shadows(&self, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = self.pass.lighting.begin_shadow_pass(encoder);
+    fn draw_shadows(&self, encoder: &mut wgpu::CommandEncoder, clock: &GpuClock) {
+        let mut pass = self.pass.lighting.begin_shadow_pass(encoder, clock.pass("shadows"));
         for b in self.batches.iter() {
             let m = self.meshes.mesh(&b.asset);
             pass.set_bind_group(1, &*m.texture, &[]);
@@ -267,11 +268,12 @@ impl World3d {
         depth: &wgpu::TextureView,
         scene: &Scene2d,
         scene_visible: bool,
+        clock: &GpuClock,
         stats: &mut Stats,
     ) {
         let lighting = &self.pass.lighting;
         if lighting.shadows && scene_visible {
-            self.draw_shadows(encoder);
+            self.draw_shadows(encoder, clock);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
@@ -284,7 +286,7 @@ impl World3d {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: clock.pass("world"),
             occlusion_query_set: None,
             multiview_mask: None,
         });

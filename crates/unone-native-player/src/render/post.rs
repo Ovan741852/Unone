@@ -3,6 +3,7 @@
 use wgpu::util::DeviceExt;
 
 use super::{
+    clock::GpuClock,
     gpu::BRIGHT_FORMAT,
     pipeline::{LOOK_FLOATS, PostSettings},
 };
@@ -35,7 +36,7 @@ pub(super) struct PostChain {
     surface_format: wgpu::TextureFormat,
 }
 
-/// Everything sized to the surface: the post chain's targets and the bind
+/// The post chain's targets, sized to the scene or the surface, and the bind
 /// groups that read them. Rebuilt on resize, or when the depth view changes.
 struct PostTargets {
     scene_view: wgpu::TextureView,
@@ -51,6 +52,20 @@ struct PostTargets {
     fxaa_group: wgpu::BindGroup,
 }
 
+/// How large the scene is drawn, and what it is shown on. The composite brings one to the other.
+#[derive(Clone, Copy)]
+pub(super) struct Sizes {
+    pub(super) scene: [u32; 2],
+    pub(super) surface: [u32; 2],
+}
+
+impl Sizes {
+    /// One texel of the surface, as the FXAA pass reads it.
+    fn surface_texel(self) -> [f32; 4] {
+        let [width, height] = self.surface.map(|side| side as f32);
+        [1. / width, 1. / height, 0., 0.]
+    }
+}
 
 impl PostChain {
     /// Presentation Bloom's extract params: threshold and threshold + 0.4.
@@ -173,13 +188,14 @@ impl PostChain {
         })
     }
 
-    fn build_targets(&self, device: &wgpu::Device, width: u32, height: u32, depth: &wgpu::TextureView) -> PostTargets {
-        let (width, height) = (width.max(1), height.max(1));
+    fn build_targets(&self, device: &wgpu::Device, sizes: Sizes, depth: &wgpu::TextureView) -> PostTargets {
+        let [width, height] = sizes.scene;
         let (bright_width, bright_height) = (width.div_ceil(4).max(1), height.div_ceil(4).max(1));
         let scene_view = Self::texture(device, "native-bloom-scene", width, height, self.scene_format);
         let glow_format = Self::glow_format(self.scene_format);
         let bright_a_view = Self::texture(device, "native-bloom-bright-a", bright_width, bright_height, glow_format);
         let bright_b_view = Self::texture(device, "native-bloom-bright-b", bright_width, bright_height, glow_format);
+        let [width, height] = sizes.surface;
         let post_view = Self::texture(device, "native-post-composite", width, height, self.surface_format);
         let group = |image, bloom, params, label| Self::bind_group(device, &self.layout, image, bloom, &self.sampler, params, label);
         PostTargets {
@@ -269,8 +285,7 @@ impl PostChain {
         device: &wgpu::Device,
         scene_format: wgpu::TextureFormat,
         surface_format: wgpu::TextureFormat,
-        width: u32,
-        height: u32,
+        sizes: Sizes,
         depth: &wgpu::TextureView,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -287,14 +302,13 @@ impl PostChain {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        let (w, h) = (width.max(1) as f32, height.max(1) as f32);
         let glow_format = Self::glow_format(scene_format);
         let mut bloom = Self {
             params_extract: Self::uniform(device, "native-bloom-extract-params", &Self::PRESENTATION_EXTRACT),
             params_blur_h: Self::uniform(device, "native-bloom-blur-h-params", &[1., 0., 0., 0.]),
             params_blur_v: Self::uniform(device, "native-bloom-blur-v-params", &[0., 1., 0., 0.]),
             params_composite: Self::uniform(device, "native-bloom-composite-params", &Self::PRESENTATION_COMPOSITE),
-            params_fxaa: Self::uniform(device, "native-fxaa-params", &[1. / w, 1. / h, 0., 0.]),
+            params_fxaa: Self::uniform(device, "native-fxaa-params", &sizes.surface_texel()),
             look: Self::uniform(device, "native-post-look", &[0.; LOOK_FLOATS]),
             extract_pipeline: Self::pipeline(device, &[&layout], &shader, "extract", glow_format, "native-bloom-extract-pipeline"),
             blur_pipeline: Self::pipeline(device, &[&layout], &shader, "blur", glow_format, "native-bloom-blur-pipeline"),
@@ -309,7 +323,7 @@ impl PostChain {
             scene_format,
             surface_format,
         };
-        bloom.targets = Some(bloom.build_targets(device, width, height, depth));
+        bloom.targets = Some(bloom.build_targets(device, sizes, depth));
         bloom
     }
 
@@ -323,9 +337,9 @@ impl PostChain {
     }
 
     /// Recreate the size-dependent targets; `depth` is the renderer's new depth view.
-    pub(super) fn resize(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, depth: &wgpu::TextureView) {
-        self.targets = Some(self.build_targets(device, width, height, depth));
-        queue.write_buffer(&self.params_fxaa, 0, bytemuck::cast_slice(&[1. / width.max(1) as f32, 1. / height.max(1) as f32, 0., 0.]));
+    pub(super) fn resize(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sizes: Sizes, depth: &wgpu::TextureView) {
+        self.targets = Some(self.build_targets(device, sizes, depth));
+        queue.write_buffer(&self.params_fxaa, 0, bytemuck::cast_slice(&sizes.surface_texel()));
     }
 
     /// Write this frame's settings; unchanged values cost no upload. `lens` is
@@ -366,6 +380,7 @@ impl PostChain {
         target: &wgpu::TextureView,
         pipeline: &wgpu::RenderPipeline,
         groups: &[&wgpu::BindGroup],
+        clock: &GpuClock,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
@@ -379,7 +394,7 @@ impl PostChain {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: clock.pass(label),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -390,20 +405,20 @@ impl PostChain {
         pass.draw(0..3, 0..1);
     }
 
-    pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+    pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, clock: &GpuClock) {
         let t = self.sized();
         // Presentation Bloom (no declared pipeline) always runs the glow.
         if self.settings.is_none_or(|post| post.bloom.is_some()) {
-            Self::fullscreen(encoder, "native-bloom-extract", &t.bright_a_view, &self.extract_pipeline, &[&t.extract_group]);
-            Self::fullscreen(encoder, "native-bloom-blur-horizontal", &t.bright_b_view, &self.blur_pipeline, &[&t.blur_h_group]);
+            Self::fullscreen(encoder, "native-bloom-extract", &t.bright_a_view, &self.extract_pipeline, &[&t.extract_group], clock);
+            Self::fullscreen(encoder, "native-bloom-blur-horizontal", &t.bright_b_view, &self.blur_pipeline, &[&t.blur_h_group], clock);
             // The vertical blur writes back to bright_a, the composite's glow.
-            Self::fullscreen(encoder, "native-bloom-blur-vertical", &t.bright_a_view, &self.blur_pipeline, &[&t.blur_v_group]);
+            Self::fullscreen(encoder, "native-bloom-blur-vertical", &t.bright_a_view, &self.blur_pipeline, &[&t.blur_v_group], clock);
         }
         let antialias = self.settings.is_some_and(|post| post.fxaa);
         let composite_target = if antialias { &t.post_view } else { target };
-        Self::fullscreen(encoder, "native-bloom-composite", composite_target, &self.composite_pipeline, &[&t.composite_group, &t.look_group]);
+        Self::fullscreen(encoder, "native-bloom-composite", composite_target, &self.composite_pipeline, &[&t.composite_group, &t.look_group], clock);
         if antialias {
-            Self::fullscreen(encoder, "native-fxaa", target, &self.fxaa_pipeline, &[&t.fxaa_group]);
+            Self::fullscreen(encoder, "native-fxaa", target, &self.fxaa_pipeline, &[&t.fxaa_group], clock);
         }
     }
 }
@@ -435,7 +450,7 @@ mod tests {
                 format: wgpu::TextureFormat::Depth32Float,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
             }).create_view(&Default::default());
-            let mut post = super::PostChain::new(&device, super::BRIGHT_FORMAT, wgpu::TextureFormat::Rgba8UnormSrgb, 4, 4, &depth);
+            let mut post = super::PostChain::new(&device, super::BRIGHT_FORMAT, wgpu::TextureFormat::Rgba8UnormSrgb, super::Sizes { scene: [4, 4], surface: [6, 6] }, &depth);
             let declared = super::PostSettings { fxaa: true, ..Default::default() };
             post.configure(&queue, declared, [0.5, 1., 0.1, 100.], true);
             assert_eq!(post.settings, Some(declared));

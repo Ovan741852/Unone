@@ -39,7 +39,7 @@ impl App {
             }
             let window = event_loop.create_window(attributes)?;
             let renderer =
-                pollster::block_on(render::Renderer::new(window.clone(), &self.package, self.gpu_memory))?;
+                pollster::block_on(render::Renderer::new(window.clone(), &self.package, self.gpu_memory, self.settings.gpu_times))?;
             Ok((window, renderer))
         })();
         match result.and_then(|(window, renderer)| self.adopt(window, renderer)) {
@@ -349,9 +349,13 @@ impl App {
     }
     /// Advance `steps` ticks, stopping early once the game asks to quit.
     fn run_ticks(&mut self, steps: usize, measuring: bool) -> R<()> {
-        for _ in 0..steps {
+        for step in 0..steps {
             let t = Instant::now();
-            self.advance_tick()?;
+            // Only the last tick of a frame is seen: the game may leave out the drawing of those before it.
+            unone_engine::set_host_presenting(step + 1 == steps);
+            let advanced = self.advance_tick();
+            unone_engine::set_host_presenting(true);
+            advanced?;
             self.replay_pending_presentation = self.input_replay.is_some();
             if measuring {
                 self.samples.tick_ms.push(t.elapsed().as_secs_f64() * 1000.);
@@ -432,6 +436,11 @@ impl App {
                     .entry(name)
                     .or_default()
                     .push(ms);
+            }
+            for frame in self.renderer.as_mut().unwrap().gpu_times() {
+                for (pass, ms) in frame {
+                    self.samples.gpu_passes.entry(pass).or_default().push(ms);
+                }
             }
             self.measured_ms += elapsed.as_secs_f64() * 1000.;
             self.samples.interval_ms.push(elapsed.as_secs_f64() * 1000.);

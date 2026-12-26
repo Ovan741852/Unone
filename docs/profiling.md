@@ -1184,6 +1184,39 @@ against vendored Luau 709 (`lmem.cpp`, `lgc.cpp`); dependency upgrades must rech
 the callback pairing and allocation semantics. Production does not compile the
 VM probe or include the host profile module. See [validation](profiler-tools-validation.md).
 
+## GPU time of the native player
+
+A phone gets hot from its GPU first. `--gpu-times` times every pass of every
+frame, where the adapter can (`TIMESTAMP_QUERY`; Metal and most desktop ones).
+The report's `gpu_passes` has mean and p95 for each pass and for `frame`, all of
+them together. On a GPU that draws in tiles, passes overlap: `frame` is the
+number to compare, and it is less than their sum.
+
+`--offscreen` (macOS) draws to no window, so it needs neither a display nor
+somebody signed in at it, and it is not held to the display's rate.
+`--pixel-ratio 3` gives it a phone's screen:
+
+```sh
+unone-native-player --root game --input-sequence fight.inputs.json --save fight.save.json \
+  --live-resources --fixed-tick --warmup 0 --prewarm-ticks 0 --frames 360 \
+  --width 2778 --height 1284 --offscreen --pixel-ratio 3 --gpu-times --report fight.json
+```
+
+An Apple M4 has the same kind of GPU as an iPhone and is about four times as
+fast, so what it saves the phone saves too. Compare runs of the same input and
+the same frames. Nothing else should use the GPU meanwhile.
+
+What the player does by itself:
+
+- It draws a 3D world with at most two pixels to a point, as the Web player
+  does, and the UI with all the screen has. A game whose post chain is off, or
+  that uses projected geometry, is drawn at the screen's full size.
+- Only a cutout material can drop a pixel (`discard`). Any other opaque one is
+  shaded once for each pixel, however many surfaces lie behind it.
+- When a frame needs several ticks to catch up, `api.application.presenting()`
+  is true only in the last of them. A game that leaves its drawing out of the
+  others gets back to full speed sooner.
+
 ## Native Sprite renderer measurements
 
 Native reports expose `renderer_cpu_phases.sprite_prepare` (painter ordering and

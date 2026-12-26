@@ -20,7 +20,7 @@ fn uniforms_are_written_where_the_program_reads_them() {
         "uniforms": {"a": 1.5, "b": [2, 3, 4], "c": 5, "d": [6, 7], "e": [8, 9, 10, 11], "f": 12}}));
     let bytes = draw_bytes(Draw { alpha_cutoff: -1., ..Default::default() }, Some(&m), |_| None);
     let first = [("a", 1.5f32), ("b", 2.), ("c", 5.), ("d", 6.), ("e", 8.), ("f", 12.)];
-    let offsets = offsets(&mesh_fragment("m", Some(&m)).unwrap());
+    let offsets = offsets(&mesh_fragment("m", Some(&m), false).unwrap());
     for (name, value) in first {
         let at = offsets.iter().find(|(n, _)| n == name).unwrap().1 as usize;
         assert_eq!(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()), value, "{name} at {at}");
@@ -71,7 +71,7 @@ fn a_mesh_material_reads_its_samplers_in_both_stages() {
         "samplers": {"foam": {"source": {"asset": "texture://foam"}}, "heights": {}}}));
     check("sea", &m).unwrap();
     // In the order of their names: a picture and a way to read it each, then the rows.
-    let fragment = mesh_fragment("sea", Some(&m)).unwrap();
+    let fragment = mesh_fragment("sea", Some(&m), false).unwrap();
     let mut bound: Vec<u32> =
         fragment.global_variables.iter().filter_map(|(_, v)| v.binding.filter(|b| b.group == 3).map(|b| b.binding)).collect();
     bound.sort_unstable();
@@ -82,9 +82,9 @@ fn a_mesh_material_reads_its_samplers_in_both_stages() {
 fn an_effect_material_may_read_the_piece() {
     let m = material(serde_json::json!({"fragment":
         "vec4 unoneShade(vec2 uv,vec4 color){return vec4(color.rgb,color.a*fx_u*fxParam(2)*smoothstep(0.0,fx_end,fx_age));}"}));
-    fx_fragment("trail", Some(&m)).unwrap();
+    fx_fragment("trail", Some(&m), false).unwrap();
     check("trail", &m).unwrap();
-    fx_fragment("fx", None).unwrap();
+    fx_fragment("fx", None, false).unwrap();
 }
 
 /// Every shape with every path, plane and flag it can have.

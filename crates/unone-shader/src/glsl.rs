@@ -205,11 +205,17 @@ void main(){{
 }
 
 pub fn sprite_fragment(id: &str, material: &ShaderMaterialDefinition) -> Result<Module, String> {
-    mesh_fragment(id, Some(material))
+    mesh_fragment(id, Some(material), false)
+}
+
+/// What a fragment below the cutoff alpha does. Only a cutout drops any: a phone's GPU shades nothing that another solid
+/// mesh hides, but not once a program may drop a fragment, even one that never does.
+pub(crate) const fn drops(cutout: bool) -> &'static str {
+    if cutout { "\n if(unone_out.a<unone_draw.x)discard;" } else { "" }
 }
 
 /// The fragment stage of a mesh or a sprite; without a material, texture times colour.
-pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>) -> Result<Module, String> {
+pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Result<Module, String> {
     let shade = match material {
         Some(material) => material_fragment(material),
         None => "vec4 unoneShade(vec2 uv,vec4 color){return color;}".into(),
@@ -221,12 +227,12 @@ layout(location=1) in vec4 unone_color;
 {}layout(location=0) out vec4 unone_out;
 {shade}
 void main(){{{FRAGMENT_START}
- unone_out=unoneShade(unone_uv,unone_picture(unone_uv)*unone_color);
- if(unone_out.a<unone_draw.x)discard;
+ unone_out=unoneShade(unone_uv,unone_picture(unone_uv)*unone_color);{}
 }}",
         draw_block(material),
         samplers(material, ShaderStage::Fragment),
         varyings(material, "in"),
+        drops(cutout),
     );
     translate(id, ShaderStage::Fragment, &source)
 }
@@ -270,8 +276,8 @@ void main(){{
 pub fn check(id: &str, material: &ShaderMaterialDefinition) -> Result<(), String> {
     mesh_vertex(id, Some(material))?;
     // A material of effect parts may read the piece (fx_age, fx_u, fxParam), which a mesh does not have.
-    match mesh_fragment(id, Some(material)) {
-        Err(error) => fx_fragment(id, Some(material)).map(drop).map_err(|_| error),
+    match mesh_fragment(id, Some(material), true) {
+        Err(error) => fx_fragment(id, Some(material), true).map(drop).map_err(|_| error),
         Ok(_) => Ok(()),
     }
 }

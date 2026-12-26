@@ -277,7 +277,7 @@ export type ApplicationApi = {
     requestQuit: () -> (),
     -- False on a tick the host runs to catch up, whose output no one will see: another tick
     -- follows before the next frame. For skipping presentation work, never for rules:
-    -- replays and native runs always say true.
+    -- replays, measurements and runs without a player always say true.
     presenting: () -> boolean,
 }
 

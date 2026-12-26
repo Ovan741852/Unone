@@ -32,6 +32,8 @@ mod settings;
 mod bundle_package;
 #[cfg(target_os = "ios")]
 pub mod embed;
+#[cfg(target_os = "macos")]
+mod offscreen;
 use serde_json::Value;
 #[cfg(any(target_os = "ios", target_os = "android", test))]
 use serde_json::json;
@@ -165,6 +167,12 @@ pub fn desktop() -> R<()> {
     let mut app = App::new(package, settings, report, boot, save::Store::desktop())?;
     if app.settings.headless {
         return run_headless(&mut app, boot);
+    }
+    if app.settings.offscreen {
+        #[cfg(target_os = "macos")]
+        return offscreen::run(&mut app);
+        #[cfg(not(target_os = "macos"))]
+        return Err("OFFSCREEN_UNSUPPORTED: only the macOS player draws without a window".into());
     }
     #[cfg(target_os = "windows")]
     check_gui_executable_path()?;

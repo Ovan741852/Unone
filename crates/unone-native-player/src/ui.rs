@@ -558,7 +558,7 @@ mod tests {
                     multiview_mask: None,
                 });
             }
-            assert!(surface.draw(&mut encoder, &view));
+            assert!(surface.draw(&mut encoder, &view, None));
             encoder.copy_texture_to_buffer(
                 target.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {

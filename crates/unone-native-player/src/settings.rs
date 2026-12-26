@@ -26,6 +26,12 @@ pub(crate) struct Settings {
     pub(crate) prewarm_ticks: u64,
     pub(crate) capture_dir: Option<PathBuf>,
     pub(crate) freeze_simulation: bool,
+    /// `--gpu-times`: the report says how long the GPU took for each pass.
+    pub(crate) gpu_times: bool,
+    /// `--offscreen`, macOS: a measurement run that draws to no window.
+    pub(crate) offscreen: bool,
+    /// `--pixel-ratio`: physical pixels of a point there; 1 unless said.
+    pub(crate) pixel_ratio: Option<f64>,
     pub(crate) disable_lod: bool,
     pub(crate) measure_seconds: f64,
     /// `--error-policy package|strict`; see `recovery::resolve` for the default.
@@ -113,16 +119,23 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
             "--disable-lod" => settings.disable_lod = true,
             "--freeze-simulation" => settings.freeze_simulation = true,
             "--headless" => settings.headless = true,
+            "--gpu-times" => settings.gpu_times = true,
+            "--offscreen" => settings.offscreen = true,
             "--fixed-tick" => settings.fixed_tick = true,
             "--live-resources" => settings.live_resources = true,
             "--seconds" | "--capture-dir" | "--root" | "--frames" | "--warmup" | "--seed"
             | "--report" | "--prewarm-ticks" | "--width" | "--height" | "--input-sequence" | "--spatial-backend"
-            | "--save" | "--error-policy" => {
+            | "--save" | "--error-policy" | "--pixel-ratio" => {
                 let key = &args[i];
                 i += 1;
                 let v = args.get(i).ok_or("NATIVE_ARGUMENT_VALUE_REQUIRED")?;
                 match key.as_str() {
                     "--spatial-backend" => settings.spatial_backend = Some(v.clone()),
+                    "--pixel-ratio" => {
+                        let ratio: f64 = v.parse().map_err(|_| "INVALID_PIXEL_RATIO")?;
+                        if !(0.5..=8.).contains(&ratio) { return Err("INVALID_PIXEL_RATIO: use 0.5..8".into()); }
+                        settings.pixel_ratio = Some(ratio);
+                    }
                     "--error-policy" => settings.error_policy = Some(v.clone()),
                     "--root" => root = v.into(),
                     "--report" => report = Some(PathBuf::from(v)),
@@ -156,6 +169,12 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
     }
     if settings.live_resources && settings.input_sequence.is_none() {
         return Err("LIVE_RESOURCES_REQUIRE_INPUT_SEQUENCE: every other run has them already".into());
+    }
+    if settings.pixel_ratio.is_some() && !settings.offscreen {
+        return Err("PIXEL_RATIO_REQUIRES_OFFSCREEN: a window has its screen's".into());
+    }
+    if settings.offscreen && settings.frames == 0 && settings.measure_seconds == 0. {
+        return Err("OFFSCREEN_REQUIRES_LIMIT: set --frames or --seconds".into());
     }
     if settings.capture_dir.is_some() && settings.frames == 0 && settings.measure_seconds == 0. {
         return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());

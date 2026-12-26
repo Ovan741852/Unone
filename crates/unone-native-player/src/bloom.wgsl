@@ -161,7 +161,8 @@ fn fog_amount(p: vec2<i32>) -> f32 {
 // (0 none: legacy output, 1 linear exposure, 2 ACES).
 @fragment
 fn composite(in: VsOut) -> @location(0) vec4<f32> {
-    let p = vec2<i32>(floor(in.position.xy));
+    // The scene may be smaller than what it is shown on: its own texel here.
+    let p = vec2<i32>(floor(in.uv * vec2<f32>(textureDimensions(depth_image))));
     let scene = textureSample(image, linear_sampler, in.uv).rgb;
     let glow = textureSample(bloom, linear_sampler, in.uv).rgb;
     var color = scene * (1.0 - clamp(occlusion(p) / 12.0 * look.fog.w, 0.0, 0.65));

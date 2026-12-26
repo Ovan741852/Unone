@@ -40,8 +40,10 @@ pub(super) struct Look {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Blend {
-    /// Opaque and cutout: replaces the picture and writes depth.
-    Replace,
+    /// Replaces the picture and writes depth.
+    Opaque,
+    /// The same, but for the fragments below the cutoff, which are dropped.
+    Cutout,
     Over,
     Add,
 }
@@ -49,16 +51,22 @@ pub(super) enum Blend {
 impl Blend {
     pub(super) fn of(blend: Geometry3DBlend) -> Self {
         match blend {
-            Geometry3DBlend::Opaque | Geometry3DBlend::Cutout => Self::Replace,
+            Geometry3DBlend::Opaque => Self::Opaque,
+            Geometry3DBlend::Cutout => Self::Cutout,
             Geometry3DBlend::Transparent => Self::Over,
             Geometry3DBlend::Additive => Self::Add,
         }
     }
 
+    /// Whether what is behind is hidden.
+    pub(super) fn solid(self) -> bool {
+        matches!(self, Self::Opaque | Self::Cutout)
+    }
+
     fn state(self) -> Option<wgpu::BlendState> {
         let add = wgpu::BlendComponent { dst_factor: wgpu::BlendFactor::One, ..wgpu::BlendState::ALPHA_BLENDING.color };
         match self {
-            Self::Replace => None,
+            Self::Opaque | Self::Cutout => None,
             Self::Over => Some(wgpu::BlendState::ALPHA_BLENDING),
             Self::Add => Some(wgpu::BlendState { color: add, alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, ..add } }),
         }
@@ -163,7 +171,7 @@ impl Programs {
     /// The cameras and clock of this frame; forgets the last frame's draws.
     pub(super) fn begin(&mut self, gpu: &Gpu, s: &WorldSnapshot, view: Option<&View>) {
         self.blocks.clear();
-        let (width, height) = (gpu.config.width as f32, gpu.config.height as f32);
+        let [width, height] = gpu.scene_size().map(|side| side as f32);
         let view_height = (s.camera.view_height / s.camera.zoom).max(0.0001) as f32;
         let flat = camera_2d(s.camera.position.x as f32, s.camera.position.y as f32, view_height, width / height.max(1.));
         for ((buffer, _), camera) in self.frames.iter().zip([Some(flat), view.map(View::matrices)]) {
@@ -268,10 +276,11 @@ impl Programs {
         material: Option<&ShaderMaterialDefinition>,
     ) -> R<wgpu::RenderPipeline> {
         let id = look.material.as_deref().unwrap_or("engine");
+        let cutout = look.blend == Blend::Cutout;
         let (vertex, fragment) = match look.shape {
-            Shape::Sprite => (unone_shader::sprite_vertex()?, unone_shader::mesh_fragment(id, material)?),
-            Shape::Mesh => (unone_shader::mesh_vertex(id, material)?, unone_shader::mesh_fragment(id, material)?),
-            Shape::Effect(defines) => (unone_shader::fx_vertex(defines)?, unone_shader::fx_fragment(id, material)?),
+            Shape::Sprite => (unone_shader::sprite_vertex()?, unone_shader::mesh_fragment(id, material, cutout)?),
+            Shape::Mesh => (unone_shader::mesh_vertex(id, material)?, unone_shader::mesh_fragment(id, material, cutout)?),
+            Shape::Effect(defines) => (unone_shader::fx_vertex(defines)?, unone_shader::fx_fragment(id, material, cutout)?),
         };
         let module = |module: Module| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -281,7 +290,6 @@ impl Programs {
         };
         let (vertex, fragment) = (module(vertex), module(fragment));
         let vertices = Vertices::of(look.shape, material);
-        let write = look.blend == Blend::Replace;
         let sampled = material.filter(|m| !m.samplers.is_empty()).map(|material| {
             let [a, b, c] = &self.groups;
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -307,7 +315,7 @@ impl Programs {
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState { cull_mode: (!look.double_sided).then_some(wgpu::Face::Back), ..Default::default() },
-            depth_stencil: look.depth.then(|| depth_state(write)),
+            depth_stencil: look.depth.then(|| depth_state(look.blend.solid())),
             multisample: wgpu::MultisampleState { count: self.samples, ..Default::default() },
             multiview_mask: None,
             cache: None,

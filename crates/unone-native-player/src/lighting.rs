@@ -476,7 +476,7 @@ impl LightingGpu {
 
     /// Begin the depth-only shadow pass; the caller draws each batch with
     /// its texture group (alpha-tested cutouts cast no shadow) and buffers.
-    pub fn begin_shadow_pass<'a>(&'a self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
+    pub fn begin_shadow_pass<'a>(&'a self, encoder: &'a mut wgpu::CommandEncoder, timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>) -> wgpu::RenderPass<'a> {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native-shadow"),
             color_attachments: &[],
@@ -485,7 +485,7 @@ impl LightingGpu {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
             multiview_mask: None,
         });

@@ -3,7 +3,7 @@
 use unone_engine::WindowsGpuMemory;
 
 use crate::host::SharedWindow;
-use super::{R, pipeline::srgb_to_linear};
+use super::{R, clock::GpuClock, pipeline::srgb_to_linear};
 
 pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Keeps light brighter than white until the post passes ran, as the Web player's half-float targets do.
@@ -24,12 +24,12 @@ pub(super) struct Msaa {
 impl Msaa {
     const SAMPLES: u32 = 4;
 
-    fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, format: wgpu::TextureFormat) -> (wgpu::TextureView, wgpu::TextureView) {
+    fn targets(device: &wgpu::Device, [width, height]: [u32; 2], format: wgpu::TextureFormat) -> (wgpu::TextureView, wgpu::TextureView) {
         let target = |label, format, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                     mip_level_count: 1,
                     sample_count: Self::SAMPLES,
                     dimension: wgpu::TextureDimension::D2,
@@ -53,8 +53,8 @@ impl Msaa {
         })
     }
 
-    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, format: wgpu::TextureFormat) -> Self {
-        let (color, depth) = Self::targets(device, config, format);
+    pub(super) fn new(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -> Self {
+        let (color, depth) = Self::targets(device, size, format);
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native-msaa-depth-resolve"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -97,8 +97,8 @@ impl Msaa {
         Self { color, depth, resolve_layout, resolve_group, resolve_pipeline, format }
     }
 
-    fn resize(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
-        (self.color, self.depth) = Self::targets(device, config, self.format);
+    fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        (self.color, self.depth) = Self::targets(device, size, self.format);
         self.resolve_group = Self::resolve_group(device, &self.resolve_layout, &self.depth);
     }
 
@@ -134,12 +134,16 @@ pub struct Gpu {
     pub(super) config: wgpu::SurfaceConfiguration,
     /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
     pub(super) scene_format: wgpu::TextureFormat,
+    /// How large the scene is drawn, of the surface: less than 1 only with a post chain after it, which brings it to
+    /// the surface's size.
+    pub(super) scene_share: f64,
     /// The adapter's description, for reports.
     pub(super) name: String,
     pub(super) memory_profile: WindowsGpuMemory,
 }
 impl Gpu {
-    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
+    /// `timed`: the frames' passes are to be timed, where the adapter can (GpuClock).
+    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory, timed: bool) -> R<Self> {
         let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
@@ -157,7 +161,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("Unone native player"),
-                required_features: crate::ktx2::features(&adapter),
+                required_features: crate::ktx2::features(&adapter) | if timed { adapter.features() & GpuClock::FEATURE } else { wgpu::Features::empty() },
                 required_limits: wgpu::Limits::downlevel_defaults()
                     .using_resolution(adapter.limits()),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
@@ -189,7 +193,7 @@ impl Gpu {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        Ok(Self { surface, instance, window, adapter, device, queue, config, scene_format: format, name, memory_profile })
+        Ok(Self { surface, instance, window, adapter, device, queue, config, scene_format: format, scene_share: 1., name, memory_profile })
     }
     /// Make the window surface again after it reported Lost, which
     /// configuring the old surface cannot recover (wgpu::CurrentSurfaceTexture::Lost).
@@ -223,6 +227,14 @@ impl Gpu {
         let supports = |format: wgpu::TextureFormat| self.adapter.get_texture_format_features(format).flags.sample_count_supported(Msaa::SAMPLES);
         if antialias && supports(self.scene_format) && supports(DEPTH_FORMAT) { Msaa::SAMPLES } else { 1 }
     }
+    /// The size of what the world and the sprites draw into.
+    pub(super) fn scene_size(&self) -> [u32; 2] {
+        [self.config.width, self.config.height].map(|side| ((f64::from(side) * self.scene_share).round() as u32).max(1))
+    }
+    /// The surface's pixels to a point.
+    pub(super) fn pixel_ratio(&self) -> f64 {
+        self.window.scale_factor()
+    }
     /// Width over height of the surface.
     pub(super) fn aspect(&self) -> f32 {
         self.config.width as f32 / self.config.height as f32
@@ -235,13 +247,13 @@ pub struct Target<'a> {
     pub surface: &'a wgpu::Surface<'static>,
     pub config: &'a wgpu::SurfaceConfiguration,
 }
-fn depth(device: &wgpu::Device, c: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
+fn depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
             size: wgpu::Extent3d {
-                width: c.width,
-                height: c.height,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -276,14 +288,14 @@ pub(super) struct FrameTargets {
 }
 
 impl FrameTargets {
-    pub(super) fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, msaa: Option<Msaa>) -> Self {
-        Self { depth: depth(device, config), msaa }
+    pub(super) fn new(device: &wgpu::Device, size: [u32; 2], msaa: Option<Msaa>) -> Self {
+        Self { depth: depth(device, size), msaa }
     }
 
-    pub(super) fn resize(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
-        self.depth = depth(device, config);
+    pub(super) fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        self.depth = depth(device, size);
         if let Some(msaa) = &mut self.msaa {
-            msaa.resize(device, config);
+            msaa.resize(device, size);
         }
     }
 

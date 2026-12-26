@@ -455,7 +455,7 @@ impl Surface {
             self.upload_bytes += bytes.len() as u64;
         }
     }
-    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> bool {
+    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>) -> bool {
         if !self.visible || self.runs.is_empty() {
             return false;
         }
@@ -474,7 +474,7 @@ impl Surface {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
             multiview_mask: None,
         });

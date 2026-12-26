@@ -6,7 +6,7 @@ use unone_engine::{
     fx::{FX_RECORD, MAX_FX_CLOCKS, P_FIRST, PART_HEADER, POINTS, ROW_TEXELS, SLOTS},
 };
 
-use crate::glsl::{FRAGMENT_START, FRAME, PICTURE, draw_block, material_fragment, translate};
+use crate::glsl::{FRAGMENT_START, FRAME, PICTURE, draw_block, drops, material_fragment, translate};
 
 const WEB: &str = include_str!("../../../web/renderer/fx.js");
 /// Texels per row of the table, row and record textures.
@@ -128,7 +128,7 @@ layout(location=1) in float fxSlot;
 }
 
 /// The fragment stage of a part: its scene shader material, or without one the texture, or a soft glow of the shape.
-pub fn fx_fragment(id: &str, material: Option<&ShaderMaterialDefinition>) -> Result<Module, String> {
+pub fn fx_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Result<Module, String> {
     let shade = match material {
         None => {
             let web = template("const DEFAULT_FRAGMENT=`");
@@ -148,12 +148,12 @@ pub fn fx_fragment(id: &str, material: Option<&ShaderMaterialDefinition>) -> Res
 {FRAME}{}{PICTURE}{}{TABLES}{}layout(location=0) out vec4 unone_out;
 {shade}
 void main(){{{FRAGMENT_START}
- unone_out=unoneShade(unone_uv,unone_picture(unone_uv)*unone_color);
- if(unone_out.a<unone_draw.x)discard;
+ unone_out=unoneShade(unone_uv,unone_picture(unone_uv)*unone_color);{}
 }}",
         draw_block(material),
         shared(),
         varyings("in"),
+        drops(cutout),
     );
     translate(id, ShaderStage::Fragment, &source)
 }

@@ -64,6 +64,7 @@ pub(crate) struct Launcher {
     launch: Option<(Settings, Option<PathBuf>, Instant, save::Store)>,
     size: [u32; 2],
     disable_lod: bool,
+    gpu_times: bool,
     gpu_memory: WindowsGpuMemory,
     look: Look,
     fonts: Fonts,
@@ -112,12 +113,12 @@ impl Launcher {
             Ok((loader, look, gpu_memory))
         })();
         let size = [settings.width.unwrap_or(1280), settings.height.unwrap_or(720)];
-        let disable_lod = settings.disable_lod;
+        let (disable_lod, gpu_times) = (settings.disable_lod, settings.gpu_times);
         let (loader, look, gpu_memory, stage, error) = match opened {
             Ok((loader, look, gpu_memory)) => (Some(loader), look, gpu_memory, Stage::Content, None),
             Err(error) => { screen.fail(&error); (None, Look::unone(), WindowsGpuMemory::default(), Stage::Failed, Some(error)) }
         };
-        Self { loader, launch: Some((settings, report, boot, store)), size, disable_lod, gpu_memory, look, fonts, screen, stage, window: None, gpu: None,
+        Self { loader, launch: Some((settings, report, boot, store)), size, disable_lod, gpu_times, gpu_memory, look, fonts, screen, stage, window: None, gpu: None,
             painter: Painter::default(), package: None, app: None, renderer: None, error }
     }
     /// The startup error, or the game's, once the event loop has ended.
@@ -154,7 +155,7 @@ impl Launcher {
         if self.gpu.is_none() && self.renderer.is_none() {
             // A renderer that failed to build took the context with it; open another for the error.
             // Without one the window stays blank, so say why.
-            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) {
+            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory, self.gpu_times)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
                 Err(error) => { eprintln!("NATIVE_STARTUP_SCREEN_FAILED: no GPU context for the error screen: {error}"); return }
             }
@@ -253,7 +254,7 @@ impl Launcher {
             }
         }
         if self.gpu.is_none() && self.renderer.is_none() && let Some(window) = &self.window {
-            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) {
+            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory, self.gpu_times)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
                 Err(error) => { self.error = Some(error); event_loop.exit(); return; }
             }

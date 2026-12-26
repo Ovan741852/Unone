@@ -35,6 +35,8 @@ pub(crate) struct Samples {
     pub(crate) tick_ms: SampleWindow,
     pub(crate) render_submit_ms: SampleWindow,
     pub(crate) renderer_phases: BTreeMap<&'static str, SampleWindow>,
+    /// GPU time by pass, and "frame" for all of them; empty without `--gpu-times`.
+    pub(crate) gpu_passes: BTreeMap<&'static str, SampleWindow>,
 }
 fn stats(v: &[f64]) -> Value {
     if v.is_empty() {
@@ -174,6 +176,7 @@ impl App {
             "tick": stats(&samples.tick_ms),
             "render_submit": stats(&samples.render_submit_ms),
             "renderer_cpu_phases": samples.renderer_phases.iter().map(|(k, v)| (*k, stats(v))).collect::<BTreeMap<_, _>>(),
+            "gpu_passes": samples.gpu_passes.iter().map(|(k, v)| (*k, stats(v))).collect::<BTreeMap<_, _>>(),
             "fps": if samples.interval_ms.is_empty() { 0. } else { 1000. * samples.interval_ms.len() as f64 / samples.interval_ms.iter().sum::<f64>() },
         })
     }
@@ -186,7 +189,7 @@ impl App {
             "warmup_presentations": settings.warmup,
             "prewarm_ticks": settings.prewarm_ticks,
             "fixed_tick": settings.fixed_tick,
-            "gpu_time_available": false,
+            "gpu_time_available": !self.samples.gpu_passes.is_empty(),
             "submitted_is_not_visible_count": true,
             "render_submit_includes_driver_wait": true,
             "digest_outside_timing": true,

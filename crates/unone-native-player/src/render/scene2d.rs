@@ -5,6 +5,7 @@ use unone_shader::Draw;
 
 use crate::lod::View;
 use super::{
+    clock::GpuClock,
     Gpu, R, Stats,
     effects2d::{EffectDraw, Effects2d},
     meshes2d::{self, MeshDraw, Meshes2d},
@@ -101,6 +102,11 @@ impl Scene2d {
         }
     }
 
+    /// Whether anything is drawn over the 3D world.
+    pub(super) fn has_sprites(&self) -> bool {
+        !self.items.is_empty()
+    }
+
     /// Whether small copies of meshes are drawn simpler.
     pub(super) fn set_levels(&mut self, enabled: bool) {
         self.meshes.levels = enabled;
@@ -193,6 +199,7 @@ impl Scene2d {
         depth: &wgpu::TextureView,
         textures: &Textures,
         scene_pass_enabled: bool,
+        clock: &GpuClock,
         stats: &mut Stats,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -203,7 +210,7 @@ impl Scene2d {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: clock.pass("sprites"),
             occlusion_query_set: None,
             multiview_mask: None,
         });

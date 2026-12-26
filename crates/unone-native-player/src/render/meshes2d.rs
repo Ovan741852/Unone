@@ -281,7 +281,7 @@ fn center(copies: &[u8], middle: [f32; 3]) -> [f32; 3] {
 impl Order {
     /// Solid meshes come first and rely on depth.
     pub(super) fn new(blend: Geometry3DBlend, order: i32, height: f32, born: u64) -> Self {
-        let solid = Blend::of(blend) == Blend::Replace;
+        let solid = Blend::of(blend).solid();
         Self { over: !solid, order: if solid { 0 } else { order }, height, born }
     }
 }

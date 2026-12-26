@@ -3,6 +3,7 @@
 mod assets;
 mod batches;
 mod capture;
+mod clock;
 mod decode_ahead;
 mod effects2d;
 mod gpu;
@@ -24,13 +25,14 @@ mod world3d;
 use unone_engine::{WindowsGpuMemory, WorldSnapshot};
 
 use crate::{Package, asset_groups::AssetGroups, host::SharedWindow, sprite_resources::{Budget, TextureCatalog}};
+use clock::GpuClock;
 use gpu::{FrameTargets, Msaa, clear_color};
 pub use gpu::{Gpu, Target};
 use meshes::Meshes;
 use particle_overlay::ParticleOverlay;
 use pipeline::PipelineFrame;
 pub(crate) use pipeline::srgb_to_linear;
-use post::PostChain;
+use post::{PostChain, Sizes};
 pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
 use scene2d::{Scene2d, Space};
 use scene_pass::ScenePass;
@@ -39,6 +41,9 @@ use textures::{TextureResidency, Textures, solid_texture};
 use world3d::World3d;
 
 type R<T> = Result<T, String>;
+
+/// The most pixels to a point a 3D world is drawn with, as in the Web player.
+const MOST_WORLD_PIXELS: f64 = 2.;
 
 pub struct Renderer {
     gpu: Gpu,
@@ -67,11 +72,12 @@ pub struct Renderer {
     /// The scene has no 3D camera: sprites draw on their own.
     is_2d: bool,
     pub(crate) stats: Stats,
+    clock: GpuClock,
 }
 
 impl Renderer {
-    pub async fn new(window: SharedWindow, package: &Package, memory_profile: WindowsGpuMemory) -> R<Self> {
-        Self::with_gpu(Gpu::new(window, memory_profile).await?, package)
+    pub async fn new(window: SharedWindow, package: &Package, memory_profile: WindowsGpuMemory, timed: bool) -> R<Self> {
+        Self::with_gpu(Gpu::new(window, memory_profile, timed).await?, package)
     }
 
     /// Builds the pipelines and package resources on a GPU context that may
@@ -85,7 +91,7 @@ impl Renderer {
         // passes. An adapter without 4x support for these formats keeps
         // single sampling.
         let samples = gpu.samples(presentation_flag(package, "antialias"));
-        let msaa = (samples > 1).then(|| Msaa::new(&gpu.device, &gpu.config, gpu.scene_format));
+        let msaa = (samples > 1).then(|| Msaa::new(&gpu.device, gpu.scene_size(), gpu.scene_format));
         let camera_layout = scene_pass::camera_layout(&gpu.device);
         let texture_layout = Textures::create_layout(&gpu.device);
         let pass = ScenePass::new(&gpu, &camera_layout, &texture_layout, samples);
@@ -98,7 +104,7 @@ impl Renderer {
         let builtin_texture = solid_texture(&gpu, &textures.layout, [230, 236, 245, 255]);
         let white_texture = solid_texture(&gpu, &textures.layout, [255, 255, 255, 255]);
         meshes.add_builtins(&gpu.device, builtin_texture);
-        let targets = FrameTargets::new(&gpu.device, &gpu.config, msaa);
+        let targets = FrameTargets::new(&gpu.device, gpu.scene_size(), msaa);
         let post = presentation_bloom.then(|| new_post(&gpu, &targets));
         let particles = crate::particles::Particles::new(&gpu.device, gpu.scene_format, &camera_layout, &textures.layout, white_texture.clone(), crate::particles::PassTarget { samples, depth: true });
         let overlay = ParticleOverlay::new(&gpu, &camera_layout, &textures.layout, white_texture.clone());
@@ -109,6 +115,7 @@ impl Renderer {
         Ok(Self {
             residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
+            clock: GpuClock::new(&gpu.device, &gpu.queue),
             gpu,
             targets,
             textures,
@@ -130,10 +137,26 @@ impl Renderer {
             return;
         }
         self.gpu.resize(width, height);
-        let (device, config) = (&self.gpu.device, &self.gpu.config);
-        self.targets.resize(device, config);
+        self.resize_targets();
+    }
+
+    fn resize_targets(&mut self) {
+        self.targets.resize(&self.gpu.device, self.gpu.scene_size());
         if let Some(post) = &mut self.post {
-            post.resize(device, &self.gpu.queue, config.width, config.height, &self.targets.depth);
+            post.resize(&self.gpu.device, &self.gpu.queue, sizes(&self.gpu), &self.targets.depth);
+        }
+    }
+
+    /// How large this frame's scene is drawn. A 3D world on a screen of three pixels to a point is as many again as on
+    /// one of two, and nobody sees them; the UI keeps them all. Projected geometry is drawn over the finished picture
+    /// with the scene's depth, so that needs its full size.
+    fn size_scene(&mut self, s: &WorldSnapshot) {
+        let shown_by_post = self.gpu.scene_format != self.gpu.config.format;
+        let fewer = shown_by_post && s.camera3d.is_some() && s.projected_world_visible && s.projected_geometry.is_empty();
+        let share = if fewer { world_share(self.gpu.pixel_ratio()) } else { 1. };
+        if share != self.gpu.scene_share {
+            self.gpu.scene_share = share;
+            self.resize_targets();
         }
     }
 
@@ -186,6 +209,11 @@ impl Renderer {
             ("encode_submit", stats.submit_ms),
             ("present", stats.present_ms),
         ]
+    }
+
+    /// The GPU times of the frames that came back since the last call (`--gpu-times`), by pass.
+    pub(crate) fn gpu_times(&mut self) -> Vec<std::collections::BTreeMap<&'static str, f64>> {
+        self.clock.times(&self.gpu.device)
     }
 
     pub(crate) fn gpu_allocator_report(&self) -> Option<serde_json::Value> {
@@ -241,6 +269,7 @@ impl Renderer {
         crate::ensure_native_supported(s)?;
         self.render_pipeline = s.render_pipeline.as_ref().map(PipelineFrame::from_snapshot);
         let started = std::time::Instant::now();
+        self.size_scene(s);
         self.prepare(s)?;
         self.projected.prepare(&self.gpu.device,&self.gpu.queue,self.textures.bind_groups(),|id|self.textures.coming(id),&s.projected_geometry)?;
         self.stats.uploaded+=self.projected.uploaded;
@@ -257,6 +286,7 @@ impl Renderer {
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.draw(&mut encoder, &view);
         self.gpu.queue.submit([encoder.finish()]);
+        self.clock.submitted(&self.gpu.device, &self.gpu.queue);
         self.residency.submitted(s,self.scene_visible());
         self.stats.submit_ms = started.elapsed().as_secs_f64() * 1000.;
         let started = std::time::Instant::now();
@@ -337,11 +367,12 @@ impl Renderer {
         // Capture redraws this same frame. Report its counts, not a sum of the
         // presentation and capture (the 2D path used to double them).
         self.stats.clear_draws();
+        self.clock.begin();
         let frame = self.render_pipeline;
         match self.prepare_post(frame) {
             Some(scene_view) => {
                 self.draw_scene(encoder, &scene_view);
-                self.post.as_ref().expect("prepare_post returned its scene view").encode(encoder, view);
+                self.post.as_ref().expect("prepare_post returned its scene view").encode(encoder, view, &self.clock);
             }
             None => self.draw_scene(encoder, view),
         }
@@ -375,13 +406,16 @@ impl Renderer {
             self.draw_sprites(encoder, target, true);
         } else {
             self.draw_world(encoder, target);
-            self.draw_sprites(encoder, target, false);
+            // A pass brings the whole picture into the GPU and out again, also one that draws nothing.
+            if self.scene.has_sprites() {
+                self.draw_sprites(encoder, target, false);
+            }
         }
     }
 
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)));
-        self.world.draw(encoder, color, self.targets.pass_depth(), &self.scene, self.scene_visible(), &mut self.stats);
+        self.world.draw(encoder, color, self.targets.pass_depth(), &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
         self.targets.resolve_depth(encoder);
     }
 
@@ -389,7 +423,7 @@ impl Renderer {
     fn draw_sprites(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: bool) {
         let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)) } else { wgpu::LoadOp::Load };
         let scene_pass = self.scene_pass_enabled();
-        self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &mut self.stats);
+        self.scene.draw(encoder, self.targets.color(view, load), self.targets.pass_depth(), &self.textures, scene_pass, &self.clock, &mut self.stats);
     }
 
     /// Projected geometry, the UI and the particles over it, over the finished
@@ -400,8 +434,8 @@ impl Renderer {
             self.stats.draws+=self.projected.draws;self.stats.triangles+=self.projected.triangles;
             self.stats.submitted+=self.projected.draws;
         }
-        if frame.is_none_or(|frame| frame.ui) && self.ui.draw(encoder,view){self.stats.draws+=1;}
-        self.stats.draws+=self.overlay.draw(encoder,view);
+        if frame.is_none_or(|frame| frame.ui) && self.ui.draw(encoder,view,self.clock.pass("ui")){self.stats.draws+=1;}
+        self.stats.draws+=self.overlay.draw(encoder,view,&self.clock);
     }
 
     /// Whether this frame runs the scene pass: always without a declared
@@ -417,8 +451,17 @@ impl Renderer {
     }
 }
 
+/// How large a 3D world is drawn on a screen of so many pixels to a point, of the screen.
+fn world_share(pixel_ratio: f64) -> f64 {
+    (MOST_WORLD_PIXELS / pixel_ratio).min(1.)
+}
+
+fn sizes(gpu: &Gpu) -> Sizes {
+    Sizes { scene: gpu.scene_size(), surface: [gpu.config.width, gpu.config.height] }
+}
+
 fn new_post(gpu: &Gpu, targets: &FrameTargets) -> PostChain {
-    PostChain::new(&gpu.device, gpu.scene_format, gpu.config.format, gpu.config.width, gpu.config.height, &targets.depth)
+    PostChain::new(&gpu.device, gpu.scene_format, gpu.config.format, sizes(gpu), &targets.depth)
 }
 
 /// A boolean option of content/presentation.json; false when absent or unreadable.
@@ -429,4 +472,12 @@ fn presentation_flag(package: &Package, key: &str) -> bool {
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
         .and_then(|value| value.get(key).and_then(serde_json::Value::as_bool))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_world_has_two_pixels_to_a_point_at_most() {
+        assert_eq!([1., 2., 4.].map(super::world_share), [1., 1., 0.5]);
+    }
 }
