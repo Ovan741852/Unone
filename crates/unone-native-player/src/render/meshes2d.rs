@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use unone_engine::{
-    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DLevel, ShaderMaterialDefinition, WorldSnapshot,
+    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DLevel, ShaderMaterialDefinition, ShaderTextureSource, WorldSnapshot,
     sight::{Ball, Shown, View, packed_copies, shown},
 };
 use unone_shader::Draw;
@@ -87,6 +87,15 @@ pub(super) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
     }
 }
 
+/// The pictures a mesh is drawn with: its own and those of its material.
+fn pictures<'a>(mesh: &'a Geometry3D, material: Option<&'a ShaderMaterialDefinition>) -> impl Iterator<Item = &'a str> {
+    let samplers = material.into_iter().flat_map(|material| material.samplers.values());
+    mesh.texture.as_deref().into_iter().chain(samplers.filter_map(|sampler| match &sampler.source {
+        Some(ShaderTextureSource::Asset(id)) => Some(id.as_str()),
+        _ => None,
+    }))
+}
+
 impl Meshes2d {
     /// Upload what changed and add each visible mesh to the frame.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
@@ -107,6 +116,10 @@ impl Meshes2d {
             }
             mesh.sync(source, frame);
             if !mesh.choose_copies(source, material, detail, frame) {
+                continue;
+            }
+            // A picture the app is still downloading: the mesh appears with it.
+            if pictures(source, material).any(|id| frame.textures.coming(id)) {
                 continue;
             }
             let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });

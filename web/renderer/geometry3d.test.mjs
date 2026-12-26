@@ -56,6 +56,32 @@ test('meshes rebuild only on a new revision; placement and visibility update in 
   assert.throws(()=>renderer.draw({bad:mesh(4,{texture:'texture://missing'})},{},specs),/GEOMETRY3D_TEXTURE_MISSING/);
 });
 
+test('the first frame waits only for the pictures of meshes it shows; the draws after it ask for the rest',()=>{
+  const scene=new THREE.Scene(),asked=[],states={};
+  const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:({id})=>{asked.push(id);return states[id]??={state:'pending',texture:new THREE.Texture()};}});
+  const named=id=>[`texture://${id}`,{kind:'texture2d',id}],specs=new Map([named('here'),named('hidden'),named('none')]);
+  const meshes=Object.fromEntries(['here','hidden','none'].map((id,i)=>[id,mesh(i+1,{texture:`texture://${id}`})]));
+  const places={hidden:{transforms:[placement],visible:false},none:{transforms:[]}},draw=paced=>renderer.draw(meshes,places,specs,{},paced);
+  assert.equal(draw(false),true);assert.deepEqual(asked,['here']);
+  states.here.state='ready';assert.equal(draw(false),false,'nothing on screen is missing');assert.deepEqual([...new Set(asked)],['here']);
+  assert.equal(draw(true),true);assert.deepEqual([...new Set(asked)],['here','hidden','none'],'asked for ahead of their use');
+  for(const state of Object.values(states))state.state='ready';
+  assert.equal(draw(true),false);renderer.draw(meshes,{none:{transforms:[]}},specs,{},true);
+  assert.deepEqual(scene.children.filter(child=>child.isInstancedMesh).map(child=>child.visible),[true,true,false]);
+});
+
+test('meshes that show nothing ask for their pictures a few at a time, after those that do have theirs',()=>{
+  const scene=new THREE.Scene(),asked=[],states={};
+  const renderer=createGeometry3DRenderer(THREE,scene,{curvature:createWorldCurvature(),textureFor:({id})=>{if(!states[id])asked.push(id);return states[id]??={state:'pending',texture:new THREE.Texture()};}});
+  const ids=['a','b','c','d','e','f','here'],specs=new Map(ids.map(id=>[`texture://${id}`,{kind:'texture2d',id}]));
+  const meshes=Object.fromEntries(ids.map((id,i)=>[id,mesh(i+1,{texture:`texture://${id}`})])),places=Object.fromEntries(ids.slice(0,6).map(id=>[id,{transforms:[]}]));
+  const draw=()=>renderer.draw(meshes,places,specs,{},true);
+  draw();assert.equal(draw(),true);asked.length=0;assert.equal(draw(),true);assert.deepEqual(asked,[],'one on screen still waits');
+  states.here.state='ready';assert.equal(draw(),true);for(const id of ['a','b','c','d'])if(states[id])states[id].state='ready';
+  for(let i=0;i<4;i++){draw();for(const state of Object.values(states))state.state='ready';}
+  assert.equal(draw(),false);assert.deepEqual(Object.keys(states).sort(),ids.toSorted());
+});
+
 test('additive meshes add light over the opaque ones, in order, with and without a shader',()=>{
   const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
   const materials={glow:{fragment:'vec4 unoneShade(vec2 uv, vec4 color) { return color; }',uniforms:{}}};

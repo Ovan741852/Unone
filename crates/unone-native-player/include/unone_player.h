@@ -22,9 +22,19 @@ UnonePlayer *unone_player_start(void *view, uint32_t width, uint32_t height, dou
                                 const char *package_dir, const char *data_dir, char **error);
 // For an installed package, load startup files first and look up the rest on demand.
 // bundle_cache may be NULL for an installed directory export.
+// The game may start before all of it is downloaded: put every file that is not a texture2d, audio or on-demand
+// data asset of content/assets.json into package_dir, and those textures its mesh assets name, then an empty file
+// "arriving", and start the installed package. Move each other file to its place whole (rename), and remove "arriving" after the last.
+// Until its file is there a picture is not drawn, a sound is silent and requested data stays "loading".
 UnonePlayer *unone_player_start_installed(void *view, uint32_t width, uint32_t height, double scale,
                                          const char *package_dir, const char *data_dir,
                                          const char *bundle_cache, char **error);
+// The files the game asked for since the last call that are not there yet, one path a line: download these first.
+// NULL for none. Free with unone_player_free_string.
+char *unone_player_wanted_files(UnonePlayer *player);
+// The files of the pictures the last frame lacked because they are still on their way, like unone_player_wanted_files.
+// Those of the first frames are what a cover over a starting game waits for; a game may show new ones at any time.
+char *unone_player_pictures_coming(const UnonePlayer *player);
 bool unone_player_game_presented(const UnonePlayer *player);
 // Counts successful game frame submissions. Surface retries and loading frames do not increment it.
 uint64_t unone_player_presented_frames(const UnonePlayer *player);

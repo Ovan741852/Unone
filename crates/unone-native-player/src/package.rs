@@ -33,6 +33,15 @@ pub(crate) struct OnDemandFiles {
 type DataReaderCell = Rc<RefCell<DataReader>>;
 
 #[cfg(test)]
+impl OnDemandFiles {
+    /// One file, read by `read`.
+    pub(crate) fn one(path: &str, bytes: &[u8], read: impl FnMut(&str) -> R<Vec<u8>> + 'static) -> Self {
+        let entry = (Value::from(bytes.len()), Value::from(hash(bytes)), OnceCell::new());
+        Self { entries: BTreeMap::from([(path.to_owned(), entry)]), read: Rc::new(RefCell::new(Box::new(read))) }
+    }
+}
+
+#[cfg(test)]
 impl From<Package> for LoadedPackage {
     fn from(package: Package) -> Self {
         Self(package, None)
@@ -248,6 +257,33 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
         ))
     }
 }
+/// How a reader answers for a file that the app is still downloading (embed.rs).
+pub(crate) use unone_engine::FILE_ARRIVING as ARRIVING;
+/// Whether `error` only says that a file is still on its way.
+pub(crate) fn is_arriving(error: &str) -> bool {
+    error.starts_with(ARRIVING)
+}
+#[cfg(any(target_os = "ios", test))]
+/// While this file is in the package directory, the app is still downloading files into it.
+const ARRIVING_MARK: &str = "arriving";
+/// Reads a file of the package in `base`. One that is not there yet answers `ARRIVING` and is noted in `wanted`.
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &std::cell::RefCell<std::collections::BTreeSet<String>>) -> R<Vec<u8>> {
+    // Looked at first: the app removes the mark after the last file, so without it every file is there.
+    let arriving = base.join(ARRIVING_MARK).exists();
+    let file = match base.join(path).canonicalize() {
+        Ok(file) => file,
+        Err(_) if arriving => {
+            wanted.borrow_mut().insert(path.to_owned());
+            return Err(format!("{}: {path}", ARRIVING));
+        }
+        Err(e) => return Err(format!("EMBED_ASSET_MISSING: {path} ({e})")),
+    };
+    if !file.starts_with(base) {
+        return Err("NATIVE_PATH_ESCAPE".into());
+    }
+    std::fs::read(file).map_err(|e| e.to_string())
+}
 /// The engine APIs a game's scripts name, written by the export.
 const ENGINE_API_PATH: &str = "content/engine-api.json";
 impl Package {
@@ -264,6 +300,10 @@ impl Package {
             return Err(format!("NATIVE_HASH_MISMATCH: {path}"));
         }
         Ok(cell.get_or_init(|| bytes))
+    }
+    /// Whether the app is still downloading `path`; asking tells the app that the game wants it now.
+    pub(crate) fn arriving(&self, path: &str) -> bool {
+        self.on_demand.is_some() && self.get(path).is_err_and(|error| is_arriving(&error))
     }
     #[cfg(test)]
     pub(crate) fn runtime(&self, seed: u64) -> R<EngineRuntime> {
@@ -373,7 +413,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{LoadedPackage, PackageLoader};
+    use super::{ARRIVING_MARK, LoadedPackage, PackageLoader, read_installed};
     use crate::hash;
 
     #[test]
@@ -401,6 +441,35 @@ mod tests {
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
         assert_eq!(reads.borrow().iter().filter(|path| path.contains("bell")).count(), 1);
+    }
+
+    #[test]
+    fn a_file_the_app_is_still_downloading_is_asked_for_and_read_once_it_is_there() {
+        let folder = std::env::temp_dir().join(format!("unone-arriving-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("content")).unwrap();
+        let base = folder.canonicalize().unwrap();
+        let (tree, wanted) = (b"tree".to_vec(), Rc::new(RefCell::new(Default::default())));
+        let assets = json!({"assets":[{"id":"tree","kind":"texture2d","source":"tree.png"}]}).to_string().into_bytes();
+        let mut listed = vec![json!({"path":"content/tree.png","bytes":tree.len(),"sha256":hash(&tree)})];
+        for (path, bytes) in [("content/project.json", b"{}".to_vec()), ("content/presentation.json", b"{}".to_vec()), ("content/assets.json", assets)] {
+            listed.push(json!({"path":path,"bytes":bytes.len(),"sha256":hash(&bytes)}));
+            std::fs::write(base.join(path), bytes).unwrap();
+        }
+        std::fs::write(base.join("export.json"), json!({"files":listed}).to_string()).unwrap();
+        std::fs::write(base.join(ARRIVING_MARK), b"").unwrap();
+        let (place, asked) = (base.clone(), Rc::clone(&wanted));
+        let LoadedPackage(package, _) = PackageLoader::open(move |path: &str| read_installed(&place, path, &asked)).unwrap().finish().unwrap();
+        assert!(wanted.borrow().is_empty(), "nothing the start reads is missing");
+        assert!(package.arriving("content/tree.png") && wanted.borrow().contains("content/tree.png"));
+        assert!(!package.arriving("content/assets.json"));
+        std::fs::write(base.join("content/tree.png"), &tree).unwrap();
+        assert!(!package.arriving("content/tree.png"));
+        assert_eq!(package.get("content/tree.png").unwrap(), b"tree");
+        std::fs::remove_file(base.join(ARRIVING_MARK)).unwrap();
+        let lost = read_installed(&base, "content/none.png", &wanted).unwrap_err();
+        assert!(lost.starts_with("EMBED_ASSET_MISSING"), "without the mark a missing file is a fault: {lost}");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

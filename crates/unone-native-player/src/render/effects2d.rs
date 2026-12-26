@@ -145,6 +145,9 @@ impl Effects2d {
                 continue;
             }
             let texture = part.definition.texture.as_deref();
+            if texture.is_some_and(|id| frame.textures.coming(id)) {
+                continue;
+            }
             let sampling = Sampling { filter: m.filter, address: m.address };
             let picture = frame.textures.sampled(frame.gpu, texture, sampling);
             let picture = picture.ok_or_else(|| format!("NATIVE_FX_TEXTURE_MISSING: {}", part.name))?;

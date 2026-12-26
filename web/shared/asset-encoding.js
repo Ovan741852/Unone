@@ -535,6 +535,8 @@ export function createImageAssetBroker(catalog, { resolveAssetUrl, loadImage = l
     deferredScene: () => deferredSettled,
     groups,
     startAhead: () => ahead?.start(),
+    // The data the game needs to start is there and it is about to: the line is free for the pictures its first screens show.
+    startAheadEarly: () => ahead?.startEarly?.(),
     // One picture file, kept for when it is decoded (load-all-first.mjs); needs `image_keep_bytes`.
     fetchFile: id => ahead?.fetch?.(id),
     report({includeTimings=false}={}) {

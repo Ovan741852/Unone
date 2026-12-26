@@ -18,6 +18,8 @@ pub(super) struct Rasterizer {
     pub(super) options: resvg::usvg::Options<'static>,
     /// The default font family.
     pub(super) family: String,
+    /// Pictures of shown nodes that the app is still downloading.
+    pub(super) coming: std::collections::BTreeSet<String>,
 }
 
 fn load_font(
@@ -102,7 +104,7 @@ impl Rasterizer {
             .map_err(|e| e.to_string())?;
         let mut raster = Self {
             images: BTreeMap::new(), image_sizes: BTreeMap::new(),
-            image_sources: BTreeMap::new(), options, family,
+            image_sources: BTreeMap::new(), coming: std::collections::BTreeSet::new(), options, family,
         };
         for asset in assets["assets"]
             .as_array()

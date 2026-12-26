@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use unone_engine::{UiImageFit, UiNode, UiRect};
 
-use super::images::HOST_IMAGE;
 use super::raster::{LeafBox, Rasterizer};
 use super::quads::Instance;
 use crate::R;
@@ -50,7 +49,7 @@ pub(super) fn assets<'a>(raster: &Rasterizer, node: &'a UiNode) -> Option<Vec<&'
             !uri.starts_with("data:image/svg") && w.max(h) <= f64::from(MAX_SIDE)
         }
         // Still on its way from the app; anything else missing is an error that the rasterizer words.
-        None => id.starts_with(HOST_IMAGE),
+        None => raster.on_its_way(id),
     };
     names.iter().all(drawable).then_some(names)
 }
@@ -107,7 +106,6 @@ impl Pictures {
     pub(super) fn group(&self, asset: &str) -> Option<&wgpu::BindGroup> {
         self.held.get(asset).map(|picture| &picture.group)
     }
-    #[cfg(any(target_os = "ios", test))]
     pub(super) fn forget(&mut self, asset: &str) {
         self.held.remove(asset);
     }

@@ -4,6 +4,8 @@
 // fetched too: those after the furthest one used first, in `order`, then the rest. Files are small beside their pixels,
 // and count against `maxBytes` only; decoded pictures stay under the image broker's budgets.
 export const IMAGE_FILES_TASKS=6;
+// Before the first frame the page thread is busy with the start and the line is idle, so more are asked for at once.
+export const IMAGE_FILES_EARLY_TASKS=16;
 // The file behind an object URL made here, for whoever decodes the picture again (image-staging.mjs).
 const blobs=new Map();
 export const imageFileBlob=url=>blobs.get(url)??null;
@@ -14,7 +16,7 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
  // (An address may still be on its way to a decoder when its file is dropped, hence the late revoke.)
  const list=[...new Set([...order,...ids])],place=new Map(list.map((id,i)=>[id,i])),named=new Set(direct);
  const files=new Map(),coming=new Map(),failed=new Set(),used=new Set(),stopper=new AbortController();
- let bytes=0,started=false,full=false,furthest=-1,running=0,wanted=0;
+ let bytes=0,started=false,early=false,full=false,furthest=-1,running=0,wanted=0;
  function keep(id,blob){
   // Oldest use first; a file bigger than the whole room is handed over and not kept.
   if(blob.size>maxBytes){const url=createUrl(blob);revokeUrl(url);return url;}
@@ -26,10 +28,13 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
   return coming.get(id);
  }
  const missing=id=>!files.has(id)&&!coming.has(id)&&!failed.has(id);
- function nextId(){for(let i=furthest+1;i<list.length;i++)if(missing(list[i]))return list[i];for(let i=0;i<=furthest;i++)if(missing(list[i]))return list[i];return null;}
+ // A start picture was downloaded by the page itself, so a file of it to keep is the last thing worth fetching.
+ const start=new Set(direct);
+ function firstMissing(skip){for(let i=furthest+1;i<list.length;i++)if(missing(list[i])&&!skip?.has(list[i]))return list[i];for(let i=0;i<=furthest;i++)if(missing(list[i])&&!skip?.has(list[i]))return list[i];return null;}
+ const nextId=()=>started?firstMissing(start)??firstMissing(null):order.find(id=>missing(id)&&!start.has(id))??null;
  // Ahead work never pushes out a file that was kept: it stops once the room is used up.
  function pump(){
-  while(started&&!full&&!wanted&&running<tasks&&bytes<maxBytes){
+  while((started||early)&&!full&&!wanted&&running<(started?tasks:IMAGE_FILES_EARLY_TASKS)&&bytes<maxBytes){
    const id=nextId();if(id===null)return;
    running++;download(id,null,'low').catch(()=>failed.add(id)).finally(()=>{running--;pump();});
   }
@@ -49,7 +54,9 @@ export function createImageFiles({order=[],ids=[],direct=[],maxBytes,urlFor,fetc
   /** Downloads one now unless it is kept or on its way; rejects when it cannot be fetched. */
   async fetch(id){if(!files.has(id))await download(id,null,'low');},
   start(){started=true;pump();},
-  stop(){started=false;stopper.abort();for(const file of files.values())revokeUrl(file.url);files.clear();bytes=0;},
+  /** While the game starts: only the pictures of `order`, which are the ones its first screens show. */
+  startEarly(){early=true;pump();},
+  stop(){started=early=false;stopper.abort();for(const file of files.values())revokeUrl(file.url);files.clear();bytes=0;},
   /** Every picture asked for, in the order it was first asked for. */
   uses:()=>[...used],
   report:()=>({kept:files.size,bytes,max_bytes:maxBytes,coming:coming.size,failed:failed.size}),

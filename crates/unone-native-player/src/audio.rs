@@ -387,6 +387,7 @@ impl NativeAudio {
                 self.loops.insert(source.handle.clone(), sink);
                 self.update_loop(source, snapshot);
             }
+            Err(error) if crate::package::is_arriving(&error) => {} // the next sync asks again
             Err(error) => self.failures.push(error),
         }
     }
@@ -421,6 +422,8 @@ impl NativeAudio {
                 sink.set_speed(event.speed as f32);
                 self.one_shots.push(sink);
             }
+            // A sound of this moment that is still being downloaded is left out; it is there the next time.
+            Err(error) if crate::package::is_arriving(&error) => {}
             Err(error) => self.failures.push(error),
         }
     }

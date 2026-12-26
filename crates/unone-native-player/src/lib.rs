@@ -314,7 +314,7 @@ mod telemetry_tests {
         use super::*;
         use std::{cell::Cell, rc::Rc};
         for (shared, payload, state) in [
-            (false, b"abc", "ready"), (false, b"bad", "failed"), (true, b"abc", "ready"),
+            (false, b"abc", "ready"), (false, b"bad", "failed"), (true, b"abc", "ready"), (false, b"...", "loading"),
         ] {
             let mut declarations = vec![json!({
                 "id":"data://x","source":"x.bin","loader":"bytes","on_demand":true
@@ -340,7 +340,10 @@ mod telemetry_tests {
             let package = Package::load(move |path| match path {
                 "export.json" => Ok(manifest.clone()),
                 "content/project.json" => Ok(project.clone()),
-                "content/x.bin" => { seen.set(seen.get() + 1); Ok(payload.to_vec()) },
+                "content/x.bin" => {
+                    seen.set(seen.get() + 1);
+                    if payload == b"..." { Err(format!("{}: x.bin", package::ARRIVING)) } else { Ok(payload.to_vec()) }
+                },
                 _ => Err(path.into()),
             }).unwrap();
             let settings = Settings { headless: true, ..Default::default() };

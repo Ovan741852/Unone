@@ -18,6 +18,13 @@ pub struct Batch {
 /// Order the world's instances and cut them into draws. Alpha particles keep their back-to-front order, so only adjacent ones
 /// with the same image share a draw; additive ones are order-free and group by image. An image that is not resident
 /// yet draws its emitter's `sprite_shape` instead.
+/// `samples` without those whose image is still on its way: they would be plain squares.
+pub fn arrived(samples: &[ParticleSnapshot], coming: impl Fn(&str) -> bool) -> std::borrow::Cow<'_, [ParticleSnapshot]> {
+    let late = |p: &ParticleSnapshot| p.texture.as_deref().is_some_and(&coming);
+    if !samples.iter().any(late) { return samples.into(); }
+    samples.iter().filter(|p| !late(p)).cloned().collect()
+}
+
 pub fn plan<'a>(
     samples: &'a [ParticleSnapshot],
     forward: [f64; 3],

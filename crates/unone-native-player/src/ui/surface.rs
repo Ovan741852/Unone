@@ -275,13 +275,22 @@ impl Surface {
     #[cfg(any(target_os = "ios", test))]
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         if !self.raster.set_host_image(id, bytes) { return false; }
+        self.show_again(id);
+        true
+    }
+    /// The files of the pictures shown nodes lack because the app is still downloading them.
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn pictures_coming(&self) -> Vec<String> {
+        self.raster.coming_files()
+    }
+    /// Raster the leaves with this picture again, and the page with them.
+    fn show_again(&mut self, id: &str) {
         let name = serde_json::to_vec(id).expect("a string is JSON");
         for tile in self.tiles.values_mut() {
             if tile.fingerprint.windows(name.len()).any(|part| part == name) { tile.fingerprint.clear(); }
         }
         self.pictures.forget(id);
         self.tree_key.clear();
-        true
     }
     pub fn prepare(
         &mut self,
@@ -308,10 +317,12 @@ impl Surface {
         let limit = 8192.min(device.limits().max_texture_dimension_2d);
         let width = width.clamp(1, limit);
         let height = height.clamp(1, limit);
+        for id in self.raster.arrived(package)? { self.show_again(&id); }
         let key = serde_json::to_vec(tree).map_err(|e| e.to_string())?;
         if key == self.tree_key && self.size == [width, height] {
             return Ok(());
         }
+        self.raster.coming.clear();
         let start = std::time::Instant::now();
         let side = width.max(height).next_power_of_two().clamp(1024, 4096.min(limit));
         self.ensure_atlas(device, side);

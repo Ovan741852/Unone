@@ -102,8 +102,9 @@ impl World3d {
         stats.lod_ms = lod_start.elapsed().as_secs_f64() * 1000.;
         self.prepare_entities(gpu, s, stats)?;
         if self.last_particle != Some((s.frame, view)) {
+            let particles = crate::particles::arrived(&s.particles, |id| textures.coming(id));
             self.particles
-                .prepare(&gpu.device, &gpu.queue, &s.particles, camera, textures.bind_groups(), textures.dims());
+                .prepare(&gpu.device, &gpu.queue, &particles, camera, textures.bind_groups(), textures.dims());
             stats.uploaded += self.particles.uploaded as u64;
             self.last_particle = Some((s.frame, view));
         }
@@ -128,6 +129,7 @@ impl World3d {
 
     fn prepare_heightfields(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &Textures, stats: &mut Stats, rows: &mut Vec<serde_json::Value>) -> R<()> {
         for (id, field) in &s.heightfields {
+            if textures.coming(&field.definition().texture) { continue; }
             let asset = self.meshes.sync_heightfield(&gpu.device, id, field, textures, stats)?;
             let definition = field.definition();
             let origin = definition.origin;

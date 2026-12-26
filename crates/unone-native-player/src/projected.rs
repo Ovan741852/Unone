@@ -74,7 +74,12 @@ impl Projected {
             wgpu::BindGroupEntry {binding:1,resource:params.as_entire_binding()},
         ]})
     }
-    pub fn prepare(&mut self,device:&wgpu::Device,queue:&wgpu::Queue,textures:&BTreeMap<String,Arc<wgpu::BindGroup>>,batches:&BTreeMap<String,ProjectedBatch>)->Result<(),String> {
+    pub fn prepare(&mut self,device:&wgpu::Device,queue:&wgpu::Queue,textures:&BTreeMap<String,Arc<wgpu::BindGroup>>,coming:impl Fn(&str)->bool,batches:&BTreeMap<String,ProjectedBatch>)->Result<(),String> {
+        // A batch appears once its picture has arrived.
+        let here:BTreeMap<String,ProjectedBatch>;
+        let batches=if batches.values().any(|batch|coming(&batch.texture)) {
+            here=batches.iter().filter(|(_,batch)|!coming(&batch.texture)).map(|(id,batch)|(id.clone(),batch.clone())).collect();&here
+        } else {batches};
         self.uploaded=0;
         let ordering_changed=self.records.len()!=batches.len() || batches.iter().any(|(id,b)|self.records.get(id).is_none_or(|r|r.order!=b.order));
         self.records.retain(|id,_|batches.contains_key(id));
@@ -160,14 +165,14 @@ impl Projected {
             for id in 0..32 {
                 if id>0 {let mut b=small.clone();b.revision=id*2+1;batches.insert((id-1).to_string(),b);}
                 large.revision=id*2+2;batches.insert(id.to_string(),large.clone());
-                projected.prepare(&device,&queue,&textures,&batches).unwrap();
+                projected.prepare(&device,&queue,&textures,|_|false,&batches).unwrap();
                 let active=batches.values().map(|b|b.vertices.len()+b.indices.len()).sum();
                 let retained:usize=projected.records.values().map(|r|(r.vertices.size()+r.indices.size()) as usize).sum();
                 assert_eq!(retained,projected.retained_bytes());assert!(retained<=retention_budget(active));peak=peak.max(retained);
-                projected.prepare(&device,&queue,&textures,&batches).unwrap();assert_eq!(projected.uploaded,0);
+                projected.prepare(&device,&queue,&textures,|_|false,&batches).unwrap();assert_eq!(projected.uploaded,0);
                 let submission=queue.submit([]);device.poll(wgpu::PollType::Wait {submission_index:Some(submission),timeout:Some(std::time::Duration::from_secs(10))}).unwrap();
             }
-            projected.prepare(&device,&queue,&textures,&BTreeMap::new()).unwrap();assert_eq!(projected.retained_bytes(),0);assert!(projected.order.is_empty());
+            projected.prepare(&device,&queue,&textures,|_|false,&BTreeMap::new()).unwrap();assert_eq!(projected.retained_bytes(),0);assert!(projected.order.is_empty());
             println!("PROJECTED_BUFFER_STRESS adapter={:?} peak_retained_bytes={peak} final_retained_bytes=0",adapter.get_info());
         });
     }

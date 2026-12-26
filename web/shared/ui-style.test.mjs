@@ -5,6 +5,14 @@ import {createCanvasUi,createUiPointerRouter,loadPresentationFonts} from './canv
 function context(){
   const calls=[];return {calls,save(){},restore(){},beginPath(){},rect(...r){calls.push(['rect',...r]);},roundRect(...r){calls.push(['round',...r]);},clip(){},fill(){calls.push(['fill',this.fillStyle]);},stroke(){calls.push(['stroke',this.strokeStyle,this.lineWidth]);},fillText(text,x,y){calls.push(['text',text,x,y,this.font,this.fillStyle]);},measureText(text){const count=[...text].length;return {width:count*(10+Number.parseFloat(this.letterSpacing??0))};},setTransform(){},clearRect(){}};
 }
+test('an eager face takes the file the page asked for ahead, and the browser loads what fetch cannot',async t=>{
+  const made=[],previous={document:globalThis.document,FontFace:globalThis.FontFace,fetch:globalThis.fetch};
+  globalThis.document={fonts:{add(){},delete(){}}};globalThis.FontFace=class{constructor(family,source){made.push([family,source]);}async load(){}};
+  globalThis.fetch=async url=>{if(url==='far.ttf')throw Error('offline');return url==='gone.ttf'?{ok:false}:{ok:true,arrayBuffer:async()=>'bytes of '+url};};
+  t.after(()=>Object.assign(globalThis,previous));
+  await loadPresentationFonts({fonts:['here','gone','far'].map(name=>({family:name,source:name+'.ttf'}))});
+  assert.deepEqual(made.sort(),[['far','url("far.ttf")'],['gone','url("gone.ttf")'],['here','bytes of here.ttf']]);
+});
 test('a deferred Web face leaves startup and the first unrelated screen ready, then paints the requested text once ready',async t=>{
   const eager=[],registered=[],requests=[],errors=[];
   let finish,redraws=0;
@@ -103,8 +111,9 @@ test('font catalogs preserve legacy faces and distinguish weights with actionabl
 });
 
 test('startup requests every font before waiting, installs in catalog order and leaves no late face after a failure',async()=>{
-  const oldFace=globalThis.FontFace,oldDocument=globalThis.document;
-  const pending=[],added=[],progress=[];
+  const oldFace=globalThis.FontFace,oldDocument=globalThis.document,oldFetch=globalThis.fetch;
+  const pending=[],added=[],progress=[],asked=[],turn=()=>new Promise(resolve=>setImmediate(resolve));
+  globalThis.fetch=async url=>{asked.push(url);return {ok:false};};
   globalThis.document={fonts:{add:font=>added.push(font),delete:font=>added.splice(added.indexOf(font),1)}};
   globalThis.FontFace=class {
     constructor(family,source,descriptors){Object.assign(this,{family,source,descriptors});}
@@ -114,20 +123,21 @@ test('startup requests every font before waiting, installs in catalog order and 
     source=>'content/'+source,(done,total)=>progress.push([done,total]));
   try{
     const loaded=load();
+    assert.deepEqual(asked,['content/ui.ttf','content/labels.ttf']);await turn();
     assert.equal(pending.length,2);
     pending[1].resolve();pending[0].resolve();
     assert.deepEqual(await loaded,added);
     assert.deepEqual(added.map(font=>font.family),['UI','Labels']);
     assert.equal(added[0].descriptors.weight,'700');assert.equal(added[0].source,'url("content/ui.ttf")');
     assert.deepEqual(progress,[[1,2],[2,2]]);
-    const failed=load();
+    const failed=load();await turn();
     pending[3].reject(Error('bad face'));
     await assert.rejects(failed,/UI_FONT_LOAD_FAILED: Labels 400/);
-    pending[2].resolve();await new Promise(resolve=>setImmediate(resolve));
+    pending[2].resolve();await turn();
     assert.equal(added.length,2);assert.equal(progress.length,2);
     const previous=added.slice();
     globalThis.document.fonts.add=font=>{if(font.family==='Labels')throw Error('cannot install');added.push(font);};
-    const installFailure=load();
+    const installFailure=load();await turn();
     pending[4].resolve();pending[5].resolve();
     await assert.rejects(installFailure,/UI_FONT_LOAD_FAILED: Labels 400: cannot install/);
     assert.deepEqual(added,previous);

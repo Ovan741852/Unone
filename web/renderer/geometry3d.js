@@ -404,13 +404,15 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     for(let i=0;i<count;i++){sortMatrix.fromArray(matrices,i*16);sortMatrix.elements[3]=0;sum.union(one.copy(record.mesh.geometry.boundingSphere).applyMatrix4(sortMatrix));}
     record.mesh.boundingSphere=sum;
   }
+  // Meshes that show nothing yet ask for their pictures a few at a time, and only once those that do have theirs.
+  const AHEAD=4;let settled=true;
   // Returns true while a declared texture is still loading. Placements are
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock. `shown` names the copies to draw of the
   // meshes that are not drawn whole, and how detailed, as the core found them (crates/unone-engine/src/sight.rs).
   function draw(meshes,placements,specs,world={},paced=true,shown=null){
     copiesPlaced=copiesDrawn=copiesSimpler=0;
-    let pending=false;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
+    let pending=false,showing=false,ahead=0;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
     const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
     const keepsMeshes=keepsEntries(meshes);
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);
@@ -453,7 +455,10 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       const placed=()=>{if(all)all.changed=true;else{instanced.count=count;instanced.instanceMatrix.needsUpdate=true;}};
       const coloured=()=>{if(all)all.changed=true;else tints.needsUpdate=true;};
       let ready=true;
-      if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(!bindSamplers(instanced.material,materials[shader],specs)){ready=false;pending=true;}}
+      // A mesh the first frame has no copy of does not hold it back: the draws that follow ask for its pictures.
+      const unseen=(count===0||placement?.visible===false)&&(mesh.texture!=null||Object.keys(materials?.[shader]?.samplers??{}).length>0),later=unseen&&(!paced||!settled||ahead>=AHEAD);
+      if(later&&paced)pending=true;
+      if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(later)ready=false;else if(!bindSamplers(instanced.material,materials[shader],specs))ready=false;}
       if(packed){
         // Each record is the matrix's first three rows by column; the bottom row is 0,0,0,1.
         const key=`packed:${packed.revision}`;
@@ -490,7 +495,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
           record.colors=colorKey;
         }
       }
-      if(mesh.texture){
+      if(mesh.texture&&!later){
         const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);
         const texture=textureFor(spec);if(!texture)throw Error(`GEOMETRY3D_TEXTURE_LOADER_MISSING: ${mesh.texture}`);if(texture.error)throw texture.error;
         const m=mesh.material??{},map=texture.state==='ready'?sampled(record,texture.texture,m.filter??'linear',m.address??'clamp'):null;
@@ -498,8 +503,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         if(loaded){
           if(shader)instanced.material.uniforms.unone_texture.value=map;
           else if(instanced.material.map!==map){instanced.material.map=map;instanced.material.needsUpdate=true;}}
-        else pending=true;
       }
+      if(!ready&&!later){pending=true;if(unseen)ahead++;else showing=true;}
       // An untextured mesh draws at once; a textured one waits for its image.
       const wanted=placement?.visible!==false&&ready&&count>0;
       if(wanted&&(all||numbered)&&!instanced.boundingSphere)measureCopies(record,count);
@@ -515,6 +520,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);
     programs.retain(world?.shader_materials);
+    settled=!showing;
     return pending;
   }
   return {draw,

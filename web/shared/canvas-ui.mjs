@@ -104,8 +104,13 @@ function pointerRouter({onAction=()=>{},onSlider=()=>{}}={}){
 }
 export function createUiPointerRouter(options={}){return pointerRouter(options).api;}
 function imageLoad(url){return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error(`UI_IMAGE_LOAD_FAILED: ${url}`));image.src=url;});}
+// An eager face comes through fetch, which is what the page asked for ahead (<link rel="preload" as="fetch">); a font
+// that fetch cannot read is left to the browser's own loader, which also words the error.
 async function requestCanvasFont(family,url,weight,onDemand=false){
-  try{const font=new FontFace(family,`url(${JSON.stringify(String(url))})`,{weight:String(weight)});if(!onDemand)await font.load();return font;}
+  try{
+    const file=onDemand?null:await fetch(url).then(response=>response.ok?response.arrayBuffer():null).catch(()=>null);
+    const font=new FontFace(family,file??`url(${JSON.stringify(String(url))})`,{weight:String(weight)});if(!onDemand)await font.load();return font;
+  }
   catch(error){throw Error(`UI_FONT_LOAD_FAILED: ${family} ${weight}: ${String(error?.message??error)}`);}
 }
 function installCanvasFont(font,family,weight){

@@ -213,13 +213,13 @@ impl super::DataAssets {
     }
 
     /// With a native reader every pending request completes now: ready with
-    /// its bytes' hash, or failed.
+    /// its bytes' hash, or failed. A file the app is still downloading stays loading.
     fn native_completions(&mut self) -> (Vec<DataAssetReceipt>, Vec<Change>) {
         let mut receipts = Vec::new();
         let mut changes = Vec::new();
         let pending = Rc::clone(&self.deferred.pending);
         for (&request, id) in pending.iter() {
-            let bytes = self.request_bytes(id, request);
+            let Some(bytes) = self.native_bytes(id, request) else { continue };
             receipts.push(match &bytes {
                 Some(raw) => DataAssetReceipt::Ready { id: id.clone(), request, sha256: format!("{:x}", Sha256::digest(raw.as_slice())) },
                 None => DataAssetReceipt::Failed { id: id.clone(), request },
@@ -227,6 +227,18 @@ impl super::DataAssets {
             changes.push((id.clone(), request, bytes));
         }
         (receipts, changes)
+    }
+
+    /// What the native reader says of a request: its bytes, Some(None) when they cannot be read, None while the file is on its way.
+    fn native_bytes(&mut self, id: &str, request: u32) -> Option<Option<Rc<Vec<u8>>>> {
+        if self.deferred.staged.contains_key(&request) {
+            return Some(self.request_bytes(id, request));
+        }
+        let read = self.decls.get(id).zip(self.reader.0.as_mut()).map(|(decl, read)| read(&decl.source));
+        match read {
+            Some(Err(error)) if error.starts_with(super::FILE_ARRIVING) => None,
+            read => Some(read.and_then(Result::ok).map(Rc::new)),
+        }
     }
 
     /// A request's bytes: staged by the host, or read through the native reader.

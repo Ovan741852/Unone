@@ -530,7 +530,9 @@ got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
 - `image_order` in `player.presentation.json`: the next Web export downloads the next 48
   pictures of that order at low priority, four at a time, from the moment the game is ready.
   They are decoded only when the game asks. A player who skips ahead is followed. Playing again
-  puts the newest order first and keeps what earlier plays reached.
+  puts the newest order first and keeps what earlier plays reached. With `image_keep_bytes` the
+  fetching begins while the game still starts, sixteen at a time, see
+  [Start fast](#start-fast-and-fetch-the-rest-behind-it).
 - `image_start` in `player.presentation.json` (the first group), only when the project has none:
   the pictures of the first screens, which the exported page asks for while the player loads.
 - the groups in `player.image-assets.json`, only when the project has none. Rename and move them
@@ -560,6 +562,34 @@ player will mostly see; for one of which a visitor sees a corner, leave it out a
 Groups become ready quickly then, but not at once: decoding still takes a few frames. Do not release a
 group that the next page needs again, or it is decoded anew. `unonePlayerAssets.snapshot().broker.files`
 reports what is kept.
+
+### Start fast, and fetch the rest behind it
+
+What a player waits for at the door is only what the first screen shows. For a game of 10 to 40 MB this
+is usually the difference between 8 and 2 seconds on a phone:
+
+1. `image_start`: the pictures of the first screen and of the very next one, nothing else.
+2. `image_order`: all others in the order of play. Record it with the report above.
+3. `image_keep_bytes` with room for all picture files. The page then fetches `image_order` while the
+   runtime and `Game.start` get ready, where the line is idle anyway, and everything else after the first
+   frame. Sounds wait for the first frame too. Nothing is downloaded in the middle of play when the order
+   is right.
+4. No `load_all_first`, and no checks of the whole project in `Game.start`: run those in the tests.
+
+Data files and fonts that are not `on_demand` hold the start up, because `Game.start` may read them at
+once. The exported page asks for them in its head. Mark large data that belongs to later levels
+`on_demand`. A mesh that no camera sees asks for its picture only when it comes into view.
+
+Check it on a slow line: tap through the first minutes as fast as you can and look for pictures that are
+missing. If one is, its place in `image_order` is too late.
+
+A line that breaks during the start does not end in an error page: the page waits until the server
+answers and loads itself again, twice at most (`unoneStartAgain`).
+
+A native host can do the same with an installed package: `unone_player_start_installed` in
+[unone_player.h](../crates/unone-native-player/include/unone_player.h) starts a folder that still carries the
+file `arriving`, `unone_player_wanted_files` names what the game asks for and
+`unone_player_pictures_coming` what the last frame lacked.
 
 ### Load everything first
 

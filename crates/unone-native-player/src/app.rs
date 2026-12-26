@@ -98,6 +98,12 @@ impl App {
         self.renderer.as_mut().is_some_and(|renderer| renderer.set_host_image(id, bytes))
     }
 
+    /// The files of the pictures the last frame lacked because the app was still downloading them.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn pictures_coming(&self) -> Vec<String> {
+        self.renderer.as_ref().map_or_else(Vec::new, |renderer| renderer.pictures_coming())
+    }
+
     /// Both GUI and headless replay use the kernel's normalized input entry point.
     pub(crate) fn advance_tick(&mut self) -> R<()> {
         self.sync_sprite_resources()?;

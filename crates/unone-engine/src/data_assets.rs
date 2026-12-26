@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) mod deferred;
 pub use deferred::DataAssetReceipt;
 
+/// How a host's reader starts its answer for a file that is still being downloaded: a request for it stays "loading".
+pub const FILE_ARRIVING: &str = "NATIVE_FILE_ARRIVING";
+
 /// Loaders the engine provides. Games add others with `api.assets.registerLoader`.
 pub const BUILTIN_DATA_LOADERS: &[&str] = &["bytes", "text", "json"];
 

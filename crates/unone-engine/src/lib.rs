@@ -84,7 +84,7 @@ mod projected_frame_validation;
 mod render_pipeline;
 #[cfg(feature = "dev-tools")]
 pub use data_assets::decl_for as data_asset_decl;
-pub use data_assets::{BUILTIN_DATA_LOADERS, DataAssetDecl, DataAssetReceipt};
+pub use data_assets::{BUILTIN_DATA_LOADERS, DataAssetDecl, DataAssetReceipt, FILE_ARRIVING};
 pub use lighting::{
     AmbientLight, Environment, HemisphereLight, Lighting, MAX_POINT_LIGHTS, PointLight, SHADOW_MAP_SIZES, Shadows, SunLight,
 };

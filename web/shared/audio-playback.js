@@ -52,6 +52,8 @@ function unavailableState(declared, reason) {
  * content-addressed bundle assets without making the engine know URL layout.
  * `grouped` names the sounds of the project's asset groups: they load when their
  * group is held (`holdSounds`) or when they first play, not at the start.
+ * `after`: a promise the other sounds wait for, so that they do not share the line with what the first frame needs.
+ * One that plays before that is fetched at once.
  */
 export async function createAudioPlayback({
   assetManifest = null,
@@ -61,6 +63,7 @@ export async function createAudioPlayback({
   fetchImpl = globalThis.fetch,
   audioContextFactory = null,
   grouped = [],
+  after = null,
 } = {}) {
   const declared = (assetManifest?.assets ?? []).filter((asset) => asset?.kind === "audio");
   if (declared.length === 0) return null;
@@ -92,7 +95,7 @@ export async function createAudioPlayback({
   const onDemand = new Map(
     declared.filter((asset) => asset?.encoding?.on_demand === true).map((asset) => [asset.id, asset])
   );
-  const decodeAsset = async (asset) => {
+  const decodeAsset = async (asset, priority) => {
     try {
       requireAssetEncoding(asset, "audio");
       let bytes;
@@ -100,7 +103,7 @@ export async function createAudioPlayback({
         bytes = await loadAssetBytes(asset);
       } else {
         if (typeof fetchImpl !== "function" || !projectRoot) throw new Error("no audio asset loader is configured");
-        const response = await fetchImpl(new URL(asset.source, projectRoot), { cache: "no-store" });
+        const response = await fetchImpl(new URL(asset.source, projectRoot), { cache: "no-store", ...(priority ? { priority } : {}) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         bytes = new Uint8Array(await response.arrayBuffer());
       }
@@ -110,7 +113,7 @@ export async function createAudioPlayback({
       return { asset, buffer: null, error: audioError(error) };
     }
   };
-  // Everything not marked on_demand or in a group starts loading now, and nobody waits for it: `settled` says when it is done.
+  // Everything not marked on_demand or in a group loads by itself, and nobody waits for it: `settled` says when it is done.
   const groupedIds = new Set(grouped);
   const groupedAssets = new Map(declared.filter((asset) => groupedIds.has(asset.id)).map((asset) => [asset.id, asset]));
   for (const [id, asset] of groupedAssets) onDemand.set(id, asset);
@@ -139,10 +142,10 @@ export async function createAudioPlayback({
   const waitingOneShots = new Map();
   let heldSounds = new Set();
   const letGo = new Set(), soundErrors = new Map();
-  function decodeOnDemand(assetId) {
+  function decodeOnDemand(assetId, priority) {
     if (decoding.has(assetId)) return null;
     decoding.add(assetId);
-    return decodeAsset(onDemand.get(assetId)).then((result) => {
+    return decodeAsset(onDemand.get(assetId), priority).then((result) => {
       onDemand.delete(assetId);
       decoding.delete(assetId);
       const waiting = waitingOneShots.get(assetId) ?? [];
@@ -154,7 +157,13 @@ export async function createAudioPlayback({
       if (result.buffer && contextUsable()) for (const play of waiting) play(result.buffer);
     });
   }
-  state.settled = Promise.all(early.map((asset) => decodeOnDemand(asset.id))).then(() => {});
+  // After a first frame they come a few at a time and give way to whatever the game asks for.
+  async function rest() {
+    const queue = early.map((asset) => asset.id);
+    const next = async () => { while (queue.length) { const id = queue.shift(); if (onDemand.has(id)) await decodeOnDemand(id, "low"); } };
+    await Promise.all(Array.from({ length: 6 }, next));
+  }
+  state.settled = after ? Promise.resolve(after).then(rest) : Promise.all(early.map((asset) => decodeOnDemand(asset.id))).then(() => {});
   const played = new Set();
   function bufferFor(assetId) {
     played.add(assetId);

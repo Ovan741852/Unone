@@ -33,7 +33,8 @@ impl ParticleOverlay {
 
     /// Takes the frame's particles over the UI. Returns the bytes uploaded.
     pub(super) fn prepare(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &mut Textures) -> u64 {
-        let (ordered, batches) = plan_overlay(&s.particles, |id| textures.bind_group(id).is_some());
+        let particles = crate::particles::arrived(&s.particles, |id| textures.coming(id));
+        let (ordered, batches) = plan_overlay(&particles, |id| textures.bind_group(id).is_some());
         if ordered.is_empty() && self.particles.draw_calls() == 0 {
             return 0;
         }

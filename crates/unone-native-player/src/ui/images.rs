@@ -57,10 +57,35 @@ impl Rasterizer {
     /// Load an image catalog entry left for first use (on-demand packages).
     pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<()> {
         if let Some(source) = self.image_sources.get(id).cloned() {
+            if package.arriving(&format!("content/{source}")) {
+                self.coming.insert(id.into());
+                return Ok(());
+            }
+            self.coming.remove(id);
             self.load_image(package, id, &source)?;
             self.image_sources.remove(id);
         }
         Ok(())
+    }
+
+    /// The pictures shown nodes lack that the app has downloaded since, now readable.
+    pub(super) fn arrived(&mut self, package: &Package) -> R<Vec<String>> {
+        let here: Vec<String> = self.coming.iter()
+            .filter(|id| self.image_sources.get(*id).is_none_or(|source| !package.arriving(&format!("content/{source}"))))
+            .cloned().collect();
+        for id in &here { self.ensure_image(package, id)?; }
+        Ok(here)
+    }
+
+    /// The files `arrived` waits for.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn coming_files(&self) -> Vec<String> {
+        self.coming.iter().filter_map(|id| self.image_sources.get(id)).map(|source| format!("content/{source}")).collect()
+    }
+
+    /// Whether the app still has to supply or download this picture; a node shows nothing of it until then.
+    pub(super) fn on_its_way(&self, id: &str) -> bool {
+        !self.images.contains_key(id) && (id.starts_with(HOST_IMAGE) || self.coming.contains(id))
     }
 
     /// Whether an image is read only when the UI first shows it: a KTX2 file is
@@ -116,7 +141,7 @@ impl Rasterizer {
     /// the whole image fitted to the content box.
     pub(super) fn image_markup(&self, svg: &mut String, id: &str, asset: &str, fit: UiImageFit, slice: Option<&UiSlice>, leaf: &LeafBox) -> R<()> {
         // The app may still be downloading it; the node draws once it arrives.
-        if asset.starts_with(HOST_IMAGE) && !self.images.contains_key(asset) { return Ok(()); }
+        if self.on_its_way(asset) { return Ok(()); }
         let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
         let [cx, cy, cw, ch] = leaf.content;
         let Some(slice) = slice else {
@@ -178,7 +203,7 @@ impl Rasterizer {
         let mut tints: BTreeMap<[u64; 7], usize> = BTreeMap::new();
         for (index, quad) in quads.iter().enumerate() {
             let asset = &quad.asset;
-            if asset.starts_with(HOST_IMAGE) && !self.images.contains_key(asset) { continue; }
+            if self.on_its_way(asset) { continue; }
             let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
             let (iw, ih) = self.image_sizes[asset];
             let source = quad.source_for_size(iw, ih)
@@ -246,6 +271,30 @@ mod tests {
         for n in 1..HOST_IMAGE_MAX { assert!(raster.set_host_image(&format!("host://{n}"), &jpeg)); }
         assert!(!raster.set_host_image("host://more", &jpeg), "bounded");
         assert!(raster.set_host_image("host://cover", &[]) && raster.set_host_image("host://more", &jpeg));
+    }
+
+    #[test]
+    fn a_picture_still_being_downloaded_leaves_its_place_empty() {
+        let card = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<u8>>));
+        let disk = std::rc::Rc::clone(&card);
+        let mut package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.png"}]}"#.to_vec()),
+            ("content/presentation.json".into(), b"{}".to_vec())]) };
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        package.on_demand = Some(crate::package::OnDemandFiles::one("content/card.png", &png, move |_| {
+            disk.borrow().clone().ok_or_else(|| crate::package::ARRIVING.into())
+        }));
+        let mut raster = Rasterizer::new(&package).unwrap();
+        raster.ensure_image(&package, "asset://card").unwrap();
+        let tree = unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+            {"kind":"image","id":"card","asset":"asset://card","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
+        assert!(raster.rasterize_tree(&tree, 4, 4).unwrap().iter().all(|&byte| byte == 0));
+        assert!(raster.arrived(&package).unwrap().is_empty());
+        *card.borrow_mut() = Some(png);
+        assert_eq!(raster.arrived(&package).unwrap(), ["asset://card"]);
+        assert!(raster.coming_files().is_empty() && raster.coming.is_empty() && raster.rasterize_tree(&tree, 4, 4).unwrap().chunks(4).all(|p| p == [255, 0, 0, 255]));
     }
 
     #[test]

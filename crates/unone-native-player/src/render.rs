@@ -217,6 +217,14 @@ impl Renderer {
         self.residency.feedback(s)
     }
 
+    /// The files of the pictures the last frame lacked because the app was still downloading them.
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn pictures_coming(&self) -> Vec<String> {
+        let mut files = self.textures.missed();
+        files.extend(self.ui.pictures_coming());
+        files
+    }
+
     pub fn sprite_resource_report(&self)->serde_json::Value {
         self.residency.report(&self.textures)
     }
@@ -234,7 +242,7 @@ impl Renderer {
         self.render_pipeline = s.render_pipeline.as_ref().map(PipelineFrame::from_snapshot);
         let started = std::time::Instant::now();
         self.prepare(s)?;
-        self.projected.prepare(&self.gpu.device,&self.gpu.queue,self.textures.bind_groups(),&s.projected_geometry)?;
+        self.projected.prepare(&self.gpu.device,&self.gpu.queue,self.textures.bind_groups(),|id|self.textures.coming(id),&s.projected_geometry)?;
         self.stats.uploaded+=self.projected.uploaded;
         self.prepare_ui(s, package)?;
         self.stats.uploaded+=self.overlay.prepare(&self.gpu,s,&mut self.textures);

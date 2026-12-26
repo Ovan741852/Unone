@@ -1,5 +1,5 @@
 //! The world's GPU textures by asset id, and which of them stay resident.
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 
 use wgpu::util::DeviceExt;
 use unone_engine::{
@@ -59,6 +59,10 @@ pub(super) struct Textures {
     idle: BTreeMap<String, u64>,
     turn: u64,
     ahead: Option<DecodeAhead>,
+    /// Pictures asked for before the app had downloaded them, until they are resident. What reads one is not drawn.
+    coming: BTreeSet<String>,
+    /// Those the frame would have drawn.
+    missed: RefCell<BTreeSet<String>>,
 }
 
 impl Textures {
@@ -112,6 +116,8 @@ impl Textures {
             idle: BTreeMap::new(),
             turn: 0,
             ahead: None,
+            coming: BTreeSet::new(),
+            missed: RefCell::default(),
         }
     }
 
@@ -154,14 +160,36 @@ impl Textures {
         Ok(group)
     }
 
+    fn is_coming(&self, id: &str) -> bool {
+        self.coming.contains(id) && !self.bound.contains_key(id)
+    }
+
+    /// Whether picture `id`, which this frame would draw, is still on its way from the app or the decoder.
+    pub(super) fn coming(&self, id: &str) -> bool {
+        let coming = self.is_coming(id);
+        if coming { self.missed.borrow_mut().insert(id.to_owned()); }
+        coming
+    }
+
+    /// The files of the pictures the last frame would have drawn if they had been there.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn missed(&self) -> Vec<String> {
+        self.missed.borrow().iter().filter_map(|id| self.catalog.texture_source(id).ok()).map(|source| format!("content/{source}")).collect()
+    }
+
     /// Upload texture `id` unless it is resident. Some(bytes) when it is
-    /// resident within `max_bytes`; None while it is over them.
+    /// resident within `max_bytes`; None while it is over them or on its way.
     fn ensure(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Option<u64>> {
         // Always validate kind/id, including an asset already owned by a mesh.
         let source = self.catalog.texture_source(id)?;
         if self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) {return Ok(None);}
         if self.bound.contains_key(id) {return Ok(self.bytes.get(id).copied().filter(|bytes| *bytes <= max_bytes));}
-        let loaded = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&format!("content/{source}"))?, max_bytes)?;
+        let path = format!("content/{source}");
+        if package.arriving(&path) {
+            self.coming.insert(id.into());
+            return Ok(None);
+        }
+        let loaded = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&path)?, max_bytes)?;
         Ok(self.keep(id, loaded))
     }
 
@@ -169,7 +197,7 @@ impl Textures {
     /// dozens, and one after another they are most of what the player waits for. A picture that cannot be read is
     /// left to `ensure`, which says why.
     fn ensure_together(&mut self, gpu: &Gpu, package: &Package, ids: &BTreeSet<String>) {
-        let missing: Vec<(&str, &[u8])> = ids.iter().filter(|id| !self.bound.contains_key(*id)).filter_map(|id| {
+        let missing: Vec<(&str, &[u8])> = ids.iter().filter(|id| !self.bound.contains_key(*id) && !self.coming.contains(*id)).filter_map(|id| {
             let source = self.catalog.texture_source(id).ok()?;
             Some((id.as_str(), package.get(&format!("content/{source}")).ok()?))
         }).collect();
@@ -189,13 +217,33 @@ impl Textures {
     fn ensure_soon(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
         let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device.features(), gpu.device.limits().max_texture_dimension_2d));
         if self.bound.contains_key(id) || self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) || !ahead.available() {
-            return Ok(self.ensure(gpu, package, id, max_bytes)?.map_or(Fetched::OverBudget, Fetched::Ready));
+            return self.ensure_now(gpu, package, id, max_bytes);
         }
         let path = format!("content/{}", self.catalog.texture_source(id)?);
+        if package.arriving(&path) {
+            self.coming.insert(id.into());
+            return Ok(Fetched::Later);
+        }
         let Some((size, bytes, pixels)) = ahead.take(id, max_bytes, || package.get(&path))? else { return Ok(Fetched::Later) };
         let pixels = pixels.filter(|_| bytes <= max_bytes);
         let texture = pixels.map(|pixels| upload(&gpu.device, &gpu.queue, &self.layout, &pixels, TEXTURE_LABELS));
         Ok(self.keep(id, (texture, bytes, size)).map_or(Fetched::OverBudget, Fetched::Ready))
+    }
+
+    /// `ensure`, telling a picture that is still on its way from one over the budget.
+    fn ensure_now(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
+        Ok(match self.ensure(gpu, package, id, max_bytes)? {
+            Some(bytes) => Fetched::Ready(bytes),
+            None if self.is_coming(id) => Fetched::Later,
+            None => Fetched::OverBudget,
+        })
+    }
+
+    /// A picture that arrived while the game runs is decoded beside it like a held group's, not within a frame.
+    fn ensure_needed(&mut self, gpu: &Gpu, package: &Package, id: &str) -> R<()> {
+        if self.is_coming(id) { self.ensure_soon(gpu, package, id, u64::MAX)?; } else { self.ensure(gpu, package, id, u64::MAX)?; }
+        if self.bound.contains_key(id) { self.coming.remove(id); }
+        Ok(())
     }
 
     /// Note a loaded texture's cost and size, and hold it unless it was over the budget.
@@ -212,6 +260,8 @@ impl Textures {
     /// Keep the textures in `needed` and, within IDLE_BYTES, the others needed most recently.
     fn retain(&mut self, needed: &BTreeSet<String>) {
         self.turn += 1;
+        self.coming.retain(|id| needed.contains(id));
+        self.missed.get_mut().clear();
         let turn = self.turn;
         self.idle.retain(|id, _| !needed.contains(id));
         for id in self.bound.keys().filter(|id| !needed.contains(*id)) {
@@ -291,12 +341,12 @@ impl TextureResidency {
         self.note_particles(s);
         self.groups.advance(package, |id, limit, soon| match soon {
             true => textures.ensure_soon(gpu, package, id, limit),
-            false => Ok(textures.ensure(gpu, package, id, limit)?.map_or(Fetched::OverBudget, Fetched::Ready)),
+            false => textures.ensure_now(gpu, package, id, limit),
         })?;
         self.resources.reconcile(&self.plan, |id, limit| textures.ensure(gpu, package, id, limit));
         let needed = self.needed(&textures.pinned, s);
         textures.ensure_together(gpu, package, &needed);
-        for id in &needed {textures.ensure(gpu, package, id, u64::MAX)?;}
+        for id in &needed {textures.ensure_needed(gpu, package, id)?;}
         textures.retain(&needed);
         Ok(())
     }

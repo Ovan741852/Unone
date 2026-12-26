@@ -65,6 +65,35 @@ test("an on-demand asset is not decoded until something plays it", async () => {
   assert.deepEqual(state.report().missing, []);
 });
 
+test("sounds wait for the first frame, a few at a time; one that plays before it comes at once", async () => {
+  const context = fakeContext(), asked = [], arrive = {};
+  let shown;
+  const state = await createAudioPlayback({
+    assetManifest: { assets: Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, kind: "audio", source: `s${i}.wav`, encoding: wav })) },
+    audioContextFactory: () => context, projectRoot: "https://game.test/content/",
+    after: new Promise((resolve) => { shown = resolve; }),
+    fetchImpl: (url, { priority }) => {
+      const id = String(url).split("/").pop().split(".")[0];
+      asked.push(`${id}${priority ? ` ${priority}` : ""}`);
+      return new Promise((resolve) => { arrive[id] = () => resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }); });
+    },
+  });
+  await settle();
+  assert.deepEqual(asked, []);
+  state.sync({ frame: 1, audio_events: [{ kind: "play", asset: "s4", handle: "h1", volume: 1, speed: 1 }] });
+  assert.deepEqual(asked, ["s4"]);
+  shown();
+  await settle();
+  assert.deepEqual(asked.slice(1), ["s0 low", "s1 low", "s2 low", "s3 low", "s5 low", "s6 low"], "six at a time, none twice");
+  let done = false;
+  state.settled.then(() => { done = true; });
+  for (let i = 0; i < 9; i++) { arrive[`s${i}`]?.(); await settle(); }
+  await settle();
+  assert.equal(asked.length, 9);
+  assert.equal(started(context).length, 1);
+  assert.equal(done, true);
+});
+
 test("nothing waits for the sounds; one asked for early plays when it arrives", async () => {
   const context = fakeContext();
   const arrive = {};

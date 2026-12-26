@@ -441,7 +441,7 @@ async function start(){
  if(imageGroupHost)project.image_group_host=true;
  interpolator=createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]});
  const data=await dataLoad;if(startupAbort.signal.aborted){backend.close();throw startupCancelled();}
- startupScreen.start('game');
+ startupScreen.start('game');if(!everyFile)imageAssets.startAheadEarly();
  acceptSnapshot(await backend.request({kind:'load',payload:project,contentBaseURL:new URL('content/',document.baseURI).href,seed:sessionSeed(),data}),{reset:true,newSession:true});
  await resizeStageViewport();
  startupScreen.complete('game');startupScreen.start('renderer');
@@ -457,11 +457,12 @@ async function start(){
   await imageAssets.deferredScene();await renderer.overlayReady?.(project.scene?.particle_effects);if(startupAbort.signal.aborted)throw startupCancelled();
   startupScreen.complete('files');}
  startupScreen.start('audio');
- audio=await createAudioPlayback({assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive while the game already runs; one asked for early plays when it is there.
+ let opened;const firstFrame=new Promise(resolve=>{opened=resolve;});
+ audio=await createAudioPlayback({after:everyFile?null:firstFrame,assetManifest:assets,config:project.config.audio,projectRoot:new URL('content/',document.baseURI),loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(preloadPlan?.sounds??{}).flat()});// Sounds arrive once the game is on screen; one asked for early plays when it is there.
  audio?.settled.then(()=>{const {failures}=audio?.report()??{failures:[]};if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(startupAbort.signal.aborted){const retiringAudio=audio;audio=null;retiringAudio?.dispose();throw startupCancelled();}
  startupScreen.complete('audio');
- await finishStartup(presentation,kind);
+ await finishStartup(presentation,kind);opened();
  if(!everyFile)imageAssets.startAhead();
 }
 // A canvas whose box has no size (collapsed mid-gesture, a pane still opening) maps pointers through the last box it
@@ -487,4 +488,6 @@ window.visualViewport?.addEventListener('resize',viewportChanged);
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 window.addEventListener('pagehide',()=>{removeAssetGroupsAccessor();removePerformanceAccessor();removeImageFitAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(error){console.error(error);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});
 canvas.addEventListener('lostpointercapture',e=>{legacyPointer.lostCapture(e.pointerId);if(!orderedRouter)routeUi(e,'cancel');});
-start().catch(error=>{if(error?.name!=='AbortError')fail(error);});
+// A browser's own words for a request that got no answer (Chrome, Safari, Firefox); the runtime's loader wraps them.
+const lineBroke=error=>/failed to fetch|load failed|networkerror/i.test(String(error?.message??error));
+start().catch(error=>{if(error?.name==='AbortError'||lineBroke(error)&&globalThis.unoneStartAgain?.())return;fail(error);});

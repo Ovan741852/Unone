@@ -13,10 +13,12 @@ use crate::{
     startup::Launcher,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
     ffi::{CStr, CString, c_char, c_void},
     path::{Path, PathBuf},
     ptr::NonNull,
+    rc::Rc,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -83,6 +85,8 @@ pub struct EmbeddedPlayer {
     launcher: Launcher,
     view: Arc<HostView>,
     exited: Cell<bool>,
+    /// Files the game asked for that the app is still downloading.
+    wanted: Rc<RefCell<BTreeSet<String>>>,
 }
 
 impl EmbeddedPlayer {
@@ -105,15 +109,13 @@ impl EmbeddedPlayer {
             Some(None) => (None, Some(Vec::new())),
             None => (None, None),
         };
+        let wanted = Rc::new(RefCell::new(BTreeSet::new()));
+        let asked = Rc::clone(&wanted);
         let mut read = move |p: &str| -> R<Vec<u8>> {
             if p.starts_with("content/") && let Some(bundles) = &mut bundles {
                 return bundles.read(p);
             }
-            let path = base.join(p).canonicalize().map_err(|e| format!("EMBED_ASSET_MISSING: {p} ({e})"))?;
-            if !path.starts_with(&base) {
-                return Err("NATIVE_PATH_ESCAPE".into());
-            }
-            std::fs::read(path).map_err(|e| e.to_string())
+            crate::package::read_installed(&base, p, &asked)
         };
         let mut settings: Settings = serde_json::from_slice(&read("native-player.json")?).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(data).map_err(|e| format!("EMBED_DATA_UNAVAILABLE: {e}"))?;
@@ -126,6 +128,7 @@ impl EmbeddedPlayer {
             launcher: Launcher::new_with_startup(Box::new(read), settings, report, Instant::now(), store, startup),
             view: Arc::new(HostView { view, size: Mutex::new((size, scale)) }),
             exited: Cell::new(false),
+            wanted,
         };
         player.with(|launcher, run| launcher.on_resumed(run));
         match player.exited.get() {
@@ -236,6 +239,25 @@ pub extern "C" fn unone_player_presented_frames(player: *const EmbeddedPlayer) -
     unsafe { player.as_ref() }
         .and_then(|player| player.launcher.game())
         .map_or(0, |app| app.drawn)
+}
+
+/// See include/unone_player.h.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_wanted_files(player: *mut EmbeddedPlayer) -> *mut c_char {
+    let Some(player) = (unsafe { player.as_ref() }) else { return std::ptr::null_mut() };
+    lines(std::mem::take(&mut *player.wanted.borrow_mut()).into_iter().collect())
+}
+
+/// One a line for `unone_player_free_string`; NULL for none.
+fn lines(list: Vec<String>) -> *mut c_char {
+    if list.is_empty() { return std::ptr::null_mut(); }
+    CString::new(list.join("\n")).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// See include/unone_player.h.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_pictures_coming(player: *const EmbeddedPlayer) -> *mut c_char {
+    lines(unsafe { player.as_ref() }.and_then(|player| player.launcher.game()).map_or_else(Vec::new, |app| app.pictures_coming()))
 }
 
 #[unsafe(no_mangle)]

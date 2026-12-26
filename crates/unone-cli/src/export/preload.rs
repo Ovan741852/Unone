@@ -34,6 +34,9 @@ pub(super) fn add_startup_preloads(
     for path in SCRIPTS.into_iter().filter(|path| ships(path)) {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
+    for path in start_data(files)? {
+        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
+    }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
     if ships(THREE) {
         modules.push(THREE.to_owned());
@@ -54,6 +57,31 @@ pub(super) fn add_startup_preloads(
     replace_required(index, PLAYER_TAG, &format!("{links}{PLAYER_TAG}"))
 }
 
+/// The data files and fonts that `Game.start` and the first text wait for: the player would ask for them only after it
+/// has read the project, one round trip later, and a host that prepares the page behind a cover would not have them.
+fn start_data(files: &[(String, Vec<u8>)]) -> Result<Vec<String>> {
+    let read = |path: &str| -> Result<serde_json::Value> {
+        let found = files.iter().find(|(name, _)| name == path);
+        Ok(found.map(|(_, bytes)| serde_json::from_slice(bytes)).transpose()?.unwrap_or_default())
+    };
+    let (project, presentation) = (read("content/project.json")?, read("content/presentation.json")?);
+    let listed = project["data_assets"].as_array().into_iter().chain(presentation["ui"]["fonts"].as_array()).flatten();
+    let mut paths: Vec<String> = vec![];
+    for source in listed.filter(|entry| entry["on_demand"] != true).filter_map(|entry| entry["source"].as_str()) {
+        let path = format!("content/{}", href(source));
+        if files.iter().any(|(name, _)| name.strip_prefix("content/") == Some(source)) && !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
+}
+
+/// A path inside the export as an attribute of its page.
+fn href(source: &str) -> String {
+    let escaped = source.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
+    escaped.replace('&', "&amp;").replace('"', "&quot;")
+}
+
 /// Where the pictures of `image_start` are in the export, in the order given.
 fn start_images(files: &[(String, Vec<u8>)], ids: &[String]) -> Result<Vec<String>> {
     if ids.is_empty() {
@@ -66,8 +94,7 @@ fn start_images(files: &[(String, Vec<u8>)], ids: &[String]) -> Result<Vec<Strin
         let asset = assets.iter().find(|asset| asset["id"] == id.as_str() && asset["kind"] == "texture2d");
         let source = asset.and_then(|asset| asset["source"].as_str());
         let source = source.with_context(|| format!("IMAGE_START_UNKNOWN: {id} is no picture of assets.json"))?;
-        let escaped = source.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
-        Ok(format!("content/{}", escaped.replace('&', "&amp;").replace('"', "&quot;")))
+        Ok(format!("content/{}", href(source)))
     };
     ids.iter().map(place).collect()
 }
@@ -107,6 +134,30 @@ mod tests {
         let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
         assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
         assert_eq!(hrefs("{\"runtime_backend\":\"worker\"}"), [vec![SCRIPTS[0]], modules.to_vec()].concat());
+    }
+
+    #[test]
+    fn the_page_asks_for_the_data_and_fonts_the_start_waits_for() {
+        let mut blocks = files();
+        for (path, text) in [
+            (
+                "content/project.json",
+                r#"{"data_assets":[{"id":"d","source":"data/a b.bin"},{"id":"later","source":"l.bin","on_demand":true},{"id":"twice","source":"data/a b.bin"}]}"#,
+            ),
+            (
+                "content/presentation.json",
+                r#"{"ui":{"fonts":[{"source":"fonts/ui.ttf"},{"source":"fonts/big.ttf","on_demand":true},{"source":"fonts/not-shipped.ttf"}]}}"#,
+            ),
+            ("content/data/a b.bin", ""),
+            ("content/l.bin", ""),
+            ("content/fonts/ui.ttf", ""),
+            ("content/fonts/big.ttf", ""),
+        ] {
+            blocks.push((path.to_owned(), text.as_bytes().to_vec()));
+        }
+        assert_eq!(start_data(&blocks).unwrap(), ["content/data/a%20b.bin", "content/fonts/ui.ttf"]);
+        let page = add_startup_preloads(PLAYER_TAG.into(), &blocks, &serde_json::from_str("{}").unwrap(), ("p.js", "p.wasm")).unwrap();
+        assert!(page.contains(r#"<link rel="preload" as="fetch" crossorigin href="content/data/a%20b.bin">"#), "{page}");
     }
 
     #[test]

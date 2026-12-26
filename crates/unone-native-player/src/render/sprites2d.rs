@@ -94,7 +94,8 @@ impl Sprites2d {
     /// Lay out this frame's drawable sprites and upload what changed.
     pub(super) fn prepare(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &Textures, residency: &TextureResidency, stats: &mut Stats) -> R<()> {
         let started = std::time::Instant::now();
-        self.frame.prepare_selected(&s.entities,|entity|residency.drawable(entity));
+        let here = |entity: &unone_engine::EntitySnapshot| entity.sprite.as_ref().is_none_or(|sprite| !textures.coming(&sprite.asset));
+        self.frame.prepare_selected(&s.entities, |entity| residency.drawable(entity) && here(entity));
         for run in &self.frame.runs {
             if textures.bind_group(&run.asset).is_none() {
                 return Err(format!("NATIVE_SPRITE_TEXTURE_MISSING: {}", run.asset));

@@ -12,6 +12,14 @@ test('a picture asked for twice is downloaded once, and nothing else before the 
 test('the rest is fetched in the order of play from where the player is, then what was passed over',async()=>{
  const {files,asked}=fixture();files.use('p2');files.start();await settle();assert.deepEqual(asked,['p3','p4','p5','p6','p7','p0','p1','p2']);
 });
+test('while the game starts only the pictures of its first screens are fetched, then the rest',async()=>{
+ const {files,asked}=fixture({order:['p4','p1','p6'],direct:['p1']});files.startEarly();await settle();assert.deepEqual(asked,['p4','p6']);
+ files.start();await settle();assert.deepEqual(asked,['p4','p6','p0','p2','p3','p5','p7','p1']);
+});
+test('a file of a picture the page downloaded for the start is fetched last',async()=>{
+ const {files,asked}=fixture({direct:['p0','p3']});files.use('p0');assert.equal(await files.open('p0','/p0'),'/p0');files.start();await settle();
+ assert.deepEqual(asked,['p1','p2','p4','p5','p6','p7','p3','p0']);
+});
 test('what the game asks for goes alone, and shares a download already on its way',async()=>{
  const waits=new Map(),asked=[];const {files}=fixture({fetchFile:url=>{asked.push(url);return new Promise(done=>waits.set(url,()=>done({id:url,size:10})));}});
  files.start();await settle();assert.deepEqual(asked,['/p0','/p1']);

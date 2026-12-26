@@ -159,6 +159,7 @@ impl AssetGroups {
     fn load(&mut self, package: &Package, id: &str, mut picture: impl FnMut(&str, u64) -> R<Fetched>) -> R<bool> {
         if self.loaded.contains_key(id) { return Ok(false); }
         let loaded = if let Some(path) = self.sounds.get(id) {
+            if package.arriving(path) { return Ok(false); }
             Loaded { bytes: package.get(path)?.len() as u64, picture: false }
         } else {
             let pictures = self.loaded.values().filter(|member| member.picture);
