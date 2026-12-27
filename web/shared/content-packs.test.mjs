@@ -195,6 +195,17 @@ test('a save can hint an ordinary bundle, paused while hidden or offline, one pa
  for(let i=0;i<2;i++)assert.equal(await (await packs.fetch(url('x'))).text(),'x');
  assert.deepEqual(calls,['low','low']);assert.equal(packs.report().fetch.bytes,9);
 });
+test('asking for a file of a hinted scene bundle starts the bundle at once and keeps its files',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {packs,send,get,calls,wire}=fixture({index:{version:1,packs:[{...start,bundle:'town'}]}});
+ packs.fetchBundle('town');
+ const first=get('a.bin');
+ assert.deepEqual(calls,[[start.path,undefined]]);
+ send(1,2,3,4,5,6,7);wire.close();assert.deepEqual(await read(first),[1,2]);await settle();
+ // The same file twice: once as data to know that it is here, once as the picture.
+ assert.deepEqual(await read(get('a.bin')),[1,2]);
+ quiet(t);assert.equal(calls.length,1);packs.stop();
+});
 test('no index goes straight to fetch',async()=>{
  const {get,calls}=fixture({index:null});assert.equal(await (await get('a.bin',{priority:'high'})).text(),'single');
  assert.deepEqual(calls,[['a.bin','high']]);

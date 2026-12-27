@@ -171,7 +171,9 @@ A background part can contain a single file, including a large final file.
 
 The Web player starts one low-priority part at a time, after 0.3 seconds without other downloads.
 Hidden or offline pages defer new parts. Before a background part starts, an immediate
-request goes straight to the individual file. During transfer an urgent request can race
+request goes straight to the individual file. The bundle of a scene starts at once instead, since
+whoever opens the scene needs all of it. Call `scenes.fetch` for such a bundle as you ask for its first
+file and the page keeps the whole bundle, so a file read twice is downloaded once. During transfer an urgent request can race
 the stream after half a second (three seconds for an ordinary pack). Complete files survive a broken stream. Ask again to retry
 the pack, or request a missing member normally. No download result goes back to the simulation.
 

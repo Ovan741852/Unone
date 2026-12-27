@@ -148,7 +148,7 @@ export function createContentPacks({index,baseURI,fetchImpl=globalThis.fetch,ear
   if(file.kept){
    const bytes=file.kept;if(!kept.has(file))drop(file);stats.files_from_packs++;return response(file,bytes);
   }
-  if(pack.state==='failed'||pack.state==='queued'||pack.background&&pack.state!=='loading')return alone(url,options);
+  if(pack.state==='failed'||pack.background&&pack.state!=='loading')return alone(url,options);
   if(!started.has(pack)&&pack.later&&priority==='high'){drop(file);return alone(url,options);}
   return new Promise((resolve,reject)=>{
    const abort=()=>end(null,cancelled());
@@ -181,7 +181,8 @@ export function createContentPacks({index,baseURI,fetchImpl=globalThis.fetch,ear
    }
    const ask={end,abort,hurry,fallback};
    file.waiting.add(ask);signal?.addEventListener('abort',abort,{once:true});
-   if(!started.has(pack))read(pack,priority);
+   // The bundle of a scene that was going to come later comes now: whoever opens the scene needs all of it.
+   if(pack.state==='queued'||!started.has(pack))read(pack,priority);
    if(pack.low&&priority!=='low')hurry();
   });
  }
