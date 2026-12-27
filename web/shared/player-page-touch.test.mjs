@@ -17,3 +17,9 @@ test('the game canvas and its UI layer take every touch gesture themselves',()=>
 test('the page never overscrolls into back navigation or pull-to-refresh',()=>{
  assert.match(rule('html,body'),/(^|;)overscroll-behavior:none(;|$)/);
 });
+
+// Transparent meshes take their share out of the canvas' alpha (docs/render-pipeline.md, `scene`), and whatever lies behind
+// the canvas is added there: the page's own #111827 made every glass, shadow and glow lighter and bluer.
+test('the picture lies on black',()=>{
+ assert.equal(rule('#game'),'background:#000');
+});
