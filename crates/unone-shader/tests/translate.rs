@@ -78,6 +78,43 @@ fn a_mesh_material_reads_its_samplers_in_both_stages() {
     assert_eq!(bound, [0, 1, 2, 3, unone_shader::SAMPLER_ROWS]);
 }
 
+/// GLSL ES hands a sampler to a function; an author who writes for the Web does too.
+#[test]
+fn a_function_may_take_a_sampler() {
+    let m = material(serde_json::json!({
+        "vertex": "float high(sampler2D map,vec2 at){return texture(map,at).r+textureLod(map,at,1.0).g;}
+            int step(highp isampler2D table,int i){return texelFetch(table,ivec2(i,0),0).r+textureSize(table,0).x+texture(table,vec2(0.5)).g;}
+            vec4 unoneVertex(vec3 position,mat4 model){float h=high(heights,position.xy)+float(step(cells,2));
+            return unone_projection*unone_view*model*vec4(position.x,h,position.z,1.0);}",
+        "fragment": "vec3 cell(const in sampler2D s, vec2 u, float n); // cell(floors, a sampler2D
+            vec3 cell(const in sampler2D s, vec2 u, float n) { vec2 size = vec2(textureSize(s, 0));
+              return textureGrad(s, fract(u) + n, dFdx(u), dFdy(u)).rgb + texelFetch( s , ivec2(u * size), 0).rgb; }
+            vec3 twice(vec2 u, sampler2D a, lowp sampler2D b) { return cell(a, u, 1.0) + cell(b, vec2(max(u.x, u.y), 0.0), 2.0) + texture2D(walls, u).rgb; }
+            float plain(float walls) { return walls * 2.0; }
+            vec4 unoneShade(vec2 uv, vec4 color) { vec4 floors_ = color; /* , ) */
+              vec3 c = twice(uv, floors, /* the second, ( */ walls) + cell(floors, twice(uv, walls, walls).xy, plain(uv.x));
+              return vec4(c * floors_.rgb, texture(floors, uv).a); }",
+        "samplers": {"floors": {}, "walls": {}, "heights": {}, "cells": {"type": "int"}}}));
+    check("room", &m).unwrap();
+}
+
+/// A name means what the function was handed, not the material's sampler of that name.
+#[test]
+fn a_parameter_hides_the_sampler_of_its_name() {
+    let m = material(serde_json::json!({"fragment": "ivec4 one(isampler2D a,ivec2 p){return texelFetch(a,p,0);}
+        vec4 two(sampler2D b,vec2 uv){return texture(b,uv);}
+        vec4 unoneShade(vec2 uv,vec4 color){return two(a,uv)*float(one(b,ivec2(uv)).r)+texture(a,uv);}",
+        "samplers": {"a": {}, "b": {"type": "int"}}}));
+    check("swap", &m).unwrap();
+}
+
+#[test]
+fn a_sampler_in_the_wrong_place_is_still_an_error() {
+    let broken = material(serde_json::json!({"fragment": "float n(sampler2D s,vec2 u){return texture(s,u).r;}
+        vec4 unoneShade(vec2 uv,vec4 color){return color*n(uv,uv);}", "samplers": {"foam": {}}}));
+    assert!(check("glow", &broken).unwrap_err().starts_with("SHADER_COMPILE_FAILED: glow\n"));
+}
+
 #[test]
 fn an_effect_material_may_read_the_piece() {
     let m = material(serde_json::json!({"fragment":

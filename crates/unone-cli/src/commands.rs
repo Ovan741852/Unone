@@ -41,6 +41,7 @@ pub(crate) fn with_export_warnings(value: serde_json::Value) -> EngineResult<ser
     warnings.extend(crate::export::scene_advice(&value));
     warnings.extend(crate::export::image_plan_warning(&value));
     warnings.extend(crate::export::safe_area_warning(&value));
+    warnings.extend(crate::export::native_shader_warnings(&value));
     let mut result = EngineResult::success(value);
     result.diagnostics.extend(warnings);
     result

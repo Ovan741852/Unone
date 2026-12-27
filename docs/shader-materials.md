@@ -87,13 +87,16 @@ renderer reports `SHADER_BACKEND_UNSUPPORTED` for non-WebGL bindings and
 The same source runs in native players: `crates/unone-shader` translates the
 GLSL stages with naga, for sprites, `api.geometry3d` meshes and `api.fx`
 parts. Native export translates every declared material first, so a mistake or a
-construct that naga does not read stops the export and names the material.
+construct that naga does not read stops the export and names the material. A Web
+export says the same as a `HOST_SHADER_UNSUPPORTED` warning, because an App may
+play its content with the native player.
 Uniform defaults, `setUniform`, a prepared sprite's own uniforms,
 `unone_time` and `unone_frame` work alike.
 
 A `float` sampler reads an image asset there too, with `texture`, `textureLod`,
-`textureGrad`, `texelFetch` and `textureSize`. Name the sampler in the call
-itself: a sampler cannot be handed to a function of your own.
+`textureGrad`, `texelFetch` and `textureSize`. A function of your own may take a
+sampler, `vec3 cell(sampler2D s, vec2 uv)`, and hand it on, as in GLSL ES; in a
+`#define`, name the sampler itself.
 
 `int` samplers and [data textures](data-textures.md) work alike too, in both
 stages. A native player blends in linear light, as the Web player does with

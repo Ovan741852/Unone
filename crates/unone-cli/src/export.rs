@@ -17,7 +17,7 @@ use std::{
     rc::Rc,
 };
 
-pub(crate) use content::{content, native_shader_gate, precompile_scripts, safe_area_unread};
+pub(crate) use content::{content, native_shader_errors, native_shader_gate, precompile_scripts, safe_area_unread};
 use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
@@ -180,6 +180,7 @@ struct GameContent {
     assets: Value,
     script_sources: Option<Value>,
     safe_area_unread: bool,
+    native_shader_errors: Vec<String>,
     scenes: Option<scenes::Scenes>,
 }
 
@@ -219,6 +220,7 @@ impl<'a> WebExport<'a> {
         let subset_requested = crate::hosts::load_presentation(self.project)?.is_some_and(|p| p.ui.subset_enabled());
         let game_text = if subset_requested { Some(crate::font_subset::collect_text(&self.files)?) } else { None };
         let safe_area_unread = safe_area_unread(&self.files);
+        let native_shader_errors = native_shader_errors(&self.files)?;
         // Production players load the entry script and its modules precompiled with
         // their exact compiler settings; development players keep source for hot reload.
         let script_sources = if self.development {
@@ -227,7 +229,7 @@ impl<'a> WebExport<'a> {
             let native_codegen = self.manifest["cargo_features"].as_array().is_some_and(|f| f.iter().any(|v| v == "native-codegen"));
             Some(precompile_scripts(&mut self.files, native_codegen)?)
         };
-        Ok((GameContent { config, settings, assets, script_sources, safe_area_unread, scenes }, game_text))
+        Ok((GameContent { config, settings, assets, script_sources, safe_area_unread, native_shader_errors, scenes }, game_text))
     }
 
     /// The systems compiled into the runtime, which must include every system the game enables.
@@ -420,6 +422,9 @@ fn web_export_report(
     if game.safe_area_unread {
         report["safe_area_unread"] = json!(true);
     }
+    if !game.native_shader_errors.is_empty() {
+        report["native_shader_errors"] = json!(game.native_shader_errors);
+    }
     if let Some(font_subset) = player.font_subset {
         report["font_subset"] = font_subset;
     }
@@ -470,6 +475,21 @@ pub(crate) fn safe_area_warning(report: &Value) -> Option<unone_engine::Diagnost
             "The UI never asks for the safe area",
             "This game fills any screen, and no script reads which part of it a phone's notch, round corners and home bar leave free: buttons and numbers near the edges can be covered. Lay out controls and words inside api.ui.getViewport().safeBounds (or map a rect with api.ui.fitSafeArea) and rebuild them when its revision changes; backgrounds stay on the whole stage. See docs/ui-responsive.md, \"Keep controls inside the safe area\". A game that wants one fixed shape with bars around it declares display.aspect = \"keep\" in project.unone.json.",
         )
+    })
+}
+
+/// An App may play this same content with the native player, where a browser's GLSL can still fail: one warning for
+/// each material, with the compiler's words.
+pub(crate) fn native_shader_warnings(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
+    report["native_shader_errors"].as_array().into_iter().flatten().filter_map(|error| {
+        Some(unone_engine::Diagnostic::warning(
+            "HOST_SHADER_UNSUPPORTED",
+            "Native players cannot build a shader material of this game",
+            format!(
+                "{}\nThis Web export is not affected, but an App that plays its content natively stops here. See docs/shader-materials.md, Native players.",
+                error.as_str()?
+            ),
+        ))
     })
 }
 
@@ -1556,6 +1576,12 @@ mod tests {
         native_shader_gate(&files(glow("return vec4(color.rgb*uv.x,color.a);"))).unwrap();
         let error = native_shader_gate(&files(glow("return colour;"))).unwrap_err().to_string();
         assert!(error.contains("HOST_SHADER_UNSUPPORTED") && error.contains("glow"), "{error}");
+
+        assert!(native_shader_warnings(&json!({})).next().is_none());
+        let report = json!({"native_shader_errors": native_shader_errors(&files(glow("return colour;"))).unwrap()});
+        let warnings: Vec<_> = native_shader_warnings(&report).collect();
+        assert_eq!((warnings.len(), warnings[0].code.as_str()), (1, "HOST_SHADER_UNSUPPORTED"));
+        assert!(warnings[0].explanation.contains("glow"), "{:?}", warnings[0]);
     }
     #[test]
     fn mesh_contract_rejects_bad_topology_uvs_and_unknown_fields() {

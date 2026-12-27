@@ -8,6 +8,7 @@
 //!   2  the picture: texture, sampler, and whether its rows are stored bottom first
 //!   3  effects: the table, the rows, the records and `FX_SHARED_BYTES` of clocks and settings;
 //!      materials with samplers: a texture and a sampler for each, by name, then `SAMPLER_ROWS`
+mod adapt;
 mod fx;
 mod glsl;
 

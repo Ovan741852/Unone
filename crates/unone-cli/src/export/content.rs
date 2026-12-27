@@ -302,19 +302,25 @@ pub(crate) fn precompile_scripts(files: &mut Vec<(String, Vec<u8>)>, native_code
     Ok(sources)
 }
 
-/// Every declared shader material must translate for the native players, which
-/// build it the same way (unone-shader): an author reads the error here, not a
+/// What the native players, which build every declared shader material the same
+/// way (unone-shader), would refuse: an author reads the error here, not a
 /// player on the screen.
-pub(crate) fn native_shader_gate(files: &[(String, Vec<u8>)]) -> Result<()> {
+pub(crate) fn native_shader_errors(files: &[(String, Vec<u8>)]) -> Result<Vec<String>> {
     let Some((_, bytes)) = files.iter().find(|(path, _)| path == "content/project.json") else {
-        return Ok(());
+        return Ok(vec![]);
     };
     let payload: Value = serde_json::from_slice(bytes)?;
+    let mut errors = vec![];
     for (id, material) in payload["scene"]["shader_materials"].as_object().into_iter().flatten() {
-        let material = serde_json::from_value(material.clone())?;
-        if let Err(error) = unone_shader::check(id, &material) {
-            bail!(coded!("HOST_SHADER_UNSUPPORTED", "{error}\nFix the material for native players, or export --target web"));
-        }
+        errors.extend(unone_shader::check(id, &serde_json::from_value(material.clone())?).err());
+    }
+    Ok(errors)
+}
+
+/// A native export stops at the first of them.
+pub(crate) fn native_shader_gate(files: &[(String, Vec<u8>)]) -> Result<()> {
+    if let Some(error) = native_shader_errors(files)?.first() {
+        bail!(coded!("HOST_SHADER_UNSUPPORTED", "{error}\nFix the material for native players, or export --target web"));
     }
     Ok(())
 }
