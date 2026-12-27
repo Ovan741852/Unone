@@ -287,9 +287,15 @@ Publish the manifest and its referenced archives with the export. Rebuilding in
 the same directory retains older immutable archives for readers of an earlier
 manifest. A fresh output directory contains only the current generation.
 
-### Open an installed iOS game
+### Open an installed game inside an App
 
-Use the source checkout's `crates/unone-native-player/include/unone_player.h`. The host selects a completed
+An App for iOS or Android draws the player into a view of its own; the source checkout's
+`crates/unone-native-player/include/unone_player.h` says how to build and call it. On Android the view is an
+`ANativeWindow`, which goes away while the App is in the background (`unone_player_set_window`). An App for Windows is
+written in Rust and uses the same crate directly: `unone_native_player::embed::EmbeddedPlayer::start` takes the `HWND`, and
+`event` the window's winit events for mouse and keyboard.
+
+The host selects a completed
 local generation and passes it to `unone_player_start_installed`. For a
 directory export, pass a null `bundle_cache`. For an archive export, install
 the following before opening it:
