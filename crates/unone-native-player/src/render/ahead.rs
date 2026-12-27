@@ -35,10 +35,10 @@ pub(crate) fn built(device: &Device) -> usize {
     device.programs.count()
 }
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 pub(crate) use building::{Ahead, Turn};
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 mod building {
     use std::collections::BTreeSet;
 

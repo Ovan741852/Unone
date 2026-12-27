@@ -65,11 +65,11 @@ pub fn apply(pads: &[Pad], input: &mut InputFrame) {
     }
 }
 
-#[cfg(any(target_os="ios", test))]
+#[cfg(any(embedded, test))]
 #[derive(Default)]
 pub(crate) struct EmbeddedPads([Option<Pad>; 4]);
 
-#[cfg(any(target_os="ios", test))]
+#[cfg(any(embedded, test))]
 impl EmbeddedPads {
     pub(crate) fn update(&mut self, slot: u8, connected: bool, state: XInputGamepad) {
         if (1..=4).contains(&slot) {

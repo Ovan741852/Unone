@@ -1,7 +1,10 @@
-// Unone native player embedded in an iOS host app (crates/unone-native-player/src/embed.rs).
-// Link the iOS static library built with:
+// Unone native player embedded in an iOS or Android host app (crates/unone-native-player/src/embed.rs).
+// iOS: link the static library built with:
 //   cargo rustc --release --lib --crate-type staticlib --target aarch64-apple-ios --manifest-path crates/unone-native-player/Cargo.toml
-// All calls must come from the main thread, but for unone_player_prepare.
+// Android: ship the shared library built with the NDK's clang (API 26 or later) as linker, and the NDK's libc++_shared.so:
+//   cargo build --release --lib --target aarch64-linux-android --manifest-path crates/unone-native-player/Cargo.toml
+// All calls but unone_player_prepare must come from one thread: on iOS the main thread, on Android any one thread with a Looper.
+// Windows: a host written in Rust uses the crate itself (unone_native_player::embed).
 #ifndef UNONE_PLAYER_H
 #define UNONE_PLAYER_H
 
@@ -15,8 +18,8 @@ extern "C" {
 
 typedef struct EmbeddedPlayer UnonePlayer;
 
-// Starts the exported game in package_dir (content/, export.json, native-player.json) inside view (a UIView*,
-// ideally one whose layer is a CAMetalLayer), at width x height physical pixels and the given scale. The save
+// Starts the exported game in package_dir (content/, export.json, native-player.json) inside view (iOS: a UIView*,
+// ideally one whose layer is a CAMetalLayer; Android: an ANativeWindow*, which has to stay until suspend or stop), at width x height physical pixels and the given scale. The save
 // and reports go under data_dir. Returns NULL and sets *error (free with unone_player_free_string) on failure.
 UnonePlayer *unone_player_start(void *view, uint32_t width, uint32_t height, double scale,
                                 const char *package_dir, const char *data_dir, char **error);
@@ -71,6 +74,13 @@ bool unone_player_set_viewport(UnonePlayer *player, uint32_t width, uint32_t hei
 void unone_player_touch(UnonePlayer *player, uint64_t id, uint32_t phase, double x, double y);
 void unone_player_suspend(UnonePlayer *player);
 void unone_player_resume(UnonePlayer *player);
+#ifdef __ANDROID__
+// Before the first start: the JavaVM* and a global reference to the application's Context, which the sound output needs.
+void unone_player_android_context(void *java_vm, void *context);
+// Android takes the window away while the app is in the background. Suspend before it goes; when there is a new one, hand it
+// over with this and resume.
+void unone_player_set_window(UnonePlayer *player, void *window);
+#endif
 // The error that stopped the game, or NULL. Free with unone_player_free_string.
 char *unone_player_error(UnonePlayer *player);
 // What the package's error policy recovered from while the game went on (docs/player-export.md#runtime-errors), as JSON:

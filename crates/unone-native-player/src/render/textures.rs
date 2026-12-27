@@ -172,7 +172,7 @@ impl Textures {
     }
 
     /// The files of the pictures the last frame would have drawn if they had been there.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(super) fn missed(&self) -> Vec<String> {
         self.missed.borrow().iter().filter_map(|id| self.catalog.texture_source(id).ok()).map(|source| format!("content/{source}")).collect()
     }

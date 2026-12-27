@@ -1,10 +1,11 @@
-//! A player embedded in a host app that owns the view, the run loop and touch input (the
-//! iOS App shell), instead of winit's event loop, which on iOS takes over the whole app.
-//! The host hands over a UIView (whose layer should be a CAMetalLayer), calls `frame` from
-//! its display link, and forwards size changes, touches and app lifecycle. The same
-//! Launcher and App as `ios_main` run inside: startup screen, game, saves and errors.
+//! A player embedded in a host app that owns the view, the run loop and touch input (the iOS,
+//! Android and Windows App shells), instead of winit's event loop, which takes over the whole app.
+//! The host hands over a UIView (whose layer should be a CAMetalLayer), an ANativeWindow or an HWND,
+//! calls `frame` from its display link or Choreographer, and forwards size changes, touches
+//! and app lifecycle. The same Launcher and App as `ios_main` and `android_main` run inside:
+//! startup screen, game, saves and errors.
 //!
-//! C ABI for Swift (see include/unone_player.h): unone_player_start / frame / resize /
+//! C ABI for the hosts (see include/unone_player.h): unone_player_start / frame / resize /
 //! touch / suspend / resume / stop, and unone_player_free_string for error text.
 use crate::{
     R, Settings,
@@ -25,31 +26,44 @@ use std::{
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{DeviceId, Touch, TouchPhase, WindowEvent},
-    raw_window_handle::{
-        DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, UiKitDisplayHandle,
-        UiKitWindowHandle, WindowHandle,
-    },
+    raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle},
     window::{WindowAttributes, WindowId},
 };
 
 /// The host's view, seen by the player as its window.
 struct HostView {
-    view: NonNull<c_void>,
+    /// The UIView, the HWND, or the ANativeWindow, which Android replaces each time the app comes back to the front.
+    view: Mutex<NonNull<c_void>>,
     size: Mutex<(PhysicalSize<u32>, f64)>,
 }
-// The view is only used from the host's main thread; wgpu needs the handle to be Send + Sync.
+// The view is only used from the host's player thread; wgpu needs the handle to be Send + Sync.
 unsafe impl Send for HostView {}
 unsafe impl Sync for HostView {}
 
 impl HasWindowHandle for HostView {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        let raw = RawWindowHandle::UiKit(UiKitWindowHandle::new(self.view));
+        let view = *self.view.lock().unwrap();
+        #[cfg(target_os = "ios")]
+        let raw = RawWindowHandle::UiKit(winit::raw_window_handle::UiKitWindowHandle::new(view));
+        #[cfg(target_os = "android")]
+        let raw = RawWindowHandle::AndroidNdk(winit::raw_window_handle::AndroidNdkWindowHandle::new(view));
+        #[cfg(target_os = "windows")]
+        let raw = {
+            let hwnd = std::num::NonZeroIsize::new(view.as_ptr() as isize).ok_or(HandleError::Unavailable)?;
+            RawWindowHandle::Win32(winit::raw_window_handle::Win32WindowHandle::new(hwnd))
+        };
         Ok(unsafe { WindowHandle::borrow_raw(raw) })
     }
 }
 impl HasDisplayHandle for HostView {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        Ok(unsafe { DisplayHandle::borrow_raw(RawDisplayHandle::UiKit(UiKitDisplayHandle::new())) })
+        #[cfg(target_os = "ios")]
+        let raw = RawDisplayHandle::UiKit(winit::raw_window_handle::UiKitDisplayHandle::new());
+        #[cfg(target_os = "android")]
+        let raw = RawDisplayHandle::Android(winit::raw_window_handle::AndroidDisplayHandle::new());
+        #[cfg(target_os = "windows")]
+        let raw = RawDisplayHandle::Windows(winit::raw_window_handle::WindowsDisplayHandle::new());
+        Ok(unsafe { DisplayHandle::borrow_raw(raw) })
     }
 }
 impl PlayerWindow for HostView {
@@ -145,7 +159,7 @@ impl EmbeddedPlayer {
         let report = Some(data.join("report.json"));
         let mut player = Self {
             launcher: Launcher::new_with_startup(read, settings, report, Instant::now(), store, startup),
-            view: Arc::new(HostView { view, size: Mutex::new((size, scale)) }),
+            view: Arc::new(HostView { view: Mutex::new(view), size: Mutex::new((size, scale)) }),
             exited: Cell::new(false),
             wanted,
         };
@@ -159,7 +173,8 @@ impl EmbeddedPlayer {
         let run = HostRun { view: &self.view, exited: &self.exited };
         f(&mut self.launcher, &run);
     }
-    fn event(&mut self, event: WindowEvent) {
+    /// Mouse, wheel, keyboard and focus of a host that has winit's events. Sizes go through `resize` or the viewport.
+    pub fn event(&mut self, event: WindowEvent) {
         self.with(|launcher, run| launcher.on_window_event(run, WindowId::dummy(), event));
     }
     /// One display frame. False once the game has asked to quit or failed to start.
@@ -397,6 +412,23 @@ pub extern "C" fn unone_player_suspend(player: *mut EmbeddedPlayer) {
     if let Some(p) = unsafe { player.as_mut() } {
         p.suspend();
     }
+}
+
+/// Android gives a new window whenever the surface is created: hand it over between suspend and resume.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_set_window(player: *mut EmbeddedPlayer, window: *mut c_void) {
+    if let (Some(player), Some(window)) = (unsafe { player.as_mut() }, NonNull::new(window)) {
+        *player.view.view.lock().unwrap() = window;
+    }
+}
+
+/// Once per process, before the first player: the JavaVM* and a global reference to the application Context.
+/// The sound output asks Android through them.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn unone_player_android_context(java_vm: *mut c_void, context: *mut c_void) {
+    unsafe { ndk_context::initialize_android_context(java_vm, context) };
 }
 
 #[unsafe(no_mangle)]

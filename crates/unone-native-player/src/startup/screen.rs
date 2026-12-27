@@ -184,7 +184,7 @@ impl Fonts {
     pub(super) fn load() -> Self {
         Self::Loading(std::thread::spawn(|| {
             let mut fonts = usvg::fontdb::Database::new();
-            fonts.load_system_fonts();
+            crate::system_fonts::load(&mut fonts);
             fonts
         }))
     }

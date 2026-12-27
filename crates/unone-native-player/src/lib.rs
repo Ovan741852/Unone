@@ -20,19 +20,20 @@ mod recovery;
 mod sprites;
 mod sprite_resources;
 mod startup;
+mod system_fonts;
 mod ui;
 mod host;
 mod app;
 mod describe;
 mod events;
 mod package;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 mod prepare;
 mod report;
 mod settings;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 mod bundle_package;
-#[cfg(target_os = "ios")]
+#[cfg(embedded)]
 pub mod embed;
 #[cfg(target_os = "macos")]
 mod offscreen;
@@ -116,7 +117,7 @@ fn emit(v: &Value) {
     #[cfg(target_os = "android")]
     unsafe {
         unsafe extern "C" {
-            fn __android_log_write(priority: i32, tag: *const i8, text: *const i8) -> i32;
+            fn __android_log_write(priority: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
         }
         let chars: Vec<_> = text.chars().collect();
         let parts = chars.len().div_ceil(800);

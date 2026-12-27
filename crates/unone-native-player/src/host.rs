@@ -1,6 +1,6 @@
 //! What the player needs from whoever owns its window and run loop: winit's event loop on
 //! desktop and Android, or a host app that owns the view and drives the player itself
-//! (embed.rs, the iOS App shell). App and Launcher only talk to these two traits.
+//! (embed.rs, the iOS and Android App shells). App and Launcher only talk to these two traits.
 use crate::R;
 use std::sync::Arc;
 use winit::{
@@ -35,8 +35,8 @@ fn window_insets_px(origin: [i32; 2], size: [u32; 2], safe_origin: [i32; 2], saf
         (f64::from(size[1]) - top - f64::from(safe_size[1])).max(0.)]
 }
 
-/// The native UI uses the entire Metal drawable as its stage, measured separately on each axis.
-#[cfg(any(target_os = "ios", test))]
+/// The native UI uses the entire drawable as its stage, measured separately on each axis.
+#[cfg(any(embedded, test))]
 pub(crate) fn safe_area_percent(size: PhysicalSize<u32>, pixels: [f64; 4]) -> Option<[f64; 4]> {
     let [left, top, right, bottom] = pixels;
     let (width, height) = (f64::from(size.width), f64::from(size.height));

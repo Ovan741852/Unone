@@ -267,11 +267,11 @@ pub(crate) use unone_engine::FILE_ARRIVING as ARRIVING;
 pub(crate) fn is_arriving(error: &str) -> bool {
     error.starts_with(ARRIVING)
 }
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 /// While this file is in the package directory, the app is still downloading files into it.
 const ARRIVING_MARK: &str = "arriving";
 /// Reads a file of the package in `base`. One that is not there yet answers `ARRIVING` and is noted in `wanted`.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &std::cell::RefCell<std::collections::BTreeSet<String>>) -> R<Vec<u8>> {
     // Looked at first: the app removes the mark after the last file, so without it every file is there.
     let arriving = base.join(ARRIVING_MARK).exists();

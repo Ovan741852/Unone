@@ -82,7 +82,7 @@ pub(crate) fn warn(line: &str) {
     #[cfg(target_os = "android")]
     unsafe {
         unsafe extern "C" {
-            fn __android_log_write(priority: i32, tag: *const i8, text: *const i8) -> i32;
+            fn __android_log_write(priority: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
         }
         if let Ok(text) = std::ffi::CString::new(line.chars().take(800).collect::<String>()) {
             __android_log_write(5, c"UnoneNativePlayer".as_ptr(), text.as_ptr());

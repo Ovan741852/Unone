@@ -272,14 +272,14 @@ impl Surface {
         }
     }
     /// Take a picture from the embedding app and raster the leaves showing it again.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         if !self.raster.set_host_image(id, bytes) { return false; }
         self.show_again(id);
         true
     }
     /// The files of the pictures shown nodes lack because the app is still downloading them.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(crate) fn pictures_coming(&self) -> Vec<String> {
         self.raster.coming_files()
     }

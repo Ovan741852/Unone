@@ -282,7 +282,7 @@ impl Renderer {
         self.residency.sync(&self.gpu, &mut self.textures, s, update, package)
     }
 
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         self.ui.set_host_image(id, bytes)
     }
@@ -296,7 +296,7 @@ impl Renderer {
     }
 
     /// The files of the pictures the last frame lacked because the app was still downloading them.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(crate) fn pictures_coming(&self) -> Vec<String> {
         let mut files = self.textures.missed();
         files.extend(self.ui.pictures_coming());

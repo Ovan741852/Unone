@@ -219,7 +219,7 @@ impl NativeAudio {
         }
         // A phone takes a tenth of a second and more to open its output. The game's start does not wait for that;
         // the first sound does, if it comes sooner.
-        let opening = cfg!(target_os = "ios").then(|| std::thread::Builder::new().name("unone-audio-open".into()).spawn(open_output).ok()).flatten();
+        let opening = cfg!(embedded).then(|| std::thread::Builder::new().name("unone-audio-open".into()).spawn(open_output).ok()).flatten();
         match opening {
             Some(thread) => audio.opening.set(Some(thread)),
             None => { let _ = audio.output.set(open_output()); }

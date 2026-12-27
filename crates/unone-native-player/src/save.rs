@@ -27,10 +27,10 @@ pub(crate) enum Store {
     /// `<root>/<project name>/save.json` in a per-user desktop directory.
     PerProject(PathBuf),
     /// `<dir>/save.json` in an app-private directory such as Android's.
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    #[cfg_attr(not(embedded), allow(dead_code))]
     App(PathBuf),
     /// `<dir>/save.json`, which the game starts from and never writes: it is not being played.
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    #[cfg_attr(not(embedded), allow(dead_code))]
     ReadOnly(PathBuf),
     Unavailable(String),
 }

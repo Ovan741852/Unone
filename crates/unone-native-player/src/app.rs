@@ -24,7 +24,7 @@ pub(crate) struct App {
     pub(crate) replay_pending_presentation: bool,
     pub(crate) host_input: unone_engine::InputFrame,
     pub(crate) pending_host_data: std::collections::BTreeMap<String, String>,
-    #[cfg(target_os="ios")]
+    #[cfg(embedded)]
     pub(crate) embedded_pads: gamepad::EmbeddedPads,
     /// Live controllers, created on the first interactive tick.
     pub(crate) gamepads: Option<gamepad::Gamepads>,
@@ -80,7 +80,7 @@ impl App {
         }
         Ok(())
     }
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(crate) fn set_host_data(&mut self, channel: &str, value: &str) -> bool {
         use unone_engine::{valid_host_data_channel, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS};
         if self.input_replay.is_some() || !valid_host_data_channel(channel) || value.len() > HOST_DATA_MAX_BYTES
@@ -93,13 +93,13 @@ impl App {
     }
 
     /// A picture for UI image nodes, by its `host://` id. False before the renderer exists.
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         self.renderer.as_mut().is_some_and(|renderer| renderer.set_host_image(id, bytes))
     }
 
     /// The files of the pictures the last frame lacked because the app was still downloading them.
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn pictures_coming(&self) -> Vec<String> {
         self.renderer.as_ref().map_or_else(Vec::new, |renderer| renderer.pictures_coming())
     }
@@ -137,7 +137,7 @@ impl App {
         }
         let mut input = self.host_input.clone();
         input.host_data = std::mem::take(&mut self.pending_host_data);
-        #[cfg(target_os="ios")]
+        #[cfg(embedded)]
         self.embedded_pads.apply(&mut input);
         // Independent held sources with the same action name combine by OR.
         for action in self.keyboard_input.tick_actions() {
@@ -226,7 +226,7 @@ impl App {
             cursor: [0., 0.],
             host_input: Default::default(),
             pending_host_data: Default::default(),
-            #[cfg(target_os="ios")]
+            #[cfg(embedded)]
             embedded_pads: Default::default(),
             gamepads: None,
             keyboard_input: Default::default(),

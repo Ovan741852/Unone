@@ -94,7 +94,7 @@ impl Rasterizer {
             }
         }
         // Project faces take precedence over installed fonts with the same name.
-        options.fontdb_mut().load_system_fonts();
+        crate::system_fonts::load(options.fontdb_mut());
         let family = presentation["ui"]["font_family"]
             .as_str()
             .or_else(|| presentation["ui"]["fonts"][0]["family"].as_str())

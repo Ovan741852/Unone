@@ -138,7 +138,7 @@ fn program<'a>(defines: FxDefines, part: &FxPart, s: &'a WorldSnapshot, seen: bo
 }
 
 /// The programs of every kind the scene has, with live pieces or without.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 pub(super) fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
     let Some(wire) = &s.fx_draw else { return Ok(Vec::new()) };
     let (texels, members) = (numbers(&wire.bytes.texels), numbers(&wire.bytes.members));

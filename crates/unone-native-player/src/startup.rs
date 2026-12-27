@@ -128,12 +128,12 @@ impl Launcher {
     pub(crate) fn current_error(&self) -> Option<String> {
         self.error.clone().or_else(|| self.app.as_ref().and_then(|app| app.error.clone()))
     }
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn game(&self) -> Option<&App> { self.app.as_ref() }
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn game_mut(&mut self) -> Option<&mut App> { self.app.as_mut() }
     /// During startup the next App must see the host geometry in its very first script callback.
-    #[cfg(target_os = "ios")]
+    #[cfg(embedded)]
     pub(crate) fn set_host_viewport(&mut self, size: winit::dpi::PhysicalSize<u32>, safe_area: [f64; 4]) -> bool {
         if let Some((settings, ..)) = &mut self.launch {
             if settings.input_sequence.is_none() {

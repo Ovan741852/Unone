@@ -25,7 +25,7 @@ const HOST_IMAGE_MAX_BYTES: usize = 2 << 20;
 const HOST_IMAGE_MAX_SIDE: u32 = 2048;
 
 /// The MIME type and size of a readable PNG, JPEG or WebP.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(embedded, test))]
 fn picture_info(bytes: &[u8]) -> Option<(&'static str, (u32, u32))> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         let reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
@@ -38,7 +38,7 @@ fn picture_info(bytes: &[u8]) -> Option<(&'static str, (u32, u32))> {
 
 impl Rasterizer {
     /// Add, replace or (with no bytes) remove a `host://` picture. False when the id or the picture is refused.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(super) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         if !id.starts_with(HOST_IMAGE) || id.len() == HOST_IMAGE.len() || id.len() > 256 { return false; }
         if bytes.is_empty() {
@@ -78,7 +78,7 @@ impl Rasterizer {
     }
 
     /// The files `arrived` waits for.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(embedded, test))]
     pub(super) fn coming_files(&self) -> Vec<String> {
         self.coming.iter().filter_map(|id| self.image_sources.get(id)).map(|source| format!("content/{source}")).collect()
     }
