@@ -293,7 +293,8 @@ An App for iOS or Android draws the player into a view of its own; the source ch
 `crates/unone-native-player/include/unone_player.h` says how to build and call it. On Android the view is an
 `ANativeWindow`, which goes away while the App is in the background (`unone_player_set_window`). An App for Windows is
 written in Rust and uses the same crate directly: `unone_native_player::embed::EmbeddedPlayer::start` takes the `HWND`, and
-`event` the window's winit events for mouse and keyboard.
+`event` the window's winit events for mouse and keyboard. Esc ends a game that does not use the key itself: a host with a way
+back of its own asks `keeps_escape` and keeps Esc from the others.
 
 The host selects a completed
 local generation and passes it to `unone_player_start_installed`. For a

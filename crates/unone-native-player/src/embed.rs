@@ -50,7 +50,11 @@ impl HasWindowHandle for HostView {
         #[cfg(target_os = "windows")]
         let raw = {
             let hwnd = std::num::NonZeroIsize::new(view.as_ptr() as isize).ok_or(HandleError::Unavailable)?;
-            RawWindowHandle::Win32(winit::raw_window_handle::Win32WindowHandle::new(hwnd))
+            let mut handle = winit::raw_window_handle::Win32WindowHandle::new(hwnd);
+            // Without the program the window belongs to, this one, wgpu finds no Vulkan and is left with Direct3D's old shader compiler.
+            unsafe extern "system" { fn GetModuleHandleW(name: *const u16) -> isize; }
+            handle.hinstance = std::num::NonZeroIsize::new(unsafe { GetModuleHandleW(std::ptr::null()) });
+            RawWindowHandle::Win32(handle)
         };
         Ok(unsafe { WindowHandle::borrow_raw(raw) })
     }
@@ -176,6 +180,10 @@ impl EmbeddedPlayer {
     /// Mouse, wheel, keyboard and focus of a host that has winit's events. Sizes go through `resize` or the viewport.
     pub fn event(&mut self, event: WindowEvent) {
         self.with(|launcher, run| launcher.on_window_event(run, WindowId::dummy(), event));
+    }
+    /// The game answers Esc itself. Else that key would end it here: a host with a way back of its own keeps it from the game.
+    pub fn keeps_escape(&self) -> bool {
+        self.launcher.game().is_some_and(|app| app.snapshot.application.escape_behavior == unone_engine::EscapeBehavior::Action)
     }
     /// One display frame. False once the game has asked to quit or failed to start.
     pub fn frame(&mut self) -> bool {
