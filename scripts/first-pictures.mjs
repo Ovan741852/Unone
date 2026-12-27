@@ -292,12 +292,12 @@ async function compare(root,names,executable,overrides,required){
 // same while it names the same pictures for image_start.
 export function reusable(old,plan,sizes){
  return old?.version===VERSION&&typeof old.adopted==='boolean'&&old.before&&old.after&&old.adopted===adopt(old.before,old.after)
-  &&Array.isArray(old.image_start)&&isDeepStrictEqual(new Set(old.image_start),new Set(plan.image_start))&&['keep_bytes','backend','authored'].every(key=>isDeepStrictEqual(plan[key],old[key]))&&old.sizes&&Object.keys(old.sizes).length===Object.keys(sizes).length
+  &&Array.isArray(old.image_start)&&isDeepStrictEqual(new Set(old.image_start),new Set(plan.image_start))&&['keep_bytes','backend'].every(key=>isDeepStrictEqual(plan[key],old[key]))&&old.sizes&&Object.keys(old.sizes).length===Object.keys(sizes).length
   &&Object.entries(sizes).every(([file,n])=>Math.abs(n-old.sizes[file])<=old.sizes[file]*.05);
 }
 async function run(dir){
  const executable=findBrowser(),root=path.join(dir,'page'),read=name=>readFile(path.join(root,name),'utf8');
- const {previous,sizes,start,order}=JSON.parse(await readFile(path.join(dir,'input.json'),'utf8'));
+ const {previous,sizes}=JSON.parse(await readFile(path.join(dir,'input.json'),'utf8'));
  const {assets}=JSON.parse(await read('content/assets.json')),presentation=JSON.parse(await read('content/presentation.json'));
  const names=Object.keys(sizes);
  const pictures=new Map(assets.filter(a=>a.kind==='texture2d').map(a=>[a.id,sizes['content/'+a.source]]));
@@ -307,12 +307,9 @@ async function run(dir){
  let records;
  try{records=await batch(executable,screens.map(()=>server),screens);}finally{await server.close();}
  const tips=advice(records,pictures),lists=proposal(records,pictures);
- const {required}=lists;
- const plan={keep_bytes:presentation.image_keep_bytes??0,backend:presentation.runtime_backend,image_start:start?lists.image_start:[],image_order:order?lists.image_order:[],required,
-  authored:{image_start:start?null:presentation.image_start??[],image_order:order?null:presentation.image_order??[]}};
+ const plan={keep_bytes:presentation.image_keep_bytes??0,backend:presentation.runtime_backend,...lists};
  // A later level's art can change freely. Compare to the last measured sizes, never a rolling baseline.
- const relevant=new Set([...lists.image_start,...presentation.image_start??[],...presentation.image_order??[]]);
- const keep=new Set(assets.filter(a=>relevant.has(a.id)).map(a=>a.source));
+ const early=new Set(lists.image_start),keep=new Set(assets.filter(a=>early.has(a.id)).map(a=>a.source));
  for(const asset of assets)if(asset.kind==='texture2d'&&!keep.has(asset.source))delete sizes['content/'+asset.source];
  const record={version:VERSION,...plan,sizes,adopted:false};
  if(!plan.image_start.length&&!plan.image_order.length)return {status:'no pictures to advance',record,advice:tips};
@@ -327,7 +324,7 @@ async function run(dir){
  if(plan.image_order.length)presentation.image_order=plan.image_order;
  candidate.set('content/presentation.json',Buffer.from(JSON.stringify(presentation)));
  let before,after;
- try{[before,after]=await compare(root,names,executable,candidate,required);}catch(error){return {reason:'Slow-line trials skipped: '+error.message,advice:tips};}
+ try{[before,after]=await compare(root,names,executable,candidate,plan.required);}catch(error){return {reason:'Slow-line trials skipped: '+error.message,advice:tips};}
  const adopted=adopt(before,after);
  return {status:adopted?'adopted':'rejected by slow-line trials',record:{...record,before,after,adopted},advice:tips};
 }

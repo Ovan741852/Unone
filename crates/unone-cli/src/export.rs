@@ -433,6 +433,17 @@ pub(crate) fn scene_warnings(report: &Value) -> impl Iterator<Item = unone_engin
     })
 }
 
+/// What the scene declaration alone suggests. Notes, not faults: the game decides.
+pub(crate) fn scene_advice(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
+    report["scene_advice"].as_array().into_iter().flatten().filter_map(|row| {
+        let text = row["text"].as_str()?;
+        let mut note = unone_engine::Diagnostic::warning("SCENE_ADVICE", "A suggestion for player.scenes.json", text.to_owned());
+        note.severity = unone_engine::DiagnosticSeverity::Info;
+        note.facts = row.clone();
+        Some(note)
+    })
+}
+
 /// A web export ignores the image plan until a separate step publishes it; say so, with the command.
 pub(crate) fn image_plan_warning(report: &Value) -> Option<unone_engine::Diagnostic> {
     let command = report["unpublished_image_plan"].as_str()?;
@@ -978,7 +989,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_pictures_fall_back_before_sealing_and_respect_authored_lists() {
+    fn automatic_pictures_fall_back_before_sealing_and_an_authored_order_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path();
         let (runtime, repo, descriptor) = package_export_fixture(project);
@@ -1023,7 +1034,11 @@ mod tests {
             (report, fs::read_to_string(output.join("index.html")).unwrap(), serde_json::from_slice::<Value>(&bytes).unwrap())
         };
         assert_eq!(run("off", json!({"image_start_auto":false})).0, baseline);
-        assert_eq!(run("empty", json!({"image_start":[],"image_order":[]})).0, baseline);
+        for list in [json!({"image_start":["texture://a"]}), json!({"image_order":[]})] {
+            fs::write(&path, list.to_string()).unwrap();
+            let refused = web_export(project, &project.join("own"), Some(&runtime), false, &repo, Some(project), false).unwrap_err();
+            assert!(format!("{refused:#}").contains("LOAD_ORDER_REMOVED"), "{refused:#}");
+        }
         let (report, page, p) = run("auto", json!({}));
         assert_eq!(report["first_pictures"]["status"], "skipped");
         assert_eq!(report["first_pictures"]["remembered"], true);
@@ -1032,12 +1047,6 @@ mod tests {
         assert_eq!(p["image_start"], json!(["texture://a"]));
         assert_eq!(p["image_order"], json!(["texture://b"]));
         assert!(page.contains(r#"as="image" href="content/a.svg""#));
-        let (_, page, p) = run("own", json!({"image_start":["texture://b"]}));
-        assert_eq!(p["image_start"], json!(["texture://b"]));
-        assert!(page.contains("content/b.svg") && !page.contains("content/a.svg"));
-        let (_, _, p) = run("order", json!({"image_order":["texture://a"]}));
-        assert_eq!(p["image_order"], json!(["texture://a"]));
-        assert_eq!(p["image_start"], json!(["texture://a"]));
         assert!(run("all", json!({"load_all_first":true,"image_keep_bytes":1024})).0.get("first_pictures").is_none());
         fs::write(project.join("player.first-pictures.json"), record.to_string().replace("true", "false")).unwrap();
         assert_eq!(run("rejected", json!({})).0["files"], baseline["files"]);
@@ -1179,6 +1188,7 @@ mod tests {
             assert!(report["fetch"]["routes"]["kb"].as_f64().unwrap() > 0.0);
             assert_eq!(report["scenes"]["menu"]["decoded_bytes"], 640 * 360 * 4);
             assert!(report["first_pictures"]["reason"].as_str().unwrap().contains("player.scenes.json"));
+            assert_eq!(report["scene_advice"], json!([]));
             assert!(image_plan_warning(&report).is_none());
             let page = fs::read_to_string(out.join("index.html")).unwrap();
             assert_eq!(page.matches(r#"name="unone-image-assets""#).count(), 1);
@@ -1261,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn scenes_change_only_packaged_data_and_preserve_explicit_lists() {
+    fn scenes_change_only_packaged_data_and_say_what_comes_first() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let write = |name: &str, value: Value| fs::write(root.join(name), value.to_string()).unwrap();
@@ -1290,14 +1300,19 @@ mod tests {
                 assert_eq!(payload["data_assets"][i]["on_demand"] == true, late);
             }
         }
-        let mut presentation = serde_json::from_value(json!({"image_start":[]})).unwrap();
+        let mut presentation = crate::hosts::PresentationSettings::default();
         let scenes = scenes.unwrap();
         scenes.presentation(&mut presentation);
-        assert_eq!(presentation.image_start, Some(vec![]));
+        assert_eq!(presentation.image_start.unwrap(), ["pic"]);
         assert_eq!(presentation.image_order.unwrap(), ["pic"]);
         let mut report = json!({});
         scenes.report(&mut report);
         assert_eq!(scene_warnings(&report).count(), 1);
+        assert_eq!(scene_advice(&report).count(), 0);
+        report["scene_advice"] = json!([{"kind":"same_contents","scenes":[["one","two"]],"text":"alike"}]);
+        let note = scene_advice(&report).next().unwrap();
+        assert!(matches!(note.severity, unone_engine::DiagnosticSeverity::Info));
+        assert_eq!((note.explanation.as_str(), &note.facts["scenes"][0][1]), ("alike", &json!("two")));
         write("player.image-assets.json", json!({}));
         assert!(content(root).err().unwrap().to_string().contains("Keep player.scenes.json"));
         write("assets.json", json!({"assets":[{"id":"data://unone/scenes","kind":"data","source":"a"}]}));

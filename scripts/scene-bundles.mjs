@@ -13,7 +13,31 @@ function list(value,label){
  return [...new Set(value)];
 }
 
-export function resolveScenes(input,manifest,files,header,options={}){
+/** Things about the scenes that a creator may want to change. The declaration alone says them; nothing here is wrong.
+ *  A play can tell more: scripts/play-report.mjs. `size` = bytes a picture takes once it is drawn. */
+export function sceneAdvice({scenes,bundles,loose=[]},pictures,size){
+ const mb=n=>(n/1048576).toFixed(0)+' MB',sum=ids=>ids.reduce((n,id)=>n+size(id),0),some=(list,n)=>list.slice(0,n).join(', ')+(list.length>n?' and '+(list.length-n)+' more':'');
+ const advice=[],held=s=>[...new Set(s.bundles.flatMap(name=>bundles[name]))].filter(id=>pictures.has(id));
+ const twins=new Map();
+ for(const [name,s] of Object.entries(scenes)){const key=JSON.stringify([...s.bundles].sort());twins.set(key,[...twins.get(key)??[],name]);}
+ const same=[...twins.values()].filter(names=>names.length>1);
+ if(same.length)advice.push({kind:'same_contents',scenes:same,
+  text:'The '+Object.keys(scenes).length+' scenes hold '+twins.size+' different sets of bundles. The same: '+same.map(names=>names.join(' = ')).join('; ')+'. One scene can serve each of these; a change between them frees nothing.'});
+ const heavy=Object.entries(scenes).map(([name,s])=>({name,ids:held(s)})).map(row=>({...row,bytes:sum(row.ids)})).sort((a,b)=>b.bytes-a.bytes)[0];
+ if(heavy?.bytes>=HEAVY){
+  const top=heavy.ids.map(id=>({id,memory_bytes:size(id)})).sort((a,b)=>b.memory_bytes-a.memory_bytes).slice(0,3);
+  advice.push({kind:'heaviest_scene',scene:heavy.name,memory_bytes:heavy.bytes,pictures:top,
+   text:heavy.name+' is the heaviest scene, '+mb(heavy.bytes)+' of pictures. Its largest: '+top.map(row=>row.id+' '+mb(row.memory_bytes)).join(', ')+'. A smaller picture or KTX2 saves the most here.'});
+ }
+ const placed=new Set([...loose,...Object.values(bundles).flat()]),homeless=[...pictures.keys()].filter(id=>!placed.has(id)).sort((a,b)=>size(b)-size(a));
+ if(homeless.length)advice.push({kind:'in_no_scene',pictures:homeless,memory_bytes:sum(homeless),
+  text:homeless.length+(homeless.length>1?' pictures belong':' picture belongs')+' to no bundle ('+some(homeless,3)+', '+mb(sum(homeless))+'). No scene waits for '+(homeless.length>1?'them or lets go of them':'it or lets go of it')+'. Put each into the bundle of the scene that shows it.'});
+ return advice;
+}
+// A phone's browser gives a page a few hundred MB for everything. Below this a scene's pictures are not what fills it.
+const HEAVY=64<<20;
+
+export function resolveScenes(input,manifest,files,header){
  record(input,'root',['version','bundles','scenes','start','loose','budget','packs']);
  check(input.packs===undefined||typeof input.packs==='boolean','packs must be a boolean');
  check(input.version===1,'expected version 1');
@@ -21,6 +45,7 @@ export function resolveScenes(input,manifest,files,header,options={}){
  const assets=new Map(manifest.assets.map(a=>[a.id,a])),ids=[...assets.keys()].sort(compare);
  const bundles=Object.create(null),scenes=Object.create(null),groups=Object.create(null),data=[];
  const pictures=new Map(),kinds=new Map();
+ const picture=asset=>inspectAuthoredImageDimensions(header(files[asset.source]));
  function expand(entries,label){
   const result=new Set();
   for(const entry of list(entries,label)){
@@ -72,7 +97,7 @@ export function resolveScenes(input,manifest,files,header,options={}){
   }
   if(kind==='texture2d'){
    let d;
-   try{d=inspectAuthoredImageDimensions(header(files[asset.source]));}catch(e){throw Error(id+': '+e.message);}
+   try{d=picture(asset);}catch(e){throw Error(id+': '+e.message);}
    check(d&&(!asset.encoding||asset.encoding.format===d.format),'missing or mismatched raster header for '+id);
    pictures.set(id,d);
   }
@@ -81,6 +106,11 @@ export function resolveScenes(input,manifest,files,header,options={}){
  const raw={version:1,groups,startup:start.bundles,streamable:[...selectable].filter(image),dimensions:Object.fromEntries(pictures)};
  if(Object.hasOwn(input,'budget'))raw.budget=input.budget;
  const plan=validateImagePreloadPlan(raw,createAssetCatalog(manifest));
+ const every=new Map(pictures);
+ // KTX2 stays packed on the graphics card: one byte for a pixel in place of four.
+ const weight=id=>{const d=every.get(id);return d?d.width*d.height*(d.format==='ktx2'?1:4):0;};
+ // Vector pictures and others without a raster header cannot be in a bundle, so there is nothing to say about them.
+ for(const a of assets.values())if(a.kind==='texture2d'&&!every.has(a.id)){let d=null;try{d=picture(a);}catch{}if(d)every.set(a.id,d);}
  const report=Object.create(null);
  for(const [name,s] of Object.entries(scenes)){
   const bytes={texture2d:0,audio:0,data:0};
@@ -94,8 +124,8 @@ export function resolveScenes(input,manifest,files,header,options={}){
   if(entries>plan.budget.max_entries||decoded_bytes>plan.budget.max_bytes)row.warning='SCENE_OVER_BUDGET: '+name+' exceeds the picture budget';
  }
  const declaration={version:1,start:input.start,scenes,bundles,loose:[...selectable],data,deferred};
- const result={plan:JSON.stringify(plan),declaration,report,image_start,image_order};
- if(input.packs!==false)result.packs=scenePacks(declaration,assets,files,options.image_start??image_start,loose,held,hints);
+ const result={plan:JSON.stringify(plan),declaration,report,advice:sceneAdvice(declaration,every,weight),image_start,image_order};
+ if(input.packs!==false)result.packs=scenePacks(declaration,assets,files,image_start,loose,held,hints);
  return result;
 }
 
@@ -182,13 +212,13 @@ function scenePacks({scenes,start,bundles,data,deferred},assets,files,pictures,l
 }
 
 export function compile(){
- const {input,manifest,files,options}=JSON.parse(fs.readFileSync('input.json','utf8'));
+ const {input,manifest,files}=JSON.parse(fs.readFileSync('input.json','utf8'));
  const fd=fs.openSync('headers','r');
  const result=resolveScenes(input,manifest,files,({offset,length})=>{
   const prefix=Buffer.alloc(length);
   check(fs.readSync(fd,prefix,0,length,offset)===length,'short image header');
   return prefix;
- },options);
+ });
  fs.closeSync(fd);
  process.stdout.write(JSON.stringify(result));
 }

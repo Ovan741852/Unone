@@ -516,36 +516,30 @@ For navigation, compare the group elapsed_ms and loading/cache counters around
 the same user actions, and keep successful-submission, dropped-step and frame
 interval measurements separate. See [profiling](profiling.md).
 
-## Play once, and get a loading plan to choose from
+## Play once, and get suggestions
 
-How a game loads is the game's choice: everything first, group by group, or each picture when
-it is used (what happens when nothing is said). A recorded play suggests a plan:
+Also searched as: play-report, scene suggestions, which pictures belong together, split a game into scenes, 場景建議.
 
 ```powershell
-node <sdk>/scripts/play-report.mjs --export <export dir> --project <project dir> --output <report.json>
+node <sdk>/scripts/play-report.mjs --export <export dir> --output <report.json>
 ```
 
-It opens the game in a window. Play it, then close the window. The report lists the parts of the
-play and what each first used (`suggested_groups`, split where nothing new was needed for two
-seconds), pictures at least twice as large as they were drawn (check the sharpest screen the
-game supports before resizing), drawn pictures that would save the most GPU memory as
-[KTX2](ktx2-textures.md) (`could_stay_compressed`) and pictures no play has shown, which may only mean that no play
-got that far. **It writes nothing.** Add `--adopt` to use the suggestion:
+It opens the game in a window. Play it as a player would, then close the window. **It writes nothing into
+the project**: how a game loads is the game's choice.
 
-- `image_order` in `player.presentation.json`: the next Web export downloads the next 48
-  pictures of that order at low priority, four at a time, from the moment the game is ready.
-  They are decoded only when the game asks. A player who skips ahead is followed. Playing again
-  puts the newest order first and keeps what earlier plays reached. With `image_keep_bytes` the
-  fetching begins while the game still starts, sixteen at a time, see
-  [Start fast](#start-fast-and-fetch-the-rest-behind-it).
-- `image_start` in `player.presentation.json`, only when the project has no such list. The report
-  takes the pictures used when the loading screen opens the game. The two-second pauses above
-  separate groups only. Adopting this list pins it to that play and screen size.
-- the groups in `player.image-assets.json`, only when the project has none. Rename and move them
-  as you like, ask for them with `api.assets.imageGroups`, and
-  [publish the plan](#publish-after-host-integration).
+- A game with [`player.scenes.json`](scenes.md) gets `scene_advice`: pictures a scene draws but does not
+  hold, a frequent destination that nothing loads ahead, and pictures a scene holds but did not draw.
+- A game without one gets `suggested_scenes`: the play cut into scenes that hold little and change
+  seldom, as a draft of `player.scenes.json`. It is null when one scene does as well. The report says
+  at which seconds each part was seen, so that you can name it.
+- `larger_than_drawn` lists pictures at least twice as large as they were drawn. Check the sharpest
+  screen the game supports before resizing.
+- `could_stay_compressed` lists the drawn pictures that would save the most GPU memory as
+  [KTX2](ktx2-textures.md).
+- `not_seen` lists pictures this play never used, which may only mean that it did not get that far.
 
-Use `--play <module.mjs>` to let a script play.
+Only pictures are counted. Models, data and sounds are yours to add. One play shows what that play
+reached, so play the parts you want to know about. Use `--play <module.mjs>` to let a script play.
 
 ### Keep the files, not the pixels
 
@@ -577,10 +571,12 @@ Also searched as: image_start_auto, image_start, image_order, first pictures, pr
 
 Production Web commands choose the first pictures automatically. To turn this off, put
 `"image_start_auto": false` in `player.presentation.json`. The exporter never edits that file.
-Each list you write yourself wins, even an empty list. Leave both out to let the export choose both.
+A game with [scenes](scenes.md) skips this: its start scene says what comes first. `image_start` and
+`image_order` below are lists in the exported `content/presentation.json`. Writing them into
+`player.presentation.json` by hand fails with `LOAD_ORDER_REMOVED`. Describe scenes instead.
 
 `game export web`, `game export platform --target web` and `game project prepare --target web` do
-this for games with pictures and at least one missing list. Development builds, preflight, native
+this for games with pictures and no `player.scenes.json`. Development builds, preflight, native
 targets and `load_all_first` skip it. The command reports the outcome under `first_pictures`
 (inside `export` for prepare). The result describes the proposal and how many automatic entries
 shipped. Timings belong to the command and the project record, outside the published inventory.
@@ -604,10 +600,10 @@ shipped. Timings belong to the command and the project record, outside the publi
    Otherwise the original ships, with no partial retry.
 4. Commit `player.first-pictures.json` with the project. Version 2 remembers both wins and rejections.
    Version 1 is ignored. The next export records again but reuses the decision if `image_start` names
-   the same pictures in any order, the authored choices, backend and picture byte budget match, and
+   the same pictures in any order, the backend and picture byte budget match, and
    each compared file is within 5% of its last measured size. `image_order` may differ: what falls
    within two seconds depends on the machine's load. This checks the page and all packaged files
-   except pictures outside `image_start` and the authored lists. A path change also triggers new
+   except pictures outside `image_start`. A path change also triggers new
    trials. Size cannot detect every content change. Remove the record for a fresh measurement.
 5. Use Node 24 and Edge or Chrome to measure. If tools are missing, a page fails to open in a
    minute or the three-minute overall limit is reached, export continues. Only previously accepted
@@ -623,13 +619,13 @@ The recording reaches only the first screen without input. A changing opening ma
 results each time, and a sign-in screen can hide everything behind it. The recorder cannot tell
 whether the world is visible behind the interface. In a 3D game that opens on a car in a garage,
 it can preload the interface and leave the car and garage textures for `image_order`. Put the
-important world pictures in your own `image_start` to have more of the scene ready at opening.
+important world pictures in the start scene of [`player.scenes.json`](scenes.md) to have them ready at opening.
 
 For games where players will see most of the pictures, give `image_keep_bytes` room for all
 picture files. The page fetches `image_order` while the runtime and `Game.start` get ready,
 then fetches the remaining pictures after the first frame. Sounds also wait for that frame.
-Record a play with `play-report.mjs` for the order of later screens. With the right order the
-files arrive ahead of use and nothing needs downloading in the middle of play. Leave
+Describe the later screens as [scenes](scenes.md). Their files then arrive ahead of use and nothing
+needs downloading in the middle of play. Leave
 `load_all_first` off and run whole-project checks in tests instead of `Game.start`.
 
 Data files and fonts that are not `on_demand` hold the start up, because `Game.start` may read them at
@@ -637,7 +633,7 @@ once. The exported page asks for them in its head. Mark large data that belongs 
 `on_demand`. A mesh that no camera sees asks for its picture only when it comes into view.
 
 Check it on a slow line: tap through the first minutes as fast as you can and look for pictures that are
-missing. If one is, its place in `image_order` is too late.
+missing. If one is, put it into a bundle of the scene that shows it.
 
 A line that breaks during the start does not end in an error page: the page waits until the server
 answers and loads itself again, twice at most (`unoneStartAgain`).

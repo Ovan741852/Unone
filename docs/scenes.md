@@ -123,8 +123,8 @@ in `content/image-assets.json`. The same plan limits apply, including 128 groups
 Use PNG, JPEG, WebP or KTX2 pictures with readable headers.
 
 The start bundles supply `image_start` in bundle order. Their pictures followed by the next
-scenes' pictures supply `image_order`. Each list written in `player.presentation.json` wins,
-even an empty list. The startup groups still require their pictures. No browser trials run.
+scenes' pictures supply `image_order`. The export derives both. Written by hand in
+`player.presentation.json` they fail with `LOAD_ORDER_REMOVED`. No browser trials run.
 The Web player's own loading screen waits for startup pictures and eager data. It starts audio
 separately, so the game's cover may stay up for sound receipts after that screen leaves.
 
@@ -143,6 +143,22 @@ Leaving drops the controller's holds and releases deferred data outside the dest
 next scenes. Drop your own references too. Other owners, startup resources and caches can still
 keep files or decoded pixels. A return trip can reuse kept files. See
 [keeping picture files](web-image-assets.md#keep-the-files-not-the-pixels).
+
+## Suggestions
+
+Also searched as: scene advice, merge scenes, scene too heavy, SCENE_ADVICE, 場景建議.
+
+The export looks at the declaration and prints what you may want to change, as `[Info] SCENE_ADVICE`.
+The report has the same rows under `scene_advice`. Nothing changes by itself.
+
+- `same_contents`: groups of scenes that hold the same bundles. One can serve each group, unless they differ in
+  what `enter` does or in `next`.
+- `heaviest_scene`: the scene with the most picture memory and its three largest pictures, from 64 MB up.
+- `in_no_scene`: pictures in no bundle and not in `loose`. They load when first drawn. No scene waits
+  for them or lets go of them. Vector pictures are left out, since a bundle cannot hold them.
+
+A play tells more, such as what a scene holds without drawing it or where players go next. It can also
+draft this file for a game that has none. See [play once](web-image-assets.md#play-once-and-get-suggestions).
 
 ## Web packs
 

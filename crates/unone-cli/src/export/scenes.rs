@@ -22,6 +22,7 @@ pub(crate) struct Scenes {
     image_start: Vec<String>,
     image_order: Vec<String>,
     report: Value,
+    advice: Value,
     packs: Option<Vec<Pack>>,
 }
 
@@ -40,13 +41,14 @@ struct Pack {
 
 impl Scenes {
     pub fn presentation(&self, settings: &mut crate::hosts::PresentationSettings) {
-        // Authored lists have already been validated. A plan can require more than 512 pictures.
-        settings.image_start.get_or_insert_with(|| self.image_start.clone());
-        settings.image_order.get_or_insert_with(|| self.image_order.clone());
+        // A plan can require more than 512 pictures.
+        settings.image_start = Some(self.image_start.clone());
+        settings.image_order = Some(self.image_order.clone());
     }
 
     pub fn report(self, report: &mut Value) {
         report["scenes"] = self.report;
+        report["scene_advice"] = self.advice;
         report["first_pictures"] = json!({"status":"skipped","reason":"player.scenes.json declares the first pictures"});
     }
 
@@ -141,17 +143,15 @@ pub(super) fn compile(project: &Path, assets: &mut Value, files: &mut Vec<(Strin
         offset += length;
     }
     drop(headers);
-    let mut options = json!({});
     if input["packs"] != false {
         let (mut data, _) = super::content::manifest_declarations(assets)?;
         super::content::share_data_sources(&mut data, files)?;
         for (asset, shared) in rows.iter().filter(|a| a["kind"] == "data").zip(data) {
             index[asset["source"].as_str().unwrap()]["shared"] = json!(shared.source);
         }
-        options["image_start"] = json!(crate::hosts::load_presentation(project)?.and_then(|p| p.image_start));
     }
     let file = fs::File::create(root.join("input.json"))?;
-    serde_json::to_writer(file, &json!({"input":input,"manifest":assets,"files":index,"options":options}))?;
+    serde_json::to_writer(file, &json!({"input":input,"manifest":assets,"files":index}))?;
     let output = Command::new("node")
         .current_dir(root)
         .args([

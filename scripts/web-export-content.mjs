@@ -94,18 +94,13 @@ function pictureSettings(project,result,assets){
  requireThat(!result.load_all_first||result.image_keep_bytes,'LOAD_ALL_FIRST_KEEPS_NOTHING');
  const pictures=new Set(assets.filter(a=>a.kind==='texture2d').map(a=>a.id));
  let saved;
- if(result.image_start_auto!==false&&!result.load_all_first&&pictures.size&&(!('image_start'in result)||!('image_order'in result))){
+ if(result.image_start_auto!==false&&!result.load_all_first&&pictures.size){
   try{saved=json(sourceFile(project,'player.first-pictures.json'),16<<20);}catch{}
  }
  for(const [key,max] of [['image_start',512],['image_order',16384]]){
-  if(!(key in result)&&saved?.version===2&&saved.adopted===true&&Array.isArray(saved[key])){
-   const ids=[...new Set(saved[key].filter(id=>pictures.has(id)))];
-   if(ids.length<=max)result[key]=ids;
-  }
-  if(!(key in result))continue;
-  const ids=result[key];
-  requireThat(Array.isArray(ids)&&ids.every(id=>typeof id==='string')&&ids.length<=max&&(key!=='image_start'||new Set(ids).size===ids.length),invalid,key);
-  if(!ids.length)delete result[key];
+  if(saved?.version!==2||saved.adopted!==true||!Array.isArray(saved[key]))continue;
+  const ids=[...new Set(saved[key].filter(id=>pictures.has(id)))];
+  if(ids.length&&ids.length<=max)result[key]=ids;
  }
  delete result.image_start_auto;
  if(!result.load_all_first)delete result.load_all_first;
@@ -113,7 +108,8 @@ function pictureSettings(project,result,assets){
 }
 function presentationFor(project,files,base,assets){
  const file=path.join(project,'player.presentation.json');const raw=fs.existsSync(file)?json(sourceFile(project,'player.presentation.json')):{};
- const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_start','image_order','image_ahead','image_keep_bytes','fetch_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
+ requireThat(!('image_start'in raw)&&!('image_order'in raw),'LOAD_ORDER_REMOVED','use player.scenes.json (docs/scenes.md)');
+ const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_ahead','image_keep_bytes','fetch_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
  if(Object.hasOwn(raw,'windows_gpu_memory'))requireThat(['performance','memory_usage'].includes(raw.windows_gpu_memory),'WEB_REFRESH_PRESENTATION_INVALID','windows_gpu_memory');
  requireThat((raw.renderer_mode??'official')==='official'&&raw.renderer_module==null&&(raw.renderer_files??[]).length===0,'WEB_REFRESH_OFFICIAL_ONLY');
  const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,runtime_backend:'main',job_policy:{mode:'auto',max_workers:2,memory_budget_mb:128},interpolation:false,interpolate_instances:[],...raw};

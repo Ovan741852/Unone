@@ -87,15 +87,15 @@ pub struct PresentationSettings {
     /// An export option only. Absent means enabled.
     #[serde(default, skip_serializing, deserialize_with = "declared_bool")]
     pub image_start_auto: Option<bool>,
-    /// Pictures in the order a recorded play first used them; the Web player downloads the next
-    /// ones before the game asks. scripts/play-report.mjs writes it.
-    #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
+    /// Written by the exporter, refused in a project (`load_presentation`): the pictures the Web
+    /// player downloads before the game asks, from the scenes or from the look at the first screen.
+    #[serde(default, skip_serializing_if = "empty_list")]
     pub image_order: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_ahead: Option<String>,
-    /// Pictures the first screens need. The page asks for them at once, with standard preload links
-    /// any host understands; every other picture loads when the game asks (docs/web-image-assets.md).
-    #[serde(default, skip_serializing_if = "empty_list", deserialize_with = "declared_list")]
+    /// Written by the exporter as well: pictures the first screen needs. The page asks for them at once,
+    /// with standard preload links any host understands (docs/web-image-assets.md).
+    #[serde(default, skip_serializing_if = "empty_list")]
     pub image_start: Option<Vec<String>>,
     /// Bytes of downloaded picture files the Web page keeps, so that a picture used again is decoded
     /// from memory; the other pictures are then fetched whenever the line is idle. 0 keeps none.
@@ -110,10 +110,6 @@ pub struct PresentationSettings {
     pub load_all_first: bool,
 }
 
-// An explicitly empty list belongs to the author too, but ships no bytes.
-fn declared_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<String>>, D::Error> {
-    <Vec<String> as serde::Deserialize>::deserialize(deserializer).map(Some)
-}
 fn empty_list(list: &Option<Vec<String>>) -> bool {
     list.as_ref().is_none_or(Vec::is_empty)
 }
@@ -506,6 +502,13 @@ pub fn load_presentation(project: &Path) -> Result<Option<PresentationSettings>>
         return Ok(None);
     }
     let mut presentation: PresentationSettings = serde_json::from_slice(&std::fs::read(&path)?)?;
+    ensure!(
+        presentation.image_start.is_none() && presentation.image_order.is_none(),
+        coded!(
+            "LOAD_ORDER_REMOVED",
+            "take image_start and image_order out of player.presentation.json. Say in player.scenes.json what each scene needs and the exporter orders the files; without that file it finds the first screen's pictures by itself (docs/scenes.md)"
+        )
+    );
     // load_all_first checks its room before the Web exporter applies scene defaults.
     let scenes = project.join("player.scenes.json");
     if presentation.load_all_first

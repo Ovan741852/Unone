@@ -27,10 +27,7 @@ pub(super) fn choose(
     presentation: &PresentationSettings,
     index: &mut String,
 ) -> Option<Value> {
-    if presentation.image_start_auto == Some(false)
-        || presentation.load_all_first
-        || (presentation.image_start.is_some() && presentation.image_order.is_some())
-    {
+    if presentation.image_start_auto == Some(false) || presentation.load_all_first {
         return None;
     }
     let pictures: BTreeSet<_> =
@@ -41,7 +38,7 @@ pub(super) fn choose(
     let path = export.project.join(RECORD);
     let previous = read(&path).unwrap_or_default();
     eprintln!("Checking first pictures on three screens (a few seconds, up to 3 minutes with slow-line trials).");
-    let mut result = match measure(tools, export, index, presentation, &previous) {
+    let mut result = match measure(tools, export, index, &previous) {
         Ok(value) if value.is_object() => value,
         Ok(_) => json!({"reason":"invalid first pictures result"}),
         Err(error) => json!({"reason": format!("{error:#}")}),
@@ -77,15 +74,13 @@ pub(super) fn choose(
                 .collect();
             (!ids.is_empty() && ids.len() <= max).then_some(ids)
         };
-        let start = presentation.image_start.is_none().then(|| list("image_start", 512)).flatten();
-        let order = presentation.image_order.is_none().then(|| list("image_order", 16384)).flatten();
+        let (start, order) = (list("image_start", 512), list("image_order", 16384));
         counts = [start.as_ref().map_or(0, Vec::len), order.as_ref().map_or(0, Vec::len)];
         if counts != [0, 0] {
             let apply = || -> Result<()> {
                 let slot = export.files.iter().position(|(name, _)| name == "content/presentation.json").context("missing presentation")?;
                 let mut candidate: PresentationSettings = serde_json::from_slice(&export.files[slot].1)?;
-                candidate.image_start = candidate.image_start.or(start);
-                candidate.image_order = candidate.image_order.or(order);
+                (candidate.image_start, candidate.image_order) = (start, order);
                 let page = export.player_index(&candidate, &game.config.name, None)?;
                 export.files[slot].1 = serde_json::to_vec(&candidate)?;
                 *index = page;
@@ -113,7 +108,7 @@ pub(super) fn choose(
     Some(result)
 }
 
-fn measure(tools: &Path, export: &WebExport, index: &str, presentation: &PresentationSettings, previous: &Value) -> Result<Value> {
+fn measure(tools: &Path, export: &WebExport, index: &str, previous: &Value) -> Result<Value> {
     let began = Instant::now();
     let script = tools.join(SCRIPT);
     ensure!(script.is_file(), "SDK has no {SCRIPT}");
@@ -129,8 +124,7 @@ fn measure(tools: &Path, export: &WebExport, index: &str, presentation: &Present
         sizes.insert(name.clone(), json!(bytes.len()));
     }
     fs::write(root.join("index.html"), index)?;
-    let input = json!({"previous": previous, "sizes": sizes, "start":presentation.image_start.is_none(),
-        "order":presentation.image_order.is_none()});
+    let input = json!({"previous": previous, "sizes": sizes});
     fs::write(temp.path().join("input.json"), serde_json::to_vec(&input)?)?;
     let result = temp.path().join("result.json");
     let mut child = Command::new("node")

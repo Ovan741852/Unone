@@ -49,19 +49,33 @@ test('scene packs follow startup and bundle order, excluding loose, shared and s
  files.alias.shared='shared';
  const input={version:1,start:'one',scenes:{one:{bundles:['z','intro']}},loose:['loose'],
   bundles:{z:['ding','menu','first'],intro:['icon','beep'],'../A':['level','b','music','shared','a','loose','icon'],other:['only','alias']}};
- const resolve=(options={})=>resolveScenes(input,manifest,files,()=>png(),options);
+ const resolve=()=>resolveScenes(input,manifest,files,()=>png());
  const result=resolve();
  assert.deepEqual(result.packs,[
   {name:'start',files:['eager','first','scenes.json','menu.png','icon.png','ding.wav','beep.wav']},
   {name:'_A',bundle:'../A',files:['level.png','b','music.wav','a']},
  ]);
  assert.deepEqual(resolve().packs,result.packs);
- const override=resolve({image_start:['level','icon']});
- assert.deepEqual(override.packs[0].files,['eager','first','scenes.json','level.png','icon.png','ding.wav','beep.wav']);
- assert.deepEqual(override.packs[1].files,['b','music.wav','a']);
  input.packs=false;
  const {packs,...without}=result;
  assert.deepEqual(resolve(),without);
+});
+test('the declaration suggests what a creator may change: twin scenes, the heaviest one, pictures without a scene',()=>{
+ const size={ui:[512,512],sky:[4096,2048],map:[4096,4096],packed:[4096,4096],lost:[1024,1024],odd:[1,1]};
+ const assets=Object.keys(size).map(id=>({kind:'texture2d',id,source:id}));
+ const files=Object.fromEntries(assets.map(a=>[a.source,{id:a.id,bytes:1}]));
+ const ktx2=(w,h)=>{const b=Buffer.from('ab4b5458203230bb0d0a1a0a00000000010000000000000000000000','hex');b.writeUInt32LE(w,20);b.writeUInt32LE(h,24);return b;};
+ const header=f=>f.id==='odd'?Buffer.from('<svg/>'):f.id==='packed'?ktx2(...size.packed):png(...size[f.id]);
+ const input={version:1,start:'home',bundles:{menu:['ui'],air:['sky'],land:['map','packed'],later:['ui']},
+  scenes:{home:{bundles:['menu','air']},shop:{bundles:['air','menu'],next:['home']},road:{bundles:['menu','land']}}};
+ const {advice}=resolveScenes(input,{assets},files,header);
+ assert.deepEqual(advice.map(row=>row.kind),['same_contents','heaviest_scene','in_no_scene']);
+ assert.deepEqual(advice[0].scenes,[['home','shop']]);assert.match(advice[0].text,/3 scenes hold 2 different sets.*home = shop/);
+ assert.deepEqual([advice[1].scene,advice[1].memory_bytes,advice[1].pictures.map(p=>p.id)],['road',(512*512+4096*4096)*4+4096*4096,['map','packed','ui']]);
+ assert.deepEqual(advice[2].pictures,['lost']); // a vector picture has no place in a bundle
+ assert.match(advice[2].text,/1 picture belongs to no bundle \(lost, 4 MB\)/);
+ const small=resolveScenes({...input,scenes:{home:{bundles:['menu']}},loose:['lost'],bundles:{menu:['ui']}},{assets:assets.filter(a=>['ui','lost'].includes(a.id))},files,header);
+ assert.deepEqual(small.advice,[]);
 });
 test('fetch pools follow start and held packs, splitting physical files without making overlaps single',()=>{
  const assets=['boot','shared','level','alias','a','b','c','d','e'].map(id=>({kind:'data',id,source:id}));

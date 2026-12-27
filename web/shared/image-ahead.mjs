@@ -1,5 +1,5 @@
-// Fetches the pictures a player is about to need, in the order an earlier play first used them
-// (`image_order` in player.presentation.json, written by scripts/play-report.mjs). It only downloads:
+// Fetches the pictures a player is about to need, in the order the exporter wrote (`image_order` in
+// content/presentation.json: from the scenes, or from its look at the first screen). It only downloads:
 // a picture is decoded when the game asks for it, so nothing here counts against a memory budget.
 // `reach` pictures past the furthest one used are fetched and no more, so a player who stops early
 // has not paid for the whole game.
