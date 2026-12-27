@@ -1309,10 +1309,10 @@ mod tests {
         scenes.report(&mut report);
         assert_eq!(scene_warnings(&report).count(), 1);
         assert_eq!(scene_advice(&report).count(), 0);
-        report["scene_advice"] = json!([{"kind":"same_contents","scenes":[["one","two"]],"text":"alike"}]);
+        report["scene_advice"] = json!([{"kind":"in_no_scene","pictures":["pic"],"text":"alone"}]);
         let note = scene_advice(&report).next().unwrap();
         assert!(matches!(note.severity, unone_engine::DiagnosticSeverity::Info));
-        assert_eq!((note.explanation.as_str(), &note.facts["scenes"][0][1]), ("alike", &json!("two")));
+        assert_eq!((note.explanation.as_str(), &note.facts["pictures"][0]), ("alone", &json!("pic")));
         write("player.image-assets.json", json!({}));
         assert!(content(root).err().unwrap().to_string().contains("Keep player.scenes.json"));
         write("assets.json", json!({"assets":[{"id":"data://unone/scenes","kind":"data","source":"a"}]}));

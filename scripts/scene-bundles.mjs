@@ -18,11 +18,6 @@ function list(value,label){
 export function sceneAdvice({scenes,bundles,loose=[]},pictures,size){
  const mb=n=>(n/1048576).toFixed(0)+' MB',sum=ids=>ids.reduce((n,id)=>n+size(id),0),some=(list,n)=>list.slice(0,n).join(', ')+(list.length>n?' and '+(list.length-n)+' more':'');
  const advice=[],held=s=>[...new Set(s.bundles.flatMap(name=>bundles[name]))].filter(id=>pictures.has(id));
- const twins=new Map();
- for(const [name,s] of Object.entries(scenes)){const key=JSON.stringify([...s.bundles].sort());twins.set(key,[...twins.get(key)??[],name]);}
- const same=[...twins.values()].filter(names=>names.length>1);
- if(same.length)advice.push({kind:'same_contents',scenes:same,
-  text:'The '+Object.keys(scenes).length+' scenes hold '+twins.size+' different sets of bundles. The same: '+same.map(names=>names.join(' = ')).join('; ')+'. One scene can serve each of these; a change between them frees nothing.'});
  const heavy=Object.entries(scenes).map(([name,s])=>({name,ids:held(s)})).map(row=>({...row,bytes:sum(row.ids)})).sort((a,b)=>b.bytes-a.bytes)[0];
  if(heavy?.bytes>=HEAVY){
   const top=heavy.ids.map(id=>({id,memory_bytes:size(id)})).sort((a,b)=>b.memory_bytes-a.memory_bytes).slice(0,3);
@@ -31,7 +26,7 @@ export function sceneAdvice({scenes,bundles,loose=[]},pictures,size){
  }
  const placed=new Set([...loose,...Object.values(bundles).flat()]),homeless=[...pictures.keys()].filter(id=>!placed.has(id)).sort((a,b)=>size(b)-size(a));
  if(homeless.length)advice.push({kind:'in_no_scene',pictures:homeless,memory_bytes:sum(homeless),
-  text:homeless.length+(homeless.length>1?' pictures belong':' picture belongs')+' to no bundle ('+some(homeless,3)+', '+mb(sum(homeless))+'). No scene waits for '+(homeless.length>1?'them or lets go of them':'it or lets go of it')+'. Put each into the bundle of the scene that shows it.'});
+  text:homeless.length+(homeless.length>1?' pictures belong':' picture belongs')+' to no bundle ('+some(homeless,3)+', '+mb(sum(homeless))+'). No scene waits for '+(homeless.length>1?'them or lets go of them. Put each into the bundle of the scene that shows it.':'it or lets go of it. Put it into the bundle of the scene that shows it.')});
  return advice;
 }
 // A phone's browser gives a page a few hundred MB for everything. Below this a scene's pictures are not what fills it.

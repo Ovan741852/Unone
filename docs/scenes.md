@@ -146,19 +146,17 @@ keep files or decoded pixels. A return trip can reuse kept files. See
 
 ## Suggestions
 
-Also searched as: scene advice, merge scenes, scene too heavy, SCENE_ADVICE, 場景建議.
+Also searched as: scene advice, scene too heavy, SCENE_ADVICE, 場景建議.
 
 The export looks at the declaration and prints what you may want to change, as `[Info] SCENE_ADVICE`.
 The report has the same rows under `scene_advice`. Nothing changes by itself.
 
-- `same_contents`: groups of scenes that hold the same bundles. One can serve each group, unless they differ in
-  what `enter` does or in `next`.
 - `heaviest_scene`: the scene with the most picture memory and its three largest pictures, from 64 MB up.
 - `in_no_scene`: pictures in no bundle and not in `loose`. They load when first drawn. No scene waits
   for them or lets go of them. Vector pictures are left out, since a bundle cannot hold them.
 
-A play tells more, such as what a scene holds without drawing it or where players go next. It can also
-draft this file for a game that has none. See [play once](web-image-assets.md#play-once-and-get-suggestions).
+A play tells more, such as what a scene holds without drawing it or where players go next. It says nothing about
+pictures that the game fetches behind a scene on purpose (`next`, `scenes.prepare`). It can also draft this file for a game that has none. See [play once](web-image-assets.md#play-once-and-get-suggestions).
 
 ## Web packs
 

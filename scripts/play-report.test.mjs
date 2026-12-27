@@ -35,6 +35,9 @@ test('a play tells what a scene holds for nothing, draws without holding, and wh
  const extra=samples.map(s=>s.held.length>1?{...s,held:[...s.held,'extra']}:s),more={...declaration,bundles:{...declaration.bundles,extra:['texture://late']}};
  assert(!watchScenes(extra,more,['ui','land','extra'],bytes).advice.some(a=>a.kind==='drawn_not_held'));
  // Loaded ahead already, by "next" or by the game itself: no advice.
+ // A picture that the game is fetching behind the scene is late on purpose.
+ const behind=play([4,home],[12,{...road,warm:['ui','land','next'],drawn:[...road.drawn,'texture://late']}]);
+ assert(!watchScenes(behind,{...declaration,bundles:{...declaration.bundles,next:['texture://late']}},['ui','land','next'],bytes).advice.some(a=>a.kind==='drawn_not_held'));
  const warmed=play([5,{...home,warm:['ui','land']}],[9,road],[4,{...home,warm:['ui','land']}],[6,road]);
  assert(!watchScenes(warmed,declaration,['ui','land'],bytes).advice.some(a=>a.kind==='likely_next'));
  const text=summary(buildReport({uses:['texture://hud'],fit:{images:[]},ratio:1,screen:[1,1],samples,groups:['ui','land'],bytes},new Map([['texture://hud',5]]),declaration));

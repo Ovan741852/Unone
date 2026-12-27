@@ -44,7 +44,7 @@ export function watchScenes(samples,{scenes,bundles,loose=[]},groups,bytes){
  const kinds=new Map(),known=new Set(groups);
  for(const [name,scene] of Object.entries(scenes)){
   const holds=[...new Set(scene.bundles)].filter(id=>known.has(id)).sort(),key=JSON.stringify(holds);
-  if(!kinds.has(key))kinds.set(key,{names:[],holds:new Set(holds),pictures:new Set(holds.flatMap(id=>bundles[id]).filter(id=>id.startsWith('texture://')||bytes.has(id))),next:new Set(),also:new Set(),kept:new Set(),drawn:new Map(),seconds:0,visits:0,exits:new Map()});
+  if(!kinds.has(key))kinds.set(key,{names:[],holds:new Set(holds),pictures:new Set(holds.flatMap(id=>bundles[id]).filter(id=>id.startsWith('texture://')||bytes.has(id))),next:new Set(),also:new Set(),kept:new Set(),coming:new Set(),drawn:new Map(),seconds:0,visits:0,exits:new Map()});
   const kind=kinds.get(key);kind.names.push(name);for(const to of scene.next??[])kind.next.add(to);
  }
  const open=held=>{const now=new Set(held);let best=null;for(const kind of kinds.values())if(within(kind.holds,now)&&(!best||kind.holds.size>best.holds.size))best=kind;return best;};
@@ -53,6 +53,8 @@ export function watchScenes(samples,{scenes,bundles,loose=[]},groups,bytes){
   const kind=open(sample.held);if(!kind)continue;
   kind.seconds++;
   for(const name of sample.held)if(!kind.also.has(name)){kind.also.add(name);for(const id of bundles[name]??[name])if(bytes.has(id))kind.kept.add(id);} // a game may hold more for one visit
+  // What the game fetches ahead comes behind the scene on purpose: waiting for it would only open the scene later.
+  for(const name of sample.warm)for(const id of bundles[name]??[])kind.coming.add(id);
   if(kind!==from){
    kind.visits++;
    if(from){const exit=from.exits.get(kind)??{times:0,warm:0};exit.times++;if(within(kind.holds,new Set(before.warm)))exit.warm++;from.exits.set(kind,exit);}
@@ -67,9 +69,9 @@ export function watchScenes(samples,{scenes,bundles,loose=[]},groups,bytes){
    advice.push({kind:'held_not_drawn',scenes:kind.names,pictures:idle,memory_bytes:spare,
     text:`${label(kind)} kept ${many(idle.length)} (${mb(spare)}) that it did not draw in ${kind.seconds} s: ${few(idle,3)}.`+(others.length?` This play drew some of them in ${few(others,3)}.`:'')+' If it does not need them, move them to a bundle of the scene that does.'});
   }
-  const strange=largest([...kind.drawn].filter(([id,times])=>times>1&&!kind.pictures.has(id)&&!kind.kept.has(id)&&!free.has(id)).map(([id])=>id),bytes);
+  const strange=largest([...kind.drawn].filter(([id,times])=>times>1&&!kind.pictures.has(id)&&!kind.kept.has(id)&&!kind.coming.has(id)&&!free.has(id)).map(([id])=>id),bytes);
   if(strange.length)advice.push({kind:'drawn_not_held',scenes:kind.names,pictures:strange,memory_bytes:sum(strange,bytes),
-   text:`${label(kind)} drew ${many(strange.length)} that none of its bundles hold (${mb(sum(strange,bytes))}): ${few(strange,3)}. It opens without waiting for them. Put them into one of its bundles.`});
+   text:`${label(kind)} drew ${many(strange.length)} that neither it nor anything fetched ahead holds (${mb(sum(strange,bytes))}): ${few(strange,3)}. It opens without waiting for them. If a player sees them there, put them into one of its bundles; a picture hidden behind another one needs nothing.`});
   const all=[...kind.exits.values()].reduce((n,exit)=>n+exit.times,0);
   for(const [to,{times,warm}] of kind.exits)if(times>1&&times*2>all&&!warm&&!to.names.some(name=>kind.next.has(name)))
    advice.push({kind:'likely_next',scenes:kind.names,next:to.names,times,of:all,text:`From ${label(kind)} this play went on to ${label(to)} ${times} of ${all} times, and nothing had been loaded ahead. Name it in "next", or call scenes.prepare when the game knows.`});
