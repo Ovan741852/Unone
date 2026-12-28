@@ -323,6 +323,13 @@ fn image_batch_decoded_source_bounds_are_explicit() {
     q.source = Some(UiRect { x: 4., y: 0., width: 2., height: 1. });
     assert!(q.source_for_size(5., 8.).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE_BOUNDS"));
     assert!(q.source_for_size(f64::INFINITY, 8.).is_err());
+    // A picture cut off at the screen's edge: both parts are shares of 170 pixels.
+    let (cut, size) = (0.137_f64, 170.0_f64);
+    q.source = Some(UiRect { x: size * cut, y: 0., width: size * (1. - cut) + 3e-14, height: size });
+    let kept = q.source_for_size(size, size).unwrap();
+    assert!(kept.x + kept.width <= size + 1e-13 && kept.width > 146.);
+    q.source = Some(UiRect { x: 0., y: 0., width: size + 1e-3, height: size });
+    assert!(q.source_for_size(size, size).is_err());
 }
 
 #[test]

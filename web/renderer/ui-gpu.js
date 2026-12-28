@@ -384,7 +384,7 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    instance.definition.quads.forEach((q,i)=>{
     const entry=source(q.asset);if(!entry)return;
     const [iw,ih]=imageSize(entry.image),s=q.source,r=q.rect;
-    if(s&&(s.x+s.width>iw||s.y+s.height>ih)){imageError(node,i,Error(`UI_SLICE_BOUNDS: source exceeds image ${iw}x${ih}`));return;}
+    if(s&&(s.x+s.width>iw+1e-6||s.y+s.height>ih+1e-6)){imageError(node,i,Error(`UI_SLICE_BOUNDS: source exceeds image ${iw}x${ih}`));return;}
     let origin,axisX,axisY;
     if(instance.pixelSnap){const snapped=imageBatchSnappedRect(instance,r,W,H);if(!snapped.width||!snapped.height)return;origin=[snapped.x,snapped.y];axisX=[snapped.width,0];axisY=[0,snapped.height];}
     else{const c=q.transform?imageQuadCorners(q):null,tl=c?point(c[6],c[7]):point(r.x,r.y+r.height),tr=c?point(c[4],c[5]):point(r.x+r.width,r.y+r.height),bl=c?point(c[0],c[1]):point(r.x,r.y);origin=tl;axisX=[tr[0]-tl[0],tr[1]-tl[1]];axisY=[bl[0]-tl[0],bl[1]-tl[1]];}

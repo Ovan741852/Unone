@@ -48,8 +48,8 @@ pub(super) fn assets<'a>(raster: &Rasterizer, node: &'a UiNode) -> Option<Vec<&'
             let (w, h) = raster.image_sizes[*id];
             !uri.starts_with("data:image/svg") && w.max(h) <= f64::from(MAX_SIDE)
         }
-        // Still on its way from the app; anything else missing is an error that the rasterizer words.
-        None => raster.on_its_way(id),
+        // Still on its way from the app, or left out; under the strict policy the rasterizer words the error.
+        None => raster.on_its_way(id) || raster.left_out.lenient,
     };
     names.iter().all(drawable).then_some(names)
 }
@@ -126,7 +126,9 @@ impl Pictures {
         for group in missing.chunks(16) {
             let decoded = super::surface::share(group, |id| decode(&raster.images[*id], id));
             for (id, pixels) in group.iter().zip(decoded) {
-                let picture = self.upload(device, queue, layout, &pixels?);
+                // One that cannot be read is held as a clear pixel, so it is not decoded again.
+                let pixels = raster.left_out.take(pixels)?.unwrap_or_else(|| Pixels { size: [1, 1], levels: vec![vec![0; 4]] });
+                let picture = self.upload(device, queue, layout, &pixels);
                 uploaded += picture.bytes;
                 self.held.insert((*id).to_owned(), picture);
             }
@@ -231,7 +233,10 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
     const PLAIN: [f64; 3] = [1.; 3];
     match node {
         UiNode::Image { id, asset, fit, slice, .. } => {
-            let Some(&(iw, ih)) = raster.image_sizes.get(asset) else { return Ok(out) };
+            let Some(&(iw, ih)) = raster.image_sizes.get(asset) else {
+                if !raster.on_its_way(asset) { raster.picture(asset)?; }
+                return Ok(out);
+            };
             let [cx, cy, cw, ch] = leaf.content;
             let Some(slice) = slice else {
                 let (dest, source) = fitted(*fit, [iw, ih], leaf.content);
@@ -239,7 +244,8 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
                 return Ok(out);
             };
             let patches = slice.patches(iw, ih, cw.max(f64::EPSILON), ch.max(f64::EPSILON), leaf.surface_height)
-                .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
+                .map_err(|e| format!("{e}; node={id}; asset={asset}"));
+            let Some(patches) = raster.left_out.take(patches)? else { return Ok(out) };
             let whole = slice.source.unwrap_or(UiRect { x: 0., y: 0., width: iw, height: ih });
             for (s, d) in patches {
                 pen.put(asset, [iw, ih], [cx + d.x, cy + d.y, d.width, d.height], [0.; 2], [s.x, s.y, s.width, s.height],
@@ -249,8 +255,12 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
         UiNode::ImageBatch { id, quads, .. } => {
             let (fw, fh) = (f64::from(surface[0]), f64::from(surface[1]));
             for (at, quad) in quads.iter().enumerate() {
-                let Some(&(iw, ih)) = raster.image_sizes.get(&quad.asset) else { continue };
-                let s = quad.source_for_size(iw, ih).map_err(|e| format!("{e}; asset={}; quad={at}; batch={id}", quad.asset))?;
+                let Some(&(iw, ih)) = raster.image_sizes.get(&quad.asset) else {
+                    if !raster.on_its_way(&quad.asset) { raster.picture(&quad.asset)?; }
+                    continue;
+                };
+                let s = quad.source_for_size(iw, ih).map_err(|e| format!("{e}; asset={}; quad={at}; batch={id}", quad.asset));
+                let Some(s) = raster.left_out.take(s)? else { continue };
                 let r = quad.rect;
                 let source = [s.x, s.y, s.width, s.height];
                 let (dest, slant) = match quad.transform {
@@ -296,6 +306,40 @@ mod tests {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let mapped = buffer.slice(..).get_mapped_range().unwrap();
         mapped.chunks(row as usize).flat_map(|line| line[..(w * 4) as usize].to_vec()).collect()
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn a_released_game_goes_on_without_a_picture_that_cannot_be_drawn() {
+        pollster::block_on(async {
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(60, 60, image::Rgba([200, 100, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            // Its header reads, its pixels do not.
+            let broken = png[..png.len() / 2].to_vec();
+            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+                ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://good","source":"good.png"},{"kind":"texture2d","id":"texture://broken","source":"broken.png"}]}"#.to_vec()),
+                ("content/presentation.json".into(), b"{}".to_vec()), ("content/good.png".into(), png), ("content/broken.png".into(), broken)]) };
+            let page = |x: f64| json!([{"kind":"image_batch","id":"page","rect":{"x":0,"y":0,"width":100,"height":100},"quads":[
+                {"asset":"texture://good","rect":{"x":0,"y":0,"width":20,"height":100}},
+                {"asset":"texture://good","rect":{"x":20,"y":0,"width":20,"height":100},"source":{"x":0,"y":0,"width":61,"height":60}},
+                {"asset":"texture://nowhere","rect":{"x":40,"y":0,"width":20,"height":100}},
+                {"asset":"texture://broken","rect":{"x":60,"y":0,"width":20,"height":100}},
+                {"asset":"texture://good","rect":{"x":x,"y":0,"width":20,"height":100}}]}]);
+            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":page(80.)})).unwrap();
+            assert!(surface.prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 100, 40, &package).is_err(), "strict: a tool run stops");
+            surface.leave_out_bad_pictures(true);
+            for x in [80., 79.9] {
+                let pixels = render(&mut surface, &device, &queue, &package, page(x), [100, 40]);
+                let shown = [10, 30, 50, 70, 90].map(|column| pixels[(20 * 100 + column) * 4 + 3]);
+                assert_eq!(shown, [255, 0, 0, 0, 255], "the good pictures before and after the bad ones");
+            }
+            let seen = surface.picture_errors();
+            assert_eq!(seen.picture_errors, 5, "the unreadable file once, the other two with each page: {seen:?}");
+            assert!(seen.last_picture_error.unwrap().starts_with("UI_IMAGE_UNAVAILABLE: texture://nowhere"));
+        });
     }
 
     #[test]

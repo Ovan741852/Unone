@@ -62,8 +62,9 @@ impl Rasterizer {
                 return Ok(());
             }
             self.coming.remove(id);
-            self.load_image(package, id, &source)?;
+            // A file that cannot be read is told once, not again with every page.
             self.image_sources.remove(id);
+            self.load_image(package, id, &source)?;
         }
         Ok(())
     }
@@ -73,7 +74,10 @@ impl Rasterizer {
         let here: Vec<String> = self.coming.iter()
             .filter(|id| self.image_sources.get(*id).is_none_or(|source| !package.arriving(&format!("content/{source}"))))
             .cloned().collect();
-        for id in &here { self.ensure_image(package, id)?; }
+        for id in &here {
+            let read = self.ensure_image(package, id);
+            self.left_out.take(read)?;
+        }
         Ok(here)
     }
 
@@ -86,6 +90,11 @@ impl Rasterizer {
     /// Whether the app still has to supply or download this picture; a node shows nothing of it until then.
     pub(super) fn on_its_way(&self, id: &str) -> bool {
         !self.images.contains_key(id) && (id.starts_with(HOST_IMAGE) || self.coming.contains(id))
+    }
+
+    /// A picture that is here, or None for one to leave out.
+    pub(super) fn picture(&self, asset: &str) -> R<Option<&String>> {
+        self.left_out.take(self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG")))
     }
 
     /// Whether an image is read only when the UI first shows it: a KTX2 file is
@@ -142,7 +151,7 @@ impl Rasterizer {
     pub(super) fn image_markup(&self, svg: &mut String, id: &str, asset: &str, fit: UiImageFit, slice: Option<&UiSlice>, leaf: &LeafBox) -> R<()> {
         // The app may still be downloading it; the node draws once it arrives.
         if self.on_its_way(asset) { return Ok(()); }
-        let uri=self.images.get(asset).ok_or_else(||format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
+        let Some(uri) = self.picture(asset)? else { return Ok(()) };
         let [cx, cy, cw, ch] = leaf.content;
         let Some(slice) = slice else {
             let aspect = match fit {
@@ -164,7 +173,8 @@ impl Rasterizer {
                 ch.max(f64::EPSILON),
                 leaf.surface_height,
             )
-            .map_err(|e| format!("{e}; node={id}; asset={asset}"))?;
+            .map_err(|e| format!("{e}; node={id}; asset={asset}"));
+        let Some(patches) = self.left_out.take(patches)? else { return Ok(()) };
         // One definition per leaf; every patch uses it.
         let def = leaf.index;
         *svg += &format!(
@@ -195,7 +205,7 @@ impl Rasterizer {
 
     /// An image batch: one image definition per asset, each quad a viewport
     /// onto it, tinted through a shared colour-matrix filter.
-    pub(super) fn image_batch_markup(&self, svg: &mut String, node_index: usize, quads: &[UiImageQuad], width: u32, height: u32) -> R<()> {
+    pub(super) fn image_batch_markup(&self, svg: &mut String, node_index: usize, batch: &str, quads: &[UiImageQuad], width: u32, height: u32) -> R<()> {
         let mut defined_images: BTreeMap<String, usize> = BTreeMap::new();
         // One colour-matrix filter per distinct (tint, crop). Its region is the
         // crop in image pixels, so the filter layer stays the size of what is
@@ -204,10 +214,11 @@ impl Rasterizer {
         for (index, quad) in quads.iter().enumerate() {
             let asset = &quad.asset;
             if self.on_its_way(asset) { continue; }
-            let uri = self.images.get(asset).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; image_batch quad={index}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))?;
+            let Some(uri) = self.picture(asset).map_err(|e| format!("{e}; quad={index}; batch={batch}"))? else { continue };
             let (iw, ih) = self.image_sizes[asset];
             let source = quad.source_for_size(iw, ih)
-                .map_err(|e| format!("{e}; asset={asset}; quad={index}"))?;
+                .map_err(|e| format!("{e}; asset={asset}; quad={index}; batch={batch}"));
+            let Some(source) = self.left_out.take(source)? else { continue };
             let image_id = if let Some(id) = defined_images.get(asset) { *id } else {
                 let id = defined_images.len();
                 defined_images.insert(asset.clone(), id);

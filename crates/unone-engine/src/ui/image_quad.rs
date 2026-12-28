@@ -33,6 +33,8 @@ pub struct UiImageQuad {
     pub transform: Option<UiImageTransform>,
 }
 
+/// Image pixels a crop may end past the edge through rounding.
+const CROP_ROUNDING: f64 = 1e-6;
 const IMAGE_QUAD_TINT_ERROR: &str = "UI_IMAGE_BATCH_TINT: tint must be an array of three finite numbers between 0 and 1";
 
 /// Reads a present optional quad key, refusing null, which `#[serde(default)]`
@@ -126,6 +128,8 @@ impl UiImageQuad {
 
     /// Hosts call this after decoding image dimensions. A bad crop must not
     /// silently paint the entire source image or sample outside its pixels.
+    /// A crop worked out as a share of the image may end a rounding error past
+    /// its edge (170.00000000000003 of 170): that one is cut to the edge.
     pub fn source_for_size(&self, width: f64, height: f64) -> Result<UiRect, String> {
         if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
             return Err("UI_IMAGE_BATCH_SOURCE_BOUNDS: decoded image dimensions must be positive and finite".into());
@@ -136,11 +140,13 @@ impl UiImageQuad {
             || s.y < 0.0
             || s.width <= 0.0
             || s.height <= 0.0
-            || s.x + s.width > width
-            || s.y + s.height > height
+            || s.x >= width
+            || s.y >= height
+            || s.x + s.width > width + CROP_ROUNDING
+            || s.y + s.height > height + CROP_ROUNDING
         {
             return Err(format!("UI_IMAGE_BATCH_SOURCE_BOUNDS: crop exceeds decoded image {width}x{height}"));
         }
-        Ok(s)
+        Ok(UiRect { width: s.width.min(width - s.x), height: s.height.min(height - s.y), ..s })
     }
 }

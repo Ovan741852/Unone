@@ -400,6 +400,14 @@ impl Renderer {
         self.scene.prepare(&self.gpu, s, &mut self.textures, &self.residency, space, &mut self.stats)
     }
 
+    pub(crate) fn leave_out_bad_pictures(&mut self, lenient: bool) {
+        self.ui.leave_out_bad_pictures(lenient);
+    }
+
+    pub(crate) fn picture_errors(&self) -> crate::recovery::PictureErrors {
+        self.ui.picture_errors()
+    }
+
     fn prepare_ui(&mut self, s: &WorldSnapshot, package: &Package) -> R<()> {
         let (width, height) = (self.gpu.config.width, self.gpu.config.height);
         // Following components sit where their entities project this frame.

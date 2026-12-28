@@ -233,7 +233,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
     if(!copies.size)tinted.delete(image);}
   function tintedSource(image,source,tint){
     const iw=image.naturalWidth??image.width,ih=image.naturalHeight??image.height,s=source??{x:0,y:0,width:iw,height:ih};
-    if(s.x+s.width>iw||s.y+s.height>ih)throw Error(`UI_SLICE_BOUNDS: source exceeds image ${iw}x${ih}`);
+    if(s.x+s.width>iw+1e-6||s.y+s.height>ih+1e-6)throw Error(`UI_SLICE_BOUNDS: source exceeds image ${iw}x${ih}`);
     const x0=Math.floor(s.x),y0=Math.floor(s.y),w=Math.ceil(s.x+s.width)-x0,h=Math.ceil(s.y+s.height)-y0,key=`${x0},${y0},${w},${h},${tint.join(',')}`;
     let copies=tinted.get(image);if(!copies){copies=new Map();tinted.set(image,copies);}
     let copy=copies.get(key);

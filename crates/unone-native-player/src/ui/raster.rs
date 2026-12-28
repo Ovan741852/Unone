@@ -20,6 +20,8 @@ pub(super) struct Rasterizer {
     pub(super) family: String,
     /// Pictures of shown nodes that the app is still downloading.
     pub(super) coming: std::collections::BTreeSet<String>,
+    /// Pictures that cannot be drawn: an error, or left out of a released game.
+    pub(super) left_out: crate::recovery::LeftOut,
 }
 
 fn load_font(
@@ -105,6 +107,7 @@ impl Rasterizer {
         let mut raster = Self {
             images: BTreeMap::new(), image_sizes: BTreeMap::new(),
             image_sources: BTreeMap::new(), coming: std::collections::BTreeSet::new(), options, family,
+            left_out: Default::default(),
         };
         for asset in assets["assets"]
             .as_array()
@@ -175,8 +178,7 @@ impl Rasterizer {
         let style = node.style();
         match node {
             UiNode::ImageBatch { id, quads, .. } => {
-                self.image_batch_markup(svg, index, quads, width, height)
-                    .map_err(|e| format!("{e}; batch={id}"))?;
+                self.image_batch_markup(svg, index, id, quads, width, height)?;
             }
             UiNode::Image {
                 asset,

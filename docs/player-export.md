@@ -485,6 +485,11 @@ strict value (`"fail"`; 60), so `{"script_errors":"continue"}` alone keeps
   Errors in top-level code and `Game.start`, running out of memory, and host
   failures (jobs, spatial, physical input, physics) stay fatal.
 
+A UI picture that cannot be drawn (a crop past its edge, a file that does not
+read, an asset the package lacks) never stops a released game: the Web hosts and
+native players leave out that one picture and draw the rest of the page. Native
+players do so under any policy that is not strict; tool runs stop with the error.
+
 The export writes the policy each player runs into `content/presentation.json`
 and the export report's `error_policy`: production Web and native exports write
 the declared or release policy, development exports always write the strict
@@ -502,7 +507,9 @@ What a lenient player recovered from is published, never silent:
   policy sent);
 - native: the report's `error_policy` `{policy, source, recovered_errors}`, where
   `source` is `package`, `tool_run`, `flag` or `package_missing`; `--describe`
-  declares the contract under `error_policy`;
+  declares the contract under `error_policy`. Pictures left out add
+  `picture_errors` (a count) and `last_picture_error` (the message) to this
+  `recovered_errors` and to an embedding App's `unone_player_recovered_errors`;
 - a `UNONE_PLAYER_RECOVERED ...` warning (browser console; native stderr or
   logcat), at most one per kind every 5 s, counting what it skipped.
 

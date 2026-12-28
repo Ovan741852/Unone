@@ -94,7 +94,8 @@ impl App {
         value["quit_request_presented"] = json!(self.quit_request_presented);
         value["spatial"] = self.runtime.spatial_report();
         value["save"] = self.save.report();
-        value["error_policy"] = recovery::report(self.error_policy.0.as_ref(), self.error_policy.1, self.snapshot.recovered_errors.as_ref());
+        value["error_policy"] = recovery::report(self.error_policy.0.as_ref(), self.error_policy.1,
+            recovery::all(self.snapshot.recovered_errors.as_ref(), &self.picture_errors()));
         value["sprite_resources"] = r.map(|r|r.sprite_resource_report()).unwrap_or(Value::Null);
         value["windows_gpu_memory"] = if cfg!(target_os = "windows") {
             json!(r.map(|r| r.memory_profile()))

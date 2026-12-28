@@ -292,6 +292,13 @@ impl Surface {
         self.pictures.forget(id);
         self.tree_key.clear();
     }
+    /// Interactive play of a released game goes on without a picture that cannot be drawn.
+    pub(crate) fn leave_out_bad_pictures(&mut self, lenient: bool) {
+        self.raster.left_out.lenient = lenient;
+    }
+    pub(crate) fn picture_errors(&self) -> crate::recovery::PictureErrors {
+        self.raster.left_out.errors()
+    }
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -368,14 +375,18 @@ impl Surface {
     fn read_images(&mut self, live: &[Live], package: &Package) -> R<()> {
         for item in live {
             match item.node {
-                UiNode::Image { asset, .. } => self.raster.ensure_image(package, asset)?,
+                UiNode::Image { asset, .. } => self.read_image(package, asset)?,
                 UiNode::ImageBatch { quads, .. } => {
-                    for quad in quads { self.raster.ensure_image(package, &quad.asset)?; }
+                    for quad in quads { self.read_image(package, &quad.asset)?; }
                 }
                 _ => {}
             }
         }
         Ok(())
+    }
+    fn read_image(&mut self, package: &Package, id: &str) -> R<()> {
+        let read = self.raster.ensure_image(package, id);
+        self.raster.left_out.take(read).map(|_| ())
     }
     /// Raster the stale leaves and upload each into its tile.
     fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2]) -> R<()> {

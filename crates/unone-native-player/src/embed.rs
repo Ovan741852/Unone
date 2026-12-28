@@ -460,9 +460,8 @@ pub extern "C" fn unone_player_error(player: *mut EmbeddedPlayer) -> *mut c_char
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_player_recovered_errors(player: *const EmbeddedPlayer) -> *mut c_char {
     let Some(app) = (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()) else { return std::ptr::null_mut() };
-    let recovered = app.snapshot.recovered_errors.as_ref().filter(|recovered| !recovered.is_empty());
-    recovered.and_then(|recovered| serde_json::to_string(recovered).ok())
-        .and_then(|json| CString::new(json).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
+    crate::recovery::all(app.snapshot.recovered_errors.as_ref(), &app.picture_errors())
+        .and_then(|recovered| CString::new(recovered.to_string()).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
 /// Ends the player and releases its GPU resources; the pointer is invalid afterwards.

@@ -29,7 +29,55 @@ pub(crate) fn resolve(requested: Option<&str>, tool_run: bool, presentation: &Va
     Ok(((!policy.is_strict()).then_some(policy), source))
 }
 
-pub(crate) fn report(policy: Option<&ErrorPolicy>, source: &str, recovered: Option<&RecoveredErrors>) -> Value {
+/// UI pictures a game went on without. Interactive play under a lenient
+/// policy leaves out the one picture that cannot be drawn, as the Web hosts
+/// do; under the strict policy the error stops the run.
+#[derive(Debug, Default)]
+pub(crate) struct LeftOut {
+    pub(crate) lenient: bool,
+    seen: std::sync::Mutex<PictureErrors>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub(crate) struct PictureErrors {
+    pub(crate) picture_errors: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_picture_error: Option<String>,
+}
+
+impl LeftOut {
+    /// The value, or None for a picture to leave out.
+    pub(crate) fn take<T>(&self, drawn: Result<T, String>) -> Result<Option<T>, String> {
+        match drawn {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if self.lenient => {
+                let mut seen = self.seen.lock().unwrap_or_else(|held| held.into_inner());
+                seen.picture_errors += 1;
+                seen.last_picture_error = Some(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+    pub(crate) fn errors(&self) -> PictureErrors {
+        self.seen.lock().unwrap_or_else(|held| held.into_inner()).clone()
+    }
+}
+
+/// What a host is told the game went on from: the runtime's errors and the
+/// pictures left out, or None while there are none.
+pub(crate) fn all(recovered: Option<&RecoveredErrors>, pictures: &PictureErrors) -> Option<Value> {
+    let recovered = recovered.filter(|recovered| !recovered.is_empty());
+    if recovered.is_none() && pictures.picture_errors == 0 { return None; }
+    let mut value = json!(recovered.cloned().unwrap_or_default());
+    if pictures.picture_errors > 0 {
+        value["picture_errors"] = json!(pictures.picture_errors);
+        value["last_picture_error"] = json!(pictures.last_picture_error);
+    }
+    Some(value)
+}
+
+pub(crate) fn report(policy: Option<&ErrorPolicy>, source: &str, recovered: Option<Value>) -> Value {
     json!({"policy": policy.map_or(json!("strict"), |p| json!(p)), "source": source, "recovered_errors": recovered})
 }
 
@@ -44,17 +92,16 @@ pub(crate) fn declaration() -> Value {
 /// every five seconds, counting what it skipped.
 #[derive(Default)]
 pub(crate) struct RecoveryLog {
-    seen: [u64; 2],
-    last_warn: [Option<Instant>; 2],
-    skipped: [u64; 2],
+    seen: [u64; 3],
+    last_warn: [Option<Instant>; 3],
+    skipped: [u64; 3],
 }
 
 impl RecoveryLog {
-    pub(crate) fn observe(&mut self, recovered: Option<&RecoveredErrors>, now: Instant) -> Vec<String> {
-        let Some(recovered) = recovered else { self.seen = [0; 2]; return Vec::new() };
-        let counts = [recovered.ui_rejections, recovered.script_errors];
+    pub(crate) fn observe(&mut self, recovered: Option<&RecoveredErrors>, pictures: &PictureErrors, now: Instant) -> Vec<String> {
+        let counts = [recovered.map_or(0, |r| r.ui_rejections), recovered.map_or(0, |r| r.script_errors), pictures.picture_errors];
         let mut lines = Vec::new();
-        for kind in 0..2 {
+        for kind in 0..3 {
             let added = counts[kind].saturating_sub(self.seen[kind]);
             self.seen[kind] = counts[kind];
             if added == 0 { continue; }
@@ -65,10 +112,10 @@ impl RecoveryLog {
             let more = self.skipped[kind] + added - 1;
             self.skipped[kind] = 0;
             self.last_warn[kind] = Some(now);
-            let (label, record) = if kind == 0 {
-                ("UI publish over capacity; kept the previous screen", json!(recovered.last_ui_rejection))
-            } else {
-                ("Game.update error; skipped the rest of that update", json!(recovered.last_script_error))
+            let (label, record) = match kind {
+                0 => ("UI publish over capacity; kept the previous screen", json!(recovered.map(|r| &r.last_ui_rejection))),
+                1 => ("Game.update error; skipped the rest of that update", json!(recovered.map(|r| &r.last_script_error))),
+                _ => ("UI picture cannot be drawn; left it out", json!(pictures.last_picture_error)),
             };
             let more = if more > 0 { format!(" (+{more} more)") } else { String::new() };
             lines.push(format!("UNONE_PLAYER_RECOVERED {label}{more}: {record}"));
@@ -119,17 +166,33 @@ mod tests {
     #[test]
     fn warnings_are_rate_limited_per_kind_and_count_what_they_skipped() {
         let mut log = RecoveryLog::default();
-        let start = Instant::now();
+        let (start, none) = (Instant::now(), PictureErrors::default());
         let record = |ui: u64, script: u64| RecoveredErrors { ui_rejections: ui, script_errors: script, ..Default::default() };
-        assert!(log.observe(None, start).is_empty());
-        let first = log.observe(Some(&record(1, 0)), start);
+        assert!(log.observe(None, &none, start).is_empty());
+        let first = log.observe(Some(&record(1, 0)), &none, start);
         assert_eq!(first.len(), 1);
         assert!(first[0].starts_with("UNONE_PLAYER_RECOVERED UI publish over capacity; kept the previous screen: "));
-        for n in 2..=10 { assert!(log.observe(Some(&record(n, 0)), start + Duration::from_millis(n * 100)).is_empty()); }
-        let both = log.observe(Some(&record(11, 1)), start + Duration::from_secs(6));
+        for n in 2..=10 { assert!(log.observe(Some(&record(n, 0)), &none, start + Duration::from_millis(n * 100)).is_empty()); }
+        let both = log.observe(Some(&record(11, 1)), &none, start + Duration::from_secs(6));
         assert_eq!(both.len(), 2);
         assert!(both[0].contains("(+9 more)"), "{}", both[0]);
         assert!(both[1].starts_with("UNONE_PLAYER_RECOVERED Game.update error; skipped the rest of that update: "));
-        assert!(log.observe(Some(&record(11, 1)), start + Duration::from_secs(20)).is_empty(), "no new recovery, no warning");
+        assert!(log.observe(Some(&record(11, 1)), &none, start + Duration::from_secs(20)).is_empty(), "no new recovery, no warning");
+        let bad = PictureErrors { picture_errors: 3, last_picture_error: Some("UI_IMAGE_UNAVAILABLE: x".into()) };
+        assert_eq!(log.observe(None, &bad, start + Duration::from_secs(21)),
+            ["UNONE_PLAYER_RECOVERED UI picture cannot be drawn; left it out (+2 more): \"UI_IMAGE_UNAVAILABLE: x\""]);
+    }
+
+    #[test]
+    fn a_bad_picture_is_an_error_or_left_out_and_told() {
+        let mut left_out = LeftOut::default();
+        assert_eq!(left_out.take::<()>(Err("BAD".into())), Err("BAD".into()));
+        assert_eq!(all(None, &left_out.errors()), None);
+        left_out.lenient = true;
+        assert_eq!((left_out.take(Ok(1)), left_out.take::<u8>(Err("BAD".into()))), (Ok(Some(1)), Ok(None)));
+        let told = all(None, &left_out.errors()).unwrap();
+        assert_eq!((&told["picture_errors"], &told["last_picture_error"], &told["script_errors"]), (&json!(1), &json!("BAD"), &json!(0)));
+        let script = RecoveredErrors { script_errors: 2, ..Default::default() };
+        assert_eq!(all(Some(&script), &PictureErrors::default()), Some(json!(script)), "as before while no picture is bad");
     }
 }

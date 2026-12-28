@@ -121,11 +121,17 @@ impl App {
         if self.snapshot.recovered_errors.is_some() && let Some(renderer)=&mut self.renderer {
             renderer.asset_groups().resend();
         }
-        for line in self.recovery.observe(self.snapshot.recovered_errors.as_ref(), Instant::now()) {
+        let pictures = self.picture_errors();
+        for line in self.recovery.observe(self.snapshot.recovered_errors.as_ref(), &pictures, Instant::now()) {
             recovery::warn(&line);
         }
         if let Some(replay) = &mut self.input_replay { replay.applied(); }
         self.save.persist(&self.runtime)
+    }
+
+    /// The UI pictures the game went on without.
+    pub(crate) fn picture_errors(&self) -> recovery::PictureErrors {
+        self.renderer.as_ref().map(render::Renderer::picture_errors).unwrap_or_default()
     }
 
     /// This tick's input from the player's own devices and UI.
@@ -269,6 +275,7 @@ impl App {
             return Err("WINDOWS_GPU_MEMORY_MISMATCH: startup and game device settings differ".into());
         }
         renderer.set_lod_enabled(!self.settings.disable_lod);
+        renderer.leave_out_bad_pictures(self.error_policy.0.is_some());
         if self.settings.gpu_times {
             renderer.time_frames();
         }

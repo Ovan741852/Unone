@@ -55,6 +55,18 @@ fn image_batch_native_crop_opacity_and_original_paint_order() {
 }
 
 #[test]
+fn one_bad_crop_stops_a_tool_run_and_is_left_out_of_a_released_game() {
+    let mut raster = raster();
+    let mut page = node();
+    page["quads"].as_array_mut().unwrap().insert(1, json!({"asset":"texture://atlas","rect":{"x":0,"y":0,"width":100,"height":100},"source":{"x":0,"y":0,"width":33,"height":32}}));
+    let error = raster.rasterize_tree(&tree(page.clone()), 100, 100).unwrap_err();
+    assert!(error.contains("UI_IMAGE_BATCH_SOURCE_BOUNDS") && error.contains("quad=1") && error.contains("batch=paint"), "{error}");
+    raster.left_out.lenient = true;
+    assert_eq!(raster.rasterize_tree(&tree(page), 100, 100).unwrap(), raster.rasterize_tree(&tree(node()), 100, 100).unwrap());
+    assert_eq!(raster.left_out.errors().picture_errors, 1);
+}
+
+#[test]
 fn image_batch_native_tint_multiplies_texture_colour_and_keeps_alpha() {
     let raster = raster();
     let tinted = json!({"kind":"image_batch","id":"tint","rect":{"x":0,"y":0,"width":100,"height":100},"quads":[

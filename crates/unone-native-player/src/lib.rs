@@ -615,7 +615,7 @@ end}"#})).unwrap()),
         let mut play=boot(Default::default());
         run(&mut play,6).unwrap();
         assert_eq!(play.snapshot.frame,6,"interactive play kept running");
-        let report=super::recovery::report(play.error_policy.0.as_ref(),play.error_policy.1,play.snapshot.recovered_errors.as_ref());
+        let report=super::recovery::report(play.error_policy.0.as_ref(),play.error_policy.1,super::recovery::all(play.snapshot.recovered_errors.as_ref(),&Default::default()));
         assert_eq!(report["source"],"package");
         assert_eq!(report["policy"]["ui_capacity"],"keep_previous");
         assert_eq!((report["recovered_errors"]["ui_rejections"].clone(),report["recovered_errors"]["script_errors"].clone()),(serde_json::json!(2),serde_json::json!(1)));
