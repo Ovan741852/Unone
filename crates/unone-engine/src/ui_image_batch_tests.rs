@@ -333,6 +333,18 @@ fn image_batch_decoded_source_bounds_are_explicit() {
 }
 
 #[test]
+fn a_crop_may_start_a_rounding_error_before_the_picture() {
+    // A square card shows 400 * w / w pixels of a 400 pixel painting, centred: for w = 24 the crop starts at -2.8e-14.
+    let mut node = batch();
+    node["quads"][0]["source"] = json!({"x":-2.842170943040401e-14,"y":0,"width":400.00000000000006,"height":400});
+    let tree = UiTree::from_json(screen(node.clone())).unwrap();
+    let crate::UiNode::ImageBatch { quads, .. } = &tree.children[0] else { panic!("a batch") };
+    assert_eq!(quads[0].source_for_size(400., 400.).unwrap(), UiRect { x: 0., y: 0., width: 400., height: 400. });
+    node["quads"][0]["source"]["x"] = json!(-0.001);
+    assert!(UiTree::from_json(screen(node)).unwrap_err().contains("UI_IMAGE_BATCH_SOURCE"));
+}
+
+#[test]
 fn a_transformed_quad_may_leave_the_batch_and_must_stay_finite() {
     let mut node = batch();
     node["quads"][1]["transform"] = json!({"a":0,"b":3,"c":-3,"d":0,"tx":50,"ty":-20});

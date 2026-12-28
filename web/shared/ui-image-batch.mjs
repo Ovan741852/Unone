@@ -33,7 +33,9 @@ function definition(value,id,token,stage=false){
   if(q.opacity!=null&&(!Number.isFinite(q.opacity)||q.opacity<0||q.opacity>1))fail('UI_IMAGE_BATCH_OPACITY',id);
   // Three r,g,b multipliers of the texture colour; alpha is unchanged.
   const tint=q.tint==null?undefined:Array.isArray(q.tint)&&q.tint.length===3&&q.tint.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?Object.freeze([q.tint[0],q.tint[1],q.tint[2]]):fail('UI_IMAGE_BATCH_TINT',id);
-  const source=q.source==null?undefined:rect(q.source,'UI_IMAGE_BATCH_SOURCE',id);
+  let source=q.source==null?undefined:rect(q.source,'UI_IMAGE_BATCH_SOURCE',id);
+  // A crop may start a rounding error before the picture (CROP_ROUNDING in image_quad.rs): that is its edge.
+  if(source&&(source.x<0||source.y<0)&&source.x>=-1e-6&&source.y>=-1e-6)source=Object.freeze({...source,x:Math.max(0,source.x),y:Math.max(0,source.y)});
   if(source&&(source.x<0||source.y<0||!Number.isFinite(source.x+source.width)||!Number.isFinite(source.y+source.height)))fail('UI_IMAGE_BATCH_SOURCE',id);
   assets.add(asset);stringBytes+=encoder.encode(asset).length;
   let need=requirements.get(asset);if(!need){need={asset,maxX:0,maxY:0};requirements.set(asset,need);}if(source){need.maxX=Math.max(need.maxX,source.x+source.width);need.maxY=Math.max(need.maxY,source.y+source.height);}

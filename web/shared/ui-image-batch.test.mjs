@@ -67,6 +67,11 @@ test('quad tint is an optional frozen r,g,b copy and part of the content identit
  tint[1]=0;assert.equal(first.quads[0].tint[1],.5,'caller mutation cannot alias the validated quad');
  const second=resolver.resolve(node).definition;assert.notEqual(second.token,first.token);assert.deepEqual(second.quads[0].tint,[1,0,0]);
 });
+test('a crop that starts a rounding error before the picture starts at its edge',()=>{
+ const resolve=source=>createImageBatchResolver().resolve(batch([quad('asset://a',{source})])).definition.quads[0].source;
+ assert.deepEqual(resolve({x:-2.842170943040401e-14,y:0,width:400,height:400}),{x:0,y:0,width:400,height:400});
+ assert.throws(()=>resolve({x:-.001,y:0,width:10,height:10}),/UI_IMAGE_BATCH_SOURCE/);
+});
 test('invalid decoded source bounds never stretch the whole image or erase another quad diagnostic',async()=>{
  const s=surface(),ui=createCanvasUi(s.canvas,{resolveAsset:()=>({width:40,height:40})});
  const bad=batch([quad('asset://a',{source:{x:30,y:0,width:20,height:10}}),quad('asset://a')]);
