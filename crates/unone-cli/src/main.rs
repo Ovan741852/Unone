@@ -26,6 +26,7 @@ mod hosts;
 mod ktx2;
 mod marketplace;
 mod mcp;
+mod modules;
 mod plugins;
 mod prepare;
 mod preview;

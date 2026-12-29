@@ -38,6 +38,19 @@ pub fn sync_project(project_root: &Path) -> EngineResult<ProjectSyncReport> {
         activation: None,
     };
 
+    // A project that cannot be read at all is told by the packing below, in its own words.
+    if project_root.join("project.unone.json").is_file()
+        && let Err(error) = crate::modules::bring_up_to_date(project_root, &[])
+    {
+        report.status = "modules_failed".to_string();
+        let failure = unone_engine::Diagnostic::error(
+            "SHARED_MODULES_FAILED",
+            "The SDK's shared modules could not be brought up to date",
+            format!("{error:#}"),
+        );
+        return EngineResult { ok: false, value: Some(report), diagnostics: vec![failure], effects: vec![] };
+    }
+
     let packed = pack_project(project_root, None);
     let Some(pack_report) = packed.value else {
         report.status = "pack_failed".to_string();

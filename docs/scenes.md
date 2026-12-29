@@ -47,12 +47,13 @@ Put [`player.scenes.json`](scenes.schema.json) beside `project.unone.json`. Keep
 
 ## Start the game
 
-Copy `modules/scenes.luau` from the SDK into the game's `scripts/` next to the entry script.
+Run `game --project . project modules scenes`. It puts the module into `scripts/unone/`, and every
+`project prepare` keeps it up to date ([Shared modules](shared-modules.md)).
 Create one controller in `Game.start`. The first call to `open` should match `start`.
 The module reads the resolved declaration from `data://unone/scenes`. The CLI reserves this ID.
 
 ```luau
-local Scenes = require("./scenes")
+local Scenes = require("./unone/scenes")
 local scenes
 local Game = {}
 

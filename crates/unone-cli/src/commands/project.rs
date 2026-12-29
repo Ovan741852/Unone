@@ -7,7 +7,7 @@ use clap::Subcommand;
 use super::{Globals, print_result};
 use unone_engine::{init_project, inspect_project};
 
-use crate::{prepare, sync};
+use crate::{modules, prepare, sync};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ProjectCommand {
@@ -15,6 +15,8 @@ pub(crate) enum ProjectCommand {
     Inspect,
     /// Pack, verify, and activate every project bundle in the required order.
     Sync,
+    /// Put shared Luau modules of this SDK (docs/shared-modules.md) into `unone/` beside the entry script and bring the ones already there up to date. Without names: only the latter, and a list of what there is.
+    Modules { names: Vec<String> },
     /// Target/runtime/system/presentation compatibility check for prepare. Creates no output; only out-of-date declared imports are refreshed.
     Preflight {
         #[arg(long, value_parser = ["web", "windows"])]
@@ -47,6 +49,9 @@ pub(crate) fn run(globals: &Globals, command: ProjectCommand) -> Result<ExitCode
     match command {
         ProjectCommand::Inspect => print_result(inspect_project(&globals.project), globals.json),
         ProjectCommand::Sync => print_result(sync::sync_project(&globals.project), globals.json),
+        ProjectCommand::Modules { names } => {
+            print_result(unone_engine::EngineResult::success(modules::bring_up_to_date(&globals.project, &names)?), globals.json)
+        }
         ProjectCommand::Preflight { target, runtime_id, development } => print_result(
             prepare::project_preflight(&globals.project, globals.sdk.as_deref(), &target, runtime_id.as_deref(), development),
             globals.json,
