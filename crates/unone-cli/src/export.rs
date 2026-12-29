@@ -922,6 +922,7 @@ mod tests {
                 "world-tables.mjs",
                 "entity-poses.mjs",
                 "particle-rows.mjs",
+                "picture-list.mjs",
             ] {
                 assert!(
                     output.join("web/shared").join(name).is_file(),

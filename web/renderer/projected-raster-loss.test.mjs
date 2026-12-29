@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {particleLayers} from '../shared/particle-rows.mjs';
+import {particlePlace,placesOf} from '../shared/picture-list.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRasterCapability} from './projected-raster-capability.js';
@@ -20,7 +21,7 @@ function fixture(){
  cap.ensure({width:1280,height:720,dpr:1});
  const renderer={getContext:()=>gl,getDrawingBufferSize:v=>{queries++;return {x:1280,y:720};},getPixelRatio:()=>1,
   outputColorSpace:'srgb',toneMapping:'none',capabilities:{},info:{reset(){throw Error('GPU resources reached');}}};
- const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},retireWorldGpuBindings(){},DRAW_COMPLETED,DRAW_SKIPPED,particleOverlay:null,particleLayers,uiImageBatchPrefix:{clear(){}},frameDraws:null,framePass:null,projectedFrame:()=>null,frameProfile:null,framePublication:null,assertFrameSnapshot(){},renderer,rasterCapability:cap,projected:{entries:()=>[],clear(){clears++;}},rasterPass:{invalidate(){invalidates++;}},
+ const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},retireWorldGpuBindings(){},DRAW_COMPLETED,DRAW_SKIPPED,particleOverlay:null,particleLayers,particlePlace,placesOf,uiImageBatchPrefix:{clear(){}},frameDraws:null,framePass:null,projectedFrame:()=>null,frameProfile:null,framePublication:null,assertFrameSnapshot(){},renderer,rasterCapability:cap,projected:{entries:()=>[],clear(){clears++;}},rasterPass:{invalidate(){invalidates++;}},
   checkedRaster:true,rasterPolicy:{requested:'upper_left_checked'},WebGL2RenderingContext,assertRasterProfile,
   antialias:false,bloomEnabled:false,aoEnabled:false,options:{},THREE:{Vector2:class{},SRGBColorSpace:'srgb',NoToneMapping:'none'},
   assertProjectedBackend(){},assertRasterSnapshot(){},projectedEntries:()=>[],heightfieldEntries:()=>[],backend:'webgl',bloom:null,

@@ -1,12 +1,14 @@
 //! What the page draws of the runtime meshes, worked out here so that a page decides none of it: the meshes themselves,
 //! those of a batch joined into one (`unone_engine::batch`), and beside the world which of their copies are in the
 //! picture of the published camera and how detailed each one is (`unone_engine::sight`). A mesh drawn whole has no row.
+//! And, for every scene, the list of what is drawn and in which order (`unone_engine::picture`).
 //! Presentation only, never in the canonical world or its digest.
 use super::*;
 use std::{borrow::Cow, cell::Cell, collections::BTreeMap, sync::Arc};
 use unone_engine::{
     Geometry3D, Geometry3DInstances, Geometry3DPlacement,
     batch::Batches,
+    picture::{Painter, Picture},
     sight::{Ball, View, packed, shown},
 };
 
@@ -28,6 +30,19 @@ impl Row {
             }
     }
 }
+/// Where an item of the list is.
+#[derive(Clone, Copy, PartialEq, Serialize)]
+pub(super) struct Place {
+    place: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    solid: bool,
+}
+/// The list, and the same as a table by name.
+#[derive(Default)]
+pub(super) struct Listed {
+    pub(super) picture: Picture,
+    pub(super) places: BTreeMap<String, Place>,
+}
 #[derive(Default)]
 struct State {
     /// The published rows, whose bytes a page may read as long as the row is the same.
@@ -35,6 +50,9 @@ struct State {
     /// The ball around the vertices of each mesh, by its revision; None for one that has just changed.
     balls: BTreeMap<String, (u64, Option<Ball>)>,
     batches: Batches,
+    painter: Painter,
+    /// The last list, the same one while nothing in it changes.
+    listed: Arc<Listed>,
 }
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
@@ -86,12 +104,15 @@ pub(super) struct Prepared<'a> {
     pub(super) rows: BTreeMap<String, Row>,
     /// The shape the rows hold for; None when nobody looked, and the page draws every copy.
     aspect: Option<f64>,
+    /// None for a reader that takes the complete world.
+    pub(super) listed: Option<Arc<Listed>>,
 }
 impl<'a> Prepared<'a> {
     pub(super) fn prepare(snapshot: &'a WorldSnapshot) -> Self {
         let meshes = Meshes::prepare(snapshot);
         let (rows, aspect) = look(snapshot, &meshes.geometry3d);
-        Self { meshes, rows, aspect }
+        let listed = table_transport::by_difference().then(|| list(snapshot, &meshes.geometry3d));
+        Self { meshes, rows, aspect, listed }
     }
     pub(super) fn commit(self) {
         STATE.with(|state| state.borrow_mut().rows = self.rows);
@@ -102,13 +123,31 @@ impl<'a> Prepared<'a> {
     /// Writes the presented world's fields.
     pub(super) fn serialize_fields<S: serde::ser::SerializeStruct>(
         &self,
-        change: Option<&table_transport::Change<'_>>,
+        tables: Option<&table_transport::Prepared<'_>>,
         world: &mut S,
     ) -> Result<(), S::Error> {
-        let Some(aspect) = self.aspect else { return Ok(()) };
-        world.serialize_field("geometry3d_shown_aspect", &aspect)?;
-        world.serialize_field("geometry3d_shown", &Rows(&self.rows, change))
+        let change = |table| tables.and_then(|tables| tables.change(table));
+        if let Some(aspect) = self.aspect {
+            world.serialize_field("geometry3d_shown_aspect", &aspect)?;
+            world.serialize_field("geometry3d_shown", &Rows(&self.rows, change("geometry3d_shown")))?;
+        }
+        match (&self.listed, change("picture")) {
+            (Some(listed), only @ Some(_)) => world.serialize_field("picture", &Places(&listed.places, only)),
+            _ => Ok(()),
+        }
     }
+}
+
+fn list(snapshot: &WorldSnapshot, meshes: &BTreeMap<String, Geometry3D>) -> Arc<Listed> {
+    STATE.with(|state| {
+        let State { painter, listed, .. } = &mut *state.borrow_mut();
+        let picture = painter.picture(snapshot, meshes);
+        if listed.picture != picture {
+            let places = picture.items.iter().map(|item| (item.what.to_string(), Place { place: item.place, solid: item.solid })).collect();
+            *listed = Arc::new(Listed { picture, places });
+        }
+        listed.clone()
+    })
 }
 
 /// Looks at the meshes through the 3D camera, for a page that reads memory views. Bent ground reaches into the picture
@@ -176,6 +215,13 @@ impl Serialize for Rows<'_> {
             let memory = row.copies.as_ref().map(|copies| View { offset: copies.as_ptr() as usize, byte_length: copies.len() });
             (id, Entry { counts: &row.counts, memory })
         }))
+    }
+}
+
+struct Places<'a>(&'a BTreeMap<String, Place>, Option<&'a table_transport::Change<'a>>);
+impl Serialize for Places<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(table_transport::rows(self.0, self.1))
     }
 }
 
@@ -254,6 +300,7 @@ mod tests {
         let shown = &moved["world"]["geometry3d_shown"];
         assert_eq!((&shown["row"]["counts"], numbers(&shown["row"])), (&serde_json::json!([0, 1]), vec![3]));
         assert_eq!(moved["world_tables"]["removed"], serde_json::json!({"geometry3d_shown": ["far"]}));
+        assert_eq!(moved["world"]["picture"], serde_json::json!({}), "nothing came or went");
         assert_eq!((&shown["one"]["counts"], &shown["near"]["counts"]), (&serde_json::json!([0, 0]), &serde_json::json!([0])));
         table_transport::unone_web_world_tables_read(3);
         tick();

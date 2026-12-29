@@ -4,6 +4,7 @@
 // the world camera, snapped to whole device pixels so text keeps its raster phase.
 // A missing entity hides the component. Only the containers on the way to a
 // following component are rebuilt; a component that did not move keeps its object.
+import {visibleHeightOf} from './webgpu-snapshot.js';
 const CENTRE = 50;
 
 function translatedNode(node, dx, dy) {
@@ -46,7 +47,7 @@ export function createUiFollow() {
     if (!plan) return snapshot;
     const width = Math.max(1, surface?.width || 1), height = Math.max(1, surface?.height || 1);
     const camera = world.camera ?? {};
-    const visibleHeight = Math.max(1e-4, (camera.view_height ?? 10) / (camera.zoom || 1));
+    const visibleHeight = visibleHeightOf(camera);
     const visibleWidth = visibleHeight * width / height;
     const cx = camera.position?.x ?? 0, cy = camera.position?.y ?? 0;
     const entities = world.entities ?? {};

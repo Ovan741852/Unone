@@ -1,13 +1,12 @@
 // Pack a large ordinary transparent layer while retaining Three.js painter order.
-// A layer with a shader sprite or a foreign primitive tied at the same depth
-// keeps its individual meshes so the transparent sort can interleave objects.
+// A layer with a shader sprite keeps its individual meshes. Nothing else has a
+// layer's own number as its place (shared/picture-list.mjs).
 // A layer with more textures than one batch samples is cut, in painter order,
 // into runs of at most MAX_TEXTURES textures; each run long enough is one
 // instanced draw placed at its first sprite's depth, the rest stay meshes.
 // Packed meshes are hidden only between draw() and restore(), around one
 // submission: their visibility otherwise stays the sprite presentation's, so a
 // record it skips this frame (its next picture still loading) is not lost.
-import { SPRITE_ORDER_BAND } from './sprite-cells.js';
 const MIN_SPRITES = 32;
 const MIN_RUN = 4;
 const MAX_TEXTURES = 8;
@@ -63,9 +62,8 @@ ${shader.fragmentShader}`.replace('#include <map_fragment>',
   return {mesh,geometry,material,textures,buffer:null};
 }
 
-export function createSpriteBatcher(THREE,root,world3d,records,plane) {
-  const layers=new Map(),batches=new Map(),foreignLayers=new Set(),textureUnits=new Map(),hidden=[],used=new Set();
-  const sortCenter=new THREE.Vector3();
+export function createSpriteBatcher(THREE,root,records,plane) {
+  const layers=new Map(),batches=new Map(),textureUnits=new Map(),hidden=[],used=new Set();
   function forget(key,batch) {
     root.remove(batch.mesh);
     batch.material.map=null;
@@ -82,31 +80,7 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
     restore();
     for(const [key,batch] of batches)forget(key,batch);
     layers.clear();
-    foreignLayers.clear();
     textureUnits.clear();
-  }
-  function canBatch({safe,rows}) { return safe&&rows.length>=MIN_SPRITES; }
-  function collectForeignLayers() {
-    world3d.updateMatrixWorld();
-    world3d.traverseVisible(object=>{
-      const layer=object.renderOrder,entry=layers.get(layer);
-      if(!entry||!canBatch(entry))return;
-      if(object.isSprite){foreignLayers.add(layer);return;}
-      if(!object.isMesh&&!object.isLine&&!object.isPoints)return;
-      // With the regular 2D camera, different world z depths sort before/after
-      // the entire sprite plane. Only a tie can break the original object ID order.
-      let sphere;
-      if(object.boundingSphere!==undefined){
-        if(!object.boundingSphere)object.computeBoundingSphere();
-        sphere=object.boundingSphere;
-      } else {
-        if(!object.geometry.boundingSphere)object.geometry.computeBoundingSphere();
-        sphere=object.geometry.boundingSphere;
-      }
-      // Sprite orders spread a layer over a band around layer/1000; anything inside it interleaves.
-      const z=sortCenter.copy(sphere.center).applyMatrix4(object.matrixWorld).z;
-      if(!Number.isFinite(z)||Math.abs(z-layer/1000)<=SPRITE_ORDER_BAND+1e-5)foreignLayers.add(layer);
-    });
   }
   // rows[start..end) is one run, already in painter order with at most MAX_TEXTURES textures.
   function fill(key,layer,run,rows,start,end,camera) {
@@ -193,15 +167,9 @@ export function createSpriteBatcher(THREE,root,world3d,records,plane) {
         if(record.committedSignature!=='basic'||!record.material.map||!record.cellCheck||scale.x*scale.y<=0)entry.safe=false;
         else entry.rows.push(record);
       }
-      foreignLayers.clear();
-      for(const entry of layers.values()){
-        if(!canBatch(entry))continue;
-        collectForeignLayers();
-        break;
-      }
       used.clear();
       for(const [layer,entry] of layers){
-        if(canBatch(entry)&&!foreignLayers.has(layer))batchLayer(layer,entry.rows,camera);
+        if(entry.safe&&entry.rows.length>=MIN_SPRITES)batchLayer(layer,entry.rows,camera);
         if(entry.rows.length===0)layers.delete(layer);
       }
       for(const [key,batch] of batches)if(!used.has(key))forget(key,batch);

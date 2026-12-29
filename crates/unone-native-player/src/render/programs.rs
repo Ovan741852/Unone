@@ -170,7 +170,7 @@ impl Programs {
     pub(super) fn begin(&mut self, gpu: &Gpu, s: &WorldSnapshot, view: Option<&View>) {
         self.blocks.clear();
         let [width, height] = gpu.scene_size().map(|side| side as f32);
-        let view_height = (s.camera.view_height / s.camera.zoom).max(0.0001) as f32;
+        let view_height = s.camera.visible_height() as f32;
         let flat = camera_2d(s.camera.position.x as f32, s.camera.position.y as f32, view_height, width / height.max(1.));
         for ((buffer, _), camera) in self.frames.iter().zip([Some(flat), view.map(View::matrices)]) {
             let Some(camera) = camera else { continue };

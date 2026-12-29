@@ -9,7 +9,7 @@ import {ParticleRows,placeParticles} from '../shared/particle-rows.mjs';
 // The real pass and real Three objects; what its shader paints is looked at in a browser.
 const N=NaN,IDS=[...'abcdefghij'].map(name=>'texture://'+name),[A,B]=IDS;
 const style=(change={})=>({id:'particle_1/e',instance:'particle_1',emitter:'e',sprite_shape:'soft_circle',additive:false,layer:'overlay',...change});
-const row=(style,{x=0,y=0,size=1,color=[1,1,1,1],rotation=0,blend=0,erosion=[N,N],uv=[N,N,N,N],next=[N,N,N,N]}={})=>[style,0,x,y,0,size,...color,rotation,blend,...erosion,...uv,...next];
+const row=(style,{x=0,y=0,size=1,color=[1,1,1,1],rotation=0,blend=0,erosion=[N,N],uv=[N,N,N,N],next=[N,N,N,N]}={})=>[style,0,x,y,0,size,...color,rotation,blend,...erosion,...uv,...next,N];
 const effects=(...textures)=>({burst:{layer:'overlay',emitters:textures.map(texture=>({texture}))},smoke:{emitters:[{texture:'texture://world-only'}]}});
 const world=(styles,rows,effects={})=>placeParticles({particle_effects:effects},new ParticleRows(styles,Float64Array.from(rows.flat())));
 function fixture({policy={max_idle_bytes:0},width=200,height=100,failing=[]}={}){

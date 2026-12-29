@@ -413,7 +413,7 @@ impl Renderer {
         let (width, height) = (self.gpu.config.width, self.gpu.config.height);
         // Following components sit where their entities project this frame.
         let followed=s.ui.as_deref().filter(|tree|tree.has_follow()).map(|tree|{
-            let view_height=(s.camera.view_height/s.camera.zoom).max(0.0001);
+            let view_height=s.camera.visible_height();
             let view_width=view_height*f64::from(width)/f64::from(height.max(1));
             tree.resolve_follow(|follow|s.entities.get(&follow.entity).map(|entity|(
                 50.0+(entity.transform.x+follow.x-s.camera.position.x)/view_width*100.0,

@@ -50,6 +50,7 @@ pub use geometry3d::{
     MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
 };
 pub mod batch;
+pub mod picture;
 pub mod sight;
 pub use heightfield::{Heightfield, HeightfieldDefinition, HeightfieldPatch};
 mod projected;

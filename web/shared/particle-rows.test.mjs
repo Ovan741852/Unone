@@ -5,8 +5,8 @@ import {InstanceReceiver,InstanceTransfer,packetBuffers} from './instance-transf
 const none=[NaN,NaN];
 const styles=()=>[{id:'particle_1/spark',instance:'particle_1',emitter:'spark',sprite_shape:'streak',additive:true},
  {id:'particle_2:3/smoke',instance:'particle_2',emitter:'smoke',sprite_shape:'soft_circle',texture:'texture://smoke',additive:false}];
-const rows=()=>[0,7, 1.5,-2,.25, .3, 1,.5,.25,.75, 0,0, ...none, ...none,...none, ...none,...none,
- 1,2, 4,5,6, .9, 0,0,0,1, .4,.5, .2,.1, 0,.5,.25,.5, .25,.5,.25,.5];
+const rows=()=>[0,7, 1.5,-2,.25, .3, 1,.5,.25,.75, 0,0, ...none, ...none,...none, ...none,...none, 250.25,
+ 1,2, 4,5,6, .9, 0,0,0,1, .4,.5, .2,.1, 0,.5,.25,.5, .25,.5,.25,.5, NaN];
 // What the complete JSON holds for the same two particles: defaults left out.
 const complete=[{id:'particle_1/spark/7',instance:'particle_1',emitter:'spark',position:{x:1.5,y:-2,z:.25},size:.3,color:[1,.5,.25,.75],sprite_shape:'streak',additive:true},
  {id:'particle_2:3/smoke/2',instance:'particle_2',emitter:'smoke',position:{x:4,y:5,z:6},size:.9,color:[0,0,0,1],rotation:.4,texture:'texture://smoke',uv:[0,.5,.25,.5],uv_next:[.25,.5,.25,.5],frame_blend:.5,erosion:[.2,.1],additive:false}];
@@ -19,6 +19,7 @@ test('rows restore to the records of the complete JSON, each readable without it
  assert.equal(restored.particle_rows,undefined);assert.deepEqual(JSON.parse(JSON.stringify(restored.world.particles)),complete);
  const [spark,smoke]=restored.world.particles;module.HEAPU8.fill(0);
  assert.deepEqual([spark.id,spark.sprite_shape,spark.texture,spark.uv,spark.erosion],['particle_1/spark/7','streak',undefined,undefined,undefined]);
+ assert.deepEqual([spark.place,smoke.place],[250.25,undefined],'beside the complete JSON');
  assert.deepEqual(smoke.position,{x:4,y:5,z:6},'nothing reads WebAssembly memory later');
 });
 test('an observation without rows is untouched and a malformed descriptor is refused',()=>{
@@ -57,6 +58,6 @@ test('the complete JSON is split the same way, once per list',()=>{
  assert.deepEqual(particles,[complete[0]]);assert.deepEqual([...overlay.rows].slice(1),[0,...rows().slice(PARTICLE_VALUES+2)]);assert.equal(overlay.styles[0].texture,'texture://smoke');
  assert.equal(particleLayers({...world}).overlay,overlay);
  const bare=particleLayers({particles:[{...complete[0],layer:'overlay'}]}).overlay.rows;
- assert.deepEqual([...bare],[0,0,1.5,-2,.25,.3,1,.5,.25,.75,0,0,...Array(10).fill(NaN)],'left-out fields are their defaults');
+ assert.deepEqual([...bare],[0,0,1.5,-2,.25,.3,1,.5,.25,.75,0,0,...Array(11).fill(NaN)],'left-out fields are their defaults');
  for(const empty of [undefined,{},{particles:[]},{particles:complete}])assert.equal(particleLayers(empty).overlay,null);
 });

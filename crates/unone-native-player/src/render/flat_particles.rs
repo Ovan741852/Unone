@@ -1,13 +1,15 @@
 //! Particles in a scene without a 3D camera: they stand among its sprites, meshes and effects by their height
 //! (docs/native-particles.md).
 use std::sync::Arc;
-use unone_engine::WorldSnapshot;
+use unone_engine::{WorldSnapshot, picture::Picture};
 
-use super::{Gpu, Stats, scene2d::{Item, Kind, Order}, textures::Textures};
+use super::{Gpu, Stats, textures::Textures};
 use crate::particles::{Particles, PassTarget, plan_flat, write_flat_instance};
 
 pub(super) struct FlatParticles {
     particles: Particles,
+    /// Of each draw, the item of the picture it is part of: its order, and whether it adds light.
+    draws: Vec<(i32, bool)>,
     camera: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
 }
@@ -26,16 +28,13 @@ impl FlatParticles {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera.as_entire_binding() }],
         });
         let target = PassTarget { samples, depth: true, flat: true };
-        Self { particles: Particles::new(&gpu.device, gpu.scene_format, camera_layout, texture_layout, white, target), camera, camera_group }
+        Self { particles: Particles::new(&gpu.device, gpu.scene_format, camera_layout, texture_layout, white, target), draws: Vec::new(), camera, camera_group }
     }
 
-    /// Takes the frame's particles and adds their draws to `items`, which holds everything else the frame draws.
-    pub(super) fn prepare(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &Textures, items: &mut Vec<Item>, stats: &mut Stats) {
+    /// Takes the frame's particles and cuts them into draws.
+    pub(super) fn prepare(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &Textures, picture: &Picture, stats: &mut Stats) {
         let particles = crate::particles::arrived(&s.particles, |id| textures.coming(id));
-        let mut layers: Vec<i32> = std::iter::once(0).chain(items.iter().filter(|item| item.order.over).map(|item| item.order.order)).collect();
-        layers.sort_unstable();
-        layers.dedup();
-        let (ordered, batches, orders) = plan_flat(&particles, &layers, |id| textures.bind_group(id).is_some());
+        let (ordered, batches, orders) = plan_flat(&particles, |z| picture.layer_at(z).unwrap_or(0), |id| textures.bind_group(id).is_some());
         let mut data = Vec::new();
         for (batch, order) in batches.iter().zip(&orders) {
             for (particle, textured) in &ordered[batch.start as usize..(batch.start + batch.count) as usize] {
@@ -47,15 +46,11 @@ impl FlatParticles {
             .filter_map(|batch| batch.texture.as_ref())
             .filter_map(|id| Some((id.clone(), textures.bind_group(id)?.clone())))
             .collect();
-        items.extend(orders.iter().enumerate().map(|(index, order)| Item {
-            // After all of its layer; the draws themselves in the order they were cut.
-            order: Order { over: true, order: *order, height: f32::INFINITY, born: index as u64 },
-            kind: Kind::Particles(index),
-        }));
+        self.draws = orders.into_iter().zip(batches.iter().map(|batch| batch.additive)).collect();
         self.particles.upload(&gpu.device, &gpu.queue, &data, batches, images);
         stats.uploaded += self.particles.uploaded as u64;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
-        let half_height = (s.camera.view_height / s.camera.zoom).max(0.0001) as f32 / 2.;
+        let half_height = s.camera.visible_height() as f32 / 2.;
         let camera = [
             s.camera.position.x as f32, s.camera.position.y as f32, 0., half_height,
             0., 0., -1., aspect,
@@ -63,6 +58,11 @@ impl FlatParticles {
             0., 1., 0., 0.,
         ];
         gpu.queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&camera));
+    }
+
+    /// The draws of an item of the picture, first to last.
+    pub(super) fn items(&self, order: i32, additive: bool) -> impl Iterator<Item = usize> + '_ {
+        self.draws.iter().enumerate().filter(move |(_, draw)| **draw == (order, additive)).map(|(index, _)| index)
     }
 
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, batch: usize, stats: &mut Stats) {

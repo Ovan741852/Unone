@@ -105,6 +105,9 @@ export function semanticSummary(snapshot, pointer = null) {
 }
 
 
+/** World units a 2D camera shows vertically (crates/unone-engine/src/world/camera.rs visible_height). */
+export const visibleHeightOf = (camera) => Math.max(1e-4, (camera?.view_height ?? 10) / (camera?.zoom || 1));
+
 /**
  * Map a world point into the same normalized 0..100 view space the UI uses.
  *
@@ -112,7 +115,7 @@ export function semanticSummary(snapshot, pointer = null) {
  * scene identically instead of inventing its own constants. y points up.
  */
 export function worldToView(point, camera, aspect) {
-  const visibleHeight = (camera.view_height ?? 10) / (camera.zoom || 1);
+  const visibleHeight = visibleHeightOf(camera);
   const visibleWidth = visibleHeight * aspect;
   return {
     x: 50 + ((point.x - camera.position.x) / visibleWidth) * 100,
@@ -122,7 +125,7 @@ export function worldToView(point, camera, aspect) {
 
 /** Inverse of worldToView, for turning a pointer back into world space. */
 export function viewToWorld(view, camera, aspect) {
-  const visibleHeight = (camera.view_height ?? 10) / (camera.zoom || 1);
+  const visibleHeight = visibleHeightOf(camera);
   const visibleWidth = visibleHeight * aspect;
   return {
     x: camera.position.x + ((view.x - 50) / 100) * visibleWidth,
@@ -132,7 +135,7 @@ export function viewToWorld(view, camera, aspect) {
 
 /** Size of one world-space extent in view units. */
 export function worldSizeToView(size, camera, aspect, scale = { x: 1, y: 1 }) {
-  const visibleHeight = (camera.view_height ?? 10) / (camera.zoom || 1);
+  const visibleHeight = visibleHeightOf(camera);
   return {
     x: ((size.x * (scale?.x ?? 1)) / (visibleHeight * aspect)) * 100,
     y: ((size.y * (scale?.y ?? 1)) / visibleHeight) * 100,

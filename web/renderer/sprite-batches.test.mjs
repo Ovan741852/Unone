@@ -5,7 +5,6 @@ import { createSpriteBatcher } from './sprite-batches.js';
 
 function fixture(count) {
   const root = new THREE.Group();
-  const otherWorld = new THREE.Group();
   const plane = new THREE.PlaneGeometry(1,1);
   const textures = [new THREE.Texture(),new THREE.Texture()];
   const records = new Map();
@@ -18,13 +17,13 @@ function fixture(count) {
     return {mesh,material,committedSignature:'basic',cellCheck:{u:0,v:0,du:1,dv:1}};
   });
   for(const [index,sprite] of sprites.entries())records.set(index,sprite);
-  const batcher = createSpriteBatcher(THREE,root,otherWorld,records,plane);
+  const batcher = createSpriteBatcher(THREE,root,records,plane);
   function draw(eligible=true) {
     for(const sprite of sprites)sprite.mesh.visible=true;
     batcher.draw(eligible,{position:{x:0,y:0}});
     return root.children.find(child=>child.geometry.isInstancedBufferGeometry);
   }
-  return {root,otherWorld,plane,textures,records,sprites,batcher,draw};
+  return {root,plane,textures,records,sprites,batcher,draw};
 }
 
 test('ordinary transparent instances preserve the retained mesh order and reuse storage',()=>{
@@ -54,17 +53,8 @@ test('ordinary transparent instances preserve the retained mesh order and reuse 
   assert.equal(batch.material.map,null);
 });
 
-test('another same-layer object at the same depth and shader sprites keep their own draws',()=>{
+test('shader sprites and mirrored ones keep their own draws',()=>{
   const f=fixture(40);
-  const material=new THREE.MeshBasicMaterial({transparent:true});
-  const peer=new THREE.Mesh(f.plane,material);
-  peer.renderOrder=3;
-  peer.position.z=.003;
-  f.otherWorld.add(peer);
-  assert.equal(f.draw(),undefined);
-  assert(f.sprites.every(sprite=>sprite.mesh.visible));
-  peer.position.z=.008;
-  assert.equal(f.draw().geometry.instanceCount,40);
   f.sprites[12].committedSignature='custom shader';
   assert.equal(f.draw(),undefined);
   assert(f.sprites.every(sprite=>sprite.mesh.visible));

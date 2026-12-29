@@ -209,6 +209,18 @@ mod tests {
         assert!(rejected, "opacity outside 0..1 is rejected");
     }
     #[test]
+    fn sprites_are_in_the_order_the_web_player_draws_them() {
+        let shared: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/picture-list.json")).unwrap();
+        let sprites = shared["sprites"].as_array().unwrap();
+        let entities = sprites.iter().enumerate().map(|(at, sprite)| serde_json::json!({"id": sprite[0], "transform": {"x": at, "y": 0},
+            "sprite": {"asset": "t", "layer": sprite[1], "order": sprite[2]}}));
+        let scene = serde_json::from_value(serde_json::json!({"entities": entities.rev().collect::<Vec<_>>()})).unwrap();
+        let runtime = EngineRuntime::load_source("shared", "main.luau", "return {start=function()end,update=function()end}", Some(scene)).unwrap();
+        let mut frame = Frame::default();
+        frame.prepare(&runtime.observe().entities);
+        assert!(frame.instances.iter().enumerate().all(|(at, instance)| instance[0] == at as f32) && frame.instances.len() == sprites.len());
+    }
+    #[test]
     fn one_prepared_snapshot_switches_texture_frame_transform_size_and_layer_together() {
         let scene=serde_json::from_value(serde_json::json!({"entities":[{"id":"actor","sprite":{"asset":"old"}}]})).unwrap();
         let runtime=EngineRuntime::load_source("appearance","main.luau",

@@ -3,8 +3,7 @@
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use unone_engine::{
-    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DLevel, ShaderMaterialDefinition, ShaderTextureSource, WorldSnapshot,
-    batch::Batches,
+    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DLevel, ShaderMaterialDefinition, ShaderTextureSource, WorldSnapshot,
     sight::{Ball, Shown, View, packed_copies, shown},
 };
 use unone_shader::Draw;
@@ -12,7 +11,7 @@ use unone_shader::Draw;
 use super::{
     R, Stats,
     programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
-    scene2d::{Frame, Item, Kind, Order},
+    scene2d::Frame,
     textures::Sampling,
 };
 
@@ -27,16 +26,13 @@ struct Mesh {
     indices: Retained,
     index_ranges: Vec<Range<u32>>,
     placed: Placed,
-    /// Around the mesh's own vertices; and the middle of all its copies' middles.
+    /// Around the mesh's own vertices.
     vertices_ball: Ball,
-    center: [f32; 3],
     /// The copies in the buffer: every one in full detail, or what the camera sees; and what that was found with. None
     /// once the copies or the mesh change.
     drawn: Option<Option<Shown>>,
     seen_by: Option<(View, Ball, bool)>,
     copies: Retained,
-    /// When this mesh was made, among meshes and effects.
-    born: u64,
 }
 
 /// Where the copies are.
@@ -59,14 +55,13 @@ impl Placed {
 
 pub(super) struct Meshes2d {
     meshes: BTreeMap<String, Mesh>,
-    batches: Batches,
     /// Whether small copies are drawn simpler, for the meshes that have levels.
     pub(super) levels: bool,
 }
 
 impl Default for Meshes2d {
     fn default() -> Self {
-        Self { meshes: BTreeMap::new(), batches: Batches::default(), levels: true }
+        Self { meshes: BTreeMap::new(), levels: true }
     }
 }
 
@@ -110,48 +105,37 @@ pub(super) fn wanted<'a>(meshes: impl Iterator<Item = &'a Geometry3D>, s: &'a Wo
 }
 
 impl Meshes2d {
-    /// Upload what changed and add each visible mesh to the frame.
-    pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
-        let detail = self.levels;
-        let drawn = self.batches.drawn(&s.geometry3d, &s.shader_materials);
+    /// Forgets the meshes that are gone and has the programs of the others built, so that the first shot of a game does
+    /// not wait for its own.
+    pub(super) fn prepare(&mut self, s: &WorldSnapshot, drawn: &BTreeMap<String, Geometry3D>, frame: &mut Frame<'_>) -> R<()> {
         self.meshes.retain(|id, _| drawn.contains_key(id));
-        frame.programs.build_ahead(&wanted(drawn.values(), s))?;
-        for (id, source) in &*drawn {
-            let mesh = self.meshes.entry(id.clone()).or_insert_with(|| Mesh::new(frame.born()));
-            let m = &source.material;
-            let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
-            let material = material.transpose()?;
-            // Its program is being built by now, so that the first shot of a game does not wait for it.
-            if !source.visible {
-                continue;
-            }
-            mesh.sync(source, frame);
-            if !mesh.choose_copies(source, material, detail, frame) {
-                continue;
-            }
-            // A picture the app is still downloading: the mesh appears with it.
-            if pictures(source, material).any(|id| frame.textures.coming(id)) {
-                continue;
-            }
-            let pipeline = frame.programs.pipeline(&look(source), material)?;
-            let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
-            let samplers = match material.filter(|material| !material.samplers.is_empty()) {
-                Some(material) => Some(frame.textures.material_group(frame.gpu, material)?),
-                None => None,
-            };
-            let draw = Draw { alpha_cutoff: cutoff(m.blend, m.alpha_cutoff), ..Default::default() };
-            // What is farther from the camera comes first; the 2D camera looks down from above.
-            let height = frame.view.map_or(mesh.center[2], |view| -view.depth(mesh.center));
-            let draw = MeshDraw {
-                id: id.clone(),
-                pipeline,
-                picture: picture.ok_or_else(|| format!("NATIVE_GEOMETRY3D_TEXTURE_MISSING: mesh '{id}'"))?,
-                samplers,
-                block: frame.programs.block(draw, material, |_| None),
-            };
-            frame.items.push(Item { order: Order::new(m.blend, m.order, height, mesh.born), kind: Kind::Mesh(draw) });
+        frame.programs.build_ahead(&wanted(drawn.values(), s))
+    }
+
+    /// Uploads what changed of a mesh. None while a picture of it is still being downloaded, and when no copy is in sight.
+    pub(super) fn item(&mut self, id: &str, source: &Geometry3D, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<Option<MeshDraw>> {
+        let mesh = self.meshes.entry(id.to_owned()).or_insert_with(Mesh::new);
+        let m = &source.material;
+        let material = m.shader.as_deref().map(|id| s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}")));
+        let material = material.transpose()?;
+        mesh.sync(source, frame);
+        if !mesh.choose_copies(source, material, self.levels, frame) || pictures(source, material).any(|id| frame.textures.coming(id)) {
+            return Ok(None);
         }
-        Ok(())
+        let pipeline = frame.programs.pipeline(&look(source), material)?;
+        let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
+        let samplers = match material.filter(|material| !material.samplers.is_empty()) {
+            Some(material) => Some(frame.textures.material_group(frame.gpu, material)?),
+            None => None,
+        };
+        let draw = Draw { alpha_cutoff: cutoff(m.blend, m.alpha_cutoff), ..Default::default() };
+        Ok(Some(MeshDraw {
+            id: id.to_owned(),
+            pipeline,
+            picture: picture.ok_or_else(|| format!("NATIVE_GEOMETRY3D_TEXTURE_MISSING: mesh '{id}'"))?,
+            samplers,
+            block: frame.programs.block(draw, material, |_| None),
+        }))
     }
 
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, draw: &MeshDraw, programs: &Programs, in_3d: bool, stats: &mut Stats) {
@@ -178,7 +162,7 @@ impl Meshes2d {
 
     /// What each visible mesh last drew, those with the most triangles first.
     pub(super) fn report(&self, s: &WorldSnapshot) -> serde_json::Value {
-        let mut rows: Vec<_> = self.meshes.iter().filter(|(id, _)| s.geometry3d.get(*id).is_some_and(|mesh| mesh.visible)).map(|(id, mesh)| {
+        let mut rows: Vec<_> = self.meshes.iter().filter(|(id, _)| s.geometry3d.get(*id).is_some_and(|mesh| mesh.visible && mesh.copy_count() > 0)).map(|(id, mesh)| {
             let levels: Vec<_> = mesh.copies_by_level().map(|(level, copies)| (level, copies.len(), mesh.index_ranges[level].len() / 3)).collect();
             (levels.iter().map(|(_, copies, triangles)| copies * triangles).sum::<usize>(), id, levels)
         }).filter(|(triangles, ..)| *triangles > 0).collect();
@@ -189,7 +173,7 @@ impl Meshes2d {
 }
 
 impl Mesh {
-    fn new(born: u64) -> Self {
+    fn new() -> Self {
         Self {
             revision: u64::MAX,
             vertices: Retained::default(),
@@ -197,11 +181,9 @@ impl Mesh {
             index_ranges: Vec::new(),
             placed: Placed::Nothing,
             vertices_ball: Ball { center: [0.; 3], radius: 0. },
-            center: [0.; 3],
             drawn: None,
             seen_by: None,
             copies: Retained::default(),
-            born,
         }
     }
 
@@ -224,7 +206,6 @@ impl Mesh {
         };
         if !same || changed {
             self.placed = placed;
-            self.center = center(self.placed.copies(), self.vertices_ball.center);
             (self.seen_by, self.drawn) = (None, self.drawn.take().filter(|_| same));
         }
     }
@@ -283,32 +264,6 @@ fn look(mesh: &Geometry3D) -> Look {
     Look { shape: Shape::Mesh, material: m.shader.clone(), blend: Blend::of(m.blend), double_sided: m.double_sided, depth: true }
 }
 
-fn float(bytes: &[u8], at: usize) -> f32 {
-    f32::from_le_bytes(bytes[at * 4..at * 4 + 4].try_into().expect("four bytes"))
-}
-
-/// The middle of the box around the copies' middles: what equal orders are sorted by.
-fn center(copies: &[u8], middle: [f32; 3]) -> [f32; 3] {
-    let mut low = [f32::MAX; 3];
-    let mut high = [f32::MIN; 3];
-    for copy in copies.chunks_exact(GEOMETRY3D_INSTANCE_BYTES) {
-        for axis in 0..3 {
-            let at = (0..3).map(|n| middle[n] * float(copy, 3 * n + axis)).sum::<f32>() + float(copy, 9 + axis);
-            low[axis] = low[axis].min(at);
-            high[axis] = high[axis].max(at);
-        }
-    }
-    if low[0] > high[0] { [0.; 3] } else { std::array::from_fn(|axis| (low[axis] + high[axis]) * 0.5) }
-}
-
-impl Order {
-    /// Solid meshes come first and rely on depth.
-    pub(super) fn new(blend: Geometry3DBlend, order: i32, height: f32, born: u64) -> Self {
-        let solid = Blend::of(blend).solid();
-        Self { over: !solid, order: if solid { 0 } else { order }, height, born }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,18 +284,12 @@ mod tests {
 
     #[test]
     fn each_level_draws_its_part_of_the_buffer() {
-        let mut mesh = Mesh::new(1);
+        let mut mesh = Mesh::new();
         assert_eq!(mesh.copies_by_level().count(), 0);
         mesh.placed = Placed::Listed(copies(&[[0.; 3]; 5]));
         mesh.drawn = Some(None);
         assert_eq!(mesh.copies_by_level().collect::<Vec<_>>(), [(0, 0..5)]);
         mesh.drawn = Some(Some(Shown { copies: vec![3, 0, 4], counts: vec![1, 0, 2] }));
         assert_eq!(mesh.copies_by_level().collect::<Vec<_>>(), [(0, 0..1), (2, 1..3)]);
-    }
-
-    #[test]
-    fn equal_orders_sort_by_the_middle_of_all_copies() {
-        let near = center(&copies(&[[1., 2., 3.]]), [5., 6., 1.]).iter().zip([11., 20., 7.]).all(|(a, b)| (a - b).abs() < 1e-5);
-        assert!(near);
     }
 }

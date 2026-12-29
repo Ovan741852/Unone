@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createRenderWorld} from './render-world.mjs';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createWorldFieldPublication} from '../shared/world-field-publication.mjs';
 import {createUiTreePublication} from '../shared/ui-tree-publication.mjs';
-import {readFileSync} from 'node:fs';
 import * as THREE from '../vendor/three/three.core.js';
 import {createGeometry3DRenderer} from '../renderer/geometry3d.js';
 import {createWorldCurvature} from '../renderer/world-curvature.js';
@@ -53,7 +53,7 @@ test('every world field the official renderer and the UI read is published',()=>
   for(const [,path]of source.matchAll(/\b(?:import|from)\s*\(?['"](\.[^'"]+)['"]/g))follow(new URL(path,url));
  };
  for(const entry of ['renderer/three.js','shared/canvas-ui.mjs','shared/ui-follow.mjs','shared/ui-cursor.mjs'])follow(new URL('../'+entry,import.meta.url));
- for(const name of ['geometry3d','geometry3d_shown','geometry3d_shown_aspect','lighting','particle_effects','projected_world_visible','fx_draw'])assert(read.has(name),`the scan no longer finds ${name}`);
+ for(const name of ['geometry3d','geometry3d_shown','geometry3d_shown_aspect','picture','lighting','particle_effects','projected_world_visible','fx_draw'])assert(read.has(name),`the scan no longer finds ${name}`);
  const world=Object.fromEntries(Array.from(read,name=>[name,{}]));Object.assign(world,{particles:[],physics3d:{bodies:{}},geometry3d_shown_aspect:1.5});
  const frames=make();frames.publish({world});
  assert.deepEqual([...read].filter(name=>!Object.hasOwn(frames.current.world,name)),[]);

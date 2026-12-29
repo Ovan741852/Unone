@@ -15,7 +15,7 @@ const fields = [
   'ui','ui_image_batches','ui_cursor',
 ];
 // Tables of entries; those whose bytes cross have a `memory`.
-const tables = ['instances3d','geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown','fx_draw'];
+const tables = ['instances3d','geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown','picture','fx_draw'];
 const entityFields = ['id','name','transform','rotation','scale','transform3d','sprite','shader_material',
   'sprite_uniforms','sprite_appearance','mesh3d','animation'];
 const own = Object.hasOwn;

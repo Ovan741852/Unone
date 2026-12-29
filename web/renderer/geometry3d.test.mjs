@@ -97,6 +97,16 @@ test('additive meshes add light over the opaque ones, in order, with and without
   renderer.clear();
 });
 
+test('a mesh is drawn at its place in the list, and only if it is there',()=>{
+  const scene=new THREE.Scene(),renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>null,curvature:createWorldCurvature()});
+  const meshes={ink:mesh(1,{material:{blend:'transparent',order:2}})},draw=picture=>{renderer.draw(meshes,{},new Map(),{picture});return [scene.children[0].visible,scene.children[0].renderOrder];};
+  assert.deepEqual(draw({'mesh:ink':{place:2.25}}),[true,2.25]);
+  assert.deepEqual(draw({'mesh:ink':{place:2.125}}),[true,2.125],'without building it again');
+  assert.equal(renderer.metrics().geometry3d_rebuilds,1);
+  assert.equal(draw({})[0],false);
+  renderer.clear();
+});
+
 test('a plain material whose mesh is gone serves the next mesh of its look, so its program stays linked',()=>{
   const scene=new THREE.Scene(),loaded={state:'ready',texture:new THREE.Texture()};
   const renderer=createGeometry3DRenderer(THREE,scene,{textureFor:()=>loaded,curvature:createWorldCurvature()});

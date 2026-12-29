@@ -42,7 +42,8 @@ struct Member {
     vertices: Range<usize>,
 }
 
-enum Placed {
+/// Where a mesh's copies are.
+pub(crate) enum Placed {
     Packed(u64),
     Listed(Vec<Transform3DData>, Vec<[f32; 4]>),
 }
@@ -146,13 +147,13 @@ impl Joined {
 }
 
 impl Placed {
-    fn of(mesh: &Geometry3D) -> Self {
+    pub(crate) fn of(mesh: &Geometry3D) -> Self {
         match &mesh.instances {
             Some(copies) => Self::Packed(copies.revision),
             None => Self::Listed(mesh.transforms.clone(), mesh.colors.clone()),
         }
     }
-    fn is(&self, mesh: &Geometry3D) -> bool {
+    pub(crate) fn is(&self, mesh: &Geometry3D) -> bool {
         match (self, &mesh.instances) {
             (Self::Packed(revision), Some(copies)) => *revision == copies.revision,
             (Self::Listed(transforms, colors), None) => *transforms == mesh.transforms && *colors == mesh.colors,

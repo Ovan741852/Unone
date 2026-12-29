@@ -114,7 +114,13 @@ The material is unlit: texture (when declared) times vertex RGBA. `blend` is
 `opaque` (default), `cutout` (discard below `alpha_cutoff`, default 0.5),
 `transparent` (alpha-blended in `order`, no depth writes) or `additive` (color times
 alpha added to the picture, in `order`, no depth writes: for glow and light; it
-shows little over a bright background). `filter` is
+shows little over a bright background). What is drawn first is one list for
+every player (`crates/unone-engine/src/picture.rs`): opaque and cutout meshes,
+then blended ones, effects and layers of sprites by `order`, a sprite's being its
+`layer`; of one `order` the farther from the camera, a layer of sprites being at
+z = layer / 1000 for the 2D camera; then what was there first. With `camera3d`
+the scene's particles come before the blended meshes of `order` 0 and up.
+`filter` is
 `linear` (default) or `nearest`; `address` is `clamp` (default) or `repeat`.
 Unknown fields fail.
 
@@ -323,8 +329,7 @@ instances), so custom shaders that do not use it are not bent. A rect cannot
 yet combine with bloom or a declared render pipeline (`CAMERA_RECT_UNSUPPORTED`).
 Shader meshes compile their stages in the official WebGL2 player. The native
 player draws meshes, with their shaders, with the 2D camera and with
-`camera3d`; there, meshes that blend are painted over the scene's particles
-unless their `order` is below 0. It rejects screen billboards
+`camera3d`. It rejects screen billboards
 (`HOST_GEOMETRY3D_UNSUPPORTED`), and a curved,
 rect or left-handed camera (`HOST_CAMERA_PROJECTION_UNSUPPORTED`) instead of
 drawing them differently.

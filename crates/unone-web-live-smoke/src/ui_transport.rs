@@ -225,8 +225,8 @@ fn image_batch_resources(snapshot: &WorldSnapshot) -> (BTreeMap<String, Resource
 pub(super) fn write(project: &str, snapshot: &WorldSnapshot, save: &super::save_transport::Prepared<'_>) -> Result<(), String> {
     let measuring = measuring();
     let entity_poses = super::entity_pose_transport::Prepared::prepare(snapshot)?;
-    let particle_rows = super::particle_transport::Prepared::prepare(snapshot);
     let sight = super::sight_transport::Prepared::prepare(snapshot);
+    let particle_rows = super::particle_transport::Prepared::prepare(snapshot, sight.listed.as_ref().map(|listed| &listed.picture));
     let tables = super::table_transport::Prepared::prepare(snapshot, &sight);
     let packed = Packed { entities: entity_poses.is_some(), particles: particle_rows.is_some(), tables: tables.is_some() };
     let mut encoded = encode_canonical(snapshot, packed, measuring)?;

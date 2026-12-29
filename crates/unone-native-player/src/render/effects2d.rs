@@ -11,7 +11,7 @@ use unone_shader::{Draw, FX_SHARED_BYTES, FX_TABLE_WIDTH, FxDefines};
 use super::{
     Gpu, R, Stats,
     programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
-    scene2d::{Frame, Item, Kind, Order},
+    scene2d::Frame,
     textures::Sampling,
 };
 
@@ -70,9 +70,6 @@ struct Part {
     vertices: Retained,
     indices: Retained,
     index_count: u32,
-    /// The middle of the corner numbers, which the Web player sorts equal orders by as if it were a place.
-    middle: [f32; 3],
-    born: u64,
 }
 
 pub(super) struct Effects2d {
@@ -168,43 +165,38 @@ impl Effects2d {
         }
     }
 
-    /// Upload what changed and add every part with live pieces to the frame.
+    /// Uploads what changed. A kind's programs are built from the moment the scene has it, so that a hit does not wait for
+    /// them: beside the frames, for a game's first picture does not wait for them either.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<()> {
         let Some(wire) = &s.fx_draw else { return Ok(()) };
         self.sync(s, wire, frame)?;
-        // A kind's programs are built from the moment the scene has it, so that a hit does not wait for them: beside the
-        // frames, for a game's first picture does not wait for them either.
         let wanted = self.parts.iter().map(|part| program(part.defines, &part.definition, s, self.members[2 * part.kind + 1] > 0.));
-        let wanted = wanted.collect::<R<Vec<_>>>()?;
-        frame.programs.build_ahead(&wanted)?;
-        for ((index, part), Wanted { look, material, seen }) in self.parts.iter().enumerate().zip(wanted) {
-            if !seen {
-                continue;
-            }
-            let [first, count] = [self.members[2 * part.kind] as u32, self.members[2 * part.kind + 1] as u32];
-            let m = &part.definition.material;
-            let pipeline = frame.programs.pipeline(&look, material)?;
-            let texture = part.definition.texture.as_deref();
-            if texture.is_some_and(|id| frame.textures.coming(id)) {
-                continue;
-            }
-            let sampling = Sampling { filter: m.filter, address: m.address };
-            let picture = frame.textures.sampled(frame.gpu, texture, sampling);
-            let picture = picture.ok_or_else(|| format!("NATIVE_FX_TEXTURE_MISSING: {}", part.name))?;
-            let draw = Draw {
-                alpha_cutoff: cutoff(m.blend, m.alpha_cutoff),
-                textured: texture.is_some(),
-                part: part.address,
-                depth_bias: m.depth_bias,
-                shape: part.shape,
-            };
-            let block = frame.programs.block(draw, material, |name| m.uniforms.get(name));
-            let start = 2 * self.kinds as u32 + first;
-            let kind = Kind::Effect(EffectDraw { part: index, pipeline, picture, block, copies: start..start + count });
-            let height = frame.view.map_or(part.middle[2], |view| -view.depth(part.middle));
-            frame.items.push(Item { order: Order::new(m.blend, m.order, height, part.born), kind });
+        frame.programs.build_ahead(&wanted.collect::<R<Vec<_>>>()?)
+    }
+
+    /// The live pieces of a part, by its number in the table. None while its picture is still being downloaded.
+    pub(super) fn item(&self, index: usize, s: &WorldSnapshot, frame: &mut Frame<'_>) -> R<Option<EffectDraw>> {
+        let part = &self.parts[index];
+        let [first, count] = [self.members[2 * part.kind] as u32, self.members[2 * part.kind + 1] as u32];
+        let m = &part.definition.material;
+        let Wanted { look, material, .. } = program(part.defines, &part.definition, s, true)?;
+        let pipeline = frame.programs.pipeline(&look, material)?;
+        let texture = part.definition.texture.as_deref();
+        if texture.is_some_and(|id| frame.textures.coming(id)) {
+            return Ok(None);
         }
-        Ok(())
+        let picture = frame.textures.sampled(frame.gpu, texture, Sampling { filter: m.filter, address: m.address });
+        let picture = picture.ok_or_else(|| format!("NATIVE_FX_TEXTURE_MISSING: {}", part.name))?;
+        let draw = Draw {
+            alpha_cutoff: cutoff(m.blend, m.alpha_cutoff),
+            textured: texture.is_some(),
+            part: part.address,
+            depth_bias: m.depth_bias,
+            shape: part.shape,
+        };
+        let block = frame.programs.block(draw, material, |name| m.uniforms.get(name));
+        let start = 2 * self.kinds as u32 + first;
+        Ok(Some(EffectDraw { part: index, pipeline, picture, block, copies: start..start + count }))
     }
 
     fn sync(&mut self, s: &WorldSnapshot, wire: &FxDraw, frame: &mut Frame<'_>) -> R<()> {
@@ -264,8 +256,6 @@ impl Effects2d {
                 vertices,
                 indices,
                 index_count: triangles.len() as u32,
-                middle: middle(&positions),
-                born: frame.born(),
             });
         }
         Ok(())
@@ -299,14 +289,6 @@ fn shared(wire: &FxDraw) -> Vec<u8> {
     let mut bytes = bytemuck::cast_slice(&floats).to_vec();
     bytes.extend_from_slice(bytemuck::cast_slice(&ints));
     bytes
-}
-
-/// The middle of the box around `positions`.
-fn middle(positions: &[[f32; 3]]) -> [f32; 3] {
-    std::array::from_fn(|axis| {
-        let values = || positions.iter().map(|position| position[axis]);
-        (values().fold(f32::MAX, f32::min) + values().fold(f32::MIN, f32::max)) * 0.5
-    })
 }
 
 /// `fxPartGeometry` of fx.js: per instance, (instance, a, b) for every vertex, and the triangles that join them.
@@ -350,9 +332,6 @@ mod tests {
         assert_eq!((ribbon.len(), triangles.len(), &triangles[..6]), (16, 42, &[0, 2, 1, 1, 2, 3][..]));
         let (disc, triangles) = part_geometry(2, 1, 8);
         assert_eq!((disc.len(), triangles.len()), (10, 24));
-        // As three.js centers their bounding sphere: what equal orders are sorted by.
-        assert_eq!(middle(&positions), [0.5, 0.5, 0.5]);
-        assert_eq!(middle(&part_geometry(3, 5, 8).0), [2., 3.5, 0.5]);
     }
 
     #[test]

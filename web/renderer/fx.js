@@ -5,6 +5,7 @@
 // One mesh per part, drawing every live piece of its kind as an instance.
 import {blendState,applyMeshShaderValues,fragmentSource} from './shader-materials.js';
 import {cloneTexture} from './texture-cache-policy.js';
+import {placesOf} from '../shared/picture-list.mjs';
 
 const FORMAT='fx-rows-v1',LAYOUT=2,WIDTH=1024,ROW_TEXELS=13,RECORD=64,PART_HEADER=6,POINTS=7,P_FIRST=27,SLOTS=P_FIRST+3*POINTS,MAX_CLOCKS=16,MAX_PARTS=8;
 const invalid=message=>{throw Error(`FX_TRANSPORT_INVALID: ${message}`);};
@@ -585,8 +586,8 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
         fragmentShader:shader?fxFragmentSource(shader,materials[shader]):DEFAULT_FRAGMENT,side:m.double_sided===false?THREE.FrontSide:THREE.DoubleSide,
         ...blendState(THREE,blend)});
       if(!material.transparent)material.blending=THREE.NoBlending;
-      const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.renderOrder=material.transparent?(m.order??0):0;
-      scene.add(mesh);parts.push({mesh,kind,definition,shader,slots,drawn:false});builds++;
+      const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;
+      scene.add(mesh);parts.push({mesh,item:'fx:'+(e-1),kind,definition,shader,slots,drawn:false});builds++;
     }
     // A ribbon's program takes Direct3D up to a second, a quad's or ring's a fifth of that: ribbons start first, so the
     // last to finish is not one of them.
@@ -612,8 +613,8 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
       compiling.push({part,program:started});return;
     }
   }
-  // Returns true while a part's texture is still loading.
-  function draw(world,specs){
+  // Returns true while a part's texture is still loading. `places`: what is drawn, and where (shared/picture-list.mjs).
+  function draw(world,specs,places=placesOf(world)){
     const wire=world?.fx_draw;
     if(!wire){for(const part of parts)part.mesh.visible=false;return false;}
     if(wire.format!==FORMAT)invalid(`format ${wire.format}`);
@@ -637,7 +638,7 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
     uniforms.fxUpZ.value=!!wire.z_up;uniforms.unone_time.value=Number(world.time_seconds??0);uniforms.unone_frame.value=Number(world.frame??0);
     let pending=false;
     for(const part of parts){
-      const {mesh,definition,shader}=part,material=mesh.material;let ready=true;
+      const {mesh,definition,shader}=part,material=mesh.material,item=places[part.item];let ready=true;
       if(shader){applyMeshShaderValues(material,world.shader_materials[shader]);
         for(const [name,value]of Object.entries(definition.material?.uniforms??{}))material.uniforms[name].value=Array.isArray(value)?[...value]:value;}
       if(definition.texture){
@@ -646,8 +647,8 @@ export function createFxRenderer(THREE,scene,{textureFor,memory,compile}){
         if(loaded.state==='ready')material.uniforms.unone_texture.value=sampled(loaded.texture,definition.material?.filter??'linear',definition.material?.address??'clamp');
         else{ready=false;pending=true;}
       }
-      mesh.visible=ready&&mesh.geometry.instanceCount>0;
-      if(mesh.visible)part.drawn=true;
+      mesh.visible=ready&&item!==undefined&&mesh.geometry.instanceCount>0;
+      if(mesh.visible){part.drawn=true;mesh.renderOrder=item.place;}
     }
     return pending;
   }

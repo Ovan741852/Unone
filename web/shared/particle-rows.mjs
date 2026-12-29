@@ -2,7 +2,7 @@
 // travels once as a style. A Worker host passes the rows on as one transferred buffer; the page turns them into the
 // same records the complete JSON would hold. What is drawn above the UI ("layer": "overlay") stays rows all the way to
 // its renderer: the engine lists it after the world's particles, in the order it is drawn.
-export const PARTICLE_VALUES=22;
+export const PARTICLE_VALUES=23;
 const FORMAT='particle-rows-memory-v1',MAX_PARTICLES=1<<20,SHAPES=new Set(['soft_circle','diamond','ring','streak']);
 const STYLE_KEYS=new Set(['id','instance','emitter','sprite_shape','texture','additive','layer']);
 const invalid=()=>{throw Error('PARTICLE_TRANSPORT_INVALID');};
@@ -27,6 +27,8 @@ class ParticleRecord{
   this.erosion=rows[at+12]===rows[at+12]?[rows[at+12],rows[at+13]]:undefined;
   this.uv=rows[at+14]===rows[at+14]?[rows[at+14],rows[at+15],rows[at+16],rows[at+17]]:undefined;
   this.uv_next=rows[at+18]===rows[at+18]?[rows[at+18],rows[at+19],rows[at+20],rows[at+21]]:undefined;
+  // Where the list of what is drawn has it (picture-list.mjs); no part of the complete JSON.
+  this.place=rows[at+22]===rows[at+22]?rows[at+22]:undefined;
  }
  get id(){return `${this.style.id}/${this.index}`;}
  get instance(){return this.style.instance;}
@@ -84,7 +86,7 @@ export function particleLayers(world){
  * came in, which nobody writes any more. There too the complete list is only put together for who reads `world.particles`.
  */
 export function publishParticles(source,world,copy){
- const placed=source[LAYERS],copies=list=>Object.freeze(list.map(p=>copy(typeof p?.toJSON==='function'?p.toJSON():p)));
+ const placed=source[LAYERS],record=p=>typeof p?.toJSON==='function'?Object.assign(p.toJSON(),p.place===undefined?null:{place:p.place}):p,copies=list=>Object.freeze(list.map(p=>copy(record(p))));
  if(!placed){if(source.particles!=null)world.particles=copies(source.particles);return;}
  const below=copies(placed.particles),{styles,rows}=placed.overlay,overlay=Object.freeze({styles:copy(styles),rows});let all;
  world[LAYERS]=Object.freeze(layers(below,overlay));
