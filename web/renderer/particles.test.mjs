@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import * as PLAYER_THREE from '../vendor/three/three.player.min.js';
-import {createParticleRenderer} from './particles.js';
+import {createParticleRenderer,flatLayer,flatLayers} from './particles.js';
 
 test('particle renderer batches instances by authored shape and blend, and releases pooled resources',()=>{
   const meshes=new Set(),scene={add(mesh){meshes.add(mesh);},remove(mesh){meshes.delete(mesh);}};
@@ -145,4 +145,26 @@ test('flipbook cells leave with their image',()=>{
   draw();draw();assert.deepEqual([clones,disposed],[1,0]);
   sheet.dispose();assert.equal(disposed,1);
   draw();assert.deepEqual([clones,disposed],[2,1]);renderer.dispose();assert.equal(disposed,2);
+});
+
+test('without a 3D camera particles are painted after the layers their height reaches',()=>{
+ const scene=new THREE.Scene(),sprite=layer=>{const mesh=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial({transparent:true}));mesh.renderOrder=layer;mesh.position.z=layer/1000;scene.add(mesh);return mesh;};
+ for(const layer of [5,9,500])sprite(layer);
+ const hidden=sprite(7);hidden.visible=false;
+ const layers=flatLayers(scene);assert.deepEqual(layers,[0,5,9,500]);
+ assert.deepEqual([-1,0,.005,.0085,.4,.5,2].map(z=>flatLayer(z,layers)),[-1,0,5,5,9,500,500]);
+ const renderer=createParticleRenderer(THREE,scene),at=(z,additive,alpha=1)=>({position:{x:0,y:0,z},size:1,color:[1,1,1,alpha],sprite_shape:'diamond',additive});
+ const samples=[at(.4,true),at(.4,false,.2),at(.4,false),at(.005,false),at(-1,false)];
+ renderer.draw(samples,new THREE.OrthographicCamera(),layers);
+ const particles=scene.children.filter(mesh=>mesh.isInstancedMesh),orders=particles.map(mesh=>mesh.renderOrder).sort((a,b)=>a-b);
+ assert.deepEqual(orders.map(Math.floor),[-1,5,9,9,9],'also a faint one stays over layer 9');
+ assert.equal(Math.max(...orders),particles.find(mesh=>mesh.material.blending!==THREE.NormalBlending)?.renderOrder??Math.max(...orders),'light last');
+ const height=layer=>{const mesh=particles.find(mesh=>Math.floor(mesh.renderOrder)===layer),matrix=new THREE.Matrix4();mesh.getMatrixAt(0,matrix);return matrix.elements[14];};
+ assert.ok(Math.abs(height(5)-.0055)<1e-6,'clear of the sprites of its own layer');
+ assert.ok(Math.abs(height(9)-.4)<1e-6);
+ assert.deepEqual(flatLayers(scene),layers,'particles are not layers themselves');
+ renderer.draw(samples,new THREE.PerspectiveCamera());
+ const drawn=scene.children.filter(mesh=>mesh.isInstancedMesh&&mesh.visible).map(mesh=>mesh.renderOrder);
+ assert.ok(drawn.every(order=>order>=1&&order<=107),'a 3D camera keeps the order by blend and alpha');
+ renderer.dispose();
 });

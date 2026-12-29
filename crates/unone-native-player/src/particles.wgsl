@@ -29,15 +29,49 @@ fn erode(alpha: f32, fx: vec4f) -> f32 {
 
 // particle: position.xyz, size (height); params: rotation, shape, aspect (width/height), textured flag;
 // cell: flipbook rect u, v, width, height in texture space (origin top left); fx and cell_next as in Out.
-@vertex fn vs(
-    @builtin(vertex_index) vertex: u32,
+struct Instance {
     @location(0) particle: vec4f,
     @location(1) color: vec4f,
     @location(2) params: vec4f,
     @location(3) cell: vec4f,
     @location(4) fx: vec4f,
     @location(5) cell_next: vec4f,
-) -> Out {
+};
+
+@vertex fn vs(@builtin(vertex_index) vertex: u32, instance: Instance) -> Out {
+    var out = quad(vertex, instance);
+    let delta = out.clip.xyz - camera.position.xyz;
+    let depth = dot(delta, camera.forward.xyz);
+    let near = camera.right.w;
+    let far = camera.up.w;
+    out.clip = vec4f(
+        dot(delta, camera.right.xyz) / (camera.position.w * camera.forward.w),
+        dot(delta, camera.up.xyz) / camera.position.w,
+        far / (far - near) * depth - far * near / (far - near),
+        depth,
+    );
+    return out;
+}
+
+// The 2D camera: no perspective, and the depth of sprite.wgsl.
+@vertex fn vs_flat(@builtin(vertex_index) vertex: u32, instance: Instance) -> Out {
+    var out = quad(vertex, instance);
+    let world = out.clip.xyz;
+    out.clip = vec4f(
+        (world.x - camera.position.x) / (camera.position.w * camera.forward.w),
+        (world.y - camera.position.y) / camera.position.w,
+        0.505 - clamp(world.z, -900., 900.) / 2000.,
+        1.,
+    );
+    return out;
+}
+
+// The corner's varyings, with its place in the world where the clip position goes.
+fn quad(vertex: u32, instance: Instance) -> Out {
+    let particle = instance.particle;
+    let params = instance.params;
+    let cell = instance.cell;
+    let cell_next = instance.cell_next;
     let corners = array<vec2f, 6>(
         vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
         vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5),
@@ -48,25 +82,16 @@ fn erode(alpha: f32, fx: vec4f) -> f32 {
     let scaled = vec2f(corner.x * params.z, corner.y);
     let rotated = vec2f(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
     let world = particle.xyz + particle.w * (camera.right.xyz * rotated.x + camera.up.xyz * rotated.y);
-    let delta = world - camera.position.xyz;
-    let depth = dot(delta, camera.forward.xyz);
-    let near = camera.right.w;
-    let far = camera.up.w;
     var out: Out;
-    out.clip = vec4f(
-        dot(delta, camera.right.xyz) / (camera.position.w * camera.forward.w),
-        dot(delta, camera.up.xyz) / camera.position.w,
-        far / (far - near) * depth - far * near / (far - near),
-        depth,
-    );
+    out.clip = vec4f(world, 1.);
     // The silhouette lives in the quad's own frame, so it turns with the particle.
     out.uv = corner * 2.0;
-    out.color = color;
+    out.color = instance.color;
     out.shape = params.y;
     out.tex = vec2f(cell.x + (corner.x + 0.5) * cell.z, cell.y + (0.5 - corner.y) * cell.w);
     out.tex_next = vec2f(cell_next.x + (corner.x + 0.5) * cell_next.z, cell_next.y + (0.5 - corner.y) * cell_next.w);
     out.textured = params.w;
-    out.fx = fx;
+    out.fx = instance.fx;
     return out;
 }
 

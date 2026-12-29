@@ -8,6 +8,7 @@ use super::{
     clock::GpuClock,
     Gpu, R, Stats,
     effects2d::{EffectDraw, Effects2d},
+    flat_particles::FlatParticles,
     meshes2d::{self, MeshDraw, Meshes2d},
     programs::{Blend, Look, Programs, Shape, effect_tables_layout},
     sprites2d::{SpriteDraw, Sprites2d},
@@ -36,6 +37,8 @@ pub(super) enum Kind {
     Sprites(SpriteDraw),
     Mesh(MeshDraw),
     Effect(EffectDraw),
+    /// One draw of the 2D camera's particles.
+    Particles(usize),
 }
 
 pub(super) struct Item {
@@ -77,6 +80,11 @@ pub(super) struct Scene2d {
     meshes: Meshes2d,
     effects: Effects2d,
     programs: Programs,
+    /// Made for the first scene that has particles and no 3D camera.
+    particles: Option<FlatParticles>,
+    layouts: [wgpu::BindGroupLayout; 2],
+    white: std::sync::Arc<wgpu::BindGroup>,
+    samples: u32,
     items: Vec<Item>,
     /// The meshes and effects the 3D camera sees, drawn in the world pass.
     world_items: Vec<Item>,
@@ -88,13 +96,17 @@ pub(super) struct Scene2d {
 
 impl Scene2d {
     /// `samples` is the world pass's MSAA sample count.
-    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, samples: u32) -> Self {
+    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: std::sync::Arc<wgpu::BindGroup>, samples: u32) -> Self {
         let tables = effect_tables_layout(&gpu.device);
         Self {
             sprites: Sprites2d::new(gpu, camera_layout, texture_layout, samples),
             meshes: Meshes2d::default(),
             programs: Programs::new(gpu, texture_layout, &tables, samples),
             effects: Effects2d::new(gpu, tables),
+            particles: None,
+            layouts: [camera_layout.clone(), texture_layout.clone()],
+            white,
+            samples,
             items: Vec::new(),
             world_items: Vec::new(),
             born: 0,
@@ -145,6 +157,11 @@ impl Scene2d {
             effects.prepare(s, &mut frame)?;
             meshes.prepare(s, &mut frame)?;
         }
+        if self.is_2d && !(s.particle_effects.is_empty() && s.particles.is_empty()) {
+            let [camera, texture] = &self.layouts;
+            let particles = self.particles.get_or_insert_with(|| FlatParticles::new(gpu, camera, texture, self.white.clone(), self.samples));
+            particles.prepare(gpu, s, textures, &mut self.items, stats);
+        }
         self.world_items.sort_by(|a, b| a.order.cmp(&b.order));
         // Stable: sprites of one layer keep the order they were laid out in.
         self.items.sort_by(|a, b| a.order.cmp(&b.order));
@@ -182,7 +199,7 @@ impl Scene2d {
             match &item.kind {
                 Kind::Mesh(draw) => self.meshes.draw(pass, draw, &self.programs, true, stats),
                 Kind::Effect(draw) => self.effects.draw(pass, draw, &self.programs, true, stats),
-                Kind::Sprites(_) => {}
+                Kind::Sprites(_) | Kind::Particles(_) => {}
             }
         }
     }
@@ -219,6 +236,7 @@ impl Scene2d {
                 Kind::Sprites(draw) => self.sprites.draw(&mut pass, draw, textures, &self.programs, self.is_2d, stats),
                 Kind::Mesh(draw) => self.meshes.draw(&mut pass, draw, &self.programs, false, stats),
                 Kind::Effect(draw) => self.effects.draw(&mut pass, draw, &self.programs, false, stats),
+                Kind::Particles(batch) => self.particles.iter().for_each(|particles| particles.draw(&mut pass, *batch, stats)),
             }
         }
     }

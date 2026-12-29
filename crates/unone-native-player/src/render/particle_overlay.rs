@@ -27,7 +27,7 @@ impl ParticleOverlay {
             layout: camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera.as_entire_binding() }],
         });
-        let target = PassTarget { samples: 1, depth: false };
+        let target = PassTarget { samples: 1, depth: false, flat: false };
         Self { particles: Particles::new(&gpu.device, gpu.config.format, camera_layout, texture_layout, white, target), camera, camera_group }
     }
 

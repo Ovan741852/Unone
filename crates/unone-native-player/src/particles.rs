@@ -47,6 +47,37 @@ pub fn plan_overlay(samples: &[ParticleSnapshot], resident: impl Fn(&str) -> boo
     cut(samples.iter().filter(|p| p.layer == ParticleLayer::Overlay), resident)
 }
 
+/// The 2D camera's instances, and the order each draw has among the layers of the picture (`layers`, sorted, 0 among
+/// them): a particle comes after everything of the layers its height reaches, z 0.4 being layer 400 as a sprite's depth is.
+/// The web player's rule too (web/renderer/particles.js flatLayer).
+pub fn plan_flat<'a>(samples: &'a [ParticleSnapshot], layers: &[i32], resident: impl Fn(&str) -> bool) -> (Vec<(&'a ParticleSnapshot, bool)>, Vec<Batch>, Vec<i32>) {
+    let mut placed: Vec<_> = samples.iter().filter(|p| p.layer == ParticleLayer::World).map(|p| (flat_layer(p.position.z, layers), p)).collect();
+    // Stable: particles of one height keep the order the engine lists them in.
+    placed.sort_by(|(a_layer, a), (b_layer, b)| a_layer.cmp(b_layer).then(a.additive.cmp(&b.additive)).then(a.position.z.total_cmp(&b.position.z)));
+    let (mut ordered, mut batches, mut orders) = (Vec::new(), Vec::new(), Vec::new());
+    for run in placed.chunk_by(|a, b| a.0 == b.0) {
+        let (particles, mut cuts) = cut(run.iter().map(|(_, p)| *p), &resident);
+        cuts.iter_mut().for_each(|batch| batch.start += ordered.len() as u32);
+        orders.extend(cuts.iter().map(|_| run[0].0));
+        ordered.extend(particles);
+        batches.append(&mut cuts);
+    }
+    (ordered, batches, orders)
+}
+
+/// The highest of the picture's layers a height reaches, or one below them all.
+fn flat_layer(z: f64, layers: &[i32]) -> i32 {
+    let reached = layers.partition_point(|layer| f64::from(*layer) <= z * 1000. + 1e-6);
+    if reached > 0 { layers[reached - 1] } else { layers.first().map_or(0, |lowest| lowest - 1) }
+}
+
+/// One instance of the 2D camera. It stands clear of the band its layer's sprites keep their own order in.
+pub fn write_flat_instance(data: &mut Vec<f32>, p: &ParticleSnapshot, textured: bool, dims: &BTreeMap<String, (u32, u32)>, layer: i32) {
+    let start = data.len();
+    write_instance(data, p, textured, dims);
+    data[start + 2] = data[start + 2].max((f64::from(layer) / 1000. + 0.0005) as f32);
+}
+
 /// Each instance with whether it draws its image, and the runs that share a draw.
 fn cut<'a>(particles: impl Iterator<Item = &'a ParticleSnapshot>, resident: impl Fn(&str) -> bool) -> (Vec<(&'a ParticleSnapshot, bool)>, Vec<Batch>) {
     let mut ordered = Vec::new();
@@ -141,16 +172,20 @@ impl Particles {
         }
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.batches.is_empty() {
+        for index in 0..self.batches.len() {
+            self.draw_batch(pass, index);
+        }
+    }
+    pub fn draw_batch(&self, pass: &mut wgpu::RenderPass<'_>, index: usize) {
+        let b = &self.batches[index];
+        if b.count == 0 {
             return;
         }
         pass.set_vertex_buffer(0, self.buffers[self.slot].slice(..));
-        for b in self.batches.iter().filter(|b| b.count > 0) {
-            pass.set_pipeline(&self.pipelines[usize::from(b.additive)]);
-            let texture = b.texture.as_ref().and_then(|id| self.images.get(id)).unwrap_or(&self.white);
-            pass.set_bind_group(1, &**texture, &[]);
-            pass.draw(0..6, b.start..b.start + b.count);
-        }
+        pass.set_pipeline(&self.pipelines[usize::from(b.additive)]);
+        let texture = b.texture.as_ref().and_then(|id| self.images.get(id)).unwrap_or(&self.white);
+        pass.set_bind_group(1, &**texture, &[]);
+        pass.draw(0..6, b.start..b.start + b.count);
     }
 }
 
@@ -159,6 +194,8 @@ impl Particles {
 pub struct PassTarget {
     pub samples: u32,
     pub depth: bool,
+    /// Seen by the 2D camera.
+    pub flat: bool,
 }
 
 /// The particle pipeline: alpha-blended, or additive (`additive`), testing
@@ -175,7 +212,7 @@ fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts
         ),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs"),
+            entry_point: Some(if pass.flat { "vs_flat" } else { "vs" }),
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: (STRIDE * 4) as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
@@ -402,6 +439,28 @@ mod tests {
         assert_eq!(batches[4], Batch { texture: None, additive: true, start: 4, count: 1 });
         assert_eq!(batches[5], Batch { texture: Some("heart".into()), additive: true, start: 5, count: 2 }, "additive images group");
         assert!(ordered.iter().filter(|(_, textured)| *textured).count() == 4);
+    }
+    #[test]
+    fn flat_particles_stand_after_the_layers_their_height_reaches() {
+        let samples = vec![
+            particle(0.4, Some("a"), true),
+            particle(0.4, Some("a"), false),
+            particle(0.005, None, false),
+            particle(-1.0, None, false),
+            particle(0.4, Some("a"), false),
+            over(0.4, Some("a"), false),
+        ];
+        let (ordered, batches, orders) = plan_flat(&samples, &[0, 5, 9, 500], |_| true);
+        assert_eq!(ordered.iter().map(|(p, _)| p.position.z).collect::<Vec<_>>(), [-1.0, 0.005, 0.4, 0.4, 0.4]);
+        assert_eq!(orders, [-1, 5, 9, 9], "under everything, over layer 5, over 9 and under 500, where light comes last");
+        let a = |additive, start, count| Batch { texture: Some("a".into()), additive, start, count };
+        assert_eq!(batches[2..], [a(false, 2, 2), a(true, 4, 1)]);
+        let mut data = Vec::new();
+        write_flat_instance(&mut data, &samples[2], false, &BTreeMap::new(), 5);
+        assert!((data[2] - 0.0055).abs() < 1e-6, "clear of the sprites of its own layer: {}", data[2]);
+        data.clear();
+        write_flat_instance(&mut data, &samples[0], false, &BTreeMap::new(), 9);
+        assert_eq!(data[2], 0.4, "its own height otherwise");
     }
     #[test]
     fn particle_shader_parses_and_validates() {

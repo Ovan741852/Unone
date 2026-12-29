@@ -60,6 +60,20 @@ function fxMaterial(material) {
   return material;
 }
 
+/** The orders things are painted in without a 3D camera, 0 among them: what a particle's height is measured against. */
+export function flatLayers(scene) {
+  const layers = new Set([0]);
+  scene.traverseVisible(object => { if (object.material?.transparent && !object.userData.particles) layers.add(object.renderOrder); });
+  return [...layers].sort((a, b) => a - b);
+}
+/** The highest of the picture's layers a height reaches (z 0.4 is layer 400, as a sprite's depth is), or one below them
+ *  all. The native players' rule too (crates/unone-native-player/src/particles.rs flat_layer). */
+export function flatLayer(z, layers) {
+  let low = 0, high = layers.length;
+  while (low < high) { const middle = (low + high) >> 1; if (layers[middle] <= z * 1000 + 1e-6) low = middle + 1; else high = middle; }
+  return low ? layers[low - 1] : layers[0] - 1;
+}
+
 function capacityFor(count) { return 2 ** Math.ceil(Math.log2(Math.max(1, count))); }
 function colorBin(value) { return Math.max(0, Math.min(COLOR_BINS - 1, Math.round(Math.max(0, Math.min(1, value)) * (COLOR_BINS - 1)))); }
 
@@ -117,7 +131,7 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     }
     return instanced;
   }
-  function createGroup(key, shape, additive, alphaBin, tint, capacity) {
+  function createGroup(key, shape, additive, alphaBin, tint, capacity, layer) {
     const map = mapFor(shape), fx = isFx(shape);
     const material = new THREE.MeshBasicMaterial({
       map, color: tint, vertexColors: false, transparent: true,
@@ -130,10 +144,12 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     const mesh = new THREE.InstancedMesh(fx ? fxGeometry(capacity) : geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
-    mesh.renderOrder = (additive ? 100 : 0) + alphaBin;
+    // Without a 3D camera after all of its layer, light last.
+    mesh.renderOrder = layer === null ? (additive ? 100 : 0) + alphaBin : layer + (additive ? .75 : .5) + alphaBin / 100;
+    mesh.userData.particles = true;
     mesh.count = 0; mesh.visible = false;
     scene.add(mesh);
-    const group = {mesh, material, capacity, shape, additive, alphaBin, idleFrames:0, fx, flipY:map?.flipY===true, aspect:isImage(shape)?aspectOf(map)*(fx?1:cellAspect(shape)):1,
+    const group = {mesh, material, capacity, shape, additive, alphaBin, layer, idleFrames:0, fx, flipY:map?.flipY===true, aspect:isImage(shape)?aspectOf(map)*(fx?1:cellAspect(shape)):1,
       debugKey:`${shape}|${additive?1:0}|${alphaBin}|${Math.round(tint.r*(COLOR_BINS-1))}|${Math.round(tint.g*(COLOR_BINS-1))}|${Math.round(tint.b*(COLOR_BINS-1))}`};
     groups.set(key, group);
     retainedCapacity+=capacity; if (fx) fxCapacity += capacity;
@@ -155,13 +171,14 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     for(const {key,group,needed,saving} of candidates){
       if(planned<=low)break;
       const tint=group.material.color;disposeGroup(group);groups.delete(key);
-      if(needed)createGroup(key,group.shape,group.additive,group.alphaBin,tint,needed);
+      if(needed)createGroup(key,group.shape,group.additive,group.alphaBin,tint,needed,group.layer);
       else pending.delete(key);
       planned-=saving;
     }
   }
 
-  function draw(samples = [], camera = null) {
+  // `layers` (flatLayers) for a frame without a 3D camera; its particles stand among the sprites by their height.
+  function draw(samples = [], camera = null, layers = null) {
     if (disposed) return;
     for(const list of pending.values())list.length=0;
     count = 0; frameImages.clear();
@@ -173,7 +190,8 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
       const additive = particle.additive === true;
       const rBin = colorBin(particle.color?.[0] ?? 1), gBin = colorBin(particle.color?.[1] ?? 1), bBin = colorBin(particle.color?.[2] ?? 1);
       // Numeric bins avoid allocating a temporary string for every particle on every draw.
-      const key=((((shapeIndex*2+(additive?1:0))*ALPHA_BINS+alphaBin)*COLOR_BINS+rBin)*COLOR_BINS+gBin)*COLOR_BINS+bBin;
+      const tinted=((((shapeIndex*2+(additive?1:0))*ALPHA_BINS+alphaBin)*COLOR_BINS+rBin)*COLOR_BINS+gBin)*COLOR_BINS+bBin;
+      const key=layers?`${tinted}@${flatLayer(particle.position.z??0,layers)}`:tinted;
       let list = pending.get(key); if (!list) pending.set(key, list = []);
       list.push(particle); count++;
     }
@@ -191,14 +209,15 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
         return db-da;
       });
       if (!group || group.capacity < particles.length) {
-        let packed=key;
+        const at=typeof key==='string'?key.indexOf('@'):-1,layer=at<0?null:Number(key.slice(at+1));
+        let packed=at<0?key:Number(key.slice(0,at));
         const bBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
         const gBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
         const rBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
         const alphaBin=packed%ALPHA_BINS,shape=sources[Math.floor(packed/ALPHA_BINS/2)];
         const tint = new THREE.Color(rBin / (COLOR_BINS - 1), gBin / (COLOR_BINS - 1), bBin / (COLOR_BINS - 1));
         if (group) disposeGroup(group);
-        group = createGroup(key, shape, additive, alphaBin, tint, capacityFor(particles.length));
+        group = createGroup(key, shape, additive, alphaBin, tint, capacityFor(particles.length), layer);
       }
       group.idleFrames=0;
       const fx = group.fx ? group.mesh.geometry.attributes : null;
@@ -215,7 +234,8 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
           fx.aFx.setXYZW(i, Number(p.frame_blend ?? 0), erosion ? erosion[0] : 0, erosion ? erosion[1] : 1, erosion ? 1 : 0);
           if (own[2] > 0 && own[3] > 0) aspect *= own[2] / own[3];
         }
-        object.position.set(p.position.x, p.position.y, p.position.z);
+        // Clear of the band its layer's sprites keep their own order in (SPRITE_ORDER_BAND).
+        object.position.set(p.position.x, p.position.y, group.layer === null ? p.position.z : Math.max(p.position.z ?? 0, group.layer / 1000 + 5e-4));
         object.quaternion.copy(cameraQuaternion ?? identity);
         object.rotateZ(p.rotation ?? 0);
         object.scale.set(p.size * aspect, p.size, 1);
