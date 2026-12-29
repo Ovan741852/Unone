@@ -8,12 +8,20 @@ only one simulation tick runs at a time. Hidden/pause time is not simulated late
 A simulation Worker is distinct from the optional compute Worker pool for Jobs.
 Production strips the developer panel/ABI; Job execution is runtime functionality.
 
-The Web player uses two clocks. A deadline timer advances the simulation at
-its configured step. A display RAF samples the latest published frame and
-never waits for a running command. Several refreshes can reuse a frame, and
-several updates can finish before a refresh. A blocked main thread still
-delays both callbacks with the main-thread backend. Only the Worker backend
-runs simulation on another thread.
+The Web player uses two clocks. The simulation advances at its configured
+step. A display RAF samples the latest published frame and never waits for a
+running command. Several refreshes can reuse a frame, and several updates can
+finish before a refresh. A blocked main thread still delays both callbacks with
+the main-thread backend. Only the Worker backend runs simulation on another
+thread.
+
+Where frames come, a tick that is due starts with one: ticks on a timer drift
+across the refresh, and then frames without a new tick alternate with frames
+that skip one. The main-thread backend shows the tick in the frame that started
+it, a Worker's result in the next one. A deadline timer runs the ticks when no
+frame comes within 25 ms, and when ticks take so long (half their step on the
+main thread, three quarters in a Worker) that waiting for frames would lose
+some.
 
 `createPlaybackClocks` owns scheduling. The host selects play, draw-only or
 stopped. The presentation lifecycle holds play during context loss, visibility
