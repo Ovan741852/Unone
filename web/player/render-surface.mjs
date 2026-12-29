@@ -5,7 +5,7 @@ function controls(renderer,current) {
   const api={};
   // The host can resize or observe the surface but has no draw/dispose handle.
   for(const key of ['metrics','ready','images','overlayReady','pixelRatio','setPixelRatio',
-    'isPresentationAvailable','subscribePresentation','setBloom','setAO','resetMeasurements']){
+    'isPresentationAvailable','subscribePresentation','animates','setBloom','setAO','resetMeasurements']){
     if(typeof renderer[key]==='function')api[key]=(...args)=>{
       if(!current())throw Error('RENDER_SURFACE_RETIRED');
       return renderer[key](...args);

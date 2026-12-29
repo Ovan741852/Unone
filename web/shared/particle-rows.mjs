@@ -79,6 +79,17 @@ export function particleLayers(world){
  styles.forEach((p,i)=>rows.set([i,i,p.position.x,p.position.y,p.position.z,p.size,...p.color,p.rotation??0,p.frame_blend??0,...(p.erosion??[NaN,NaN]),...(p.uv??[NaN,NaN,NaN,NaN]),...(p.uv_next??[])],i*PARTICLE_VALUES));
  split=layers(list.slice(0,first),{styles,rows});listed.set(list,split);return split;
 }
+/**
+ * Gives a published world its particles: copies of what the scene draws, and what is drawn above the UI as the rows it
+ * came in, which nobody writes any more. There too the complete list is only put together for who reads `world.particles`.
+ */
+export function publishParticles(source,world,copy){
+ const placed=source[LAYERS],copies=list=>Object.freeze(list.map(p=>copy(typeof p?.toJSON==='function'?p.toJSON():p)));
+ if(!placed){if(source.particles!=null)world.particles=copies(source.particles);return;}
+ const below=copies(placed.particles),{styles,rows}=placed.overlay,overlay=Object.freeze({styles:copy(styles),rows});let all;
+ world[LAYERS]=Object.freeze(layers(below,overlay));
+ Object.defineProperty(world,'particles',{enumerable:true,get:()=>all??=Object.freeze([...below,...copies(particleRecords(overlay))])});
+}
 
 /**
  * Replaces the descriptor of a fresh observation with its particles: records for a page, ParticleRows for a Worker

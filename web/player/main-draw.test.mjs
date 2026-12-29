@@ -69,6 +69,23 @@ test('a world picture that is missing blocks no button either; a frame that was 
  assert.deepEqual(await tapped(page),['new']);assert.equal(page.host.uiInput.view.world.camera.position.x,3);
 });
 
+test('a fast display draws a publication once, and again only for what can change it',async t=>{
+ const draws=async(options,change)=>{
+  const page=await play(t,{camera:camera(),ui:screen()},options);await page.time.frames(4,1000/120);change?.(page);
+  const before=page.renderers[0].frames.length,ticks=page.ticks;await page.time.frames(120,1000/120);
+  assert.ok(Math.abs(page.ticks-ticks-60)<=1,`${page.ticks-ticks} ticks`);return page.renderers[0].frames.length-before;
+ };
+ const once=await draws({});assert.ok(Math.abs(once-60)<=1,`${once} draws of 60 publications`);
+ const always=async(...args)=>{const count=await draws(...args);assert.ok(count>=119,`${count} draws of 120 frames`);};
+ await always({presentation:{interpolation:true}});
+ await always({},page=>{page.renderers[0].animated=true;});
+ let answer=DRAW_COMPLETED;await always({draw:()=>answer},()=>{answer=DRAW_SKIPPED.world_assets_pending;});
+ // A canvas of another size is drawn at once, whatever the simulation does.
+ const page=await play(t,{camera:camera(),ui:screen()});await page.time.frames(1,2);const before=page.renderers[0].frames.length;
+ await page.time.frames(3,2);assert.equal(page.renderers[0].frames.length,before);
+ page.window.emit('resize');await page.time.frames(2,2);assert.equal(page.renderers[0].frames.length,before+1);
+});
+
 test('while the UI pass keeps its old picture, its old buttons stay',async t=>{
  const label=(id,text,y)=>({kind:'text',id,text,rect:{x:0,y,width:20,height:4},style:{font_size:2}});
  const page=await play(t,{camera:camera(),ui:screen(label('l','one',0),button('old','old'))},{uiUploadBudgetMs:0});

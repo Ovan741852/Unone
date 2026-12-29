@@ -357,6 +357,8 @@ async function finishStartup(presentation,kind){
   // DOM contextlost event has run since the previous deadline.
   canTick:()=>!!renderer && renderer.isPresentationAvailable?.()!==false,
   workMs:()=>{const {execute_ms,pack_ms}=backend.report();return execute_ms+pack_ms;},render:draw,onError:fail,
+  // A display faster than the simulation comes back to a publication that is already on screen, whole.
+  repeats:()=>presentation.interpolation===true||(presentation.renderer_mode??'official')!=='official'||!!presentation.render_extensions?.length||renderer?.animates?.()!==false,
   onWakeDiagnostic:profiler?recordSchedulerWake:null,
   onRafEnd:(at,start,end,flight,budget,wake)=>{host.drawn?.();playerCompletion.rafEnd(at,start,end,flight,budget,wake);if(performanceFeed)publishPerformanceFeed();},onPreparationStart:()=>playerCompletion.epoch(),
   onPreparationEnd:(tag,at,start,end,steps,cancelled,budget,ticks)=>playerCompletion.preparationEnd(tag,at,start,end,steps,cancelled,budget,ticks),

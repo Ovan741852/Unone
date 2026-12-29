@@ -152,43 +152,78 @@ export function createAsyncScheduler({
   pause(){paused=true;resetClock();},resume(){paused=false;resetClock();schedule();},stop,resetClock(){resetClock();cancelFrame();schedule();},
   get totalDroppedSteps(){return dropped;},get busy(){return busy;},
   get wakeDiagnosticFailures(){return diagnosticFailures;},
+  /** Whether a wake at this time would start a tick, and when the next one is due. Debt that a wake left waits for that too. */
+  due:at=>acc+Math.max(0,at-last)+toleranceMs>=(lead>0?0:stepMs),
+  deadline(){const rest=(acc+toleranceMs)%stepMs;return last+(rest<0?0:stepMs)-rest+toleranceMs;},
  };
 }
 
-// A fixed simulation deadline and a display refresh are different clocks.
-// Either may run alone. The display never awaits a Worker or wakes the VM.
-// The shared stepping policy still bounds catch-up and serializes commands.
+// A fixed simulation deadline and a display refresh are different clocks, and either may run alone. Where there is a
+// display, its frames start the ticks that are due: a timer drifts across the refresh, and while it does, frames without
+// a new tick alternate with frames that skip one. The timer steps in for a frame that does not come. The display never
+// awaits a Worker. The shared stepping policy still bounds catch-up and serializes commands.
+// repeats: whether another draw of what a complete one showed can look different (it moves between publications).
+const FRAME_GRACE_MS=25;
 export function createPlaybackClocks({
-  render,tick,canTick=null,onError=console.error,onRafEnd,stepMs=1000/60,now=()=>performance.now(),
+  render,repeats=()=>true,tick,canTick=null,onError=console.error,onRafEnd,stepMs=1000/60,now=()=>performance.now(),
   raf=fn=>requestAnimationFrame(fn),cancelRaf=id=>cancelAnimationFrame(id),
   schedule=(fn,ms)=>setTimeout(fn,ms),cancel=clearTimeout,...policy
 }){
-  let mode='stopped', displayId=null, deadline=null;
+  // pending: the clock's next wake and its timer; began: when the last one did; load: how long they take of late.
+  // frames: how many came since the timer last ran a wake; waits: whether it leaves the next one to them.
+  // fresh: ticks ended that no frame has shown; prompt: ticks end within the frame callback that starts them (turn), as
+  // those of a main-thread runtime do. shown: the last draw was complete and nobody asked for another since.
+  let mode='stopped', displayId=null, pending=null, began=null, load=0, frames=0, waits=false, fresh=false, prompt=true, turn=null, shown=false;
   function wake(fn){
     const start=now();
-    if(deadline===null)deadline=start+stepMs;
-    // Keep the phase across timer rounding. Missed deadlines are charged once
-    // by the step accumulator, never by a chain of zero-delay timers.
-    return schedule(()=>{
-      const at=now();
-      if(at>=deadline-.25) deadline+=stepMs*Math.max(1,1+Math.floor((at-deadline)/stepMs));
-      fn(at);
-    },Math.max(1,Math.ceil(deadline-start)));
+    if(began!==null)load+=(start-began-load)/8;
+    // Ticks that take most of their step leave no time to wait for a frame, less so where the page draws beside them.
+    const grace=waits&&load<stepMs*(prompt?.5:.75)?FRAME_GRACE_MS:0;
+    const timer=schedule(()=>{waits=frames>0;frames=0;run(now());},Math.max(1,Math.ceil(clock.deadline()-start+grace)));
+    pending={timer,fn};
+    return timer;
+  }
+  function run(at){
+    const {fn}=pending;pending=null;began=now();fn(at);
   }
   function failure(error){setMode('stopped');onError(error);}
-  const admit=canTick?(...args)=>{if(canTick() && mode==='play')return tick(...args);}:tick;
+  async function admit(...args){
+    if(canTick&&!(canTick()&&mode==='play'))return;
+    const own=turn;if(own)prompt=false;
+    await tick(...args);
+    fresh=true;if(own&&own===turn)prompt=true;
+  }
   const clock=createAsyncScheduler({...policy,tick:admit,render:null,now,stepMs,
-    visibilityTarget:null,onError:failure,raf:wake,cancelRaf:cancel});
+    visibilityTarget:null,onError:failure,raf:wake,cancelRaf:id=>{pending=null;cancel(id);}});
   function requestDisplay(){
     if(displayId===null&&mode!=='stopped'&&render)displayId=raf(display);
   }
   function display(at){
     displayId=null;
     if(mode==='stopped')return;
-    const start=now();
+    const start=now();frames++;waits=true;
+    // Behind its deadlines a main-thread runtime has ticks in between: this frame shows those and starts none.
+    if(mode!=='play'||!pending||!clock.due(at)||fresh&&prompt){paint(at,start);return;}
+    // Ticks and drawing together may outlast the refresh; asked for only then, the next frame would miss that one too.
+    if(prompt)requestDisplay();
+    turn={};cancel(pending.timer);run(at);settle(at,start,prompt?200:32);
+  }
+  // The ticks of a main-thread runtime end within the microtasks of this callback, some ten of them each, so its frame
+  // shows them. Those of a Worker take longer: they are for the next frame.
+  function settle(at,start,left){
+    if(clock.busy&&left>0)queueMicrotask(()=>settle(at,start,left-1));else{turn=null;paint(at,start);}
+  }
+  function paint(at,woke){
+    if(mode==='stopped')return;
+    const start=now();fresh=false;
     try{
-      const result=render(at,start,clock.busy,'scheduler_raf',stepMs);
-      onRafEnd?.(at,start,now(),clock.busy,stepMs,start);
+      let result;
+      if(mode!=='play'||!shown||repeats()){
+        // What a draw asks for itself is for the next one.
+        shown=true;result=render(at,start,clock.busy,'scheduler_raf',stepMs);
+        if(result?.status!=='completed')shown=false;
+      }
+      onRafEnd?.(at,start,now(),clock.busy,stepMs,woke);
       // Only a finished draw may park the display. A request arriving inside
       // the draw already owns its own RAF. Live play never parks here.
       if(mode==='draw' && result?.status==='completed')return;
@@ -198,13 +233,13 @@ export function createPlaybackClocks({
   function setMode(next){
     if(!['play','draw','stopped'].includes(next))throw RangeError('Unknown playback mode');
     if(next===mode)return;
-    mode=next;deadline=null;
+    mode=next;shown=false;began=null;load=frames=0;waits=Boolean(render);
     clock.setMode(mode==='play'?'play':'stopped');
     if(mode==='stopped'&&displayId!==null){cancelRaf(displayId);displayId=null;}
     requestDisplay();
   }
-  return Object.freeze({setMode,invalidate:requestDisplay,stop:()=>setMode('stopped'),
-    resetClock(){deadline=null;clock.resetClock();},
+  return Object.freeze({setMode,invalidate(){shown=false;requestDisplay();},stop:()=>setMode('stopped'),
+    resetClock:clock.resetClock,
     get totalDroppedSteps(){return clock.totalDroppedSteps;},
     get busy(){return clock.busy;},
     get wakeDiagnosticFailures(){return clock.wakeDiagnosticFailures;}});

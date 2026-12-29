@@ -8,6 +8,7 @@ import {readFileSync} from 'node:fs';
 import * as THREE from '../vendor/three/three.core.js';
 import {createGeometry3DRenderer} from '../renderer/geometry3d.js';
 import {createWorldCurvature} from '../renderer/world-curvature.js';
+import {PARTICLE_VALUES,ParticleRows,particleLayers,placeParticles} from '../shared/particle-rows.mjs';
 import {TABLE_FIELDS,advanceTable,keepTable,keepsEntries} from '../shared/world-tables.mjs';
 
 const make=options=>createRenderWorld(createPresentationInterpolator(options));
@@ -95,6 +96,22 @@ test('entries of a kept table that did not change stay the same objects, are not
  publish();const before=draw();publish(undefined,{newSession:true});assert.equal(reads,4);assert.notEqual(draw().geometry3d.b,before.geometry3d.b);
  assert.deepEqual(TABLE_FIELDS.filter(field=>!keepsEntries((publish({[field]:keepTable({})}),draw()[field]))),[]);
  renderer.clear();
+});
+test('particles over the UI stay rows; the complete list is there for a renderer that asks',()=>{
+ const style=(id,layer)=>({id,instance:id,emitter:'e',sprite_shape:'ring',additive:false,...(layer?{layer}:{})});
+ const rows=new Float64Array(PARTICLE_VALUES*3).fill(NaN);[0,1,1].forEach((s,i)=>rows.set([s,i,i*10,0,0,1,1,1,1,1,0,0],i*PARTICLE_VALUES));
+ const frames=make(),reader=frames.createReader();
+ frames.publish({world:placeParticles({frame:1},new ParticleRows([style('low'),style('high','overlay')],rows))});rows.fill(9);
+ const frame=reader.submit(true,value=>value),layers=particleLayers(frame.world);
+ assert.equal(typeof Object.getOwnPropertyDescriptor(frame.world,'particles').get,'function','nothing put the records together');
+ assert.deepEqual(layers.particles.map(p=>p.id),['low/0']);assert(Object.isFrozen(layers.particles[0].color));
+ assert.deepEqual([layers.overlay.rows.length,layers.overlay.rows[2],layers.overlay.styles[1].id],[PARTICLE_VALUES*2,10,'high']);
+ assert.equal(particleLayers(reader.submit(true,value=>value).world).overlay,layers.overlay,'a repeated draw keeps its buffer');
+ assert.deepEqual(frame.world.particles.map(p=>[p.id,p.layer,p.position.x]),[['low/0',undefined,0],['high/1','overlay',10],['high/2','overlay',20]]);
+ assert.equal(frame.world.particles,frame.world.particles);assert(Object.isFrozen(frame.world.particles[1].position));
+ // Without an overlay, or from the complete JSON, they are the list they were.
+ frames.publish({world:{particles:[{id:'x',layer:'overlay',position:{x:1,y:2,z:3},size:1,color:[1,1,1,1]}]}});
+ assert.equal(particleLayers(frames.current.world).overlay.rows[2],1);
 });
 test('remove heap before drawing every packed family, reject forged/outdated handles and retire a reader',()=>{
  const rw=make(),a=rw.createReader(),b=rw.createReader();

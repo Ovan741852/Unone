@@ -618,7 +618,10 @@ A renderer gets a frozen `{world}` frame. It may call
 with a descriptor from that frame. Use the supplied offset and length. The
 returned buffer belongs to this reader, may be reused across frames and must
 be treated as read-only. It is independent of the VM and of other readers.
-Forged, expired or out-of-scope access throws. Custom renderers depending on
+Forged, expired or out-of-scope access throws.
+`world.particles` lists every particle. While some are drawn over the UI the
+list is made when it is first read; the official renderer takes those as rows
+(`particleLayers` in `web/shared/particle-rows.mjs`). Custom renderers depending on
 undeclared runtime fields or delayed heap reads need to migrate to this contract.
 This API separates ownership within a trusted application. It does not sandbox
 third-party JavaScript.
