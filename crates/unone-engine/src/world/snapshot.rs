@@ -187,6 +187,8 @@ impl World {
     /// the fields written here does not matter; the declaration's order does.
     pub(crate) fn snapshot(&self) -> WorldSnapshot {
         let (camera, camera3d) = self.camera.observed();
+        #[cfg(feature = "particle")]
+        let flat = camera3d.is_none();
         WorldSnapshot {
             render_pipeline: self.render_pipeline.clone(),
             lighting: self.lighting.clone(),
@@ -226,7 +228,7 @@ impl World {
             ui_cursor: self.ui_cursor.clone(),
             particle_effects: self.particles.definitions.clone(),
             #[cfg(feature = "particle")]
-            particles: self.particles.snapshot(self.frame),
+            particles: self.particles.snapshot(self.frame, flat),
             #[cfg(not(feature = "particle"))]
             particles: Vec::new(),
             fx_kinds: self.fx.kinds.clone(),

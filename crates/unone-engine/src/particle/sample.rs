@@ -12,12 +12,14 @@ pub(super) struct Play<'a> {
     tint: [f64; 3],
     layer: ParticleLayer,
     handle: &'a str,
+    /// No 3D camera sees the play.
+    flat: bool,
 }
 
 impl<'a> Play<'a> {
-    pub(super) fn new(d: &ParticleDefinition, seed: u64, play: &ParticlePlay, handle: &'a str) -> Self {
+    pub(super) fn new(d: &ParticleDefinition, seed: u64, play: &ParticlePlay, handle: &'a str, flat: bool) -> Self {
         let &ParticlePlay { scale, rotation, tint } = play;
-        Play { seed, scale, turn: rotation, turn_cos: rotation.cos(), turn_sin: rotation.sin(), tint, layer: d.layer, handle }
+        Play { seed, scale, turn: rotation, turn_cos: rotation.cos(), turn_sin: rotation.sin(), tint, layer: d.layer, handle, flat }
     }
 }
 
@@ -156,7 +158,8 @@ fn particle(
         position: Vec3 {
             x: quantize_observation(origin.x + relative.x * scale),
             y: quantize_observation(origin.y + relative.y * scale),
-            z: quantize_observation(origin.z + relative.z * scale),
+            // Without a 3D camera height is only a place among the sprites: a play keeps its own.
+            z: quantize_observation(origin.z + if play.flat { 0. } else { relative.z * scale }),
         },
         size: quantize_observation(size),
         color: color.map(|c| quantize_observation(c.clamp(0.0, 1.0))),

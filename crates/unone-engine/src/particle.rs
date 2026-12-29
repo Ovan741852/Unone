@@ -416,7 +416,7 @@ impl ParticleDefinition {
         self.validate()?;
         validate_particle_vector(position)?;
         let emission = if self.looping { u64::MAX } else { u64::from(self.duration_frames) };
-        let play = Play::new(self, seed, &ParticlePlay::default(), "preview");
+        let play = Play::new(self, seed, &ParticlePlay::default(), "preview", false);
         Ok(sample(&listed(self), &play, age, emission, |_| position))
     }
 }
@@ -438,8 +438,8 @@ mod tests {
         let mut world = ParticleWorld::default();
         crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
         let h = world.play_batch("spark", vec![Vec3::default(), Vec3 { x: 10., y: 0., z: 0. }], 42, 0, ParticlePlay::default()).unwrap();
-        let a = world.snapshot(1);
-        let b = world.snapshot(1);
+        let a = world.snapshot(1, false);
+        let b = world.snapshot(1, false);
         assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::to_value(&b).unwrap());
         assert!(a.iter().all(|p| p.instance == h));
         let ids: BTreeSet<_> = a.iter().map(|p| &p.id).collect();
@@ -759,7 +759,7 @@ mod tests {
         let plain = world.play("gem", Vec3::default(), 1, 0, 1.0).unwrap();
         let red = world.play_with("gem", Vec3::default(), 1, 0, tint([1.0, 0.25, 0.0])).unwrap();
         let batch = world.play_batch("gem", vec![Vec3::default(); 2], 1, 0, tint([0.5, 0.5, 1.0])).unwrap();
-        let samples = world.snapshot(10);
+        let samples = world.snapshot(10, false);
         let of = |h: &str| samples.iter().filter(|p| p.instance == h).map(|p| p.color).collect::<Vec<_>>();
         assert_eq!(of(&plain), [[1.0, 0.8, 0.5, 0.6]]);
         assert_eq!(of(&red), [[1.0, 0.2, 0.0, 0.6]]);
@@ -791,7 +791,7 @@ mod tests {
             world.play("over", Vec3::default(), 1, 0, 1.0).unwrap();
         }
         world.play("world", Vec3::default(), 1, 0, 1.0).unwrap();
-        let listed = world.snapshot(3);
+        let listed = world.snapshot(3, false);
         let ids: Vec<&str> = listed.iter().map(|p| p.id.as_str()).collect();
         // The world keeps its id order (glow before sparks); an overlay draws sparks first, as authored.
         assert_eq!(ids[..3], ["particle-11/glow/0", "particle-11/sparks/0", "particle-11/sparks/1"]);
@@ -900,13 +900,13 @@ mod tests {
         crate::Shared::make_mut(&mut world.definitions).insert("trail".into(), d);
         let h = world.play("trail", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
-        let samples = world.snapshot(1);
+        let samples = world.snapshot(1, false);
         assert_eq!(samples.len(), 2);
         assert_eq!(samples[0].position.x, 0.);
         assert_eq!(samples[1].position.x, 5.);
         assert!(world.finish(&h, 1));
         assert_eq!(world.stats(1)["reserved_particles"], 2);
-        let samples = world.snapshot(5);
+        let samples = world.snapshot(5, false);
         assert_eq!(samples.len(), 2);
         assert!(samples.iter().all(|p| p.id.ends_with("/0") || p.id.ends_with("/1")));
         world.advance(22);
@@ -932,11 +932,11 @@ mod tests {
         crate::Shared::make_mut(&mut world.definitions).insert("glow".into(), d);
         let h = world.play("glow", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
-        let samples = world.snapshot(1);
+        let samples = world.snapshot(1, false);
         assert_eq!(samples.len(), 2);
         assert!(samples.iter().all(|p| p.position.x == 5.), "the frame-0 birth follows the origin too");
         assert!(world.move_to(&h, Vec3 { x: -3., y: 2., z: 0. }, 4).unwrap());
-        let samples = world.snapshot(4);
+        let samples = world.snapshot(4, false);
         assert_eq!(samples.len(), 5);
         assert!(samples.iter().all(|p| p.position.x == -3. && p.position.y == 2.));
     }
@@ -963,7 +963,7 @@ mod tests {
         let up = world.play_with("dart", Vec3::default(), 3, 0, turned(quarter)).unwrap();
         let fall = world.play_with("drop", Vec3::default(), 3, 0, turned(quarter)).unwrap();
         let along = world.play_with("aligned", Vec3::default(), 3, 0, turned(quarter)).unwrap();
-        let samples = world.snapshot(15);
+        let samples = world.snapshot(15, false);
         let of = |h: &str| samples.iter().find(|p| p.instance == h).unwrap().clone();
         let (a, b, c, d) = (of(&straight), of(&up), of(&fall), of(&along));
         assert!((a.position.x - 1.0).abs() < 1e-3 && a.position.y.abs() < 1e-3, "unturned flies along +x");
@@ -990,9 +990,9 @@ mod tests {
         let mut world = ParticleWorld::default();
         crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
         let id = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
-        assert!(!world.snapshot(0).is_empty());
+        assert!(!world.snapshot(0, false).is_empty());
         assert!(world.stop(&id));
-        assert!(world.snapshot(0).is_empty());
+        assert!(world.snapshot(0, false).is_empty());
         world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         world.advance(999);
         assert!(world.live.is_empty());
@@ -1048,7 +1048,7 @@ mod tests {
                 90 => assert!(world.finish(&aura, frame)),
                 _ => {}
             }
-            let drawn = world.snapshot(frame).len();
+            let drawn = world.snapshot(frame, false).len();
             assert_eq!(world.stats(frame)["live_particles"], drawn, "frame {frame}");
             most = most.max(drawn);
             world.advance(frame);
@@ -1099,7 +1099,7 @@ mod tests {
         let origin = Vec3 { x: 10.0, y: 0.0, z: 0.0 };
         let a = world.play("puff", origin, 4, 0, 1.0).unwrap();
         let b = world.play("puff", origin, 4, 0, 2.5).unwrap();
-        let samples = world.snapshot(30);
+        let samples = world.snapshot(30, false);
         let of = |h: &str| samples.iter().find(|p| p.instance == h).unwrap().clone();
         let (one_x, big) = (of(&a), of(&b));
         assert!(((big.position.x - 10.0) - 2.5 * (one_x.position.x - 10.0)).abs() < 1e-4, "the path scales about the origin");
@@ -1157,10 +1157,10 @@ mod tests {
         let h = world.play("aura", Vec3::default(), 1, 0, 1.0).unwrap();
         assert_eq!(world.stats(0)["reserved_particles"], 20);
         world.advance(5000);
-        assert_eq!(world.snapshot(5000).len(), 20, "still emitting long after duration_frames");
+        assert_eq!(world.snapshot(5000, false).len(), 20, "still emitting long after duration_frames");
         assert!(world.finish(&h, 5000));
         world.advance(5030);
-        assert!(!world.snapshot(5030).is_empty() && world.snapshot(5030).len() < 20, "finish lets the last ones fade");
+        assert!(!world.snapshot(5030, false).is_empty() && world.snapshot(5030, false).len() < 20, "finish lets the last ones fade");
         world.advance(5051);
         assert_eq!(world.stats(5051)["active_handles"], 0);
         let mut busy = d.clone();

@@ -33,3 +33,30 @@ return Game"#;
     assert_eq!(runtime.tick().unwrap().particles.len(), 1);
     assert!(runtime.tick().unwrap().particles.is_empty());
 }
+
+/// Height is a place among the sprites of a flat scene, so nothing an emitter does may move a particle out of it.
+#[test]
+fn without_a_3d_camera_a_play_keeps_its_height() {
+    let heights = |camera: serde_json::Value| {
+        let script = r#"local Game={}
+function Game.start(api) api.particle.play("ball",{x=0,y=0,z=0.4},42) end
+function Game.update(api,dt) end
+return Game"#;
+        let mut definition: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/spark.particle.json")).unwrap();
+        definition["emitters"][0]["emission_shape"] = json!("sphere");
+        definition["emitters"][0]["emission_radius"] = json!(20);
+        definition["emitters"][0]["orbit_velocity"] = json!(4);
+        definition["emitters"][0]["orbit_axis"] = json!({"x":0,"y":1,"z":0.3});
+        let mut scene = json!({"entities":[],"particle_effects":{"ball":definition}});
+        if !camera.is_null() {
+            scene["camera3d"] = camera;
+        }
+        let payload = json!({"config":{"name":"flat-particles","entry_script":"main.luau"},"script":script,"scene":scene});
+        let mut runtime = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+        runtime.tick().unwrap().particles.iter().map(|p| p.position.z).collect::<Vec<_>>()
+    };
+    let flat = heights(serde_json::Value::Null);
+    assert!(flat.len() > 1 && flat.iter().all(|z| *z == 0.4), "{flat:?}");
+    let deep = heights(json!({"position":{"x":0,"y":0,"z":50},"target":{"x":0,"y":0,"z":0}}));
+    assert!(deep.iter().any(|z| (z - 0.4).abs() > 1.), "a 3D camera sees the depth: {deep:?}");
+}

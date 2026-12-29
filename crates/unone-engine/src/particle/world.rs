@@ -45,19 +45,19 @@ impl Instance {
     fn position_at(&self, frame: u64) -> Vec3 {
         self.path.iter().rev().find(|(at, _)| *at <= frame).map_or(self.position, |(_, position)| *position)
     }
-    /// Every live particle of this play at `frame`.
-    fn sample(&self, handle: &str, frame: u64) -> Vec<ParticleSnapshot> {
+    /// Every live particle of this play at `frame`; `flat`: no 3D camera sees them.
+    fn sample(&self, handle: &str, frame: u64, flat: bool) -> Vec<ParticleSnapshot> {
         let (age, emission) = (frame.saturating_sub(self.started), self.emission_frames());
         let emitters = listed(&self.definition);
         let Some(origins) = &self.origins else {
-            let play = Play::new(&self.definition, self.seed, &self.play, handle);
+            let play = Play::new(&self.definition, self.seed, &self.play, handle, flat);
             return sample(&emitters, &play, age, emission, |born| self.position_at(self.started + born));
         };
         let batch = |emitters: &[&ParticleEmitter]| {
             let mut result = Vec::new();
             for (index, &origin) in origins.iter().enumerate() {
                 let name = format!("{handle}:{index}");
-                let play = Play::new(&self.definition, self.seed.wrapping_add(index as u64), &self.play, &name);
+                let play = Play::new(&self.definition, self.seed.wrapping_add(index as u64), &self.play, &name, flat);
                 result.extend(sample(emitters, &play, age, emission, |_| origin));
             }
             for particle in &mut result {
@@ -212,10 +212,11 @@ impl ParticleWorld {
     }
     /// Every live particle at `frame`: the world's first, then the overlays' in the order they are drawn, which is
     /// play order, then the emitters as authored, then birth. Hosts take the overlay as the tail of this list.
-    pub fn snapshot(&self, frame: u64) -> Vec<ParticleSnapshot> {
+    /// `flat`: the scene has no 3D camera.
+    pub fn snapshot(&self, frame: u64, flat: bool) -> Vec<ParticleSnapshot> {
         let (world, mut overlay): (Vec<_>, Vec<_>) =
             self.live.iter().partition(|(_, instance)| instance.definition.layer == ParticleLayer::World);
         overlay.sort_by_key(|(_, instance)| instance.order);
-        world.into_iter().chain(overlay).flat_map(|(handle, instance)| instance.sample(handle, frame)).collect()
+        world.into_iter().chain(overlay).flat_map(|(handle, instance)| instance.sample(handle, frame, flat)).collect()
     }
 }
