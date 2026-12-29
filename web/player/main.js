@@ -32,7 +32,7 @@ import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';
 import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.js';
 import {createNetworkHost} from '../shared/network-host.mjs';
 import {publishRasterState,assertRasterReady,createPlayerProfiler,playerProfileOptions} from '../shared/raster-diagnostics.mjs';
-import {adoptStartupRenderer,completeStartupPresentation,startupCancelled} from '../shared/startup-presentation.mjs';
+import {abortable,adoptStartupRenderer,completeStartupPresentation,startupCancelled} from '../shared/startup-presentation.mjs';
 import {createPlayerCompletionMetrics,installPlayerPerformanceAccessor} from '../shared/player-completion.mjs';
 import {installImageFitAccessor} from '../renderer/image-fit.js';
 import {createPlayerPerformanceFeed} from '../shared/player-performance-feed.mjs';
@@ -490,7 +490,7 @@ async function start(){
  if(imageGroupHost)project.image_group_host=true;
  renderWorld=createRenderWorld(createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]}));
  const data=await dataLoad;if(startupAbort.signal.aborted){backend.close();throw startupCancelled();}
- startupScreen.start('game');if(!everyFile)imageAssets.startAheadEarly();
+ startupScreen.start('game');const hold=globalThis.unoneHold;if(!everyFile&&!hold)imageAssets.startAheadEarly();
  acceptSnapshot(await backend.request({kind:'load',payload:project,contentBaseURL:new URL('content/',document.baseURI).href,seed:sessionSeed(),data}),{reset:true,newSession:true});
  await resizeStageViewport();
  startupScreen.complete('game');startupScreen.start('renderer');
@@ -541,6 +541,15 @@ async function start(){
  await surface.start();
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
  startupScreen.complete('renderer');
+ // A page may open the game before its player presses play (docs/player-export.md, "Opening a game ahead of its player"):
+ // the first picture is made behind the page's cover, and nothing runs, sounds or loads ahead until the page lets it go.
+ if(hold){
+  const present=()=>draw(null,null,false,'startup');
+  present();await abortable(Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),startupAbort.signal);present();
+  metrics.prepared_ms=performance.now()-window.playerBoot;document.body.dataset.playerPrepared='1';
+  await abortable(hold,startupAbort.signal);metrics.released_ms=performance.now()-window.playerBoot;
+  await resizeStageViewport();
+ }
  // The game is ready to run and waits here for the last of its files.
  if(everyFile){const {failed,stalled}=await everyFile.ready;if(startupAbort.signal.aborted)throw startupCancelled();if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));
   // Pictures of effects are decoded after everything else; the first burst must not start without them.

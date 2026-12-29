@@ -76,6 +76,20 @@ export const saveKey='my-game:save';
 export {restore, update} from '../../bridge.js';
 ```
 
+### Opening a game ahead of its player
+
+A site shows a game's page before anybody presses play, and that time is enough to open the game. It loads
+the export in a covered frame and sets `window.unoneHold`, a promise, before `web/player/main.js` runs. The
+player then does all of its start (runtime, `Game.start`, shaders, the first picture), sets
+`document.body.dataset.playerPrepared` and waits. When the promise resolves the game goes on from there: its
+clock, input and sounds begin only now, and the size of the page is read again. A hold that never resolves
+costs nothing but the memory; remove the frame when the visitor leaves.
+
+An export says that it can do this with `<meta name="unone-hold" content="1">`.
+
+For the game this means that `Game.start` may run minutes before the first `Game.update`. Ask for what the
+first screen does not show in `update`, not in `start`, so that a visitor who never plays does not download it.
+
 Native tool runs neither read nor write the save, so replays and measurements
 cannot depend on earlier play: `--input-sequence`, `--headless`, `--frames N>0`,
 `--seconds S>0`, `--freeze-simulation`, `--prewarm-ticks N>0` and `--capture-dir`

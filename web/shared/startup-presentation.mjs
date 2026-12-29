@@ -5,7 +5,7 @@ export async function adoptStartupRenderer(factory,{signal,dispose}={}){
  active(signal);const renderer=await factory();
  if(signal?.aborted){dispose?.(renderer);throw startupCancelled();}return renderer;
 }
-function abortable(promise,signal){
+export function abortable(promise,signal){
  active(signal);return new Promise((resolve,reject)=>{
   const abort=()=>{signal?.removeEventListener('abort',abort);reject(startupCancelled());};
   signal?.addEventListener('abort',abort,{once:true});
