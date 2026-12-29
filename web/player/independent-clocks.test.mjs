@@ -82,3 +82,19 @@ test('a mid-period reset cancels the old deadline and schedules one new interval
  c.setMode('play');at=13;c.resetClock();
  assert.deepEqual([...timers],[[2,33]]);c.stop();
 });
+test('a paused screen parks after completion, coalesces changes and keeps trying incomplete frames',()=>{
+ let id=0,draws=0;
+ const frames=new Map(),next=()=>{
+   const [n,fn]=frames.entries().next().value;
+   frames.delete(n);fn(n*16);
+ };
+ const c=createPlaybackClocks({raf:f=>{frames.set(++id,f);return id;},cancelRaf:n=>frames.delete(n),
+   render(){draws++;if(draws===3)c.invalidate();return {status:draws===1?'skipped':'completed'};},
+   tick:assert.fail,onError:assert.fail});
+ c.setMode('draw');next();assert.equal(frames.size,1);next();
+ assert.equal(frames.size,0);
+ c.invalidate();c.invalidate();assert.equal(frames.size,1);
+ next();assert.equal(frames.size,1);next();assert.equal(frames.size,0);
+ c.setMode('play');next();assert.equal(frames.size,1);
+ c.stop();c.invalidate();assert.equal(frames.size,0);
+});

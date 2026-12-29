@@ -58,6 +58,7 @@ export function createPlaybackLifecycle({visible=true, setMode, setInteractive, 
     get canDraw() { return !disposed && (!started || mode!=='stopped'); },
     get canPlay() { return mode==='play'; },
     get needsFrame() { return needsFrame; },
+    get canRecover() { return started && !disposed && visible && !cached && !available; },
     presented(token,status) {
       if (!needsFrame || mode!=='draw' || token!==generation || status!=='completed') return;
       needsFrame=false;

@@ -53,7 +53,8 @@ const gamepadInput=createGamepadPolling();
 // only hosts the cursor overlay and the text-input/scroll DOM hosts.
 document.querySelector('#ui-layer').replaceChildren();
 const input=createHostInput(),uiInput=createPresentedInput({onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event)});
-const uiRenderer=createCanvasUi(null,{getPresenter:()=>renderer?.ui??null,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+let trialPresenter=null;
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:()=>scheduler?.invalidate?.(),onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');
@@ -195,10 +196,10 @@ function sendViewport(){
  }
  return Promise.all(changes).catch(fail);
 }
-function viewportChanged(){fitStage();followPixelRatio();if(!snapshot||!backend||startupAbort.signal.aborted)return;if(!viewportQueued){viewportQueued=true;requestAnimationFrame(sendViewport);}}
+function viewportChanged(){fitStage();followPixelRatio();scheduler?.invalidate?.();if(!snapshot||!backend||startupAbort.signal.aborted)return;if(!viewportQueued){viewportQueued=true;requestAnimationFrame(sendViewport);}}
 function resizeStageViewport(){fitStage();followPixelRatio();return sendViewport();}
 // `superseded`: a later tick of the same command already replaced this one's packed bytes, so it is not interpolated.
-function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(!superseded)renderWorld.publish(value,batch=>backend.memory(batch),{reset,newSession});}
+function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(!superseded){renderWorld.publish(value,batch=>backend.memory(batch),{reset,newSession});scheduler?.invalidate?.();}}
 // Each load or restart starts a new session seed; ?seed= reproduces a reported one.
 function sessionSeed(){const {seed,source}=playerSeed(location.search);metrics.seed=seed;metrics.seed_source=source;document.body.dataset.playerSeed=seed;return seed;}
 function persistSave(){const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}}
@@ -214,7 +215,7 @@ function draw(rafTime=null,rafStart=null,inFlight=false,drawSource='manual',budg
 function drawFrame(pd,rafTime,rafStart,inFlight,drawSource,budgetMs){
  const startedAt=Number.isFinite(rafStart)?rafStart:performance.now();
  playerCompletion.attempt();
- try{return surface.submit(frozen||playback.needsFrame,(target,frame)=>submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame));}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
+ try{return surface.submit(frozen||playback.needsFrame||playback.canPlay===false,(target,frame)=>submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame));}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
 }
 function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame){
  const token=playback.generation;
@@ -497,6 +498,35 @@ async function start(){
  surface=createRenderSurface({
   createReader:renderWorld.createReader,
   available:playback.setSurfaceAvailable,
+  // Keep #game as the input, layout and accessibility target for the entire
+  // session. A replacement GPU surface sits below the cursor and ignores input.
+  recovery:(presentation.renderer_mode??'official')==='official'&&!presentation.render_extensions?.length?{
+   allowed:()=>playerPhase==='runtime'&&playback.canRecover&&!startupAbort.signal.aborted,
+   open(){
+    const trial=document.createElement('canvas');
+    trial.setAttribute('aria-hidden','true');
+    trial.style.cssText='position:absolute;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none';
+    document.querySelector('#ui-layer').prepend(trial);
+    return trial;
+   },
+   preview(frame,presenter){
+    if(!presenter)return false;
+    trialPresenter=presenter;
+    try{
+     uiRenderer.invalidatePresenter?.();
+     return renderUi(frame,{paced:false})?.status==='completed';
+    }finally{trialPresenter=null;uiRenderer.invalidatePresenter?.();}
+   },
+   show(trial){
+    trial.dataset.unoneSurface='active';
+    trial.style.visibility='visible';
+    document.body.dataset.playerSurface='replaced';
+    window.dispatchEvent(new CustomEvent('unone-surface-replaced'));
+   },
+   failed:error=>console.warn('WEBGL_STANDBY_FAILED',error),
+   fatal:fail,
+  }:null,
+
   dispose:disposeRenderer,
   attach:next=>{
    renderer=next;
@@ -506,7 +536,7 @@ async function start(){
    resourceHost.acceptSnapshot(snapshot);
   },
   detach:()=>{renderer=null;resourceHost?.close();resourceHost=null;},
-  create:(instanceMemory,onSurfaceChange,current)=>adoptStartupRenderer(()=>createPlayerRenderer(canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:startupAbort.signal,dispose:disposeRenderer})
+  create:(instanceMemory,onSurfaceChange,current,screen,signal)=>adoptStartupRenderer(()=>createPlayerRenderer(screen??canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>current()&&publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:signal??startupAbort.signal,dispose:disposeRenderer})
  });
  await surface.start();
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
@@ -564,7 +594,7 @@ window.addEventListener('unone-host-pause',()=>playback.setHostPaused(true),life
 window.addEventListener('unone-host-resume',()=>playback.setHostPaused(false),lifetime);
 // An offscreen cross-origin frame can lose RAF while its timers still fire.
 let inView=true;
-function updateVisibility(){playback.setVisible(inView&&!document.hidden);}
+function updateVisibility(){playback.setVisible(inView&&!document.hidden);surface?.checkRecovery?.();}
 if(typeof IntersectionObserver==='function'){
  const observer=new IntersectionObserver(entries=>{
   inView=entries[entries.length-1].isIntersecting;
@@ -577,13 +607,13 @@ document.addEventListener('visibilitychange',updateVisibility,lifetime);
 window.addEventListener('pageshow',event=>{
  if(!event.persisted)return;
  updateVisibility();
- playback.setCached(false);
+ playback.setCached(false);surface?.checkRecovery?.();
 },lifetime);
 window.addEventListener('resize',()=>viewportChanged());
 window.addEventListener('orientationchange',viewportChanged);
 window.visualViewport?.addEventListener('resize',viewportChanged);
 window.addEventListener('pagehide',event=>{
- if(event.persisted){playback.setCached(true);return;}
+ if(event.persisted){playback.setCached(true);surface?.checkRecovery?.();return;}
  playback.dispose();
  removeAssetGroupsAccessor();removePerformanceAccessor();removeImageFitAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();uiInput.dispose();imageGroupHost?.close();try{surface?.close();}catch(error){console.error(error);}
  imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});

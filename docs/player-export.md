@@ -567,7 +567,16 @@ the VM alive. Leaving the page permanently releases the WebGL surface after disp
 The renderer invalidates the current frame as soon as it sees a lost context, even
 before the browser dispatches the loss event. Returning to a visible tab or restoring
 a cached page first redraws the latest snapshot. A skipped or obsolete frame cannot
-restart the clock. If the browser never restores WebGL, the VM stays suspended.
+restart the clock.
+
+For the official WebGL renderer without render extensions, after five visible
+seconds without restoration the player tries one hidden canvas. The old context
+can still recover during preparation. Only a complete world, UI and overlay
+on the new canvas can replace it. Input stays on the original element. Hiding
+the page cancels preparation and starts a fresh delay on return. If the attempt
+fails or takes over twelve seconds, the VM stays suspended pending the original
+context's restoration. Custom renderers and render extensions wait for their
+own context. The player never reloads the game to recover a lost context.
 
 A web host can listen for `unone-playback-change` on the game window. Its
 `detail.active` reports the initial state and then changes only when local simulation

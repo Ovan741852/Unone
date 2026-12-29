@@ -100,3 +100,27 @@ test('multipass interpolation uses a single private buffer per draw, including e
  });
  reader.submit(false,f=>assert.equal(new Float32Array(reader.memory(f.world.instances3d.a))[0],3));
 });
+test('entity sharing compares values, detects in-place mutation and does not cross sessions',()=>{
+ const frames=make();
+ const a={id:'a',transform3d:{position:[1,2,3]},sprite:{asset:'a'},private:1};
+ const b={id:'b',mesh3d:{asset:'b'}};
+ const publish=(entities,options)=>{frames.publish({world:{entities}},null,options);return frames.current.world.entities;};
+ const initial=publish({a,b});
+ a.private=2;
+ assert.equal(publish(structuredClone({a,b})),initial);
+ a.transform3d.position[1]=19;
+ const moved=publish({a,b});
+ assert.equal(initial.a.transform3d.position[1],2);
+ assert.equal(moved.a.transform3d.position[1],19);
+ assert.equal(moved.b,initial.b);
+ assert.notEqual(moved.a,initial.a);
+ assert.ok(Object.isFrozen(moved.a.transform3d.position));
+ delete a.sprite;
+ assert.equal('sprite' in publish({a,b}).a,false);
+ assert.deepEqual(Object.keys(publish({b,a})),['b','a']);
+ assert.deepEqual(Object.keys(publish({a})),['a']);
+ const special=publish({['__proto__']:b});
+ assert.equal(special.__proto__.id,'b');
+ assert.notEqual(publish({['__proto__']:b},{newSession:true}).__proto__,special.__proto__);
+ assert.throws(()=>publish({a:{transform3d:new Float32Array(2)}}),/UNDECLARED_BUFFER/);
+});

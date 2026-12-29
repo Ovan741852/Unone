@@ -16,7 +16,7 @@ const mappings=[...native.slice(keyAction,native.indexOf('\n}\n',keyAction))
 
 function harness() {
   const canvasEvents=new Map(),windowEvents=new Map(),input=createHostInput(),uiCalls=[],captures=new Set(),released=[];
-  const context=vm.createContext({...helpers,input,snapshot:{},hasWorldPointer:false,audio:null,scheduler:{setMode(){}},
+  const context=vm.createContext({...helpers,input,snapshot:{},hasWorldPointer:false,audio:null,surface:null,scheduler:{setMode(){}},
     createPlaybackLifecycle,CustomEvent,startupAbort:new AbortController(),manualInput:null,publishPhysical(){},
     document:{hidden:false,addEventListener:(name,fn)=>windowEvents.set(name,fn)},frozen:false,orderedRouter:null,textInputs:{pointer:()=>false,routeKey:()=>false,suspend(){}},
     canvas:{getBoundingClientRect:()=>({left:0,top:0,width:200,height:100}),setPointerCapture:id=>captures.add(id),hasPointerCapture:id=>captures.has(id),

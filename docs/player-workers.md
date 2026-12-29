@@ -23,6 +23,14 @@ of timers. The host checks surface availability before each simulation command. 
 the redraw. UI hit regions and the camera for pointer projection change only
 after successful presentation.
 
+Draw-only mode parks the display after a complete frame. A new publication,
+viewport change or UI asset invalidation requests another frame. Live play
+continues sampling at display cadence, including interpolated animation.
+The renderer's immutable entity projection can reuse unchanged objects from
+the previous publication in this session. It compares projected fields by
+value, so mutating a simulation object in place cannot alter an older frame.
+Packed resources still use publication-specific handles.
+
 `simulate_ahead: true` (with `runtime_backend: "worker"`) batches the due
 ticks into one command and allows the Worker to prepare a tick early when
 work approaches a step. It can add input latency. Ordered physical input

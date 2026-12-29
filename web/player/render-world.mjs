@@ -44,6 +44,57 @@ function mapValues(entries,fn) {
   return freeze(Object.fromEntries(Object.entries(entries).map(([id,value])=>[id,fn(value,id)])));
 }
 
+// The runtime can reuse and mutate its own objects. Compare by value against
+// our last immutable projection, never against a retained producer reference.
+// Only ordinary entity data takes this path. Packed handles remain per-frame.
+function unchanged(value,prior) {
+  if(Object.is(value,prior))return true;
+  if(!value||!prior||typeof value!=='object'||typeof prior!=='object')return false;
+  if(Array.isArray(value)){
+    if(!Array.isArray(prior)||value.length!==prior.length)return false;
+    for(let i=0;i<value.length;i++)if(!unchanged(value[i],prior[i]))return false;
+    return true;
+  }
+  if(Array.isArray(prior)||ArrayBuffer.isView(value)||value instanceof ArrayBuffer)return false;
+  const keys=Object.keys(prior);
+  let i=0;
+  for(const key in value)if(own(value,key)){
+    if(keys[i++]!==key||!unchanged(value[key],prior[key]))return false;
+  }
+  return i===keys.length;
+}
+function sameEntity(entity,prior){
+  if(!prior)return false;
+  for(const field of entityFields){
+    if(own(entity,field)){
+      if(!own(prior,field)||!unchanged(entity[field],prior[field]))return false;
+    }else if(own(prior,field))return false;
+  }
+  return true;
+}
+function projectEntities(entities,prior){
+  const ids=Object.keys(entities),oldIds=prior&&Object.keys(prior);
+  let out=oldIds?.length===ids.length?null:{},misses=0;
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i],e=entities[id],old=prior&&own(prior,id)?prior[id]:undefined;
+    // In a fully animated batch, avoid comparing then copying every row.
+    // Re-sample periodically so a static tail can still share its objects.
+    const reuse=(misses<16 || i%32===0) && sameEntity(e,old);
+    misses=reuse?0:misses+1;
+    const next=reuse?old:freeze(select(e,entityFields));
+    if(!out){
+      if(next===old&&id===oldIds[i])continue;
+      out={};
+      for(let j=0;j<i;j++)putEntity(out,ids[j],prior[ids[j]]);
+    }
+    putEntity(out,id,next);
+  }
+  return out?freeze(out):prior;
+}
+function putEntity(target,id,value){
+  if(id==='__proto__')Object.defineProperty(target,id,{value,enumerable:true});
+  else target[id]=value;
+}
 export function createRenderWorld(interpolator) {
   let latest=null, pages=new Map(), handles=new WeakMap(), serial=0;
   function bytesFor({memory},table=handles) {
@@ -82,7 +133,7 @@ export function createRenderWorld(interpolator) {
       typeof p?.toJSON==='function'?p.toJSON():p)));
     if (input.physics3d?.bodies) world.physics3d=freeze({bodies:mapValues(input.physics3d.bodies,
       body=>freeze(select(body,['rotation'])))});
-    if (input.entities) world.entities=mapValues(input.entities,e=>freeze(select(e,entityFields)));
+    if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities);
     for (const field of packed) {
       const entries=input[field];
       if (entries==null) continue;

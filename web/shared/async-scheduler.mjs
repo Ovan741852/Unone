@@ -187,8 +187,11 @@ export function createPlaybackClocks({
     if(mode==='stopped')return;
     const start=now();
     try{
-      render(at,start,clock.busy,'scheduler_raf',stepMs);
+      const result=render(at,start,clock.busy,'scheduler_raf',stepMs);
       onRafEnd?.(at,start,now(),clock.busy,stepMs,start);
+      // Only a finished draw may park the display. A request arriving inside
+      // the draw already owns its own RAF. Live play never parks here.
+      if(mode==='draw' && result?.status==='completed')return;
     }catch(error){failure(error);return;}
     requestDisplay();
   }
@@ -200,7 +203,7 @@ export function createPlaybackClocks({
     if(mode==='stopped'&&displayId!==null){cancelRaf(displayId);displayId=null;}
     requestDisplay();
   }
-  return Object.freeze({setMode,stop:()=>setMode('stopped'),
+  return Object.freeze({setMode,invalidate:requestDisplay,stop:()=>setMode('stopped'),
     resetClock(){deadline=null;clock.resetClock();},
     get totalDroppedSteps(){return clock.totalDroppedSteps;},
     get busy(){return clock.busy;},
