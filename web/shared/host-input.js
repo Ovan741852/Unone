@@ -257,7 +257,10 @@ export { DEFAULT_POINTER };
  * pulse:(action:string)=>boolean, transition:(action:string,down:boolean)=>boolean,
  * sendData:(channel:string,value:unknown)=>boolean}>} RendererHostActions
  */
-export function createRendererHostActions(input, {isActive = () => true} = {}) {
+export function createRendererHostActions(input, {isActive = () => true, isInteractive = () => true} = {}) {
+  // Pausing physical input must leave the latest host/room data available
+  // for the first tick back. Closing the session disables both channels.
+  const acceptsInput = () => isActive() && isInteractive();
   function validate(action) {
     if (typeof action !== 'string' || action.length < 1 || action.length > 128 || /[\u0000-\u001f\u007f]/.test(action)) {
       throw new TypeError('HOST_ACTION_INVALID: expected a bounded action name');
@@ -265,9 +268,9 @@ export function createRendererHostActions(input, {isActive = () => true} = {}) {
   }
   return Object.freeze({
     version: 1,
-    setHeld(action, down) { validate(action); if (typeof down !== 'boolean') throw new TypeError('HOST_ACTION_INVALID: down must be boolean'); if(!isActive())return false;input.setHeld(action, down);return true; },
-    pulse(action) { validate(action);if(!isActive())return false;input.queueAction(action);return true; },
-    transition(action, down) { validate(action);if(typeof down!=='boolean')throw new TypeError('HOST_ACTION_INVALID: down must be boolean');if(!isActive())return false;input.queueActionTransition(action, down);return true; },
+    setHeld(action, down) { validate(action); if (typeof down !== 'boolean') throw new TypeError('HOST_ACTION_INVALID: down must be boolean'); if(!acceptsInput())return false;input.setHeld(action, down);return true; },
+    pulse(action) { validate(action);if(!acceptsInput())return false;input.queueAction(action);return true; },
+    transition(action, down) { validate(action);if(typeof down!=='boolean')throw new TypeError('HOST_ACTION_INVALID: down must be boolean');if(!acceptsInput())return false;input.queueActionTransition(action, down);return true; },
     sendData(channel, value) {
       if (!validHostDataChannel(channel)) throw new TypeError('HOST_DATA_INVALID: expected a channel of 1-128 UTF-8 bytes without control characters');
       const json = JSON.stringify(value);

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
+import {createPlaybackLifecycle} from '../player/playback-lifecycle.mjs';
 import {adoptStartupRenderer,completeStartupPresentation,startupCancelled} from './startup-presentation.mjs';
 import {assertRasterReady} from './raster-diagnostics.mjs';
 import {createStartupPresentationState} from '../renderer/startup-presentation-state.js';
@@ -92,7 +93,8 @@ function fixture({checked=true,uiRenderer,uiSnapshot,worldOutcome=DRAW_COMPLETED
   performance:{now:()=>0,getEntriesByType:()=>[]},window:{playerBoot:0,addEventListener(){}},URL,
   document:{body:{dataset:{}}},console:{info:s=>logs.push(s)},startupScreen:createStartupScreen({schedule(){}}),snapshot:{world:{frame:0,...(uiSnapshot?{ui:uiSnapshot}:{})},save_payload:savePayload},
   saved:restoredSave,key:'startup-save',localStorage:{setItem(key,text){if(storageError)throw storageError;writes.push({key,text,ready:logs.some(s=>s.startsWith('UNONE_PLAYER_READY'))});}},
-  createAsyncScheduler(){made++;return {start:()=>starts++};},frozen:false,tickOnce:async()=>{},fail(){},
+  playback:createPlaybackLifecycle({setMode:mode=>context.scheduler.setMode(mode),setInteractive(){},refreshViewport(){}}),
+  createPlaybackClocks(){made++;return {setMode(mode){assert.equal(mode,'play');starts++;}};},frozen:false,tickOnce:async()=>{},fail(){},
   uiScroll:{cancel(){}},uiRenderer:ui,cursorHost:{ready:cursorReady},input:{releaseAll(){}},audio:null,physicalViewport:()=>[1280,720],backend:{request:async()=>{}}};
  let source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
  const persistSource=source.slice(source.indexOf('function persistSave('),source.indexOf('function draw('));
@@ -119,10 +121,10 @@ test('actual production startup entry pagehide cancellation prevents late READY 
 });
 test('actual production factory assignment disposes a late resolved renderer after pagehide',async()=>{
  const source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
- const assignment=source.split('\n').find(line=>line.trimStart().startsWith('renderer=await '));let release,disposed=0;
+ const assignment=source.split('\n').find(line=>line.trimStart().startsWith('create:(instanceMemory,onSurfaceChange,current)=>adoptStartupRenderer('));let release,disposed=0;
  const context={host:{},imagePreloadPlan:null,adoptStartupRenderer,createRendererHostActions,input:{},renderPasses:{},createPlayerRenderer:()=>new Promise(r=>release=r),canvas:{},presentation:{},createThreeRenderer(){},
   startupAbort:new AbortController(),resizeStageViewport:async()=>{},disposeRenderer:()=>disposed++,profiler:null};vm.createContext(context);
- vm.runInContext('async function construct(){'+assignment+'}',context);const promise=context.construct();
+ vm.runInContext('const factory={'+assignment+'};async function construct(){return factory.create();}',context);const promise=context.construct();
  context.startupAbort.abort();release({});await assert.rejects(promise,{name:'AbortError'});assert.equal(disposed,1);assert.equal(context.renderer,undefined);
 });
 test('a package joins its page to the player through web/player/host.js, and every export is optional',async()=>{

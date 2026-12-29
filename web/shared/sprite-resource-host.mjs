@@ -38,13 +38,15 @@ export function createSpriteResourceHost(renderer){
    if(!spec||!id(spec.id)||typeof spec.asset!=='string'||!spec.asset||next.has(spec.id)||Object.keys(spec).some(key=>!['id','asset','material_id','material'].includes(key)))throw Error('SPRITE_RESOURCE_PLAN_INVALID');
    const signature=JSON.stringify(spec),old=requests.get(spec.id);
    if(old&&old.signature!==signature)throw Error('SPRITE_RESOURCE_ID_REUSED');
-   next.set(spec.id,old??{signature,spec,lease:null});
+   // Resource preparation may outlive this publication. Keep a private
+   // serialized copy and never hand renderer code a reference into Core.
+   next.set(spec.id,old??{signature,lease:null});
   }
   const previous=requests;requests=next;revision=plan.revision;
   for(const [key,entry]of next)if(!entry.lease){
    try{
     if(typeof service()?.prepare!=='function')throw Error('SPRITE_RESOURCE_BACKEND_UNSUPPORTED');
-    entry.lease=service().prepare(entry.spec);
+    entry.lease=service().prepare(JSON.parse(entry.signature));
     entry.lease.readyPromise?.catch?.(()=>{});
    }catch(error){entry.lease?.release();entry.lease=null;enqueue('resources',{id:key,state:'error',epoch:1,bytes:0,error:String(error?.message??error).slice(0,1024)});}
   }

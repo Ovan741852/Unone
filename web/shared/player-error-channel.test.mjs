@@ -20,5 +20,5 @@ test('bounds, redaction, JS source positions and hostile thrown values do not br
 });
 test('actual official player fail emits before cleanup, and any cleanup failure cannot erase the event',()=>{
  const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');const fail=source.split('\n').find(l=>l.startsWith('function fail(error){'));const channel=createPlayerErrorChannel({target:new EventTarget()}),got=[];channel.api.subscribe(e=>got.push(e));const context={errors:channel,profiler:{publish(){throw Error('cleanup failure');}}};vm.runInNewContext(fail+';globalThis.fail=fail;',context);assert.throws(()=>context.fail(failure()),/cleanup failure/);assert.equal(got.length,1);assert.equal(got[0].code,'SCRIPT_ERROR_LIMIT');
- assert(source.includes('onError:record=>errors.recovered(record)'));assert(source.includes('playerPhase=\'runtime\';scheduler.start()'));
+ assert(source.includes('onError:record=>errors.recovered(record)'));assert(source.includes('playerPhase=\'runtime\';playback.start()'));
 });

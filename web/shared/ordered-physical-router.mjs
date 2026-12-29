@@ -85,7 +85,7 @@ function createKeySession({win,queue,common,active,listen,routeKey}){
  listen(win,'keydown',e=>key(e,'down'),true);listen(win,'keyup',e=>key(e,'up'),true);
  return{reset(){for(const [key,owner]of keys)keys.set(key,owner==='engine_ui'?owner:'host_ui');},dispose:()=>keys.clear()};
 }
-export function createOrderedPhysicalRouter({canvas,window:win=window,document:doc=document,queue,nowUs=()=>Math.floor(performance.now()*1000),
+export function createOrderedPhysicalRouter({canvas,window:win=window,document:doc=document,queue,managePause=true,nowUs=()=>Math.floor(performance.now()*1000),
  routePointer=()=> 'game',routeKey=()=> 'game',routeWheel=()=> 'game',routeCapture=()=>{},onError=error=>{throw error;}}){
  let ready=false,disposed=false,paused=false,focused=true,gameFocused=true;const listeners=[],previousTabIndex=canvas.tabIndex;canvas.tabIndex=0;
  // This opt-in canvas owns touch gestures; browser page pan/pinch would cancel
@@ -124,8 +124,11 @@ export function createOrderedPhysicalRouter({canvas,window:win=window,document:d
  const hostTarget=e=>e.target?.dataset?.unoneTextInput===undefined&&!!e.target?.closest?.('input,textarea,select,[contenteditable=true],#unone-developer');
  listen(canvas,'wheel',wheel,{passive:false});
  listen(win,'blur',()=>{focused=false;focus(false,'window','blur');});listen(win,'focus',()=>{focused=true;focus(true,'window');});
- listen(doc,'visibilitychange',()=>{if(ready&&doc.hidden)reset('hidden');});
- listen(win,'unone-host-pause',()=>{paused=true;if(ready)reset('host_pause');});listen(win,'unone-host-resume',()=>{paused=false;});
+ // A player with its own lifecycle supplies one combined pause state.
+ if(managePause){
+  listen(doc,'visibilitychange',()=>{if(ready&&doc.hidden)reset('hidden');});
+  listen(win,'unone-host-pause',()=>{paused=true;if(ready)reset('host_pause');});listen(win,'unone-host-resume',()=>{paused=false;});
+ }
  listen(doc,'focusin',e=>{const next=!hostTarget(e);if(next===gameFocused)return;gameFocused=next;focus(next,'game','focus_left_game');});
  listen(win,'resize',()=>{if(active())geometry.viewport();});listen(win,'scroll',()=>{if(active())geometry.viewport();},true);
  return{

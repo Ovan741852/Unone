@@ -9,16 +9,7 @@ import {createImageBatchResolver,imageBatchCanvasTransform,imageBatchSnappedRect
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
 import {textPaintBounds,validateInputRegion,validateTextShadow} from './ui-presentation.mjs';
 import {paintUiBox,paintUiText,paintUiImage,clipUiBox,createUiOpacityPainter,presentationFontFaces,layoutUiText,measureUiText,uiFont} from './ui-style.mjs';
-const actionNode=n=>n.kind==='button'||n.kind==='combobox'||n.kind==='input_region';
-const dragNode=n=>n.kind==='slider'&&n.drag;
-const inputNode=n=>actionNode(n)||dragNode(n)||n.kind==='text_input';
-const inside=(r,x,y)=>x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height;
-const hit=(n,x,y)=>inside(dragNode(n)?n.drag.hit_rect:n.rect,x,y)&&(!n.clip||inside(n.clip,x,y));
-const dragSignature=n=>JSON.stringify([n.rect,n.drag,n.clip,n.action]);
-const sliderRatio=(drag,x,y)=>{
-  const r=drag.track_rect,value=drag.axis==='vertical'?(y-r.y)/r.height:(x-r.x)/r.width;
-  const ratio=Math.max(0,Math.min(1,value));return drag.reverse?1-ratio:ratio;
-};
+import {pointerRouter} from './ui-input.mjs';
 // Throws for a leaf the renderer cannot draw.
 const checkedLeaf=perNode(n=>{
   if(!['text','button','image','image_batch','slider','combobox','panel','text_input','input_region'].includes(n.kind))throw Error(`UI_NODE_UNSUPPORTED: ${n.kind}`);
@@ -52,57 +43,7 @@ function prepareUi(tree,imageBatches,resolver=createImageBatchResolver()){
   return {nodes:leaves,usage,batches};
 }
 export function flattenUi(tree,imageBatches){return prepareUi(tree,imageBatches).nodes;}
-function pointerRouter({onAction=()=>{},onSlider=()=>{}}={}){
-  let nodes=[],disposed=false;const captured=new Map(),holds=new Map(),sliderOwners=new Map(),released=new Set();
-  function release(id,phase){const c=captured.get(id);if(!c)return false;captured.delete(id);
-    if(c.drag){sliderOwners.delete(c.id);onSlider({id:c.id,phase:phase==='up'?'end':'cancel',ratio:c.ratio});}
-    if(c.action){const count=(holds.get(c.action)??1)-1;if(count>0)holds.set(c.action,count);else{holds.delete(c.action);onAction({action:c.action,phase,nodeId:c.id,pointerId:id});}}return true;}
-  function setNodes(next){if(disposed)throw Error('UI_DISPOSED');nodes=next;for(const [pointer,c]of captured){const n=nodes.find(n=>n.id===c.id);
-    if(c.drag?(!dragNode(n??{})||n.drag.enabled===false||dragSignature(n)!==c.signature):c.action&&(!n||!actionNode(n)||n.action!==c.action)){release(pointer,'cancel');captured.set(pointer,{id:c.id,action:null,shared:c.shared});}}}
-  function findNode(x,y,interactive){for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];if((interactive?inputNode(n):!['panel','image_batch'].includes(n.kind))&&hit(n,x,y))return n;}return null;}
-  function route({kind,pointerId=0,x,y}){
-    if(disposed)return false;
-    if(released.has(pointerId)){if(kind==='down')released.delete(pointerId);else{if(kind==='up'||kind==='cancel')released.delete(pointerId);return true;}}
-    const c=captured.get(pointerId);
-    if(c?.drag&&(kind==='move'||kind==='up')&&Number.isFinite(x)&&Number.isFinite(y)){
-      c.ratio=sliderRatio(c.drag,x,y);if(kind==='move')onSlider({id:c.id,phase:'drag',ratio:c.ratio});
-    }
-    if(kind==='cancel'||kind==='up'){const owned=release(pointerId,kind);if(owned&&kind==='cancel')released.add(pointerId);return owned;}
-    if(c)return true;
-    if(kind!=='down')return false;
-    const node=findNode(x,y,true);
-    // Old slider leaves remain passthrough. Official model sliders declare
-    // drag geometry, own the complete stream, and never send world pointers.
-    // Decorative leaves do not obscure semantic controls underneath them.
-    if(!node)return false;
-    if(dragNode(node)){
-      if(node.drag.enabled===false||sliderOwners.has(node.id)){captured.set(pointerId,{id:node.id,action:null});return true;}
-      const ratio=sliderRatio(node.drag,x,y);captured.set(pointerId,{id:node.id,drag:node.drag,ratio,signature:dragSignature(node)});sliderOwners.set(node.id,pointerId);
-      onSlider({id:node.id,phase:'start',ratio});return true;
-    }
-    const action=actionNode(node)?node.action:null;captured.set(pointerId,{id:node.id,action,shared:node.kind==='input_region'&&node.share_pointer===true});
-    if(action){const count=holds.get(action)??0;holds.set(action,count+1);if(!count)onAction({action,phase:'down',nodeId:node.id,pointerId});}
-    return true;
-  }
-  const api={
-    setTree(tree,imageBatches){setNodes(flattenUi(tree,imageBatches));},
-    // share(kind) runs for each event of a press held by an input_region with share_pointer, until the press ends, also
-    // when the region leaves the tree meanwhile: the host then moves the game's pointer with it.
-    pointer(event){
-      const id=event.pointerId??0,before=captured.get(id)?.shared,owned=route(event);
-      if(before||captured.get(id)?.shared)event.share?.(event.kind);
-      return owned;
-    },
-    releaseAll(){for(const id of [...captured.keys()]){release(id,'cancel');released.add(id);}},
-    hitTest(x,y){const n=findNode(x,y,true)??findNode(x,y,false);return n?{nodeId:n.id,action:actionNode(n)?n.action:null,...(dragNode(n)?{kind:'slider',sliderDrag:true}:n.kind==='text_input'?{kind:'text_input'}:{})}:null;},
-    get capturedPointers(){return [...captured.keys()];},
-    dispose(){if(disposed)return;api.releaseAll();disposed=true;nodes=[];captured.clear();holds.clear();sliderOwners.clear();released.clear();},
-  };
-  // Prepared leaves are passed only within this module, never cached by caller
-  // tree identity. Public setTree still validates and projects every call.
-  return {api,setNodes};
-}
-export function createUiPointerRouter(options={}){return pointerRouter(options).api;}
+export function createUiPointerRouter(options={}){return pointerRouter(options,flattenUi).api;}
 function imageLoad(url){return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error(`UI_IMAGE_LOAD_FAILED: ${url}`));image.src=url;});}
 // An eager face comes through fetch, which is what the page asked for ahead (<link rel="preload" as="fetch">); a font
 // that fetch cannot read is left to the browser's own loader, which also words the error.
@@ -146,10 +87,10 @@ export async function loadPresentationFonts(ui={},resolveSource=source=>source,o
 // getPresenter to hand painting to the game renderer's GPU UI pass. Layout,
 // routing, assets and diagnostics are shared by both.
 const DATA_TEXTURE_ASSET='data-texture://';
-export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireAsset,onAction,onSlider,onDiagnostic=()=>{},requestRender=()=>{},fontFamily='sans-serif',textColor='#ffffff',createSurface=()=>(canvas?.ownerDocument??globalThis.document)?.createElement('canvas')??new OffscreenCanvas(1,1),getImageBatchPresenter=()=>null,getPresenter=()=>null}={}){
+export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireAsset,onAction,onSlider,onLayout,onDiagnostic=()=>{},requestRender=()=>{},fontFamily='sans-serif',textColor='#ffffff',createSurface=()=>(canvas?.ownerDocument??globalThis.document)?.createElement('canvas')??new OffscreenCanvas(1,1),getImageBatchPresenter=()=>null,getPresenter=()=>null}={}){
   const ctx=canvas?canvas.getContext('2d'):null;if(canvas&&!ctx)throw Error('UI_CANVAS_2D_UNAVAILABLE');
   const opacityPainter=createUiOpacityPainter(createSurface);
-  const routing=pointerRouter({onAction,onSlider}),router=routing.api,assets=new Map(),batchResolver=createImageBatchResolver(),prefixContext={width:0,height:0,images:assets,acquireAsset};
+  const routing=onLayout?null:pointerRouter({onAction,onSlider},flattenUi),router=routing?.api,assets=new Map(),batchResolver=createImageBatchResolver(),prefixContext={width:0,height:0,images:assets,acquireAsset};
   const readyWaiters=new Set();let requiredAssets=new Set();
   let previous=null,paintKey=null,paintDefinitions=[],dirty=true,disposed=false,nodes=[],generation=0,batches=new Map(),prefix=[],references=[],gpuPrefix=0,loadingAssets=0;
   let demandFonts=null;
@@ -397,7 +338,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
       const world=snapshot?.world??snapshot,tree=world?.ui??null,imageBatches=world?.ui_image_batches,key=uiTreeGeneration(tree)??uiProjectionGeneration(tree)??JSON.stringify(tree),resourceChanged=key===previous&&references.some(r=>batchResolver.resource(r.id,imageBatches)!==r.definition);
       if(assetTrace)assetTrace.frame=Number.isSafeInteger(world?.frame)?world.frame:null;
       let compositionChanged=false;
-      if(key!==previous||resourceChanged){const prepared=prepareUi(tree,imageBatches,batchResolver);usage=prepared.usage;nodes=prepared.nodes;batches=prepared.batches;routing.setNodes(nodes);previous=key;compositionChanged=true;
+      if(key!==previous||resourceChanged){const prepared=prepareUi(tree,imageBatches,batchResolver);usage=prepared.usage;nodes=prepared.nodes;batches=prepared.batches;if(onLayout)onLayout(nodes);else routing.setNodes(nodes);previous=key;compositionChanged=true;
         references=[];prefix=[];let leading=true;const used=new Set();
         if(assetTrace){assetTrace.composition++;assetTrace.events=0;assetTrace.refs.clear();}
         for(const node of nodes){if(node.kind==='image_batch'){const instance=batches.get(node);instance.prefixIndex=leading?prefix.length:-1;if(leading)prefix.push(instance);if(instance.retained)references.push({id:node.content,definition:instance.definition});for(const id of instance.definition.assets){used.add(id);if(assetTrace)traceReference(id,node,true);}}
@@ -464,15 +405,16 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
       notifyReady();
       return presenter?.completion?.()?.status==='skipped'?DRAW_SKIPPED.ui_target_unavailable:outcome();
     },
-    pointer:router.pointer,hitTest:router.hitTest,releaseAll:router.releaseAll,ready,setAssetObserver,assetDiagnostics,
+    ...(router?{pointer:router.pointer,hitTest:router.hitTest,releaseAll:router.releaseAll}:{}),ready,setAssetObserver,assetDiagnostics,
     setFont(family){fontFamily=family;dirty=true;},
     setDeferredFonts(faces,redraw,fail){
       const families=new Map();
       for(const face of faces)if(face.on_demand)families.set(face.family.toLowerCase(),new Map());
       demandFonts=families.size?{families,pending:new Set(),redraw,fail}:null;
     },
+    invalidatePresenter(){dirty=true;paintKey=null;},
     invalidateAssets(){retireGpu();generation++;for(const [id,e]of assets)releaseAsset(e,id,'invalidate');assets.clear();for(const image of [...tinted.keys()])releaseTinted(image);loadingAssets=0;diagnostics.clear();quadDiagnosticKeys.clear();dirty=true;for(const id of requiredAssets)ensureAsset(id);notifyReady();},
     report(){const gpu=canvas?null:getPresenter();return {backend:canvas?'canvas2d':'three.js',...(gpu?{gpu:gpu.metrics()}:{}),nodes:nodes.length,usage,render_regions:renderRegions,cpu_render_ms:renderMs,gpu_render_ms:null,decoded_rgba_bytes_estimate:[...assets.values()].reduce((sum,e)=>sum+(e.image?.ktx2?e.image.bytes:e.image?(e.image.naturalWidth??e.image.width)*(e.image.naturalHeight??e.image.height)*4:0),0),assets:[...assets].map(([id,e])=>({id,state:e.state})),diagnostics:[...diagnostics.values()],fontFamily,limitations:['CPU timing is last redraw only, not GPU time. Decoded RGBA estimate excludes browser/GPU copies.','System font fallback depends on device; package licensed ui.fonts for reproducible family and weight coverage.','Rectangular hit testing, not per-pixel alpha. Text selection/caret uses UTF-16 browser selection offsets; Web/native shaping parity is not guaranteed.']};},
-    dispose(){if(disposed)return;try{retireGpu();router.dispose();disposed=true;generation++;for(const [id,e]of assets)releaseAsset(e,id,'dispose');assets.clear();loadingAssets=0;requiredAssets.clear();diagnostics.clear();quadDiagnosticKeys.clear();nodes=[];batches.clear();prefix=[];references=[];paintDefinitions=[];paintNodeKeys=null;nodeKeys=[];batchResolver.clear();previous=paintKey=null;usage=null;renderMs=null;renderRegions=0;opacityPainter.dispose();for(const image of [...tinted.keys()])releaseTinted(image);notifyReady();}finally{assetTrace=null;}},
+    dispose(){if(disposed)return;try{retireGpu();router?.dispose();disposed=true;generation++;for(const [id,e]of assets)releaseAsset(e,id,'dispose');assets.clear();loadingAssets=0;requiredAssets.clear();diagnostics.clear();quadDiagnosticKeys.clear();nodes=[];batches.clear();prefix=[];references=[];paintDefinitions=[];paintNodeKeys=null;nodeKeys=[];batchResolver.clear();previous=paintKey=null;usage=null;renderMs=null;renderRegions=0;opacityPainter.dispose();for(const image of [...tinted.keys()])releaseTinted(image);notifyReady();}finally{assetTrace=null;}},
   };
 }

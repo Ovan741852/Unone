@@ -126,7 +126,7 @@ test('actual failure cleanup accepts the exported UI-disabled stub and retires t
   const trace=[],retire=name=>({dispose:()=>trace.push(name)}),error=Error('intentional failure');
   const context={errors:{fatal:value=>assert.equal(value,error)},profiler:null,performanceFeed:retire('feed'),startupAbort:new AbortController(),cursorHost:retire('cursor'),textInputs:retire('text'),
     uiScroll:retire('scroll'),uiRenderer:null,orderedQueue:null,orderedRouter:null,publishPhysical:()=>trace.push('physical'),
-    scheduler:{stop:()=>trace.push('scheduler')},resourceHost:{close:()=>trace.push('resources')},imageGroupHost:null,renderer:{},disposeRenderer:()=>trace.push('renderer'),
+    playback:retire('playback'),uiInput:retire('input'),imageGroupHost:null,surface:{close:()=>trace.push('surface')},
     imageAssets:retire('images'),audio:retire('audio'),backend:{close:()=>trace.push('backend')},
     startupScreen:createStartupScreen({schedule(){}}),document:{body:{dataset:{}}},console:{error(){}}};
   const producer=fs.readFileSync(new URL('../../crates/unone-cli/src/export/templates.rs',import.meta.url),'utf8');
@@ -140,7 +140,7 @@ test('actual failure cleanup accepts the exported UI-disabled stub and retires t
   assert(begin>=0&&end>begin);vm.createContext(context);vm.runInContext(disabled+';uiRenderer=createCanvasUi();'+source.slice(feedBegin,feedEnd)+source.slice(begin,end),context);
   assert.doesNotThrow(()=>context.fail(error));assert.equal(context.startupAbort.signal.aborted,true);
   assert.equal(context.document.body.dataset.playerError,'intentional failure');assert.equal(context.startupScreen.report().state,'failed','the startup screen shows the failure');
-  assert.deepEqual(trace,['feed','cursor','text','scroll','physical','scheduler','resources','renderer','images','audio','backend']);
+  assert.deepEqual(trace,['feed','playback','cursor','text','scroll','physical','input','surface','images','audio','backend']);
   assert.equal(context.performanceFeed,null);context.disposePerformanceFeed();assert.equal(trace.filter(name=>name==='feed').length,1);
   assert.match(context.document.body.dataset.playerError,/intentional failure/);
 });

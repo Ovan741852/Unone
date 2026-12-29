@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {createPlaybackLifecycle} from '../player/playback-lifecycle.mjs';
 import {createHostInput} from './host-input.js';
 
 let helpers={};
@@ -15,19 +16,24 @@ const mappings=[...native.slice(keyAction,native.indexOf('\n}\n',keyAction))
 
 function harness() {
   const canvasEvents=new Map(),windowEvents=new Map(),input=createHostInput(),uiCalls=[],captures=new Set(),released=[];
-  const context=vm.createContext({...helpers,input,snapshot:{},hasWorldPointer:false,audio:null,scheduler:null,frozen:false,orderedRouter:null,textInputs:{pointer:()=>false,routeKey:()=>false,suspend(){}},
+  const context=vm.createContext({...helpers,input,snapshot:{},hasWorldPointer:false,audio:null,scheduler:{setMode(){}},
+    createPlaybackLifecycle,CustomEvent,startupAbort:new AbortController(),manualInput:null,publishPhysical(){},
+    document:{hidden:false,addEventListener:(name,fn)=>windowEvents.set(name,fn)},frozen:false,orderedRouter:null,textInputs:{pointer:()=>false,routeKey:()=>false,suspend(){}},
     canvas:{getBoundingClientRect:()=>({left:0,top:0,width:200,height:100}),setPointerCapture:id=>captures.add(id),hasPointerCapture:id=>captures.has(id),
       releasePointerCapture:id=>{captures.delete(id);released.push(id);},addEventListener:(name,fn)=>canvasEvents.set(name,fn)},
     viewportChanged(){},
-    window:{addEventListener:(name,fn)=>windowEvents.set(name,fn)},
+    window:{dispatchEvent(){},addEventListener:(name,fn)=>windowEvents.set(name,fn)},
     worldFromPointer:(_canvas,event)=>({x:event.clientX,y:event.clientY}),
     uiScroll:{pointer:(_e,kind)=>{uiCalls.push(kind);return false;},cancel(){}},
-    uiRenderer:{hitTest:()=>null,pointer:()=>false,releaseAll(){}}});
+    uiInput:{view:{},hitTest:()=>null,pointer:()=>false,releaseAll(){}}});
   const route=source.slice(source.indexOf('function pointer(event,down,kind){'),source.indexOf("window.addEventListener('pageshow'"));
   assert.ok(route.startsWith('function pointer('));vm.runInContext(route,context);
-  // The scheduler visibility callback is built inside finishStartup; run that exact handler.
-  const visibilityLine=source.split('\n').map(line=>line.trim()).find(line=>line.startsWith('onVisibilityChange:'));
-  const visibility=vm.runInContext('('+visibilityLine.slice('onVisibilityChange:'.length).replace(/\}\);$/,'')+')',context);
+  vm.runInContext('playback.start()',context);
+  const visibility=({visible})=>{
+    context.document.hidden=!visible;
+    windowEvents.get('visibilitychange')();
+    if(visible)vm.runInContext("playback.presented(playback.generation,'completed')",context);
+  };
   const pointer=(kind,patch={})=>canvasEvents.get(kind)({pointerId:1,pointerType:'mouse',button:0,buttons:1,
     clientX:20,clientY:40,preventDefault(){},...patch});
   const key=(kind,code)=>windowEvents.get(kind)({code,preventDefault(){}});
@@ -118,6 +124,12 @@ test('legacy release-all keeps a still-held primary up until a fresh pointerdown
     const h=harness();h.pointer('pointerdown');
     assert.equal(h.input.consumeFrame().pointer.down,true,name);assert.deepEqual([...h.captures],[1],name);
     release(h);
+    if(name!=='blur'){
+      h.pointer('pointerdown',{clientX:120});h.key('keydown','KeyW');
+      const held=h.input.consumeFrame();
+      assert.equal(held.pointer.down,false);assert.deepEqual(held.actions,{});
+      if(name==='hidden')h.visibility({visible:true});else h.windowEvents.get('unone-host-resume')();
+    }
     h.pointer('pointermove',{button:-1,buttons:1,clientX:60});
     const stale=h.input.consumeFrame();assert.equal(stale.pointer.down,false,name+' stale move is not a press');
     assert.equal(stale.pointer.screen_position.x,30,name+' stale move still updates position');

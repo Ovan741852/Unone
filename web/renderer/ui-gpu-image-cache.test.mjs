@@ -9,6 +9,28 @@ import {createSpriteResourcePool} from './sprite-resources.js';
 const A='texture://cache/a',B='texture://cache/b',C='texture://cache/c';
 const node=asset=>({kind:'image',id:asset,asset,fit:'stretch',rect:{x:0,y:0,width:20,height:20}});
 const tree=ids=>({children:ids.map(node)});
+test('a renderer swap after context loss cannot retire an old UI fallback texture',async()=>{
+ const f=await fixture();
+ try{
+  await f.warm();
+  const mesh=f.meshes[0];
+  f.draw([]);
+  const fallback=mesh.material.uniforms.uiTextures.value[0];
+  assert.ok(fallback?.isDataTexture);
+  let releases=0;
+  function retire(){fallback.removeEventListener('dispose',retire);releases++;}
+  fallback.addEventListener('dispose',retire);
+  f.gpu.contextLost();
+  assert.equal(releases,1);
+  await f.warm();
+  const next=f.meshes[0];
+  f.draw([]);
+  assert.equal(next.material.uniforms.uiTextures.value[0],fallback);
+  f.gpu.dispose();
+  assert.equal(releases,1);
+ }finally{f.dispose();}
+});
+
 async function fixture({policy={max_idle_bytes:32},pinDecoded=false,failUpload=false}={}){
  let loads=0,closes=0,uploads=0,scene=null,broker,catalog,scopeRead=null;const textures=new Set(),pins=[];
  function replace(){catalog=createAssetCatalog({assets:[A,B,C].map(id=>({id,kind:'texture2d',source:id+'.png'}))});broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>a.id,loadImage:async id=>{loads++;return {id,width:2,height:2,close(){closes++;}};},unusedMaxBytes:0,unusedMaxEntries:0});return broker;}

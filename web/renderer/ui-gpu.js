@@ -501,7 +501,11 @@ export function createGpuUi(THREE,renderer,{available=()=>true,createSurface=()=
    return {skipped:false,held,regions:lastRegions,cpu_ms:lastMs};
    }finally{drawing=false;}
   },
-  contextLost(){clear();},
+  contextLost(){
+   // This shared one-pixel texture survives clear(). Detach Three's old
+   // disposal listener before a restored context can own another texture.
+   try{clear();}finally{white.dispose();white.needsUpdate=true;}
+  },
   clear,
    dispose(){if(disposed)return;if(retiring)throw Error('UI_IMAGE_RESOURCES_RETIRING');disposed=true;try{clear();}finally{white.dispose();}},
   metrics:()=>({backend:'three.js',quads:count,draw_calls:drawRuns,rebuilds,last_rebuild_ms:lastMs,text_rasters:rasters,atlas_uploads:uploads,atlas_compactions:compactions,text_stretches:stretches,held_draws:holds,

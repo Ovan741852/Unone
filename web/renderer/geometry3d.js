@@ -532,7 +532,11 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     // The area the world draws into, in drawing-buffer pixels (lower-left origin).
     viewport(x,y,width,height){const v=shared.unone_viewport.value;v[0]=x;v[1]=y;v[2]=Math.max(1,width);v[3]=Math.max(1,height);},
     contextLost(retire){
-      for(const record of records.values()){retire(record.mesh.geometry);retire(record.mesh.material);for(const simpler of record.simpler)if(simpler)retire(simpler.geometry);}
+      // InstancedMesh and each LOD own separate buffers and disposal listeners.
+      for(const {mesh,simpler} of records.values()){
+        retire(mesh);retire(mesh.geometry);retire(mesh.material);
+        for(const lod of simpler)if(lod){retire(lod);retire(lod.geometry);}
+      }
       for(const material of spareLooks.values())retire(material);spareLooks.clear();
       for(const group of variants.values())for(const sample of group.samples.values())retire(sample.texture);
       programs.contextLost(retire);if(white)retire(white);uploads.reset();},

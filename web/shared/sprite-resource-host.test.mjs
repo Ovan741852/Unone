@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSpriteResourceHost} from './sprite-resource-host.mjs';
+test('resource preparation cannot write through to a published runtime plan',()=>{
+ const spec={id:'1',asset:'texture://a',material:{color:[1,2,3]}};
+ const host=createSpriteResourceHost({spriteResources:{prepare(value){
+  value.material.color[0]=42;
+  return {release(){}};
+ }}});
+ host.acceptSnapshot({world:{},sprite_resource_plan:{revision:1,resources:[spec]}});
+ assert.equal(host.report().leases,1);
+ assert.deepEqual(spec.material.color,[1,2,3]);
+ host.close();
+});
 function fixture(){
  const prepared=[],released=[],updates={resources:[],appearances:[]};let resets=0;
  const renderer={spriteResources:{prepare(spec){prepared.push(spec.id);return{release(){released.push(spec.id);}};},takeUpdates(){const value={resources:updates.resources.splice(0),appearances:updates.appearances.splice(0)};return value;},reset(){resets++;}}};

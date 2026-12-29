@@ -10,13 +10,13 @@ const lines=source.split('\n');
 const pick=pred=>lines.filter(pred).join('\n');
 const fetchLine=pick(l=>l.trimStart().startsWith('const [project,assets,presentation]=await Promise.all('));
 const catalogLine=pick(l=>l.includes('createAssetCatalog(')&&!l.trimStart().startsWith('import'));
-const rendererLine=pick(l=>l.trimStart().startsWith('renderer=await adoptStartupRenderer('));
+const rendererLine=pick(l=>l.trimStart().startsWith('create:(instanceMemory,onSurfaceChange,current)=>adoptStartupRenderer('));
 async function start(assets){
  let options=null;
  const context={host:{},imagePreloadPlan:null,...encoding,createRendererHostActions,input:{},renderPasses:{},json:async path=>path==='content/assets.json'?assets:{config:{}},uiAssetManifest:null,projectPayload:null,profiler:null,canvas:{},metrics:{},document:{body:{}},
   publishRasterState(){},console,backend:{memory(){}},presentationMemory:null,requireAssetEncoding:encoding.requireAssetEncoding,URL,
   createPlayerRenderer:(canvas,o)=>{options=o;return {};},adoptStartupRenderer:async factory=>factory(),createThreeRenderer(){},startupAbort:new AbortController(),disposeRenderer(){},renderer:null};
- vm.createContext(context);vm.runInContext(`async function start(){${fetchLine}\n${catalogLine}\n${rendererLine}\n}`,context);await context.start();
+ vm.createContext(context);vm.runInContext(`async function start(){${fetchLine}\n${catalogLine}\nawait ({${rendererLine}}).create();\n}`,context);await context.start();
  return {options,context};
 }
 test('official player grants one immutable catalog of the fetched manifest to the renderer',async()=>{

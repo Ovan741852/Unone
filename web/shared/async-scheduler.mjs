@@ -1,19 +1,8 @@
-// One RAF owns update -> acceptance -> draw. Preparing another game View while
-// the old one remains visible would advance private Luau projector/hit caches
-// before input on that visible view is consumed. Keep the coherent order.
-//
-// `ahead` is the project's choice of throughput over that order (simulate_ahead,
-// docs/player-workers.md): the RAF accepts the ticks started by the previous one,
-// starts the next ticks and draws while a Worker runs them. A tick and a draw
-// then share no time, and input reaches the screen one RAF later. tick() is
-// called with the number of ticks due, as one command; workMs() is how long the
-// last one kept the Worker.
-// Ticks that now and then outlast a RAF would each lose a frame. From the first
-// that nearly does, the scheduler therefore keeps a tick in hand: one starts as
-// soon as the last is accepted, up to one step before its time, and its result
-// waits in `shown` (tick's third argument) until the accepted one is drawn.
-// That is one more RAF from input to screen, given back after LEAD_HOLD short
-// ticks. A display faster than the ticks keeps the plain order.
+// The legacy combined driver accepts a tick before it draws. The Web player
+// uses createPlaybackClocks below. It calls this driver with render:null, so
+// a wake is a simulation deadline and never waits for the display.
+// Worker lookahead batches due ticks. "shown" in the stepping protocol gates
+// acceptance until the previous wake finishes, independent of GPU completion.
 //
 // Late ticks are made up only as far as they fit: a wake runs as many as take
 // CATCH_UP_STEPS steps of time at the pace of the last ones, and one at least.
@@ -27,7 +16,7 @@ export function createAsyncScheduler({
  raf=cb=>requestAnimationFrame(cb),cancelRaf=id=>cancelAnimationFrame(id),
  visibilityTarget=globalThis.document,ahead=false,workMs=null,
 }={}){
- if(typeof tick!=='function'||typeof render!=='function')throw TypeError('async scheduler requires tick() and render()');
+ if(typeof tick!=='function'||(render!==null&&typeof render!=='function'))throw TypeError('async scheduler requires tick() and render()');
  if(!Number.isFinite(stepMs)||stepMs<=0)throw RangeError('stepMs must be positive');
  if(!Number.isInteger(maxCatchUpSteps)||maxCatchUpSteps<=0)throw RangeError('maxCatchUpSteps must be a positive integer');
  // RAF timestamps may be rounded to tenths of a millisecond. Retain any early
@@ -120,7 +109,8 @@ export function createAsyncScheduler({
      preparationReported=true;onPreparationEnd?.(tag,at,preparationStart,now(),steps,!started||hidden()||paused||token!==generation,stepMs,ticks);
     }
    }
-   if(started&&!hidden()&&token===generation){
+   if(!render&&!ahead&&steps>0)pace=(now()-preparationStart)/steps;
+   if(render&&started&&!hidden()&&token===generation){
     // The originating browser RAF timestamp survives awaits. Only this known
     // synchronous submission continuation contributes callback_sync_wall;
     // worker/job waits belong to preparation_wall, never sync CPU/wall work.
@@ -147,10 +137,72 @@ export function createAsyncScheduler({
   }
  }
  function visibility(){resetClock();cancelFrame();onVisibilityChange({visible:!hidden()});schedule();}
+ // A draw-only restart never admits a simulation tick, even for a single RAF.
+ function setMode(mode){
+  if(mode==='stopped'){if(started)stop();return;}
+  if(mode!=='draw'&&mode!=='play')throw RangeError('Unknown scheduler mode');
+  const hold=mode==='draw';
+  if(started&&paused===hold)return;
+  started=true;paused=hold;resetClock();
+  if(!attached){visibilityTarget?.addEventListener?.('visibilitychange',visibility);attached=true;}
+  schedule();
+ }
  return {
-  start(){if(started)return;started=true;paused=false;resetClock();if(!attached){visibilityTarget?.addEventListener?.('visibilitychange',visibility);attached=true;}schedule();},
-  pause(){paused=true;resetClock();},resume(){paused=false;resetClock();schedule();},stop,resetClock,
+  setMode,start(){if(!started)setMode('play');},
+  pause(){paused=true;resetClock();},resume(){paused=false;resetClock();schedule();},stop,resetClock(){resetClock();cancelFrame();schedule();},
   get totalDroppedSteps(){return dropped;},get busy(){return busy;},
   get wakeDiagnosticFailures(){return diagnosticFailures;},
  };
+}
+
+// A fixed simulation deadline and a display refresh are different clocks.
+// Either may run alone. The display never awaits a Worker or wakes the VM.
+// The shared stepping policy still bounds catch-up and serializes commands.
+export function createPlaybackClocks({
+  render,tick,canTick=null,onError=console.error,onRafEnd,stepMs=1000/60,now=()=>performance.now(),
+  raf=fn=>requestAnimationFrame(fn),cancelRaf=id=>cancelAnimationFrame(id),
+  schedule=(fn,ms)=>setTimeout(fn,ms),cancel=clearTimeout,...policy
+}){
+  let mode='stopped', displayId=null, deadline=null;
+  function wake(fn){
+    const start=now();
+    if(deadline===null)deadline=start+stepMs;
+    // Keep the phase across timer rounding. Missed deadlines are charged once
+    // by the step accumulator, never by a chain of zero-delay timers.
+    return schedule(()=>{
+      const at=now();
+      if(at>=deadline-.25) deadline+=stepMs*Math.max(1,1+Math.floor((at-deadline)/stepMs));
+      fn(at);
+    },Math.max(1,Math.ceil(deadline-start)));
+  }
+  function failure(error){setMode('stopped');onError(error);}
+  const admit=canTick?(...args)=>{if(canTick() && mode==='play')return tick(...args);}:tick;
+  const clock=createAsyncScheduler({...policy,tick:admit,render:null,now,stepMs,
+    visibilityTarget:null,onError:failure,raf:wake,cancelRaf:cancel});
+  function requestDisplay(){
+    if(displayId===null&&mode!=='stopped'&&render)displayId=raf(display);
+  }
+  function display(at){
+    displayId=null;
+    if(mode==='stopped')return;
+    const start=now();
+    try{
+      render(at,start,clock.busy,'scheduler_raf',stepMs);
+      onRafEnd?.(at,start,now(),clock.busy,stepMs,start);
+    }catch(error){failure(error);return;}
+    requestDisplay();
+  }
+  function setMode(next){
+    if(!['play','draw','stopped'].includes(next))throw RangeError('Unknown playback mode');
+    if(next===mode)return;
+    mode=next;deadline=null;
+    clock.setMode(mode==='play'?'play':'stopped');
+    if(mode==='stopped'&&displayId!==null){cancelRaf(displayId);displayId=null;}
+    requestDisplay();
+  }
+  return Object.freeze({setMode,stop:()=>setMode('stopped'),
+    resetClock(){deadline=null;clock.resetClock();},
+    get totalDroppedSteps(){return clock.totalDroppedSteps;},
+    get busy(){return clock.busy;},
+    get wakeDiagnosticFailures(){return clock.wakeDiagnosticFailures;}});
 }

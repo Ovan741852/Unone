@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createRenderWorld} from '../player/render-world.mjs';
+import {createRenderSurface} from '../player/render-surface.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -186,7 +188,7 @@ test('the player reads released pictures and deferred data twice from one backgr
  c.json=path=>path==='content/presentation.json'?{image_keep_bytes:1024,image_ahead:'order',fetch_keep_bytes:10}:json(path);
  let read,decoded=0;
  Object.assign(c,{fetchContentBytes,audio:null,metrics:{},performance,host:{},localStorage:{getItem:()=>null},canvas:{clientWidth:1,clientHeight:1},
-  fitStage(){},physicalViewport:()=>[1,1],readSafeArea:()=>null,createPresentationInterpolator(){},sessionSeed:()=>1,
+  fitStage(){},physicalViewport:()=>[1,1],readSafeArea:()=>null,createPresentationInterpolator(){},createRenderWorld,createRenderSurface,playback:{setSurfaceAvailable(){}},sessionSeed:()=>1,
   resizeStageViewport(){},renderExtensions(){},adoptStartupRenderer:()=>({}),disposeRenderer(){},createSpriteResourceHost:()=>({acceptSnapshot(){}}),
   createAudioPlayback:()=>null,simulatesAhead:()=>false,assetUrl:a=>c.document.baseURI+'content/'+a.source,
   createContentPacks:options=>createContentPacks({...options,fetchImpl:async url=>{requests.push(String(url));return new Response('abcde');}}),

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {PRESENTATION_POLICY} from './presentation-policy.mjs';
-import {prepareDesynchronizedWebGL} from '../renderer/webgl-desynchronized.js';
+import {prepareWebGL} from '../renderer/webgl-desynchronized.js';
 import {inspectHostSnapshot,resolveSystems,assembleHost,validateDependencies} from '../../scripts/web-export-host.mjs';
 
 const source=fs.readFileSync(new URL('../renderer/three.js',import.meta.url),'utf8');
@@ -13,12 +13,12 @@ const end=source.indexOf('  renderer.setPixelRatio(',begin);
 assert(begin>=0&&end>begin,'official renderer construction boundary');
 const construction=source.slice(begin,end).replace('export async function','async function')+'return {renderer,backend};\n}';
 
-async function construct({kind='three-webgl',desynchronized=false,gpuFailure=false}={}){
+async function construct({kind='three-webgl',desynchronized=false,gpuFailure=false,refuseAA=false}={}){
   const calls=[];
   class WebGLRenderer {constructor(options){calls.push({backend:'webgl',options});}}
   class WebGPURenderer {constructor(options){calls.push({backend:'webgpu',options});}async init(){if(gpuFailure)throw Error('adapter refused');}}
-  const canvas={getContext(kind,attributes){calls.push({backend:'precreated',kind,attributes});return {getContextAttributes:()=>attributes};}};
-  const context={PRESENTATION_POLICY,prepareDesynchronizedWebGL,navigator:{gpu:{}},
+  const canvas={getContext(kind,attributes){calls.push({backend:'precreated',kind,attributes});if(refuseAA&&attributes.antialias)return null;return {getContextAttributes:()=>attributes};}};
+  const context={PRESENTATION_POLICY,prepareWebGL:(...args)=>prepareWebGL(...args,async()=>{}),navigator:{gpu:{}},
     window:{matchMedia(){throw Error('must not query or replace OS motion preferences');}},
     LOCAL_THREE_URL:'webgl',LOCAL_THREE_WEBGPU_URL:'webgpu',
     loadThree:async name=>name==='webgpu'?{WebGPURenderer}:{WebGLRenderer},
@@ -40,18 +40,20 @@ test('official presentation policy is fixed and independent of system motion pre
   assert.match(page,/transition:opacity \.3s ease/);
 });
 
-test('actual WebGL and WebGPU constructor paths always request the shared high-performance hint',async()=>{
+test('ordinary WebGL and WebGPU starts request the shared high-performance hint',async()=>{
   for(const kind of ['three-webgl','three-webgpu']){
-    const {calls}=await construct({kind});assert.equal(calls.length,1);
-    assert.equal(calls[0].options.powerPreference,PRESENTATION_POLICY.powerPreference);
-    assert.equal(calls[0].options.antialias,true);assert.equal(calls[0].options.alpha,false);
+    const {calls}=await construct({kind});
+    assert.deepEqual(calls.map(c=>c.backend),kind==='three-webgl'?['precreated','webgl']:['webgpu']);
+    const {options}=calls.at(-1);
+    assert.equal(options.powerPreference,PRESENTATION_POLICY.powerPreference);
+    assert.equal(options.antialias,true);assert.equal(options.alpha,false);
   }
 });
 
 test('automatic WebGPU failure keeps the same high-performance policy on the WebGL fallback',async()=>{
   const {calls,result}=await construct({kind:'three',gpuFailure:true});
-  assert.deepEqual(calls.map(call=>call.backend),['webgpu','webgl']);assert.equal(result.backend,'webgl');
-  for(const call of calls)assert.equal(call.options.powerPreference,'high-performance');
+  assert.deepEqual(calls.map(call=>call.backend),['webgpu','precreated','webgl']);assert.equal(result.backend,'webgl');
+  for(const call of calls)assert.equal((call.options??call.attributes).powerPreference,'high-performance');
 });
 
 test('desynchronized context creation and the later renderer share one GPU preference',async()=>{
@@ -60,6 +62,14 @@ test('desynchronized context creation and the later renderer share one GPU prefe
   assert.equal(calls[0].attributes.powerPreference,'high-performance');
   assert.equal(calls[0].attributes.alpha,true,'Three internal context alpha semantics remain intact');
   assert.equal(calls[0].attributes.antialias,true);assert.equal(calls[0].attributes.desynchronized,true);
+});
+
+test('a refused WebGL context constructs Three only once with the lighter attributes',async()=>{
+  const {calls}=await construct({refuseAA:true});
+  assert.deepEqual(calls.map(c=>c.backend),['precreated','precreated','precreated','webgl']);
+  const {options}=calls.at(-1);
+  assert.equal(options.antialias,false);assert.equal(options.powerPreference,'default');
+  assert.equal(options.alpha,false);assert.equal('context' in options,false);
 });
 
 test('official export inventory contains the policy and has complete static module dependencies',()=>{

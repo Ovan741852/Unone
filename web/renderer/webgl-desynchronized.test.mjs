@@ -1,9 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
+import {prepareWebGL,prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
 import {createPlayerRenderer,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
 
-test('omitted and false retain standard Three context creation',()=>{
+test('the first successful request needs no retry, with or without the latency hint',async()=>{
+  for(const requested of [false,true]){
+    const calls=[];
+    const canvas={getContext(kind,attrs){calls.push(attrs);return {getContextAttributes:()=>attrs};}};
+    const result=await prepareWebGL(canvas,true,requested,()=>assert.fail('unexpected wait'));
+    assert.equal(result.fallback,false);assert.equal(calls.length,1);
+    assert.equal(calls[0].antialias,true);assert.equal(calls[0].desynchronized,requested||undefined);
+  }
+});
+
+test('a default adapter keeps antialiasing when a high performance adapter is unavailable',async()=>{
+  const getContext=(_,opts)=>opts.powerPreference==='default'?{}:null;
+  const out=await prepareWebGL({getContext},true,false,()=>assert.fail('unexpected wait'));
+  assert.deepEqual(out.options,{antialias:true,powerPreference:'default'});
+  assert.equal(out.fallback,false);
+});
+
+test('a refused latency hint keeps normal AA before one synchronized low-cost attempt',async()=>{
+  const calls=[],waits=[];
+  const canvas={getContext(kind,attrs){assert.equal(kind,'webgl2');calls.push(attrs);return calls.length===4?{}:null;}};
+  const result=await prepareWebGL(canvas,true,true,ms=>waits.push(ms));
+  assert.deepEqual(waits,[]);assert.equal(result.fallback,true);assert.equal(result.hint.precreated,false);
+  assert.deepEqual(calls[0],{...calls[1],desynchronized:true});
+  assert.deepEqual(calls[2],{...calls[1],powerPreference:'default'});
+  assert.deepEqual(calls[3],{...calls[2],antialias:false});
+  assert.deepEqual(result.options,{antialias:false,powerPreference:'default'});
+});
+
+test('permanent failure, missing WebGL 2 and unrelated exceptions stay bounded',async()=>{
+  for(const available of [true,false]){
+    let calls=0,waits=0;
+    const canvas={ownerDocument:{defaultView:{WebGL2RenderingContext:available?class {}:undefined}},getContext(){calls++;return null;}};
+    await assert.rejects(prepareWebGL(canvas,false,false,()=>waits++),{code:'WEBGL_CONTEXT_UNAVAILABLE'});
+    assert.equal(calls,available?3:1);assert.equal(waits,available?1:0);
+  }
+  const error=Error('unrelated');
+  await assert.rejects(prepareWebGL({getContext(){throw error;}},true,false,()=>assert.fail('unexpected wait')),e=>e===error);
+});
+
+test('omitted and false keep the desynchronized hint off',()=>{
   const canvas={getContext(){throw Error('must not request any context')}};
   for(const requested of [false,undefined]){
     assert.deepEqual(prepareDesynchronizedWebGL(canvas,false,requested),{requested:false,attempted:false,precreated:false});

@@ -113,6 +113,10 @@ pub(crate) const KTX2_FILES: &[&str] = &[
 
 pub(crate) const WEB_FILES: &[&str] = &[
     "player/main.js",
+    "player/playback-lifecycle.mjs",
+    "player/render-world.mjs",
+    "player/render-surface.mjs",
+    "shared/ui-input.mjs",
     "player/host.js",
     "renderer/three.js",
     "renderer/webgl-desynchronized.js",

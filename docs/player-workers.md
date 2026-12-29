@@ -8,30 +8,26 @@ only one simulation tick runs at a time. Hidden/pause time is not simulated late
 A simulation Worker is distinct from the optional compute Worker pool for Jobs.
 Production strips the developer panel/ABI; Job execution is runtime functionality.
 
-`simulate_ahead: true` (with `runtime_backend: "worker"`) lets the Worker run the
-next ticks while the page draws the current ones. By default a RAF waits for its
-ticks and then draws, so a tick and a draw must fit one frame together; ahead,
-each needs to fit on its own. Each RAF accepts the ticks started by the previous
-one, starts every tick now due as one command, and draws. The cost is one more
-frame between input and its picture, and a world coordinate taken from the pointer
-may come from a camera one frame newer than the picture. Simulation, input order
-and tick count stay the same. It
-suits a heavy scene whose tick plus draw exceed a frame; leave it off when both
-already fit, or when input must reach the screen as early as possible. Ordered
-physical input is not supported with it.
+The Web player uses two clocks. A deadline timer advances the simulation at
+its configured step. A display RAF samples the latest published frame and
+never waits for a running command. Several refreshes can reuse a frame, and
+several updates can finish before a refresh. A blocked main thread still
+delays both callbacks with the main-thread backend. Only the Worker backend
+runs simulation on another thread.
 
-Ticks that now and then outlast a frame would still lose one each. From the first
-tick that keeps the Worker longer than 80% of a step, the page therefore keeps one
-finished tick in hand: the next starts as soon as the last is accepted, so a long
-tick may borrow time from its short neighbours. That is one more frame from input
-to picture, and it ends after 120 shorter ticks in a row. It cannot help when the
-average tick is longer than a step.
+`createPlaybackClocks` owns scheduling. The host selects play, draw-only or
+stopped. The presentation lifecycle holds play during context loss, visibility
+changes, or replacement until a complete redraw. A browser intersection
+observer also suspends offscreen game canvases, where RAF may stop independently
+of timers. The host checks surface availability before each simulation command. A separate host pause survives
+the redraw. UI hit regions and the camera for pointer projection change only
+after successful presentation.
 
-When ticks run late, a RAF makes up as many as take two steps of time at the pace
-of the last ones, from one to five, in both orders. Ticks that take longer than a
-step cannot be made up at all, so the game runs slower for as long as they last
-and keeps showing a frame per tick. Five at a time would show a fifth of the
-frames for the same lateness.
+`simulate_ahead: true` (with `runtime_backend: "worker"`) batches the due
+ticks into one command and allows the Worker to prepare a tick early when
+work approaches a step. It can add input latency. Ordered physical input
+is unsupported in this mode. With either setting the scheduler bounds catch-up
+by recent tick cost and the step limit. A long pause never becomes a backlog.
 
 To compare in one export, open it with
 `?backend=worker&ahead=1` and `?backend=worker&ahead=0`, or `?backend=main`.

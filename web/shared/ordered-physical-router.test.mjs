@@ -11,11 +11,27 @@ function setup(routes={}){
  const styles=new Map();canvas.style={getPropertyValue:k=>styles.get(k)?.value??'',getPropertyPriority:k=>styles.get(k)?.priority??'',setProperty:(k,value,priority='')=>styles.set(k,{value,priority}),removeProperty:k=>styles.delete(k)};
  Object.assign(canvas,{width:400,height:200,getBoundingClientRect:()=>rect});win.devicePixelRatio=2;doc.hidden=false;doc.hasFocus=()=>true;
  const q=createOrderedPhysicalQueue({epoch:3}),calls=[];
- const router=createOrderedPhysicalRouter({canvas,window:win,document:doc,queue:q,nowUs:()=>++us,
+ const router=createOrderedPhysicalRouter({canvas,window:win,document:doc,queue:q,managePause:routes.managePause,nowUs:()=>++us,
   routePointer:(e,k,owner)=>{calls.push(k);return routes.pointer?.(e,k,canvas,owner)??owner??'game';},routeKey:e=>routes.key?.(e)??'game',routeWheel:e=>routes.wheel?.(e)??'game'});
  const rows=()=>q.lease().events;return{canvas,win,doc,q,router,calls,rows,setRect:r=>rect=r};
 }
 const pointer={pointerId:8,pointerType:'mouse',button:0,buttons:1,clientX:35,clientY:30,shiftKey:true};
+
+test('a host resume during a GPU pause admits network rows but no controls',()=>{
+ const {router,win,canvas,rows}=setup({managePause:false});
+ router.activate();router.setPaused(true);
+ win.emit('unone-host-resume');
+ canvas.emit('pointerdown',pointer);
+ win.emit('keydown',{code:'KeyA',location:0});
+ router.network('message',1,'latest');
+ assert.equal(router.report().admission,'suspended');
+ router.setPaused(false);
+ const events=rows();
+ assert.equal(events.some(e=>e.kind==='pointer'||e.kind==='key'),false);
+ assert.equal(events.at(-1).kind,'network');
+ assert.equal(events.at(-1).data,'latest');
+ router.dispose();
+});
 
 test('ordered canvas owns browser touch actions and restores only its own inline value',()=>{
  const s=setup();assert.equal(s.canvas.style.getPropertyValue('touch-action'),'none');

@@ -91,9 +91,10 @@ export async function createPlayerRenderer(canvas, options, presentation = {}, {
 // may own GPU resources; the host guarantees one teardown call per instance.
 export function createRendererDisposer() {
   const disposed = new WeakSet();
-  return renderer => {
+  return (renderer,keepSurface=false) => {
     if (!renderer || disposed.has(renderer)) return;
     disposed.add(renderer);
-    renderer.dispose();
+    if (keepSurface) renderer.dispose({keepSurface:true});
+    else renderer.dispose();
   };
 }

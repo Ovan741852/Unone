@@ -11,7 +11,11 @@ import {createHostInput,createRendererHostActions} from '../shared/host-input.js
 import {createLegacyPointerRouting,routeBrowserKey,routeBrowserPointer,createGamepadPolling} from '../shared/player-input.js';
 import {createOrderedPhysicalQueue} from '../shared/ordered-physical-queue.mjs';
 import {createOrderedPhysicalRouter} from '../shared/ordered-physical-router.mjs';
-import {createAsyncScheduler} from '../shared/async-scheduler.mjs';
+import {createRenderWorld} from './render-world.mjs';
+import {createRenderSurface} from './render-surface.mjs';
+import {createPresentedInput} from '../shared/ui-input.mjs';
+import {createPlaybackLifecycle} from './playback-lifecycle.mjs';
+import {createPlaybackClocks} from '../shared/async-scheduler.mjs';
 import {createRuntimeBackend} from '../shared/runtime-backend.mjs';
 import {createImageAhead} from '../shared/image-ahead.mjs';
 import {createImageFiles} from '../shared/image-files.mjs';
@@ -48,7 +52,8 @@ const gamepadInput=createGamepadPolling();
 // Game UI is drawn by the renderer's ui pass inside the WebGL frame; #ui-layer
 // only hosts the cursor overlay and the text-input/scroll DOM hosts.
 document.querySelector('#ui-layer').replaceChildren();
-const input=createHostInput(),uiRenderer=createCanvasUi(null,{getPresenter:()=>renderer?.ui??null,onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event),acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+const input=createHostInput(),uiInput=createPresentedInput({onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event)});
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>renderer?.ui??null,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');
@@ -67,7 +72,7 @@ const cursorHost=createUiCursorHost({target:canvas,layer:cursorCanvas,onError:fa
  if(!asset)throw Error(`UI_CURSOR_ASSET_MISSING: ${assetId}`);requireAssetEncoding(asset,'image');
  return loadCursorImage(new URL(`content/${asset.source}`,document.baseURI).href);
 }});
-let snapshot,renderer,scheduler,audio,backend,interpolator,presentationMemory=null,tickFlight=null,resourceHost=null,networkHost=null;
+let snapshot,renderer,scheduler,audio,backend,renderWorld,surface,tickFlight=null,resourceHost=null,networkHost=null;
 let bridgeMs=0,renderMs=0,renderCount=0,frozen=false,manualInput=null,lastStats=null,hasWorldPointer=false;
 let saved,key,projectPayload;
 // What the engine may recover from (presentation error_policy); null is strict.
@@ -116,13 +121,13 @@ const startupAbort=new AbortController();
 let packs=null;
 startupAbort.signal.addEventListener('abort',()=>{window.unonePackAbort?.abort();packs?.stop();},{once:true});
 const disposeRenderer=createRendererDisposer();
-function fail(error){/* DEVELOPER_FAIL */errors.fatal(error);profiler?.publish();disposePerformanceFeed();startupAbort.abort();cursorHost.dispose();textInputs.dispose();uiScroll.dispose();uiRenderer.dispose?.();if(orderedQueue&&!orderedQueue.report().fault)try{orderedQueue.terminate('PLAYER_FAILED: '+String(error?.message??error));}catch{}orderedRouter?.dispose();publishPhysical();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(cleanupError){console.error(cleanupError);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();/* PROFILE_ERROR */const message=String(error?.message??error);document.body.dataset.playerError=message;startupScreen.fail(message);console.error(error);}
+function fail(error){/* DEVELOPER_FAIL */errors.fatal(error);profiler?.publish();disposePerformanceFeed();startupAbort.abort();playback.dispose();cursorHost.dispose();textInputs.dispose();uiScroll.dispose();uiRenderer.dispose?.();if(orderedQueue&&!orderedQueue.report().fault)try{orderedQueue.terminate('PLAYER_FAILED: '+String(error?.message??error));}catch{}orderedRouter?.dispose();publishPhysical();uiInput.dispose();imageGroupHost?.close();try{surface?.close();}catch(cleanupError){console.error(cleanupError);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();/* PROFILE_ERROR */const message=String(error?.message??error);document.body.dataset.playerError=message;startupScreen.fail(message);console.error(error);}
 function publishPhysical(){if(!orderedRouter)return;metrics.physical_input=orderedRouter.report();document.body.dataset.playerPhysicalInput=JSON.stringify(metrics.physical_input);}
 function configurePhysical(){
  textInputs.setExternalInput(Boolean(physicalProfile));
  if(!physicalProfile)return;orderedRouter?.dispose();orderedQueue=createOrderedPhysicalQueue({epoch:++orderedEpoch});
- textInputs.suspend();input.releaseAll();uiRenderer.releaseAll();uiScroll.cancel();
- orderedRouter=createOrderedPhysicalRouter({canvas,queue:orderedQueue,onError:fail,
+ textInputs.suspend();input.releaseAll();uiInput.releaseAll();uiScroll.cancel();
+ orderedRouter=createOrderedPhysicalRouter({canvas,queue:orderedQueue,managePause:false,onError:fail,
   routePointer:(e,kind,owner)=>{if(owner==='engine_ui'){routeBrowserPointer(e,kind,{...browserPointer,ui:routeUi,primary(){},secondary(){},middle(){},cancel(){}});return owner;}if(owner==='host_ui')return owner;
    let owned=false;routeBrowserPointer(e,kind,{...browserPointer,ui:owner==='game'?()=>false:(event,phase)=>{owned=routeUi(event,phase);return owned;}});return owned?'engine_ui':'game';},
   routeKey:(e,state,owner)=>{if(owner==='host_ui')return owner;if(owner==='engine_ui'){if(!textInputs.routeKey(e,state==='down')&&state==='down')uiScroll.routeKey(e);return owner;}if(e.target?.dataset?.unoneTextInput===undefined&&e.target?.closest?.('input,textarea,select,[contenteditable=true],#unone-developer'))return 'host_ui';
@@ -193,11 +198,12 @@ function sendViewport(){
 function viewportChanged(){fitStage();followPixelRatio();if(!snapshot||!backend||startupAbort.signal.aborted)return;if(!viewportQueued){viewportQueued=true;requestAnimationFrame(sendViewport);}}
 function resizeStageViewport(){fitStage();followPixelRatio();return sendViewport();}
 // `superseded`: a later tick of the same command already replaced this one's packed bytes, so it is not interpolated.
-function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(reset)interpolator?.reset();if(!superseded)interpolator?.accept(snapshot,b=>backend.memory(b));}
+function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(!superseded)renderWorld.publish(value,batch=>backend.memory(batch),{reset,newSession});}
 // Each load or restart starts a new session seed; ?seed= reproduces a reported one.
 function sessionSeed(){const {seed,source}=playerSeed(location.search);metrics.seed=seed;metrics.seed_source=source;document.body.dataset.playerSeed=seed;return seed;}
 function persistSave(){const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}}
 function draw(rafTime=null,rafStart=null,inFlight=false,drawSource='manual',budgetMs=1000/60){
+ if(!playback.canDraw)return;
  if(!profiler)return drawFrame(null,rafTime,rafStart,inFlight,drawSource,budgetMs);
  const source=profiler.sourceOf(snapshot),pd=profiler.begin('draw',{source_command:source,snapshot_frame:snapshot?.world?.frame??null,redraw:source!==null&&source===profileLastSource,paused:frozen});
  profileLastSource=source;
@@ -208,21 +214,27 @@ function draw(rafTime=null,rafStart=null,inFlight=false,drawSource='manual',budg
 function drawFrame(pd,rafTime,rafStart,inFlight,drawSource,budgetMs){
  const startedAt=Number.isFinite(rafStart)?rafStart:performance.now();
  playerCompletion.attempt();
- try{return submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs);}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
+ try{return surface.submit(frozen||playback.needsFrame,(target,frame)=>submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame));}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
 }
-function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs){
- const began=performance.now(),display=interpolator?.sample({snap:frozen})??{snapshot};presentationMemory=display.memory;
+function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame){
+ const token=playback.generation;
+ const began=performance.now();
  if(pd)profiler.mark(pd,'interpolation_sample');
  // The loading page still covers these: nothing on screen has to keep moving.
  const drawOptions=drawSource==='startup'?{paced:false}:undefined;
- const outcome=pd?profiler.within(pd,'renderer_draw',()=>renderer.draw(display.snapshot,drawOptions)):renderer.draw(display.snapshot,drawOptions);
+ const outcome=pd?profiler.within(pd,'renderer_draw',()=>target.draw(frame,drawOptions)):target.draw(frame,drawOptions);
  resourceHost?.collect();
-  const uiOutcome=renderUi(snapshot,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});renderer.drawOverlay?.(snapshot);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
- const cursorOutcome=cursorHost.update(snapshot.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
- const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,display.snapshot?.world?.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
- if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[canvas.width,canvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:interpolator.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
+  const uiOutcome=renderUi(frame,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});target.drawOverlay?.(frame);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
+ const cursorOutcome=cursorHost.update(frame.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
+ const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,frame.world.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
+ // The raw loss bit can change during submission, before DOM events arrive.
+ if(combined.status==='completed'&&renderer.isPresentationAvailable?.()!==false&&token===playback.generation){
+  uiInput.commit(frame);
+  playback.presented(token,combined.status);
+ }
+ if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[canvas.width,canvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:renderWorld.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
  // Diagnostics attributes are rewritten only when they change: a write is a DOM mutation.
- const frameText=String(snapshot.world.frame);if(document.body.dataset.playerFrame!==frameText)document.body.dataset.playerFrame=frameText;
+ const frameText=String(frame.world.frame);if(document.body.dataset.playerFrame!==frameText)document.body.dataset.playerFrame=frameText;
  orderedRouter?.syncViewport();publishPhysical();
  if(pd)profiler.mark(pd,'host_publish');
  /* PROFILE_FRAME */
@@ -246,7 +258,7 @@ function tickInput(first){
  // The camera may follow a moving entity while the physical mouse stays still.
  // Reproject the consumed screen sample, preserving queued down/up edges and
  // leaving developer-supplied world coordinates untouched.
- if(browserInput&&hasWorldPointer)frame.pointer={...frame.pointer,position:projectScreenPointer(canvas,frame.pointer.screen_position,snapshot)};
+ if(browserInput&&hasWorldPointer)frame.pointer={...frame.pointer,position:projectScreenPointer(canvas,frame.pointer.screen_position,uiInput.view)};
  if(orderedQueue){if(!browserInput)throw Error('INPUT_PHYSICAL_MANUAL_UNSUPPORTED: ordered ingress owns the tick batch');frame.physical=orderedQueue.lease();}
  const resourceInput=first?resourceHost?.leaseInput(frame,{live:browserInput}):null;if(resourceInput)frame=resourceInput.frame;
  const groupInput=first?imageGroupHost?.leaseInput(frame,{live:browserInput}):null;if(groupInput)frame=groupInput.frame;
@@ -283,10 +295,13 @@ async function advanceFrame(pu,presenting,count=1,shown){
 }
 // A tick request while one is in flight shares it; profiling records that request as coalesced.
 function tickOnce(presenting,count,shown){if(tickFlight){if(profiler)profiler.record('update_request','coalesced',{joined:profileFlight});return tickFlight;}tickFlight=advance(presenting,count,shown).finally(()=>{tickFlight=null;});return tickFlight;}
-async function setPaused(value){frozen=value;orderedRouter?.setPaused(value);publishPhysical();manualInput=null;textInputs.suspend();uiScroll.cancel();uiRenderer.releaseAll();input.releaseAll();releaseLegacyPointer();if(value){scheduler?.pause();await tickFlight;interpolator.reset();interpolator.accept(snapshot,b=>backend.memory(b));}else scheduler?.resume();}
+async function setPaused(value){
+ frozen=value;playback.setFrozen(value);
+ if(value){await tickFlight;renderWorld.snap();}
+}
 async function coreRequest(request){const value=await backend.request({kind:'developer',request});if(value.observation)acceptSnapshot(value.observation,{reset:request.method==='invoke'});return value;}
 async function setTransport(mode){const value=await backend.request({kind:'transport',mode});acceptSnapshot(value,{reset:true});}
-async function restart(){errors.reset();const wasPaused=frozen;await setPaused(true);projectPayload=withCatalog(await json('content/project.json'),uiAssetManifest);stageDisplay=projectPayload.config?.display??null;fitStage();projectPayload.viewport_aspect=canvas.clientWidth/canvas.clientHeight;projectPayload.viewport_size=physicalViewport();sentViewport=projectPayload.viewport_size;projectPayload.viewport_safe_area=sentSafeArea=readSafeArea()??[0,0,0,0];projectPayload.restored_save=JSON.parse(saved??'null');if(errorPolicy)projectPayload.error_policy=errorPolicy;if(imageGroupHost)projectPayload.image_group_host=true;const preparation=await imageAssets.prepareScene(projectPayload.scene);if(startupAbort.signal.aborted)throw startupCancelled();assertRequiredImagePreparation(imagePreloadPlan,preparation);acceptSnapshot(await backend.request({kind:'load',payload:projectPayload,contentBaseURL:new URL('content/',document.baseURI).href,seed:sessionSeed(),data:await dataAssets(projectPayload)}),{reset:true,newSession:true});await resizeStageViewport();configurePhysical();orderedRouter?.activate();orderedRouter?.setPaused(wasPaused);audio?.reset();audio?.sync(snapshot.world);scheduler.resetClock();draw();persistSave();await setPaused(wasPaused);}
+async function restart(){errors.reset();const wasPaused=frozen;await setPaused(true);projectPayload=withCatalog(await json('content/project.json'),uiAssetManifest);stageDisplay=projectPayload.config?.display??null;fitStage();projectPayload.viewport_aspect=canvas.clientWidth/canvas.clientHeight;projectPayload.viewport_size=physicalViewport();sentViewport=projectPayload.viewport_size;projectPayload.viewport_safe_area=sentSafeArea=readSafeArea()??[0,0,0,0];projectPayload.restored_save=JSON.parse(saved??'null');if(errorPolicy)projectPayload.error_policy=errorPolicy;if(imageGroupHost)projectPayload.image_group_host=true;const preparation=await imageAssets.prepareScene(projectPayload.scene);if(startupAbort.signal.aborted)throw startupCancelled();assertRequiredImagePreparation(imagePreloadPlan,preparation);acceptSnapshot(await backend.request({kind:'load',payload:projectPayload,contentBaseURL:new URL('content/',document.baseURI).href,seed:sessionSeed(),data:await dataAssets(projectPayload)}),{reset:true,newSession:true});await resizeStageViewport();configurePhysical();orderedRouter?.activate();orderedRouter?.setPaused(!playback.canPlay);audio?.reset();audio?.sync(snapshot.world);scheduler.resetClock();draw();persistSave();await setPaused(wasPaused);}
 async function finishStartup(presentation,kind){
  if(startupAbort.signal.aborted)throw startupCancelled();
  startupScreen.start('present');
@@ -316,14 +331,18 @@ async function finishStartup(presentation,kind){
  if(startupAbort.signal.aborted)throw startupCancelled();
  if(sample().state!=='presented')return false;
  assertRasterReady(metrics.raster,renderCount);persistSave();orderedRouter?.activate();publishPhysical();metrics.first_presented_ms=performance.now()-window.playerBoot;metrics.backend=kind;metrics.resources=performance.getEntriesByType('resource').map(r=>({path:new URL(r.name).pathname,transfer_bytes:r.transferSize,encoded_bytes:r.encodedBodySize,duration_ms:r.duration}));document.body.dataset.playerMetrics=JSON.stringify(metrics);console.info('UNONE_PLAYER_READY '+JSON.stringify({...metrics,resources:metrics.resources.length}));startupScreen.ready();
- scheduler=createAsyncScheduler({/* PROFILE_WAKE */ahead:metrics.simulate_ahead===true,tick:(presenting,count,shown)=>frozen?undefined:tickOnce(presenting,count,shown),workMs:()=>{const {execute_ms,pack_ms}=backend.report();return execute_ms+pack_ms;},render:draw,onError:fail,
+ scheduler=createPlaybackClocks({/* PROFILE_WAKE */ahead:metrics.simulate_ahead===true,tick:tickOnce,
+  // Probe the raw context before admitting a command, even if no RAF or
+  // DOM contextlost event has run since the previous deadline.
+  canTick:()=>!!renderer && renderer.isPresentationAvailable?.()!==false,
+  workMs:()=>{const {execute_ms,pack_ms}=backend.report();return execute_ms+pack_ms;},render:draw,onError:fail,
   onWakeDiagnostic:profiler?recordSchedulerWake:null,
   onRafEnd:(at,start,end,flight,budget,wake)=>{host.drawn?.();playerCompletion.rafEnd(at,start,end,flight,budget,wake);if(performanceFeed)publishPerformanceFeed();},onPreparationStart:()=>playerCompletion.epoch(),
   onPreparationEnd:(tag,at,start,end,steps,cancelled,budget,ticks)=>playerCompletion.preparationEnd(tag,at,start,end,steps,cancelled,budget,ticks),
-  onVisibilityChange:({visible})=>{textInputs.suspend();uiScroll.cancel();uiRenderer.releaseAll();input.releaseAll();releaseLegacyPointer();audio?.setVisibility(visible);}});
+  visibilityTarget:null}); // Playback owns visibility even when RAF is stopped.
  /* DEVELOPER_CONNECT */
  if(performanceFeed)publishPerformanceFeed();
- playerPhase='runtime';scheduler.start();
+ playerPhase='runtime';playback.start();
 
  // A pixel ratio change with no new window size (another monitor) fires no resize event: watch the
  // current resolution, and watch again for the next one after each change.
@@ -389,7 +408,10 @@ async function start(){
  const profileOptions=playerProfileOptions(location.search);
  if(profileOptions){profiler=createPlayerProfiler({limit:profileOptions.limit,publishTarget:document.body});document.body.dataset.playerProfileEnabled='1';
   uiRenderer.setAssetObserver(attrs=>profiler.record('ui_asset','ok',attrs));
-  window.unonePlayerProfile=Object.freeze({report:()=>packs?{...profiler.report(),packs:packs.report()}:profiler.report(),clear:()=>profiler.clear(),publish:()=>profiler.publish()});}
+  window.unonePlayerProfile=Object.freeze({rebuildRenderer(){
+   if(playerPhase!=='runtime'||metrics.renderer_mode!=='official'||startupAbort.signal.aborted)throw Error('RENDER_SURFACE_NOT_READY');
+   return surface.rebuild().catch(error=>{if(error?.name!=='AbortError')fail(error);throw error;});
+  },report:()=>packs?{...profiler.report(),packs:packs.report()}:profiler.report(),clear:()=>profiler.clear(),publish:()=>profiler.publish()});}
  const early=globalThis.unoneContent;
  const hasStart=!!early?.['content/packs/start.bin'];
  const packing=early?.['content/packs.json']?.then(r=>r.ok?r.json():null).catch(()=>null);
@@ -465,16 +487,28 @@ async function start(){
  project.viewport_size=physicalViewport();sentViewport=project.viewport_size;project.viewport_safe_area=sentSafeArea=readSafeArea()??[0,0,0,0];
  if(errorPolicy)project.error_policy=errorPolicy;
  if(imageGroupHost)project.image_group_host=true;
- interpolator=createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]});
+ renderWorld=createRenderWorld(createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]}));
  const data=await dataLoad;if(startupAbort.signal.aborted){backend.close();throw startupCancelled();}
  startupScreen.start('game');if(!everyFile)imageAssets.startAheadEarly();
  acceptSnapshot(await backend.request({kind:'load',payload:project,contentBaseURL:new URL('content/',document.baseURI).href,seed:sessionSeed(),data}),{reset:true,newSession:true});
  await resizeStageViewport();
  startupScreen.complete('game');startupScreen.start('renderer');
  const renderPasses=await renderExtensions(presentation.render_extensions);
- renderer=await adoptStartupRenderer(()=>createPlayerRenderer(canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>!startupAbort.signal.aborted})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),onRasterState:raster=>publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory:batch=>presentationMemory?.(batch)??backend.memory(batch),getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:startupAbort.signal,dispose:disposeRenderer});
- appliedPixelRatio=renderer.pixelRatio?.()??null;
- resourceHost=createSpriteResourceHost(renderer);resourceHost.acceptSnapshot(snapshot);
+ surface=createRenderSurface({
+  createReader:renderWorld.createReader,
+  available:playback.setSurfaceAvailable,
+  dispose:disposeRenderer,
+  attach:next=>{
+   renderer=next;
+   appliedPixelRatio=renderer.pixelRatio?.()??null;
+   uiRenderer.invalidatePresenter?.();
+   resourceHost=createSpriteResourceHost(renderer);
+   resourceHost.acceptSnapshot(snapshot);
+  },
+  detach:()=>{renderer=null;resourceHost?.close();resourceHost=null;},
+  create:(instanceMemory,onSurfaceChange,current)=>adoptStartupRenderer(()=>createPlayerRenderer(canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:startupAbort.signal,dispose:disposeRenderer})
+ });
+ await surface.start();
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;
  startupScreen.complete('renderer');
  // The game is ready to run and waits here for the last of its files.
@@ -496,24 +530,63 @@ async function start(){
 // had, kept on the canvas (these functions also run on their own), so a release still lands as a release where the
 // gesture was; before any box there is no position to give.
 function pointer(event,down,kind){const sample=pointerSample(event,down);if(!sample)return;input.updatePointer(sample,kind);hasWorldPointer=true;}
-function pointerSample(event,down){if(!snapshot)return null;const now=canvas.getBoundingClientRect(),sized=now.width>0&&now.height>0,rect=sized?(canvas.unoneSizedBox=now):canvas.unoneSizedBox;if(!rect)return null;const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height,screen={x:x*100,y:(1-y)*100};return {position:sized?worldFromPointer(canvas,event,snapshot):projectScreenPointer(canvas,screen,snapshot),screen_position:screen,down};}
+function pointerSample(event,down){const view=uiInput.view;if(!view)return null;const now=canvas.getBoundingClientRect(),sized=now.width>0&&now.height>0,rect=sized?(canvas.unoneSizedBox=now):canvas.unoneSizedBox;if(!rect)return null;const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height,screen={x:x*100,y:(1-y)*100};return {position:sized?worldFromPointer(canvas,event,view):projectScreenPointer(canvas,screen,view),screen_position:screen,down};}
 function secondaryPointer(event,down){const sample=pointerSample(event,input.pointer.down);if(!sample)return;input.queueScreenAction('MouseRight',down,sample);hasWorldPointer=true;}
 function middlePointer(event,down){const sample=pointerSample(event,input.pointer.down);if(!sample)return;input.queueScreenAction('MouseMiddle',down,sample);input.updatePointer(sample,'move');hasWorldPointer=true;}
-function routeUi(e,kind){const now=canvas.getBoundingClientRect(),r=now.width>0&&now.height>0?(canvas.unoneSizedBox=now):canvas.unoneSizedBox;if(!r)return false;const x=(e.clientX-r.left)/r.width*100,y=100-(e.clientY-r.top)/r.height*100,hit=uiRenderer.hitTest(x,y);return textInputs.pointer(e,kind,hit)||uiScroll.pointer(e,kind,hit)||uiRenderer.pointer({kind,pointerId:e.pointerId,x,y,share:phase=>phase==='cancel'?input.releasePointer():pointer(e,phase!=='up',phase==='move'?'move':'edge')});}
+function routeUi(e,kind){const now=canvas.getBoundingClientRect(),r=now.width>0&&now.height>0?(canvas.unoneSizedBox=now):canvas.unoneSizedBox;if(!r)return false;const x=(e.clientX-r.left)/r.width*100,y=100-(e.clientY-r.top)/r.height*100,hit=uiInput.hitTest(x,y);return textInputs.pointer(e,kind,hit)||uiScroll.pointer(e,kind,hit)||uiInput.pointer({kind,pointerId:e.pointerId,x,y,share:phase=>phase==='cancel'?input.releasePointer():pointer(e,phase!=='up',phase==='move'?'move':'edge')});}
 const browserPointer={capture:id=>canvas.setPointerCapture(id),unlock:()=>audio?.unlock(),ui:routeUi,primary:pointer,secondary:secondaryPointer,middle:middlePointer,cancel(){input.releasePointer();input.releaseScreenActions();}};
 // Without the ordered router a primary button held across input.releaseAll() needs a fresh pointerdown.
 const legacyPointer=createLegacyPointerRouting(canvas,browserPointer);
 function releaseLegacyPointer(){if(!orderedRouter)legacyPointer.release();}
-canvas.addEventListener('pointerdown',e=>{if(!orderedRouter)legacyPointer.route(e,'down');});
-canvas.addEventListener('pointermove',e=>{if(!orderedRouter)legacyPointer.route(e,'move');});canvas.addEventListener('pointerup',e=>{if(!orderedRouter)legacyPointer.route(e,'up');});canvas.addEventListener('pointercancel',e=>{if(!orderedRouter)legacyPointer.route(e,'cancel');});
+canvas.addEventListener('pointerdown',e=>{if(!orderedRouter&&playback.canPlay)legacyPointer.route(e,'down');});
+canvas.addEventListener('pointermove',e=>{if(!orderedRouter&&playback.canPlay)legacyPointer.route(e,'move');});canvas.addEventListener('pointerup',e=>{if(!orderedRouter&&playback.canPlay)legacyPointer.route(e,'up');});canvas.addEventListener('pointercancel',e=>{if(!orderedRouter&&playback.canPlay)legacyPointer.route(e,'cancel');});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-window.addEventListener('keydown',e=>{if(!orderedRouter&&!textInputs.routeKey(e,true))routeBrowserKey(input,e,true);});window.addEventListener('keyup',e=>{if(!orderedRouter&&!textInputs.routeKey(e,false))routeBrowserKey(input,e,false);});window.addEventListener('blur',()=>{textInputs.suspend();uiRenderer.releaseAll();input.releaseAll();releaseLegacyPointer();});
-window.addEventListener('unone-host-pause',()=>{textInputs.suspend();uiScroll.cancel();uiRenderer.releaseAll();input.releaseAll();releaseLegacyPointer();scheduler?.pause();audio?.setVisibility(false);});window.addEventListener('unone-host-resume',()=>{if(!frozen)scheduler?.resume();audio?.setVisibility(true);});
+window.addEventListener('keydown',e=>{if(!orderedRouter&&playback.canPlay&&!textInputs.routeKey(e,true))routeBrowserKey(input,e,true);});window.addEventListener('keyup',e=>{if(!orderedRouter&&playback.canPlay&&!textInputs.routeKey(e,false))routeBrowserKey(input,e,false);});window.addEventListener('blur',()=>{textInputs.suspend();uiInput.releaseAll();input.releaseAll();releaseLegacyPointer();});
+function releaseControls(){
+ manualInput=null;textInputs.suspend();uiScroll.cancel();uiInput.releaseAll();input.releaseAll();releaseLegacyPointer();
+}
+const playback=createPlaybackLifecycle({
+ visible:!document.hidden,
+ setMode:mode=>scheduler.setMode(mode),
+ setInteractive:(active,initial)=>{
+  if(!initial)releaseControls();
+  orderedRouter?.setPaused(!active);
+  publishPhysical();
+  audio?.setVisibility(active);
+  // A game can neutralize its own room input and request a fresh snapshot.
+  // The engine neither invents network packets nor disconnects the room.
+  window.dispatchEvent(new CustomEvent('unone-playback-change',{detail:{active}}));
+ },
+ refreshViewport:viewportChanged,
+});
+const lifetime={signal:startupAbort.signal};
+window.addEventListener('unone-host-pause',()=>playback.setHostPaused(true),lifetime);
+window.addEventListener('unone-host-resume',()=>playback.setHostPaused(false),lifetime);
+// An offscreen cross-origin frame can lose RAF while its timers still fire.
+let inView=true;
+function updateVisibility(){playback.setVisible(inView&&!document.hidden);}
+if(typeof IntersectionObserver==='function'){
+ const observer=new IntersectionObserver(entries=>{
+  inView=entries[entries.length-1].isIntersecting;
+  updateVisibility();
+ });
+ observer.observe(canvas);
+ startupAbort.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+}
+document.addEventListener('visibilitychange',updateVisibility,lifetime);
+window.addEventListener('pageshow',event=>{
+ if(!event.persisted)return;
+ updateVisibility();
+ playback.setCached(false);
+},lifetime);
 window.addEventListener('resize',()=>viewportChanged());
 window.addEventListener('orientationchange',viewportChanged);
 window.visualViewport?.addEventListener('resize',viewportChanged);
-window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
-window.addEventListener('pagehide',()=>{removeAssetGroupsAccessor();removePerformanceAccessor();removeImageFitAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();scheduler?.stop();resourceHost?.close();imageGroupHost?.close();try{disposeRenderer(renderer);}catch(error){console.error(error);}imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});
+window.addEventListener('pagehide',event=>{
+ if(event.persisted){playback.setCached(true);return;}
+ playback.dispose();
+ removeAssetGroupsAccessor();removePerformanceAccessor();removeImageFitAccessor();disposePerformanceFeed();recovery.dispose();errors.dispose();startupAbort.abort();orderedRouter?.dispose();textInputs.dispose();uiScroll.dispose();cursorHost.dispose();uiRenderer.dispose?.();uiInput.dispose();imageGroupHost?.close();try{surface?.close();}catch(error){console.error(error);}
+ imageAssets?.dispose();const retiringAudio=audio;audio=null;retiringAudio?.dispose();backend?.close();});
 canvas.addEventListener('lostpointercapture',e=>{legacyPointer.lostCapture(e.pointerId);if(!orderedRouter)routeUi(e,'cancel');});
 // A browser's own words for a request that got no answer (Chrome, Safari, Firefox); the runtime's loader wraps them.
 const lineBroke=error=>/failed to fetch|load failed|networkerror/i.test(String(error?.message??error));

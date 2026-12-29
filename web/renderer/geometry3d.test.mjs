@@ -183,6 +183,7 @@ test('active samplers track source updates and retire once on context loss',()=>
   const retired=new Set(),textures=[];
   // The renderer supplies geometry, material and each distinct owned sampler.
   renderer.contextLost(value=>{assert.ok(!retired.has(value));retired.add(value);if(value.isTexture)textures.push(value);});
+  for(const item of scene.children)if(item.isInstancedMesh)assert.ok(retired.has(item),'instance buffers must retire with their geometry');
   assert.equal(textures.length,2);
   const versions=textures.map(t=>t.version);
   source.image={width:4,height:4};source.needsUpdate=true;

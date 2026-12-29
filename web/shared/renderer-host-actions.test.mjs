@@ -17,6 +17,23 @@ test('custom renderer bit packets reach one fixed tick without impersonating phy
  frame=input.consumeFrame();assert.deepEqual(Object.keys(frame.actions).sort(),['HPPacketBit20','HPPacketBit8','HPReady']);
  input.releaseAll();assert.deepEqual(input.consumeFrame().actions,{});
 });
+test('a paused game admits only the latest room state and no button edges',()=>{
+ let playing=false,live=true;
+ const input=createHostInput(),actions=createRendererHostActions(input,{isActive:()=>live,isInteractive:()=>playing});
+ assert.equal(actions.pulse('Boost'),false);
+ assert.equal(actions.transition('Drift',true),false);
+ assert.equal(actions.setHeld('Left',true),false);
+ assert.equal(actions.sendData('race',{step:12}),true);
+ assert.equal(actions.sendData('race',{step:57}),true);
+ input.releaseAll();playing=true;
+ const frame=input.consumeFrame();
+ assert.deepEqual(frame.actions,{});
+ assert.deepEqual(JSON.parse(frame.host_data.race),{step:57});
+ assert.equal(actions.pulse('Boost'),true);
+ live=false;
+ assert.equal(actions.sendData('race',{step:58}),false);
+ assert.equal(actions.setHeld('Left',true),false);
+});
 test('custom button pulses last one tick and named holds survive ticks',()=>{
  const input=createHostInput(),actions=createRendererHostActions(input);assert(Object.isFrozen(actions));
  actions.pulse('Shoot');actions.setHeld('FishConnected',true);

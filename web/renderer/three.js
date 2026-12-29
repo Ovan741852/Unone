@@ -30,7 +30,7 @@ import {createParticleOverlay} from './particle-overlay.js';
 import {particleLayers} from '../shared/particle-rows.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
-import {prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
+import {prepareWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
 import {parseProjectedRaster,assertRasterBackend,assertRasterProfile,assertRasterSnapshot} from './projected-raster-policy.js';
 import {createRasterCapability} from './projected-raster-capability.js';
 import {createProjectedRasterPass} from './projected-raster.js';
@@ -99,6 +99,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   if(options.getImageAssets!==undefined&&typeof options.getImageAssets!=='function')throw Error('IMAGE_ASSET_PROVIDER_INVALID: getImageAssets must be a function');
   const antialias=normalizeAntialias(options.antialias);
   const desynchronized=normalizeWebglDesynchronized(options.webglDesynchronized);
+  let webglFallback=false;
   let desynchronizedPreparation={requested:desynchronized,attempted:false,precreated:false};
   const rasterPolicy=parseProjectedRaster(options.projectedRaster),checkedRaster=rasterPolicy.requested==='upper_left_checked';
   const frameProfile=parseFrameProfile(options.projectedMaterialProfile);let framePublication=null,framePublicationIdentity=null;
@@ -127,8 +128,10 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
   if (!renderer) {
-    desynchronizedPreparation=prepareDesynchronizedWebGL(canvas,antialias,desynchronized);
-    renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false, powerPreference: PRESENTATION_POLICY.powerPreference });
+    const startup=await prepareWebGL(canvas,antialias,desynchronized);
+    desynchronizedPreparation=startup.hint;
+    webglFallback=startup.fallback;
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: false, ...startup.options });
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -143,12 +146,13 @@ export async function createThreeRenderer(canvas, options = {}) {
   const linkLoss=createLinkLossGuard({canvas,onChange:()=>{startupPresentation?.changed();for(const notify of [...presentationListeners])notify();}});
   renderer.info.autoReset=false;
   const contextAntialias=renderer.getContext?.()?.getContextAttributes?.()?.antialias;
-  const raster=Object.freeze({antialias_requested:antialias,context_antialias:typeof contextAntialias==='boolean'?contextAntialias:null,
+  const raster=Object.freeze({webgl_fallback:webglFallback,antialias_requested:antialias,context_antialias:typeof contextAntialias==='boolean'?contextAntialias:null,
     scope:'default_framebuffer',reconfigure:'relaunch',offscreen_antialias:'not_configured'});
   const bloom=backend==='webgl'?createBloom(THREE,renderer,options.postprocessing):null;
-  bloom?.setEnabled(options.bloom??false);
-  bloom?.setAO(options.ao??false);
-  let bloomEnabled=options.bloom??false,aoEnabled=options.ao??false;
+  // Preserve explicit render pipelines and checked raster requirements.
+  let bloomEnabled=webglFallback&&!checkedRaster?false:(options.bloom??false),aoEnabled=options.ao??false;
+  bloom?.setEnabled(bloomEnabled);
+  bloom?.setAO(aoEnabled);
   // Extension pass kinds a host registered (render_extensions), and one
   // instance per declared pass id, created on first use.
   const passKinds=options.renderPasses??{};
@@ -264,8 +268,10 @@ export async function createThreeRenderer(canvas, options = {}) {
     const valid=rasterCapability.ensure({width:size.x,height:size.y,dpr:renderer.getPixelRatio()});
     return rasterAvailable()&&valid;
   }
-  function rasterLost(){
+  function rasterLost(event){
+    event?.preventDefault?.();
     if(['lost','failed','disposed'].includes(rasterCapability.metrics().status))return;
+    options.onSurfaceChange?.(false);
     spriteResources?.contextLost();retireWorldGpuBindings();ui?.contextLost();particleOverlay?.contextLost();
     projected.clear();uiImageBatchPrefix.clear();frameDraws?.clear();framePass?.contextLost?.();rasterPass?.contextLost?.();framePass?.invalidate();rasterPass?.invalidate();rasterCapability.lost();
     profile?.record('context','lost',{context_epoch:rasterCapability.metrics().context_epoch});
@@ -273,7 +279,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   function rasterRestored(){
     if(rasterCapability.metrics().status!=='lost')return;
     projected.clear();uiImageBatchPrefix.clear();frameDraws?.clear();framePass?.invalidate();rasterPass?.invalidate();rasterCapability.restored();
-    spriteResources?.contextRestored();profile?.record('context','restored',{context_epoch:rasterCapability.metrics().context_epoch});
+    spriteResources?.contextRestored();options.onSurfaceChange?.(true);profile?.record('context','restored',{context_epoch:rasterCapability.metrics().context_epoch});
   }
   function rasterAvailable(){
     // A program that failed to link with empty logs opens a wait for the loss
@@ -699,7 +705,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
 
-  function dispose() {
+  function dispose(keepSurface=false) {
     spriteResources?.dispose();linkLoss.dispose();presentationListeners.clear();
     canvas.removeEventListener('webglcontextlost',rasterLost);canvas.removeEventListener('webglcontextrestored',rasterRestored);
     rasterCapability.dispose();startupPresentation?.dispose();rasterPass?.dispose();framePass?.dispose();clearRecovery?.dispose();uiImageBatchPrefix.dispose();ui?.dispose();particleOverlay?.dispose();stager?.close();
@@ -718,6 +724,19 @@ export async function createThreeRenderer(canvas, options = {}) {
     records.clear();
     geometry.dispose();
     window.removeEventListener("resize", resize);
+    if(keepSurface && backend==='webgl'){
+      // A fresh Three instance allocates its 3D fallback textures immediately.
+      // A previous DOM upload can leave WebGL unpack flags illegal for 3D data.
+      const gl=renderer.getContext();
+      if(!gl.isContextLost()){
+        renderer.resetState?.();
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+        for(const key of [gl.UNPACK_ROW_LENGTH,gl.UNPACK_IMAGE_HEIGHT,gl.UNPACK_SKIP_ROWS,gl.UNPACK_SKIP_PIXELS,gl.UNPACK_SKIP_IMAGES])gl.pixelStorei(key,0);
+      }
+    }
     renderer.dispose?.();
   }
 
@@ -777,7 +796,17 @@ export async function createThreeRenderer(canvas, options = {}) {
     },
     clearTextures,
     attachPresentation,
-    dispose,
+    dispose({keepSurface=false}={}){
+      try{dispose(keepSurface);}
+      finally{
+        // Only the owner ending this canvas' lifetime can return its context.
+        // Remove listeners first: an intentional loss must never restart play.
+        if(!keepSurface && options.releaseOnDispose && backend==='webgl'){
+          const gl=renderer.getContext();
+          if(!gl.isContextLost())gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+      }
+    },
     usesGpuSprites: true,
     setBloom:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: Bloom must stay off');bloomEnabled=enabled;bloom?.setEnabled(enabled);},
     setAO:enabled=>{if(checkedRaster&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: AO must stay off');aoEnabled=enabled;bloom?.setAO(enabled);},

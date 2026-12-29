@@ -8,9 +8,9 @@ function registration(search){
  const opts=playerProfileOptions(search),profiler=opts?createPlayerProfiler({limit:opts.limit,now:()=>0}):null;
  const start=source.indexOf('function recordSchedulerWake('),end=source.indexOf('\nconst metrics=',start);
  assert(start>=0&&end>start,'Actual main wake recorder is present');
- const begin=source.indexOf('scheduler=createAsyncScheduler({'),finish=source.indexOf('\n /* DEVELOPER_CONNECT */',begin);
+ const begin=source.indexOf('scheduler=createPlaybackClocks({'),finish=source.indexOf('\n /* DEVELOPER_CONNECT */',begin);
  assert(begin>=0&&finish>begin);let options;
- const context={host:{},profiler,metrics:{},draw(){},fail(){},createAsyncScheduler:value=>{options=value;return{};},document:{body:{dataset:{}}}};
+ const context={host:{},profiler,metrics:{},draw(){},fail(){},tickOnce(){},createPlaybackClocks:value=>{options=value;return{};},document:{body:{dataset:{}}}};
  vm.createContext(context);vm.runInContext(source.slice(start,end)+source.slice(begin,finish),context);
  return{profiler,options,context};
 }

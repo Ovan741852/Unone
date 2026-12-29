@@ -14,7 +14,7 @@ The official Web player uses the fixed shared presentation policy in
 `web/shared/presentation-policy.mjs`: authored animation and startup transitions
 remain enabled regardless of Windows/browser system motion preferences. It does
 not replace `matchMedia` or change the operating system's settings. WebGPU,
-WebGL and the optional precreated desynchronized WebGL context all request
+WebGL and the optional precreated desynchronized WebGL context initially request
 `powerPreference: "high-performance"`. This is a GPU selection hint; the browser,
 driver and OS still control the adapter and scheduling. The policy does not raise
 DPR or worker/memory budgets, change visibility pause behavior, enable authored
@@ -554,6 +554,55 @@ needs a relaunch to change. Explicit antialias on a custom renderer is rejected
 with `ANTIALIAS_OFFICIAL_ONLY`; omit it for that extension contract. Null and
 non-booleans are invalid.
 
+When the high-performance adapter refuses a WebGL 2 context, the renderer tries the
+browser's default adapter on the same canvas with the requested antialiasing. If that
+fails, it tries without multisampling. Only if all configurations fail does it wait
+1.5 seconds for a recovering GPU process and try once more. Browsers without WebGL 2
+skip these steps. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`.
+
+During play, a context loss suspends simulation and audio. The player redraws the
+current snapshot after restoration and resumes after the world, UI and cursor all
+complete a draw, respecting a separate host pause. Persisted page transitions keep
+the VM alive. Leaving the page permanently releases the WebGL surface after disposal.
+The renderer invalidates the current frame as soon as it sees a lost context, even
+before the browser dispatches the loss event. Returning to a visible tab or restoring
+a cached page first redraws the latest snapshot. A skipped or obsolete frame cannot
+restart the clock. If the browser never restores WebGL, the VM stays suspended.
+
+A web host can listen for `unone-playback-change` on the game window. Its
+`detail.active` reports the initial state and then changes only when local simulation
+stops or resumes. Use the inactive edge to release held controls in the room's
+own protocol. On resume, request fresh authoritative state if needed. The player
+leaves the transport running. While paused, `sendData` keeps the latest value per
+channel and physical controls stay suspended. Room servers must also expire
+stale input when the browser cannot notify them.
+
+## Web renderer data ownership
+
+The host publishes the graphics subset of each usable observation through
+`createRenderWorld` in `web/player/render-world.mjs`. New world and entity
+fields stay private by default. Extend its field lists and boundary tests
+when adding graphics data. Keep save, network, audio and game state in the
+host. Sprite resource preparation receives a separate serialized plan.
+
+A renderer gets a frozen `{world}` frame. It may call
+`options.instanceMemory({memory: descriptor})` synchronously during submission
+with a descriptor from that frame. Use the supplied offset and length. The
+returned buffer belongs to this reader, may be reused across frames and must
+be treated as read-only. It is independent of the VM and of other readers.
+Forged, expired or out-of-scope access throws. Custom renderers depending on
+undeclared runtime fields or delayed heap reads need to migrate to this contract.
+This API separates ownership within a trusted application. It does not sandbox
+third-party JavaScript.
+
+`createRenderSurface` scopes commands and callbacks to one renderer. To test
+replacement with the official renderer, load a profiling build with
+`?unone_profile=1` and run `await window.unonePlayerProfile.rebuildRenderer()`.
+Concurrent requests share the replacement. The promise waits for a completed
+presentation and may remain pending while hidden. The VM, session seed, save
+and host pause survive. Run `node --test "web/**/*.test.mjs"` after changing
+the boundary or the export list.
+
 The official Web renderer also accepts `"webgl_desynchronized": true` as an
 optional WebGL2 context creation hint. Omission retains the standard context.
 The hint is requested before Three constructs its renderer; the normal context
@@ -570,7 +619,8 @@ display before using it. Null and non-booleans are invalid.
 The existing visible `UNONE_PLAYER_READY` console info (the player metrics, with
 `resources` as a count; `document.body.dataset.playerMetrics` lists each resource)
 includes `raster` with
-`antialias_requested` and `context_antialias` (null when unavailable). This is
+`antialias_requested` (the original setting), `context_antialias` (null when unavailable)
+and `webgl_fallback` (true after the lighter attempt succeeds). This is
 default framebuffer/context evidence, not a claim that every pass has MSAA;
 Bloom/AO offscreen targets, texture filtering and UI/font rasterization keep
 their own policies. The ordinary renderer metrics repeat this diagnostic.
