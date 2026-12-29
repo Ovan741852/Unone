@@ -162,17 +162,18 @@ export function createAsyncScheduler({
 // display, its frames start the ticks that are due: a timer drifts across the refresh, and while it does, frames without
 // a new tick alternate with frames that skip one. The timer steps in for a frame that does not come. The display never
 // awaits a Worker. The shared stepping policy still bounds catch-up and serializes commands.
+// repeats: whether another draw of what a complete one showed can look different (it moves between publications).
 const FRAME_GRACE_MS=25;
 export function createPlaybackClocks({
-  render,tick,canTick=null,onError=console.error,onRafEnd,stepMs=1000/60,now=()=>performance.now(),
+  render,repeats=()=>true,tick,canTick=null,onError=console.error,onRafEnd,stepMs=1000/60,now=()=>performance.now(),
   raf=fn=>requestAnimationFrame(fn),cancelRaf=id=>cancelAnimationFrame(id),
   schedule=(fn,ms)=>setTimeout(fn,ms),cancel=clearTimeout,...policy
 }){
   // pending: the clock's next wake and its timer; began: when the last one did; load: how long they take of late.
   // frames: how many came since the timer last ran a wake; waits: whether it leaves the next one to them.
   // fresh: ticks ended that no frame has shown; prompt: ticks end within the frame callback that starts them (turn), as
-  // those of a main-thread runtime do.
-  let mode='stopped', displayId=null, pending=null, began=null, load=0, frames=0, waits=false, fresh=false, prompt=true, turn=null;
+  // those of a main-thread runtime do. shown: the last draw was complete and nobody asked for another since.
+  let mode='stopped', displayId=null, pending=null, began=null, load=0, frames=0, waits=false, fresh=false, prompt=true, turn=null, shown=false;
   function wake(fn){
     const start=now();
     if(began!==null)load+=(start-began-load)/8;
@@ -216,7 +217,12 @@ export function createPlaybackClocks({
     if(mode==='stopped')return;
     const start=now();fresh=false;
     try{
-      const result=render(at,start,clock.busy,'scheduler_raf',stepMs);
+      let result;
+      if(mode!=='play'||!shown||repeats()){
+        // What a draw asks for itself is for the next one.
+        shown=true;result=render(at,start,clock.busy,'scheduler_raf',stepMs);
+        if(result?.status!=='completed')shown=false;
+      }
       onRafEnd?.(at,start,now(),clock.busy,stepMs,woke);
       // Only a finished draw may park the display. A request arriving inside
       // the draw already owns its own RAF. Live play never parks here.
@@ -227,12 +233,12 @@ export function createPlaybackClocks({
   function setMode(next){
     if(!['play','draw','stopped'].includes(next))throw RangeError('Unknown playback mode');
     if(next===mode)return;
-    mode=next;began=null;load=frames=0;waits=Boolean(render);
+    mode=next;shown=false;began=null;load=frames=0;waits=Boolean(render);
     clock.setMode(mode==='play'?'play':'stopped');
     if(mode==='stopped'&&displayId!==null){cancelRaf(displayId);displayId=null;}
     requestDisplay();
   }
-  return Object.freeze({setMode,invalidate:requestDisplay,stop:()=>setMode('stopped'),
+  return Object.freeze({setMode,invalidate(){shown=false;requestDisplay();},stop:()=>setMode('stopped'),
     resetClock:clock.resetClock,
     get totalDroppedSteps(){return clock.totalDroppedSteps;},
     get busy(){return clock.busy;},

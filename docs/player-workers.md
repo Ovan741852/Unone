@@ -36,7 +36,11 @@ them back. A draw that painted nothing, or whose UI pass kept its old picture
 
 Draw-only mode parks the display after a complete frame. A new publication,
 viewport change or UI asset invalidation requests another frame. Live play
-continues sampling at display cadence, including interpolated animation.
+keeps its display callback at display cadence, but a display faster than the
+simulation does not draw a publication again that is on screen, whole. It does
+with interpolation, a presentation hook, render extensions or a custom renderer,
+which can move between publications, and after a draw that was not complete.
+So `completed_draws` follows the publications there, not the refresh rate.
 The renderer's immutable entity projection can reuse unchanged objects from
 the previous publication in this session. It compares projected fields by
 value, so mutating a simulation object in place cannot alter an older frame.

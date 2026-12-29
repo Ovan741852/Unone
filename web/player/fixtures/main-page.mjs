@@ -112,7 +112,7 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
    const three=fakeThree(target,()=>state.lost),fit=()=>{target.width=window.innerWidth;target.height=window.innerHeight;};fit();
    const ui=createGpuUi(THREE,three,{createSurface:()=>new Element(page,'canvas'),available:()=>!state.lost,uploadBudgetMs:uiUploadBudgetMs});
    const renderer={usesGpuSprites:true,ui,metrics:()=>({raster:{},draws:state.frames.length}),setBloom(){},setAO(){},resetMeasurements(){},ready:async()=>{},images:()=>({loading:[],failed:[]}),pixelRatio:()=>1,setPixelRatio(){},
-    isPresentationAvailable:()=>!state.lost&&!state.disposed,subscribePresentation:fn=>{state.listeners.add(fn);return()=>state.listeners.delete(fn);},
+    isPresentationAvailable:()=>!state.lost&&!state.disposed,animates:()=>state.animated===true,subscribePresentation:fn=>{state.listeners.add(fn);return()=>state.listeners.delete(fn);},
     draw(value,drawing){fit();state.frames.push({at:time.now,world:value.world,drawing});return draw(value,state,page);},drawOverlay:()=>({skipped:false,particles:0}),
     dispose(){state.disposed=true;ui.dispose();},...extend(state,page)};
    state.renderer=renderer;state.lose=value=>{state.lost=value;options.onSurfaceChange?.(!value);};page.renderers.push(state);return renderer;

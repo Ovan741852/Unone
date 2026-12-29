@@ -796,6 +796,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     },
     clearTextures,
     attachPresentation,
+    // Whether hooks move the scene between publications, so that drawing the same one again shows something new.
+    animates:()=>presentationHooks.size>0,
     dispose({keepSurface=false}={}){
       try{dispose(keepSurface);}
       finally{
