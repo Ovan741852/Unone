@@ -32,7 +32,11 @@ continues sampling at display cadence, including interpolated animation.
 The renderer's immutable entity projection can reuse unchanged objects from
 the previous publication in this session. It compares projected fields by
 value, so mutating a simulation object in place cannot alter an older frame.
-Packed resources still use publication-specific handles.
+Tables that keep their entries (runtime meshes, their copies and placements,
+which of those are drawn, data textures) keep them here too: an entry that did
+not change is the same frozen object with the same handles in the next frame,
+and is neither copied nor compared again. Other packed resources use
+publication-specific handles.
 
 `simulate_ahead: true` (with `runtime_backend: "worker"`) batches the due
 ticks into one command and allows the Worker to prepare a tick early when

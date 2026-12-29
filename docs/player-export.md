@@ -595,7 +595,8 @@ stale input when the browser cannot notify them.
 The host publishes the graphics subset of each usable observation through
 `createRenderWorld` in `web/player/render-world.mjs`. New world and entity
 fields stay private by default. Extend its field lists and boundary tests
-when adding graphics data. Keep save, network, audio and game state in the
+when adding graphics data; a test fails for a field the official renderer reads
+that is not published. Keep save, network, audio and game state in the
 host. Sprite resource preparation receives a separate serialized plan.
 
 A renderer gets a frozen `{world}` frame. It may call
