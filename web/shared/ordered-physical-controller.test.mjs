@@ -14,7 +14,7 @@ function fixture(slider=false,{initialFocus=true,focusCallSucceeds=false,synchro
  const input=createHostInput(),actions=[],sliders=[],ui=createUiPointerRouter({onAction:e=>{actions.push(e);input.queueActionTransition(e.action,e.phase==='down');},onSlider:e=>{sliders.push(e);input.queueSliderInteraction(e);}});
  const rect={x:0,y:50,width:50,height:50},node=slider?{kind:'slider',id:'gain',rect,drag:{axis:'horizontal',reverse:false,enabled:true,track_rect:rect,hit_rect:rect}}:{kind:'button',id:'button',text:'button',action:'UI',rect};
  const tree=children=>({kind:'screen',id:'screen',node:'screen',children});ui.setTree(tree([node]));
- const errors=[],context={canvas,input,orderedQueue:null,orderedRouter:null,orderedEpoch:0,physicalProfile:'ordered_physical_v1',snapshot:{},hasWorldPointer:false,audio:null,
+ const errors=[],context={canvas,surfaceCanvas:canvas,input,orderedQueue:null,orderedRouter:null,orderedEpoch:0,physicalProfile:'ordered_physical_v1',snapshot:{},hasWorldPointer:false,audio:null,
   uiInput:Object.assign(ui,{view:{}}),textInputs:{setExternalInput(){},suspend(){},routeKey:()=>false,pointer:()=>false},uiScroll:{cancel(){},setExternalInput(){},pointer:()=>false,routeKey:()=>false,routeWheel:()=>false},createLegacyPointerRouting,routeBrowserPointer,routeBrowserKey,createOrderedPhysicalQueue,
   createOrderedPhysicalRouter:options=>createOrderedPhysicalRouter({...options,window:win,document:doc,nowUs:()=>++clock}),publishPhysical(){},fail:e=>errors.push(e),worldFromPointer:(_,e)=>({x:e.clientX,y:e.clientY})};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function pointer(event,down,kind){'),source.indexOf("canvas.addEventListener('pointerdown'")),context);

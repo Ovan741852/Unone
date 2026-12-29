@@ -9,7 +9,8 @@ export const DRAW_SKIPPED=Object.freeze(Object.fromEntries(REASONS.map(reason=>[
 // These skips still put the new frame on screen, with a hole where a picture is missing. The others painted nothing, or
 // not all of it: a held UI (ui_held) still shows the composition before.
 const HOLES=new Set(['world_assets_pending','ui_assets_pending','ui_diagnostics','cursor_assets_pending','cursor_diagnostics']),WHOLE=Object.freeze([]);
-function holesOf(parts){
+/** The reasons of the pictures missing from what these parts of a draw painted, or null when one of them did not paint the new frame. */
+export function holesOf(parts){
  let holes=WHOLE;
  for(const part of parts)if(part?.status!=='completed'){
   if(part?.status!=='skipped'||!HOLES.has(part.reason))return null;
@@ -207,7 +208,8 @@ export function createPlayerCompletionMetrics({now=()=>performance.now(),timeOri
    semantics:'Completed synchronous world, UI and cursor submission; repeated snapshot redraws count separately. RAF intervals use browser callback timestamps; new-snapshot RAF intervals require a globally first shown valid advancing frame. Wall/preparation/nominal-deadline diagnostics are not GPU scanout or an FPS guarantee.'});
  }
  return Object.freeze({accept,noteInput,takeInput,acceptInput,reset,attempt(){attempts++;},finish,outcome:()=>lastOutcome,
-  /** The reasons of the pictures missing from the frame the last draw put on screen (none: it is whole), or null when that draw did not put it there. */
+
+  /** holesOf the last draw. */
   holes:()=>holes,error,rafEnd,epoch:()=>session,preparationEnd,snapshot:report});
 }
 // A configurable owned property permits page teardown/reinitialization. Never

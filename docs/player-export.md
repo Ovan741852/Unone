@@ -572,8 +572,11 @@ restart the clock.
 
 For the official WebGL renderer without render extensions, after five visible
 seconds without restoration the player tries one hidden canvas. The old context
-can still recover during preparation. Only a complete world, UI and overlay
-on the new canvas can replace it. Input stays on the original element. Hiding
+can still recover during preparation. The new canvas replaces it once it has painted
+the world, UI and overlay, with managed sprite resources prepared on it; a picture that
+failed does not hold it back, one that is only late does for a second at most. Input
+stays on the original element. UI that follows entities, the cursor picture and physical
+viewport rows take their size from the canvas in use. Hiding
 the page cancels preparation and starts a fresh delay on return. If the attempt
 fails or takes over twelve seconds, the VM stays suspended pending the original
 context's restoration. Custom renderers and render extensions wait for their
