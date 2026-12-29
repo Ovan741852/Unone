@@ -38,6 +38,9 @@ test('each part draws its kind\'s pieces as instances, and unchanged bytes are n
   fx.draw(world({clocks:[1.6,2.1]}),new Map());
   assert.equal(fx.metrics().fx_uploads,before.fx_uploads,'clocks move without uploads');
   assert.equal(fx.metrics().fx_builds,2);
+  fx.draw({...world(),picture:{'fx:1':{place:4.5}}},new Map());
+  assert.deepEqual([quad.visible,ring.visible,ring.renderOrder],[false,true,4.5],'what is in the list, at its place');
+  fx.draw(world({clocks:[1.6,2.1]}),new Map());
   assert.ok(Math.abs(quad.material.uniforms.fxClocks.value[0].x+quad.material.uniforms.fxClocks.value[0].y-1.6)<1e-12,'a clock is split into two floats');
   fx.draw(world({members:[0,0,0,1,1],membersRevision:2}),new Map());
   assert.equal(quad.visible,false,'no pieces, nothing drawn');assert.equal(ring.geometry.instanceCount,1);

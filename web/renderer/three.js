@@ -2,7 +2,7 @@ import {createShaderMaterials} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss} from './link-loss.js';
 import {createTextureCachePolicy,parseTextureCache} from './texture-cache-policy.js';
 import {createImageFit,nameTexture} from './image-fit.js';
-import { createParticleRenderer, flatLayers } from "./particles.js?build=particle-fx-v1";
+import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import { meshGeometry, validateMesh } from "./mesh.js";
 import {createInstanceRenderer} from './instances3d.js';
 import {createGeometry3DRenderer} from './geometry3d.js';
@@ -14,7 +14,7 @@ import {createBloom,normalizePostProcessing,BUILTIN_PASSES} from './bloom.js';
 import {createLighting} from './lighting.js';
 import {createEnvironment} from './hdr.js';
 import {createEffects} from './effekseer.js';
-import { compareSpriteEntities, worldOf } from "../shared/webgpu-snapshot.js";
+import { compareSpriteEntities, visibleHeightOf, worldOf } from "../shared/webgpu-snapshot.js";
 import { syncSpriteCell, spriteDepth } from "./sprite-cells.js";
 import {createSpriteResourcePool,parseSpriteResourceBudget} from './sprite-resources.js';
 import {createSpritePresentation} from './sprite-presentation.js';
@@ -28,6 +28,7 @@ import {createUiImageBatchPrefix} from './ui-image-batch-prefix.js';
 import {createGpuUi} from './ui-gpu.js';
 import {createParticleOverlay} from './particle-overlay.js';
 import {particleLayers} from '../shared/particle-rows.mjs';
+import {particlePlace,placesOf} from '../shared/picture-list.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
 import {prepareWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
@@ -57,24 +58,10 @@ function aspectOf(canvas) {
   return (canvas.clientWidth || canvas.width || 16) / (canvas.clientHeight || canvas.height || 9);
 }
 
-function colorFor(entity, THREE) {
-  if (entity.rigidbody?.body_type === "dynamic") return new THREE.Color(0xe63326);
-  if (entity.rigidbody?.body_type === "static") return new THREE.Color(0x4da6e6);
-  return new THREE.Color(0xe6bf33);
-}
-
 function visibleSprites(snapshot) {
   return Object.values(worldOf(snapshot).entities ?? {})
     .filter((entity) => entity.sprite && entity.sprite.visible !== false)
     .sort(compareSpriteEntities);
-}
-
-function visibleSize(world) {
-  const camera = world.camera ?? { view_height: 10, zoom: 1 };
-  return {
-    height: (camera.view_height ?? 10) / (camera.zoom || 1),
-    width: ((camera.view_height ?? 10) / (camera.zoom || 1)) * (world.__aspect || 16 / 9),
-  };
 }
 
 async function loadThree(url) {
@@ -304,7 +291,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     onReset:()=>spritePresentation?.reset(),withPreparationTargets:compile=>bloom?bloom.withWorldPreparationTargets(compile):compile()}):null;
   if(spriteResources)spritePresentation=createSpritePresentation({THREE,root,geometry,records,recordFor,resources:spriteResources,legacy:drawLegacySprite});
   const heightfields = createHeightfieldRenderer(THREE,world3d,textureFor,lighting);
-  if(spritePresentation&&renderer.capabilities.maxTextures>=8)spriteResources.batches=createSpriteBatcher(THREE,root,world3d,records,geometry);
+  if(spritePresentation&&renderer.capabilities.maxTextures>=8)spriteResources.batches=createSpriteBatcher(THREE,root,records,geometry);
   const curvature = createWorldCurvature(),rectSize = new THREE.Vector2();
   const dataTextures = createDataTextures(THREE,{memory:options.instanceMemory});
   const meshPrograms = {outputs:[null],scene:new THREE.Scene(),camera:new THREE.Camera()};
@@ -387,11 +374,10 @@ export async function createThreeRenderer(canvas, options = {}) {
     } else {
       renderer.setViewport(0, 0, width, height);
     }
-    const visible = visibleSize({ camera: world.camera, __aspect: width / height });
-    camera.left = -visible.width / 2;
-    camera.right = visible.width / 2;
-    camera.top = visible.height / 2;
-    camera.bottom = -visible.height / 2;
+    camera.top = visibleHeightOf(world.camera) / 2;
+    camera.bottom = -camera.top;
+    camera.right = camera.top * width / height;
+    camera.left = -camera.right;
     camera.position.x = world.camera?.position?.x ?? 0;
     camera.position.y = world.camera?.position?.y ?? 0;
     camera.updateProjectionMatrix();
@@ -452,7 +438,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     const id = String(entity.id);
     let record = records.get(id);
     if (record) return record;
-    const material = new THREE.MeshBasicMaterial({ color: colorFor(entity, THREE), transparent: true, opacity: 1 });
+    const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 1 });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     record = { mesh, material, assetId: null };
@@ -461,18 +447,16 @@ export async function createThreeRenderer(canvas, options = {}) {
     return record;
   }
 
-  function drawLegacySprite(record,entity,world) {
-    record.material??=new THREE.MeshBasicMaterial({color:colorFor(entity,THREE),transparent:true,opacity:1});
+  function drawLegacySprite(record,entity,world,specs=specsOf()) {
+    record.material??=new THREE.MeshBasicMaterial({transparent:true,opacity:1});
     const sprite=entity.sprite,scale=entity.scale??{x:1,y:1};
     record.mesh.position.set(entity.transform.x,entity.transform.y,spriteDepth(sprite));record.material.opacity=sprite.opacity??1;
     record.mesh.scale.set((sprite.size?.x??1)*(scale.x??1),(sprite.size?.y??1)*(scale.y??1),1);
-    record.mesh.rotation.z=entity.rotation??0;syncSpriteCell(record,sprite,geometry);record.mesh.visible=true;
-    const id=String(sprite.asset??''),texture=textureFor(specsOf().get(id),'frame');
-    record.assetId=id;
-    if(texture?.state==='ready'){setSpriteMap(record.material,texture.texture);record.material.color.set(0xffffff);}
-    else{setSpriteMap(record.material,null);record.material.color.copy(colorFor(entity,THREE));}
+    record.mesh.rotation.z=entity.rotation??0;syncSpriteCell(record,sprite,geometry);
+    const id=String(sprite.asset??''),texture=textureFor(specs.get(id),'frame'),ready=texture?.state==='ready';
+    record.assetId=id;setSpriteMap(record.material,ready?texture.texture:null);
     record.mesh.material=shaderMaterials.assign(entity,record.material,world);record.mesh.renderOrder=Number(sprite.layer??0);
-    return texture?.state==='ready';
+    return record.mesh.visible=ready;
   }
 
   function meshAssetFor(id, specs) {
@@ -572,28 +556,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     else {
     const alive = new Set();
     for (const entity of visibleSprites(snapshot)) {
-      const id = String(entity.id);
-      const record = recordFor(entity);
-      const sprite = entity.sprite;
-      const scale = entity.scale ?? { x: 1, y: 1 };
-      record.mesh.position.set(entity.transform.x, entity.transform.y, spriteDepth(sprite));
-      record.material.opacity = sprite.opacity ?? 1;
-      record.mesh.scale.set((sprite.size?.x ?? 1) * (scale.x ?? 1), (sprite.size?.y ?? 1) * (scale.y ?? 1), 1);
-      record.mesh.rotation.z = entity.rotation ?? 0;
-      syncSpriteCell(record, sprite, geometry);
-      record.mesh.visible = true;
-      record.assetId = String(sprite.asset ?? "");
-      const texture = textureFor(specs.get(record.assetId),'frame');
-      if (texture?.state === "ready") {
-        setSpriteMap(record.material, texture.texture);
-        record.material.color.set(0xffffff);
-      } else {
-        setSpriteMap(record.material, null);
-        record.material.color.copy(colorFor(entity, THREE));
-      }
-      record.mesh.material = shaderMaterials.assign(entity, record.material, world);
-      record.mesh.renderOrder = Number(sprite.layer ?? 0);
-      alive.add(id);
+      drawLegacySprite(recordFor(entity), entity, world, specs);
+      alive.add(String(entity.id));
     }
     for (const [id, record] of records) {
       if (alive.has(id)) continue;
@@ -622,14 +586,14 @@ export async function createThreeRenderer(canvas, options = {}) {
     profile?.mark('scene_sync');
     heightfields.draw(worldVisible?terrain:[],specs);
     dataTextures.sync(world.data_textures);
+    const places=placesOf(world);
     // What the core left out it left out for its own camera and a picture of its shape: a host's hook may look with
     // another, and a page may be wider for a moment.
     const shown=world.camera3d&&presentationHooks.size===0&&aspectOf(canvas)<=world.geometry3d_shown_aspect*1.005?world.geometry3d_shown:null;
-    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world,drawOptions.paced!==false,shown))assetRequestPending=true;
-    if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
+    if(geometry3d.draw(worldVisible?world.geometry3d:{},world.geometry3d_placements,specs,world,drawOptions.paced!==false,shown,places))assetRequestPending=true;
+    if(fx.draw(worldVisible?world:null,specs,places))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
-    const samples=worldVisible?particleLayers(world).particles:[];
-    particles.draw(samples,activeCamera,samples.length&&!world.camera3d?flatLayers(scene):null);
+    particles.draw(worldVisible?particleLayers(world).particles:[],activeCamera,particle=>particlePlace(world,particle),!world.camera3d);
     profile?.mark('subrenderer_prepare');
     projected.prepare(projectedBatches,specs);
     textureCache.sweep();

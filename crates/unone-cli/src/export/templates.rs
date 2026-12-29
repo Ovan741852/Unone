@@ -170,6 +170,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/world-tables.mjs",
     "shared/entity-poses.mjs",
     "shared/particle-rows.mjs",
+    "shared/picture-list.mjs",
     "renderer/presentation3d.js",
     "shared/projected-geometry.js",
     "shared/projected-base64.js",

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {visibleHeightOf} from '../shared/webgpu-snapshot.js';
 
 // Exercise the production resize closure (Ovan741852/Unone#2), not a copy of it.
 const source=await readFile(new URL('./three.js',import.meta.url),'utf8');
@@ -19,8 +20,7 @@ function fixture({clientWidth=926,clientHeight=428,ratio=1.5}={}){
     setSize(width,height){calls.setSize++;this._w=width;this._h=height;canvas.width=Math.floor(width*this._ratio);canvas.height=Math.floor(height*this._ratio);this.setViewport(0,0,width,height);},
     setViewport(x,y,width,height){calls.viewports.push([x,y,width,height]);}};
   const camera={position:{},updateProjectionMatrix(){camera.updates=(camera.updates??0)+1;}};
-  const visibleSize=world=>({width:(world.camera?.view_height??10)*world.__aspect,height:world.camera?.view_height??10});
-  const resize=new Function('canvas','renderer','camera','visibleSize',`${resizeSource}\nreturn resize;`)(canvas,renderer,camera,visibleSize);
+  const resize=new Function('canvas','renderer','camera','visibleHeightOf',`${resizeSource}\nreturn resize;`)(canvas,renderer,camera,visibleHeightOf);
   return {resize,canvas,renderer,camera,writes,calls};
 }
 const world=(x=0,zoom=1)=>({camera:{position:{x,y:2},view_height:10,zoom}});

@@ -8,6 +8,7 @@ import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMate
 import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {keepsEntries} from '../shared/world-tables.mjs';
+import {placesOf} from '../shared/picture-list.mjs';
 import {cloneTexture} from './texture-cache-policy.js';
 import {IMAGE_STAGE_PENDING,uploadStaged} from '../shared/image-staging.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
@@ -346,7 +347,6 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const {billboard}=views;
     const m=mesh.material??{},instanced=new THREE.InstancedMesh(geometry,material(mesh,billboard,materials?.[m.shader],source),capacity);
     instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
-    instanced.renderOrder=blendState(THREE,m.blend).transparent?(m.order??0):0;
     rebuilds++;return instanced;
   }
   // The mesh that draws a record's copies of one simpler level: the same vertices and material, other triangles.
@@ -356,7 +356,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     for(const [name,attribute]of Object.entries(full.geometry.attributes))if(name!==INSTANCE_COLOR)geometry.setAttribute(name,attribute);
     geometry.setIndex(full.geometry.index);geometry.boundingSphere=full.geometry.boundingSphere;
     const instanced=new THREE.InstancedMesh(setInstanceColors(geometry,record.capacity),full.material,record.capacity);
-    instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;instanced.renderOrder=full.renderOrder;
+    instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);instanced.frustumCulled=false;
     scene.add(instanced);return record.simpler[level]=instanced;
   }
   // The numbers of the copies a row of `geometry3d_shown` draws: those in full detail, then each level's; one copy has none.
@@ -396,8 +396,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     }
     all.changed=false;all.counts=[...counts];
   }
-  // Three.js sorts blended meshes by the middle of all their copies when they are first drawn. Which of them are in
-  // sight just then must not change that, nor the number in a matrix's corner.
+  // Three.js sorts meshes of one place, as solid ones are, by the middle of all their copies when they are first drawn.
+  // Which of them are in sight just then must not change that, nor the number in a matrix's corner.
   const sortMatrix=new THREE.Matrix4();
   function measureCopies(record,count){
     const matrices=record.all?.matrices??record.mesh.instanceMatrix.array,one=record.mesh.geometry.boundingSphere.clone(),sum=one.clone().makeEmpty();
@@ -410,7 +410,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock. `shown` names the copies to draw of the
   // meshes that are not drawn whole, and how detailed, as the core found them (crates/unone-engine/src/sight.rs).
-  function draw(meshes,placements,specs,world={},paced=true,shown=null){
+  // `places`: which meshes are drawn, and where among everything else (shared/picture-list.mjs).
+  function draw(meshes,placements,specs,world={},paced=true,shown=null,places=placesOf({...world,geometry3d:meshes,geometry3d_placements:placements})){
     copiesPlaced=copiesDrawn=copiesSimpler=0;
     let pending=false,showing=false,ahead=0;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
     const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
@@ -433,7 +434,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
         const previous=record;
         const source=shader?{shader,layout,vertex,fragment,side:null}:null;
-        record={revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null,
+        record={item:'mesh:'+id,revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null,
           numbered:Boolean(vertex?.includes('unone_copy')),all:null,row:undefined,simpler:[]};
         if(previous){
           pendingTrims.delete(id);
@@ -506,14 +507,14 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       }
       if(!ready&&!later){pending=true;if(unseen)ahead++;else showing=true;}
       // An untextured mesh draws at once; a textured one waits for its image.
-      const wanted=placement?.visible!==false&&ready&&count>0;
+      const item=places[record.item],wanted=item!==undefined&&ready&&count>0;
       if(wanted&&(all||numbered)&&!instanced.boundingSphere)measureCopies(record,count);
       if(wanted&&all)place(record,mesh,row,count);
       const drawn=row?row.counts.reduce((sum,n)=>sum+n,0):count,full=row?row.counts[0]:count;
-      instanced.visible=wanted&&full>0;
+      instanced.visible=wanted&&full>0;instanced.renderOrder=item?.place??0;
       record.simpler.forEach((simpler,level)=>{
         if(!simpler)return;
-        simpler.visible=wanted&&(row?.counts[level+1]??0)>0;simpler.material=instanced.material;simpler.boundingSphere=instanced.boundingSphere;
+        simpler.visible=wanted&&(row?.counts[level+1]??0)>0;simpler.material=instanced.material;simpler.boundingSphere=instanced.boundingSphere;simpler.renderOrder=instanced.renderOrder;
       });
       if(wanted){copiesPlaced+=count;copiesDrawn+=drawn;copiesSimpler+=drawn-full;}
     }

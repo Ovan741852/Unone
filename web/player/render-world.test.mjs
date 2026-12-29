@@ -136,8 +136,8 @@ test('every world field the renderer reads is published',()=>{
   for(const [,path] of source.matchAll(/\bfrom\s*["'](\.[^"'?]+)/g))read(new URL(path,url));
  };
  read(new URL('../renderer/index.js',import.meta.url));
- // The renderer's own number, and a draw's completion that is called `world`.
- for(const own of ['__aspect','status'])assert.ok(reads.delete(own),own);
+ // A draw's completion that is called `world`.
+ assert.ok(reads.delete('status'));
  assert.ok(reads.size>20,[...reads].join());
  const frames=make(),world=Object.fromEntries([...reads].map(field=>[field,field==='particles'?[]:field==='physics3d'?{bodies:{}}:{}]));
  frames.publish({world});

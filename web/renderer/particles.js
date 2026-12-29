@@ -1,7 +1,7 @@
 // Batched camera-facing particle quads. Geometry, textures and alpha groups are
 // pooled by authored shape or image/blend; particles never allocate individual Sprites.
 // Image particles (emitter `texture`) borrow the sprite texture cache through
-// options.imageTexture(id); until an image is ready its particles draw sprite_shape.
+// options.imageTexture(id) and are left out until their image is ready.
 // A flipbook particle's `uv` cell is its own source: a Texture clone with offset/repeat
 // that shares the image's GPU source, disposed here or with the image (the image itself is not ours).
 // Particles that cross-fade flipbook cells (`uv_next`, `frame_blend`) or dissolve (`erosion`) are
@@ -60,20 +60,6 @@ function fxMaterial(material) {
   return material;
 }
 
-/** The orders things are painted in without a 3D camera, 0 among them: what a particle's height is measured against. */
-export function flatLayers(scene) {
-  const layers = new Set([0]);
-  scene.traverseVisible(object => { if (object.material?.transparent && !object.userData.particles) layers.add(object.renderOrder); });
-  return [...layers].sort((a, b) => a - b);
-}
-/** The highest of the picture's layers a height reaches (z 0.4 is layer 400, as a sprite's depth is), or one below them
- *  all. The native players' rule too (crates/unone-native-player/src/particles.rs flat_layer). */
-export function flatLayer(z, layers) {
-  let low = 0, high = layers.length;
-  while (low < high) { const middle = (low + high) >> 1; if (layers[middle] <= z * 1000 + 1e-6) low = middle + 1; else high = middle; }
-  return low ? layers[low - 1] : layers[0] - 1;
-}
-
 function capacityFor(count) { return 2 ** Math.ceil(Math.log2(Math.max(1, count))); }
 function colorBin(value) { return Math.max(0, Math.min(COLOR_BINS - 1, Math.round(Math.max(0, Math.min(1, value)) * (COLOR_BINS - 1)))); }
 
@@ -87,14 +73,17 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
   const isImage = source => baseOf(source).startsWith('image:');
   const fxOf = particle => (Array.isArray(particle.uv_next) && particle.uv_next.length === 4) || (Array.isArray(particle.erosion) && particle.erosion.length === 2);
   function indexOf(source) { let index = sourceIndex.get(source); if (index === undefined) { index = sources.length; sources.push(source); sourceIndex.set(source, index); } return index; }
+  // -1 while its image is not there.
   function sourceFor(particle) {
     const id = typeof particle.texture === 'string' && particle.texture ? particle.texture : null;
     const fx = fxOf(particle);
     if (id && imageTexture) {
       let ready = frameImages.get(id);
       if (ready === undefined) { ready = !!imageTexture(id); frameImages.set(id, ready); }
-      if (ready && fx) return indexOf('fx:image:' + id);
-      if (ready) { const uv = Array.isArray(particle.uv) && particle.uv.length === 4 ? particle.uv : null; return indexOf('image:' + id + (uv ? '#' + uv.join(',') : '')); }
+      if (!ready) return -1;
+      if (fx) return indexOf('fx:image:' + id);
+      const uv = Array.isArray(particle.uv) && particle.uv.length === 4 ? particle.uv : null;
+      return indexOf('image:' + id + (uv ? '#' + uv.join(',') : ''));
     }
     const shape = SHAPES[Math.max(0, SHAPES.indexOf(particle.sprite_shape))];
     return fx ? indexOf('fx:' + shape) : SHAPES.indexOf(shape);
@@ -144,9 +133,6 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     const mesh = new THREE.InstancedMesh(fx ? fxGeometry(capacity) : geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
-    // Without a 3D camera after all of its layer, light last.
-    mesh.renderOrder = layer === null ? (additive ? 100 : 0) + alphaBin : layer + (additive ? .75 : .5) + alphaBin / 100;
-    mesh.userData.particles = true;
     mesh.count = 0; mesh.visible = false;
     scene.add(mesh);
     const group = {mesh, material, capacity, shape, additive, alphaBin, layer, idleFrames:0, fx, flipY:map?.flipY===true, aspect:isImage(shape)?aspectOf(map)*(fx?1:cellAspect(shape)):1,
@@ -177,8 +163,9 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     }
   }
 
-  // `layers` (flatLayers) for a frame without a 3D camera; its particles stand among the sprites by their height.
-  function draw(samples = [], camera = null, layers = null) {
+  // `placeOf` gives a particle's place among what else is drawn (shared/picture-list.mjs); `flat` is a frame without a
+  // 3D camera, whose places stand on the layers of its sprites.
+  function draw(samples = [], camera = null, placeOf = particle => particle.additive === true ? .5 : 0, flat = false) {
     if (disposed) return;
     for(const list of pending.values())list.length=0;
     count = 0; frameImages.clear();
@@ -186,12 +173,13 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
       const alpha = Math.max(0, Math.min(1, Number(particle.color?.[3] ?? 1)));
       if (alpha <= 0 || !(particle.size > 0)) continue;
       const shapeIndex=sourceFor(particle);
+      if(shapeIndex<0)continue;
       const alphaBin = Math.max(1, Math.min(ALPHA_BINS - 1, Math.round(alpha * (ALPHA_BINS - 1))));
       const additive = particle.additive === true;
       const rBin = colorBin(particle.color?.[0] ?? 1), gBin = colorBin(particle.color?.[1] ?? 1), bBin = colorBin(particle.color?.[2] ?? 1);
       // Numeric bins avoid allocating a temporary string for every particle on every draw.
       const tinted=((((shapeIndex*2+(additive?1:0))*ALPHA_BINS+alphaBin)*COLOR_BINS+rBin)*COLOR_BINS+gBin)*COLOR_BINS+bBin;
-      const key=layers?`${tinted}@${flatLayer(particle.position.z??0,layers)}`:tinted;
+      const key=flat?`${tinted}@${Math.floor(placeOf(particle))}`:tinted;
       let list = pending.get(key); if (!list) pending.set(key, list = []);
       list.push(particle); count++;
     }
@@ -220,6 +208,8 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
         group = createGroup(key, shape, additive, alphaBin, tint, capacityFor(particles.length), layer);
       }
       group.idleFrames=0;
+      // The fainter first, without reaching the next place.
+      group.mesh.renderOrder=placeOf(particles[0])+group.alphaBin*1e-9;
       const fx = group.fx ? group.mesh.geometry.attributes : null;
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];

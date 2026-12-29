@@ -4,6 +4,7 @@
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {uiTreePublication} from '../shared/ui-tree-publication.mjs';
 import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
+import {lastStep} from '../shared/world-tables.mjs';
 
 // Explicit allow-list: a new Core field stays private until reviewed here.
 const fields = [
@@ -96,7 +97,7 @@ function putEntity(target,id,value){
   else target[id]=value;
 }
 export function createRenderWorld(interpolator) {
-  let latest=null, pages=new Map(), handles=new WeakMap(), serial=0;
+  let latest=null, pages=new Map(), handles=new WeakMap(), serial=0, pictureStep;
   function bytesFor({memory},table=handles) {
     const bytes=table.get(memory);
     if (!bytes) throw Error('RENDER_MEMORY_STALE_OR_FOREIGN');
@@ -130,7 +131,10 @@ export function createRenderWorld(interpolator) {
     }
     const world=select(input,fields);
     if (input.particles!=null) world.particles=freeze(input.particles.map(p=>copy(
-      typeof p?.toJSON==='function'?p.toJSON():p)));
+      typeof p?.toJSON==='function'?Object.assign(p.toJSON(),p.place===undefined?null:{place:p.place}):p)));
+    // A list that did not move on is the one already copied.
+    const step=lastStep(input.picture);
+    if (input.picture) world.picture=step&&step===pictureStep&&!newSession?latest.world.picture:copy(input.picture);
     if (input.physics3d?.bodies) world.physics3d=freeze({bodies:mapValues(input.physics3d.bodies,
       body=>freeze(select(body,['rotation'])))});
     if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities);
@@ -148,7 +152,7 @@ export function createRenderWorld(interpolator) {
     const publication=freeze({world:freeze(world)});
     if (reset || newSession) interpolator.reset();
     interpolator.accept(publication,({memory})=>incoming.get(memory));
-    latest=publication;pages=next;handles=incoming;serial++;
+    latest=publication;pages=next;handles=incoming;pictureStep=step;serial++;
     return {serial,copied};
   }
 

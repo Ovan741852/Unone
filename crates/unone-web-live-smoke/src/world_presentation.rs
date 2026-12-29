@@ -180,13 +180,16 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
             && let Some(world) = self.fields.instances
         {
             self.serializer.serialize_field(key, &InstanceTransport(world))
+        } else if key == "camera"
+            && let Some(sight) = self.fields.sight
+        {
+            // The presented world also carries what the camera sees.
+            self.serializer.serialize_field(key, value)?;
+            sight.serialize_fields(self.fields.tables, &mut self.serializer)
         } else if key == "geometry3d"
             && let Some(sight) = self.fields.sight
         {
-            // The presented world also carries which of their copies are drawn.
-            self.serializer.serialize_field(key, &Geometry3DTransport(&sight.meshes, change))?;
-            let change = self.fields.tables.and_then(|tables| tables.change("geometry3d_shown"));
-            sight.serialize_fields(change, &mut self.serializer)
+            self.serializer.serialize_field(key, &Geometry3DTransport(&sight.meshes, change))
         } else if key == "geometry3d_instances"
             && let Some(sight) = self.fields.sight
         {

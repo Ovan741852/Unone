@@ -3,14 +3,17 @@
 //! of the tables it holds (`unone_web_world_tables_read`), and the next publication carries only the entries that
 //! differ from it and the ids that are gone. Whoever holds another revision, or none, gets every entry; a reader that
 //! never names one, and every digested publication, keeps the complete world.
+use super::sight_transport::Listed;
 use super::*;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use unone_engine::Geometry3DPlacement;
 
-pub(super) const TABLES: [&str; 5] = ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures", "geometry3d_shown"];
+pub(super) const TABLES: [&str; 6] =
+    ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures", "geometry3d_shown", "picture"];
 
 /// What tells an entry of the last publication from the present one. A mesh, its packed copies and a data texture
-/// issue a revision with every change; a placement and what is shown of a mesh have none and are compared.
+/// issue a revision with every change; a placement, what is shown of a mesh and an item's place have none and are
+/// compared.
 #[derive(Default)]
 struct Known {
     meshes: BTreeMap<String, u64>,
@@ -18,6 +21,7 @@ struct Known {
     placements: BTreeMap<String, Geometry3DPlacement>,
     textures: BTreeMap<String, u64>,
     shown: BTreeMap<String, super::sight_transport::Row>,
+    picture: Arc<Listed>,
 }
 #[derive(Default)]
 struct State {
@@ -31,6 +35,7 @@ struct State {
 thread_local! { static STATE: RefCell<State> = RefCell::new(State::default()); }
 
 /// The entries of one table that differ from the last publication, and the ids it no longer has.
+#[derive(Default)]
 pub(super) struct Change<'a> {
     pub(super) changed: Vec<&'a str>,
     removed: Vec<String>,
@@ -68,22 +73,27 @@ impl<'a> Change<'a> {
     }
 }
 
+/// Whether a reader takes the tables beside its world, which no digest covers then.
+pub(super) fn by_difference() -> bool {
+    !observation_digest_enabled() && STATE.with(|state| state.borrow().reader.is_some())
+}
+
 /// One publication's differences, private until its envelope is written.
 pub(super) struct Prepared<'a> {
     base: Option<u32>,
     revision: u32,
     memory: bool,
-    tables: [Change<'a>; 5],
+    tables: [Change<'a>; 6],
 }
 impl<'a> Prepared<'a> {
     pub(super) fn prepare(snapshot: &'a WorldSnapshot, sight: &'a super::sight_transport::Prepared<'_>) -> Option<Self> {
-        if observation_digest_enabled() {
+        if !by_difference() {
             return None;
         }
         let memory = INSTANCE_MEMORY.with(|mode| mode.get());
         STATE.with(|state| {
             let mut state = state.borrow_mut();
-            if state.reader? != state.revision || state.memory != memory {
+            if state.reader != Some(state.revision) || state.memory != memory {
                 state.known = None;
             }
             let known = state.known.as_ref();
@@ -93,6 +103,11 @@ impl<'a> Prepared<'a> {
                 Change::between(known.map(|k| &k.placements), &sight.meshes.placements, |old, new| old == new),
                 Change::between(known.map(|k| &k.textures), &snapshot.data_textures, |&revision, texture| revision == texture.revision),
                 Change::between(known.map(|k| &k.shown), &sight.rows, |old, new| old.is(new)),
+                match (known, &sight.listed) {
+                    (Some(known), Some(now)) if Arc::ptr_eq(&known.picture, now) => Change::default(),
+                    (_, Some(now)) => Change::between(known.map(|k| &k.picture.places), &now.places, |old, new| old == new),
+                    (_, None) => Change::default(),
+                },
             ];
             // 0 names no publication.
             let revision = state.revision.checked_add(1).unwrap_or(1);
@@ -106,12 +121,13 @@ impl<'a> Prepared<'a> {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
             let known = state.known.get_or_insert_default();
-            let [meshes, copies, placements, textures, shown] = &self.tables;
+            let [meshes, copies, placements, textures, shown, _] = &self.tables;
             meshes.settle(&mut known.meshes, &sight.meshes.geometry3d, |mesh| mesh.revision);
             copies.settle(&mut known.copies, &sight.meshes.instances, |copies| copies.revision);
             placements.settle(&mut known.placements, &sight.meshes.placements, Clone::clone);
             textures.settle(&mut known.textures, &snapshot.data_textures, |texture| texture.revision);
             shown.settle(&mut known.shown, &sight.rows, Clone::clone);
+            known.picture = sight.listed.clone().unwrap_or_default();
             (state.revision, state.memory) = (self.revision, self.memory);
         });
     }
@@ -185,7 +201,9 @@ mod tests {
     #[test]
     fn a_reader_that_names_its_revision_gets_only_what_changed() {
         load();
-        assert!(tick().get("world_tables").is_none(), "nobody has named a revision");
+        let complete = tick();
+        assert!(complete.get("world_tables").is_none(), "nobody has named a revision");
+        assert!(complete["world"].get("picture").is_none(), "the list of what is drawn is not in the canonical world");
         unone_web_world_tables_read(0);
         let whole = {
             assert_eq!(ui_transport::unone_web_set_ui_transport(1), 0);
@@ -194,10 +212,13 @@ mod tests {
         assert_eq!(whole["world_tables"], serde_json::json!({"format":"world-tables-v1","revision":1,"removed":{}}));
         assert_eq!(ids(&whole["world"]["geometry3d"]), ["a", "b"]);
         assert_eq!(ids(&whole["world"]["geometry3d_placements"]), ["a", "b"]);
+        assert_eq!(ids(&whole["world"]["picture"]), ["mesh:a", "mesh:b", "world"]);
+        assert_eq!(whole["world"]["picture"]["mesh:a"], serde_json::json!({"place": 0.0, "solid": true}));
         unone_web_world_tables_read(1);
         let moved = tick();
         assert_eq!(moved["world_tables"], serde_json::json!({"format":"world-tables-v1","revision":2,"base":1,"removed":{}}));
         assert_eq!(moved["world"]["geometry3d"], serde_json::json!({}));
+        assert_eq!(moved["world"]["picture"], serde_json::json!({}), "solid meshes have no place among each other");
         assert_eq!(ids(&moved["world"]["geometry3d_placements"]), ["a"]);
         assert_eq!(moved["world"]["geometry3d_placements"]["a"]["transforms"][0]["position"]["x"], 1.0);
         unone_web_world_tables_read(2);
@@ -227,13 +248,13 @@ mod tests {
         let next = tick();
         assert_eq!(
             next["world_tables"]["removed"],
-            serde_json::json!({"geometry3d":["a"],"geometry3d_instances":["b"],"geometry3d_placements":["a"]})
+            serde_json::json!({"geometry3d":["a"],"geometry3d_instances":["b"],"geometry3d_placements":["a"],"picture":["mesh:a"]})
         );
         assert_eq!(ids(&next["world"]["geometry3d"]), ["b"]);
         unone_web_world_tables_read(4);
         assert_eq!(super::super::unone_web_set_observation_digest(1), 0);
         let digested = tick();
-        assert!(digested.get("world_tables").is_none());
+        assert!(digested.get("world_tables").is_none() && digested["world"].get("picture").is_none());
         assert_eq!(ids(&digested["world"]["geometry3d"]), ["b", "c"]);
         load();
         assert!(output().get("world_tables").is_none());

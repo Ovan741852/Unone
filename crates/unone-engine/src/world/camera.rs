@@ -165,6 +165,13 @@ impl Default for Camera2DData {
     }
 }
 
+impl Camera2DData {
+    /// World units a picture shows vertically.
+    pub fn visible_height(&self) -> f64 {
+        (self.view_height / self.zoom).max(0.0001)
+    }
+}
+
 /// Which projection the camera uses now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CameraProjection {

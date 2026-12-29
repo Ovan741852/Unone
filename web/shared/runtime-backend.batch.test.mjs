@@ -50,7 +50,7 @@ test('an answer waits for `after`: until then the last one stays current and not
  draw();assert.deepEqual([(await held).world.frame,(await next).world.frame],[1,2]);assert.deepEqual(order,['held','next']);backend.close();
 });
 test('a safe area that changes while particles live does not send their buffer a second time',async()=>{
- const ROWS=OBSERVATION/2,values=[0,1, 1,2,3, .5, 1,1,1,1, 0,0, ...Array(10).fill(NaN)],set=[],module=globalThis.Module,plain=module._unone_web_tick; // the realm's one runtime
+ const ROWS=OBSERVATION/2,values=[0,1, 1,2,3, .5, 1,1,1,1, 0,0, ...Array(11).fill(NaN)],set=[],module=globalThis.Module,plain=module._unone_web_tick; // the realm's one runtime
  module._unone_web_set_particle_transport=()=>0;module._unone_web_set_observation_digest=()=>0;
  module._unone_web_set_viewport_safe_area=(...inset)=>{set.push(inset);return 0;};
  module._unone_web_tick=()=>{abi.frame++;new Float64Array(heap.buffer,ROWS,values.length).set(values);

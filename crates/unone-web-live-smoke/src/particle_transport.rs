@@ -5,13 +5,15 @@
 //! Native and digested snapshots keep their complete JSON representation.
 use super::*;
 use std::cell::Cell;
-use unone_engine::{ParticleLayer, ParticleSnapshot, ParticleSpriteShape};
+use unone_engine::{
+    ParticleLayer, ParticleSnapshot, ParticleSpriteShape,
+    picture::{Picture, What},
+};
 
-/// Fewer stay JSON: the descriptor costs about as much as they do.
-const MIN_PARTICLES: usize = 16;
 /// style, index, x, y, z, size, red, green, blue, alpha, rotation, frame blend,
-/// erosion (2), cell (4), next cell (4). An absent pair or cell is NaN.
-const VALUES: usize = 22;
+/// erosion (2), cell (4), next cell (4), and the place of its item in the list
+/// (`unone_engine::picture`). An absent pair, cell or place is NaN.
+const VALUES: usize = 23;
 
 thread_local! {
     static ENABLED:Cell<bool>=const{Cell::new(false)};
@@ -72,11 +74,12 @@ pub(super) struct Prepared {
 }
 impl Prepared {
     /// None keeps the complete JSON: the transport is off, the publication is
-    /// digested, or there is nothing worth packing.
-    pub(super) fn prepare(snapshot: &WorldSnapshot) -> Option<Self> {
-        if observation_digest_enabled() || !ENABLED.with(Cell::get) || snapshot.particles.len() < MIN_PARTICLES {
+    /// digested, or there is nothing to pack.
+    pub(super) fn prepare(snapshot: &WorldSnapshot, picture: Option<&Picture>) -> Option<Self> {
+        if observation_digest_enabled() || !ENABLED.with(Cell::get) || snapshot.particles.is_empty() {
             return None;
         }
+        let mut last = (What::World, f64::NAN);
         let mut styles: Vec<Style> = Vec::new();
         let mut rows = Vec::with_capacity(snapshot.particles.len() * VALUES);
         for particle in &snapshot.particles {
@@ -102,6 +105,18 @@ impl Prepared {
             rows.extend_from_slice(&particle.erosion.unwrap_or([f64::NAN; 2]));
             rows.extend_from_slice(&particle.uv.unwrap_or([f64::NAN; 4]));
             rows.extend_from_slice(&particle.uv_next.unwrap_or([f64::NAN; 4]));
+            rows.push(match picture.filter(|_| is_world(&particle.layer)) {
+                None => f64::NAN,
+                Some(picture) => {
+                    let what = What::Particles { layer: picture.layer_at(position.z), additive: particle.additive };
+                    // Neighbours are mostly of one item.
+                    if last.0 != what {
+                        let item = picture.items.iter().find(|item| item.what == what);
+                        last = (what, item.map_or(f64::NAN, |item| item.place));
+                    }
+                    last.1
+                }
+            });
         }
         Some(Self { styles, rows })
     }
@@ -175,13 +190,17 @@ mod tests {
         assert_eq!(unone_web_set_particle_transport(1), 0);
         assert_eq!(unone_web_set_particle_transport(2), -1);
         assert_eq!(super::super::unone_web_set_observation_digest(1), 0);
-        assert!(Prepared::prepare(&snapshot).is_none(), "a digest covers the complete world");
+        assert!(Prepared::prepare(&snapshot, None).is_none(), "a digest covers the complete world");
         assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
-        let pack = Prepared::prepare(&snapshot).unwrap();
+        let picture = unone_engine::picture::Painter::default().picture(&snapshot, &snapshot.geometry3d);
+        let pack = Prepared::prepare(&snapshot, Some(&picture)).unwrap();
         assert_eq!(pack.styles.len(), 4, "two plays of two emitters");
         assert_eq!((pack.styles[2].id.as_str(), pack.styles[2].instance.as_str()), ("particle_2:3/spark", "particle_2"));
         assert_eq!(&pack.rows[8 * VALUES..8 * VALUES + 14], &[1., 8., 8. / 7., -1.25, 0.5, 0.3, 1., 0.5, 0.25, 0.75, 0.4, 0., 0.2, 0.1]);
         assert!(pack.rows[12..22].iter().all(|value| value.is_nan()), "a spark has no erosion and no cell");
+        let place = |particle: usize| pack.rows[particle * VALUES + 22];
+        assert_eq!([place(0), place(8)], [0.25, 0.], "sparks shine over the smoke of their height");
+        assert!(place(12).is_nan(), "what is drawn over the UI is in no list");
         let wire = publish();
         assert_eq!(wire["particle_rows"]["count"], 24);
         assert_eq!(wire["particle_rows"]["rows"]["byte_length"], 24 * VALUES * 8);

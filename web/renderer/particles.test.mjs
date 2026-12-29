@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import * as PLAYER_THREE from '../vendor/three/three.player.min.js';
-import {createParticleRenderer,flatLayer,flatLayers} from './particles.js';
+import {createParticleRenderer} from './particles.js';
 
 test('particle renderer batches instances by authored shape and blend, and releases pooled resources',()=>{
   const meshes=new Set(),scene={add(mesh){meshes.add(mesh);},remove(mesh){meshes.delete(mesh);}};
@@ -62,13 +62,13 @@ test('active historical peaks obey the aggregate capacity budget and stable smal
  assert.deepEqual({built,disposed,compactions:renderer.metrics().compactions},steady,'fixed live bins perform no repeated rebuild or compaction');
  renderer.dispose();assert.equal(disposed,built);assert.equal(renderer.metrics().capacity,0);assert.equal(meshes.size,0);
 });
-test('image particles borrow the sprite texture, keep its aspect and draw sprite_shape until it is ready',()=>{
+test('image particles borrow the sprite texture, keep its aspect and are left out until it is ready',()=>{
   const meshes=new Set(),scene={add(m){meshes.add(m);},remove(m){meshes.delete(m);}};
   const heart=new THREE.Texture({width:64,height:32});let ready=false,asked=0,heartDisposed=false;heart.addEventListener('dispose',()=>{heartDisposed=true;});
   const renderer=createParticleRenderer(THREE,scene,{imageTexture:id=>{asked++;return id==='asset://fx/heart'&&ready?heart:null;}});
   const p=x=>({position:{x,y:0,z:0},size:2,color:[1,1,1,1],sprite_shape:'diamond',texture:'asset://fx/heart',additive:false});
   renderer.draw([p(0),p(1)]);
-  assert.deepEqual(renderer.debugBatches.filter(b=>b.count>0).map(b=>b.key),['diamond|0|7|7|7|7'],'the silhouette stands in until the image is ready');
+  assert.deepEqual(renderer.debugBatches,[],'nothing stands in for the image');
   assert.equal(asked,1,'one lookup per image per frame');
   ready=true;renderer.draw([p(0),p(1),{position:{x:0,y:0,z:0},size:1,color:[1,1,1,1],sprite_shape:'ring',additive:true}]);
   assert.deepEqual(renderer.debugBatches.filter(b=>b.count>0).map(b=>b.key).sort(),['image:asset://fx/heart|0|7|7|7|7','ring|1|7|7|7|7']);
@@ -147,24 +147,17 @@ test('flipbook cells leave with their image',()=>{
   draw();assert.deepEqual([clones,disposed],[2,1]);renderer.dispose();assert.equal(disposed,2);
 });
 
-test('without a 3D camera particles are painted after the layers their height reaches',()=>{
- const scene=new THREE.Scene(),sprite=layer=>{const mesh=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial({transparent:true}));mesh.renderOrder=layer;mesh.position.z=layer/1000;scene.add(mesh);return mesh;};
- for(const layer of [5,9,500])sprite(layer);
- const hidden=sprite(7);hidden.visible=false;
- const layers=flatLayers(scene);assert.deepEqual(layers,[0,5,9,500]);
- assert.deepEqual([-1,0,.005,.0085,.4,.5,2].map(z=>flatLayer(z,layers)),[-1,0,5,5,9,500,500]);
- const renderer=createParticleRenderer(THREE,scene),at=(z,additive,alpha=1)=>({position:{x:0,y:0,z},size:1,color:[1,1,1,alpha],sprite_shape:'diamond',additive});
- const samples=[at(.4,true),at(.4,false,.2),at(.4,false),at(.005,false),at(-1,false)];
- renderer.draw(samples,new THREE.OrthographicCamera(),layers);
- const particles=scene.children.filter(mesh=>mesh.isInstancedMesh),orders=particles.map(mesh=>mesh.renderOrder).sort((a,b)=>a-b);
- assert.deepEqual(orders.map(Math.floor),[-1,5,9,9,9],'also a faint one stays over layer 9');
- assert.equal(Math.max(...orders),particles.find(mesh=>mesh.material.blending!==THREE.NormalBlending)?.renderOrder??Math.max(...orders),'light last');
- const height=layer=>{const mesh=particles.find(mesh=>Math.floor(mesh.renderOrder)===layer),matrix=new THREE.Matrix4();mesh.getMatrixAt(0,matrix);return matrix.elements[14];};
- assert.ok(Math.abs(height(5)-.0055)<1e-6,'clear of the sprites of its own layer');
- assert.ok(Math.abs(height(9)-.4)<1e-6);
- assert.deepEqual(flatLayers(scene),layers,'particles are not layers themselves');
- renderer.draw(samples,new THREE.PerspectiveCamera());
- const drawn=scene.children.filter(mesh=>mesh.isInstancedMesh&&mesh.visible).map(mesh=>mesh.renderOrder);
- assert.ok(drawn.every(order=>order>=1&&order<=107),'a 3D camera keeps the order by blend and alpha');
+test('particles are drawn at their place, the fainter first, and without a 3D camera clear of the sprites of their layer',()=>{
+ const scene=new THREE.Scene(),renderer=createParticleRenderer(THREE,scene),places=new Map();
+ const at=(z,place,additive=false,alpha=1)=>{const particle={position:{x:0,y:0,z},size:1,color:[1,1,1,alpha],sprite_shape:'diamond',additive};places.set(particle,place);return particle;};
+ const draw=(samples,flat)=>{renderer.draw(samples,new THREE.OrthographicCamera(),particle=>places.get(particle),flat);
+  return scene.children.filter(mesh=>mesh.visible).sort((a,b)=>a.renderOrder-b.renderOrder);};
+ const height=mesh=>{const matrix=new THREE.Matrix4();mesh.getMatrixAt(0,matrix);return matrix.elements[14];};
+ const flat=draw([at(.4,9.375,true),at(.4,9.25),at(.4,9.25,false,.2),at(.005,5.25),at(-1,-1)],true);
+ assert.deepEqual(flat.map(mesh=>Math.round(mesh.renderOrder*1e6)/1e6),[-1,5.25,9.25,9.25,9.375]);
+ assert.ok(flat[2].material.opacity<flat[3].material.opacity);
+ assert.ok([-.0005,.0055,.4,.4,.4].every((z,i)=>Math.abs(height(flat[i])-z)<1e-6),'never behind the sprites of the layer they reach');
+ const kept=flat[1];assert.equal(draw([at(.005,5.125)],true)[0],kept,'a place that moves within its layer keeps its buffers');
+ assert.deepEqual(draw([at(-7,.25)],false).map(height),[-7],'a 3D camera sees them where they are');
  renderer.dispose();
 });

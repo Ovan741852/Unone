@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {particleLayers} from '../shared/particle-rows.mjs';
+import {particlePlace,placesOf} from '../shared/picture-list.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
@@ -9,7 +10,7 @@ const source=fs.readFileSync(process.env.UNONE_DECODER_THREE_SOURCE??new URL('./
 const between=(a,b)=>source.slice(source.indexOf(`  function ${a}(`),source.indexOf(`  function ${b}(`));
 function fixture(){
  const calls={uncached:0,retained:0,cleared:0},noop=()=>{};
- const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},DRAW_COMPLETED,DRAW_SKIPPED,particleOverlay:null,particleLayers,uiImageBatchPrefix:{clear:noop},projectedFrame:()=>{calls.uncached++;return null;},frameDecoder:{decode:()=>{calls.retained++;return null;},clear(){calls.cleared++;}},
+ const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},DRAW_COMPLETED,DRAW_SKIPPED,particleOverlay:null,particleLayers,particlePlace,placesOf,uiImageBatchPrefix:{clear:noop},projectedFrame:()=>{calls.uncached++;return null;},frameDecoder:{decode:()=>{calls.retained++;return null;},clear(){calls.cleared++;}},
   assertFrameSnapshot:noop,frameProfile:null,framePublication:null,assertProjectedBackend:noop,assertRasterSnapshot:noop,rasterAvailable:()=>true,
   projectedEntries:()=>[],heightfieldEntries:()=>[],rasterPolicy:{requested:'off'},backend:'webgl',bloom:null,effects:null,lastDrawTime:null,presentationContext:()=>({}),presentationHooks:[],
   renderer:{info:{reset:noop},render:noop},worldOf:x=>x,resize:noop,checkedRaster:false,specsOf:()=>new Map(),visibleSprites:()=>[],records:new Map(),
