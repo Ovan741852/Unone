@@ -119,7 +119,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/ui-input.mjs",
     "player/host.js",
     "renderer/three.js",
-    "renderer/webgl-desynchronized.js",
+    "renderer/open-surface.js",
     "renderer/mesh.js",
     "renderer/projected.js",
     "renderer/ui-image-batch-prefix.js",

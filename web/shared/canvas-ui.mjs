@@ -84,11 +84,15 @@ export async function loadPresentationFonts(ui={},resolveSource=source=>source,o
   }
 }
 // Pass a 2D canvas to paint with Canvas2D (tools, previews), or null with
-// getPresenter to hand painting to the game renderer's GPU UI pass. Layout,
+// getPresenter to hand painting to the game renderer's GPU UI pass, and
+// getCanvas for a renderer that turns out to bring a 2D canvas instead
+// (undefined: it brings none, and what was passed stays). Layout,
 // routing, assets and diagnostics are shared by both.
 const DATA_TEXTURE_ASSET='data-texture://';
-export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireAsset,onAction,onSlider,onLayout,onDiagnostic=()=>{},requestRender=()=>{},fontFamily='sans-serif',textColor='#ffffff',createSurface=()=>(canvas?.ownerDocument??globalThis.document)?.createElement('canvas')??new OffscreenCanvas(1,1),getImageBatchPresenter=()=>null,getPresenter=()=>null}={}){
-  const ctx=canvas?canvas.getContext('2d'):null;if(canvas&&!ctx)throw Error('UI_CANVAS_2D_UNAVAILABLE');
+export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireAsset,onAction,onSlider,onLayout,onDiagnostic=()=>{},requestRender=()=>{},fontFamily='sans-serif',textColor='#ffffff',createSurface=()=>(canvas?.ownerDocument??globalThis.document)?.createElement('canvas')??new OffscreenCanvas(1,1),getImageBatchPresenter=()=>null,getPresenter=()=>null,getCanvas=null}={}){
+  let ctx=null;
+  function paintOn(target){canvas=target;ctx=canvas?.getContext('2d')??null;if(canvas&&!ctx)throw Error('UI_CANVAS_2D_UNAVAILABLE');}
+  paintOn(canvas);
   const opacityPainter=createUiOpacityPainter(createSurface);
   const routing=onLayout?null:pointerRouter({onAction,onSlider},flattenUi),router=routing?.api,assets=new Map(),batchResolver=createImageBatchResolver(),prefixContext={width:0,height:0,images:assets,acquireAsset};
   const readyWaiters=new Set();let requiredAssets=new Set();
@@ -325,6 +329,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
   return {
     draw(snapshot,options={}){
       if(disposed)throw Error('UI_DISPOSED');
+      const late=getCanvas?.();if(late!==undefined&&late!==canvas){paintOn(late);dirty=true;paintKey=null;}
       const gpu=canvas?null:getPresenter();let bw,bh,scale;
       if(gpu){const target=gpu.target();if(!target)return DRAW_SKIPPED.ui_target_unavailable;bw=target.width;bh=target.height;scale=target.scale;
         if(gpuTarget.width!==bw||gpuTarget.height!==bh||gpuTarget.scale!==scale){gpuTarget={width:bw,height:bh,scale};dirty=true;}}

@@ -60,7 +60,7 @@ let surfaceCanvas=canvas;
 // UI hosts ask for a frame from inside a draw too (a field that closes while its tree is read), and a draw cannot hold
 // another: the clock draws again. Before the clock runs, startup does.
 const redraw=()=>scheduler?.invalidate?.();
-const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,getCanvas:()=>renderer?.uiCanvas,requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');

@@ -25,6 +25,14 @@ test('pointer router disposal cancels once and releases nodes and all pointer ta
  assert.deepEqual(router.capturedPointers,[]);assert.equal(router.hitTest(1,1),null);assert.equal(router.pointer({kind:'up',pointerId:1}),false);
  assert.equal(router.pointer({kind:'down',x:1,y:1}),false);assert.throws(()=>router.setTree({children:[button]}),/UI_DISPOSED/);
 });
+test('a renderer may bring the canvas after the painter was made',()=>{
+ const drawn=[],canvas=name=>({width:100,height:100,getContext:()=>({setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},rect(){},clip(){},measureText:()=>({width:1}),fillText:()=>drawn.push(name)})});
+ let late;const ui=createCanvasUi(null,{getCanvas:()=>late}),snapshot={ui:{children:[{...button,text:'Play',rect:{...rect}}]}};
+ assert.equal(ui.draw(snapshot).status,'skipped');
+ late=canvas('first');ui.draw(snapshot);assert.deepEqual(drawn,['first']);assert.equal(ui.report().backend,'canvas2d');
+ late=canvas('second');ui.draw(snapshot);assert.deepEqual(drawn,['first','second'],'an unchanged tree is painted again on another canvas');
+ late=undefined;ui.draw(snapshot);assert.equal(ui.report().backend,'canvas2d');assert.equal(drawn.length,2);
+});
 test('viewport clips drawing and input without resizing content',()=>{
  const clip={x:10,y:10,width:20,height:20},node={...button,clip,text:'Visible'},r=createUiPointerRouter();
  r.setTree({children:[node]});assert.equal(r.hitTest(5,5),null);assert.equal(r.pointer({kind:'down',x:5,y:5}),false);assert.equal(r.hitTest(15,15).action,'OpenChest');

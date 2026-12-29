@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {PRESENTATION_POLICY} from './presentation-policy.mjs';
-import {prepareWebGL} from '../renderer/webgl-desynchronized.js';
+import {openSurface} from '../renderer/open-surface.js';
 import {inspectHostSnapshot,resolveSystems,assembleHost,validateDependencies} from '../../scripts/web-export-host.mjs';
 
 const source=fs.readFileSync(new URL('../renderer/three.js',import.meta.url),'utf8');
@@ -18,7 +18,7 @@ async function construct({kind='three-webgl',desynchronized=false,gpuFailure=fal
   class WebGLRenderer {constructor(options){calls.push({backend:'webgl',options});}}
   class WebGPURenderer {constructor(options){calls.push({backend:'webgpu',options});}async init(){if(gpuFailure)throw Error('adapter refused');}}
   const canvas={getContext(kind,attributes){calls.push({backend:'precreated',kind,attributes});if(refuseAA&&attributes.antialias)return null;return {getContextAttributes:()=>attributes};}};
-  const context={PRESENTATION_POLICY,prepareWebGL:(...args)=>prepareWebGL(...args,async()=>{}),navigator:{gpu:{}},
+  const context={PRESENTATION_POLICY,openSurface:(...args)=>openSurface(...args,async()=>{}),navigator:{gpu:{}},
     window:{matchMedia(){throw Error('must not query or replace OS motion preferences');}},
     LOCAL_THREE_URL:'webgl',LOCAL_THREE_WEBGPU_URL:'webgpu',
     loadThree:async name=>name==='webgpu'?{WebGPURenderer}:{WebGLRenderer},

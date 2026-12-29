@@ -30,7 +30,7 @@ import {createParticleOverlay} from './particle-overlay.js';
 import {particleLayers} from '../shared/particle-rows.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
-import {prepareWebGL,webglDesynchronizedMetrics} from './webgl-desynchronized.js';
+import {openSurface,webglDesynchronizedMetrics} from './open-surface.js';
 import {parseProjectedRaster,assertRasterBackend,assertRasterProfile,assertRasterSnapshot} from './projected-raster-policy.js';
 import {createRasterCapability} from './projected-raster-capability.js';
 import {createProjectedRasterPass} from './projected-raster.js';
@@ -128,7 +128,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
   if (!renderer) {
-    const startup=await prepareWebGL(canvas,antialias,desynchronized);
+    const startup=await openSurface(canvas,{antialias,desynchronized});
     desynchronizedPreparation=startup.hint;
     webglFallback=startup.fallback;
     renderer = new THREE.WebGLRenderer({ canvas, alpha: false, ...startup.options });

@@ -11,7 +11,7 @@ function controls(renderer,current) {
       return renderer[key](...args);
     };
   }
-  for(const key of ['ui','imageFit','spriteResources','startupPresentation','backend']){
+  for(const key of ['ui','uiCanvas','imageFit','spriteResources','startupPresentation','backend']){
     Object.defineProperty(api,key,{get:()=>current()?renderer[key]:undefined});
   }
   return Object.freeze(api);

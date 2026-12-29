@@ -568,11 +568,17 @@ needs a relaunch to change. Explicit antialias on a custom renderer is rejected
 with `ANTIALIAS_OFFICIAL_ONLY`; omit it for that extension contract. Null and
 non-booleans are invalid.
 
-When the high-performance adapter refuses a WebGL 2 context, the renderer tries the
-browser's default adapter on the same canvas with the requested antialiasing. If that
-fails, it tries without multisampling. Only if all configurations fail does it wait
-1.5 seconds for a recovering GPU process and try once more. Browsers without WebGL 2
-skip these steps. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`.
+One place opens the drawing surface, `web/renderer/open-surface.js`, from the best to the least, and says in
+`canvas.dataset.renderMode` which one it became:
+
+| `renderMode` | What is asked for |
+|---|---|
+| `normal` | the high-performance adapter with the requested antialiasing |
+| `default` | the browser's own choice of adapter, same antialiasing |
+| `light` | the same without antialiasing, then whatever context the browser gives; once more after 0.65 seconds, for a GPU process that is coming back. Bloom stays off |
+
+Only a refused context leads on; an exception or a shader error surfaces. Browsers without WebGL 2 stop after the
+first request. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`.
 
 During play, a context loss suspends simulation and audio. The player redraws the
 current snapshot after restoration and resumes after the world, UI and cursor all
