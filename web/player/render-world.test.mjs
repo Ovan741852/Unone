@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createRenderWorld} from './render-world.mjs';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createWorldFieldPublication} from '../shared/world-field-publication.mjs';
@@ -123,4 +124,22 @@ test('entity sharing compares values, detects in-place mutation and does not cro
  assert.equal(special.__proto__.id,'b');
  assert.notEqual(publish({['__proto__']:b},{newSession:true}).__proto__,special.__proto__);
  assert.throws(()=>publish({a:{transform3d:new Float32Array(2)}}),/UNDECLARED_BUFFER/);
+});
+test('every world field the renderer reads is published',()=>{
+ const seen=new Set(),reads=new Set();
+ const read=url=>{
+  if(seen.has(url.href)||url.pathname.includes('/vendor/'))return;
+  seen.add(url.href);
+  const source=readFileSync(url,'utf8');
+  // Not `world.add(…)`: a Three.js group is called so too.
+  for(const [,field] of source.matchAll(/\bworld\??\.(\w+)\b(?!\s*\()/g))reads.add(field);
+  for(const [,path] of source.matchAll(/\bfrom\s*["'](\.[^"'?]+)/g))read(new URL(path,url));
+ };
+ read(new URL('../renderer/index.js',import.meta.url));
+ // The renderer's own number, and a draw's completion that is called `world`.
+ for(const own of ['__aspect','status'])assert.ok(reads.delete(own),own);
+ assert.ok(reads.size>20,[...reads].join());
+ const frames=make(),world=Object.fromEntries([...reads].map(field=>[field,field==='particles'?[]:field==='physics3d'?{bodies:{}}:{}]));
+ frames.publish({world});
+ assert.deepEqual([...reads].filter(field=>!Object.hasOwn(frames.current.world,field)),[]);
 });

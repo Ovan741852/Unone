@@ -9,7 +9,7 @@ import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
 const fields = [
   'frame','time_seconds','camera','camera3d','lighting','materials','shader_materials',
   'projected_geometry','projected_frame','projected_viewport','projected_world_visible',
-  'heightfields','geometry3d_placements','effects','fx_kinds','render_pipeline',
+  'heightfields','geometry3d_placements','geometry3d_shown_aspect','effects','fx_kinds','particle_effects','render_pipeline',
   'ui','ui_image_batches','ui_cursor',
 ];
 const packed = ['instances3d','geometry3d','geometry3d_instances','data_textures','geometry3d_shown','fx_draw'];
