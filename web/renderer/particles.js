@@ -258,6 +258,7 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
   }
 
   return {
+    flatLayers,
     draw,
     contextLost(retire){retire(geometry);for(const texture of textures.values())retire(texture);for(const group of groups.values()){retire(group.mesh);retire(group.material);if(group.fx)retire(group.mesh.geometry);}},
     get count() { return count; },

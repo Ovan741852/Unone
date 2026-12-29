@@ -2,7 +2,7 @@ import {createShaderMaterials} from './shader-materials.js';
 import {createLinkLossGuard,isSuspectedContextLoss} from './link-loss.js';
 import {createTextureCachePolicy,parseTextureCache} from './texture-cache-policy.js';
 import {createImageFit,nameTexture} from './image-fit.js';
-import { createParticleRenderer, flatLayers } from "./particles.js?build=particle-fx-v1";
+import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import { meshGeometry, validateMesh } from "./mesh.js";
 import {createInstanceRenderer} from './instances3d.js';
 import {createGeometry3DRenderer} from './geometry3d.js';
@@ -629,7 +629,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     if(fx.draw(worldVisible?world:null,specs))assetRequestPending=true;
     instances.draw(worldVisible?world.instances3d:{},specs);
     const samples=worldVisible?particleLayers(world).particles:[];
-    particles.draw(samples,activeCamera,samples.length&&!world.camera3d?flatLayers(scene):null);
+    particles.draw(samples,activeCamera,samples.length&&!world.camera3d?particles.flatLayers(scene):null);
     profile?.mark('subrenderer_prepare');
     projected.prepare(projectedBatches,specs);
     textureCache.sweep();
