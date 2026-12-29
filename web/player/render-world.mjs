@@ -5,6 +5,7 @@ import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {uiTreePublication} from '../shared/ui-tree-publication.mjs';
 import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
 import {keepTable,lastStep} from '../shared/world-tables.mjs';
+import {publishParticles} from '../shared/particle-rows.mjs';
 
 // Explicit allow-list: a new Core field stays private until reviewed here.
 const fields = [
@@ -21,7 +22,7 @@ const own = Object.hasOwn;
 const freeze = Object.freeze;
 
 // Retain only immutable trees sealed by the engine, never merely shallow-frozen
-// caller objects. ParticleRecord exposes part of its public shape via getters.
+// caller objects.
 function copy(value) {
   if (value === null || typeof value !== 'object') {
     if (typeof value === 'function' || typeof value === 'symbol') throw Error('RENDER_DATA_INVALID');
@@ -155,8 +156,7 @@ export function createRenderWorld(interpolator) {
       return {generation:step?.generation,entries,table:step?keepTable(table):table};
     }
     const world=select(input,fields);
-    if (input.particles!=null) world.particles=freeze(input.particles.map(p=>copy(
-      typeof p?.toJSON==='function'?p.toJSON():p)));
+    publishParticles(input,world,copy);
     if (input.physics3d?.bodies) world.physics3d=freeze({bodies:mapValues(input.physics3d.bodies,
       body=>freeze(select(body,['rotation'])))});
     if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities);
