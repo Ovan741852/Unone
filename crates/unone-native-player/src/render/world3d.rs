@@ -318,11 +318,11 @@ impl World3d {
                 stats.lod_counts[b.lod] += b.count as u64;
                 stats.draws += 1;
             }
-            scene.draw_world(&mut pass, false, stats);
-            pass.set_bind_group(0, &self.pass.camera_group, &[]);
-            self.particles.draw(&mut pass);
-            stats.draws += self.particles.draw_calls();
-            scene.draw_world(&mut pass, true, stats);
+            scene.draw_world(&mut pass, stats, |pass, stats| {
+                pass.set_bind_group(0, &self.pass.camera_group, &[]);
+                self.particles.draw(pass);
+                stats.draws += self.particles.draw_calls();
+            });
         }
     }
 }

@@ -103,7 +103,7 @@ impl Sprites2d {
         }
         stats.sprite_prepare_ms = started.elapsed().as_secs_f64() * 1000.;
         let started = std::time::Instant::now();
-        let height = (s.camera.view_height / s.camera.zoom).max(0.0001);
+        let height = s.camera.visible_height();
         let camera = [
             s.camera.position.x as f32,
             s.camera.position.y as f32,

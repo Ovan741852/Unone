@@ -47,11 +47,13 @@ pub fn plan_overlay(samples: &[ParticleSnapshot], resident: impl Fn(&str) -> boo
     cut(samples.iter().filter(|p| p.layer == ParticleLayer::Overlay), resident)
 }
 
-/// The 2D camera's instances, and the order each draw has among the layers of the picture (`layers`, sorted, 0 among
-/// them): a particle comes after everything of the layers its height reaches, z 0.4 being layer 400 as a sprite's depth is.
-/// The web player's rule too (web/renderer/particles.js flatLayer).
-pub fn plan_flat<'a>(samples: &'a [ParticleSnapshot], layers: &[i32], resident: impl Fn(&str) -> bool) -> (Vec<(&'a ParticleSnapshot, bool)>, Vec<Batch>, Vec<i32>) {
-    let mut placed: Vec<_> = samples.iter().filter(|p| p.layer == ParticleLayer::World).map(|p| (flat_layer(p.position.z, layers), p)).collect();
+/// The 2D camera's instances, their draws and the layer of each: the one its particles' height reaches (`layer_at`).
+pub fn plan_flat(
+    samples: &[ParticleSnapshot],
+    layer_at: impl Fn(f64) -> i32,
+    resident: impl Fn(&str) -> bool,
+) -> (Vec<(&ParticleSnapshot, bool)>, Vec<Batch>, Vec<i32>) {
+    let mut placed: Vec<_> = samples.iter().filter(|p| p.layer == ParticleLayer::World).map(|p| (layer_at(p.position.z), p)).collect();
     // Stable: particles of one height keep the order the engine lists them in.
     placed.sort_by(|(a_layer, a), (b_layer, b)| a_layer.cmp(b_layer).then(a.additive.cmp(&b.additive)).then(a.position.z.total_cmp(&b.position.z)));
     let (mut ordered, mut batches, mut orders) = (Vec::new(), Vec::new(), Vec::new());
@@ -63,12 +65,6 @@ pub fn plan_flat<'a>(samples: &'a [ParticleSnapshot], layers: &[i32], resident: 
         batches.append(&mut cuts);
     }
     (ordered, batches, orders)
-}
-
-/// The highest of the picture's layers a height reaches, or one below them all.
-fn flat_layer(z: f64, layers: &[i32]) -> i32 {
-    let reached = layers.partition_point(|layer| f64::from(*layer) <= z * 1000. + 1e-6);
-    if reached > 0 { layers[reached - 1] } else { layers.first().map_or(0, |lowest| lowest - 1) }
 }
 
 /// One instance of the 2D camera. It stands clear of the band its layer's sprites keep their own order in.
@@ -441,7 +437,7 @@ mod tests {
         assert!(ordered.iter().filter(|(_, textured)| *textured).count() == 4);
     }
     #[test]
-    fn flat_particles_stand_after_the_layers_their_height_reaches() {
+    fn flat_particles_are_drawn_layer_by_layer_light_last_and_clear_of_its_sprites() {
         let samples = vec![
             particle(0.4, Some("a"), true),
             particle(0.4, Some("a"), false),
@@ -450,9 +446,10 @@ mod tests {
             particle(0.4, Some("a"), false),
             over(0.4, Some("a"), false),
         ];
-        let (ordered, batches, orders) = plan_flat(&samples, &[0, 5, 9, 500], |_| true);
+        let layer_at = |z| if z < 0.0 { -1 } else if z < 0.009 { 5 } else { 9 };
+        let (ordered, batches, orders) = plan_flat(&samples, layer_at, |_| true);
         assert_eq!(ordered.iter().map(|(p, _)| p.position.z).collect::<Vec<_>>(), [-1.0, 0.005, 0.4, 0.4, 0.4]);
-        assert_eq!(orders, [-1, 5, 9, 9], "under everything, over layer 5, over 9 and under 500, where light comes last");
+        assert_eq!(orders, [-1, 5, 9, 9]);
         let a = |additive, start, count| Batch { texture: Some("a".into()), additive, start, count };
         assert_eq!(batches[2..], [a(false, 2, 2), a(true, 4, 1)]);
         let mut data = Vec::new();

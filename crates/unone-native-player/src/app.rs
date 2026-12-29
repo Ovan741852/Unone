@@ -194,7 +194,7 @@ impl App {
     fn pointer_at(&self, x: f64, y: f64, down: bool) -> unone_engine::PointerInput {
         let c = &self.snapshot.camera;
         let size = self.window.as_ref().unwrap().inner_size();
-        let h = c.view_height / c.zoom;
+        let h = c.visible_height();
         unone_engine::PointerInput {
             position: unone_engine::Vec2 {
                 x: c.position.x
