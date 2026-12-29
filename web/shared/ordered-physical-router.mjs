@@ -5,13 +5,13 @@ function modifiers(e){
  if(typeof e.getModifierState==='function')for(const [key,name]of [['alt_graph','AltGraph'],['caps_lock','CapsLock'],['num_lock','NumLock']])m[key]=!!e.getModifierState(name);
  return m;
 }
-function createGeometry(canvas,win,queue,common){
+function createGeometry(canvas,surface,win,queue,common){
  let revision=0,mapping=null,signature='';
  // A canvas the validator cannot describe (no size yet: a page or pane still laying out, a hidden frame; or a box out
  // of its range) has no viewport to report: the last mapping stands (none before the first) until a resize, an input
  // or the player's per-frame sync finds it describable.
  function viewport(){
-  const r=canvas.getBoundingClientRect(),v={width:canvas.width,height:canvas.height,rect_left:r.left,rect_top:r.top,
+  const r=canvas.getBoundingClientRect(),{width,height}=surface(),v={width,height,rect_left:r.left,rect_top:r.top,
    css_width:r.width,css_height:r.height,device_pixel_ratio:win.devicePixelRatio||1},next=JSON.stringify(v);
   if(next!==signature&&validViewport({revision:revision+1,...v})){mapping={revision:++revision,...v};queue.append({...common('viewport','control','host_synthetic'),viewport:mapping});signature=next;}
   return mapping;
@@ -85,7 +85,8 @@ function createKeySession({win,queue,common,active,listen,routeKey}){
  listen(win,'keydown',e=>key(e,'down'),true);listen(win,'keyup',e=>key(e,'up'),true);
  return{reset(){for(const [key,owner]of keys)keys.set(key,owner==='engine_ui'?owner:'host_ui');},dispose:()=>keys.clear()};
 }
-export function createOrderedPhysicalRouter({canvas,window:win=window,document:doc=document,queue,managePause=true,nowUs=()=>Math.floor(performance.now()*1000),
+// surface: the canvas whose drawing buffer the rows describe, where that is not the one that takes the input.
+export function createOrderedPhysicalRouter({canvas,surface=()=>canvas,window:win=window,document:doc=document,queue,managePause=true,nowUs=()=>Math.floor(performance.now()*1000),
  routePointer=()=> 'game',routeKey=()=> 'game',routeWheel=()=> 'game',routeCapture=()=>{},onError=error=>{throw error;}}){
  let ready=false,disposed=false,paused=false,focused=true,gameFocused=true;const listeners=[],previousTabIndex=canvas.tabIndex;canvas.tabIndex=0;
  // This opt-in canvas owns touch gestures; browser page pan/pinch would cancel
@@ -100,7 +101,7 @@ export function createOrderedPhysicalRouter({canvas,window:win=window,document:d
   }};
   target.addEventListener(type,wrapped,options);listeners.push(()=>target.removeEventListener(type,wrapped,options));
  }
- const geometry=createGeometry(canvas,win,queue,common);
+ const geometry=createGeometry(canvas,surface,win,queue,common);
  function reset(reason,id){
   queue.append({...common('reset','control','host_synthetic'),scope:id===undefined?'all':'pointer',...(id===undefined?{}:{pointer_id:id}),reason});
   pointers.reset(id);if(id===undefined)keys.reset();

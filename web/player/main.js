@@ -14,7 +14,7 @@ import {createOrderedPhysicalRouter} from '../shared/ordered-physical-router.mjs
 import {createRenderWorld} from './render-world.mjs';
 import {createRenderSurface} from './render-surface.mjs';
 import {createPresentedInput} from '../shared/ui-input.mjs';
-import {createPlaybackLifecycle} from './playback-lifecycle.mjs';
+import {createPlaybackLifecycle,createPictureWait} from './playback-lifecycle.mjs';
 import {createPlaybackClocks} from '../shared/async-scheduler.mjs';
 import {createRuntimeBackend} from '../shared/runtime-backend.mjs';
 import {createImageAhead} from '../shared/image-ahead.mjs';
@@ -33,7 +33,7 @@ import {worldFromPointer,projectScreenPointer} from '../shared/webgpu-snapshot.j
 import {createNetworkHost} from '../shared/network-host.mjs';
 import {publishRasterState,assertRasterReady,createPlayerProfiler,playerProfileOptions} from '../shared/raster-diagnostics.mjs';
 import {abortable,adoptStartupRenderer,completeStartupPresentation,startupCancelled} from '../shared/startup-presentation.mjs';
-import {createPlayerCompletionMetrics,installPlayerPerformanceAccessor} from '../shared/player-completion.mjs';
+import {createPlayerCompletionMetrics,installPlayerPerformanceAccessor,holesOf} from '../shared/player-completion.mjs';
 import {installImageFitAccessor} from '../renderer/image-fit.js';
 import {createPlayerPerformanceFeed} from '../shared/player-performance-feed.mjs';
 import {playerMemorySnapshot} from '../shared/player-memory.mjs';
@@ -54,21 +54,27 @@ const gamepadInput=createGamepadPolling();
 document.querySelector('#ui-layer').replaceChildren();
 const input=createHostInput(),uiInput=createPresentedInput({onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event)});
 let trialPresenter=null;
-const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:()=>scheduler?.invalidate?.(),onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+// The canvas the game is on: #game, or the one that replaced it after a lost context. Input and layout stay with #game,
+// whose own buffer keeps the size it had.
+let surfaceCanvas=canvas;
+// UI hosts ask for a frame from inside a draw too (a field that closes while its tree is read), and a draw cannot hold
+// another: the clock draws again. Before the clock runs, startup does.
+const redraw=()=>scheduler?.invalidate?.();
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');
  return new URL(`content/${asset.source}`,document.baseURI).href;
 }});
 const uiScroll=createUiScrollHost({canvas,stage:document.querySelector('#ui-layer'),onAction:action=>input.queueAction(action),
- requestWindow:async request=>{acceptSnapshot(await backend.request({kind:'ui',request}));draw();},requestRender:()=>{if(snapshot&&renderer)draw();},onDiagnostic:fail});
+ requestWindow:async request=>{acceptSnapshot(await backend.request({kind:'ui',request}));},requestRender:redraw,onDiagnostic:fail});
 const textInputs=createUiTextInputHost({canvas,onInteraction:event=>input.queueTextInputInteraction(event),
- releaseKeyboard:()=>input.releaseKeyboard(),requestRender:()=>{if(snapshot&&renderer)draw();},onDiagnostic:fail});
+ releaseKeyboard:()=>input.releaseKeyboard(),requestRender:redraw,onDiagnostic:fail});
 // Components that follow an entity are moved to where it projects before anything draws or hit-tests them.
 const uiFollow=createUiFollow();
-const renderUi=(snapshot,options)=>uiRenderer.draw(textInputs.draw(uiScroll.draw(uiPassHidden(snapshot)?{...snapshot,world:{...snapshot.world,ui:null}}:uiFollow.resolve(snapshot,canvas))),options);
+const renderUi=(snapshot,options,target=surfaceCanvas)=>uiRenderer.draw(textInputs.draw(uiScroll.draw(uiPassHidden(snapshot)?{...snapshot,world:{...snapshot.world,ui:null}}:uiFollow.resolve(snapshot,target))),options);
 const cursorCanvas=document.createElement('canvas');document.querySelector('#ui-layer').append(cursorCanvas);
-const cursorHost=createUiCursorHost({target:canvas,layer:cursorCanvas,onError:fail,getImageAssets:()=>imageAssets,loadImage:assetId=>{
+const cursorHost=createUiCursorHost({target:canvas,surface:()=>surfaceCanvas,layer:cursorCanvas,onError:fail,getImageAssets:()=>imageAssets,loadImage:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI_CURSOR_ASSET_MISSING: ${assetId}`);requireAssetEncoding(asset,'image');
  return loadCursorImage(new URL(`content/${asset.source}`,document.baseURI).href);
@@ -89,7 +95,7 @@ for(const type of ['keydown','keyup','pointerdown','pointermove','pointerup','po
 function readPlayerPerformance(options={}){
  if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>!['windowMs','includeRafSamples','includeRafTicks','includeMemory'].includes(key))||Object.hasOwn(options,'includeMemory')&&typeof options.includeMemory!=='boolean')throw Error('PLAYER_PERFORMANCE_OPTIONS_INVALID');
  // Memory owners are read on request only: renderer and UI reports walk their resources.
- const memory=options.includeMemory?{memory:playerMemorySnapshot({backend:backend?.report()??null,images:imageAssets?.report()??null,renderer:renderer?.metrics()??null,ui:uiRenderer.report(),audio:audio?.report()??null,drawingBuffer:[canvas.width,canvas.height]})}:{};
+ const memory=options.includeMemory?{memory:playerMemorySnapshot({backend:backend?.report()??null,images:imageAssets?.report()??null,renderer:renderer?.metrics()??null,ui:uiRenderer.report(),audio:audio?.report()??null,drawingBuffer:[surfaceCanvas.width,surfaceCanvas.height]})}:{};
  return Object.freeze({...playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend?.kind??null,windowMs:Object.hasOwn(options,'windowMs')?options.windowMs:5000,includeRafSamples:Object.hasOwn(options,'includeRafSamples')?options.includeRafSamples:false,includeRafTicks:Object.hasOwn(options,'includeRafTicks')?options.includeRafTicks:false}),image_assets:window.unonePlayerAssets?.snapshot()??null,gamepad_input:gamepadInput.report(),...(packs?{packs:packs.report()}:{}),...memory});
 }
 const removePerformanceAccessor=installPlayerPerformanceAccessor(window,readPlayerPerformance);
@@ -128,7 +134,7 @@ function configurePhysical(){
  textInputs.setExternalInput(Boolean(physicalProfile));
  if(!physicalProfile)return;orderedRouter?.dispose();orderedQueue=createOrderedPhysicalQueue({epoch:++orderedEpoch});
  textInputs.suspend();input.releaseAll();uiInput.releaseAll();uiScroll.cancel();
- orderedRouter=createOrderedPhysicalRouter({canvas,queue:orderedQueue,managePause:false,onError:fail,
+ orderedRouter=createOrderedPhysicalRouter({canvas,surface:()=>surfaceCanvas,queue:orderedQueue,managePause:false,onError:fail,
   routePointer:(e,kind,owner)=>{if(owner==='engine_ui'){routeBrowserPointer(e,kind,{...browserPointer,ui:routeUi,primary(){},secondary(){},middle(){},cancel(){}});return owner;}if(owner==='host_ui')return owner;
    let owned=false;routeBrowserPointer(e,kind,{...browserPointer,ui:owner==='game'?()=>false:(event,phase)=>{owned=routeUi(event,phase);return owned;}});return owned?'engine_ui':'game';},
   routeKey:(e,state,owner)=>{if(owner==='host_ui')return owner;if(owner==='engine_ui'){if(!textInputs.routeKey(e,state==='down')&&state==='down')uiScroll.routeKey(e);return owner;}if(e.target?.dataset?.unoneTextInput===undefined&&e.target?.closest?.('input,textarea,select,[contenteditable=true],#unone-developer'))return 'host_ui';
@@ -199,7 +205,14 @@ function sendViewport(){
 function viewportChanged(){fitStage();followPixelRatio();scheduler?.invalidate?.();if(!snapshot||!backend||startupAbort.signal.aborted)return;if(!viewportQueued){viewportQueued=true;requestAnimationFrame(sendViewport);}}
 function resizeStageViewport(){fitStage();followPixelRatio();return sendViewport();}
 // `superseded`: a later tick of the same command already replaced this one's packed bytes, so it is not interpolated.
-function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();imageGroupHost?.reset();}resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(!superseded){renderWorld.publish(value,batch=>backend.memory(batch),{reset,newSession});scheduler?.invalidate?.();}}
+function acceptSnapshot(value,{reset=false,newSession=false,superseded=false}={}){if(!value?.world)throw Error('HOST_SNAPSHOT_INVALID');snapshot=value;host.update?.(value.world.observations);recovery.accept(value.world);if(newSession){resourceHost?.reset();resourcePlan=undefined;imageGroupHost?.reset();}resourcePlan=snapshot.sprite_resource_plan??resourcePlan;resourceHost?.acceptSnapshot(snapshot);imageGroupHost?.acceptSnapshot(snapshot);playerCompletion.accept(snapshot,newSession,scheduler?.totalDroppedSteps??0);if(!superseded){renderWorld.publish(value,batch=>backend.memory(batch),{reset,newSession});scheduler?.invalidate?.();}}
+// Core sends the plan of managed sprite resources only when it changes, so every renderer made later starts from the last
+// one. Its receipts continue the count of the renderer before it: Core drops what it hears from an older epoch.
+let resourcePlan,resourceEpoch=0,trial=null;
+function openResources(target){
+ const host=createSpriteResourceHost(target,{after:resourceEpoch=Math.max(resourceEpoch,resourceHost?.epoch??0)});
+ host.acceptSnapshot({world:snapshot.world,sprite_resource_plan:resourcePlan});return host;
+}
 // Each load or restart starts a new session seed; ?seed= reproduces a reported one.
 function sessionSeed(){const {seed,source}=playerSeed(location.search);metrics.seed=seed;metrics.seed_source=source;document.body.dataset.playerSeed=seed;return seed;}
 function persistSave(){const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}}
@@ -217,6 +230,11 @@ function drawFrame(pd,rafTime,rafStart,inFlight,drawSource,budgetMs){
  playerCompletion.attempt();
  try{return surface.submit(frozen||playback.needsFrame||playback.canPlay===false,(target,frame)=>submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame));}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
 }
+// Whether a picture a frame was painted without can still come, or failed for good.
+function mayFill(reason,target){
+ if(reason!=='world_assets_pending')return reason.endsWith('_assets_pending');
+ const missing=target.images?.();return !missing||missing.loading.length>0||missing.failed.length===0;
+}
 function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame){
  const token=playback.generation;
  const began=performance.now();
@@ -228,12 +246,14 @@ function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,targe
   const uiOutcome=renderUi(frame,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});target.drawOverlay?.(frame);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
  const cursorOutcome=cursorHost.update(frame.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
  const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,frame.world.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
+ // What the player sees decides what a press means: a missing picture changes neither buttons nor camera.
  // The raw loss bit can change during submission, before DOM events arrive.
- if(combined.status==='completed'&&renderer.isPresentationAvailable?.()!==false&&token===playback.generation){
+ const holes=playerCompletion.holes();
+ if(holes&&renderer.isPresentationAvailable?.()!==false&&token===playback.generation){
   uiInput.commit(frame);
-  playback.presented(token,combined.status);
+  if(playback.needsFrame)playback.presented(token,holes.some(reason=>mayFill(reason,renderer))?'late':'completed');
  }
- if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[canvas.width,canvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:renderWorld.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
+ if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[surfaceCanvas.width,surfaceCanvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:renderWorld.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
  // Diagnostics attributes are rewritten only when they change: a write is a DOM mutation.
  const frameText=String(frame.world.frame);if(document.body.dataset.playerFrame!==frameText)document.body.dataset.playerFrame=frameText;
  orderedRouter?.syncViewport();publishPhysical();
@@ -309,8 +329,8 @@ async function finishStartup(presentation,kind){
  const checked=(presentation.renderer_mode??'official')==='official'&&presentation.projected_raster==='upper_left_checked';
  const gate=checked?renderer.startupPresentation:null;
  if(checked&&!gate)throw Error('PLAYER_STARTUP_PRESENTATION_CONTRACT_MISSING');
- // These draws were made, with a hole where the missing picture belongs.
- const INCOMPLETE=new Set(['world_assets_pending','ui_assets_pending','cursor_assets_pending']);let incomplete=false;
+ // These draws were made, with a hole where the missing picture belongs or, for a held UI, with the composition before.
+ const INCOMPLETE=new Set(['world_assets_pending','ui_assets_pending','ui_held','cursor_assets_pending']);let incomplete=false;
  const openIncomplete=reason=>{if(!INCOMPLETE.has(reason))return false;incomplete=true;
   console.error(`PLAYER_STARTUP_INCOMPLETE: ${reason}: ${renderer.images?.().loading.join(', ')||'an asset that never arrived'}; the game opens without it`);return true;};
  let contextLost=false;const listeners=new Set();
@@ -503,23 +523,31 @@ async function start(){
   recovery:(presentation.renderer_mode??'official')==='official'&&!presentation.render_extensions?.length?{
    allowed:()=>playerPhase==='runtime'&&playback.canRecover&&!startupAbort.signal.aborted,
    open(){
-    const trial=document.createElement('canvas');
-    trial.setAttribute('aria-hidden','true');
-    trial.style.cssText='position:absolute;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none';
-    document.querySelector('#ui-layer').prepend(trial);
-    return trial;
+    const canvas=document.createElement('canvas');
+    canvas.setAttribute('aria-hidden','true');
+    canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none';
+    document.querySelector('#ui-layer').prepend(canvas);
+    trial={canvas,target:null,resources:null,wait:createPictureWait()};
+    return canvas;
    },
-   preview(frame,presenter){
-    if(!presenter)return false;
-    trialPresenter=presenter;
+   prepare(target){
+    if(trial.target!==target)Object.assign(trial,{target,resources:openResources(target)});
+    else trial.resources.acceptSnapshot({world:snapshot.world,sprite_resource_plan:resourcePlan});
+   },
+   preview(frame,target,world){
+    if(!target.ui)return false;
+    trialPresenter=target.ui;
     try{
      uiRenderer.invalidatePresenter?.();
-     return renderUi(frame,{paced:false})?.status==='completed';
+     // As after the background: a picture that failed, or is late for a second, must not cost the player the game.
+     const holes=holesOf([world,renderUi(frame,{paced:false},trial.canvas)]);
+     return holes!==null&&trial.wait.over(holes.some(reason=>mayFill(reason,target)));
     }finally{trialPresenter=null;uiRenderer.invalidatePresenter?.();}
    },
-   show(trial){
-    trial.dataset.unoneSurface='active';
-    trial.style.visibility='visible';
+   show(canvas){
+    surfaceCanvas=canvas;trial=null;
+    canvas.dataset.unoneSurface='active';
+    canvas.style.visibility='visible';
     document.body.dataset.playerSurface='replaced';
     window.dispatchEvent(new CustomEvent('unone-surface-replaced'));
    },
@@ -532,10 +560,9 @@ async function start(){
    renderer=next;
    appliedPixelRatio=renderer.pixelRatio?.()??null;
    uiRenderer.invalidatePresenter?.();
-   resourceHost=createSpriteResourceHost(renderer);
-   resourceHost.acceptSnapshot(snapshot);
+   resourceHost=trial?.target===next?trial.resources:openResources(next);
   },
-  detach:()=>{renderer=null;resourceHost?.close();resourceHost=null;},
+  detach:()=>{renderer=null;resourceEpoch=Math.max(resourceEpoch,resourceHost?.epoch??0);resourceHost?.close();resourceHost=null;},
   create:(instanceMemory,onSurfaceChange,current,screen,signal)=>adoptStartupRenderer(()=>createPlayerRenderer(screen??canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>current()&&publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:signal??startupAbort.signal,dispose:disposeRenderer})
  });
  await surface.start();

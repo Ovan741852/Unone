@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlayerCompletionMetrics,installPlayerPerformanceAccessor} from './player-completion.mjs';
 const done=Object.freeze({status:'completed'});
+test('a draw tells which pictures its frame misses, or that the frame is not on screen',()=>{
+ const m=createPlayerCompletionMetrics({now:()=>0}),skip=reason=>({status:'skipped',reason});assert.equal(m.holes(),null);
+ const after=(...parts)=>{m.finish(...parts,1);return m.holes();};
+ assert.deepEqual(after(done,done,done),[]);assert.deepEqual(after(skip('world_assets_pending'),skip('ui_diagnostics'),skip('cursor_assets_pending')),['world_assets_pending','ui_diagnostics','cursor_assets_pending']);
+ // The reason a draw reports is its first one; a held UI or an unpainted world behind it still counts.
+ for(const reason of ['ui_held','ui_target_unavailable'])assert.equal(after(skip('world_assets_pending'),skip(reason),done),null);
+ for(const reason of ['raster_unavailable','raster_validation','frame_resources_pending','frame_pass_incomplete','other'])assert.equal(after(skip(reason),done,done),null);
+ assert.equal(after(done,undefined,done),null);after(done,done,done);m.error();assert.equal(m.holes(),null);
+});
 test('completion requires explicit world, UI and cursor readiness and keeps simulation distinct',()=>{
  let clock=10;const m=createPlayerCompletionMetrics({now:()=>clock,timeOrigin:1234});
  m.accept({world:{frame:12,time_seconds:.2}},true);

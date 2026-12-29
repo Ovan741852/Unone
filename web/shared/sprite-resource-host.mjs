@@ -3,8 +3,9 @@
 const MAX_PENDING=4096,MAX_BATCH=256;
 const safe=value=>Number.isSafeInteger(value)&&value>=0;
 const id=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/.test(value)&&Number.isSafeInteger(Number(value));
-export function createSpriteResourceHost(renderer){
- let requests=new Map(),revision=-1,closed=false,world=null;
+// after: the last epoch Core heard from the renderer before this one; a new renderer counts from 1 again.
+export function createSpriteResourceHost(renderer,{after=0}={}){
+ let requests=new Map(),revision=-1,closed=false,world=null,last=after;
  const resources=new Map(),appearances=new Map(),admittedResources=new Map();
  const service=()=>renderer?.spriteResources;
  function enqueue(kind,event){
@@ -14,6 +15,7 @@ export function createSpriteResourceHost(renderer){
   if(kind==='resources'){
    if(!id(key)||!['loading','ready','error'].includes(event.state)||!safe(event.bytes)||event.bytes>1073741824)throw Error('SPRITE_RESOURCE_FEEDBACK_INVALID');
   }else if(!safe(event.revision)||event.revision===0||!['submitted','error'].includes(event.state))throw Error('SPRITE_RESOURCE_FEEDBACK_INVALID');
+  event={...event,epoch:event.epoch+after};last=Math.max(last,event.epoch);
   const old=target.get(key);
   if(old&&(old.value.epoch>event.epoch||kind==='appearances'&&old.value.revision>event.revision))return;
   if(!old&&target.size>=MAX_PENDING)throw Error('SPRITE_RESOURCE_FEEDBACK_LIMIT');
@@ -83,5 +85,5 @@ export function createSpriteResourceHost(renderer){
   requests.clear();resources.clear();appearances.clear();admittedResources.clear();revision=-1;world=null;
   service()?.reset?.();
  }
- return {acceptSnapshot,collect,leaseInput,commitInput,reset,close(){if(closed)return;reset();closed=true;},report:()=>({closed,revision,leases:requests.size,pending_resources:resources.size,pending_appearances:appearances.size,scope:'Opaque host leases and queued recorded-input receipts; not total GPU memory.'})};
+ return {get epoch(){return last;},acceptSnapshot,collect,leaseInput,commitInput,reset,close(){if(closed)return;reset();closed=true;},report:()=>({closed,revision,leases:requests.size,pending_resources:resources.size,pending_appearances:appearances.size,scope:'Opaque host leases and queued recorded-input receipts; not total GPU memory.'})};
 }

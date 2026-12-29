@@ -72,6 +72,8 @@ export function createRenderSurface({createReader,create,attach,detach,dispose,a
       if(standby!==job){dispose(target,false);return;}
       job.target=target;
       if(!valid()){cancelStandby();return;}
+      // One handle from the first trial paint on: what the host prepares through it is still there after the handoff.
+      const handle=controls(target,()=>standby===job||current());
       const paint=()=>{
         if(standby!==job)return;
         job.raf=null;
@@ -79,8 +81,9 @@ export function createRenderSurface({createReader,create,attach,detach,dispose,a
         try{
           if(!ready||target.isPresentationAvailable?.()===false)throw Error('WEBGL_STANDBY_UNAVAILABLE');
           const complete=reader.submit(true,frame=>{
-            if(target.draw(frame,{paced:false})?.status!=='completed')return false;
-            if(!recovery.preview(frame,target.ui))return false;
+            recovery.prepare?.(handle);
+            const world=target.draw(frame,{paced:false});
+            if(!recovery.preview(frame,handle,world))return false;
             return !target.drawOverlay?.(frame)?.skipped;
           });
           if(!complete){job.raf=requestAnimationFrame(paint);return;}
@@ -99,7 +102,7 @@ export function createRenderSurface({createReader,create,attach,detach,dispose,a
         display=job.canvas;
         live={reader,renderer:target,current,ready:()=>ready,wait:waiting};
         try{
-          attach(controls(target,current));
+          attach(handle);
           recovery.show(display);
           previous?.remove();
           changed(true);

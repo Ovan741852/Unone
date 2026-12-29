@@ -24,7 +24,8 @@ export function loadCursorImage(url){
   image.onerror=()=>reject(Error('UI_CURSOR_ASSET_FAILED: '+url));image.src=url;});
 }
 
-export function createUiCursorHost({target,layer,focus=globalThis.window,loadImage,getImageAssets,onError=error=>{throw error;}}){
+// surface: the canvas whose drawing buffer the layer mirrors, where that is not the target the pointer moves over.
+export function createUiCursorHost({target,surface=()=>target,layer,focus=globalThis.window,loadImage,getImageAssets,onError=error=>{throw error;}}){
  if(getImageAssets!==undefined&&typeof getImageAssets!=='function')throw Error('UI_CURSOR_IMAGE_PROVIDER_INVALID');
  const context=layer.getContext('2d');if(!context)throw Error('UI_CURSOR_CANVAS_UNAVAILABLE');
  const previous=target.style.cursor,images=new Map(),readyWaiters=new Set();let spec={kind:'default'},pointer=null,disposed=false,visible=false,rect=null;
@@ -63,7 +64,7 @@ export function createUiCursorHost({target,layer,focus=globalThis.window,loadIma
  // mirroring it always doubled the game's canvas memory, and followed a runaway target to the size that closed the tab.
  function release(){if(layer.width!==1||layer.height!==1){layer.width=1;layer.height=1;}visible=false;rect=null;}
  function render(){
-  if(disposed)return DRAW_SKIPPED.cursor_diagnostics;const width=target.width,height=target.height;
+  if(disposed)return DRAW_SKIPPED.cursor_diagnostics;const {width,height}=surface();
   if(!layout||layout.width!==width||layout.height!==height){
    const box=target.getBoundingClientRect();layout={css:box,width,height};
    Object.assign(layer.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
@@ -83,7 +84,7 @@ export function createUiCursorHost({target,layer,focus=globalThis.window,loadIma
  function readiness(){
   if(disposed)return DRAW_SKIPPED.cursor_diagnostics;
   if(!pointer||spec.kind!=='image')return DRAW_COMPLETED;
-  const css=target.getBoundingClientRect();if(css.width<=0||css.height<=0||target.width<=0||target.height<=0||pointer.x<css.left||pointer.y<css.top||pointer.x>=css.left+css.width||pointer.y>=css.top+css.height)return DRAW_COMPLETED;
+  const css=target.getBoundingClientRect(),{width,height}=surface();if(css.width<=0||css.height<=0||width<=0||height<=0||pointer.x<css.left||pointer.y<css.top||pointer.x>=css.left+css.width||pointer.y>=css.top+css.height)return DRAW_COMPLETED;
   const entry=images.get(spec.asset);return entry?.image?DRAW_COMPLETED:entry?.error?DRAW_SKIPPED.cursor_diagnostics:DRAW_SKIPPED.cursor_assets_pending;
  }
  function notifyReady(){if(!readyWaiters.size)return;const value=readiness();if(value===DRAW_SKIPPED.cursor_assets_pending)return;

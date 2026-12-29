@@ -20,8 +20,11 @@ stopped. The presentation lifecycle holds play during context loss, visibility
 changes, or replacement until a complete redraw. A browser intersection
 observer also suspends offscreen game canvases, where RAF may stop independently
 of timers. The host checks surface availability before each simulation command. A separate host pause survives
-the redraw. UI hit regions and the camera for pointer projection change only
-after successful presentation.
+the redraw. UI hit regions and the camera for pointer projection change with the
+frame on screen: when a draw painted the new world, UI and cursor. A picture
+that is still loading or failed leaves a hole in that frame and does not hold
+them back. A draw that painted nothing, or whose UI pass kept its old picture
+(`ui_held`), does.
 
 Draw-only mode parks the display after a complete frame. A new publication,
 viewport change or UI asset invalidation requests another frame. Live play
@@ -29,7 +32,11 @@ continues sampling at display cadence, including interpolated animation.
 The renderer's immutable entity projection can reuse unchanged objects from
 the previous publication in this session. It compares projected fields by
 value, so mutating a simulation object in place cannot alter an older frame.
-Packed resources still use publication-specific handles.
+Tables that keep their entries (runtime meshes, their copies and placements,
+which of those are drawn, data textures) keep them here too: an entry that did
+not change is the same frozen object with the same handles in the next frame,
+and is neither copied nor compared again. Other packed resources use
+publication-specific handles.
 
 `simulate_ahead: true` (with `runtime_backend: "worker"`) batches the due
 ticks into one command and allows the Worker to prepare a tick early when

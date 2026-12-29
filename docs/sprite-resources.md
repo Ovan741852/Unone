@@ -93,6 +93,8 @@ receipts, and the image group reports described in
 [game requests](web-image-assets.md#game-requests). Manual/replay input stays authoritative. Failed ticks retain admitted
 feedback and roll back the appearance transaction. GPU/image objects never cross
 the worker boundary. Reload/session/context epochs fence late completions.
+Every renderer made later in a session, a replacement canvas included, starts
+from the last plan, and its epochs follow those of the renderer before it.
 
 Generic safety limits are 4096 live resource handles/owners, at most 256 resource
 and 256 appearance receipts per input batch, exact positive safe-integer epochs

@@ -31,7 +31,7 @@ async function fixture(profiler,{throwDraw=false,drawOutcome,uiOutcome={status:'
   metrics:()=>({}),};
  const context={uiInput:{commit(){}},playback:{canDraw:true,needsFrame:false,generation:0,presented(){}},host:{},recovery:createRecoveryReporter({target:body,log:null,doc:null}),resourceHost:null,imageGroupHost:null,profiler,profileFlight:null,profileLastSource:null,backend,renderer,imageAssets:null,serializedSavePayload,playerCompletion:createPlayerCompletionMetrics(),snapshot:{world:{frame:0,entities:{}}},renderWorld:createRenderWorld(createPresentationInterpolator()),tickFlight:null,
   bridgeMs:0,renderMs:0,renderCount:0,frozen:false,manualInput:null,lastStats:null,hasWorldPointer:false,saved:'null',key:'k',orderedQueue:null,orderedRouter:null,networkHost:null,scheduler:null,audio:null,
-  gamepadInput:createGamepadPolling({navigator:null,document:null}),input:{setGamepads(){},consumeFrame:()=>({actions:[]})},renderUi:()=>{log.push(['ui']);return uiOutcome;},uiRenderer:{report:()=>({}),assetDiagnostics:()=>null},cursorHost:{update:()=>cursorOutcome,report:()=>({})},canvas:{width:1,height:1},
+  gamepadInput:createGamepadPolling({navigator:null,document:null}),input:{setGamepads(){},consumeFrame:()=>({actions:[]})},renderUi:()=>{log.push(['ui']);return uiOutcome;},uiRenderer:{report:()=>({}),assetDiagnostics:()=>null},cursorHost:{update:()=>cursorOutcome,report:()=>({})},surfaceCanvas:{width:1,height:1},resourcePlan:undefined,
   document:{body},localStorage:{setItem:(k,v)=>{storage.set(k,v);log.push(['save']);}},publishPhysical(){},performance,JSON,Error,String};
  const reader=context.renderWorld.createReader();
  context.surface={submit:(snap,draw)=>reader.submit(snap,frame=>draw(renderer,frame))};

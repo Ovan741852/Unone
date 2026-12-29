@@ -40,7 +40,7 @@ function waitForContext(services,budget){
 // A frame that waits for pictures is not an unstable presentation. Counting its redraws made the time a device had to
 // decode them depend on its screen: 32 frames are half a second at 60 Hz and a quarter at 120 Hz, and a phone that needed
 // longer never opened its game. So such a frame waits for what it asked for, and none of the attempts are spent.
-const ARRIVING=new Set(['world_assets_pending','frame_resources_pending','ui_assets_pending','cursor_assets_pending']);
+const ARRIVING=new Set(['world_assets_pending','frame_resources_pending','ui_assets_pending','ui_held','cursor_assets_pending']);
 export async function completeStartupPresentation(options){
  const services={nextFrame:f=>requestAnimationFrame(f),cancelFrame:n=>cancelAnimationFrame(n),
   timer:(f,ms)=>setTimeout(f,ms),clearTimer:n=>clearTimeout(n),now:()=>performance.now(),...options};

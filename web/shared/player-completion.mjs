@@ -2,10 +2,22 @@
 // Recording reads primitives from already-decoded snapshots; only a read-only
 // query copies/sorts the fixed interval ring or constructs a report.
 const LIMIT=512;
-const REASONS=['raster_unavailable','raster_validation','frame_resources_pending','frame_pass_incomplete','world_assets_pending','ui_assets_pending','ui_diagnostics','ui_target_unavailable','cursor_assets_pending','cursor_diagnostics','other'];
+const REASONS=['raster_unavailable','raster_validation','frame_resources_pending','frame_pass_incomplete','world_assets_pending','ui_assets_pending','ui_held','ui_diagnostics','ui_target_unavailable','cursor_assets_pending','cursor_diagnostics','other'];
 export const DRAW_COMPLETED=Object.freeze({status:'completed'});
 export const DRAW_UNKNOWN=Object.freeze({status:'unknown'});
 export const DRAW_SKIPPED=Object.freeze(Object.fromEntries(REASONS.map(reason=>[reason,Object.freeze({status:'skipped',reason})])));
+// These skips still put the new frame on screen, with a hole where a picture is missing. The others painted nothing, or
+// not all of it: a held UI (ui_held) still shows the composition before.
+const HOLES=new Set(['world_assets_pending','ui_assets_pending','ui_diagnostics','cursor_assets_pending','cursor_diagnostics']),WHOLE=Object.freeze([]);
+/** The reasons of the pictures missing from what these parts of a draw painted, or null when one of them did not paint the new frame. */
+export function holesOf(parts){
+ let holes=WHOLE;
+ for(const part of parts)if(part?.status!=='completed'){
+  if(part?.status!=='skipped'||!HOLES.has(part.reason))return null;
+  holes=[...holes,part.reason];
+ }
+ return holes;
+}
 const finite=n=>typeof n==='number'&&Number.isFinite(n);
 const frameOf=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const known=value=>value?.status==='completed'||value?.status==='skipped';
@@ -52,7 +64,7 @@ export function createPlayerCompletionMetrics({now=()=>performance.now(),timeOri
  let pendingPreparation=null;
  const sourceCounts=new Float64Array(SOURCES.length),outcomeCounts=new Float64Array(OUTCOMES.length),deadlineCounts=new Float64Array(9);
  let session=0,accepted=0,attempts=0,completed=0,unique=0,unknown=0,errors=0,skipped=0,cursor=0,retained=0,droppedAtStart=0;
- let frame=null,time=null,published=null,lastFrame=null,lastCompleted=null,lastStatus='unknown',contract='unknown',lastOutcome=DRAW_UNKNOWN;
+ let frame=null,time=null,published=null,lastFrame=null,lastCompleted=null,lastStatus='unknown',contract='unknown',lastOutcome=DRAW_UNKNOWN,holes=null;
  let rowCursor=0,rowCount=0,rowTotal=0,lastRafRow=-1,lastRafSequence=0,lastRafTimestamp=null,highestFrame=null,lastRafFrame=null,lastSuccessfulRaf=null,lastFreshRaf=null;
  let rafAttempts=0,rafCompleted=0,rafRepeats=0,rafRegressions=0,rafAlreadyShown=0,rafInFlight=0,rafUnknownFrames=0,rafUnknownTimes=0,rafNonIncreasingTimes=0,callbacks=0,callbackInFlight=0,preparations=0,preparationCancelled=0,preparationSteps=0,preparationUnknownSteps=0,lastBudget=null;
  // Milestones the game declared (api.profile.mark): when the main host accepted the
@@ -106,7 +118,7 @@ export function createPlayerCompletionMetrics({now=()=>performance.now(),timeOri
  }
  function skip(reason){skipped++;lastStatus='skipped';const index=REASONS.indexOf(reason),key=REASONS[index<0?REASONS.length-1:index];skips[index<0?REASONS.length-1:index]++;return lastOutcome=DRAW_SKIPPED[key];}
  function finish(world,ui,overlay,presentedFrame,at=now(),source='manual',rafTime=null,startAt=null,inFlight=false,budgetMs=NOMINAL_BUDGET){
-  contract=known(world)&&known(ui)&&known(overlay)?'available':'unknown';
+  contract=known(world)&&known(ui)&&known(overlay)?'available':'unknown';holes=holesOf([world,ui,overlay]);
   const pending=world?.status==='skipped'?world:ui?.status==='skipped'?ui:overlay?.status==='skipped'?overlay:null;let result,outcome;
   if(pending){result=skip(pending.reason);outcome=1;}
   else if(world?.status!=='completed'||ui?.status!=='completed'||overlay?.status!=='completed'){unknown++;lastStatus='unknown';result=lastOutcome=DRAW_UNKNOWN;outcome=2;}
@@ -118,7 +130,7 @@ export function createPlayerCompletionMetrics({now=()=>performance.now(),timeOri
   }
   submitted(source,outcome,rafTime,startAt,inFlight,at,presentedFrame,budgetMs);return result;
  }
- function error(source='manual',rafTime=null,startAt=null,inFlight=false,at=now(),presentedFrame=null,budgetMs=NOMINAL_BUDGET){errors++;lastStatus='error';lastOutcome=DRAW_UNKNOWN;submitted(source,3,rafTime,startAt,inFlight,at,presentedFrame,budgetMs);}
+ function error(source='manual',rafTime=null,startAt=null,inFlight=false,at=now(),presentedFrame=null,budgetMs=NOMINAL_BUDGET){errors++;lastStatus='error';lastOutcome=DRAW_UNKNOWN;holes=null;submitted(source,3,rafTime,startAt,inFlight,at,presentedFrame,budgetMs);}
  // wakeStart: when the RAF callback began (before its preparation). The row this callback ends (its last submission,
  // else a no_submission row) takes the wake and the callback's preparation (same timestamp), so a submission that
  // recorded two rows (one completed, then an error from work after it) keeps them together on the last.
@@ -195,7 +207,10 @@ export function createPlayerCompletionMetrics({now=()=>performance.now(),timeOri
     scope:'Game-declared api.profile.mark milestones. accepted_at_ms: main-host acceptance of the snapshot that carried the mark; presented_at_ms: first completed submission whose presented world frame reached the mark frame. Same clock as publication_at_ms; the game owns what a milestone means.'}),
    semantics:'Completed synchronous world, UI and cursor submission; repeated snapshot redraws count separately. RAF intervals use browser callback timestamps; new-snapshot RAF intervals require a globally first shown valid advancing frame. Wall/preparation/nominal-deadline diagnostics are not GPU scanout or an FPS guarantee.'});
  }
- return Object.freeze({accept,noteInput,takeInput,acceptInput,reset,attempt(){attempts++;},finish,outcome:()=>lastOutcome,error,rafEnd,epoch:()=>session,preparationEnd,snapshot:report});
+ return Object.freeze({accept,noteInput,takeInput,acceptInput,reset,attempt(){attempts++;},finish,outcome:()=>lastOutcome,
+
+  /** holesOf the last draw. */
+  holes:()=>holes,error,rafEnd,epoch:()=>session,preparationEnd,snapshot:report});
 }
 // A configurable owned property permits page teardown/reinitialization. Never
 // replace another script's existing public name; removal checks identity.

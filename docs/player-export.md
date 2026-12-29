@@ -576,7 +576,8 @@ skip these steps. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`.
 
 During play, a context loss suspends simulation and audio. The player redraws the
 current snapshot after restoration and resumes after the world, UI and cursor all
-complete a draw, respecting a separate host pause. Persisted page transitions keep
+complete a draw, respecting a separate host pause. A picture that failed to load does
+not hold the game back, and one that is only late holds it for a second at most. Persisted page transitions keep
 the VM alive. Leaving the page permanently releases the WebGL surface after disposal.
 The renderer invalidates the current frame as soon as it sees a lost context, even
 before the browser dispatches the loss event. Returning to a visible tab or restoring
@@ -585,8 +586,11 @@ restart the clock.
 
 For the official WebGL renderer without render extensions, after five visible
 seconds without restoration the player tries one hidden canvas. The old context
-can still recover during preparation. Only a complete world, UI and overlay
-on the new canvas can replace it. Input stays on the original element. Hiding
+can still recover during preparation. The new canvas replaces it once it has painted
+the world, UI and overlay, with managed sprite resources prepared on it; a picture that
+failed does not hold it back, one that is only late does for a second at most. Input
+stays on the original element. UI that follows entities, the cursor picture and physical
+viewport rows take their size from the canvas in use. Hiding
 the page cancels preparation and starts a fresh delay on return. If the attempt
 fails or takes over twelve seconds, the VM stays suspended pending the original
 context's restoration. Custom renderers and render extensions wait for their
@@ -605,7 +609,8 @@ stale input when the browser cannot notify them.
 The host publishes the graphics subset of each usable observation through
 `createRenderWorld` in `web/player/render-world.mjs`. New world and entity
 fields stay private by default. Extend its field lists and boundary tests
-when adding graphics data. Keep save, network, audio and game state in the
+when adding graphics data; a test fails for a field the official renderer reads
+that is not published. Keep save, network, audio and game state in the
 host. Sprite resource preparation receives a separate serialized plan.
 
 A renderer gets a frozen `{world}` frame. It may call

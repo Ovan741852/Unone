@@ -4,15 +4,17 @@
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {uiTreePublication} from '../shared/ui-tree-publication.mjs';
 import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
+import {keepTable,lastStep} from '../shared/world-tables.mjs';
 
 // Explicit allow-list: a new Core field stays private until reviewed here.
 const fields = [
   'frame','time_seconds','camera','camera3d','lighting','materials','shader_materials',
   'projected_geometry','projected_frame','projected_viewport','projected_world_visible',
-  'heightfields','geometry3d_placements','effects','fx_kinds','render_pipeline',
+  'heightfields','effects','fx_kinds','particle_effects','render_pipeline','geometry3d_shown_aspect',
   'ui','ui_image_batches','ui_cursor',
 ];
-const packed = ['instances3d','geometry3d','geometry3d_instances','data_textures','geometry3d_shown','fx_draw'];
+// Tables of entries; those whose bytes cross have a `memory`.
+const tables = ['instances3d','geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown','fx_draw'];
 const entityFields = ['id','name','transform','rotation','scale','transform3d','sprite','shader_material',
   'sprite_uniforms','sprite_appearance','mesh3d','animation'];
 const own = Object.hasOwn;
@@ -96,9 +98,12 @@ function putEntity(target,id,value){
   else target[id]=value;
 }
 export function createRenderWorld(interpolator) {
-  let latest=null, pages=new Map(), handles=new WeakMap(), serial=0;
+  // held: per table its last source generation, the projection and, by id, each entry's source, value and bytes.
+  // kept: descriptors of kept entries, which stay valid as long as their entry; the others live for one publication.
+  let latest=null, held=new Map(), handles=new WeakMap(), serial=0;
+  const kept=new WeakMap();
   function bytesFor({memory},table=handles) {
-    const bytes=table.get(memory);
+    const bytes=table.get(memory)??kept.get(memory);
     if (!bytes) throw Error('RENDER_MEMORY_STALE_OR_FOREIGN');
     return bytes;
   }
@@ -107,14 +112,12 @@ export function createRenderWorld(interpolator) {
     if (!source?.world) throw Error('RENDER_WORLD_MISSING');
     const next=new Map(), incoming=new WeakMap(), input=source.world;
     let copied=0;
-    function capture(field,id,entry,part,view) {
+    function capture(field,id,entry,part,view,prior,pages,target) {
       const length=view?.byte_length, offset=view?.offset;
       if (!Number.isSafeInteger(offset) || offset<0 || !Number.isSafeInteger(length) || length<0 ||
           length>(field==='instances3d'?4_000_000:16*1024*1024)) throw Error('RENDER_MEMORY_RANGE');
-      const key=JSON.stringify([field,id,part]);
       const revision=field==='instances3d'?view.revision:entry.revision;
-      const prior=newSession?null:pages.get(key);
-      let bytes;
+      let bytes;prior=prior?.pages[part];
       if (prior && revision!=null && prior.revision===revision && prior.length===length &&
           prior.asset===entry.asset && prior.count===entry.count) bytes=prior.bytes;
       else {
@@ -124,9 +127,32 @@ export function createRenderWorld(interpolator) {
         copied+=length;
       }
       const descriptor=freeze({offset:0,byte_length:length,revision:view.revision,buffer_id:id});
-      incoming.set(descriptor,bytes);
-      next.set(key,{bytes,revision,length,asset:entry.asset,count:entry.count});
+      target.set(descriptor,bytes);
+      pages[part]={bytes,revision,length,asset:entry.asset,count:entry.count,descriptor};
       return descriptor;
+    }
+    // One projected table. The runtime writes a kept table's entry once, so there the same source object is the same
+    // entry and its projection stays the same object too; the entries of any other table are taken anew every time.
+    function project(field,source){
+      const step=lastStep(source), old=newSession?null:held.get(field), stays=step!==undefined&&old?.generation!==undefined;
+      if(stays&&old.generation===step.generation)return old;
+      // Without kept entries placements may still be one leased value, which its readers know again.
+      if(!step&&field==='geometry3d_placements')return {entries:new Map(),table:copy(source)};
+      const entries=new Map(), target=step?kept:incoming;
+      for(const id of Object.keys(source)){
+        const entry=source[id], prior=old?.entries.get(id);
+        if(stays&&prior?.source===entry){entries.set(id,prior);continue;}
+        const pages={};let value;
+        if(!entry?.memory)value=copy(entry);
+        else{
+          const {memory,...rest}=entry,take=(part,view)=>capture(field,id,entry,part,view,prior,pages,target);
+          value=freeze({...copy(rest),memory:field==='geometry3d'
+            ? freeze({vertices:take('vertices',memory.vertices),indices:take('indices',memory.indices)}) : take('all',memory)});
+        }
+        entries.set(id,{source:step?entry:null,value,pages});
+      }
+      const table=freeze(Object.fromEntries(Array.from(entries,([id,{value}])=>[id,value])));
+      return {generation:step?.generation,entries,table:step?keepTable(table):table};
     }
     const world=select(input,fields);
     if (input.particles!=null) world.particles=freeze(input.particles.map(p=>copy(
@@ -134,26 +160,22 @@ export function createRenderWorld(interpolator) {
     if (input.physics3d?.bodies) world.physics3d=freeze({bodies:mapValues(input.physics3d.bodies,
       body=>freeze(select(body,['rotation'])))});
     if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities);
-    for (const field of packed) {
-      const entries=input[field];
-      if (entries==null) continue;
-      world[field]=mapValues(entries,(entry,id)=>{
-        if (!entry?.memory) return copy(entry);
-        const {memory,...rest}=entry;
-        return freeze({...copy(rest),memory:field==='geometry3d'
-          ? freeze({vertices:capture(field,id,entry,'vertices',memory.vertices),indices:capture(field,id,entry,'indices',memory.indices)})
-          : capture(field,id,entry,null,memory)});
-      });
+    for (const field of tables) if (input[field]!=null) {
+      const projection=project(field,input[field]);
+      next.set(field,projection);world[field]=projection.table;
     }
     const publication=freeze({world:freeze(world)});
     if (reset || newSession) interpolator.reset();
     interpolator.accept(publication,({memory})=>incoming.get(memory));
-    latest=publication;pages=next;handles=incoming;serial++;
+    // The handles of kept entries that changed or left go with them.
+    for(const [field,{generation,entries}]of held)if(generation!==undefined&&next.get(field)?.entries!==entries)for(const [id,entry]of entries)
+      if(next.get(field)?.entries.get(id)!==entry)for(const part in entry.pages)kept.delete(entry.pages[part].descriptor);
+    latest=publication;held=next;handles=incoming;serial++;
     return {serial,copied};
   }
 
   // A renderer gets this capability only. Buffer IDs are not authority:
-  // even a lookalike descriptor (or a descriptor from yesterday's frame)
+  // even a lookalike descriptor (or one of an entry that has changed since)
   // cannot address memory. A replacement gets a fresh set of local copies.
   function createReader() {
     let active=null, closed=false, local=new WeakMap();

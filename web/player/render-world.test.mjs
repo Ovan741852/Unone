@@ -4,6 +4,11 @@ import {createRenderWorld} from './render-world.mjs';
 import {createPresentationInterpolator} from '../shared/presentation-interpolation.mjs';
 import {createWorldFieldPublication} from '../shared/world-field-publication.mjs';
 import {createUiTreePublication} from '../shared/ui-tree-publication.mjs';
+import {readFileSync} from 'node:fs';
+import * as THREE from '../vendor/three/three.core.js';
+import {createGeometry3DRenderer} from '../renderer/geometry3d.js';
+import {createWorldCurvature} from '../renderer/world-curvature.js';
+import {TABLE_FIELDS,advanceTable,keepTable,keepsEntries} from '../shared/world-tables.mjs';
 
 const make=options=>createRenderWorld(createPresentationInterpolator(options));
 const descriptor=(offset,byte_length=4)=>({offset,byte_length,revision:'1'});
@@ -36,6 +41,60 @@ test('only engine-sealed immutable publications can cross by reference',()=>{
  assert.equal(frames.current.world.ui,ui);assert.equal(frames.current.world.lighting,lighting);
  camera.position.x=5;
  assert.equal(frames.current.world.camera.position.x,3);
+});
+test('every world field the official renderer and the UI read is published',()=>{
+ // What they read is what their sources name: `world.x`, `world?.x` or `(snapshot?.world??snapshot).x`.
+ const files=new Set(),read=new Set();
+ const follow=url=>{
+  // player-completion.mjs calls the outcome of the world's pass `world`.
+  if(files.has(url.href)||/\/vendor\/|player-completion/.test(url.href))return;files.add(url.href);const source=readFileSync(url,'utf8');
+  for(const [,field]of source.matchAll(/(?<![\w.]|entry)(?:snapshot\??\.)?(?:world\??|\?\.world\?\?snapshot\)\??)\.([a-z][a-z0-9_]*)\b(?!\()/g))read.add(field);
+  for(const [,path]of source.matchAll(/\b(?:import|from)\s*\(?['"](\.[^'"]+)['"]/g))follow(new URL(path,url));
+ };
+ for(const entry of ['renderer/three.js','shared/canvas-ui.mjs','shared/ui-follow.mjs','shared/ui-cursor.mjs'])follow(new URL('../'+entry,import.meta.url));
+ for(const name of ['geometry3d','geometry3d_shown','geometry3d_shown_aspect','lighting','particle_effects','projected_world_visible','fx_draw'])assert(read.has(name),`the scan no longer finds ${name}`);
+ const world=Object.fromEntries(Array.from(read,name=>[name,{}]));Object.assign(world,{particles:[],physics3d:{bodies:{}},geometry3d_shown_aspect:1.5});
+ const frames=make();frames.publish({world});
+ assert.deepEqual([...read].filter(name=>!Object.hasOwn(frames.current.world,name)),[]);
+ assert.equal(frames.current.world.geometry3d_shown_aspect,1.5);
+});
+test('entries of a kept table that did not change stay the same objects, are not copied again and not compared as text',()=>{
+ const heap=Uint8Array.from({length:4096},(_,i)=>i),at=(offset,byte_length)=>({offset,byte_length});
+ const mesh=revision=>({format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision,material:{blend:'cutout'},memory:{vertices:at(0,108),indices:at(108,12)}});
+ const place=x=>({transforms:[{position:{x,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}],visible:true});
+ new Uint32Array(heap.buffer,108,3).set([0,1,2]);
+ const meshes=keepTable({a:mesh(1),b:mesh(2)}),places=keepTable({a:place(0),b:place(1)});
+ const frames=make(),reader=frames.createReader(),scene=new THREE.Scene(),stringify=JSON.stringify;let reads=0,texts=0;
+ const renderer=createGeometry3DRenderer(THREE,scene,{textureFor(){},curvature:createWorldCurvature(),memory:reader.memory});
+ const publish=(world={geometry3d:meshes,geometry3d_placements:places},options)=>{reads=0;return frames.publish({world},()=>{reads++;return heap.buffer;},options);};
+ const draw=()=>reader.submit(true,({world})=>{
+  texts=0;JSON.stringify=(...args)=>{texts++;return stringify(...args);};
+  try{renderer.draw(world.geometry3d,world.geometry3d_placements,new Map(),world);}finally{JSON.stringify=stringify;}
+  return world;
+ });
+ publish();const first=draw();assert(texts>0&&reads===4);assert(keepsEntries(first.geometry3d)&&keepsEntries(first.geometry3d_placements));
+ assert.equal(publish().copied,0);const same=draw();assert.equal(texts,0);assert.equal(reads,0);
+ assert.equal(same.geometry3d,first.geometry3d);assert.equal(same.geometry3d_placements,first.geometry3d_placements);
+ // One mesh of new content, one that moved: the rest of both tables stays.
+ const old=first.geometry3d.b.memory.vertices;
+ advanceTable(meshes,{b:mesh(3),c:mesh(4)});advanceTable(places,{a:place(7)});assert.equal(publish().copied,240);const next=draw();
+ assert.equal(next.geometry3d.a,first.geometry3d.a);assert.notEqual(next.geometry3d.b,first.geometry3d.b);
+ assert.equal(next.geometry3d_placements.b,first.geometry3d_placements.b);assert.equal(next.geometry3d_placements.a.transforms[0].position.x,7);
+ assert.deepEqual([first.geometry3d.b.revision,Object.keys(first.geometry3d).join()],[2,'a,b'],'a frame published earlier stays as it was');
+ assert(Object.isFrozen(next.geometry3d)&&Object.isFrozen(next.geometry3d_placements.a.transforms[0]));
+ reader.submit(true,({world})=>{
+  assert.throws(()=>reader.memory({memory:old}),/FOREIGN/);assert.equal(reader.memory({memory:world.geometry3d.a.memory.vertices}).byteLength,108);
+ });
+ // A refused publication changes nothing.
+ advanceTable(meshes,{b:{...mesh(5),memory:{vertices:at(-1,4),indices:at(0,4)}}});assert.throws(()=>publish(),/RANGE/);
+ reader.submit(true,({world})=>{assert.equal(world,next);assert.equal(reader.memory({memory:world.geometry3d.b.memory.vertices}).byteLength,108);});
+ advanceTable(meshes,{b:mesh(5)},['a']);publish();assert.deepEqual(Object.keys(draw().geometry3d),['b','c']);
+ reader.submit(true,()=>assert.throws(()=>reader.memory({memory:next.geometry3d.a.memory.vertices}),/FOREIGN/));
+ // A complete world has no kept entries, and a new session takes none over.
+ publish({geometry3d:{a:mesh(1)},geometry3d_placements:{a:place(0)}});assert(!keepsEntries(draw().geometry3d));
+ publish();const before=draw();publish(undefined,{newSession:true});assert.equal(reads,4);assert.notEqual(draw().geometry3d.b,before.geometry3d.b);
+ assert.deepEqual(TABLE_FIELDS.filter(field=>!keepsEntries((publish({[field]:keepTable({})}),draw()[field]))),[]);
+ renderer.clear();
 });
 test('remove heap before drawing every packed family, reject forged/outdated handles and retire a reader',()=>{
  const rw=make(),a=rw.createReader(),b=rw.createReader();
