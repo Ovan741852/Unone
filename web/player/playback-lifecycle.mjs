@@ -1,10 +1,24 @@
+// How long a painted frame may keep the game waiting for a picture it still misses.
+export function createPictureWait({now=()=>performance.now(), limitMs=1000}={}) {
+  let since=null;
+  return {
+    // A picture that failed for good is not late: there is nothing to wait for.
+    over(late) {
+      if (!late) return true;
+      since??=now();
+      return now()-since>=limitMs;
+    },
+    reset() { since=null; },
+  };
+}
 // A surface may disappear without ending the game. The scheduler owns time,
 // the renderer owns the GPU, and only this controller combines the reasons
 // why a live session cannot advance. Startup owns its own first-frame gate.
-export function createPlaybackLifecycle({visible=true, setMode, setInteractive, refreshViewport}) {
+export function createPlaybackLifecycle({visible=true, setMode, setInteractive, refreshViewport, now}) {
   let started=false, disposed=false, cached=false, available=true;
   let hostPaused=false, frozen=false, needsFrame=!visible, generation=0;
   let mode=null;
+  const wait=createPictureWait({now});
 
   function reconcile() {
     if (!started || disposed) return;
@@ -23,6 +37,7 @@ export function createPlaybackLifecycle({visible=true, setMode, setInteractive, 
   function invalidate() {
     generation++;
     needsFrame=true;
+    wait.reset();
     reconcile();
   }
   function reveal() {
@@ -59,8 +74,10 @@ export function createPlaybackLifecycle({visible=true, setMode, setInteractive, 
     get canPlay() { return mode==='play'; },
     get needsFrame() { return needsFrame; },
     get canRecover() { return started && !disposed && visible && !cached && !available; },
+    // status: 'completed', or 'late' for a painted frame that misses pictures which may still come.
     presented(token,status) {
-      if (!needsFrame || mode!=='draw' || token!==generation || status!=='completed') return;
+      if (!needsFrame || mode!=='draw' || token!==generation || !['completed','late'].includes(status)) return;
+      if (!wait.over(status==='late')) return;
       needsFrame=false;
       reconcile();
     },

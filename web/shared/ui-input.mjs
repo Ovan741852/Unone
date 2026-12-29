@@ -1,4 +1,4 @@
-// Own input independently of the GPU and paint caches. Only a completed
+// Own input independently of the GPU and paint caches. Only a painted
 // presentation may swap the camera and hit regions seen by subsequent events.
 const actionNode=n=>n.kind==='button'||n.kind==='combobox'||n.kind==='input_region';
 const dragNode=n=>n.kind==='slider'&&n.drag;

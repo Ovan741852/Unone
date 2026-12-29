@@ -20,8 +20,11 @@ stopped. The presentation lifecycle holds play during context loss, visibility
 changes, or replacement until a complete redraw. A browser intersection
 observer also suspends offscreen game canvases, where RAF may stop independently
 of timers. The host checks surface availability before each simulation command. A separate host pause survives
-the redraw. UI hit regions and the camera for pointer projection change only
-after successful presentation.
+the redraw. UI hit regions and the camera for pointer projection change with the
+frame on screen: when a draw painted the new world, UI and cursor. A picture
+that is still loading or failed leaves a hole in that frame and does not hold
+them back. A draw that painted nothing, or whose UI pass kept its old picture
+(`ui_held`), does.
 
 Draw-only mode parks the display after a complete frame. A new publication,
 viewport change or UI asset invalidation requests another frame. Live play

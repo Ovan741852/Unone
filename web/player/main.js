@@ -54,16 +54,19 @@ const gamepadInput=createGamepadPolling();
 document.querySelector('#ui-layer').replaceChildren();
 const input=createHostInput(),uiInput=createPresentedInput({onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event)});
 let trialPresenter=null;
-const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:()=>scheduler?.invalidate?.(),onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+// UI hosts ask for a frame from inside a draw too (a field that closes while its tree is read), and a draw cannot hold
+// another: the clock draws again. Before the clock runs, startup does.
+const redraw=()=>scheduler?.invalidate?.();
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');
  return new URL(`content/${asset.source}`,document.baseURI).href;
 }});
 const uiScroll=createUiScrollHost({canvas,stage:document.querySelector('#ui-layer'),onAction:action=>input.queueAction(action),
- requestWindow:async request=>{acceptSnapshot(await backend.request({kind:'ui',request}));draw();},requestRender:()=>{if(snapshot&&renderer)draw();},onDiagnostic:fail});
+ requestWindow:async request=>{acceptSnapshot(await backend.request({kind:'ui',request}));},requestRender:redraw,onDiagnostic:fail});
 const textInputs=createUiTextInputHost({canvas,onInteraction:event=>input.queueTextInputInteraction(event),
- releaseKeyboard:()=>input.releaseKeyboard(),requestRender:()=>{if(snapshot&&renderer)draw();},onDiagnostic:fail});
+ releaseKeyboard:()=>input.releaseKeyboard(),requestRender:redraw,onDiagnostic:fail});
 // Components that follow an entity are moved to where it projects before anything draws or hit-tests them.
 const uiFollow=createUiFollow();
 const renderUi=(snapshot,options)=>uiRenderer.draw(textInputs.draw(uiScroll.draw(uiPassHidden(snapshot)?{...snapshot,world:{...snapshot.world,ui:null}}:uiFollow.resolve(snapshot,canvas))),options);
@@ -217,6 +220,11 @@ function drawFrame(pd,rafTime,rafStart,inFlight,drawSource,budgetMs){
  playerCompletion.attempt();
  try{return surface.submit(frozen||playback.needsFrame||playback.canPlay===false,(target,frame)=>submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame));}catch(error){playerCompletion.error(drawSource,rafTime,startedAt,inFlight,performance.now(),snapshot?.world?.frame,budgetMs);throw error;}
 }
+// Whether a picture a frame was painted without can still come, or failed for good.
+function mayFill(reason,target){
+ if(reason!=='world_assets_pending')return reason.endsWith('_assets_pending');
+ const missing=target.images?.();return !missing||missing.loading.length>0||missing.failed.length===0;
+}
 function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame){
  const token=playback.generation;
  const began=performance.now();
@@ -228,10 +236,12 @@ function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,targe
   const uiOutcome=renderUi(frame,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});target.drawOverlay?.(frame);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
  const cursorOutcome=cursorHost.update(frame.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
  const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,frame.world.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
+ // What the player sees decides what a press means: a missing picture changes neither buttons nor camera.
  // The raw loss bit can change during submission, before DOM events arrive.
- if(combined.status==='completed'&&renderer.isPresentationAvailable?.()!==false&&token===playback.generation){
+ const holes=playerCompletion.holes();
+ if(holes&&renderer.isPresentationAvailable?.()!==false&&token===playback.generation){
   uiInput.commit(frame);
-  playback.presented(token,combined.status);
+  if(playback.needsFrame)playback.presented(token,holes.some(reason=>mayFill(reason,renderer))?'late':'completed');
  }
  if(++renderCount%30===0){lastStats={bridge_ms:bridgeMs,render_ms:renderMs,...renderer.metrics(),ui:uiRenderer.report(),decoded_images:imageAssets?.report()??null,drawing_buffer:[canvas.width,canvas.height],frozen,dropped_steps:scheduler?.totalDroppedSteps??0,backend:backend.report(),interpolation:renderWorld.report(),completion:playerCompletion.snapshot({droppedSteps:scheduler?.totalDroppedSteps??null,paused:frozen,backend:backend.kind})};document.body.dataset.playerPerformance=JSON.stringify(lastStats);}
  // Diagnostics attributes are rewritten only when they change: a write is a DOM mutation.
@@ -309,8 +319,8 @@ async function finishStartup(presentation,kind){
  const checked=(presentation.renderer_mode??'official')==='official'&&presentation.projected_raster==='upper_left_checked';
  const gate=checked?renderer.startupPresentation:null;
  if(checked&&!gate)throw Error('PLAYER_STARTUP_PRESENTATION_CONTRACT_MISSING');
- // These draws were made, with a hole where the missing picture belongs.
- const INCOMPLETE=new Set(['world_assets_pending','ui_assets_pending','cursor_assets_pending']);let incomplete=false;
+ // These draws were made, with a hole where the missing picture belongs or, for a held UI, with the composition before.
+ const INCOMPLETE=new Set(['world_assets_pending','ui_assets_pending','ui_held','cursor_assets_pending']);let incomplete=false;
  const openIncomplete=reason=>{if(!INCOMPLETE.has(reason))return false;incomplete=true;
   console.error(`PLAYER_STARTUP_INCOMPLETE: ${reason}: ${renderer.images?.().loading.join(', ')||'an asset that never arrived'}; the game opens without it`);return true;};
  let contextLost=false;const listeners=new Set();

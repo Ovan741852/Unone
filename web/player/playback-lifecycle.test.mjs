@@ -127,6 +127,15 @@ for (const ahead of [true,false]) test('no lost time or repeat RAF after recover
   p.dispose();
   assert.equal(frames.size,0);
 });
+test('a painted frame that misses a picture holds the game for a second at most, counted anew after each interruption',()=>{
+ let now=0;const p=createPlaybackLifecycle({setMode(){},setInteractive(){},refreshViewport(){},now:()=>now});
+ const late=ms=>{now+=ms;p.presented(p.generation,'late');return p.canPlay;};
+ p.start();p.setVisible(false);p.setVisible(true);
+ assert.equal(late(5000),false);assert.equal(late(999),false);
+ p.setVisible(false);p.setVisible(true);assert.equal(late(1),false,'a new wait');assert.equal(late(500),false);
+ p.presented(p.generation,'skipped');assert.equal(p.canPlay,false);assert.equal(late(500),true);
+ p.setVisible(false);p.setVisible(true);assert.equal(late(0),false);p.presented(p.generation,'completed');assert.equal(p.canPlay,true);
+});
 test('fatal shutdown releases live controls once and cannot restart on visibility changes',()=>{
  const {p,input,modes}=fixture();
  p.start();p.dispose();p.dispose();p.setVisible(false);p.setVisible(true);

@@ -74,8 +74,8 @@ test('committing observer cannot invalidate the final sample and still emit READ
  await flush();await h.frame();assert.ok(!h.trace.includes('READY'));assert.equal(h.result.settled,false);
  h.restore();await flush();await h.frame();await h.frame();await h.promise;assert.equal(h.result.error,null);
 });
-test('a frame that waits for pictures waits for them, and spends no attempts: 300 of them still start',async()=>{
- let left=300;const h=fixture({sample:()=>left>0?{state:'needs_draw',token:null,reason:'world_assets_pending'}:{state:'presented',token:{}}});
+for(const reason of ['world_assets_pending','ui_assets_pending','ui_held','cursor_assets_pending'])test(`a frame that waits for pictures (${reason}) waits for them, and spends no attempts: 300 of them still start`,async()=>{
+ let left=300;const h=fixture({sample:()=>left>0?{state:'needs_draw',token:null,reason}:{state:'presented',token:{}}});
  await flush();for(let n=0;n<320&&!h.result.settled;n++){left--;await h.frame();}
  await h.promise;assert.equal(h.result.error,null);assert.equal(h.trace.filter(x=>x==='READY').length,1);
  assert.equal(h.phases.at(-1).attempts,2);assert.equal(h.frames.size+h.timers.size+h.listeners.size,0);
