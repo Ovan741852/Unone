@@ -1,5 +1,4 @@
 //! The cells a binding may borrow, and what each kind of binding sees of them.
-use super::kinds::Wording;
 #[cfg(feature = "jobs")]
 use crate::runtime::jobs::Jobs;
 #[cfg(feature = "random")]
@@ -227,4 +226,29 @@ impl<'c> Host<'c> {
 
 fn require(systems: &SystemSettings, system: &'static str, function: &str) -> mlua::Result<()> {
     if systems.is_enabled(system) { Ok(()) } else { Err(mlua::Error::RuntimeError(Wording::Short.message(system, function))) }
+}
+
+/// How a disabled system's error reads. Every disabled call (a [`Whole`]
+/// namespace's stubs, [`Needs::System`] and `require`) names the system, the
+/// function and the switch the same way.
+#[derive(Clone, Copy)]
+pub(in crate::runtime::bindings) enum Wording {
+    Short,
+    /// The common wording plus a pointer to the unified camera.
+    #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))]
+    CameraHint,
+}
+
+impl Wording {
+    /// The error of `api.{function}` while `system` is off; `function` is
+    /// the path from `api` (`audio.play`).
+    pub(in crate::runtime::bindings) fn message(self, system: &str, function: &str) -> String {
+        let message = format!(
+            "SYSTEM_DISABLED: system '{system}' is disabled in project.unone.json, so api.{function} is unavailable. To use it, run game systems set --id {system} --enabled true."
+        );
+        match self {
+            Wording::Short => message,
+            Wording::CameraHint => format!("{message} Or use the unified Camera with an enabled projection system."),
+        }
+    }
 }

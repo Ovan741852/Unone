@@ -74,7 +74,7 @@ mod kinds;
 use args::Out;
 pub(super) use args::{Arg, Args, Decode, Fields, Xy, Xyz, field, only_keys, within};
 use cells::Cells;
-pub(super) use cells::{Host, Sim, SimMut};
+pub(super) use cells::{Host, Sim, SimMut, Wording};
 #[cfg(test)]
 pub(super) use kinds::Registered;
 use kinds::{Gate, Kind};
@@ -82,7 +82,7 @@ pub(super) use kinds::{RawKind, Ungated};
 #[allow(unused_imports)] // Lean builds compile out the namespaces that name these.
 pub(super) use {
     args::{Bytes, Integer, missing_field},
-    kinds::{Needs, PerFunction, Whole, Wording},
+    kinds::{Needs, PerFunction, Whole},
 };
 
 /// One Luau API table being built.

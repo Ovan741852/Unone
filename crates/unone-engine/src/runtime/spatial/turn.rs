@@ -21,6 +21,14 @@ pub(super) struct Turn {
     fault: Option<String>,
 }
 
+pub(super) struct Submission<'a>(&'a mut usize);
+
+impl Submission<'_> {
+    pub(super) fn made(self) {
+        *self.0 += 1;
+    }
+}
+
 impl Turn {
     pub(super) fn new() -> Self {
         Self::at_startup(0)
@@ -68,12 +76,9 @@ impl Turn {
         if self.is_updating() || (self.begun && frame <= self.frame) { Err(Refusal::FrameInvalid) } else { Ok(()) }
     }
 
-    pub(super) fn require_submission(&self) -> Result<(), Refusal> {
-        if self.submissions >= MAX_TICK_SUBMISSIONS { Err(Refusal::TickSubmissions) } else { Ok(()) }
-    }
-
-    pub(super) fn submitted(&mut self) {
-        self.submissions += 1;
+    /// One of the tick's submissions, when there is one left. It counts once it is made.
+    pub(super) fn submission(&mut self) -> Result<Submission<'_>, Refusal> {
+        if self.submissions >= MAX_TICK_SUBMISSIONS { Err(Refusal::TickSubmissions) } else { Ok(Submission(&mut self.submissions)) }
     }
 
     pub(super) fn begin(&mut self, frame: u64) {

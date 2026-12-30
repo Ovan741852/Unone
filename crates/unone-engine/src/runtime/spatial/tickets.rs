@@ -70,6 +70,15 @@ pub(super) struct Tickets {
     live: BTreeMap<u64, Ticket>,
 }
 
+/// A free place among the tickets.
+pub(super) struct Room<'a>(&'a mut BTreeMap<u64, Ticket>);
+
+impl Room<'_> {
+    pub(super) fn add(self, id: u64, ticket: Ticket) {
+        self.0.insert(id, ticket);
+    }
+}
+
 impl Tickets {
     pub(super) fn len(&self) -> usize {
         self.live.len()
@@ -84,12 +93,9 @@ impl Tickets {
         self.live.values().filter(|ticket| ticket.result().is_none()).count()
     }
 
-    pub(super) fn require_room(&self) -> Result<(), Refusal> {
-        if self.live.len() >= MAX_TICKETS { Err(Refusal::HeldTickets) } else { Ok(()) }
-    }
-
-    pub(super) fn add(&mut self, id: u64, ticket: Ticket) {
-        self.live.insert(id, ticket);
+    /// Room for one more ticket: the only way to add one.
+    pub(super) fn room(&mut self) -> Result<Room<'_>, Refusal> {
+        if self.live.len() >= MAX_TICKETS { Err(Refusal::HeldTickets) } else { Ok(Room(&mut self.live)) }
     }
 
     pub(super) fn get(&self, id: u64) -> &Ticket {

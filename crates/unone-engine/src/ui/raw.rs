@@ -12,6 +12,8 @@ use super::{
     UiAnchor, UiBackgroundScope, UiBudget, UiFollow, UiImageFit, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag,
     UiStyle,
 };
+#[cfg(feature = "ui")]
+use super::{UiNode, placement::Scope};
 
 /// Refuses a field set to null anywhere in the tree. Typed parsing would read
 /// null as absent for an `Option` field and refuse it for any other, so this
@@ -176,13 +178,20 @@ pub(super) struct RawUiNode {
     #[cfg(feature = "ui")]
     #[serde(skip)]
     #[cfg_attr(feature = "dev-tools", schemars(skip))]
-    pub(super) reused: Option<std::rc::Rc<super::reuse::Checked>>,
+    pub(super) reused: Option<std::rc::Rc<dyn Standin>>,
+}
+
+/// A subtree that was checked before and stands in for its node.
+#[cfg(feature = "ui")]
+pub(super) trait Standin: std::fmt::Debug {
+    /// The node, when it was checked for this aspect and place.
+    fn node_at(&self, aspect: f64, scope: Scope) -> Option<&UiNode>;
 }
 
 impl RawUiNode {
     /// The stand-in for a reused subtree.
     #[cfg(feature = "ui")]
-    pub(super) fn reused(checked: std::rc::Rc<super::reuse::Checked>) -> Self {
+    pub(super) fn reused(checked: std::rc::Rc<dyn Standin>) -> Self {
         Self { reused: Some(checked), ..Self::default() }
     }
 

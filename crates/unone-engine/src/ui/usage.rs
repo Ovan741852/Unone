@@ -1,7 +1,7 @@
 //! Inspectable resource usage of a built tree.
 use serde::Serialize;
 
-use super::{UiNode, UiTree, ui_contract};
+use super::{UiBudget, UiNode, ui_contract};
 
 /// Inspectable resource usage, not a claim about GPU draw calls or frame time.
 #[derive(Debug, Clone, Serialize)]
@@ -17,7 +17,7 @@ pub struct UiUsage {
     pub subtrees: Vec<(String, usize)>,
 }
 
-pub(super) fn of(tree: &UiTree) -> UiUsage {
+pub(super) fn of(children: &[UiNode], budget: Option<UiBudget>) -> UiUsage {
     fn count(node: &UiNode, out: &mut UiUsage) -> usize {
         out.logical_nodes += 1;
         match node {
@@ -56,12 +56,12 @@ pub(super) fn of(tree: &UiTree) -> UiUsage {
         render_regions_upper_bound: 0,
         image_batches: 0,
         image_quads: 0,
-        max_nodes: tree.budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes),
+        max_nodes: budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes),
         host_max_nodes: ui_contract().host_max_nodes,
-        limit_source: if tree.budget.is_some() { "screen.budget" } else { "contract.default" },
+        limit_source: if budget.is_some() { "screen.budget" } else { "contract.default" },
         subtrees: Vec::new(),
     };
-    for n in &tree.children {
+    for n in children {
         let size = count(n, &mut out);
         out.subtrees.push((n.id().into(), size));
     }

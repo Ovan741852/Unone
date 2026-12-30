@@ -1,5 +1,5 @@
 //! What the game gives `api.tween`, checked: keys, tracks and the numbers of an entity a track can drive.
-use super::ease::Ease;
+use super::{ease::Ease, invalid};
 use std::collections::BTreeMap;
 
 /// Keys of one track.
@@ -58,10 +58,6 @@ pub(crate) struct Goal {
     pub clock: String,
     /// Empty picks one.
     pub name: String,
-}
-
-pub(crate) fn invalid(message: impl std::fmt::Display) -> String {
-    format!("TWEEN_INVALID: {message}")
 }
 
 /// Seconds from 0 to a day.

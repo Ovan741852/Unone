@@ -40,9 +40,11 @@ use serde_json::{Map, Value};
 
 use super::background::{check_background, fits};
 use super::capacity::{node_capacity, requested_node_limit};
+use super::ids::ensure_non_empty;
 use super::image_batch::Resources;
-use super::parse::{Parser, Scope, ensure_non_empty};
-use super::raw::{RawUiNode, RawUiTree, refuse_null_fields};
+use super::parse::Parser;
+use super::placement::Scope;
+use super::raw::{RawUiNode, RawUiTree, Standin, refuse_null_fields};
 use super::tree::checked_aspect;
 use super::{UiBackgroundScope, UiNode, UiRect, UiTree, ui_contract};
 
@@ -71,12 +73,13 @@ pub(crate) struct Checked {
     _table: Box<dyn Any>,
 }
 
-impl Checked {
-    /// The node, when this subtree was checked for this aspect and place.
-    pub(super) fn node_at(&self, aspect: f64, scope: Scope) -> Option<&UiNode> {
+impl Standin for Checked {
+    fn node_at(&self, aspect: f64, scope: Scope) -> Option<&UiNode> {
         (self.aspect == aspect && self.depth == scope.depth && self.local == scope.local).then_some(&self.node)
     }
+}
 
+impl Checked {
     /// Lua values the conversion budget counts for the subtree.
     pub(crate) fn values(&self) -> usize {
         self.values
@@ -317,7 +320,7 @@ fn read_root(fields: serde_json::Map<String, Value>) -> Option<(RawUiTree, usize
 /// the capacity counts.
 fn prepare(source: SourceNode, depth: usize) -> Option<(RawUiNode, Shape)> {
     let FreshNode { fields, children, values, table } = match source {
-        SourceNode::Reused(checked) => return Some((RawUiNode::reused(Rc::clone(&checked)), Shape::Reused(checked))),
+        SourceNode::Reused(checked) => return Some((RawUiNode::reused(checked.clone()), Shape::Reused(checked))),
         SourceNode::Fresh(fresh) => fresh,
     };
     let fields = Value::Object(fields);

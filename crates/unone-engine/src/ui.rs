@@ -17,9 +17,9 @@
 mod background;
 mod capacity;
 mod follow;
+mod ids;
 mod image_batch;
 mod image_quad;
-mod kinds;
 mod node;
 mod parse;
 mod placement;
@@ -34,15 +34,13 @@ mod text_shadow;
 mod tree;
 mod usage;
 
-pub use background::UiBackgroundScope;
 pub use capacity::{UiBudget, UiPublishError, UiRejection, ui_contract};
-pub use follow::UiFollow;
 #[cfg(feature = "ui")]
 pub(crate) use image_batch::Resources;
 pub(crate) use image_batch::{MAX_ENCODED_REGISTRY_BYTES, MAX_ENCODED_RESOURCE_BYTES};
-pub use image_batch::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform};
-pub use image_quad::UiImageQuad;
-pub use node::{UiImageFit, UiNode};
+pub use image_batch::{UiImageBatchDefinition, UiImageBatchResource};
+pub use image_quad::{UiImageQuad, UiImageTransform};
+pub use node::{UiBackgroundScope, UiFollow, UiImageFit, UiNode};
 pub use placement::{UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UI_REFERENCE_ASPECT, UiAnchor, UiRect};
 #[cfg(feature = "dev-tools")]
 pub(crate) use raw::RawUiTree;

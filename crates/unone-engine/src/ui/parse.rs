@@ -16,11 +16,16 @@
 //! accepts no kind-specific key and has no other rule.
 use std::collections::BTreeSet;
 
+use super::ids::ensure_non_empty;
 use super::image_batch::Resources;
-use super::kinds::{Kind, KindSpec, StyleRule, listed};
-use super::placement::node_rect;
+use super::placement::Scope;
 use super::raw::{Fields, RawUiNode};
 use super::{UiNode, ui_contract};
+use kinds::{Kind, KindSpec, StyleRule, listed};
+use node_rect::node_rect;
+
+mod kinds;
+mod node_rect;
 
 /// Parses the nodes of one tree; ids are unique across the whole tree.
 pub(super) struct Parser<'a> {
@@ -28,28 +33,6 @@ pub(super) struct Parser<'a> {
     resources: &'a Resources,
     /// None when the caller proves ids unique itself (`reuse`).
     ids: Option<BTreeSet<String>>,
-}
-
-/// Where a node sits: its nesting depth (top-level nodes are 1) and whether
-/// its coordinates are scroll content (local, top-left, y-down) or the stage.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Scope {
-    pub(super) depth: usize,
-    pub(super) local: bool,
-}
-
-impl Scope {
-    pub(super) const TOP: Self = Self { depth: 1, local: false };
-
-    /// A child of a component: one level deeper, in the same space.
-    pub(super) fn child(self) -> Self {
-        Self { depth: self.depth + 1, local: self.local }
-    }
-
-    /// A child of a scroll view: one level deeper, in local content space.
-    pub(super) fn scroll_content(self) -> Self {
-        Self { depth: self.depth + 1, local: true }
-    }
 }
 
 impl<'a> Parser<'a> {
@@ -206,26 +189,4 @@ impl SharedRules<'_> {
         }
         Ok(())
     }
-}
-
-pub(super) fn ensure_non_empty(label: &str, value: &str) -> Result<(), String> {
-    if value.trim().is_empty() {
-        return Err(format!("ui.setRoot {label} must not be empty"));
-    }
-    Ok(())
-}
-
-pub(super) fn ensure_asset_id(value: &str) -> Result<(), String> {
-    ensure_non_empty("image asset", value)?;
-    let Some((scheme, path)) = value.split_once("://") else {
-        return Err("ui.setRoot image asset must be a stable id such as asset://ui/logo, not a project path or URL".to_string());
-    };
-    if scheme.is_empty()
-        || !scheme.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.'))
-        || path.trim().is_empty()
-        || matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "file" | "data")
-    {
-        return Err("ui.setRoot image asset must be a stable non-URL id such as asset://ui/logo".to_string());
-    }
-    Ok(())
 }

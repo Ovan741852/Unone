@@ -13,6 +13,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use crate::{diagnostics::Diagnostic, project::ProjectConfig, project_paths::ProjectPaths};
+
 /// Module sources keyed by their path relative to the entry script's directory.
 pub type ScriptModuleSources = BTreeMap<String, String>;
 
@@ -151,6 +153,23 @@ struct Loader {
 
 fn chunk_key(chunks: &HashMap<String, String>, source: &str) -> Option<String> {
     chunks.get(source).or_else(|| chunks.get(source.trim_start_matches(['@', '=']))).cloned()
+}
+
+/// Installs `require` for the entry script's modules in `lua`.
+pub(super) fn install_require(
+    lua: &Lua,
+    config: &ProjectConfig,
+    paths: &ProjectPaths,
+    modules: ScriptModules,
+) -> Result<(), Box<Diagnostic>> {
+    let entry = std::path::Path::new(&config.entry_script);
+    let entry_key = entry.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let prefix = match entry.parent().map(|dir| dir.to_string_lossy().replace('\\', "/")) {
+        Some(dir) if !dir.is_empty() => format!("{dir}/"),
+        _ => String::new(),
+    };
+    install(lua, modules, &paths.entry_script.to_string_lossy(), &entry_key, &prefix)
+        .map_err(|error| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to install script modules", error.to_string())))
 }
 
 /// Installs `require` for chunks of this VM. `entry_chunk` is the name the

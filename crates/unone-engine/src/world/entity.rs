@@ -4,19 +4,20 @@
 
 use std::collections::BTreeMap;
 
-use super::{AnimationSnapshot, Clock, EntitySnapshot, RigidBodySnapshot, RigidBodyState};
+use super::Clock;
 use crate::{
-    scene::{Mesh3DData, SceneEntity, SpriteData},
+    scene::{Mesh3DData, RigidBodyType, SceneEntity, SpriteData},
     values::{
-        Transform2DData, Transform3DData, Vec2, default_scale2d, quantize_observation, quantize_vec2, quantize_vec3, validate_scale3d,
-        validate_transform2d, validate_vec2, validate_vec3,
+        Transform2DData, Transform3DData, Vec2, default_scale2d, validate_scale3d, validate_transform2d, validate_vec2, validate_vec3,
     },
 };
 
 mod body;
+mod observed;
 mod sprite;
 mod sprite_appearance;
 
+pub use observed::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot};
 pub(crate) use sprite::SpriteAnimationState;
 pub(crate) use sprite_appearance::Look;
 
@@ -36,6 +37,15 @@ pub(crate) struct EntityState {
     pub rigidbody: Option<RigidBodyState>,
     pub animation: Option<AnimationState>,
     pub sprite_animation: Option<SpriteAnimationState>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RigidBodyState {
+    pub body_type: RigidBodyType,
+    pub mass: f64,
+    pub radius: f64,
+    pub velocity: Vec2,
+    pub restitution: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -88,8 +98,9 @@ impl Entities {
         &self.0
     }
 
-    pub(super) fn all_mut(&mut self) -> &mut BTreeMap<String, EntityState> {
-        &mut self.0
+    /// Each entity in the order of the ids, to move it; none can be added or taken away.
+    pub(super) fn each_mut(&mut self) -> impl Iterator<Item = (&String, &mut EntityState)> {
+        self.0.iter_mut()
     }
 
     /// Adds a checked scene entity, or replaces the one with its id.
@@ -277,48 +288,6 @@ impl EntityState {
                 started_frame: clock.frame(),
             }),
             sprite_animation: entity.sprite_animation.map(|clip| SpriteAnimationState { clip, started_frame: clock.first_shown() }),
-        }
-    }
-
-    /// What an observation shows of this entity at `frame`: transforms and
-    /// body numbers quantized, a sprite as it is with its playing frame.
-    pub(super) fn observed(&self, frame: u64) -> EntitySnapshot {
-        EntitySnapshot {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            transform: quantize_vec2(self.transform),
-            rotation: quantize_observation(self.rotation),
-            scale: quantize_vec2(self.scale),
-            transform3d: self.transform3d.as_ref().map(|transform| Transform3DData {
-                position: quantize_vec3(transform.position),
-                rotation: quantize_vec3(transform.rotation),
-                scale: quantize_vec3(transform.scale),
-            }),
-            sprite: self.sprite.as_ref().map(|sprite| {
-                let mut sprite = sprite.clone();
-                if let Some(playing) = &self.sprite_animation {
-                    sprite.frame = playing.at(frame).0;
-                }
-                sprite
-            }),
-            shader_material: self.shader_material.clone(),
-            sprite_uniforms: self.sprite_uniforms.clone(),
-            sprite_appearance: self.sprite_appearance.clone(),
-            mesh3d: self.mesh3d.clone(),
-            rigidbody: self.rigidbody.as_ref().map(|body| RigidBodySnapshot {
-                body_type: body.body_type,
-                mass: quantize_observation(body.mass),
-                radius: quantize_observation(body.radius),
-                velocity: quantize_vec2(body.velocity),
-                restitution: quantize_observation(body.restitution),
-            }),
-            animation: self.animation.as_ref().map(|animation| AnimationSnapshot {
-                asset: animation.asset.clone(),
-                animation: animation.animation.clone(),
-                looping: animation.looping,
-                speed: quantize_observation(animation.speed),
-                started_frame: animation.started_frame,
-            }),
         }
     }
 }

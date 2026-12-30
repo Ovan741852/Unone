@@ -51,16 +51,17 @@ use data_texture::DataTextures;
 pub use effects::EffectInstance;
 use effects::Effects;
 pub(crate) use entity::Look;
+pub use entity::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot};
 use entity::{Entities, EntityState};
 use geometry3d::Meshes;
 use heightfield::Heightfields;
 use instances3d::InstanceBatches;
 use material::Materials;
 pub use physics2d::Contact;
-use physics2d::{Physics2D, RigidBodyState};
+use physics2d::Physics2D;
 use projection::Projection;
 use shader::ShaderMaterials;
-pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
+pub use snapshot::WorldSnapshot;
 use tweens::{Stage, Tweens};
 use ui_images::UiImages;
 
@@ -351,7 +352,8 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::{
-        RigidBodyState, SceneFile, World,
+        SceneFile, World,
+        entity::RigidBodyState,
         physics2d::tests::{dynamic_body, entity, world_with},
     };
     use crate::{

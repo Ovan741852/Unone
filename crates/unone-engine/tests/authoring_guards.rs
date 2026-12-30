@@ -350,3 +350,11 @@ fn a_new_project_declares_a_short_limit() {
     let config: Value = serde_json::from_str(&fs::read_to_string(dir.path().join("project.unone.json")).unwrap()).unwrap();
     assert_eq!(config["script_time_limit_seconds"], 60);
 }
+
+#[test]
+fn only_a_reload_asks_the_game_for_on_reload() {
+    let dir = tempdir().unwrap();
+    let script = "local function look(_, key)\nif key == 'onReload' then while true do end end\nend\nreturn setmetatable({start=function(api) end, update=function(api) end}, {__index=look})";
+    write_project(dir.path(), one_second(), script, OK_TEST);
+    EngineRuntime::load_with_seed(dir.path(), 1).unwrap().tick().unwrap();
+}

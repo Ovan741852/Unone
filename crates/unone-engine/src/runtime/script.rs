@@ -8,7 +8,11 @@
 use mlua::{Function, Lua, Table, Value};
 
 use super::{
-    FIXED_DT, bindings::build_api, cells::ApiState, script_diagnostic, script_load::install_require, script_modules::ScriptModules,
+    FIXED_DT,
+    bindings::build_api,
+    cells::ApiState,
+    script_diagnostic,
+    script_modules::{ScriptModules, install_require},
 };
 #[cfg(feature = "dev-tools")]
 use super::{host_time, script_files::ScriptVersion, script_watchdog};
@@ -38,8 +42,6 @@ struct Game {
     update: Function,
     /// Game.saveState and Game.loadState, when the game defines them.
     state_hooks: Option<(Function, Function)>,
-    #[cfg(feature = "dev-tools")]
-    on_reload: Option<Function>,
 }
 
 /// Watches a call until it drops.
@@ -168,6 +170,7 @@ impl Script {
 pub(super) struct Candidate {
     lua: Lua,
     game: Game,
+    on_reload: Option<Function>,
     limit: std::num::NonZeroU32,
 }
 
@@ -181,17 +184,19 @@ impl Candidate {
         let table = evaluate(&lua, paths, version.source.as_bytes(), mlua::ChunkMode::Text)?;
         drop(watch);
         let game = Game::of(&lua, &table, paths)?;
-        Ok(Self { lua, game, limit })
+        // Only here: a first load does not ask the table for it, whose `__index` may run game code.
+        let on_reload = table.get("onReload").ok();
+        Ok(Self { lua, game, on_reload, limit })
     }
 
     pub(super) fn has_on_reload(&self) -> bool {
-        self.game.on_reload.is_some()
+        self.on_reload.is_some()
     }
 
     /// Binds the Engine API to `cells` and runs `Game.onReload` against them.
     pub(super) fn enter(self, cells: &ApiState, systems: &SystemSettings, paths: &ProjectPaths) -> Result<Script, Box<Diagnostic>> {
         let failed = |message: String| Box::new(script_diagnostic(paths, message));
-        let Self { lua, game: Game { update, state_hooks, on_reload, .. }, limit } = self;
+        let Self { lua, game: Game { update, state_hooks, .. }, on_reload, limit } = self;
         let api = bind(&lua, cells, systems)?;
         let time = host_time::TimeScope::begin(&cells.host_time, "reload", cells.frame()).map_err(failed)?;
         if let Some(on_reload) = on_reload {
@@ -236,13 +241,7 @@ impl Game {
         #[cfg(feature = "dev-tools")]
         super::replay_adapter::publish(lua, table).map_err(|e| Box::new(script_diagnostic(paths, e.to_string())))?;
         let entrypoint = |name: &str| table.get::<Function>(name).map_err(|err| Box::new(script_diagnostic(paths, err.to_string())));
-        Ok(Self {
-            update: entrypoint("update")?,
-            start: entrypoint("start")?,
-            state_hooks: state_hooks(table)?,
-            #[cfg(feature = "dev-tools")]
-            on_reload: table.get("onReload").ok(),
-        })
+        Ok(Self { update: entrypoint("update")?, start: entrypoint("start")?, state_hooks: state_hooks(table)? })
     }
 }
 

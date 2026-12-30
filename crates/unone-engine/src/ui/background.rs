@@ -1,36 +1,5 @@
 //! Declared decorative ownership (`background_for`) and its scope check.
-use serde::{Deserialize, Serialize};
-
-use super::{UiNode, UiRect};
-
-/// Explicit decorative ownership for overlap diagnostics. This declares intent;
-/// it does not change coordinates, paint order, input or component styles.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(untagged, deny_unknown_fields)]
-pub enum UiBackgroundScope {
-    Screen {
-        #[serde(deserialize_with = "background_screen_true", serialize_with = "serialize_background_screen")]
-        #[cfg_attr(feature = "dev-tools", schemars(schema_with = "background_screen_schema"))]
-        screen: bool,
-    },
-    Component {
-        component: String,
-    },
-}
-
-fn background_screen_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    if bool::deserialize(d)? { Ok(true) } else { Err(serde::de::Error::custom("background_for.screen must be true")) }
-}
-
-fn serialize_background_screen<S: serde::Serializer>(value: &bool, serializer: S) -> Result<S::Ok, S::Error> {
-    if *value { serializer.serialize_bool(true) } else { Err(serde::ser::Error::custom("background_for.screen must be true")) }
-}
-
-#[cfg(feature = "dev-tools")]
-fn background_screen_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({"type": "boolean", "const": true})
-}
+use super::{UiBackgroundScope, UiNode, UiRect};
 
 pub(super) fn validate_background_scopes<'a>(
     nodes: &'a [UiNode],

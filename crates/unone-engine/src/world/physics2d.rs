@@ -3,10 +3,7 @@
 use serde::Serialize;
 
 #[cfg(feature = "physics2d")]
-use std::collections::BTreeMap;
-
-#[cfg(feature = "physics2d")]
-use super::{Entities, EntityState};
+use super::entity::{Entities, EntityState};
 use crate::{
     scene::{PhysicsSettings, RigidBodyType},
     values::{Vec2, quantize_observation, quantize_vec2},
@@ -28,15 +25,6 @@ pub struct Contact {
     /// Impulse the solver applied along the normal. Zero when the pair was
     /// already separating, which is how a resting stack reads.
     pub impulse: f64,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct RigidBodyState {
-    pub body_type: RigidBodyType,
-    pub mass: f64,
-    pub radius: f64,
-    pub velocity: Vec2,
-    pub restitution: f64,
 }
 
 impl Contact {
@@ -87,7 +75,6 @@ impl Physics2D {
     /// The contacts describe this step only.
     #[cfg(feature = "physics2d")]
     pub(super) fn step(&mut self, dt: f64, entities: &mut Entities) {
-        let entities = entities.all_mut();
         self.contacts.clear();
         self.ground_contacts.clear();
         self.integrate(dt, entities);
@@ -99,9 +86,9 @@ impl Physics2D {
 
     /// Moves dynamic bodies by gravity and linear damping.
     #[cfg(feature = "physics2d")]
-    fn integrate(&self, dt: f64, entities: &mut BTreeMap<String, EntityState>) {
+    fn integrate(&self, dt: f64, entities: &mut Entities) {
         let damping = (1.0 - self.settings.linear_damping * dt).clamp(0.0, 1.0);
-        for entity in entities.values_mut() {
+        for (_, entity) in entities.each_mut() {
             let Some(body) = &mut entity.rigidbody else {
                 continue;
             };
@@ -119,10 +106,10 @@ impl Physics2D {
     /// Stops dynamic bodies at the ground line, with bounce and friction, and
     /// returns the ids that touch it.
     #[cfg(feature = "physics2d")]
-    fn land(&self, ground_y: f64, dt: f64, entities: &mut BTreeMap<String, EntityState>) -> Vec<String> {
+    fn land(&self, ground_y: f64, dt: f64, entities: &mut Entities) -> Vec<String> {
         let friction = (1.0 - self.settings.ground_friction * dt).clamp(0.0, 1.0);
         let mut touched = Vec::new();
-        for (id, entity) in entities.iter_mut() {
+        for (id, entity) in entities.each_mut() {
             let Some(body) = &mut entity.rigidbody else {
                 continue;
             };
@@ -148,11 +135,11 @@ impl Physics2D {
     /// for each. A resolved pair moves both bodies in the grid before the next
     /// candidates are taken.
     #[cfg(feature = "physics2d")]
-    fn resolve_overlaps(&mut self, entities: &mut BTreeMap<String, EntityState>) {
+    fn resolve_overlaps(&mut self, entities: &mut Entities) {
         // Visual-only entities cannot collide. Keep them out of the pair list
         // so the common scene case does not pay for O(n²) no-op resolver calls.
         // BTreeMap iteration keeps the candidate order deterministic.
-        let mut bodies: Vec<(&String, &mut EntityState)> = entities.iter_mut().filter(|(_, entity)| entity.rigidbody.is_some()).collect();
+        let mut bodies: Vec<(&String, &mut EntityState)> = entities.each_mut().filter(|(_, entity)| entity.rigidbody.is_some()).collect();
         let circles = bodies.iter().map(|(_, entity)| (entity.transform, entity.rigidbody.as_ref().unwrap().radius)).collect::<Vec<_>>();
         let mut grid = crate::broadphase::CircleGrid::new(&circles);
         let contacts = &mut self.contacts;
@@ -301,7 +288,8 @@ fn push_apart(left: &mut EntityState, right: &mut EntityState, overlap: &Overlap
 pub(super) mod tests {
     #[cfg(feature = "physics2d")]
     use super::resolve_circle_pair;
-    use super::{Entities, Physics2D, RigidBodyState};
+    use super::{Entities, Physics2D};
+    use crate::world::entity::RigidBodyState;
     use crate::{
         scene::{PhysicsSettings, RigidBodyType},
         values::Vec2,
@@ -351,7 +339,7 @@ pub(super) mod tests {
     #[cfg(feature = "physics2d")]
     fn brute_pairs(world: &mut World) {
         world.physics2d.contacts.clear();
-        let mut bodies = world.entities.all_mut().iter_mut().collect::<Vec<_>>();
+        let mut bodies = world.entities.each_mut().collect::<Vec<_>>();
         for i in 0..bodies.len() {
             for j in i + 1..bodies.len() {
                 let (left, right) = bodies.split_at_mut(j);

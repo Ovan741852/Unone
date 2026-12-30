@@ -2,9 +2,55 @@
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::UiRect;
-use super::image_batch::{self, UiImageTransform};
-use super::parse::ensure_asset_id;
+use super::ids::ensure_asset_id;
 use super::placement::validate_rect;
+
+/// Local-to-stage affine transform: x'=a*x+c*y+tx, y'=b*x+d*y+ty.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UiImageTransform {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub tx: f64,
+    pub ty: f64,
+}
+
+impl Default for UiImageTransform {
+    fn default() -> Self {
+        Self { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. }
+    }
+}
+
+impl UiImageTransform {
+    pub fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        (self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty)
+    }
+
+    pub(crate) fn validate(&self, bounds: UiRect) -> Result<(), String> {
+        if [self.a, self.b, self.c, self.d, self.tx, self.ty].iter().any(|n| !n.is_finite()) {
+            return Err("UI_IMAGE_BATCH_TRANSFORM: all six affine values must be finite".into());
+        }
+        for x in [bounds.x, bounds.x + bounds.width] {
+            for y in [bounds.y, bounds.y + bounds.height] {
+                let (x, y) = self.point(x, y);
+                if !x.is_finite() || !y.is_finite() {
+                    return Err("UI_IMAGE_BATCH_TRANSFORM: transformed content bounds overflow".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn validate_local_rect(r: UiRect) -> Result<(), String> {
+    if [r.x, r.y, r.width, r.height, r.x + r.width, r.y + r.height].iter().any(|n| !n.is_finite()) || r.width <= 0. || r.height <= 0. {
+        return Err("UI_IMAGE_BATCH_BOUNDS: local rectangles need finite coordinates and positive dimensions".into());
+    }
+    Ok(())
+}
 
 /// One stretch-painted image in an ordered stage-space artwork composite.
 /// Source uses top-left pixel coordinates; destination uses stage y-up units.
@@ -99,7 +145,7 @@ impl UiImageQuad {
 
     pub(super) fn validate_local(&self, bounds: UiRect) -> Result<(), String> {
         ensure_asset_id(&self.asset)?;
-        image_batch::validate_local_rect(self.rect)?;
+        validate_local_rect(self.rect)?;
         let r = self.rect;
         let dx = r.x - bounds.x;
         let dy = r.y - bounds.y;

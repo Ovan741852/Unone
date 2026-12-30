@@ -53,7 +53,7 @@ impl Ease {
     pub fn named(name: &str, what: &str) -> Result<Self, String> {
         Self::parse(name).ok_or_else(|| {
             let known: Vec<&str> = EASES.iter().map(|(name, _)| *name).collect();
-            super::def::invalid(format!("{what}: \"{name}\" is not an ease; use {}", known.join(", ")))
+            super::invalid(format!("{what}: \"{name}\" is not an ease; use {}", known.join(", ")))
         })
     }
 

@@ -7,7 +7,9 @@ use serde::Serialize;
 
 use super::background::validate_background_scopes;
 use super::capacity::{check_capacity, requested_node_limit};
-use super::parse::{Parser, Scope, ensure_non_empty};
+use super::ids::ensure_non_empty;
+use super::parse::Parser;
+use super::placement::Scope;
 use super::raw::{RawUiTree, refuse_null_fields};
 use super::{UI_REFERENCE_ASPECT, UiBudget, UiFollow, UiImageBatchResource, UiNode, UiPublishError, UiUsage};
 use super::{follow, image_batch, usage};
@@ -55,7 +57,7 @@ impl UiTree {
     /// The tree with every following component moved to where `point` projects its
     /// followed point (stage units, y up), or left out when `point` returns None.
     pub fn resolve_follow(&self, point: impl Fn(&UiFollow) -> Option<(f64, f64)>) -> Self {
-        follow::resolve(self, point)
+        Self { children: follow::resolve(&self.children, point), ..self.clone() }
     }
 
     /// Whether any component follows an entity.
@@ -64,19 +66,19 @@ impl UiTree {
     }
 
     pub fn references_image_batch(&self, id: &str) -> bool {
-        image_batch::references(self, id)
+        image_batch::references(&self.children, id)
     }
 
     pub(crate) fn validate_image_batch_resources(&self, resources: &image_batch::Resources) -> Result<(), UiPublishError> {
-        image_batch::validate_resources(self, resources)
+        image_batch::validate_resources(&self.children, self.string_bytes, self.budget, resources)
     }
 
     pub(crate) fn refresh_image_batch_counts(&mut self, resources: &image_batch::Resources) {
-        image_batch::refresh_counts(self, resources);
+        image_batch::refresh_counts(&mut self.children, resources);
     }
 
     pub fn usage(&self) -> UiUsage {
-        usage::of(self)
+        usage::of(&self.children, self.budget)
     }
 
     /// Validate a UI tree against the viewport the host actually has.

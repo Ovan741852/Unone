@@ -31,6 +31,8 @@ test('a function counts its own lines, whatever its arguments look like',()=>{
 test('tests do not count',()=>{
   const found=sizes('crates/a/src/b.rs',`fn a() {\n${body(3)}}\n#[cfg(test)]\nmod tests {\n    fn long() {\n${body(99)}    }\n}\n`);
   assert.deepEqual([found['file crates/a/src/b.rs'],found['function long']],[5,undefined]);
+  const after=sizes('crates/a/src/b.rs',`#[cfg(test)]\nmod tests {\n    #[cfg(test)]\n    fn inner() {\n${body(9)}    }\n}\nfn long() {\n${body(70)}}\n`);
+  assert.equal(after['function long'],72,'what follows a test inside a test');
 });
 
 test('a type that changes keeps its fields to itself',()=>{

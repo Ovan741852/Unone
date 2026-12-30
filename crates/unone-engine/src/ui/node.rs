@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{UiBackgroundScope, UiFollow, UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle};
+use super::{UiImageQuad, UiImageTransform, UiRect, UiScroll, UiSlice, UiSliderDrag, UiStyle};
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -353,5 +353,65 @@ impl UiNode {
                 }
             }
         }
+    }
+}
+
+/// Explicit decorative ownership for overlap diagnostics. This declares intent;
+/// it does not change coordinates, paint order, input or component styles.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum UiBackgroundScope {
+    Screen {
+        #[serde(deserialize_with = "background_screen_true", serialize_with = "serialize_background_screen")]
+        #[cfg_attr(feature = "dev-tools", schemars(schema_with = "background_screen_schema"))]
+        screen: bool,
+    },
+    Component {
+        component: String,
+    },
+}
+
+fn background_screen_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? { Ok(true) } else { Err(serde::de::Error::custom("background_for.screen must be true")) }
+}
+
+fn serialize_background_screen<S: serde::Serializer>(value: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+    if *value { serializer.serialize_bool(true) } else { Err(serde::ser::Error::custom("background_for.screen must be true")) }
+}
+
+#[cfg(feature = "dev-tools")]
+fn background_screen_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type": "boolean", "const": true})
+}
+
+/// A component that follows an entity, such as a name plate over a walking person.
+/// The component and its descendants are authored as if the followed point (the
+/// entity's position plus `x`, `y` world units) were at the stage centre (50, 50);
+/// hosts move the whole subtree by the point's projected offset from the centre
+/// each frame, so the game republishes nothing while the entity or camera moves.
+/// A missing entity hides the subtree. It cannot hold interactive nodes or another
+/// follow. Previews and checks inspect it where it is drawn
+/// (`WorldSnapshot::presented_ui`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UiFollow {
+    pub entity: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+}
+
+impl UiFollow {
+    pub(super) fn validate(&self, id: &str) -> Result<(), String> {
+        if self.entity.is_empty() || self.entity.len() > 256 {
+            return Err(format!("UI_FOLLOW_ENTITY: '{id}' needs an entity id of 1..256 bytes"));
+        }
+        if !self.x.is_finite() || !self.y.is_finite() {
+            return Err(format!("UI_FOLLOW_OFFSET: '{id}' needs finite x and y"));
+        }
+        Ok(())
     }
 }

@@ -1,6 +1,7 @@
 //! Immutable logical artwork resources. GPU batching and object lifetime belong
 //! to the host; gameplay never receives a GPU buffer or material handle.
-use super::{UiImageQuad, UiNode, UiPublishError, UiRect, UiRejection, UiTree, ui_contract};
+use super::image_quad::validate_local_rect;
+use super::{UiBudget, UiImageQuad, UiNode, UiPublishError, UiRect, UiRejection, ui_contract};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -10,46 +11,6 @@ use std::{
 /// The JSON of one resource, and of all a world keeps: what hosts receive.
 pub(crate) const MAX_ENCODED_RESOURCE_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_ENCODED_REGISTRY_BYTES: usize = 32 * 1024 * 1024;
-
-/// Local-to-stage affine transform: x'=a*x+c*y+tx, y'=b*x+d*y+ty.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct UiImageTransform {
-    pub a: f64,
-    pub b: f64,
-    pub c: f64,
-    pub d: f64,
-    pub tx: f64,
-    pub ty: f64,
-}
-
-impl Default for UiImageTransform {
-    fn default() -> Self {
-        Self { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. }
-    }
-}
-
-impl UiImageTransform {
-    pub fn point(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty)
-    }
-
-    pub(crate) fn validate(&self, bounds: UiRect) -> Result<(), String> {
-        if [self.a, self.b, self.c, self.d, self.tx, self.ty].iter().any(|n| !n.is_finite()) {
-            return Err("UI_IMAGE_BATCH_TRANSFORM: all six affine values must be finite".into());
-        }
-        for x in [bounds.x, bounds.x + bounds.width] {
-            for y in [bounds.y, bounds.y + bounds.height] {
-                let (x, y) = self.point(x, y);
-                if !x.is_finite() || !y.is_finite() {
-                    return Err("UI_IMAGE_BATCH_TRANSFORM: transformed content bounds overflow".into());
-                }
-            }
-        }
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -76,13 +37,6 @@ impl UiImageBatchDefinition {
         }
         Ok(())
     }
-}
-
-pub(crate) fn validate_local_rect(r: UiRect) -> Result<(), String> {
-    if [r.x, r.y, r.width, r.height, r.x + r.width, r.y + r.height].iter().any(|n| !n.is_finite()) || r.width <= 0. || r.height <= 0. {
-        return Err("UI_IMAGE_BATCH_BOUNDS: local rectangles need finite coordinates and positive dimensions".into());
-    }
-    Ok(())
 }
 
 #[derive(Debug)]
@@ -153,16 +107,19 @@ impl Serialize for UiImageBatchResource {
 
 pub(crate) type Resources = BTreeMap<String, UiImageBatchResource>;
 
-pub(super) fn references(tree: &UiTree, id: &str) -> bool {
-    fn visit(nodes: &[UiNode], id: &str) -> bool {
-        nodes.iter().any(|n| matches!(n,UiNode::ImageBatch {content:Some(content),..} if content==id) || visit(n.children(), id))
-    }
-    visit(&tree.children, id)
+pub(super) fn references(nodes: &[UiNode], id: &str) -> bool {
+    nodes.iter().any(|n| matches!(n,UiNode::ImageBatch {content:Some(content),..} if content==id) || references(n.children(), id))
 }
 
+/// Whether `children`, whose strings take `string_bytes`, stay within the budget with what they show of `resources`.
 /// Counts saturate like the capacity guard's: every instance adds its
 /// content's quads and bytes again, which can exceed `usize` on 32-bit hosts.
-pub(super) fn validate_resources(tree: &UiTree, resources: &Resources) -> Result<(), UiPublishError> {
+pub(super) fn validate_resources(
+    children: &[UiNode],
+    string_bytes: usize,
+    budget: Option<UiBudget>,
+    resources: &Resources,
+) -> Result<(), UiPublishError> {
     fn visit(nodes: &[UiNode], resources: &Resources, count: &mut usize, bytes: &mut usize) -> Result<(), String> {
         for node in nodes {
             *count = count.saturating_add(1);
@@ -180,9 +137,9 @@ pub(super) fn validate_resources(tree: &UiTree, resources: &Resources) -> Result
         }
         Ok(())
     }
-    let (mut count, mut bytes) = (0, tree.string_bytes);
-    visit(&tree.children, resources, &mut count, &mut bytes)?;
-    let limit = tree.budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes);
+    let (mut count, mut bytes) = (0, string_bytes);
+    visit(children, resources, &mut count, &mut bytes)?;
+    let limit = budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes);
     let rejection = |code, used, limit, message| UiRejection {
         code,
         frame: None,
@@ -214,7 +171,7 @@ pub(super) fn validate_resources(tree: &UiTree, resources: &Resources) -> Result
 }
 
 /// Shared children are copied only on the way to a count that changes.
-pub(super) fn refresh_counts(tree: &mut UiTree, resources: &Resources) {
+pub(super) fn refresh_counts(children: &mut [UiNode], resources: &Resources) {
     fn stale(nodes: &[UiNode], resources: &Resources) -> bool {
         nodes.iter().any(|node| match node {
             UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count != resources[id].quads().len(),
@@ -232,5 +189,5 @@ pub(super) fn refresh_counts(tree: &mut UiTree, resources: &Resources) {
             }
         }
     }
-    visit(&mut tree.children, resources);
+    visit(children, resources);
 }

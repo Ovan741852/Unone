@@ -3,7 +3,7 @@
 //! [`apply_operation`] picks the target from the selector (scene, entity, UI node, effect);
 //! each target's function picks the change it supports and rejects the rest. Edits that
 //! take more than one call have their own named function.
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::{
     Diagnostic, Transform2DData, Vec2,
     systems::SystemSettings,
-    ui::UiTree,
+    ui::{UiImageBatchResource, UiTree},
     world::{CameraState, World},
 };
 
@@ -113,7 +113,7 @@ fn apply_operation(world: &mut World, ui: &mut Option<Arc<UiTree>>, operation: &
     match &operation.selector {
         Selector::Scene => edit_scene(world, change),
         Selector::Entity { id } => edit_entity(world, id, change).map(|()| json!({})),
-        Selector::Ui { id } => edit_ui_node(ui, id, change).map(|()| json!({})),
+        Selector::Ui { id } => edit_ui_node(ui, world.ui_images.all(), id, change).map(|()| json!({})),
         Selector::Effect { handle } => match change {
             Change::StopEffect => stop_effect(world, handle).map(|()| json!({})),
             _ => Err(UNSUPPORTED.into()),
@@ -173,7 +173,12 @@ fn stop_effect(world: &mut World, handle: &str) -> Result<(), String> {
 
 /// Edits one published UI node's text or rect, then rebuilds the tree through the same
 /// validation a published tree gets.
-fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Result<(), String> {
+fn edit_ui_node(
+    ui: &mut Option<Arc<UiTree>>,
+    images: &BTreeMap<String, UiImageBatchResource>,
+    id: &str,
+    change: &Change,
+) -> Result<(), String> {
     if !matches!(change, Change::SetText { .. } | Change::SetRect { .. }) {
         return Err(UNSUPPORTED.into());
     }
@@ -189,7 +194,7 @@ fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Resu
     }
     // Keep the viewport the tree was laid out for; `from_json` would assume 16:9.
     let aspect = tree.viewport_aspect;
-    *tree = UiTree::from_json_for_viewport(serde_json::to_value(&*tree).map_err(|e| e.to_string())?, aspect)?;
+    *tree = UiTree::from_json_for_viewport_with_resources(serde_json::to_value(&*tree).map_err(|e| e.to_string())?, aspect, images)?;
     Ok(())
 }
 

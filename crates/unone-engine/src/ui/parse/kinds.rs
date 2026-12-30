@@ -31,10 +31,12 @@
 //! `parse` name the kinds they allow by hand.
 use std::sync::Arc;
 
-use super::follow::check_following_children;
-use super::parse::{Parser, Scope, ensure_asset_id, ensure_non_empty};
-use super::raw::{Fields, RawUiNode};
-use super::{UiImageFit, UiNode, UiRect};
+use super::super::follow::check_following_children;
+use super::super::ids::{ensure_asset_id, ensure_non_empty};
+use super::super::placement::Scope;
+use super::super::raw::{Fields, RawUiNode};
+use super::super::{UiImageFit, UiNode, UiRect};
+use super::Parser;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {

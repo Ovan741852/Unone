@@ -5,11 +5,15 @@ mod def;
 mod ease;
 
 pub use def::MAX_TWEEN_KEYS;
-pub(crate) use def::{Channel, Goal, Key, Looped, Spec, Track, invalid, number, seconds};
+pub(crate) use def::{Channel, Goal, Key, Looped, Spec, Track, number, seconds};
 pub(crate) use ease::Ease;
 
 /// Tweens kept at once, ended ones whose values can still be read included.
 pub const MAX_TWEENS: usize = 1024;
+
+pub(crate) fn invalid(message: impl std::fmt::Display) -> String {
+    format!("TWEEN_INVALID: {message}")
+}
 
 /// What observations carry of tweens.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]

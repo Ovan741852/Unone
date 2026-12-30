@@ -1,15 +1,9 @@
 //! Loading the game script: the first load before any frame runs, and (with
 //! dev-tools) hot reload, which evaluates a candidate in its own VM and adopts
 //! it only when everything succeeded.
-use mlua::Lua;
-
 #[cfg(feature = "dev-tools")]
 use super::{EngineRuntime, script::Candidate};
-use super::{
-    script::Script,
-    script_files::ScriptFiles,
-    script_modules::{self, ScriptModules},
-};
+use super::{script::Script, script_files::ScriptFiles, script_modules::ScriptModules};
 use crate::{diagnostics::Diagnostic, performance::StartupCost, project::ProjectConfig, project_paths::ProjectPaths};
 
 /// Loads the entry script into `script` and runs `Game.start`.
@@ -45,23 +39,6 @@ pub(super) fn first_load(
         ))
     })?;
     script.start((config, paths), modules, (&chunk, mode), startup)
-}
-
-/// Installs `require` for the entry script's modules in `lua`.
-pub(super) fn install_require(
-    lua: &Lua,
-    config: &ProjectConfig,
-    paths: &ProjectPaths,
-    modules: ScriptModules,
-) -> Result<(), Box<Diagnostic>> {
-    let entry = std::path::Path::new(&config.entry_script);
-    let entry_key = entry.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let prefix = match entry.parent().map(|dir| dir.to_string_lossy().replace('\\', "/")) {
-        Some(dir) if !dir.is_empty() => format!("{dir}/"),
-        _ => String::new(),
-    };
-    script_modules::install(lua, modules, &paths.entry_script.to_string_lossy(), &entry_key, &prefix)
-        .map_err(|error| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to install script modules", error.to_string())))
 }
 
 #[cfg(feature = "dev-tools")]

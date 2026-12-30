@@ -25,52 +25,11 @@ use serde::Serialize;
 
 use crate::{
     audio::{AudioEvent, AudioLoop, AudioMix},
-    scene::{Camera2DData, Camera3DData, Mesh3DData, RigidBodyType, SpriteData},
+    scene::{Camera2DData, Camera3DData},
     ui::{UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UiTree},
-    values::{Transform3DData, Vec2},
 };
 
-use super::{Contact, EffectInstance, World};
-
-#[derive(Debug, Clone, Serialize)]
-pub struct EntitySnapshot {
-    pub id: String,
-    pub name: String,
-    pub transform: Vec2,
-    pub rotation: f64,
-    pub scale: Vec2,
-    pub transform3d: Option<Transform3DData>,
-    pub sprite: Option<SpriteData>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shader_material: Option<String>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub sprite_uniforms: BTreeMap<String, crate::ShaderUniform>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sprite_appearance: Option<crate::SpriteAppearanceMetadata>,
-    pub mesh3d: Option<Mesh3DData>,
-    pub rigidbody: Option<RigidBodySnapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub animation: Option<AnimationSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct AnimationSnapshot {
-    pub asset: String,
-    pub animation: String,
-    #[serde(rename = "loop")]
-    pub looping: bool,
-    pub speed: f64,
-    pub started_frame: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RigidBodySnapshot {
-    pub body_type: RigidBodyType,
-    pub mass: f64,
-    pub radius: f64,
-    pub velocity: Vec2,
-    pub restitution: f64,
-}
+use super::{Contact, EffectInstance, EntitySnapshot, World};
 
 fn shared_map_is_empty<T>(map: &crate::Shared<BTreeMap<String, T>>) -> bool {
     map.is_empty()

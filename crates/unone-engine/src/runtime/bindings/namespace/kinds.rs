@@ -3,7 +3,7 @@
 //! the two.
 use super::Namespace;
 use super::args::{Args, Out};
-use super::cells::{Host, Sim, SimMut};
+use super::cells::{Host, Sim, SimMut, Wording};
 use crate::runtime::cells::ApiState;
 use crate::systems::SystemSettings;
 use mlua::{FromLuaMulti, IntoLuaMulti, Lua, Table};
@@ -37,31 +37,6 @@ pub(in crate::runtime::bindings) enum RawKind {
 #[cfg(test)]
 #[derive(Default)]
 pub(in crate::runtime::bindings) struct Registered(pub(super) std::cell::RefCell<Vec<(String, Kind)>>);
-
-/// How a disabled system's error reads. Every disabled call (a [`Whole`]
-/// namespace's stubs, [`Needs::System`] and `require`) names the system, the
-/// function and the switch the same way.
-#[derive(Clone, Copy)]
-pub(in crate::runtime::bindings) enum Wording {
-    Short,
-    /// The common wording plus a pointer to the unified camera.
-    #[cfg_attr(not(any(feature = "camera2d", feature = "camera3d")), allow(dead_code))]
-    CameraHint,
-}
-
-impl Wording {
-    /// The error of `api.{function}` while `system` is off; `function` is
-    /// the path from `api` (`audio.play`).
-    pub(in crate::runtime::bindings) fn message(self, system: &str, function: &str) -> String {
-        let message = format!(
-            "SYSTEM_DISABLED: system '{system}' is disabled in project.unone.json, so api.{function} is unavailable. To use it, run game systems set --id {system} --enabled true."
-        );
-        match self {
-            Wording::Short => message,
-            Wording::CameraHint => format!("{message} Or use the unified Camera with an enabled projection system."),
-        }
-    }
-}
 
 /// What one function of a [`PerFunction`] namespace needs switched on.
 #[derive(Clone, Copy)]

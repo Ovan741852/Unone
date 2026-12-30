@@ -60,14 +60,14 @@ impl Indices {
         self.live.values().map(|index| index.bodies.len()).sum()
     }
 
-    /// Whether another index of `bodies` bodies fits.
-    pub(super) fn require_room(&self, bodies: usize) -> Result<(), Refusal> {
-        let full = self.live.len() >= MAX_INDICES || self.body_count() + bodies > MAX_BODIES;
-        if full { Err(Refusal::IndexLimit) } else { Ok(()) }
-    }
-
-    pub(super) fn add(&mut self, id: u64, bodies: Vec<SpatialBody>) {
+    /// Adds an index of `bodies` when it fits, under the id that `allocate` then gives.
+    pub(super) fn add(&mut self, bodies: Vec<SpatialBody>, allocate: impl FnOnce() -> Result<u64, Refusal>) -> Result<u64, Refusal> {
+        if self.live.len() >= MAX_INDICES || self.body_count() + bodies.len() > MAX_BODIES {
+            return Err(Refusal::IndexLimit);
+        }
+        let id = allocate()?;
         self.live.insert(id, Index::new(1, bodies));
+        Ok(id)
     }
 
     /// Gives `id` new bodies, and with them its next version.

@@ -101,10 +101,13 @@ const blocks=(code,pattern)=>[...code.matchAll(pattern)].map(found=>{
   return {found,from:found.index+found[0].search(/\S/),open,to:closing(code,open)};
 });
 
-/** Rust without its `#[cfg(test)]` modules, functions and imports. */
+/** Rust without its `#[cfg(test)]` modules, functions and implementations. */
 function withoutTests(code){
-  for(const {from,to} of blocks(code,/#\[cfg\((?:test|all\(test\b[^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?(?:mod|fn|impl)\b[^;{]*\{/g).reverse())code=code.slice(0,from)+code.slice(to+1);
-  return code;
+  const TEST=/#\[cfg\((?:test|all\(test\b[^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?(?:mod|fn|impl)\b[^;{]*\{/g;
+  let kept='',at=0;
+  // One inside another goes with it.
+  for(const {from,to} of blocks(code,TEST))if(from>=at){kept+=code.slice(at,from);at=to+1;}
+  return kept+code.slice(at);
 }
 
 /** A signature may hold array types, whose `;` does not end it. */

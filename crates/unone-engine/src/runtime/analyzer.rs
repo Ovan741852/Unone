@@ -12,8 +12,7 @@ use mlua::{Table, Value};
 
 use super::{
     CheckReport, EngineRuntime, TypeCheckReport, script_diagnostic,
-    script_load::install_require,
-    script_modules::{self, ScriptModules},
+    script_modules::{self, ScriptModules, install_require},
     script_watchdog,
 };
 use crate::{

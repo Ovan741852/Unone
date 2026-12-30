@@ -3,8 +3,6 @@
 //! view's top-left viewport.
 use serde::{Deserialize, Serialize};
 
-use super::raw::RawUiNode;
-
 /// The cross-platform UI design space. Hosts map this normalized space to
 /// their viewport, pixels, DPI and safe area.
 pub const UI_DESIGN_WIDTH: f64 = 100.0;
@@ -35,7 +33,7 @@ pub enum UiAnchor {
 
 impl UiAnchor {
     /// Fraction of the design space this anchor sits at, x then y (y up).
-    fn fractions(self) -> (f64, f64) {
+    pub(super) fn fractions(self) -> (f64, f64) {
         let x = match self {
             Self::TopLeft | Self::Left | Self::BottomLeft => 0.0,
             Self::Top | Self::Center | Self::Bottom => 0.5,
@@ -50,7 +48,7 @@ impl UiAnchor {
     }
 
     /// Which way an offset pushes the node away from its edge.
-    fn offset_signs(self) -> (f64, f64) {
+    pub(super) fn offset_signs(self) -> (f64, f64) {
         let x = match self {
             Self::TopRight | Self::Right | Self::BottomRight => -1.0,
             _ => 1.0,
@@ -85,10 +83,10 @@ pub struct UiRect {
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct UiViewport {
-    left: f64,
-    top: f64,
-    width: f64,
-    height: f64,
+    pub(super) left: f64,
+    pub(super) top: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 
 /// Anchored offsets and sizes are in vertical units: percent of the viewport
@@ -99,95 +97,39 @@ pub(super) struct UiViewport {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawOffset {
     #[serde(default)]
-    x: f64,
+    pub(super) x: f64,
     #[serde(default)]
-    y: f64,
+    pub(super) y: f64,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawSize {
-    width: f64,
-    height: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 
-/// The node's rect in its containing space, checked for that space: a stage
-/// rect stays on the stage or within one stage of it; scroll content is local, top-left and y-down.
-pub(super) fn node_rect(node: &RawUiNode, scroll_view: bool, aspect: f64, local: bool) -> Result<UiRect, String> {
-    let rect = match node.viewport {
-        Some(viewport) => viewport_rect(node, viewport, scroll_view, local)?,
-        None => resolve_rect(node, aspect)?,
-    };
-    if local {
-        if node.anchor.is_some() {
-            return Err(format!("UI_SCROLL_LOCAL_RECT: '{}' needs a local rect, not a stage anchor", node.id));
-        }
-        if [rect.x, rect.y, rect.width, rect.height].iter().any(|v| !v.is_finite())
-            || rect.x < 0.0
-            || rect.y < 0.0
-            || rect.width <= 0.0
-            || rect.height <= 0.0
-        {
-            return Err(format!("UI_SCROLL_LOCAL_RECT: '{}' needs finite non-negative x/y and positive width/height", node.id));
-        }
-    } else {
-        validate_rect(rect)?;
-    }
-    Ok(rect)
+/// Where a node sits: its nesting depth (top-level nodes are 1) and whether
+/// its coordinates are scroll content (local, top-left, y-down) or the stage.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Scope {
+    pub(super) depth: usize,
+    pub(super) local: bool,
 }
 
-/// A scroll view's viewport, given top-left in its containing space.
-fn viewport_rect(node: &RawUiNode, v: UiViewport, scroll_view: bool, local: bool) -> Result<UiRect, String> {
-    if !scroll_view || node.rect.is_some() || node.anchor.is_some() || node.size.is_some() || node.pivot.is_some() || node.offset.is_some()
-    {
-        return Err(format!("UI_SCROLL_VIEWPORT: '{}' uses viewport={{left,top,width,height}} only, not rect/anchor", node.id));
-    }
-    Ok(UiRect { x: v.left, y: if local { v.top } else { 100.0 - v.top - v.height }, width: v.width, height: v.height })
-}
+impl Scope {
+    pub(super) const TOP: Self = Self { depth: 1, local: false };
 
-/// Turn a node's declared placement into a design-space rect.
-///
-/// Anchored numbers are vertical units, so the x axis is divided by the real
-/// aspect: a box declared 20 wide is always as wide as 20% of the screen height,
-/// whatever shape the screen is.
-fn resolve_rect(node: &RawUiNode, aspect: f64) -> Result<UiRect, String> {
-    match (node.rect, node.anchor) {
-        (Some(_), Some(_)) => Err(format!("ui.setRoot node '{}' declares both rect and anchor; pick one placement", node.id)),
-        (Some(rect), None) => {
-            if node.offset.is_some() || node.size.is_some() || node.pivot.is_some() {
-                return Err(format!("ui.setRoot node '{}' uses rect, so offset, size and pivot do not apply", node.id));
-            }
-            Ok(rect)
-        }
-        (None, Some(anchor)) => anchored_rect(node, anchor, aspect),
-        (None, None) => Err(format!("ui.setRoot node '{}' needs either a rect or an anchor", node.id)),
+    /// A child of a component: one level deeper, in the same space.
+    pub(super) fn child(self) -> Self {
+        Self { depth: self.depth + 1, local: self.local }
     }
-}
 
-fn anchored_rect(node: &RawUiNode, anchor: UiAnchor, aspect: f64) -> Result<UiRect, String> {
-    let size = node.size.ok_or_else(|| format!("ui.setRoot anchored node '{}' requires a size", node.id))?;
-    if !size.width.is_finite() || !size.height.is_finite() {
-        return Err(format!("ui.setRoot node '{}' size must be finite numbers", node.id));
+    /// A child of a scroll view: one level deeper, in local content space.
+    pub(super) fn scroll_content(self) -> Self {
+        Self { depth: self.depth + 1, local: true }
     }
-    if size.width <= 0.0 || size.height <= 0.0 {
-        return Err(format!("ui.setRoot node '{}' size must be greater than zero", node.id));
-    }
-    let offset = node.offset.unwrap_or(RawOffset { x: 0.0, y: 0.0 });
-    if !offset.x.is_finite() || !offset.y.is_finite() {
-        return Err(format!("ui.setRoot node '{}' offset must be finite numbers", node.id));
-    }
-    // Vertical units on both axes: divide x by the aspect so the shape
-    // survives a different screen.
-    let width = size.width / aspect;
-    let height = size.height;
-    let (anchor_x, anchor_y) = anchor.fractions();
-    let (sign_x, sign_y) = anchor.offset_signs();
-    let pivot = node.pivot.unwrap_or(anchor);
-    let (pivot_x, pivot_y) = pivot.fractions();
-    let x = anchor_x * UI_DESIGN_WIDTH + sign_x * offset.x / aspect - pivot_x * width;
-    let y = anchor_y * UI_DESIGN_HEIGHT + sign_y * offset.y - pivot_y * height;
-    Ok(UiRect { x, y, width, height })
 }
 
 /// A part may reach over the edge of the stage, or wait outside it, so that it

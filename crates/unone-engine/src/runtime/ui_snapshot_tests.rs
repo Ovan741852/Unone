@@ -202,3 +202,22 @@ end}
     assert_eq!(old.ui_image_batches["shared"].quads()[0].asset, "texture://old");
     assert_eq!(serde_json::to_vec(&old).unwrap(), bytes);
 }
+
+#[cfg(feature = "dev-tools")]
+#[test]
+fn an_edited_screen_keeps_the_retained_images_it_shows() {
+    use crate::world_edits::{Change, EnactOperation, Selector};
+    let mut runtime = game(
+        r#"
+local rect={x=0,y=0,width=10,height=10}
+table.insert(root.children,{kind='image_batch',id='picture',content='art',rect=rect})
+return {start=function(api)
+ api.ui.imageBatch.define('art',{bounds=rect,quads={{asset='texture://tile',rect=rect}}})
+ api.ui.setRoot(root)
+end,update=function()end}"#,
+    );
+    let edit = EnactOperation { selector: Selector::Ui { id: "label".into() }, change: Change::SetText { text: "after".into() } };
+    let (edited, _) = runtime.enact_developer(std::slice::from_ref(&edit), false).unwrap();
+    assert_eq!(text(edited.ui.as_deref().unwrap()), "after");
+    assert_eq!(edited.ui.as_ref().unwrap().usage().image_quads, 1);
+}

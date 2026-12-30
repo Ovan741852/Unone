@@ -136,10 +136,8 @@ impl SpatialBatches {
         self.attempt("spatial.create", About::nothing(), |this| {
             this.turn.require_write()?;
             validate_bodies_detailed(&bodies)?;
-            this.indices.require_room(bodies.len())?;
-            let id = this.handles.allocate()?;
+            let id = this.indices.add(bodies, || this.handles.allocate())?;
             this.used = true;
-            this.indices.add(id, bodies);
             Ok(id)
         })
     }
@@ -163,8 +161,9 @@ impl SpatialBatches {
     pub fn submit(&mut self, id: u64, queries: Vec<SpatialQuery>) -> Result<u64, String> {
         self.attempt("spatial.submit", About::nothing(), |this| Ok(this.turn.require_update()?))?;
         self.attempt("spatial.submit", About::index(id), |this| {
-            this.turn.require_submission()?;
-            this.tickets.require_room()?;
+            let frame = this.turn.frame();
+            let submission = this.turn.submission()?;
+            let room = this.tickets.room()?;
             let index = this.indices.get(id)?;
             let started = Instant::now();
             let batch = index.freeze(queries);
@@ -174,11 +173,11 @@ impl SpatialBatches {
             let manager_ms = ManagerTimings { snapshot, validation: elapsed_ms(started), ..Default::default() };
             let digest = index.batch_digest(&batch);
             let id = this.handles.allocate()?;
-            let ticket = Ticket::new(this.turn.frame(), batch, digest, manager_ms);
+            let ticket = Ticket::new(frame, batch, digest, manager_ms);
             this.used = true;
             this.profile.record_submission(&ticket);
-            this.tickets.add(id, ticket);
-            this.turn.submitted();
+            room.add(id, ticket);
+            submission.made();
             Ok(id)
         })
     }
