@@ -1,21 +1,37 @@
 import {retainedImageGeneration} from './retained-image-generation.mjs';
 import {UI_CONTRACT} from './ui-contract.mjs';
+import {isPublished,nodeText} from './published-nodes.mjs';
 const encoder=new TextEncoder(),admitted=new WeakMap();
 export const UI_IMAGE_IDENTITY=Object.freeze({a:1,b:0,c:0,d:1,tx:0,ty:0});
 const fail=(code,id)=>{throw Error(`${code}: ${id}`);};
-function fields(value,allowed,code,id){
+// plain: data of a decoded, deeply frozen publication, which has no accessors and never changes.
+function fields(value,allowed,code,id,plain=false){
  if(!value||typeof value!=='object'||Array.isArray(value))fail(code,id);
+ if(plain){for(const key in value)if(!allowed.includes(key))fail(code,id);return value;}
  const descriptors=Object.getOwnPropertyDescriptors(value);
  for(const [key,d]of Object.entries(descriptors))if(!allowed.includes(key)||!('value'in d))fail(code,id);
  return value;
 }
-function rect(value,code,id,stage=false){
- fields(value,['x','y','width','height'],code,id);
- if(!['x','y','width','height'].every(k=>Number.isFinite(value[k]))||value.width<=0||value.height<=0||!Number.isFinite(value.x+value.width)||!Number.isFinite(value.y+value.height))fail(code,id);
+const RECT=['x','y','width','height'],QUAD=['asset','rect','source','opacity','tint','transform'];
+function rect(value,code,id,stage=false,plain=false){
+ fields(value,RECT,code,id,plain);
+ if(!Number.isFinite(value.x)||!Number.isFinite(value.y)||!Number.isFinite(value.width)||!Number.isFinite(value.height)||value.width<=0||value.height<=0||!Number.isFinite(value.x+value.width)||!Number.isFinite(value.y+value.height))fail(code,id);
  if(stage&&(value.x<0||value.y<0||value.x+value.width>100||value.y+value.height>100))fail(code,id);
- return Object.freeze({x:value.x,y:value.y,width:value.width,height:value.height});
+ return plain?value:Object.freeze({x:value.x,y:value.y,width:value.width,height:value.height});
 }
-function definition(value,id,token,stage=false){
+// The bytes an asset id counts for, or 0 for one a batch cannot draw. A screen names the same few sheets again and again.
+const assetBytes=new Map();
+function bytesOf(asset){
+ let bytes=assetBytes.get(asset);
+ if(bytes===undefined){
+  const match=typeof asset==='string'?asset.match(/^([a-zA-Z0-9+.-]+):\/\/(.*)$/s):null;
+  bytes=!match||!match[2].trim()||['http','https','file','data'].includes(match[1].toLowerCase())?0:encoder.encode(asset).length;
+  if(assetBytes.size>=1024)assetBytes.clear();
+  assetBytes.set(asset,bytes);
+ }
+ return bytes;
+}
+function definition(value,id,token,stage=false,plain=false){
  fields(value,['revision','bounds','quads'],'UI_IMAGE_RESOURCE_INVALID',id);
  if(!Number.isSafeInteger(value.revision)||value.revision<1)fail('UI_IMAGE_RESOURCE_REVISION',id);
  const bounds=rect(value.bounds,'UI_IMAGE_RESOURCE_BOUNDS',id,stage),quads=value.quads;
@@ -23,24 +39,24 @@ function definition(value,id,token,stage=false){
  if(!quads.length)fail('UI_IMAGE_BATCH_EMPTY',id);
  const out=[],assets=new Set(),requirements=new Map();let stringBytes=0,transformed=false;
  for(let i=0;i<quads.length;i++){
-  const q=fields(quads[i],['asset','rect','source','opacity','tint','transform'],'UI_IMAGE_BATCH_FIELDS',id),asset=q.asset,
-   match=typeof asset==='string'?asset.match(/^([a-zA-Z0-9+.-]+):\/\/(.*)$/s):null;
-  if(!match||!match[2].trim()||['http','https','file','data'].includes(match[1].toLowerCase()))fail('UI_IMAGE_BATCH_ASSET',id);
-  const r=rect(q.rect,'UI_IMAGE_BATCH_BOUNDS',id,stage),dx=r.x-bounds.x,dy=r.y-bounds.y;
+  const q=fields(quads[i],QUAD,'UI_IMAGE_BATCH_FIELDS',id,plain),asset=q.asset,bytes=bytesOf(asset);
+  if(!bytes)fail('UI_IMAGE_BATCH_ASSET',id);
+  const r=rect(q.rect,'UI_IMAGE_BATCH_BOUNDS',id,stage,plain),dx=r.x-bounds.x,dy=r.y-bounds.y;
   // x'=a*x+c*y+tx, y'=b*x+d*y+ty over the corners of rect; the batch rectangle clips what leaves it.
   const transform=q.transform==null?undefined:imageBatchTransform({id,transform:q.transform},r);if(transform)transformed=true;
   if(!transform&&(dx< -1e-8||dy< -1e-8||r.width>bounds.width+1e-8-dx||r.height>bounds.height+1e-8-dy))fail('UI_IMAGE_BATCH_BOUNDS',id);
   if(q.opacity!=null&&(!Number.isFinite(q.opacity)||q.opacity<0||q.opacity>1))fail('UI_IMAGE_BATCH_OPACITY',id);
   // Three r,g,b multipliers of the texture colour; alpha is unchanged.
   const tint=q.tint==null?undefined:Array.isArray(q.tint)&&q.tint.length===3&&q.tint.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?Object.freeze([q.tint[0],q.tint[1],q.tint[2]]):fail('UI_IMAGE_BATCH_TINT',id);
-  let source=q.source==null?undefined:rect(q.source,'UI_IMAGE_BATCH_SOURCE',id);
+  let source=q.source==null?undefined:rect(q.source,'UI_IMAGE_BATCH_SOURCE',id,false,plain);
   // A crop may start a rounding error before the picture (CROP_ROUNDING in image_quad.rs): that is its edge.
   if(source&&(source.x<0||source.y<0)&&source.x>=-1e-6&&source.y>=-1e-6)source=Object.freeze({...source,x:Math.max(0,source.x),y:Math.max(0,source.y)});
   if(source&&(source.x<0||source.y<0||!Number.isFinite(source.x+source.width)||!Number.isFinite(source.y+source.height)))fail('UI_IMAGE_BATCH_SOURCE',id);
-  assets.add(asset);stringBytes+=encoder.encode(asset).length;
+  assets.add(asset);stringBytes+=bytes;
   let need=requirements.get(asset);if(!need){need={asset,maxX:0,maxY:0};requirements.set(asset,need);}if(source){need.maxX=Math.max(need.maxX,source.x+source.width);need.maxY=Math.max(need.maxY,source.y+source.height);}
   if(stringBytes>UI_CONTRACT.max_string_bytes)fail('UI_STRING_LIMIT',`${id}; quads[${i}]`);
-  out.push(Object.freeze({asset,rect:r,...(source?{source}:{}),...(q.opacity!=null?{opacity:q.opacity}:{}),...(tint?{tint}:{}),...(transform?{transform}:{})}));
+  if(plain&&!transform&&source===q.source)out.push(q);
+  else out.push(Object.freeze({asset,rect:r,...(source?{source}:{}),...(q.opacity!=null?{opacity:q.opacity}:{}),...(tint?{tint}:{}),...(transform?{transform}:{})}));
  }
  return Object.freeze({token,bounds,quads:Object.freeze(out),assets:Object.freeze([...assets]),requirements:Object.freeze([...requirements.values()].map(Object.freeze)),stringBytes,transformed,revision:value.revision,originX:bounds.x,originY:bounds.y});
 }
@@ -75,9 +91,12 @@ export function createImageBatchResolver(){
   if(retained){if(node.quads!==undefined)fail('UI_IMAGE_BATCH_FIELDS',node.id);data=resource(node.content,resources);}
   else{
    if(node.transform!==undefined)fail('UI_IMAGE_BATCH_TRANSFORM',node.id);
-   const candidate=definition({revision:1,bounds:clip,quads:node.quads},node.id,null,true),key=JSON.stringify([clip,candidate.quads]),old=inline.get(node.id);
+   // A published node that says the same as the one before it was checked then.
+   const plain=isPublished(node),old=inline.get(node.id),read=()=>definition({revision:1,bounds:clip,quads:node.quads},node.id,null,true,plain);
+   let candidate=plain?null:read();
+   const key=plain?nodeText(node):JSON.stringify([clip,candidate.quads]);
    if(old?.key===key)data=old.result;
-   else{data=Object.freeze({...candidate,token:Object.freeze({})});inline.set(node.id,{key,result:data});}
+   else{candidate??=read();data=Object.freeze({...candidate,token:Object.freeze({})});inline.set(node.id,{key,result:data});}
   }
   const transform=imageBatchTransform(node,data.bounds),pixelSnap=node.pixel_snap===true;
   if(pixelSnap&&(transform.b!==0||transform.c!==0||data.transformed))fail('UI_IMAGE_BATCH_PIXEL_SNAP_TRANSFORM',node.id);

@@ -113,6 +113,50 @@ do
 	K.t = 1.02
 	same(K.input(), nil)
 	assert(K.released and K.last == "go", "and is over in the tick after")
+
+	-- what does not change stays the same frozen table; what moves takes only its neighbours along
+	local colour, shown = {1, 1, 1, 1}, 40
+	local function frame(x)
+		K.begin()
+		local b = K.batch()
+		for i = 1, shown do K.quad(b, "white", i, if i == 20 then x else 10, 5, 5, .5, {1, 0, 0}) end
+		K.flush(b)
+		K.text(0, 0, 50, 10, "one", 5, colour)
+		K.finish("page")
+		return root.children
+	end
+	local one, two, three = frame(10), frame(10), frame(10)
+	same(#one, 4, "forty pictures are three nodes, and the text")
+	same(#one[1].quads + #one[2].quads + #one[3].quads, 40)
+	same(one[1].quads[1], three[1].quads[1])
+	for i = 1, 4 do
+		assert(table.isfrozen(two[i]) and two[i] == three[i], "kept from the second time on")
+	end
+	local moved = frame(11)
+	assert(moved[1] == three[1] and moved[2] ~= three[2] and moved[3] == three[3] and moved[4] == three[4])
+	same(moved[2].quads[5], three[2].quads[5], "its neighbours keep their tables")
+	frame(11)
+	colour[1] = .5
+	local other = frame(11)
+	assert(not table.isfrozen(colour) and other[4] ~= three[4] and other[4].style.color[1] == .5, "a colour of the game may go on changing")
+	shown = 41
+	same(#frame(11), 4)
+	local ids = {}
+	for _, n in root.children do assert(not ids[n.id]) ids[n.id] = true end
+	-- one more in front: the others are found one place further on
+	K.begin()
+	local b = K.batch()
+	K.quad(b, "white", 100, 50, 5, 5)
+	for i = 1, 41 do K.quad(b, "white", i, if i == 20 then 11 else 10, 5, 5, .5, {1, 0, 0}) end
+	K.flush(b)
+	same(b.quads[2], other[1].quads[1])
+	same(b.quads[42].rect.x, b.quads[41].rect.x + .5)
+	K.begin()
+	local hud = K.batch()
+	for i = 1, 17 do K.quad(hud, "white", i, 10, 5, 5) end
+	K.flush(hud, "hud")
+	K.finish("page")
+	assert(root.children[1].id == "hud" and root.children[2].id == "hud.17", "a batch may be named")
 end
 
 -- pulse: a report at the first mark, and no standstill for the time it was put away

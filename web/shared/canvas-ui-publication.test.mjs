@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCanvasUi,flattenUi} from './canvas-ui.mjs';
+import {createImageBatchResolver} from './ui-image-batch.mjs';
 import {projectScrollTree} from './ui-scroll.mjs';
 import {createUiTreePublication} from './ui-tree-publication.mjs';
 const rect={x:0,y:0,width:50,height:50};
@@ -39,7 +40,7 @@ test('preparing an owned projection uses its leaves and validates each inline ba
  let definitions=0,leaves;
  try{
   JSON.stringify=(value,...args)=>{
-   if(Array.isArray(value)&&value[1]?.[0]?.asset==='asset://icon')definitions++;
+   if(value?.id==='hud')definitions++;
    return stringify(value,...args);
   };
   leaves=flattenUi(projected);
@@ -47,4 +48,20 @@ test('preparing an owned projection uses its leaves and validates each inline ba
  assert.equal(definitions,1);
  assert.equal(leaves[0],projected.children[0]);
  assert.throws(()=>flattenUi(project({...batch,quads:[]})),/UI_IMAGE_BATCH_EMPTY/);
+});
+
+test('a batch that was checked is not checked again while it stays, and one that says the same is the same drawing',()=>{
+ const batch=x=>({kind:'image_batch',id:'hud',rect,quads:[{asset:'asset://icon',rect:{x,y:0,width:10,height:10},source:{x:0,y:0,width:4,height:4},tint:[1,0,0]}]});
+ const published=x=>projectScrollTree(owned({...tree('Go'),children:[batch(x)]})).tree.children[0];
+ const resolver=createImageBatchResolver(),first=published(0),kept=resolver.resolve(first).definition;
+ assert.equal(kept.quads[0],first.quads[0],'frozen data needs no copy');
+ assert.equal(resolver.resolve(first).definition,kept);
+ assert.equal(resolver.resolve(published(0)).definition,kept,'another publication of the same words');
+ assert.notEqual(resolver.resolve(published(.5)).definition,kept);
+ // What only a hand-made tree can do is still refused there, and what a publication can still say wrong here.
+ const own={...batch(0),quads:[Object.defineProperty({asset:'asset://icon'},'rect',{enumerable:true,get:()=>rect})]};
+ assert.throws(()=>resolver.resolve(own),/UI_IMAGE_BATCH_FIELDS/);
+ const wrong=quad=>projectScrollTree(owned({...tree('Go'),children:[{...batch(0),quads:[{asset:'asset://icon',rect,...quad}]}]})).tree.children[0];
+ for(const [quad,code]of[[{colour:1},/FIELDS/],[{asset:'https://x/y'},/ASSET/],[{tint:[2,0,0]},/TINT/],[{opacity:3},/OPACITY/],[{source:{x:-1,y:0,width:1,height:1}},/SOURCE/],[{rect:{x:0,y:0,width:0,height:1}},/BOUNDS/]])
+  assert.throws(()=>resolver.resolve(wrong(quad)),code);
 });

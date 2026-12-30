@@ -11,7 +11,7 @@
 //!   before the blended items of order 0 and up. Light comes last among them.
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 use crate::{
@@ -83,6 +83,8 @@ struct Known {
     born: u64,
     /// The mesh and the copies its middle was found for.
     middle: Option<(u64, Placed, [f32; 3])>,
+    /// The middle of its vertices, so many bytes each. A mesh that moves or changes its material keeps them, and there may be many.
+    shape: Option<(Weak<[u8]>, usize, [f32; 3])>,
 }
 
 /// An item before it has its place.
@@ -175,7 +177,7 @@ impl Painter {
             while known.next_if(|(old, _)| **old < **id).is_some() {}
             let (id, mut entry) = known.next_if(|(old, _)| **old == **id).unwrap_or_else(|| {
                 self.born += 1;
-                (id.as_str().into(), Known { born: self.born, middle: None })
+                (id.as_str().into(), Known { born: self.born, middle: None, shape: None })
             });
             if mesh.visible && mesh.copy_count() > 0 {
                 let (blend, order) = (mesh.material.blend, mesh.material.order);
@@ -191,8 +193,20 @@ impl Known {
         match &self.middle {
             Some((revision, placed, middle)) if *revision == mesh.revision && placed.is(mesh) => *middle,
             _ => {
-                let middle = copies_middle(&packed(mesh), Ball::around(&mesh.vertices, mesh.vertex_bytes()).center);
+                let middle = copies_middle(&packed(mesh), self.shape_middle(mesh));
                 self.middle = Some((mesh.revision, Placed::of(mesh), middle));
+                middle
+            }
+        }
+    }
+
+    fn shape_middle(&mut self, mesh: &Geometry3D) -> [f32; 3] {
+        let stride = mesh.vertex_bytes();
+        match &self.shape {
+            Some((vertices, bytes, middle)) if *bytes == stride && std::ptr::eq(vertices.as_ptr(), Arc::as_ptr(&mesh.vertices)) => *middle,
+            _ => {
+                let middle = Ball::around(&mesh.vertices, stride).center;
+                self.shape = Some((Arc::downgrade(&mesh.vertices), stride, middle));
                 middle
             }
         }
@@ -394,7 +408,7 @@ mod tests {
     fn a_mesh_that_moves_or_changes_has_another_middle() {
         let scene = json!({"world": {"geometry3d": {"m": {"material": {}}}}});
         let mut mesh = world(&scene, true).geometry3d.remove("m").unwrap();
-        let mut known = Known { born: 1, middle: None };
+        let mut known = Known { born: 1, middle: None, shape: None };
         assert_eq!(known.middle(&mesh), [0.; 3]);
         mesh.transforms[0].position.x = 5.;
         assert_eq!(known.middle(&mesh), [5., 0., 0.]);

@@ -15,3 +15,5 @@ export function perNode(work){
   return value;
  };
 }
+// A node as text, to see whether two of them say the same.
+export const nodeText=perNode(node=>JSON.stringify(node));

@@ -29,7 +29,7 @@ local api: any
 local max, min, sin = math.max, math.min, math.sin
 local function clamp(x: number, a: number, b: number): number return if x < a then a elseif x > b then b else x end
 K.clamp = clamp
-local STAGE = {x = 0, y = 0, width = 100, height = 100}
+local STAGE = table.freeze({x = 0, y = 0, width = 100, height = 100})
 
 function K.setup(options: any)
 	for k, v in options do K[k] = v end
@@ -57,17 +57,50 @@ function K.spring(t) return if t >= 1 then 1 elseif t <= 0 then 0 else 1 - math.
 function K.need(t) K.wake = max(K.wake, K.t + t) end
 function K.ease(t) K.soft = max(K.soft, K.t + t) end
 
+-- What was on the screen before and is drawn again stays the same table: the engine and the page pass over a frozen node they have seen,
+-- so a frame costs what changed in it and not what it shows. Games draw everything every time and need not know.
+local before: any = {} -- the nodes of the last frame
+local sheets: any, sheet = {}, 0 -- the pictures of each batch of the last frame, by when its first picture came
+local function same(a: any, b: any): boolean
+	for k, v in a do
+		local w = b[k]
+		if v ~= w and not (type(v) == "table" and type(w) == "table" and same(v, w)) then return false end
+	end
+	for k in b do
+		if a[k] == nil then return false end
+	end
+	return true
+end
+-- A copy that never changes. A colour in it may be a table the game goes on using.
+local function lasting(t: any): any
+	local c = table.clone(t)
+	for k, v in c do
+		if type(v) == "table" and not table.isfrozen(v) then c[k] = lasting(v) end
+	end
+	return table.freeze(c)
+end
+
 -- A frame of the interface: begin, draw, finish.
 local grown: any, stack = nil, {} -- grown: {scale, x, y} of what is drawn between K.grow and K.still
 function K.begin()
 	grown = nil
 	stack = {}
+	sheet = 0
 	K.measure()
 	K.nodes, K.n, K.on, K.spots, K.hots = {}, 0, {}, {}, {}
 end
 function K.finish(node)
-	K.drawn, K.count = K.t, #K.nodes
-	api.ui.setRoot({kind = "screen", id = K.screen, node = node, children = K.nodes})
+	local nodes = K.nodes
+	for i, n in nodes do
+		local old = before[i]
+		if old and (old == n or same(n, old)) then
+			-- Frozen when it comes the second time: most of what moves is never seen again.
+			nodes[i] = if table.isfrozen(old) then old else lasting(old)
+		end
+	end
+	before = nodes
+	K.drawn, K.count = K.t, #nodes
+	api.ui.setRoot({kind = "screen", id = K.screen, node = node, children = nodes})
 end
 function K.measure()
 	local v = api.ui.getViewport()
@@ -134,6 +167,8 @@ function K.batch(clip)
 	local x, y, w, h = placed(clip[1], clip[2], clip[3] - clip[1], clip[4] - clip[2])
 	return {quads = {}, c = {max(-V.l, x), max(-V.t, y), min(V.w + V.r, x + w), min(V.h + V.b, y + h)}}
 end
+local whole: any = {} -- the source of a picture that is not cut, by the picture
+local NEAR = {0, 1, -1, 2, -2} -- where the last frame's picture may be when one before it came or went
 local function cut(c, s, x, y, w, h)
 	local sx, sy, sw, sh = s.x, s.y, s.width, s.height
 	if x >= c[1] and y >= c[2] and x + w <= c[3] and y + h <= c[4] then return x, y, w, h, sx, sy, sw, sh end
@@ -156,15 +191,55 @@ function K.quad(b, name, x, y, w, h, op, tint)
 	if w < .02 or h < .02 or sw < .05 or sh < .05 then return end
 	local l, t = clamp((x + V.l) / V.sw * 100, 0, 100), min(100, 100 - (y + V.t) / V.sh * 100)
 	local bottom = max(0, t - h / V.sh * 100)
-	table.insert(b.quads, {
-		asset = K.pages[s.p], source = {x = sx, y = sy, width = sw, height = sh},
-		rect = {x = l, y = bottom, width = min(w / V.sw * 100, 100 - l), height = min(h / V.sh * 100, 100 - bottom)},
-		opacity = op and clamp(op, 0, 1) or nil, tint = tint and {tint[1], tint[2], tint[3]} or nil,
+	local wide, high = min(w / V.sw * 100, 100 - l), min(h / V.sh * 100, 100 - bottom)
+	local asset, seen = K.pages[s.p], if op then clamp(op, 0, 1) else nil
+	local quads = b.quads
+	if not b.old then
+		sheet += 1
+		b.old, b.moved = sheets[sheet] or {}, 0 -- moved: how far the pictures of the last frame lie behind these
+		sheets[sheet] = quads
+	end
+	local olds, moved = b.old, b.moved
+	local at = #quads + 1
+	for _, d in NEAR do
+		local old = olds[at + moved + d]
+		if old and old.asset == asset and old.opacity == seen then
+			local r, q, o = old.rect, old.source, old.tint
+			if r.x == l and r.y == bottom and r.width == wide and r.height == high
+				and q and q.x == sx and q.y == sy and q.width == sw and q.height == sh and not old.transform
+				and (if tint then o and o[1] == tint[1] and o[2] == tint[2] and o[3] == tint[3] else not o) then
+				quads[at], b.moved = old, moved + d
+				return
+			end
+		end
+	end
+	local source = whole[s]
+	if not source then
+		source = table.freeze({x = s.x, y = s.y, width = s.width, height = s.height})
+		whole[s] = source
+	end
+	if sx ~= source.x or sy ~= source.y or sw ~= source.width or sh ~= source.height then
+		source = table.freeze({x = sx, y = sy, width = sw, height = sh})
+	end
+	quads[at] = table.freeze({
+		asset = asset, source = source, rect = table.freeze({x = l, y = bottom, width = wide, height = high}),
+		opacity = seen, tint = if tint then table.freeze({tint[1], tint[2], tint[3]}) else nil,
 	})
 end
 function K.mid(b, name, x, y, s, op, tint) K.quad(b, name, x - s / 2, y - s / 2, s, s, op, tint) end
-function K.flush(b)
-	if #b.quads > 0 then K.put({kind = "image_batch", id = id(), rect = STAGE, quads = b.quads}) end
+-- A long batch becomes several nodes one after the other: what moves costs its neighbours and not all the rest.
+-- name: for a batch that is to be found again; the others are numbered.
+local MANY = 16
+function K.flush(b, named)
+	local quads = b.quads
+	if #quads == 0 then return end
+	local name = named or id()
+	for i = 1, #quads, MANY do
+		K.put({
+			kind = "image_batch", id = if i == 1 then name else `{name}.{i}`, rect = STAGE,
+			quads = if #quads <= MANY then quads else table.move(quads, i, min(i + MANY - 1, #quads), 1, {}),
+		})
+	end
 end
 -- Full screen: four corners, drawn. color: inside their ink.
 function K.corners(b, x, y, s, op, color)

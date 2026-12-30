@@ -4,7 +4,7 @@ import {uiUsage} from './ui-geometry.mjs';
 import {canvasImage,refuseKtx2Image} from './ktx2-images.mjs';
 import {projectScrollTree,uiProjectionGeneration} from './ui-scroll.mjs';
 import {uiTreeGeneration} from './ui-tree-publication.mjs';
-import {perNode} from './published-nodes.mjs';
+import {nodeText,perNode} from './published-nodes.mjs';
 import {createImageBatchResolver,imageBatchCanvasTransform,imageBatchSnappedRect} from './ui-image-batch.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
 import {textPaintBounds,validateInputRegion,validateTextShadow} from './ui-presentation.mjs';
@@ -24,7 +24,6 @@ const checkedLeaf=perNode(n=>{
   if(n.drag&&(n.kind!=='slider'||!['horizontal','vertical'].includes(n.drag.axis??'horizontal')||typeof(n.drag.reverse??false)!=='boolean'||typeof(n.drag.enabled??true)!=='boolean'||['track_rect','hit_rect'].some(key=>{const r=n.drag[key];return !r||!['x','y','width','height'].every(k=>Number.isFinite(r[k]))||r.width<=0||r.height<=0;})))throw Error(`UI_SLIDER_DRAG_INVALID: ${n.id}`);
   return true;
 });
-const nodeKey=perNode(n=>JSON.stringify(n));
 function prepareUi(tree,imageBatches,resolver=createImageBatchResolver()){
   // The scroll host has already clipped and flattened an owned projection.
   // Its budget pass validates the same leaves that the renderer will consume.
@@ -373,7 +372,7 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
   const sameDefinitions=definitions=>definitions.length===paintDefinitions.length&&definitions.every((d,i)=>d===paintDefinitions[i]);
   function drawOnGpu(gpu,options,compositionChanged){
     // One serialization per node serves composition/paint dirty detection.
-    if(compositionChanged){const nextNodeKeys=nodes.map(nodeKey),definitions=batchDefinitions(nodes);
+    if(compositionChanged){const nextNodeKeys=nodes.map(nodeText),definitions=batchDefinitions(nodes);
       if(!paintNodeKeys||nextNodeKeys.length!==paintNodeKeys.length||nextNodeKeys.some((key,i)=>key!==paintNodeKeys[i])||!sameDefinitions(definitions))dirty=true;
       nodeKeys=nextNodeKeys;paintNodeKeys=nextNodeKeys.slice();paintDefinitions=definitions;}
     const changed=dirty;dirty=false;
