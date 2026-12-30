@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import {createBloom} from './bloom.js';
 import {createSpriteResourcePool} from './sprite-resources.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
 
 function fixture({failOffscreen=false}={}){

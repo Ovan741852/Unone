@@ -1,6 +1,46 @@
 {
   "open crates/unone-engine/src/world.rs World": {
-    "size": 23,
-    "why": "The root of the simulation's state. Its fields are the parts, and each part keeps its own fields private; callers go to the part (world.meshes.set_visible). A new part may raise this number."
+    "why": "The root of the simulation's state. Its fields are the parts, and each part keeps its own fields private; callers go to the part (world.meshes.set_visible)."
+  },
+  "open crates/unone-engine/src/ui/tree.rs UiTree": {
+    "why": "A document: its fields are its format, which others read. The published screen, which hosts draw; it is replaced whole, and its one method brings the counts of retained images up to date in a copy."
+  },
+  "open crates/unone-engine/src/render_pipeline.rs RenderPipeline": {
+    "why": "A document: its fields are its format, which others read. The scene's render passes; the world keeps it and changes it only through set_pass."
+  },
+  "open crates/unone-engine/src/application.rs ApplicationState": {
+    "why": "A document: its fields are its format, which others read. What the game asks of its host about leaving; only the script's calls change it."
+  },
+  "open crates/unone-engine/src/performance.rs StartupCost": {
+    "why": "A document: its fields are its format, which others read. The measured phases of a start; `set` writes the one a timer names."
+  },
+  "open crates/unone-engine/src/import.rs ImportReport": {
+    "why": "A document: its fields are its format, which others read. What an import did, counted up while it runs and then printed."
+  },
+  "open crates/unone-engine/src/asset/images.rs ImageWeight": {
+    "why": "A document: its fields are its format, which others read. A count of files and their bytes in a report."
+  },
+  "open crates/unone-native-player/src/settings.rs Settings": {
+    "why": "A document: its fields are its format, which others read. The player's options; its own reader fills it in from the command line, and every part reads it."
+  },
+  "file web/frame-atelier/main.js": {
+    "size": 2159,
+    "why": "A page for drawing interface drafts that no game, export or SDK contains, and that has no tests to move it safely against. Its state is top-level variables: give the project, the undo history, the pointer and the Codex connection owners before adding to it."
+  },
+  "function web/frame-atelier/main.js decomposePanel": {
+    "size": 199,
+    "why": "See the file."
+  },
+  "function web/frame-atelier/main.js renderInspector": {
+    "size": 87,
+    "why": "See the file."
+  },
+  "function web/frame-atelier/main.js planPanels": {
+    "size": 78,
+    "why": "See the file."
+  },
+  "function web/frame-atelier/main.js importProjectFile": {
+    "size": 61,
+    "why": "See the file."
   }
 }

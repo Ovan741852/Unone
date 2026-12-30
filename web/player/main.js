@@ -20,7 +20,8 @@ import {createPresentationInterpolator} from '../shared/presentation-interpolati
 import {createAudioPlayback} from '../shared/audio-playback.js';
 import {createLoadAllFirst} from '../shared/load-all-first.mjs';
 import {createContentPacks} from '../shared/content-packs.mjs';
-import {requireAssetEncoding,createAssetCatalog,createImageAssetBroker,installPlayerAssetGroups,installKtx2Images} from '../shared/asset-encoding.js';
+import {requireAssetEncoding,createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker,installPlayerAssetGroups,installKtx2Images} from '../shared/image-broker.js';
 import {KTX2_IMAGE_SUPPORT} from '../shared/ktx2-transcoder.mjs';
 import {publishRasterState,assertRasterReady} from '../shared/raster-diagnostics.mjs';
 import {abortable,adoptStartupRenderer,completeStartupPresentation,startupCancelled} from '../shared/startup-presentation.mjs';

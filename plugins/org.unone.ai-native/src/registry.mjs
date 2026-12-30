@@ -91,38 +91,27 @@ async function remember(root, refs, relative, expected) {
   return file;
 }
 
-export async function register(root, args) {
-  keys(args, ['assessment_id', 'report_path', 'manifest_path'], 'arguments');
-  const id = assessmentId(args.assessment_id);
-  relativePath(args.report_path, 'report_path');
-  if (args.manifest_path !== undefined) relativePath(args.manifest_path, 'manifest_path');
-  const reportFile = await readProjectFile(root, args.report_path);
-  // Retry an uncertain write by ID; do not manufacture a new time or a fresh pass.
-  if (await exists(root, id)) {
-    const old = await readRecord(root, id);
-    if (old.reportRef.path !== args.report_path || old.reportRef.sha256 !== reportFile.sha256 || (old.manifest?.path ?? null) !== (args.manifest_path ?? null)) {
-      fail('AUDIT_REGISTRY_ID_CONFLICT', 'assessment_id', 'This assessment ID already belongs to a different registration intent.', id, 'Keep the original record. Use a new ID for a new report/version, or retry the exact original request.');
-    }
-    return { ...summary(old), created: false, currentChecked: false, nextOperation: 'ai_native.status' };
+// A retry of the same request answers with the first record. Another request under its ID is refused.
+async function recorded(root, id, args, reportFile) {
+  const old = await readRecord(root, id);
+  if (old.reportRef.path !== args.report_path || old.reportRef.sha256 !== reportFile.sha256 || (old.manifest?.path ?? null) !== (args.manifest_path ?? null)) {
+    fail('AUDIT_REGISTRY_ID_CONFLICT', 'assessment_id', 'This assessment ID already belongs to a different registration intent.', id, 'Keep the original record. Use a new ID for a new report/version, or retry the exact original request.');
   }
-  let report;
-  try { report = JSON.parse(reportFile.content); }
-  catch { fail('AUDIT_JSON_INVALID', 'report_path', 'Report is not JSON.', args.report_path, 'Repair the report syntax before registering.'); }
-  if (report.target?.surface === 'plugin' && !args.manifest_path) {
-    fail('AUDIT_REGISTRY_MANIFEST_REQUIRED', 'manifest_path', 'A plugin assessment must bind its actual manifest.', null, 'Include plugin.json in the recorded subject, recapture if needed, and pass its project-relative path. Historical captures must not be silently amended.');
+  return { ...summary(old), created: false, currentChecked: false, nextOperation: 'ai_native.status' };
+}
+
+// The manifest a report is about: the same identity and version, and part of what was measured.
+async function boundManifest(root, manifestPath, report) {
+  const file = await readProjectFile(root, manifestPath);
+  const value = await readJson(root, manifestPath);
+  if (value.id !== report.target?.id || value.version !== report.target?.version || !report.subject?.some(s => s.path === manifestPath && s.sha256 === file.sha256)) {
+    fail('AUDIT_REGISTRY_MANIFEST_MISMATCH', 'manifest_path', 'Manifest identity/version must match the report and its captured subject.', manifestPath, 'Audit the actual plugin ID/version and include the unchanged manifest in the subject before recording probes. Do not attach a new manifest to an old passing capture.');
   }
-  let manifest = null;
-  if (args.manifest_path) {
-    const file = await readProjectFile(root, args.manifest_path);
-    const value = await readJson(root, args.manifest_path);
-    if (value.id !== report.target?.id || value.version !== report.target?.version || !report.subject?.some(s => s.path === args.manifest_path && s.sha256 === file.sha256)) {
-      fail('AUDIT_REGISTRY_MANIFEST_MISMATCH', 'manifest_path', 'Manifest identity/version must match the report and its captured subject.', args.manifest_path, 'Audit the actual plugin ID/version and include the unchanged manifest in the subject before recording probes. Do not attach a new manifest to an old passing capture.');
-    }
-    manifest = { path: file.path, sha256: file.sha256, id: value.id, version: value.version };
-  }
-  const tool = await evaluator();
-  const result = await evaluate(report, root);
-  const evaluatedAt = new Date().toISOString();
+  return { path: file.path, sha256: file.sha256, id: value.id, version: value.version };
+}
+
+// Every file the report rests on, with the probes that ran, all unchanged from the first read to the last.
+async function collectArtifacts(root, args, report, reportFile) {
   const refs = new Map();
   await remember(root, refs, args.report_path, reportFile.sha256);
   for (const ref of [...report.subject, ...report.evidence]) await remember(root, refs, ref.path, ref.sha256);
@@ -137,17 +126,14 @@ export async function register(root, args) {
   }
   // Detect drift across evaluation and capture collection. No commands are executed.
   for (const ref of [...refs.values()]) await remember(root, refs, ref.path, ref.sha256);
-  if (JSON.stringify(tool) !== JSON.stringify(await evaluator())) fail('AUDIT_EVIDENCE_STALE', 'evaluator', 'Evaluator changed during registration.', tool, 'Finish the tool update and reevaluate under a new assessment ID.');
-  const payload = {
-    schema: RECORD_SCHEMA, assessmentId: id, evaluatedAt, recordedAt: new Date().toISOString(),
-    evaluator: tool, manifest, reportRef: { path: reportFile.path, sha256: reportFile.sha256 },
-    report, result, probes, artifacts: [...refs.values()],
-  };
-  const encoded = JSON.stringify({ payload, sha256: sha256(JSON.stringify(payload)) }, null, 2) + '\n';
-  if (Buffer.byteLength(encoded) > 2 * 1024 * 1024) fail('AUDIT_FILE_LIMIT', 'record', 'Combined report/result exceeds the registry record limit.', Buffer.byteLength(encoded), 'Split the audit into smaller declared scopes; no partial record is saved.');
+  return { artifacts: [...refs.values()], probes };
+}
+
+// Write+fsync a unique private temporary file, then publish with an exclusive hard
+// link. Readers never see a partially written .json; competing writers cannot replace it.
+// When another writer took the ID first, returns what `taken` answers; otherwise null.
+async function publish(root, id, encoded, taken) {
   const dir = await directory(root, true);
-  // Write+fsync a unique private temporary file, then publish with an exclusive hard
-  // link. Readers never see a partially written .json; competing writers cannot replace it.
   const temporary = path.join(dir, `.${id}-${randomUUID()}.pending`);
   let handle;
   try {
@@ -156,13 +142,45 @@ export async function register(root, args) {
     await directory(root); // Recheck parents before publication.
     try { await link(temporary, path.join(dir, `${id}.json`)); }
     catch (error) {
-      if (error.code === 'EEXIST') return await register(root, args);
+      if (error.code === 'EEXIST') return await taken();
       fail('AUDIT_REGISTRY_WRITE_FAILED', 'registry', 'Atomic no-overwrite publication failed.', error.code, 'Use a writable filesystem supporting local hard links (e.g. NTFS); inspect history before retrying with the same ID. No existing record was replaced.');
     }
   } finally {
     await handle?.close();
     if (handle !== undefined) await unlink(temporary).catch(() => {});
   }
+  return null;
+}
+
+export async function register(root, args) {
+  keys(args, ['assessment_id', 'report_path', 'manifest_path'], 'arguments');
+  const id = assessmentId(args.assessment_id);
+  relativePath(args.report_path, 'report_path');
+  if (args.manifest_path !== undefined) relativePath(args.manifest_path, 'manifest_path');
+  const reportFile = await readProjectFile(root, args.report_path);
+  // Retry an uncertain write by ID; do not manufacture a new time or a fresh pass.
+  if (await exists(root, id)) return await recorded(root, id, args, reportFile);
+  let report;
+  try { report = JSON.parse(reportFile.content); }
+  catch { fail('AUDIT_JSON_INVALID', 'report_path', 'Report is not JSON.', args.report_path, 'Repair the report syntax before registering.'); }
+  if (report.target?.surface === 'plugin' && !args.manifest_path) {
+    fail('AUDIT_REGISTRY_MANIFEST_REQUIRED', 'manifest_path', 'A plugin assessment must bind its actual manifest.', null, 'Include plugin.json in the recorded subject, recapture if needed, and pass its project-relative path. Historical captures must not be silently amended.');
+  }
+  const manifest = args.manifest_path ? await boundManifest(root, args.manifest_path, report) : null;
+  const tool = await evaluator();
+  const result = await evaluate(report, root);
+  const evaluatedAt = new Date().toISOString();
+  const { artifacts, probes } = await collectArtifacts(root, args, report, reportFile);
+  if (JSON.stringify(tool) !== JSON.stringify(await evaluator())) fail('AUDIT_EVIDENCE_STALE', 'evaluator', 'Evaluator changed during registration.', tool, 'Finish the tool update and reevaluate under a new assessment ID.');
+  const payload = {
+    schema: RECORD_SCHEMA, assessmentId: id, evaluatedAt, recordedAt: new Date().toISOString(),
+    evaluator: tool, manifest, reportRef: { path: reportFile.path, sha256: reportFile.sha256 },
+    report, result, probes, artifacts,
+  };
+  const encoded = JSON.stringify({ payload, sha256: sha256(JSON.stringify(payload)) }, null, 2) + '\n';
+  if (Buffer.byteLength(encoded) > 2 * 1024 * 1024) fail('AUDIT_FILE_LIMIT', 'record', 'Combined report/result exceeds the registry record limit.', Buffer.byteLength(encoded), 'Split the audit into smaller declared scopes; no partial record is saved.');
+  const retried = await publish(root, id, encoded, () => register(root, args));
+  if (retried) return retried;
   return { ...summary(payload), created: true, currentChecked: false, nextOperation: 'ai_native.status' };
 }
 

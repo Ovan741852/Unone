@@ -24,6 +24,8 @@ test('comments, texts and regular expressions do not count as code',()=>{
 test('a function counts its own lines, whatever its arguments look like',()=>{
   const long=sizes('crates/a/src/b.rs',`fn long(texels: &mut Vec<[f32; 4]>) -> R<[u8; 2]> {\n${body(70)}}\nfn list() -> Vec<A> {\n    [\n${'        A,\n'.repeat(90)}    ].into()\n}\n`);
   assert.deepEqual([long['function long'],long['function list']],[72,undefined]);
+  const counts=sizes('crates/a/src/b.rs',`fn count(&mut self) {\n${'    self.n += 1;\n'.repeat(70)}}\n`);
+  assert.equal(counts['function count'],72,'a list of changes is no table');
   const nested=sizes('web/a.js',`function make(a){\n  let b=1;\n  function step(){\n${body(50)}  }\n  const other=async({c},d=[])=>{\n${body(20)}  };\n  return {step,other,get size(){\n    return b;\n  }};\n}\n`);
   assert.deepEqual([nested['function step'],nested['function other'],nested['function make'],nested['owner make']],[52,22,3,80]);
 });
@@ -49,7 +51,7 @@ test('an owner is all of a type\'s methods, and they are in its file or below it
   const found=sizes({'crates/a/src/part.rs':'pub struct Part {\n    a: u8,\n}\n'+impl(10)+'impl Drop for Part {\n'+body(50)+'}\n','crates/a/src/part/more.rs':impl(20),'crates/a/src/other.rs':impl(5),
     'crates/b/src/part.rs':'enum Part {\n    A,\n}\n'+impl(7)});
   assert.equal(found['scattered Part'],0,'the last one, of crate b');
-  const all=measure(new Map(Object.entries({'crates/a/src/part.rs':'pub struct Part(u8);\n'+impl(10),'crates/a/src/part/more.rs':impl(20),'crates/a/src/other.rs':impl(5)})));
+  const all=measure(new Map(Object.entries({'crates/a/src/part.rs':'pub struct Part(u8);\n'+impl(10),'crates/a/src/part/more.rs':impl(20),'crates/a/src/other.rs':impl(5).replace('Part','crate::part::Part')})));
   assert.equal(all.find(({kind})=>kind==='owner').size,14+24+9);
   assert.equal(all.find(({kind})=>kind==='scattered').size,1);
 });
@@ -61,4 +63,6 @@ test('an excuse covers its size and no more, and goes when it is not needed',()=
   assert.deepEqual(lowered({...excuses,'file b.js':{size:2000,why:'data'}},now),{'file a.js':{size:700,why:'data'},'file b.js':{size:900,why:'data'}});
   assert.equal(complaints([now[0]],{'file a.js':{size:2000,why:'data'}}).length,1,'an excuse much larger than what it covers');
   assert.equal(complaints([now[0]],{'file a.js':{size:700}}).length,1,'an excuse without a reason');
+  const grows={'file a.js':{why:'it gains parts'}};
+  assert.deepEqual([complaints([now[0]],grows),lowered(grows,now)],[[],grows]);
 });

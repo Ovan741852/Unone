@@ -133,23 +133,7 @@ async function readPackagedProject(bootstrapConfig) {
     module: window.Module,
     databaseName: bundleDatabaseName,
   });
-  const config = JSON.parse(await readActiveText(stagedGeneration, "project", window.Module, manifest));
-  const script = await readActiveText(stagedGeneration, "script", window.Module, manifest);
-  const scene = config.main_scene
-    ? JSON.parse(await readActiveText(stagedGeneration, "scene", window.Module, manifest))
-    : null;
-  const packagedAssets = config.asset_manifest
-    ? JSON.parse(await readActiveText(stagedGeneration, "asset-manifest", window.Module, manifest))
-    : null;
-  return {
-    config,
-    script,
-    scene,
-    assetManifest: packagedAssets,
-    generationState: stagedGeneration,
-    manifest,
-    manifestUrl,
-  };
+  return { ...await readPackagedGeneration(stagedGeneration, manifest), manifestUrl };
 }
 
 async function readPackagedGeneration(nextGeneration, manifest) {
@@ -355,6 +339,54 @@ async function loadProject() {
   status.textContent = `loaded ${config.name} from ${projectRoot.pathname} (${mode})`;
 }
 
+// The page may only replace the generation it started from.
+function assertOwnsActiveGeneration(previousGeneration, nextGeneration) {
+  if (previousGeneration && (nextGeneration.status !== "already_active" || nextGeneration.generation === previousGeneration.generation)) return;
+  const error = new Error("BUNDLE_ACTIVATION_STALE: the active bundle changed outside this session");
+  error.diagnostic = {
+    code: "BUNDLE_ACTIVATION_STALE",
+    summary: "the active bundle changed outside this session",
+    explanation: "Reload was cancelled because the page no longer owns the generation it started from; retry from a fresh page state.",
+    facts: {
+      expected_generation: previousGeneration?.generation ?? null,
+      actual_generation: nextGeneration.generation,
+    },
+  };
+  throw error;
+}
+
+// Returns why the running world refused the script, or null once it runs it.
+function adoptScript(script) {
+  try {
+    const input = bridgeBytes(script);
+    if (window.Module._unone_web_reload_script(input.pointerAddress, input.length) !== 0) {
+      return bridgeError(readSnapshot(), "bundle script reload failed");
+    }
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+// Storage goes back to the generation that still runs. If another tab got there first, the error says so.
+async function restoreGeneration(activated, previousGeneration, reloadError) {
+  try {
+    await rollbackGeneration(activated, previousGeneration);
+  } catch (rollbackError) {
+    reloadError.diagnostic = {
+      ...(reloadError.diagnostic ?? {}),
+      code: "BUNDLE_RELOAD_RECOVERY_REQUIRED",
+      summary: "bundle reload failed and storage rollback was not committed",
+      explanation: "The Wasm runtime kept the previous script, but another storage update won the rollback race. Reload the page before continuing.",
+      facts: {
+        ...(reloadError.diagnostic?.facts ?? {}),
+        rollback_error: rollbackError.message,
+        rollback_diagnostic: rollbackError.diagnostic ?? null,
+      },
+    };
+  }
+}
+
 async function reloadActiveBundle() {
   if (!bundleManifest) {
     status.textContent = "bundle reload skipped: project has no configured bundle manifest";
@@ -379,49 +411,11 @@ async function reloadActiveBundle() {
   // storage can then be restored without executing the old script a second
   // time (which could repeat onReload side effects).
   const previousGeneration = generationState;
-  if (!previousGeneration || (nextGeneration.status === "already_active" && nextGeneration.generation !== previousGeneration.generation)) {
-    const error = new Error("BUNDLE_ACTIVATION_STALE: the active bundle changed outside this session");
-    error.diagnostic = {
-      code: "BUNDLE_ACTIVATION_STALE",
-      summary: "the active bundle changed outside this session",
-      explanation: "Reload was cancelled because the page no longer owns the generation it started from; retry from a fresh page state.",
-      facts: {
-        expected_generation: previousGeneration?.generation ?? null,
-        actual_generation: nextGeneration.generation,
-      },
-    };
-    throw error;
-  }
-
+  assertOwnsActiveGeneration(previousGeneration, nextGeneration);
   const activated = await activateGeneration(nextGeneration);
-  let reloadError = null;
-  try {
-    const input = bridgeBytes(nextPackage.script);
-    if (window.Module._unone_web_reload_script(input.pointerAddress, input.length) !== 0) {
-      reloadError = bridgeError(readSnapshot(), "bundle script reload failed");
-    }
-  } catch (error) {
-    reloadError = error;
-  }
-
+  const reloadError = adoptScript(nextPackage.script);
   if (reloadError) {
-    if (activated.status === "activated") {
-      try {
-        await rollbackGeneration(activated, previousGeneration);
-      } catch (rollbackError) {
-        reloadError.diagnostic = {
-          ...(reloadError.diagnostic ?? {}),
-          code: "BUNDLE_RELOAD_RECOVERY_REQUIRED",
-          summary: "bundle reload failed and storage rollback was not committed",
-          explanation: "The Wasm runtime kept the previous script, but another storage update won the rollback race. Reload the page before continuing.",
-          facts: {
-            ...(reloadError.diagnostic?.facts ?? {}),
-            rollback_error: rollbackError.message,
-            rollback_diagnostic: rollbackError.diagnostic ?? null,
-          },
-        };
-      }
-    }
+    if (activated.status === "activated") await restoreGeneration(activated, previousGeneration, reloadError);
     throw reloadError;
   }
 
@@ -478,13 +472,11 @@ function renderFrame(result = {}) {
     : `running ${projectRoot.pathname} / frame ${frameOf(snapshot)}${result.droppedSteps ? ` — dropped ${result.droppedSteps} late steps` : ""}`;
 }
 
-async function start() {
-  if (window.Module._unone_web_init() !== 0) throw new Error("generic host engine init failed");
-  await loadProject();
-  // A missing GPU must not cost the semantic gate. Everything this host is
-  // asked to prove — snapshot, UI tree, save store, bundle generation — is
-  // already computed before anything is drawn, so a renderer failure degrades
-  // to "no picture" instead of stopping the loop.
+// A missing GPU must not cost the semantic gate. Everything this host is
+// asked to prove — snapshot, UI tree, save store, bundle generation — is
+// already computed before anything is drawn, so a renderer failure degrades
+// to "no picture" instead of stopping the loop.
+async function openRenderer() {
   try {
     renderer = await createRenderer(canvas, {
       kind: rendererKind,
@@ -502,6 +494,9 @@ async function start() {
     assetLayer.hidden = false;
     canvas.replaceChildren();
   }
+}
+
+async function openAudio() {
   audioState = await createAudioPlayback({
     assetManifest,
     config: activePackage?.config,
@@ -520,6 +515,10 @@ async function start() {
     document.addEventListener("pointerdown", () => audioState.unlock());
     document.addEventListener("keydown", () => audioState.unlock());
   }
+}
+
+// What the page's buttons and the scripts that drive this page may ask for.
+function openControls() {
   document.querySelector("#bundle-reload")?.addEventListener("click", () => reloadActiveBundle().catch((error) => {
     status.textContent = `bundle reload failed: ${error.message}`;
     output.textContent = JSON.stringify({
@@ -537,6 +536,9 @@ async function start() {
     reloadActiveBundle,
   };
   document.querySelector("#asset-retry")?.addEventListener("click", () => retryFailedAssets().catch(showFailure));
+}
+
+function listenForInput() {
   uiLayer.addEventListener("click", (event) => queueAction(event.target?.dataset?.action));
   window.addEventListener("keydown", event => routeBrowserKey(hostInput, event, true));
   window.addEventListener("keyup", event => routeBrowserKey(hostInput, event, false));
@@ -557,24 +559,35 @@ async function start() {
   };
   canvas.addEventListener("pointerup", releasePointer);
   canvas.addEventListener("pointercancel", releasePointer);
+}
+
+function pauseWhileHidden({ visible, reason }) {
+  schedulerResult = null;
+  if (!visible) {
+    hostInput.releaseAll();
+    audioState?.setVisibility(false);
+    status.textContent = `paused ${projectRoot.pathname} while hidden`;
+  } else if (reason !== "start") {
+    audioState?.setVisibility(true);
+    status.textContent = `resuming ${projectRoot.pathname}`;
+  }
+  writeOutput();
+}
+
+async function start() {
+  if (window.Module._unone_web_init() !== 0) throw new Error("generic host engine init failed");
+  await loadProject();
+  await openRenderer();
+  await openAudio();
+  openControls();
+  listenForInput();
   showState();
   renderer?.draw(snapshot);
   scheduler = createFixedStepScheduler({
     tick: () => tickSimulation(),
     render: renderFrame,
     onError: showFailure,
-    onVisibilityChange: ({ visible, reason }) => {
-      schedulerResult = null;
-      if (!visible) {
-        hostInput.releaseAll();
-        audioState?.setVisibility(false);
-        status.textContent = `paused ${projectRoot.pathname} while hidden`;
-      } else if (reason !== "start") {
-        audioState?.setVisibility(true);
-        status.textContent = `resuming ${projectRoot.pathname}`;
-      }
-      writeOutput();
-    },
+    onVisibilityChange: pauseWhileHidden,
     visibilityTarget: document,
   });
   scheduler.start();

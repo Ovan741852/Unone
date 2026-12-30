@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readdirSync,readFileSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync} from 'node:fs';
 import {posix} from 'node:path';
 
 const root=new URL('../',import.meta.url),SKIPPED=new Set(['vendor','fixtures']);
@@ -26,6 +26,23 @@ test('no module of the web host needs itself through another',()=>{
   way.push(file);needs.get(file).forEach(visit);way.pop();done.add(file);
  }
  [...needs.keys()].forEach(visit);
+});
+
+test('an export has every file the player needs',()=>{
+ const exporter=readFileSync(new URL('../crates/unone-cli/src/export/templates.rs',root),'utf8');
+ const shipped=new Set(['WEB_FILES','KTX2_FILES'].flatMap(name=>[...exporter.match(new RegExp(`const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`))[1].matchAll(/^\s*"([^"]+)"/gm)].map(([,file])=>file)));
+ // The exporter names the smaller build of three.js instead, and ships Effekseer with a game that uses it.
+ const other=file=>file==='vendor/three/three.module.js'||file.startsWith('vendor/effekseer/');
+ const seen=new Set(),missing=[];
+ function visit(file,from){
+  if(seen.has(file)||other(file)||!existsSync(new URL(file,root)))return;
+  seen.add(file);if(!shipped.has(file))missing.push(`${file}, for ${from}`);
+  if(!/\.m?js$/.test(file))return;
+  for(const [,path] of readFileSync(new URL(file,root),'utf8').matchAll(/(?:\bfrom|\bimport\s*\(?|\bnew URL\()\s*['"](\.[^'"?]+\.\w+)/g))visit(posix.join(posix.dirname(file),path),file);
+ }
+ visit('player/main.js');
+ assert(seen.has('renderer/three.js')&&seen.has('renderer/software-surface.js')&&seen.has('shared/ktx2-worker.js'),'files that are loaded later are followed too');
+ assert.deepEqual(missing,[],'add it to WEB_FILES in crates/unone-cli/src/export/templates.rs');
 });
 
 test('pages need the renderer and what is shared, not the other way round',()=>{

@@ -29,11 +29,11 @@ function valueValid(value, parameters, name) {
     signature = current;
   }
 }
-export function validateEffect(definition) {
-  const d = definition;
-  fields(d, ['version', 'name', 'description', 'duration', 'scale', 'parameters', 'shaders', 'meshes', 'textures', 'layers'], 'effect');
-  if (d.version !== 1 || !finite(d.duration) || d.duration <= 0 || d.duration > 120) fail('version 1 and duration in (0,120] required');
-  const parameters = d.parameters ?? {};
+function checkParameter(p, value, name) {
+  const valid = p.type === 'number' ? finite(value) : p.type === 'color' ? color(value) : Array.isArray(value) && value.length === Number(p.type.slice(3)) && value.every(finite);
+  if (!valid) fail(`parameter ${name} value`);
+}
+function checkParameters(parameters) {
   if (!object(parameters) || Object.keys(parameters).length > 64) fail('parameters');
   for (const [id, p] of Object.entries(parameters)) {
     if (!/^[A-Za-z][\w-]{0,63}$/.test(id)) fail('parameter name');
@@ -43,62 +43,75 @@ export function validateEffect(definition) {
     for (const key of ['min', 'max', 'step']) if (p[key] !== undefined && !finite(p[key])) fail(`parameter ${id}.${key}`);
     if (p.min !== undefined && p.max !== undefined && p.min > p.max) fail(`parameter ${id} bounds`);
   }
+}
+function checkShader(id, shader, parameters) {
+  fields(shader, ['vertex', 'fragment', 'uniforms'], `shader ${id}`);
+  for (const key of ['vertex', 'fragment']) if (typeof shader[key] !== 'string' || shader[key].length > 65536 || !/void\s+main\s*\(/.test(shader[key])) fail(`shader ${id}.${key}`);
+  for (const [name, value] of Object.entries(shader.uniforms ?? {})) {
+    if (!/^[A-Za-z_]\w{0,63}$/.test(name)) fail(`shader ${id} uniform name`);
+    valueValid(value, parameters, `shader ${id}.${name}`);
+  }
+}
+function checkMesh(id, mesh) {
+  fields(mesh, ['positions', 'normals', 'uvs', 'indices'], `mesh ${id}`);
+  if (!Array.isArray(mesh.positions) || !mesh.positions.length || mesh.positions.length % (mesh.indices ? 3 : 9) || mesh.positions.length > 900000 || !mesh.positions.every(finite)) fail(`mesh ${id} positions`);
+  if (mesh.indices && (!Array.isArray(mesh.indices) || mesh.indices.length % 3 || !mesh.indices.every(x => Number.isInteger(x) && x >= 0 && x < mesh.positions.length / 3))) fail(`mesh ${id} indices`);
+  if (mesh.uvs && (mesh.uvs.length !== mesh.positions.length / 3 * 2 || !mesh.uvs.every(finite))) fail(`mesh ${id} UVs`);
+  if (mesh.normals && (mesh.normals.length !== mesh.positions.length || !mesh.normals.every(finite))) fail(`mesh ${id} normals`);
+}
+function checkTexture(id, texture) {
+  fields(texture, ['src', 'colorSpace', 'wrap'], `texture ${id}`);
+  if (typeof texture.src !== 'string' || !texture.src || (texture.colorSpace !== undefined && !['srgb', 'linear'].includes(texture.colorSpace)) || (texture.wrap !== undefined && !['clamp', 'repeat'].includes(texture.wrap))) fail(`texture ${id}`);
+}
+function checkRepeat(repeat, parameters) {
+  fields(repeat, ['count', 'radius', 'angle', 'arc'], 'repeat');
+  if (!Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 256) fail('repeat count');
+  for (const key of ['radius', 'angle', 'arc']) if (repeat[key] !== undefined) valueValid(repeat[key], parameters, `repeat.${key}`);
+}
+function checkMaterial(material, d, parameters) {
+  fields(material, ['shader', 'color', 'opacity', 'intensity', 'texture', 'blend', 'depthWrite', 'side'], 'material');
+  if (material.shader !== undefined && !d.shaders?.[material.shader]) fail(`unknown shader ${material.shader}`);
+  if (material.texture && !d.textures?.[material.texture]) fail(`unknown texture ${material.texture}`);
+  if (material.blend !== undefined && !['normal', 'additive'].includes(material.blend)) fail('material blend');
+  for (const key of ['color', 'opacity', 'intensity']) if (material[key] !== undefined) valueValid(material[key], parameters, `material.${key}`);
+}
+// `ids`: those of the layers before it.
+function checkLayer(layer, d, parameters, ids) {
+  fields(layer, ['id', 'label', 'kind', 'start', 'duration', 'geometry', 'material', 'position', 'rotation', 'scale', 'spin', 'repeat', 'from', 'to', 'width', 'jitter', 'segments', 'definition'], 'layer');
+  if (typeof layer.id !== 'string' || !layer.id || ids.has(layer.id)) fail('unique layer IDs required');
+  ids.add(layer.id);
+  if (!['mesh', 'ribbon', 'particles'].includes(layer.kind)) fail(`layer ${layer.id} kind`);
+  if ((layer.start !== undefined && (!finite(layer.start) || layer.start < 0)) || !finite(layer.duration) || layer.duration <= 0) fail(`layer ${layer.id} time`);
+  for (const key of ['position', 'rotation', 'scale', 'spin', 'from', 'to', 'width', 'jitter']) if (layer[key] !== undefined) valueValid(layer[key], parameters, `layer ${layer.id}.${key}`);
+  if (layer.repeat) checkRepeat(layer.repeat, parameters);
+  if (layer.kind === 'particles') {
+    if (!object(layer.definition) || layer.definition.version !== 1 || !Array.isArray(layer.definition.emitters)) fail('native particle definition');
+    return; // The authoritative native particle parser validates its schema.
+  }
+  checkMaterial(layer.material, d, parameters);
+  if (layer.kind === 'ribbon') {
+    if (!Number.isInteger(layer.segments) || layer.segments < 1 || layer.segments > 256) fail('ribbon segments');
+    return;
+  }
+  fields(layer.geometry, ['type', 'asset', 'radius', 'inner', 'height', 'width', 'segments'], 'geometry');
+  if (!['mesh', 'plane', 'ring', 'sphere', 'cone', 'cylinder'].includes(layer.geometry.type)) fail('geometry type');
+  if (layer.geometry.type === 'mesh' && !d.meshes?.[layer.geometry.asset]) fail('unknown mesh');
+  for (const key of ['radius', 'inner', 'height', 'width', 'segments']) if (layer.geometry[key] !== undefined && (!finite(layer.geometry[key]) || layer.geometry[key] < 0)) fail(`geometry.${key}`);
+}
+export function validateEffect(definition) {
+  const d = definition;
+  fields(d, ['version', 'name', 'description', 'duration', 'scale', 'parameters', 'shaders', 'meshes', 'textures', 'layers'], 'effect');
+  if (d.version !== 1 || !finite(d.duration) || d.duration <= 0 || d.duration > 120) fail('version 1 and duration in (0,120] required');
+  const parameters = d.parameters ?? {};
+  checkParameters(parameters);
   if (d.scale !== undefined) valueValid(d.scale, parameters, 'scale');
-  for (const [id, shader] of Object.entries(d.shaders ?? {})) {
-    fields(shader, ['vertex', 'fragment', 'uniforms'], `shader ${id}`);
-    for (const key of ['vertex', 'fragment']) if (typeof shader[key] !== 'string' || shader[key].length > 65536 || !/void\s+main\s*\(/.test(shader[key])) fail(`shader ${id}.${key}`);
-    for (const [name, value] of Object.entries(shader.uniforms ?? {})) {
-      if (!/^[A-Za-z_]\w{0,63}$/.test(name)) fail(`shader ${id} uniform name`);
-      valueValid(value, parameters, `shader ${id}.${name}`);
-    }
-  }
-  for (const [id, mesh] of Object.entries(d.meshes ?? {})) {
-    fields(mesh, ['positions', 'normals', 'uvs', 'indices'], `mesh ${id}`);
-    if (!Array.isArray(mesh.positions) || !mesh.positions.length || mesh.positions.length % (mesh.indices ? 3 : 9) || mesh.positions.length > 900000 || !mesh.positions.every(finite)) fail(`mesh ${id} positions`);
-    if (mesh.indices && (!Array.isArray(mesh.indices) || mesh.indices.length % 3 || !mesh.indices.every(x => Number.isInteger(x) && x >= 0 && x < mesh.positions.length / 3))) fail(`mesh ${id} indices`);
-    if (mesh.uvs && (mesh.uvs.length !== mesh.positions.length / 3 * 2 || !mesh.uvs.every(finite))) fail(`mesh ${id} UVs`);
-    if (mesh.normals && (mesh.normals.length !== mesh.positions.length || !mesh.normals.every(finite))) fail(`mesh ${id} normals`);
-  }
-  for (const [id, texture] of Object.entries(d.textures ?? {})) {
-    fields(texture, ['src', 'colorSpace', 'wrap'], `texture ${id}`);
-    if (typeof texture.src !== 'string' || !texture.src || (texture.colorSpace !== undefined && !['srgb', 'linear'].includes(texture.colorSpace)) || (texture.wrap !== undefined && !['clamp', 'repeat'].includes(texture.wrap))) fail(`texture ${id}`);
-  }
+  for (const [id, shader] of Object.entries(d.shaders ?? {})) checkShader(id, shader, parameters);
+  for (const [id, mesh] of Object.entries(d.meshes ?? {})) checkMesh(id, mesh);
+  for (const [id, texture] of Object.entries(d.textures ?? {})) checkTexture(id, texture);
   if (!Array.isArray(d.layers) || !d.layers.length || d.layers.length > 128) fail('layers');
   const ids = new Set();
-  for (const layer of d.layers) {
-    fields(layer, ['id', 'label', 'kind', 'start', 'duration', 'geometry', 'material', 'position', 'rotation', 'scale', 'spin', 'repeat', 'from', 'to', 'width', 'jitter', 'segments', 'definition'], 'layer');
-    if (typeof layer.id !== 'string' || !layer.id || ids.has(layer.id)) fail('unique layer IDs required'); ids.add(layer.id);
-    if (!['mesh', 'ribbon', 'particles'].includes(layer.kind)) fail(`layer ${layer.id} kind`);
-    if ((layer.start !== undefined && (!finite(layer.start) || layer.start < 0)) || !finite(layer.duration) || layer.duration <= 0) fail(`layer ${layer.id} time`);
-    for (const key of ['position', 'rotation', 'scale', 'spin', 'from', 'to', 'width', 'jitter']) if (layer[key] !== undefined) valueValid(layer[key], parameters, `layer ${layer.id}.${key}`);
-    if (layer.repeat) {
-      fields(layer.repeat, ['count', 'radius', 'angle', 'arc'], 'repeat');
-      if (!Number.isInteger(layer.repeat.count) || layer.repeat.count < 1 || layer.repeat.count > 256) fail('repeat count');
-      for (const key of ['radius', 'angle', 'arc']) if (layer.repeat[key] !== undefined) valueValid(layer.repeat[key], parameters, `repeat.${key}`);
-    }
-    if (layer.kind === 'particles') {
-      if (!object(layer.definition) || layer.definition.version !== 1 || !Array.isArray(layer.definition.emitters)) fail('native particle definition');
-      continue; // The authoritative native particle parser validates its schema.
-    }
-    fields(layer.material, ['shader', 'color', 'opacity', 'intensity', 'texture', 'blend', 'depthWrite', 'side'], 'material');
-    if (layer.material.shader !== undefined && !d.shaders?.[layer.material.shader]) fail(`unknown shader ${layer.material.shader}`);
-    if (layer.material.texture && !d.textures?.[layer.material.texture]) fail(`unknown texture ${layer.material.texture}`);
-    if (layer.material.blend !== undefined && !['normal', 'additive'].includes(layer.material.blend)) fail('material blend');
-    for (const key of ['color', 'opacity', 'intensity']) if (layer.material[key] !== undefined) valueValid(layer.material[key], parameters, `material.${key}`);
-    if (layer.kind === 'ribbon') {
-      if (!Number.isInteger(layer.segments) || layer.segments < 1 || layer.segments > 256) fail('ribbon segments');
-    } else {
-      fields(layer.geometry, ['type', 'asset', 'radius', 'inner', 'height', 'width', 'segments'], 'geometry');
-      if (!['mesh', 'plane', 'ring', 'sphere', 'cone', 'cylinder'].includes(layer.geometry.type)) fail('geometry type');
-      if (layer.geometry.type === 'mesh' && !d.meshes?.[layer.geometry.asset]) fail('unknown mesh');
-      for (const key of ['radius', 'inner', 'height', 'width', 'segments']) if (layer.geometry[key] !== undefined && (!finite(layer.geometry[key]) || layer.geometry[key] < 0)) fail(`geometry.${key}`);
-    }
-  }
+  for (const layer of d.layers) checkLayer(layer, d, parameters, ids);
   return d;
-}
-function checkParameter(p, value, name) {
-  const valid = p.type === 'number' ? finite(value) : p.type === 'color' ? color(value) : Array.isArray(value) && value.length === Number(p.type.slice(3)) && value.every(finite);
-  if (!valid) fail(`parameter ${name} value`);
 }
 export function parametersFor(definition, overrides = {}) {
   if (!object(overrides)) fail('parameter overrides');

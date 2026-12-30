@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 function fixture(inspectImage){let loads=0;const catalog=createAssetCatalog({assets:[{id:'a',kind:'texture2d',source:'a.png'}]});const broker=createImageAssetBroker(catalog,{resolveAssetUrl:a=>a.id,inspectImage,loadImage:async()=>{loads++;return {width:2,height:3};}});return {broker,loads:()=>loads};}

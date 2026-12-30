@@ -10,8 +10,10 @@ import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {runInNewContext} from 'node:vm';
-import {parseArgs,quantiles,summarize,pairDeltas,resourceRow,joinNetwork,startupSteps,normalizeLoad,readExport,startServer,cacheControlFor,browserArgs,probeSource,collectSource,buildReport,shiftInput,profileMissing,pageWithoutQuery,measuredUrl,SCHEMA,
- parseAttach,listTargets,pickPageTarget,findAdb,parseDevtoolsSockets,chooseSocket,parseGetprop,parseWebViewProvider,deviceInfo,adbConnect,attachedOsMemory,touchCondition} from './measure-web-export.mjs';
+import {parseArgs,parseAttach} from './measure-web-options.mjs';
+import {quantiles,summarize,pairDeltas,resourceRow,joinNetwork,startupSteps,normalizeLoad,buildReport,SCHEMA,touchCondition} from './measure-web-report.mjs';
+import {readExport,startServer,cacheControlFor,profileMissing,measuredUrl,attachedOsMemory} from './measure-web-export.mjs';
+import {browserArgs,probeSource,collectSource,shiftInput,pageWithoutQuery,listTargets,pickPageTarget,findAdb,parseDevtoolsSockets,chooseSocket,parseGetprop,parseWebViewProvider,deviceInfo,adbConnect} from './measure-web-browser.mjs';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 

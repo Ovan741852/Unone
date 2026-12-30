@@ -67,56 +67,43 @@ function readStill(still,ids,styles){
  }
  return result;
 }
-export function restoreEntityPoses(module,value,mark){
- const wire=value?.entity_poses;
- if(wire===undefined)return value;
- if(!object(value.world?.entities)||wire?.format!==format||!Number.isSafeInteger(wire.count)||wire.count<0||wire.count>maxEntities)invalid();
- const revision=revisionOf(wire.revision),metadataRevision=revisionOf(wire.metadata_revision);
- if((revision===null)!==(metadataRevision===null))invalid();
- const remainder=value.world.entities,previous=revision===null?null:reuse.get(module);
- const remainderCount=Object.keys(remainder).length;
- if(previous&&previous.revision===revision&&previous.count===wire.count){
-  // The same poses and metadata: nothing in WASM memory needs reading again.
-  if(previous.ids.length!==remainderCount+wire.count+previous.still.size)invalid();
-  let entities=previous.entities;
-  if(remainder!==previous.remainder){
-   entities={};let packed=0;
-   previous.ids.forEach((id,index)=>{
-    if(Object.hasOwn(remainder,id)){put(entities,id,remainder[id]);return;}
-    const entry=previous.still.get(index)??previous.packed[packed++];
-    if(entry?.id!==id)invalid();put(entities,id,entry.entity);
-   });
-   if(packed!==wire.count)invalid();
-   entities=Object.freeze(entities);
-  }
-  if(mark)mark('entity_poses/metadata_decode',undefined,{field:'entities',bytes:0,changed:false});
-  value.world.entities=entities;delete value.entity_poses;
-  reuse.set(module,{...previous,remainder,entities});
-  if(mark)mark('entity_poses/restore');
-  return value;
+function readPoses(heap,wire){
+ if(wire.count===0){
+  if(!object(wire.poses)||wire.poses.byte_length!==0)invalid();
+  return new Float64Array(0);
  }
- const heap=module.HEAPU8;
- let poses=new Float64Array(0),posesBytes=0;
- if(wire.count>0){
-  const bytes=bytesOf(heap,wire.poses);
-  if(bytes.byteOffset%8!==0||bytes.byteLength!==wire.count*valueCount*8)invalid();
-  poses=new Float64Array(bytes.buffer,bytes.byteOffset,wire.count*valueCount);posesBytes=bytes.byteLength;
- }else if(!object(wire.poses)||wire.poses.byte_length!==0)invalid();
- const metadata=bytesOf(heap,wire.metadata);
+ const bytes=bytesOf(heap,wire.poses);
+ if(bytes.byteOffset%8!==0||bytes.byteLength!==wire.count*valueCount*8)invalid();
+ return new Float64Array(bytes.buffer,bytes.byteOffset,wire.count*valueCount);
+}
+function readMetadata(bytes){
+ let meta;try{meta=JSON.parse(decoder.decode(bytes));}catch{invalid();}
+ const ids=meta?.ids;
+ if(!Array.isArray(ids)||ids.length>maxEntities)invalid();
+ const styles=readStyles(meta.styles);
+ return {ids,styles,still:readStill(meta.still,ids,styles)};
+}
+// The same poses and metadata: nothing in WASM memory needs reading again.
+function readmit(previous,remainder,count){
+ if(previous.ids.length!==Object.keys(remainder).length+count+previous.still.size)invalid();
+ if(remainder===previous.remainder)return previous;
+ const entities={};let packed=0;
+ previous.ids.forEach((id,index)=>{
+  if(Object.hasOwn(remainder,id)){put(entities,id,remainder[id]);return;}
+  const entry=previous.still.get(index)??previous.packed[packed++];
+  if(entry?.id!==id)invalid();put(entities,id,entry.entity);
+ });
+ if(packed!==count)invalid();
+ return {...previous,remainder,entities:Object.freeze(entities)};
+}
+// Reads the poses, and the metadata unless `known` (the last publication) has the same.
+function admit(heap,wire,remainder,known,mark){
+ const poses=readPoses(heap,wire),metadata=bytesOf(heap,wire.metadata);
  if(metadata.byteLength>maxMetadata)invalid();
- const sameMetadata=previous!==null&&previous!==undefined&&previous.metadataRevision===metadataRevision;
- let ids,styles,still;
- if(sameMetadata)({ids,styles,still}=previous);
- else{
-  let meta;try{meta=JSON.parse(decoder.decode(metadata));}catch{invalid();}
-  ids=meta?.ids;
-  if(!Array.isArray(ids)||ids.length>maxEntities)invalid();
-  styles=readStyles(meta.styles);
-  still=readStill(meta.still,ids,styles);
- }
- if(mark)mark('entity_poses/metadata_decode',undefined,{field:'entities',bytes:(sameMetadata?0:metadata.byteLength)+posesBytes,changed:true});
- if(ids.length!==remainderCount+wire.count+still.size||wire.count+still.size<minSprites)invalid();
- const entities={},packed=new Array(wire.count),old=sameMetadata?previous:null;
+ const {ids,styles,still}=known??readMetadata(metadata);
+ if(mark)mark('entity_poses/metadata_decode',undefined,{field:'entities',bytes:(known?0:metadata.byteLength)+poses.byteLength,changed:true});
+ if(ids.length!==Object.keys(remainder).length+wire.count+still.size||wire.count+still.size<minSprites)invalid();
+ const entities={},packed=new Array(wire.count);
  let i=0,k=0;
  ids.forEach((id,index)=>{
   if(typeof id!=='string'||Object.hasOwn(entities,id))invalid();
@@ -126,7 +113,7 @@ export function restoreEntityPoses(module,value,mark){
    if(hidden)entity=hidden.entity;
    else{
     if(i>=poses.length)invalid();
-    const entry=poseEntity(id,styles,poses,i,old?.packed[k]);
+    const entry=poseEntity(id,styles,poses,i,known?.packed[k]);
     packed[k++]=entry;entity=entry.entity;
     i+=valueCount;
    }
@@ -134,10 +121,23 @@ export function restoreEntityPoses(module,value,mark){
   put(entities,id,entity);
  });
  if(i!==poses.length)invalid();
- value.world.entities=Object.freeze(entities);
- delete value.entity_poses;
+ return {revision:wire.revision,metadataRevision:wire.metadata_revision,count:wire.count,ids,styles,still,packed,remainder,entities:Object.freeze(entities)};
+}
+export function restoreEntityPoses(module,value,mark){
+ const wire=value?.entity_poses;
+ if(wire===undefined)return value;
+ if(!object(value.world?.entities)||wire?.format!==format||!Number.isSafeInteger(wire.count)||wire.count<0||wire.count>maxEntities)invalid();
+ const revision=revisionOf(wire.revision),metadataRevision=revisionOf(wire.metadata_revision);
+ if((revision===null)!==(metadataRevision===null))invalid();
+ const remainder=value.world.entities,previous=revision===null?undefined:reuse.get(module);
+ let next;
+ if(previous?.revision===revision&&previous.count===wire.count){
+  next=readmit(previous,remainder,wire.count);
+  if(mark)mark('entity_poses/metadata_decode',undefined,{field:'entities',bytes:0,changed:false});
+ }else next=admit(module.HEAPU8,wire,remainder,previous?.metadataRevision===metadataRevision?previous:null,mark);
+ value.world.entities=next.entities;delete value.entity_poses;
  if(revision===null)reuse.delete(module);
- else reuse.set(module,{revision,metadataRevision,count:wire.count,ids,styles,still,packed,remainder,entities:value.world.entities});
+ else reuse.set(module,next);
  if(mark)mark('entity_poses/restore');
  return value;
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as images from './asset-encoding.js';
+import * as broking from './image-broker.js';
 import {startupCancelled} from './startup-presentation.mjs';
 import {readImagePreloadPlan} from '../player/image-plan.mjs';
 import {openPlayer} from '../player/fixtures/main-page.mjs';
@@ -28,7 +29,7 @@ async function entry(t,{metas=[meta('content/image-assets.json')],reply=response
   const page=await openPlayer({world:()=>({}),metas,project:{config:{name:'preload-entry',systems:{audio:false}}},assets:[{id:ID,kind:'texture2d',source:'shared.png'}],
     files:{'content/image-assets.json'(options){fetches.push(options);return typeof reply==='function'?reply(options):reply.value;}},
     answer:({kind})=>{if(kind==='load')throw Error('expected-core-boundary');},
-    ...(preparation?{modules:{'../shared/asset-encoding.js':(own,page)=>({...own,createImageAssetBroker(){page.steps.push('broker');return {async prepareScene(){page.steps.push('prepare');return preparation;},startAheadEarly(){},dispose(){}};}})}}:{}),...options});
+    ...(preparation?{modules:{'../shared/image-broker.js':(own,page)=>({...own,createImageAssetBroker(){page.steps.push('broker');return {async prepareScene(){page.steps.push('prepare');return preparation;},startAheadEarly(){},dispose(){}};}})}}:{}),...options});
   t.after(page.dispose);
   return {page,fetches,error:page.body.dataset.playerError};
 }
@@ -129,7 +130,7 @@ test('actual start warms the runtime and renderer before image preparation, and 
   let prepared=null;const waiting=new Promise(resolve=>{prepared=resolve;});
   const {page}=await entry(t,{metas:[],picture:async()=>{await waiting;return {naturalWidth:8,naturalHeight:8,width:8,height:8};},
     project:{config:{name:'preload-entry',systems:{audio:false}},scene:{entities:[{id:'e',components:{Sprite:{asset:ID}}}]}},
-    modules:{'../shared/asset-encoding.js':(own,page)=>({...own,createImageAssetBroker:(...args)=>{const broker=own.createImageAssetBroker(...args);return {...broker,groups:broker.groups,async prepareScene(...scene){page.steps.push('wait');await waiting;return broker.prepareScene(...scene);}};}})}});
+    modules:{'../shared/image-broker.js':(own,page)=>({...own,createImageAssetBroker:(...args)=>{const broker=own.createImageAssetBroker(...args);return {...broker,groups:broker.groups,async prepareScene(...scene){page.steps.push('wait');await waiting;return broker.prepareScene(...scene);}};}})}});
   assert.deepEqual(page.steps,['catalog','warm','broker','wait']);
   prepared();await page.settle();
   assert.deepEqual(page.steps,['catalog','warm','broker','wait','prepare','core'],'download and compile overlap image preparation; construction follows it');
@@ -151,7 +152,7 @@ test('actual start shares the page stream with data and pictures and stops at im
       'content/assets.json':{assets:[{id:ID,kind:'texture2d',source:'shared.png'},{id:'other',kind:'texture2d',source:'other.png'}]},
       'content/presentation.json':{image_start:[ID],image_order:[ID],image_ahead:'order',image_keep_bytes:1024}},
     modules:{...files(requests,'extra',blob=>'kept:'+blob.size),
-      '../shared/asset-encoding.js':own=>({...own,createImageAssetBroker:(_,options)=>({startAheadEarly(){},dispose(){},report:()=>({loading_metrics:{}}),async prepareScene(){
+      '../shared/image-broker.js':own=>({...own,createImageAssetBroker:(_,options)=>({startAheadEarly(){},dispose(){},report:()=>({loading_metrics:{}}),async prepareScene(){
         const own=options.createAhead(async id=>base+'content/'+(id===ID?'shared':'other')+'.png');
         opened.push(await own.open(ID,base+'content/shared.png'));
         own.startEarly();own.start();await new Promise(resolve=>setImmediate(resolve));own.stop();
@@ -171,7 +172,7 @@ test('the player reads released pictures and deferred data twice from one backgr
     files:{'content/image-assets.json':()=>response([encoder.encode(JSON.stringify(plan))]).value},
     answer:({kind})=>kind==='load'?{world:{frame:0,entities:{}},image_group_plan:{revision:1,groups:{},fetch:['cars']}}:undefined,
     modules:{...files(requests,'abcde',blob=>'blob:'+blob.size),
-      '../shared/asset-encoding.js':()=>({...images,createImageAssetBroker:(catalog,options)=>broker=images.createImageAssetBroker(catalog,{...options,unusedMaxEntries:0,
+      '../shared/image-broker.js':()=>({...broking,createImageAssetBroker:(catalog,options)=>broker=broking.createImageAssetBroker(catalog,{...options,unusedMaxEntries:0,
         loadImage:async file=>{assert.equal(file,'blob:3');decoded++;return {width:2,height:2};}})})}});
   t.after(page.dispose);
   await page.opened();await page.time.frames(30);

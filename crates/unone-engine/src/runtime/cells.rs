@@ -1,12 +1,12 @@
 //! The state the host and the Luau API share, and its ways back: what a failed
 //! hot reload undoes, and what a rollback checkpoint copies.
 //!
-//! A new cell needs three decisions, and the compiler asks for each because
+//! A new cell needs four decisions, and the compiler asks for each because
 //! these name every field: what a hot-reload candidate gets
 //! ([`ApiState::reload_candidate`]), what a failed reload puts back
-//! ([`ApiState::reload_undo`]), and what a rollback checkpoint copies
-//! ([`ApiState::copy_simulation`]). State that a failed frame must undo also
-//! needs a scope in `FrameScopes` (frame.rs); nothing checks that.
+//! ([`ApiState::reload_undo`]), what a rollback checkpoint copies
+//! ([`ApiState::copy_simulation`]), and what a failed frame undoes
+//! (`FrameScopes::begin` in frame.rs).
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,

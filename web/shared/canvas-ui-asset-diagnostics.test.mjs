@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createPlayerProfiler} from './raster-diagnostics.mjs';
-import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 import {InstanceTransfer,InstanceReceiver} from './instance-transfer.mjs';
 import {createUiTreePublication} from './ui-tree-publication.mjs';
 

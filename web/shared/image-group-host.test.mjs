@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAssetCatalog,createImageAssetBroker,installPlayerAssetGroups} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker,installPlayerAssetGroups} from './image-broker.js';
 import {createImageGroupHost} from './image-group-host.mjs';
 import {createRuntimeCore} from './runtime-core.mjs';
 

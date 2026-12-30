@@ -296,7 +296,8 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
     else if(node.style)paintUiText(target,node,{...bounds,fontFamily,textColor});
     else text(target,node,bounds.x,bounds.y,bounds.width,bounds.height,scale);
   }
-  let gpuTarget={width:0,height:0,scale:null},nodeKeys=[],paintNodeKeys=null;
+  // The size painted now, in pixels, and how many of them a CSS pixel is.
+  const view={width:0,height:0,scale:null};let nodeKeys=[],paintNodeKeys=null;
   function textInput(target,node,bounds){
     const empty=node.text.length===0,style={text_align:'start',vertical_align:'middle',wrap:'none',...(node.style??{})};
     const value={...node,text:empty?(node.placeholder??''):node.text,style};
@@ -328,89 +329,119 @@ export function createCanvasUi(canvas,{resolveAsset,loadImage=imageLoad,acquireA
       paintUiBox(target,node.style,x,y,width,height,viewportHeight/100,phase);
     }finally{target.restore();}
   }
+  /** Takes the size there is to paint into `view`; false without anything to paint on. */
+  function fitView(gpu,options){
+    if(gpu){
+      const target=gpu.target();if(!target)return false;
+      if(view.width!==target.width||view.height!==target.height||view.scale!==target.scale)dirty=true;
+      view.width=target.width;view.height=target.height;view.scale=target.scale;return true;
+    }
+    if(!canvas)return false;
+    const {width=canvas.clientWidth??canvas.width,height=canvas.clientHeight??canvas.height,dpr=Math.min(globalThis.devicePixelRatio??1,2)}=options;// capped at 2 like the WebGL renderer's drawing buffer
+    if(![width,height,dpr].every(v=>Number.isFinite(v)&&v>0))return false;
+    view.width=Math.min(8192,Math.max(1,Math.round(width*dpr)));view.height=Math.min(8192,Math.max(1,Math.round(height*dpr)));view.scale=view.width/width;
+    if(canvas.width!==view.width||canvas.height!==view.height){canvas.width=view.width;canvas.height=view.height;dirty=true;}
+    return true;
+  }
+  /** Takes up a changed tree or image batch: the nodes, the leading batches a presenter may draw, and the images they need. */
+  function compose(tree,imageBatches,key){
+    const prepared=prepareUi(tree,imageBatches,batchResolver);usage=prepared.usage;nodes=prepared.nodes;batches=prepared.batches;if(onLayout)onLayout(nodes);else routing.setNodes(nodes);previous=key;
+    references=[];prefix=[];let leading=true;const used=new Set();
+    if(assetTrace){assetTrace.composition++;assetTrace.events=0;assetTrace.refs.clear();}
+    for(const node of nodes){if(node.kind==='image_batch'){const instance=batches.get(node);instance.prefixIndex=leading?prefix.length:-1;if(leading)prefix.push(instance);if(instance.retained)references.push({id:node.content,definition:instance.definition});for(const id of instance.definition.assets){used.add(id);if(assetTrace)traceReference(id,node,true);}}
+      else if(node.kind==='image'){used.add(node.asset);if(assetTrace)traceReference(node.asset,node);}if(node.kind!=='input_region'&&node.kind!=='image_batch')leading=false;}
+    if(assetTrace)assetTrace.metadataOverflow+=used.size-assetTrace.refs.size;
+    requireAssets(used);
+  }
+  function requireAssets(used){
+    // Pin the complete incoming set before outgoing releases can sweep
+    // the shared idle cache and evict an image needed by this very draw.
+    requiredAssets=used;
+    try{for(const id of used){if(disposed||requiredAssets!==used)break;ensureAsset(id);}}
+    finally{if(!disposed){
+      // Callbacks may throw or replace this composition synchronously.
+      // Retire against the latest required set, after its incoming pins.
+      if([...assets.keys()].some(id=>!requiredAssets.has(id))&&!(typeof acquireAsset==='function'&&getImageBatchPresenter()?.ownsImageLeases===true))retireGpu();
+      for(const [id,e]of assets)if(!requiredAssets.has(id)){if(e.state==='loading')loadingAssets--;releaseAsset(e,id,'composition');assets.delete(id);diagnostics.delete(id);}
+      batchResolver.prune(nodes);}}
+    if(disposed)throw Error('UI_DISPOSED');
+  }
+  // A repaint finds what is wrong with a node again.
+  function forgetNodeDiagnostics(){for(const [id,d]of diagnostics)if(d.node)diagnostics.delete(id);quadDiagnosticKeys.clear();}
+  // What a batch draws is not in its node.
+  const batchDefinitions=nodes=>nodes.filter(n=>n.kind==='image_batch').map(n=>batches.get(n).definition);
+  const sameDefinitions=definitions=>definitions.length===paintDefinitions.length&&definitions.every((d,i)=>d===paintDefinitions[i]);
+  function drawOnGpu(gpu,options,compositionChanged){
+    // One serialization per node serves composition/paint dirty detection.
+    if(compositionChanged){const nextNodeKeys=nodes.map(nodeKey),definitions=batchDefinitions(nodes);
+      if(!paintNodeKeys||nextNodeKeys.length!==paintNodeKeys.length||nextNodeKeys.some((key,i)=>key!==paintNodeKeys[i])||!sameDefinitions(definitions))dirty=true;
+      nodeKeys=nextNodeKeys;paintNodeKeys=nextNodeKeys.slice();paintDefinitions=definitions;}
+    const changed=dirty;dirty=false;
+    if(changed)forgetNodeDiagnostics();
+    const result=gpu.draw({nodes,nodeKeys,batches,images:assets,scale:view.scale,changed,paced:options.paced===true,frameStart:options.frameStart,identity:JSON.stringify([fontFamily,textColor]),paintText,hasText,imageError:imageFailure});
+    if(result.skipped||result.held)dirty||=changed;else if(changed){renderRegions=result.regions;renderMs=result.cpu_ms;}
+    notifyReady();
+    return result.skipped?DRAW_SKIPPED.ui_target_unavailable:result.held?DRAW_SKIPPED.ui_held:outcome();
+  }
+  // The leading batches the presenter drew are under the canvas and not painted on it.
+  const presented=node=>node.kind==='image_batch'&&batches.get(node).prefixIndex>=0&&batches.get(node).prefixIndex<gpuPrefix;
+  function drawOnCanvas(compositionChanged){
+    prefixContext.width=view.width;prefixContext.height=view.height;
+    const presenter=getImageBatchPresenter(),drawn=presenter?.drawPrefix(prefix,prefixContext)??0;
+    if(!Number.isInteger(drawn)||drawn<0||drawn>prefix.length)throw Error('UI_IMAGE_PREFIX_RESULT_INVALID');
+    if(drawn!==gpuPrefix){gpuPrefix=drawn;compositionChanged=true;}
+    if(compositionChanged){const paintNodes=nodes.filter(node=>!presented(node)),nextKey=JSON.stringify(paintNodes),definitions=batchDefinitions(paintNodes);
+      if(nextKey!==paintKey||!sameDefinitions(definitions))dirty=true;paintKey=nextKey;paintDefinitions=definitions;}
+    if(dirty)repaint();
+    notifyReady();
+    return presenter?.completion?.()?.status==='skipped'?DRAW_SKIPPED.ui_target_unavailable:outcome();
+  }
+  function repaint(){
+    dirty=false;const started=performance.now();renderRegions=0;tintPass++;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,view.width,view.height);
+    forgetNodeDiagnostics();
+    for(const node of nodes)if(node.kind!=='input_region'&&!presented(node))paintNode(node);
+    for(const image of [...tinted.keys()])releaseTinted(image,true);
+    renderMs=performance.now()-started;
+  }
+  function paintNode(node){
+    const {width:bw,height:bh}=view,r=node.rect,bounds={x:r.x*bw/100,y:(100-r.y-r.height)*bh/100,width:r.width*bw/100,height:r.height*bh/100,viewportHeight:bh};
+    const paintBounds=textPaintBounds(node.style,bounds),c=node.clip;
+    if(c){const cx=c.x*bw/100,cy=(100-c.y-c.height)*bh/100,cw=c.width*bw/100,ch=c.height*bh/100;
+      if(paintBounds.x>=cx+cw||paintBounds.x+paintBounds.width<=cx||paintBounds.y>=cy+ch||paintBounds.y+paintBounds.height<=cy)return;
+      ctx.save();ctx.beginPath();ctx.rect(cx,cy,cw,ch);ctx.clip();}
+    try{
+      if(node.kind==='image_batch')imageBatch(node);
+      else if(node.style)opacityPainter.paint(ctx,node.style.opacity??1,paintBounds,target=>paintStyled(target,node,bounds));
+      else if(node.kind==='image')image(node,bounds.x,bounds.y,bounds.width,bounds.height);
+      else{
+        if(node.kind==='text_input'){if(fontReady(node))textInput(ctx,node,bounds);}
+        else if(!['panel','slider','combobox'].includes(node.kind)&&node.text&&fontReady(node))text(ctx,node,bounds.x,bounds.y,bounds.width,bounds.height,view.scale);
+        renderRegions++;
+      }
+    }finally{if(c)ctx.restore();}
+  }
+  function paintStyled(target,node,bounds){
+    const {x,y,width,height,viewportHeight}=bounds;
+    target.save();
+    try{
+      if(!node.style.text_shadow)clipUiBox(target,node.style,x,y,width,height,viewportHeight/100);
+      boxPhase(target,node,bounds,'background');
+      if(node.kind==='image')image(node,x,y,width,height,target);
+      else {if(hasText(node))paintText(target,node,bounds,view.scale);renderRegions+=1+Number(!!node.style.text_shadow);}
+      boxPhase(target,node,bounds,'border');
+    }finally{target.restore();}
+  }
   return {
     draw(snapshot,options={}){
       if(disposed)throw Error('UI_DISPOSED');
       const late=getCanvas?.();if(late!==undefined&&late!==canvas){paintOn(late);dirty=true;paintKey=null;}
-      const gpu=canvas?null:getPresenter();let bw,bh,scale;
-      if(gpu){const target=gpu.target();if(!target)return DRAW_SKIPPED.ui_target_unavailable;bw=target.width;bh=target.height;scale=target.scale;
-        if(gpuTarget.width!==bw||gpuTarget.height!==bh||gpuTarget.scale!==scale){gpuTarget={width:bw,height:bh,scale};dirty=true;}}
-      else{
-        if(!canvas)return DRAW_SKIPPED.ui_target_unavailable;
-        const {width=canvas.clientWidth??canvas.width,height=canvas.clientHeight??canvas.height,dpr=Math.min(globalThis.devicePixelRatio??1,2)}=options;// capped at 2 like the WebGL renderer's drawing buffer
-        if(![width,height,dpr].every(v=>Number.isFinite(v)&&v>0))return DRAW_SKIPPED.ui_target_unavailable;
-        bw=Math.min(8192,Math.max(1,Math.round(width*dpr)));bh=Math.min(8192,Math.max(1,Math.round(height*dpr)));scale=bw/width;
-        if(canvas.width!==bw||canvas.height!==bh){canvas.width=bw;canvas.height=bh;dirty=true;}
-      }
-      const world=snapshot?.world??snapshot,tree=world?.ui??null,imageBatches=world?.ui_image_batches,key=uiTreeGeneration(tree)??uiProjectionGeneration(tree)??JSON.stringify(tree),resourceChanged=key===previous&&references.some(r=>batchResolver.resource(r.id,imageBatches)!==r.definition);
+      const gpu=canvas?null:getPresenter();
+      if(!fitView(gpu,options))return DRAW_SKIPPED.ui_target_unavailable;
+      const world=snapshot?.world??snapshot,tree=world?.ui??null,imageBatches=world?.ui_image_batches,key=uiTreeGeneration(tree)??uiProjectionGeneration(tree)??JSON.stringify(tree);
+      const changed=key!==previous||references.some(r=>batchResolver.resource(r.id,imageBatches)!==r.definition);
       if(assetTrace)assetTrace.frame=Number.isSafeInteger(world?.frame)?world.frame:null;
-      let compositionChanged=false;
-      if(key!==previous||resourceChanged){const prepared=prepareUi(tree,imageBatches,batchResolver);usage=prepared.usage;nodes=prepared.nodes;batches=prepared.batches;if(onLayout)onLayout(nodes);else routing.setNodes(nodes);previous=key;compositionChanged=true;
-        references=[];prefix=[];let leading=true;const used=new Set();
-        if(assetTrace){assetTrace.composition++;assetTrace.events=0;assetTrace.refs.clear();}
-        for(const node of nodes){if(node.kind==='image_batch'){const instance=batches.get(node);instance.prefixIndex=leading?prefix.length:-1;if(leading)prefix.push(instance);if(instance.retained)references.push({id:node.content,definition:instance.definition});for(const id of instance.definition.assets){used.add(id);if(assetTrace)traceReference(id,node,true);}}
-          else if(node.kind==='image'){used.add(node.asset);if(assetTrace)traceReference(node.asset,node);}if(node.kind!=='input_region'&&node.kind!=='image_batch')leading=false;}
-        if(assetTrace)assetTrace.metadataOverflow+=used.size-assetTrace.refs.size;
-        // Pin the complete incoming set before outgoing releases can sweep
-        // the shared idle cache and evict an image needed by this very draw.
-        requiredAssets=used;
-        try{for(const id of used){if(disposed||requiredAssets!==used)break;ensureAsset(id);}}
-        finally{if(!disposed){
-          // Callbacks may throw or replace this composition synchronously.
-          // Retire against the latest required set, after its incoming pins.
-          if([...assets.keys()].some(id=>!requiredAssets.has(id))&&!(typeof acquireAsset==='function'&&getImageBatchPresenter()?.ownsImageLeases===true))retireGpu();
-          for(const [id,e]of assets)if(!requiredAssets.has(id)){if(e.state==='loading')loadingAssets--;releaseAsset(e,id,'composition');assets.delete(id);diagnostics.delete(id);}
-          batchResolver.prune(nodes);}}
-        if(disposed)throw Error('UI_DISPOSED');}
-      if(gpu){
-        // One serialization per node serves composition/paint dirty detection.
-        if(compositionChanged){const nextNodeKeys=nodes.map(nodeKey),definitions=nodes.filter(n=>n.kind==='image_batch').map(n=>batches.get(n).definition);
-          if(!paintNodeKeys||nextNodeKeys.length!==paintNodeKeys.length||nextNodeKeys.some((key,i)=>key!==paintNodeKeys[i])||definitions.length!==paintDefinitions.length||definitions.some((d,i)=>d!==paintDefinitions[i]))dirty=true;
-          nodeKeys=nextNodeKeys;paintNodeKeys=nextNodeKeys.slice();paintDefinitions=definitions;}
-        const changed=dirty;dirty=false;
-        if(changed){for(const [id,d]of diagnostics)if(d.node)diagnostics.delete(id);quadDiagnosticKeys.clear();}
-        const result=gpu.draw({nodes,nodeKeys,batches,images:assets,scale,changed,paced:options.paced===true,frameStart:options.frameStart,identity:JSON.stringify([fontFamily,textColor]),paintText,hasText,imageError:imageFailure});
-        if(result.skipped||result.held)dirty||=changed;else if(changed){renderRegions=result.regions;renderMs=result.cpu_ms;}
-        notifyReady();
-        return result.skipped?DRAW_SKIPPED.ui_target_unavailable:result.held?DRAW_SKIPPED.ui_held:outcome();
-      }
-      prefixContext.width=bw;prefixContext.height=bh;
-      const presenter=getImageBatchPresenter(),presented=presenter?.drawPrefix(prefix,prefixContext)??0;
-      if(!Number.isInteger(presented)||presented<0||presented>prefix.length)throw Error('UI_IMAGE_PREFIX_RESULT_INVALID');
-      if(presented!==gpuPrefix){gpuPrefix=presented;compositionChanged=true;}
-      if(compositionChanged){const paintNodes=nodes.filter(node=>node.kind!=='image_batch'||batches.get(node).prefixIndex<0||batches.get(node).prefixIndex>=gpuPrefix),nextKey=JSON.stringify(paintNodes),definitions=paintNodes.filter(n=>n.kind==='image_batch').map(n=>batches.get(n).definition);
-        if(nextKey!==paintKey||definitions.length!==paintDefinitions.length||definitions.some((d,i)=>d!==paintDefinitions[i]))dirty=true;paintKey=nextKey;paintDefinitions=definitions;}
-      if(!dirty){notifyReady();return presenter?.completion?.()?.status==='skipped'?DRAW_SKIPPED.ui_target_unavailable:outcome();}dirty=false;const started=performance.now();renderRegions=0;tintPass++;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,bw,bh);
-      for(const [id,d]of diagnostics)if(d.node)diagnostics.delete(id);quadDiagnosticKeys.clear();
-      for(const node of nodes){const r=node.rect,x=r.x*bw/100,y=(100-r.y-r.height)*bh/100,w=r.width*bw/100,h=r.height*bh/100;
-        if(node.kind==='input_region')continue;
-        if(node.kind==='image_batch'&&batches.get(node).prefixIndex>=0&&batches.get(node).prefixIndex<gpuPrefix)continue;
-        const paintBounds=textPaintBounds(node.style,{x,y,width:w,height:h,viewportHeight:bh});
-        const c=node.clip;
-        if(c){const cx=c.x*bw/100,cy=(100-c.y-c.height)*bh/100,cw=c.width*bw/100,ch=c.height*bh/100;
-          if(paintBounds.x>=cx+cw||paintBounds.x+paintBounds.width<=cx||paintBounds.y>=cy+ch||paintBounds.y+paintBounds.height<=cy)continue;
-          ctx.save();ctx.beginPath();ctx.rect(cx,cy,cw,ch);ctx.clip();}
-        try{
-          if(node.kind==='image_batch')imageBatch(node);
-          else if(node.style){opacityPainter.paint(ctx,node.style.opacity??1,paintBounds,target=>{
-            target.save();
-            try{
-              if(!node.style.text_shadow)clipUiBox(target,node.style,x,y,w,h,bh/100);
-              boxPhase(target,node,{x,y,width:w,height:h,viewportHeight:bh},'background');
-              if(node.kind==='image')image(node,x,y,w,h,target);
-              else {if(hasText(node))paintText(target,node,{x,y,width:w,height:h,viewportHeight:bh},scale);renderRegions+=1+Number(!!node.style.text_shadow);}
-              boxPhase(target,node,{x,y,width:w,height:h,viewportHeight:bh},'border');
-            }finally{target.restore();}
-          });}
-          else if(node.kind==='image')image(node,x,y,w,h);
-          else if(node.kind==='text_input'){if(fontReady(node))textInput(ctx,node,{x,y,width:w,height:h,viewportHeight:bh});renderRegions++;}
-          else if(['panel','slider','combobox'].includes(node.kind)){renderRegions++;}
-          else {if(node.text&&fontReady(node))text(ctx,node,x,y,w,h,scale);renderRegions++;}
-        }finally{if(c)ctx.restore();}}
-      for(const image of [...tinted.keys()])releaseTinted(image,true);
-      renderMs=performance.now()-started;
-      notifyReady();
-      return presenter?.completion?.()?.status==='skipped'?DRAW_SKIPPED.ui_target_unavailable:outcome();
+      if(changed)compose(tree,imageBatches,key);
+      return gpu?drawOnGpu(gpu,options,changed):drawOnCanvas(changed);
     },
     ...(router?{pointer:router.pointer,hitTest:router.hitTest,releaseAll:router.releaseAll}:{}),ready,setAssetObserver,assetDiagnostics,
     setFont(family){fontFamily=family;dirty=true;},

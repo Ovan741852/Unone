@@ -17,7 +17,7 @@ fields. Nothing stopped the next change from adding to it.
   rule spans parts.
 - **`EngineRuntime` is a root.** The state shared with the API is in `runtime/cells.rs`, the virtual machine and every
   call into it in `script.rs`, one frame as a transaction in `frame.rs`, what is measured in `measurements.rs`. Hosts
-  ask through a handle for their purpose (`runtime.spatial()`, `jobs()`, `data()`, `host_time()`,
+  ask through a handle for their purpose (`runtime.spatial()`, `jobs()`, `data_assets()`, `host_time()`,
   `replay_adapter()`), which borrows the runtime for one call. Checking, testing and running a project are functions.
 - **Spatial batches** are tickets, indices, a turn, a profile and diagnostics, with one table of refusals.
 - **The native player's `App`** holds the game, the controls, the pace, telemetry and captures; the renderer's GPU
@@ -33,10 +33,11 @@ Nothing a game, a host or a player can see changed. In Rust these host calls hav
 | `runtime.drain_spatial_tasks()`, `complete_spatial_task(..)`, `spatial_report()`, … | `runtime.spatial().drain_tasks()`, `.complete(..)`, `.report()`, … |
 | `runtime.jobs_host_request(..)`, `jobs_binary_request(..)`, `jobs_report()` | `runtime.jobs().request(..)`, `.binary_request(..)`, `.report()` |
 | `EngineRuntime::execute_job_host(..)`, `execute_job_binary(..)` | `JobsHost::execute(..)`, `JobsHost::execute_binary(..)` |
-| `runtime.set_data_asset_reader(..)`, `data_asset_request_plan()`, … | `runtime.data().set_reader(..)`, `.request_plan()`, … |
+| `runtime.set_data_asset_reader(..)`, `data_asset_request_plan()`, … | `runtime.data_assets().set_reader(..)`, `.request_plan()`, … |
 | `runtime.host_time_report()`, `host_time_tape()`, … | `runtime.host_time().report()`, `.tape()`, … |
 | `runtime.replay_adapter_call(..)` | `runtime.replay_adapter().call(..)` |
 | `EngineRuntime::load_ui_preview(..)` | `load_ui_preview(..)` |
+| `EngineRuntime::load_source_with_systems(..)`, `load_source_with_options(..)` | `EngineRuntime::load_source_project(..)`, which they called, with the systems in its `config`; nothing used them |
 
 ## What was decided on the way
 

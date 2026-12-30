@@ -10,7 +10,8 @@ import {createGpuUi} from './ui-gpu.js';
 import {createSpriteResourcePool} from './sprite-resources.js';
 import {createRasterCapability} from './projected-raster-capability.js';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {openRenderer} from './fixtures/webgl.mjs';
 

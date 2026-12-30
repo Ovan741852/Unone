@@ -79,7 +79,7 @@ impl DeveloperSession {
             }
             input.validate()?;
         }
-        let data_budget = if input.data_assets.is_none() { self.runtime.data().recording_bound() } else { 0 };
+        let data_budget = if input.data_assets.is_none() { self.runtime.data_assets().recording_bound() } else { 0 };
         if data_budget > 0 || input.data_assets.is_some() {
             input.validate()?;
         }
@@ -106,7 +106,7 @@ impl DeveloperSession {
             }
             tape.digests.push(crate::observation_digest(&self.runtime.observe()).expect("snapshot serializes"));
             if data_budget > 0 {
-                tape.data_assets.push(self.runtime.data().last_receipts().unwrap_or_default());
+                tape.data_assets.push(self.runtime.data_assets().last_receipts().unwrap_or_default());
             }
             if tape.failure.is_some() {
                 break;

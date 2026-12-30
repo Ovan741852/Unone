@@ -181,6 +181,112 @@ export function measure(root, actions) {
   }
   const selectors = Object.entries(actions);
   for (const [sel] of selectors) root.matches(sel); // Fail early on an invalid selector.
+  /** Whether the element draws ::before or ::after; that and other CSS with no native equivalent is warned about. */
+  function warnOfCss(el, s) {
+    const pseudo = ['::before', '::after'].some(
+      (p) => !['none', 'normal', '""', "''"].includes(getComputedStyle(el, p).content)
+    );
+    if (pseudo)
+      warnings.add(
+        'Generated ::before/::after content needs an explicit DOM element for native text or imagery.'
+      );
+    if (s.transform !== 'none' && !/^matrix\(1, 0, 0, 1,/.test(s.transform))
+      warnings.add('Rotations and non-axis-aligned CSS transforms use their measured bounding box.');
+    if (s.filter !== 'none' || s.backdropFilter !== 'none')
+      warnings.add('CSS filters and backdrop filters need native effects.');
+    return pseudo;
+  }
+  /** A button whose one line of text and plain box a native button draws by itself. */
+  function isNativeButton(el, { action, d, pseudo }) {
+    range.selectNodeContents(el);
+    return (
+      el.tagName === 'BUTTON' &&
+      action &&
+      !el.children.length &&
+      !d.fancy &&
+      !pseudo &&
+      el.textContent.trim() &&
+      range.getClientRects().length === 1 &&
+      !el.innerText.includes('\n') &&
+      el.scrollWidth <= el.clientWidth + 1
+    );
+  }
+  function buttonNode(el, id, { s, d, action, opacity }) {
+    const style = {
+      ...d.style,
+      ...typography(s, opacity),
+      text_align: { right: 'end', end: 'end', start: 'start', left: 'start' }[s.textAlign] || 'center'
+    };
+    style.padding = Object.fromEntries(
+      ['top', 'right', 'bottom', 'left'].map((k) => [k, unit(s.getPropertyValue('padding-' + k))])
+    );
+    return { kind: 'button', id: id + '-button', text: el.innerText.trim(), action, style };
+  }
+  /** What the element's own box looks like, as a picture taken of it, with the box that picture needs. */
+  function rasterNode(el, id, { s, d, r, opacity, isImage }) {
+    const p = d.pad;
+    const bounds = {
+      x: r.x - p.left,
+      y: r.y - p.top,
+      w: r.w + p.left + p.right,
+      h: r.h + p.top + p.bottom
+    };
+    const raster = { css: d.css, pad: p, w: r.w, h: r.h };
+    const node = {
+      kind: 'image',
+      id: id + (isImage ? '-image' : '-decoration'),
+      fit: 'stretch',
+      style: { opacity },
+      raster
+    };
+    if (isImage) {
+      raster.src = el.currentSrc || el.src;
+      raster.css['object-fit'] = s.objectFit;
+      raster.css['object-position'] = s.objectPosition;
+      node.alt = el.alt;
+    } else node.background_for = { screen: true };
+    return { node, bounds };
+  }
+  function emitBox(el, id, clip, owners, seen) {
+    const { d, r, opacity } = seen;
+    if (d.fancy || seen.isImage) {
+      const { node, bounds } = rasterNode(el, id, seen);
+      append(node, bounds, clip, owners);
+    } else if (d.visible) {
+      const style = { ...d.style, opacity };
+      append({ kind: 'panel', id: id + '-panel', style, background_for: { screen: true } }, r, clip, owners);
+    }
+  }
+  function clipOfContent(s, r, clip) {
+    const horizontal = s.overflowX !== 'visible',
+      vertical = s.overflowY !== 'visible';
+    if (s.display === 'contents' || !(horizontal || vertical)) return clip;
+    return intersect(clip, {
+      x: horizontal ? r.x : clip.x,
+      y: vertical ? r.y : clip.y,
+      w: horizontal ? r.w : clip.w,
+      h: vertical ? r.h : clip.h
+    });
+  }
+  function visitContent(el, id, clip, owners, { s, opacity, isImage }) {
+    if (isImage || el.matches('script,style,template,noscript')) return;
+    if (el.matches('canvas,video,iframe,svg,input,textarea,select')) {
+      warnings.add(
+        'Embedded media, vector DOM and form controls require an authored native equivalent: ' + el.localName
+      );
+      return;
+    }
+    const ordered = Array.from(el.childNodes, (child, i) => ({
+      child,
+      i,
+      z: child.nodeType === 1 ? parseInt(getComputedStyle(child).zIndex) || 0 : 0
+    })).sort((a, b) => a.z - b.z);
+    for (const { child, i } of ordered) {
+      if (child.nodeType === 1) visit(child, id + '-' + i, clip, opacity, owners);
+      else if (child.nodeType === 3 && s.visibility === 'visible' && child.data.trim())
+        emitText(child, id + '-text' + i, s, clip, opacity, owners);
+    }
+  }
   function visit(el, id, clip, ancestorOpacity, inheritedBindings) {
     const s = getComputedStyle(el);
     if (s.display === 'none') return;
@@ -198,119 +304,21 @@ export function measure(root, actions) {
       !el.closest('[inert]');
     const action = enabled ? mapped : null;
     const d = decoration(el, s, r);
-    const pseudo = ['::before', '::after'].some(
-      (p) => !['none', 'normal', '""', "''"].includes(getComputedStyle(el, p).content)
-    );
-    if (pseudo)
-      warnings.add(
-        'Generated ::before/::after content needs an explicit DOM element for native text or imagery.'
-      );
-    if (s.transform !== 'none' && !/^matrix\(1, 0, 0, 1,/.test(s.transform))
-      warnings.add('Rotations and non-axis-aligned CSS transforms use their measured bounding box.');
-    if (s.filter !== 'none' || s.backdropFilter !== 'none')
-      warnings.add('CSS filters and backdrop filters need native effects.');
+    const pseudo = warnOfCss(el, s);
     const isImage = el instanceof HTMLImageElement;
+    const seen = { s, d, r, opacity, action, pseudo, isImage };
     if (visible && (action || isImage || d.visible || d.fancy || s.display.startsWith('inline')))
       occupied.push(intersect(r, clip));
-    range.selectNodeContents(el);
-    const isSimple =
-      el.tagName === 'BUTTON' &&
-      action &&
-      !el.children.length &&
-      !d.fancy &&
-      !pseudo &&
-      el.textContent.trim() &&
-      range.getClientRects().length === 1 &&
-      !el.innerText.includes('\n') &&
-      el.scrollWidth <= el.clientWidth + 1;
-    if (isSimple) {
-      const style = {
-        ...d.style,
-        ...typography(s, opacity),
-        text_align: { right: 'end', end: 'end', start: 'start', left: 'start' }[s.textAlign] || 'center'
-      };
-      style.padding = Object.fromEntries(
-        ['top', 'right', 'bottom', 'left'].map((k) => [k, unit(s.getPropertyValue('padding-' + k))])
-      );
-      append(
-        { kind: 'button', id: id + '-button', text: el.innerText.trim(), action, style },
-        r,
-        clip,
-        owners
-      );
+    if (isNativeButton(el, seen)) {
+      append(buttonNode(el, id, seen), r, clip, owners);
       return;
     }
-    if (visible && (d.fancy || isImage)) {
-      const p = d.pad;
-      const bounds = {
-        x: r.x - p.left,
-        y: r.y - p.top,
-        w: r.w + p.left + p.right,
-        h: r.h + p.top + p.bottom
-      };
-      const raster = { css: d.css, pad: p, w: r.w, h: r.h };
-      const node = {
-        kind: 'image',
-        id: id + (isImage ? '-image' : '-decoration'),
-        fit: 'stretch',
-        style: { opacity },
-        raster
-      };
-      if (isImage) {
-        raster.src = el.currentSrc || el.src;
-        raster.css['object-fit'] = s.objectFit;
-        raster.css['object-position'] = s.objectPosition;
-        node.alt = el.alt;
-      } else node.background_for = { screen: true };
-      append(node, bounds, clip, owners);
-    } else if (visible && d.visible) {
-      append(
-        {
-          kind: 'panel',
-          id: id + '-panel',
-          style: { ...d.style, opacity },
-          background_for: { screen: true }
-        },
-        r,
-        clip,
-        owners
-      );
-    }
+    if (visible) emitBox(el, id, clip, owners, seen);
     // Native hit testing scans backwards. A nested mapped action must precede its parent under the finger.
     if (action) append({ kind: 'input_region', id: id + '-hit', action }, r, clip, owners);
     else if (enabled && el.matches('button,a[href],[role=button]'))
       warnings.add('Unmapped interactive elements have visuals only. Supply --actions or data-unone-action.');
-    let contentClip = clip;
-    if (s.display !== 'contents') {
-      const horizontal = s.overflowX !== 'visible',
-        vertical = s.overflowY !== 'visible';
-      if (horizontal || vertical)
-        contentClip = intersect(clip, {
-          x: horizontal ? r.x : clip.x,
-          y: vertical ? r.y : clip.y,
-          w: horizontal ? r.w : clip.w,
-          h: vertical ? r.h : clip.h
-        });
-    }
-    if (!isImage && !el.matches('script,style,template,noscript')) {
-      if (el.matches('canvas,video,iframe,svg,input,textarea,select'))
-        warnings.add(
-          'Embedded media, vector DOM and form controls require an authored native equivalent: ' +
-            el.localName
-        );
-      else {
-        const ordered = Array.from(el.childNodes, (child, i) => ({
-          child,
-          i,
-          z: child.nodeType === 1 ? parseInt(getComputedStyle(child).zIndex) || 0 : 0
-        })).sort((a, b) => a.z - b.z);
-        for (const { child, i } of ordered) {
-          if (child.nodeType === 1) visit(child, id + '-' + i, contentClip, opacity, owners);
-          else if (child.nodeType === 3 && s.visibility === 'visible' && child.data.trim())
-            emitText(child, id + '-text' + i, s, contentClip, opacity, owners);
-        }
-      }
-    }
+    visitContent(el, id, clipOfContent(s, r, clip), owners, seen);
   }
   visit(root, 'dom', region, 1, []);
   // DOM ranges fit Chromium's glyph metrics exactly. A native font can be a few pixels wider.

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.core.js';
-import {createFxRenderer,fxPartGeometry,fxFragmentSource,fxPartDefines,FX_VERTEX} from './fx.js';
+import {fxPartGeometry,fxFragmentSource,fxPartDefines,FX_VERTEX} from './fx.js';
+import {createFxRenderer} from './fx-renderer.js';
 import {InstanceTransfer,InstanceReceiver} from '../shared/instance-transfer.mjs';
 
 const base64=floats=>Buffer.from(new Float32Array(floats).buffer).toString('base64');

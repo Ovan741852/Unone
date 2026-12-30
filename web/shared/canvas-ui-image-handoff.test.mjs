@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 import {createCanvasUi} from './canvas-ui.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
 

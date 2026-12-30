@@ -101,6 +101,7 @@ impl ParticleWorld {
     }
 
     /// Adds or replaces one effect, checked like a scene's.
+    #[cfg(feature = "dev-tools")]
     pub fn define(&mut self, effect: &str, definition: &ParticleDefinition) -> Result<(), String> {
         definition.validate()?;
         if effect.trim().is_empty() {
@@ -163,6 +164,7 @@ impl ParticleWorld {
         );
         handle
     }
+    #[cfg(feature = "dev-tools")]
     pub fn play(&mut self, effect: &str, position: Vec3, seed: u64, frame: u64, scale: f64) -> Result<String, String> {
         self.play_with(effect, position, seed, frame, ParticlePlay { scale, ..ParticlePlay::default() })
     }

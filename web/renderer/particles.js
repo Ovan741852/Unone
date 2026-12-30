@@ -13,6 +13,8 @@ const SHAPES = ['soft_circle', 'diamond', 'ring', 'streak'];
 const ALPHA_BINS = 8;
 const COLOR_BINS = 8;
 const IDLE_GROUP_FRAMES = 120;
+// What an 'fx:' group has per instance: its cell, the next one, and what fxMaterial says of aFx.
+const FX_ATTRIBUTES = ['aCell', 'aCellNext', 'aFx'];
 
 function makeTexture(THREE, shape) {
   const size = 32, pixels = new Uint8Array(size * size * 4);
@@ -114,13 +116,13 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
   }
   function fxGeometry(capacity) {
     const instanced = geometry.clone();
-    for (const name of ['aCell', 'aCellNext', 'aFx']) {
+    for (const name of FX_ATTRIBUTES) {
       const attribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       attribute.setUsage(THREE.DynamicDrawUsage); instanced.setAttribute(name, attribute);
     }
     return instanced;
   }
-  function createGroup(key, shape, additive, alphaBin, tint, capacity, layer) {
+  function createGroup(key, {shape, additive, alphaBin, tint, layer}, capacity) {
     const map = mapFor(shape), fx = isFx(shape);
     const material = new THREE.MeshBasicMaterial({
       map, color: tint, vertexColors: false, transparent: true,
@@ -156,86 +158,89 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
     candidates.sort((a,b)=>b.saving-a.saving);compactions++;
     for(const {key,group,needed,saving} of candidates){
       if(planned<=low)break;
-      const tint=group.material.color;disposeGroup(group);groups.delete(key);
-      if(needed)createGroup(key,group.shape,group.additive,group.alphaBin,tint,needed,group.layer);
+      disposeGroup(group);groups.delete(key);
+      if(needed)createGroup(key,lookOf(key),needed);
       else pending.delete(key);
       planned-=saving;
     }
   }
 
-  // `placeOf` gives a particle's place among what else is drawn (shared/picture-list.mjs); `flat` is a frame without a
-  // 3D camera, whose places stand on the layers of its sprites.
-  function draw(samples = [], camera = null, placeOf = particle => particle.additive === true ? .5 : 0, flat = false) {
-    if (disposed) return;
+  // What one batch shares, packed into its key: numeric bins avoid allocating a temporary string for every particle on
+  // every draw. A frame without a 3D camera adds the place on its sprites' layers.
+  function keyOf(particle, alpha, sourceIndex, placeOf, flat) {
+    const alphaBin = Math.max(1, Math.min(ALPHA_BINS - 1, Math.round(alpha * (ALPHA_BINS - 1))));
+    const rBin = colorBin(particle.color?.[0] ?? 1), gBin = colorBin(particle.color?.[1] ?? 1), bBin = colorBin(particle.color?.[2] ?? 1);
+    const tinted=((((sourceIndex*2+(particle.additive===true?1:0))*ALPHA_BINS+alphaBin)*COLOR_BINS+rBin)*COLOR_BINS+gBin)*COLOR_BINS+bBin;
+    return flat?`${tinted}@${Math.floor(placeOf(particle))}`:tinted;
+  }
+  function lookOf(key) {
+    const at=typeof key==='string'?key.indexOf('@'):-1,layer=at<0?null:Number(key.slice(at+1));
+    let packed=at<0?key:Number(key.slice(0,at));
+    const bBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
+    const gBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
+    const rBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
+    const alphaBin=packed%ALPHA_BINS;packed=Math.floor(packed/ALPHA_BINS);
+    return {shape:sources[Math.floor(packed/2)],additive:packed%2===1,alphaBin,layer,
+      tint:new THREE.Color(rBin / (COLOR_BINS - 1), gBin / (COLOR_BINS - 1), bBin / (COLOR_BINS - 1))};
+  }
+  // Sorts the particles that show into the batches of `pending`.
+  function collect(samples, placeOf, flat) {
     for(const list of pending.values())list.length=0;
     count = 0; frameImages.clear();
     for (const particle of samples) {
       const alpha = Math.max(0, Math.min(1, Number(particle.color?.[3] ?? 1)));
       if (alpha <= 0 || !(particle.size > 0)) continue;
-      const shapeIndex=sourceFor(particle);
-      if(shapeIndex<0)continue;
-      const alphaBin = Math.max(1, Math.min(ALPHA_BINS - 1, Math.round(alpha * (ALPHA_BINS - 1))));
-      const additive = particle.additive === true;
-      const rBin = colorBin(particle.color?.[0] ?? 1), gBin = colorBin(particle.color?.[1] ?? 1), bBin = colorBin(particle.color?.[2] ?? 1);
-      // Numeric bins avoid allocating a temporary string for every particle on every draw.
-      const tinted=((((shapeIndex*2+(additive?1:0))*ALPHA_BINS+alphaBin)*COLOR_BINS+rBin)*COLOR_BINS+gBin)*COLOR_BINS+bBin;
-      const key=flat?`${tinted}@${Math.floor(placeOf(particle))}`:tinted;
+      const source=sourceFor(particle);
+      if(source<0)continue;
+      const key=keyOf(particle,alpha,source,placeOf,flat);
       let list = pending.get(key); if (!list) pending.set(key, list = []);
       list.push(particle); count++;
     }
-
-    compactPool();
-    const cameraPosition = camera?.position;
-    const cameraQuaternion = camera?.quaternion;
-    for (const [key, particles] of pending) {
-      if(!particles.length)continue;
-      let group = groups.get(key);
-      const additive=group?.additive??particles[0].additive===true;
-      if (!additive && cameraPosition) particles.sort((a, b) => {
-        const da = (a.position.x-cameraPosition.x)**2+(a.position.y-cameraPosition.y)**2+(a.position.z-cameraPosition.z)**2;
-        const db = (b.position.x-cameraPosition.x)**2+(b.position.y-cameraPosition.y)**2+(b.position.z-cameraPosition.z)**2;
-        return db-da;
-      });
-      if (!group || group.capacity < particles.length) {
-        const at=typeof key==='string'?key.indexOf('@'):-1,layer=at<0?null:Number(key.slice(at+1));
-        let packed=at<0?key:Number(key.slice(0,at));
-        const bBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
-        const gBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
-        const rBin=packed%COLOR_BINS;packed=Math.floor(packed/COLOR_BINS);
-        const alphaBin=packed%ALPHA_BINS,shape=sources[Math.floor(packed/ALPHA_BINS/2)];
-        const tint = new THREE.Color(rBin / (COLOR_BINS - 1), gBin / (COLOR_BINS - 1), bBin / (COLOR_BINS - 1));
-        if (group) disposeGroup(group);
-        group = createGroup(key, shape, additive, alphaBin, tint, capacityFor(particles.length), layer);
-      }
-      group.idleFrames=0;
-      // The fainter first, without reaching the next place.
-      group.mesh.renderOrder=placeOf(particles[0])+group.alphaBin*1e-9;
-      const fx = group.fx ? group.mesh.geometry.attributes : null;
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        let aspect = group.aspect;
-        if (fx) {
-          // Cells are top-left texture rects; a flipped image keeps its first row at the top (v from the bottom).
-          const own = Array.isArray(p.uv) && p.uv.length === 4 ? p.uv : [0, 0, 1, 1];
-          const next = Array.isArray(p.uv_next) && p.uv_next.length === 4 ? p.uv_next : own;
-          const place = (attribute, [u, v, w, h]) => attribute.setXYZW(i, u, group.flipY ? 1 - v - h : v, w, h);
-          place(fx.aCell, own); place(fx.aCellNext, next);
-          const erosion = Array.isArray(p.erosion) && p.erosion.length === 2 ? p.erosion : null;
-          fx.aFx.setXYZW(i, Number(p.frame_blend ?? 0), erosion ? erosion[0] : 0, erosion ? erosion[1] : 1, erosion ? 1 : 0);
-          if (own[2] > 0 && own[3] > 0) aspect *= own[2] / own[3];
-        }
-        // Clear of the band its layer's sprites keep their own order in (SPRITE_ORDER_BAND).
-        object.position.set(p.position.x, p.position.y, group.layer === null ? p.position.z : Math.max(p.position.z ?? 0, group.layer / 1000 + 5e-4));
-        object.quaternion.copy(cameraQuaternion ?? identity);
-        object.rotateZ(p.rotation ?? 0);
-        object.scale.set(p.size * aspect, p.size, 1);
-        object.updateMatrix(); group.mesh.setMatrixAt(i, object.matrix);
-      }
-      group.mesh.count = particles.length; group.mesh.visible = particles.length > 0;
-      // Upload only the live instances, not the pooled capacity.
-      const matrix = group.mesh.instanceMatrix;matrix.clearUpdateRanges();matrix.addUpdateRange(0, particles.length * 16);matrix.needsUpdate = true;
-      if (fx) for (const name of ['aCell', 'aCellNext', 'aFx']) { const attribute = fx[name]; attribute.clearUpdateRanges(); attribute.addUpdateRange(0, particles.length * 4); attribute.needsUpdate = true; }
+  }
+  function groupFor(key, size) {
+    const group = groups.get(key);
+    if (group && group.capacity >= size) return group;
+    if (group) disposeGroup(group);
+    return createGroup(key, lookOf(key), capacityFor(size));
+  }
+  function farthestFirst(particles, from) {
+    particles.sort((a, b) => {
+      const da = (a.position.x-from.x)**2+(a.position.y-from.y)**2+(a.position.z-from.z)**2;
+      const db = (b.position.x-from.x)**2+(b.position.y-from.y)**2+(b.position.z-from.z)**2;
+      return db-da;
+    });
+  }
+  // Cells are top-left texture rects; a flipped image keeps its first row at the top (v from the bottom).
+  function setCell(attribute, i, [u, v, w, h], flipY) { attribute.setXYZW(i, u, flipY ? 1 - v - h : v, w, h); }
+  // One particle's cells and erosion; returns how much wider than high its cell is.
+  function setFx(group, i, p) {
+    const {aCell, aCellNext, aFx} = group.mesh.geometry.attributes;
+    const own = Array.isArray(p.uv) && p.uv.length === 4 ? p.uv : [0, 0, 1, 1];
+    const next = Array.isArray(p.uv_next) && p.uv_next.length === 4 ? p.uv_next : own;
+    setCell(aCell, i, own, group.flipY); setCell(aCellNext, i, next, group.flipY);
+    const erosion = Array.isArray(p.erosion) && p.erosion.length === 2 ? p.erosion : null;
+    aFx.setXYZW(i, Number(p.frame_blend ?? 0), erosion ? erosion[0] : 0, erosion ? erosion[1] : 1, erosion ? 1 : 0);
+    return own[2] > 0 && own[3] > 0 ? own[2] / own[3] : 1;
+  }
+  // Upload only the live instances, not the pooled capacity.
+  function upload(attribute, length) { attribute.clearUpdateRanges(); attribute.addUpdateRange(0, length); attribute.needsUpdate = true; }
+  function fill(group, particles, facing) {
+    const {mesh, layer} = group;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i], aspect = group.fx ? group.aspect * setFx(group, i, p) : group.aspect;
+      // Clear of the band its layer's sprites keep their own order in (SPRITE_ORDER_BAND).
+      object.position.set(p.position.x, p.position.y, layer === null ? p.position.z : Math.max(p.position.z ?? 0, layer / 1000 + 5e-4));
+      object.quaternion.copy(facing);
+      object.rotateZ(p.rotation ?? 0);
+      object.scale.set(p.size * aspect, p.size, 1);
+      object.updateMatrix(); mesh.setMatrixAt(i, object.matrix);
     }
+    mesh.count = particles.length; mesh.visible = particles.length > 0;
+    upload(mesh.instanceMatrix, particles.length * 16);
+    if (group.fx) for (const name of FX_ATTRIBUTES) upload(mesh.geometry.attributes[name], particles.length * 4);
+  }
+  // Hides the groups this frame has nothing for, and lets go of those that stay empty.
+  function retireIdle() {
     for (const [key, group] of groups) {
       const list=pending.get(key);
       if(!list?.length){
@@ -245,6 +250,24 @@ export function createParticleRenderer(THREE, scene, { imageTexture = null } = {
       // Scratch capacity can be reused, but samples from the previous world must not stay alive.
       if(list)list.length=0;
     }
+  }
+
+  // `placeOf` gives a particle's place among what else is drawn (shared/picture-list.mjs); `flat` is a frame without a
+  // 3D camera, whose places stand on the layers of its sprites.
+  function draw(samples = [], camera = null, placeOf = particle => particle.additive === true ? .5 : 0, flat = false) {
+    if (disposed) return;
+    collect(samples, placeOf, flat);
+    compactPool();
+    for (const [key, particles] of pending) {
+      if(!particles.length)continue;
+      const group = groupFor(key, particles.length);
+      if (!group.additive && camera?.position) farthestFirst(particles, camera.position);
+      group.idleFrames=0;
+      // The fainter first, without reaching the next place.
+      group.mesh.renderOrder=placeOf(particles[0])+group.alphaBin*1e-9;
+      fill(group, particles, camera?.quaternion ?? identity);
+    }
+    retireIdle();
   }
 
   return {

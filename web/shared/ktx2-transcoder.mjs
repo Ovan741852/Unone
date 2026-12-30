@@ -38,7 +38,7 @@ export function createKtx2Transcoder({ WorkerClass = globalThis.Worker, workerUr
 
 
 let sharedTranscoder = null;
-/** What the image broker needs (asset-encoding.js installKtx2Images): loading, and the bytes a size will upload. */
+/** What the image broker needs (image-broker.js installKtx2Images): loading, and the bytes a size will upload. */
 export const KTX2_IMAGE_SUPPORT = Object.freeze({
   load: (url, options) => loadKtx2Image(url, { ...options, transcoder: (sharedTranscoder ??= createKtx2Transcoder()) }),
   uploadBytes: (width, height) => ktx2UploadBytes(width, height, ktx2TargetFor(width, height, ktx2SupportedTargets())),

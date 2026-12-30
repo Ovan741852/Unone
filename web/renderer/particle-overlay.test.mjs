@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import {createParticleOverlay} from './particle-overlay.js';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 import {ParticleRows,placeParticles} from '../shared/particle-rows.mjs';
 
 // The real pass and real Three objects; what its shader paints is looked at in a browser.

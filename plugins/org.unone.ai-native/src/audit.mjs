@@ -79,8 +79,8 @@ export function validateShape(report) {
   return report;
 }
 
-export async function evaluate(report, root) {
-  validateShape(report);
+// Reads each referenced file once, within one budget, and refuses one that changed since it was measured.
+function createVerifier(root) {
   const cache = new Map(); let totalBytes = 0;
   async function verify(ref, field) {
     if (!cache.has(ref.path)) {
@@ -93,26 +93,38 @@ export async function evaluate(report, root) {
     if (file.sha256 !== ref.sha256) throw new AuditError('AUDIT_EVIDENCE_STALE', field, 'The file differs from the version this audit measured.', ref.sha256, { path: ref.path, sha256: file.sha256 }, 'Rerun the original probe and review affected answers. Do not merely replace the hash to make old evidence appear current.');
     return file;
   }
-  for (const [i,s] of report.subject.entries()) await verify(s, `$.subject[${i}]`);
-  const runs = new Map();
-  for (const [i,e] of report.evidence.entries()) {
-    const f = `$.evidence[${i}]`, file = await verify(e, f);
-    if (!file.content.includes(e.quote)) throw new AuditError('AUDIT_QUOTE_NOT_FOUND', `${f}.quote`, 'The claimed excerpt is absent from the referenced artifact.', 'exact excerpt in artifact', { path: e.path, evidenceId: e.id }, 'Use a short verbatim excerpt from the actual output; put interpretation in the answer, not in the quote.');
-    if (e.kind !== 'execution') continue;
-    let run;
-    try { run = JSON.parse(file.content); } catch { invalid(f, 'Execution evidence must be a recorded probe, not source code or prose.', RUN_SCHEMA, e.path, 'Run scripts/record-probe.mjs on a reviewed, isolated probe and reference its JSON capture.'); }
-    if (!object(run) || run.schema !== RUN_SCHEMA) invalid(f, 'Invalid execution capture schema.', RUN_SCHEMA, run?.schema, 'Capture the probe with the provided recorder.');
-    oneOf(run.mode, ['fixture','local','live'], `${f}.mode`); stringList(run.limitations, `${f}.limitations`);
-    if (!Number.isFinite(run.durationMs) || run.durationMs < 0 || typeof run.stdout !== 'string' || typeof run.stderr !== 'string' || !Number.isFinite(Date.parse(run.startedAt))) invalid(f, 'Execution capture lacks measured output, time or environment.', 'recorder output', e.path, 'Recapture the probe; do not hand-author successful execution evidence.');
-    if (!Array.isArray(run.command) || !run.command.length || typeof run.node !== 'string' || typeof run.platform !== 'string' || typeof run.timedOut !== 'boolean' || !(run.exitCode === null || Number.isInteger(run.exitCode))) invalid(f, 'Execution capture metadata is incomplete.', 'command, environment, exit code and timeout state', e.path, 'Use the unchanged recorder output.');
-    if (typeof run.outputTruncated !== 'boolean' || typeof run.sourceChanged !== 'boolean' || run.sourceChanged) invalid(f, 'Source changed during capture or capture integrity state is missing.', 'stable source and explicit truncation state', e.path, 'Rerun the reviewed probe against an unchanged source snapshot.');
-    list(run.subject, `${f}.subject`, 64, 1);
-    run.subject.forEach((s,j) => fileRef(s, `${f}.subject[${j}]`));
-    if (new Set(run.subject.map(s=>s.path)).size !== run.subject.length) invalid(f, 'Duplicate capture source paths.', 'unique paths', e.path, 'Recapture with each --subject once.');
-    if (fingerprint(run.subject) !== fingerprint(report.subject)) throw new AuditError('AUDIT_RUN_TARGET_MISMATCH', f, 'The execution capture measured a different source selection/version.', fingerprint(report.subject), fingerprint(run.subject), 'Use a capture for exactly this target snapshot, or create a separate explicitly scoped audit.');
-    fileRef(run.probe, `${f}.probe`); await verify(run.probe, `${f}.probe`);
-    runs.set(e.id, run);
-  }
+  return { verify, checked: () => ({ checkedFiles: cache.size, bytesRead: totalBytes }) };
+}
+
+// An execution capture: made by the recorder, complete, and of exactly the source this report is about.
+function readRun(file, e, f, report) {
+  let run;
+  try { run = JSON.parse(file.content); } catch { invalid(f, 'Execution evidence must be a recorded probe, not source code or prose.', RUN_SCHEMA, e.path, 'Run scripts/record-probe.mjs on a reviewed, isolated probe and reference its JSON capture.'); }
+  if (!object(run) || run.schema !== RUN_SCHEMA) invalid(f, 'Invalid execution capture schema.', RUN_SCHEMA, run?.schema, 'Capture the probe with the provided recorder.');
+  oneOf(run.mode, ['fixture','local','live'], `${f}.mode`); stringList(run.limitations, `${f}.limitations`);
+  if (!Number.isFinite(run.durationMs) || run.durationMs < 0 || typeof run.stdout !== 'string' || typeof run.stderr !== 'string' || !Number.isFinite(Date.parse(run.startedAt))) invalid(f, 'Execution capture lacks measured output, time or environment.', 'recorder output', e.path, 'Recapture the probe; do not hand-author successful execution evidence.');
+  if (!Array.isArray(run.command) || !run.command.length || typeof run.node !== 'string' || typeof run.platform !== 'string' || typeof run.timedOut !== 'boolean' || !(run.exitCode === null || Number.isInteger(run.exitCode))) invalid(f, 'Execution capture metadata is incomplete.', 'command, environment, exit code and timeout state', e.path, 'Use the unchanged recorder output.');
+  if (typeof run.outputTruncated !== 'boolean' || typeof run.sourceChanged !== 'boolean' || run.sourceChanged) invalid(f, 'Source changed during capture or capture integrity state is missing.', 'stable source and explicit truncation state', e.path, 'Rerun the reviewed probe against an unchanged source snapshot.');
+  list(run.subject, `${f}.subject`, 64, 1);
+  run.subject.forEach((s,j) => fileRef(s, `${f}.subject[${j}]`));
+  if (new Set(run.subject.map(s=>s.path)).size !== run.subject.length) invalid(f, 'Duplicate capture source paths.', 'unique paths', e.path, 'Recapture with each --subject once.');
+  if (fingerprint(run.subject) !== fingerprint(report.subject)) throw new AuditError('AUDIT_RUN_TARGET_MISMATCH', f, 'The execution capture measured a different source selection/version.', fingerprint(report.subject), fingerprint(run.subject), 'Use a capture for exactly this target snapshot, or create a separate explicitly scoped audit.');
+  return run;
+}
+
+// The rating a criterion's evidence supports: what was claimed, held down where the evidence does not reach.
+function acceptedRating(criterion, check, refs, { executed, successful }) {
+  let accepted = check.rating; const caps = [];
+  function cap(max, reason) { if (accepted > max) { accepted = max; caps.push(reason); } }
+  if (check.access !== 'public') cap(2, '需要源碼或內部入口協助，不能算獨立公開契約使用。');
+  if (refs.every(e => e.kind === 'source' || e.kind === 'observation')) cap(2, '只有源碼／審查者觀察，缺少可發現的契約或執行證據。');
+  if (criterion.runtime && !executed) cap(1, '此題要求實際操作；文件與源碼不是執行證據。');
+  if (!executed) cap(3, '最高分需要完成任務的執行證據，不只文件描述。');
+  if (executed && !successful && check.rating > 0) cap(1, '引用的探針沒有完整成功的執行；仍可作為失敗證據。');
+  return { accepted, caps };
+}
+
+function score(report, runs) {
   const evidence = new Map(report.evidence.map(e => [e.id,e]));
   let earned = 0, assessed = 0, unknown = 0, runtimeWeight = 0, publicRuntimeWeight = 0;
   const dimensions = CHECKS.map(criterion => {
@@ -124,16 +136,27 @@ export async function evaluate(report, root) {
     const successful = check.evidence.some(id=>runs.has(id) && runs.get(id).exitCode === 0 && !runs.get(id).timedOut && !runs.get(id).outputTruncated);
     if (executed) runtimeWeight += criterion.weight;
     if (executed && check.access === 'public') publicRuntimeWeight += criterion.weight;
-    let accepted = check.rating; const caps = [];
-    function cap(max, reason) { if (accepted > max) { accepted = max; caps.push(reason); } }
-    if (check.access !== 'public') cap(2, '需要源碼或內部入口協助，不能算獨立公開契約使用。');
-    if (refs.every(e => e.kind === 'source' || e.kind === 'observation')) cap(2, '只有源碼／審查者觀察，缺少可發現的契約或執行證據。');
-    if (criterion.runtime && !executed) cap(1, '此題要求實際操作；文件與源碼不是執行證據。');
-    if (!executed) cap(3, '最高分需要完成任務的執行證據，不只文件描述。');
-    if (executed && !successful && check.rating > 0) cap(1, '引用的探針沒有完整成功的執行；仍可作為失敗證據。');
+    const { accepted, caps } = acceptedRating(criterion, check, refs, { executed, successful });
     const points = criterion.weight * accepted / 4; earned += points;
     return { ...criterion, status: accepted >= 3 ? 'verified' : accepted > 0 ? 'partial' : 'failed', claimedStatus: check.status, claimed: check.rating, accepted, points, caps, answer: check.answer, nextAction: check.nextAction };
   });
+  return { dimensions, earned, assessed, unknown, runtimeWeight, publicRuntimeWeight };
+}
+
+export async function evaluate(report, root) {
+  validateShape(report);
+  const { verify, checked } = createVerifier(root);
+  for (const [i,s] of report.subject.entries()) await verify(s, `$.subject[${i}]`);
+  const runs = new Map();
+  for (const [i,e] of report.evidence.entries()) {
+    const f = `$.evidence[${i}]`, file = await verify(e, f);
+    if (!file.content.includes(e.quote)) throw new AuditError('AUDIT_QUOTE_NOT_FOUND', `${f}.quote`, 'The claimed excerpt is absent from the referenced artifact.', 'exact excerpt in artifact', { path: e.path, evidenceId: e.id }, 'Use a short verbatim excerpt from the actual output; put interpretation in the answer, not in the quote.');
+    if (e.kind !== 'execution') continue;
+    const run = readRun(file, e, f, report);
+    fileRef(run.probe, `${f}.probe`); await verify(run.probe, `${f}.probe`);
+    runs.set(e.id, run);
+  }
+  const { dimensions, earned, assessed, unknown, runtimeWeight, publicRuntimeWeight } = score(report, runs);
   const round = n=>Math.round(n*100)/100;
   const critical = dimensions.filter(d=>d.critical);
   const blockers = critical.filter(d=>d.accepted !== null && d.accepted < 3).map(d=>d.id);
@@ -147,7 +170,7 @@ export async function evaluate(report, root) {
     possibleRange: [round(earned), round(earned + unknown)],
     coveragePercent: assessed, executionCoveragePercent: runtimeWeight, publicExecutionCoveragePercent: publicRuntimeWeight,
     gate, blockers, unverifiedCritical: missing, dimensions,
-    evidenceIntegrity: { checkedFiles: cache.size, bytesRead: totalBytes, hashAndExcerptVerified: true, semanticClaimsIndependentlyProven: false },
+    evidenceIntegrity: { ...checked(), hashAndExcerptVerified: true, semanticClaimsIndependentlyProven: false },
     executionScopes: [...new Set([...runs.values()].map(r=>r.mode))],
     limitations: [...new Set([...report.trial.limitations, ...[...runs.values()].flatMap(r=>r.limitations), '相同 rubric 可比較，但評測者判斷、任務與環境會影響分數；一次 subagent 盲測不是統計結果。'])],
     issues: report.issues,

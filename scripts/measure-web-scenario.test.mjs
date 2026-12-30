@@ -2,8 +2,10 @@
 // OS process memory parsing and the round/trend bookkeeping, driven against a fake page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SCENARIO_SCHEMA,parseScenario,usesTouch,keyFields,flattenMemory,flattenHeap,flattenProcesses,windowsMemoryScript,parseWindowsMemory,parseProcStatus,readProcessMemory,trend,phaseTrends,columns,runScenario,distributionOf,frameWindowMetrics,splitLongTasks,frameSource,flattenFrames,profileWindowSummary,measureBlank,probeTouch,cpuTimes,hostCpuBusy,BLANK_PATH,BLANK_HTML} from './measure-web-scenario.mjs';
-import {parseArgs,scenarioSummary,scenarioConsole} from './measure-web-export.mjs';
+import {SCENARIO_SCHEMA,parseScenario,usesTouch,keyFields,flattenMemory,flattenHeap,flattenProcesses,windowsMemoryScript,parseWindowsMemory,parseProcStatus,readProcessMemory,trend,phaseTrends,columns,runScenario} from './measure-web-scenario.mjs';
+import {distributionOf,frameWindowMetrics,splitLongTasks,frameSource,flattenFrames,profileWindowSummary,measureBlank,probeTouch,cpuTimes,hostCpuBusy,BLANK_PATH,BLANK_HTML} from './measure-web-frames.mjs';
+import {parseArgs} from './measure-web-options.mjs';
+import {scenarioSummary,scenarioConsole} from './measure-web-report.mjs';
 
 const roundTrip={schema:SCENARIO_SCHEMA,name:'city-tech-bag',start_mark:'city.interactive',
  phases:[{name:'menus',warmup_rounds:1,rounds:4,steps:[{key:'KeyT'},{wait_mark:'tech.interactive'},{key:'KeyB'},{wait_mark:'bag.interactive'},{key:'Escape'},{wait_mark:'city.interactive'}]}]};

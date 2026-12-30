@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 import {createWorldAssets} from './world-assets.js';
 import {createWorldSprites} from './world-sprites.js';
 

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import {createGpuUi} from './ui-gpu.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 
 // Actual presenter/Three objects, with no GPU, DOM, raster-quality or GC claim.
 async function fixture({maxTextureSize=8,uiTextAtlasSize,bufferSize=64,atlasNow}={}){

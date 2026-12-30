@@ -230,22 +230,6 @@ function spriteEntitiesFor(snapshot) {
     .sort(compareSpriteEntities);
 }
 
-function spriteVerticesFor(snapshot, aspect, predicate = () => true) {
-  const world = worldOf(snapshot);
-  const vertices = [];
-  for (const entity of spriteEntitiesFor(snapshot)) {
-    if (!predicate(entity)) continue;
-    const corners = worldSpriteCorners(entity).map((point) => worldToView(point, world.camera, aspect));
-    const clipCorners = corners.map((point) => ({ x: point.x / 50 - 1, y: point.y / 50 - 1 }));
-    const color = colorFor(entity);
-    for (const index of [0, 1, 2, 0, 2, 3]) {
-      const point = clipCorners[index];
-      vertices.push(point.x, point.y, ...color);
-    }
-  }
-  return new Float32Array(vertices);
-}
-
 export function texturedSpriteVertices(entity, world, aspect) {
   const corners = worldSpriteCorners(entity).map((point) => worldToView(point, world.camera, aspect));
   const clipCorners = corners.map((point) => ({ x: point.x / 50 - 1, y: point.y / 50 - 1 }));
@@ -372,28 +356,7 @@ function verticesFor3d(world) {
   return new Float32Array(vertices);
 }
 
-export async function createWebGpuRenderer(canvas, options = {}) {
-  if (!navigator.gpu) throw new Error("WebGPU is not available in this browser");
-  const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) throw new Error("WebGPU adapter is not available");
-  const device = await adapter.requestDevice();
-  const context = canvas.getContext("webgpu");
-  if (!context) throw new Error("WebGPU canvas context is not available");
-
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  const resize = () => {
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
-    const height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    context.configure({ device, format, alphaMode: "opaque" });
-  };
-  resize();
-  window.addEventListener("resize", resize);
-
+function createColorPipeline(device, format) {
   const colorShader = device.createShaderModule({ code: `
     struct VertexOut { @builtin(position) position: vec4f, @location(0) color: vec4f }
     @vertex fn vs(@location(0) position: vec2f, @location(1) color: vec4f) -> VertexOut {
@@ -401,7 +364,7 @@ export async function createWebGpuRenderer(canvas, options = {}) {
     }
     @fragment fn fs(@location(0) color: vec4f) -> @location(0) vec4f { return color; }
   ` });
-  const colorPipeline = device.createRenderPipeline({
+  return device.createRenderPipeline({
     layout: "auto",
     vertex: {
       module: colorShader,
@@ -414,7 +377,9 @@ export async function createWebGpuRenderer(canvas, options = {}) {
     fragment: { module: colorShader, entryPoint: "fs", targets: [{ format }] },
     primitive: { topology: "triangle-list" },
   });
+}
 
+function createSpritePipeline(device, format) {
   const textureShader = device.createShaderModule({ code: `
     struct VertexOut {
       @builtin(position) position: vec4f,
@@ -438,7 +403,7 @@ export async function createWebGpuRenderer(canvas, options = {}) {
       return textureSample(spriteTexture, spriteSampler, input.uv) * input.tint;
     }
   ` });
-  const texturePipeline = device.createRenderPipeline({
+  return device.createRenderPipeline({
     layout: "auto",
     vertex: {
       module: textureShader,
@@ -455,17 +420,20 @@ export async function createWebGpuRenderer(canvas, options = {}) {
     } }] },
     primitive: { topology: "triangle-list" },
   });
-  const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
-  const textureRecords = new Map();
-  const assetManifestOf = options.getAssetManifest ?? (() => options.assetManifest ?? null);
+}
 
-  function ensureTexture(asset) {
+/** The pictures the sprites draw, each loaded the first time a sprite shows it. */
+function createPictures({ device, pipeline, loadAssetUrl }) {
+  const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
+  const records = new Map();
+
+  function ensure(asset) {
     const assetId = String(asset?.id ?? "");
-    if (!assetId || typeof options.loadAssetUrl !== "function") return null;
-    const existing = textureRecords.get(assetId);
+    if (!assetId || typeof loadAssetUrl !== "function") return null;
+    const existing = records.get(assetId);
     if (existing) return existing;
     const record = { state: "loading", texture: null, bindGroup: null, error: null };
-    record.promise = options.loadAssetUrl(asset)
+    record.promise = loadAssetUrl(asset)
       .then((url) => fetch(url))
       .then((response) => {
         if (!response.ok) throw new Error(`texture request failed: ${response.status}`);
@@ -486,7 +454,7 @@ export async function createWebGpuRenderer(canvas, options = {}) {
         bitmap.close();
         record.texture = texture;
         record.bindGroup = device.createBindGroup({
-          layout: texturePipeline.getBindGroupLayout(0),
+          layout: pipeline.getBindGroupLayout(0),
           entries: [
             { binding: 0, resource: texture.createView() },
             { binding: 1, resource: sampler },
@@ -498,36 +466,87 @@ export async function createWebGpuRenderer(canvas, options = {}) {
         record.state = "error";
         record.error = error;
       });
-    textureRecords.set(assetId, record);
+    records.set(assetId, record);
     return record;
   }
 
-  let vertexBuffer = null;
-  let vertexCapacity = 0;
+  return {
+    ensure,
+    clear() {
+      for (const record of records.values()) record.texture?.destroy();
+      records.clear();
+    },
+  };
+}
+
+/** A vertex buffer that is replaced when its vertices no longer fit. */
+function createVertexBuffer(device, sizeFor) {
+  let buffer = null;
+  let size = 0;
+  return {
+    write(data) {
+      if (!buffer || data.byteLength > size) {
+        buffer?.destroy();
+        size = sizeFor(data.byteLength);
+        buffer = device.createBuffer({ size, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
+      device.queue.writeBuffer(buffer, 0, data);
+      return buffer;
+    },
+    destroy() { buffer?.destroy(); },
+  };
+}
+
+const nextPowerOfTwo = (bytes) => Math.max(4, 2 ** Math.ceil(Math.log2(Math.max(4, bytes))));
+const spriteBytes = (bytes) => Math.max(32, bytes);
+
+export async function createWebGpuRenderer(canvas, options = {}) {
+  if (!navigator.gpu) throw new Error("WebGPU is not available in this browser");
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error("WebGPU adapter is not available");
+  const device = await adapter.requestDevice();
+  const context = canvas.getContext("webgpu");
+  if (!context) throw new Error("WebGPU canvas context is not available");
+
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  const resize = () => {
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
+    const height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    context.configure({ device, format, alphaMode: "opaque" });
+  };
+  resize();
+  window.addEventListener("resize", resize);
+
+  const colorPipeline = createColorPipeline(device, format);
+  const spritePipeline = createSpritePipeline(device, format);
+  const pictures = createPictures({ device, pipeline: spritePipeline, loadAssetUrl: options.loadAssetUrl });
+  const colorBuffer = createVertexBuffer(device, nextPowerOfTwo);
   const spriteBuffers = new Map();
+  const assetManifestOf = options.getAssetManifest ?? (() => options.assetManifest ?? null);
+
+  function picturesOf(snapshot) {
+    const specs = new Map((assetManifestOf()?.assets ?? []).map((asset) => [String(asset.id), asset]));
+    const shown = new Map();
+    for (const entity of spriteEntitiesFor(snapshot)) {
+      const asset = specs.get(String(entity.sprite.asset ?? ""));
+      shown.set(entity.id, asset ? pictures.ensure(asset) : null);
+    }
+    return shown;
+  }
+
   const draw = (snapshot) => {
     rejectUnsupportedHeightfields(snapshot, 'webgpu-raw');
     assertProjectedBackend(snapshot, 'webgpu-raw');
     resize();
     const aspect = aspectOf(canvas);
-    const manifest = assetManifestOf();
-    const specs = new Map((manifest?.assets ?? []).map((asset) => [String(asset.id), asset]));
-    const textureEntities = new Map();
-    for (const entity of spriteEntitiesFor(snapshot)) {
-      const asset = specs.get(String(entity.sprite.asset ?? ""));
-      const record = asset ? ensureTexture(asset) : null;
-      textureEntities.set(entity.id, record);
-    }
+    const shown = picturesOf(snapshot);
     const data = verticesFor(snapshot, aspect, { ...options, suppress2dSprites: true });
-    if (data.length > 0 && (!vertexBuffer || data.byteLength > vertexCapacity)) {
-      vertexBuffer?.destroy();
-      vertexCapacity = Math.max(4, 2 ** Math.ceil(Math.log2(Math.max(4, data.byteLength))));
-      vertexBuffer = device.createBuffer({
-        size: vertexCapacity,
-        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-      });
-    }
-    if (data.length > 0) device.queue.writeBuffer(vertexBuffer, 0, data);
+    const vertices = data.length > 0 ? colorBuffer.write(data) : null;
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
@@ -537,37 +556,26 @@ export async function createWebGpuRenderer(canvas, options = {}) {
       }],
     });
     pass.setPipeline(colorPipeline);
-    if (data.length > 0) {
-      pass.setVertexBuffer(0, vertexBuffer);
+    if (vertices) {
+      pass.setVertexBuffer(0, vertices);
       pass.draw(data.length / 6);
     }
     for (const entity of spriteEntitiesFor(snapshot)) {
-      const record = textureEntities.get(entity.id);
-      if (!record || record.state !== "ready") continue;
-      const spriteData = texturedSpriteVertices(entity, worldOf(snapshot), aspect);
-      let spriteRecord = spriteBuffers.get(entity.id);
-      if (!spriteRecord || spriteRecord.size < spriteData.byteLength) {
-        spriteRecord?.buffer.destroy();
-        const buffer = device.createBuffer({
-          size: Math.max(32, spriteData.byteLength),
-          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-        });
-        spriteRecord = { buffer, size: Math.max(32, spriteData.byteLength) };
-        spriteBuffers.set(entity.id, spriteRecord);
-      }
-      device.queue.writeBuffer(spriteRecord.buffer, 0, spriteData);
-      pass.setPipeline(texturePipeline);
-      pass.setBindGroup(0, record.bindGroup);
-      pass.setVertexBuffer(0, spriteRecord.buffer);
+      const picture = shown.get(entity.id);
+      if (!picture || picture.state !== "ready") continue;
+      if (!spriteBuffers.has(entity.id)) spriteBuffers.set(entity.id, createVertexBuffer(device, spriteBytes));
+      const buffer = spriteBuffers.get(entity.id).write(texturedSpriteVertices(entity, worldOf(snapshot), aspect));
+      pass.setPipeline(spritePipeline);
+      pass.setBindGroup(0, picture.bindGroup);
+      pass.setVertexBuffer(0, buffer);
       pass.draw(6);
     }
     pass.end();
     device.queue.submit([encoder.finish()]);
   };
   const clearTextures = () => {
-    for (const record of textureRecords.values()) record.texture?.destroy();
-    textureRecords.clear();
-    for (const record of spriteBuffers.values()) record.buffer.destroy();
+    pictures.clear();
+    for (const buffer of spriteBuffers.values()) buffer.destroy();
     spriteBuffers.clear();
   };
   return { draw, clearTextures, usesGpuSprites: true };

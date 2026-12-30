@@ -192,7 +192,7 @@ fn replay_step(
         if let Some(tape) = data_assets {
             input.data_assets = Some(tape[tick].clone());
         }
-        if input.data_assets.is_none() && runtime.data().last_receipts().is_some() {
+        if input.data_assets.is_none() && runtime.data_assets().last_receipts().is_some() {
             return Err(error("DEFERRED_DATA_TAPE_MISSING", "Replay needs recorded data receipts on each tick"));
         }
         let result = runtime.tick_with_input(&input);

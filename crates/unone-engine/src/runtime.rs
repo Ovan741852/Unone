@@ -123,7 +123,7 @@ impl EngineRuntime {
     }
 
     /// On-demand data, for the host that reads it.
-    pub fn data(&self) -> DataHost<'_> {
+    pub fn data_assets(&self) -> DataHost<'_> {
         DataHost(self)
     }
 

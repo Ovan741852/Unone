@@ -6,7 +6,7 @@ import {createEnvironment} from './hdr.js';
 import {createInstanceRenderer} from './instances3d.js';
 import {createMeshEntityRenderer} from './mesh-entities.js';
 import {createGeometry3DRenderer} from './geometry3d.js';
-import {createFxRenderer} from './fx.js';
+import {createFxRenderer} from './fx-renderer.js';
 import {createDataTextures} from './data-textures.js';
 import {createWorldCurvature} from './world-curvature.js';
 import {createMeshCompiler} from './mesh-compile.js';

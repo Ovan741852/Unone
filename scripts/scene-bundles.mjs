@@ -32,15 +32,11 @@ export function sceneAdvice({scenes,bundles,loose=[]},pictures,size){
 // A phone's browser gives a page a few hundred MB for everything. Below this a scene's pictures are not what fills it.
 const HEAVY=64<<20;
 
-export function resolveScenes(input,manifest,files,header){
- record(input,'root',['version','bundles','scenes','start','loose','budget','packs']);
- check(input.packs===undefined||typeof input.packs==='boolean','packs must be a boolean');
- check(input.version===1,'expected version 1');
- const compare=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b));
- const assets=new Map(manifest.assets.map(a=>[a.id,a])),ids=[...assets.keys()].sort(compare);
- const bundles=Object.create(null),scenes=Object.create(null),groups=Object.create(null),data=[];
- const pictures=new Map(),kinds=new Map();
- const picture=asset=>inspectAuthoredImageDimensions(header(files[asset.source]));
+const byBytes=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b));
+
+// The assets a declaration may name, and the kind of each one it did name.
+function namedAssets(manifest){
+ const assets=new Map(manifest.assets.map(a=>[a.id,a])),ids=[...assets.keys()].sort(byBytes),kinds=new Map();
  function expand(entries,label){
   const result=new Set();
   for(const entry of list(entries,label)){
@@ -56,12 +52,11 @@ export function resolveScenes(input,manifest,files,header){
   }
   return [...result];
  }
- for(const name of Object.keys(record(input.bundles,'bundles')).sort(compare)){
-  const all=bundles[name]=expand(input.bundles[name],name);
-  groups[name]=all.filter(id=>kinds.get(id)!=='data');
- }
- const loose=expand(input.loose===undefined?[]:input.loose,'loose');
- for(const id of loose)check(kinds.get(id)!=='audio','loose audio '+id+' needs a named bundle. Only textures can be streamable');
+ return {assets,kinds,expand};
+}
+
+function readScenes(input,bundles){
+ const scenes=Object.create(null);
  const declared=record(input.scenes,'scenes'),held=new Set(),hints=new Set();
  function scene(name){check(typeof name==='string'&&name.length&&Object.hasOwn(declared,name),'unknown scene '+name);}
  scene(input.start);
@@ -73,15 +68,12 @@ export function resolveScenes(input,manifest,files,header){
   names.forEach(key=>held.add(key));fetch.forEach(key=>hints.add(key));
   next.forEach(scene);scenes[name]={bundles:names,next,...(fetch.length?{fetch}:{})};
  }
- const start=scenes[input.start],members=s=>[...new Set(s.bundles.flatMap(key=>bundles[key]))];
- const first=new Set(members(start)),image=id=>kinds.get(id)==='texture2d';
- // Old copies of scenes.luau already understand loose. Keep the author's singles separate for packing.
- const selectable=new Set(loose);
- for(const [name,ids] of Object.entries(bundles))if(hints.has(name)||!held.has(name)){
-  for(const id of ids)if(kinds.get(id)!=='audio')selectable.add(id);
- }
- const image_start=[...first].filter(image);
- const image_order=[...new Set([...image_start,...start.next.flatMap(name=>members(scenes[name]).filter(image))])];
+ return {scenes,held,hints};
+}
+
+// What the named assets need before the game runs: the size of every picture, and the data that can wait.
+function readNamed({assets,kinds},first,picture){
+ const data=[],pictures=new Map();
  const deferred=[];
  for(const [id,kind] of kinds){
   const asset=assets.get(id);
@@ -97,15 +89,11 @@ export function resolveScenes(input,manifest,files,header){
    pictures.set(id,d);
   }
  }
- // Every size, or the player reads the head of a file before it asks for the file itself.
- const raw={version:1,groups,startup:start.bundles,streamable:[...selectable].filter(image),dimensions:Object.fromEntries(pictures)};
- if(Object.hasOwn(input,'budget'))raw.budget=input.budget;
- const plan=validateImagePreloadPlan(raw,createAssetCatalog(manifest));
- const every=new Map(pictures);
- // KTX2 stays packed on the graphics card: one byte for a pixel in place of four.
- const weight=id=>{const d=every.get(id);return d?d.width*d.height*(d.format==='ktx2'?1:4):0;};
- // Vector pictures and others without a raster header cannot be in a bundle, so there is nothing to say about them.
- for(const a of assets.values())if(a.kind==='texture2d'&&!every.has(a.id)){let d=null;try{d=picture(a);}catch{}if(d)every.set(a.id,d);}
+ return {data,deferred,pictures};
+}
+
+// What each scene costs: file bytes by kind, and its pictures decoded.
+function weighScenes(scenes,members,{assets,kinds},{files,pictures,budget}){
  const report=Object.create(null);
  for(const [name,s] of Object.entries(scenes)){
   const bytes={texture2d:0,audio:0,data:0};
@@ -116,8 +104,45 @@ export function resolveScenes(input,manifest,files,header){
    if(d){entries++;decoded_bytes+=d.width*d.height*4;}
   }
   const row=report[name]={bytes,decoded_bytes,entries};
-  if(entries>plan.budget.max_entries||decoded_bytes>plan.budget.max_bytes)row.warning='SCENE_OVER_BUDGET: '+name+' exceeds the picture budget';
+  if(entries>budget.max_entries||decoded_bytes>budget.max_bytes)row.warning='SCENE_OVER_BUDGET: '+name+' exceeds the picture budget';
  }
+ return report;
+}
+
+export function resolveScenes(input,manifest,files,header){
+ record(input,'root',['version','bundles','scenes','start','loose','budget','packs']);
+ check(input.packs===undefined||typeof input.packs==='boolean','packs must be a boolean');
+ check(input.version===1,'expected version 1');
+ const named=namedAssets(manifest),{assets,kinds,expand}=named;
+ const bundles=Object.create(null),groups=Object.create(null);
+ const picture=asset=>inspectAuthoredImageDimensions(header(files[asset.source]));
+ for(const name of Object.keys(record(input.bundles,'bundles')).sort(byBytes)){
+  const all=bundles[name]=expand(input.bundles[name],name);
+  groups[name]=all.filter(id=>kinds.get(id)!=='data');
+ }
+ const loose=expand(input.loose===undefined?[]:input.loose,'loose');
+ for(const id of loose)check(kinds.get(id)!=='audio','loose audio '+id+' needs a named bundle. Only textures can be streamable');
+ const {scenes,held,hints}=readScenes(input,bundles);
+ const start=scenes[input.start],members=s=>[...new Set(s.bundles.flatMap(key=>bundles[key]))];
+ const first=new Set(members(start)),image=id=>kinds.get(id)==='texture2d';
+ // Old copies of scenes.luau already understand loose. Keep the author's singles separate for packing.
+ const selectable=new Set(loose);
+ for(const [name,ids] of Object.entries(bundles))if(hints.has(name)||!held.has(name)){
+  for(const id of ids)if(kinds.get(id)!=='audio')selectable.add(id);
+ }
+ const image_start=[...first].filter(image);
+ const image_order=[...new Set([...image_start,...start.next.flatMap(name=>members(scenes[name]).filter(image))])];
+ const {data,deferred,pictures}=readNamed(named,first,picture);
+ // Every size, or the player reads the head of a file before it asks for the file itself.
+ const raw={version:1,groups,startup:start.bundles,streamable:[...selectable].filter(image),dimensions:Object.fromEntries(pictures)};
+ if(Object.hasOwn(input,'budget'))raw.budget=input.budget;
+ const plan=validateImagePreloadPlan(raw,createAssetCatalog(manifest));
+ const every=new Map(pictures);
+ // KTX2 stays packed on the graphics card: one byte for a pixel in place of four.
+ const weight=id=>{const d=every.get(id);return d?d.width*d.height*(d.format==='ktx2'?1:4):0;};
+ // Vector pictures and others without a raster header cannot be in a bundle, so there is nothing to say about them.
+ for(const a of assets.values())if(a.kind==='texture2d'&&!every.has(a.id)){let d=null;try{d=picture(a);}catch{}if(d)every.set(a.id,d);}
+ const report=weighScenes(scenes,members,named,{files,pictures,budget:plan.budget});
  const declaration={version:1,start:input.start,scenes,bundles,loose:[...selectable],data,deferred};
  const result={plan:JSON.stringify(plan),declaration,report,advice:sceneAdvice(declaration,every,weight),image_start,image_order};
  if(input.packs!==false)result.packs=scenePacks(declaration,assets,files,image_start,loose,held,hints);

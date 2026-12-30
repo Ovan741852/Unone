@@ -58,26 +58,55 @@ function provideCounters(profiler,{renderer,projected,assets,raster}){
   profiler.provide('raster',raster.counters,'after');
 }
 
-/**
- * Three.js presentation adapter: which parts there are, the order of a frame, and what a host may ask for.
- *
- * WorldSnapshot is the only input. Ordinary 2D sprites become textured Three
- * planes; SVG/PNG/JPG/WebP bytes are decoded by the browser and uploaded to
- * the selected Three.js GPU backend. No Three.js object crosses into Rust.
- */
-export async function createThreeRenderer(canvas, options = {}) {
-  // From a game's own renderer: what this page can draw on is chosen in one place.
-  if(options.withoutGpu)return createSurfaceRenderer(canvas,options,{createThreeRenderer});
-  const wanted=readOptions(options);
+// Bloom and ambient occlusion as the host switches them; checked raster keeps both off.
+function createPostSwitches(bloom,options,{checked,fallback}){
+  // A canvas the browser only gave as a fallback starts without bloom; explicit render pipelines and checked raster keep what they ask for.
+  const post={bloom:fallback&&!checked?false:(options.bloom??false),ao:options.ao??false,postprocessing:options.postprocessing};
+  bloom?.setEnabled(post.bloom);bloom?.setAO(post.ao);
+  return {post,
+    setBloom(enabled){if(checked&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: Bloom must stay off');post.bloom=enabled;bloom?.setEnabled(enabled);},
+    setAO(enabled){if(checked&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: AO must stay off');post.ao=enabled;bloom?.setAO(enabled);},
+  };
+}
+
+// What is drawn into a frame after its world: the render pipeline's ui stage, then particles over the UI, the frame's
+// last pass, drawn by the host after its UI (drawOverlay). None of it is drawn until this frame's world is there.
+function createOverWorld(THREE,renderer,{available,...lent},{webgl,batched,uiTextAtlasSize,dataTextures}){
+  let worldSubmitted=false;
+  const shared={...lent,available:()=>worldSubmitted&&available()};
+  const batches=createUiImageBatchPrefix(THREE,renderer,{enabled:batched});
+  const ui=webgl?createGpuUi(THREE,renderer,{...shared,uiTextAtlasSize,dataTextures}):null;
+  const particles=webgl?createParticleOverlay(THREE,renderer,shared):null;
+  return {batches,ui,particles,
+    begin(){worldSubmitted=false;},
+    worldSubmitted(){worldSubmitted=true;},
+    drawParticles(snapshot,options){
+      const world=snapshot?.world??snapshot;
+      if(particles)return particles.draw(world,options);
+      if(particleLayers(world).overlay)throw Error('PARTICLE_OVERLAY_BACKEND_UNSUPPORTED: particles over the UI need the official WebGL renderer');
+      return {skipped:false,particles:0};
+    },
+    contextLost(){ui?.contextLost();particles?.contextLost();},
+    clear(){batches.clear();ui?.clear();particles?.clear();},
+    dispose(){batches.dispose();ui?.dispose();particles?.dispose();},
+  };
+}
+
+function reportImageFit(imageFit,cache){
+  const m=cache.metrics();
+  return imageFit.report(cache.owners(),{max_idle_bytes:m.policy.max_idle_bytes,in_use_bytes_estimate:m.pinned_bytes_estimate,idle_bytes_estimate:m.idle_bytes_estimate,entries:m.entries,evicted:m.evicted,reloaded:m.reloaded,reloaded_bytes_estimate:m.reloaded_bytes_estimate});
+}
+
+// Opens the graphics device and every part that draws with it, and ends them together: when the browser takes the context
+// away, when the scene's pictures go, and for good.
+async function openParts(canvas,options,wanted){
   const {THREE,renderer,backend,fallback,desynchronized}=await openThree(canvas,{webgpu:wanted.webgpu,kind:options.kind,antialias:wanted.antialias,
     desynchronized:wanted.desynchronized,threeModuleUrl:options.threeModuleUrl,surface:options.surface});
   const webgl=backend==='webgl';
   renderer.info.autoReset=false;
   const clearRecovery=webgl?installContextClearRecovery(THREE,renderer,canvas):null;
   const bloom=webgl?createBloom(THREE,renderer,options.postprocessing):null;
-  // A canvas the browser only gave as a fallback starts without bloom; explicit render pipelines and checked raster keep what they ask for.
-  const post={bloom:fallback&&!wanted.checked?false:(options.bloom??false),ao:options.ao??false,postprocessing:options.postprocessing};
-  bloom?.setEnabled(post.bloom);bloom?.setAO(post.ao);
+  const {post,setBloom,setAO}=createPostSwitches(bloom,options,{checked:wanted.checked,fallback});
   const passes=createRenderPasses(THREE,renderer,options.renderPasses??{});
   const effects=await createEffects(renderer.getContext?.(),options.getAssetManifest?.()?.assets??[],options.loadAssetUrl);
 
@@ -87,7 +116,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   const projected=createProjectedOutput(THREE,renderer,{textureFor:assets.texture,raster:wanted.raster.requested,material:wanted.material});
   const raster=createRasterState(THREE,renderer,canvas,{policy:wanted.raster,surface:{antialias:wanted.antialias,fallback,clearRecovery},projected,post,profile,
     onState:options.onRasterState,onLost:contextLost,
-    onRestoring(){projected.contextRestored();uiImageBatchPrefix.clear();},
+    onRestoring(){projected.contextRestored();over.batches.clear();},
     onRestored(){worldScene.sprites.contextRestored();options.onSurfaceChange?.(true);}});
   // Pictures on their way to the GPU, decoded off this thread.
   const stager=webgl&&typeof renderer.initTexture==='function'&&options.getImageAssets?createImageStager({maxSize:renderer.capabilities?.maxTextureSize,probe:()=>probeImageStage(renderer.getContext())}):null;
@@ -95,14 +124,9 @@ export async function createThreeRenderer(canvas, options = {}) {
     memory:options.instanceMemory,loadDataAssetUrl:options.loadDataAssetUrl,profile,
     sprites:{getAssetCatalog:options.getAssetCatalog,getImageAssets:options.getImageAssets,budget:options.spriteResourceBudget,
       preparing:compile=>bloom?bloom.withWorldPreparationTargets(compile):compile()}});
-  // The render pipeline's ui stage: game UI drawn into this frame after the world.
-  let worldSubmitted=false;
   const imageFit=createImageFit(THREE);
-  const afterWorld={available:()=>worldSubmitted&&raster.available(),textureCache:assets.cache,imageFit,stager,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog};
-  const uiImageBatchPrefix=createUiImageBatchPrefix(THREE,renderer,{enabled:webgl&&!wanted.checked&&!wanted.material});
-  const ui=webgl?createGpuUi(THREE,renderer,{...afterWorld,uiTextAtlasSize:options.uiTextAtlasSize,dataTextures:worldScene.dataTextures}):null;
-  // Particles over the UI: the frame's last pass, drawn by the host after its UI (drawOverlay).
-  const particleOverlay=webgl?createParticleOverlay(THREE,renderer,afterWorld):null;
+  const over=createOverWorld(THREE,renderer,{available:raster.available,textureCache:assets.cache,imageFit,stager,getImageAssets:options.getImageAssets,getAssetCatalog:options.getAssetCatalog},
+    {webgl,batched:webgl&&!wanted.checked&&!wanted.material,uiTextAtlasSize:options.uiTextAtlasSize,dataTextures:worldScene.dataTextures});
   const hooks=createPresentationHooks({THREE,scene:view.scene,renderer,backend,root:view.root,camera:view.camera,camera3d:view.camera3d});
   if(typeof options.beforeRender==='function')hooks.attach({beforeRender:options.beforeRender});
   if(options.profiler)provideCounters(options.profiler,{renderer,projected,assets,raster});
@@ -113,10 +137,32 @@ export async function createThreeRenderer(canvas, options = {}) {
     options.onSurfaceChange?.(false);
     const seen=new Set(),retire=value=>{if(value&&!seen.has(value)){seen.add(value);value.dispose();}};
     worldScene.contextLost(retire);assets.contextLost(retire);bloom?.contextLost(retire);
-    ui?.contextLost();particleOverlay?.contextLost();
-    projected.contextLost();uiImageBatchPrefix.clear();
+    over.contextLost();
+    projected.contextLost();over.batches.clear();
   }
 
+  function clearTextures(){
+    if(projected.frames)raster.startup?.invalidate();
+    projected.clear();over.clear();
+    worldScene.clear();assets.clear();
+  }
+
+  function dispose(keepSurface){
+    raster.dispose();projected.dispose();clearRecovery?.dispose();
+    over.dispose();stager?.close();
+    hooks.dispose();
+    passes.dispose();bloom?.dispose();
+    worldScene.dispose();clearTextures();
+    if(keepSurface&&webgl)resetForNextRenderer(renderer);
+    renderer.dispose?.();
+  }
+
+  return {THREE,renderer,backend,webgl,desynchronized,bloom,setBloom,setAO,passes,effects,profile,view,assets,projected,raster,stager,worldScene,imageFit,over,hooks,
+    clearTextures,dispose};
+}
+
+// The order of a frame: what one draw does with the parts, and what it answers when a part is not there yet.
+function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,projected,raster,worldScene,imageFit,over,hooks},options,wanted){
   const finish=(outcome,result)=>{profile?.outcome(outcome);return result;};
   const unavailable=()=>finish('skipped_raster_unavailable',DRAW_SKIPPED.raster_unavailable);
 
@@ -163,13 +209,13 @@ export async function createThreeRenderer(canvas, options = {}) {
       else if(bloom)bloom.draw(view.scene,camera,overlay,pipeline,world.camera3d?view.lookFrom:null);
       else plain();
     });
-    worldSubmitted=true;
+    over.worldSubmitted();
     const output=rect?null:bloom?.worldTarget(pipeline)??null;
     worldScene.prepareMeshPrograms(world,pipeline&&bloom?[output?null:bloom.postTarget,output]:[output]);
   }
 
   function draw(snapshot,drawOptions={}){
-    worldSubmitted=false;assets.begin();
+    over.begin();assets.begin();
     readFrame(snapshot);
     if(!raster.available())return unavailable();
     const {entries,visible,terrain}=readWorld(snapshot);
@@ -226,42 +272,36 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
 
-  function clearTextures(){
-    if(projected.frames)raster.startup?.invalidate();
-    projected.clear();uiImageBatchPrefix.clear();
-    ui?.clear();particleOverlay?.clear();
-    worldScene.clear();assets.clear();
-  }
+  return drawOrSkip;
+}
 
-  function dispose(keepSurface){
-    raster.dispose();projected.dispose();clearRecovery?.dispose();
-    uiImageBatchPrefix.dispose();ui?.dispose();particleOverlay?.dispose();stager?.close();
-    hooks.dispose();
-    passes.dispose();bloom?.dispose();
-    worldScene.dispose();clearTextures();
-    if(keepSurface&&webgl)resetForNextRenderer(renderer);
-    renderer.dispose?.();
-  }
+/**
+ * Three.js presentation adapter: which parts there are, the order of a frame, and what a host may ask for.
+ *
+ * WorldSnapshot is the only input. Ordinary 2D sprites become textured Three
+ * planes; SVG/PNG/JPG/WebP bytes are decoded by the browser and uploaded to
+ * the selected Three.js GPU backend. No Three.js object crosses into Rust.
+ */
+export async function createThreeRenderer(canvas, options = {}) {
+  // From a game's own renderer: what this page can draw on is chosen in one place.
+  if(options.withoutGpu)return createSurfaceRenderer(canvas,options,{createThreeRenderer});
+  const wanted=readOptions(options),parts=await openParts(canvas,options,wanted);
+  const {renderer,backend,webgl,desynchronized,bloom,effects,view,assets,projected,raster,stager,worldScene,imageFit,over,hooks}=parts;
 
   // Nobody has the renderer yet: what fails here also ends it.
   try{
     await hooks.open(options.onReady);
     if(wanted.checked){view.resize({});raster.validate();}
-  }catch(error){dispose();throw error;}
+  }catch(error){parts.dispose();throw error;}
 
   return {
-    draw:drawOrSkip,
+    draw:createFrame(parts,options,wanted),
     // Particles over the UI ("layer": "overlay"), after the host drew its UI into this frame.
-    drawOverlay(snapshot,options){
-      const world=snapshot?.world??snapshot;
-      if(particleOverlay)return particleOverlay.draw(world,options);
-      if(particleLayers(world).overlay)throw Error('PARTICLE_OVERLAY_BACKEND_UNSUPPORTED: particles over the UI need the official WebGL renderer');
-      return {skipped:false,particles:0};
-    },
+    drawOverlay:over.drawParticles,
     // Their images on the GPU before the first frame; without it they arrive one a frame.
-    overlayReady:effects=>particleOverlay?.ready(effects),
-    uiImageBatchPrefix,
-    ui,
+    overlayReady:effects=>over.particles?.ready(effects),
+    uiImageBatchPrefix:over.batches,
+    ui:over.ui,
     isPresentationAvailable:raster.available,
     // Calls listener when availability can change without a context event (a link-loss wait opened or closed).
     subscribePresentation:raster.subscribe,
@@ -274,24 +314,23 @@ export async function createThreeRenderer(canvas, options = {}) {
     },
     // What drawn frames asked for and do not have, by asset id: draw() says only that something is missing.
     images(){
-      const of=[worldScene.images(),particleOverlay?.images()??NO_IMAGES,assets.images()];
+      const of=[worldScene.images(),over.particles?.images()??NO_IMAGES,assets.images()];
       return {loading:of.flatMap(part=>part.loading),failed:of.flatMap(part=>part.failed)};
     },
-    clearTextures,
+    clearTextures:parts.clearTextures,
     attachPresentation:hooks.attach,
     // Whether hooks move the scene between publications, so that drawing the same one again shows something new.
     animates:()=>hooks.any,
     dispose({keepSurface=false}={}){
-      try{dispose(keepSurface);}
+      try{parts.dispose(keepSurface);}
       // Only the owner ending this canvas' lifetime can return its context, and only
       // after its listeners are gone: an intentional loss must never restart play.
       finally{if(!keepSurface&&options.releaseOnDispose&&webgl)releaseContext(renderer);}
     },
     usesGpuSprites:true,
-    setBloom(enabled){if(wanted.checked&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: Bloom must stay off');post.bloom=enabled;bloom?.setEnabled(enabled);},
-    setAO(enabled){if(wanted.checked&&enabled)throw Error('PROJECTED_RASTER_PROFILE_UNSUPPORTED: AO must stay off');post.ao=enabled;bloom?.setAO(enabled);},
+    setBloom:parts.setBloom,setAO:parts.setAO,
     resetMeasurements:()=>bloom?.resetMeasurements(),
-    imageFit:{start:imageFit.start,stop:imageFit.stop,report(){const m=assets.cache.metrics();return imageFit.report(assets.cache.owners(),{max_idle_bytes:m.policy.max_idle_bytes,in_use_bytes_estimate:m.pinned_bytes_estimate,idle_bytes_estimate:m.idle_bytes_estimate,entries:m.entries,evicted:m.evicted,reloaded:m.reloaded,reloaded_bytes_estimate:m.reloaded_bytes_estimate});}},
+    imageFit:{start:imageFit.start,stop:imageFit.stop,report:()=>reportImageFit(imageFit,assets.cache)},
     implementation:'three.js',
     backend,
     // The drawing buffer's pixel ratio. The player keeps it in step with the browser's (capped
@@ -299,8 +338,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     pixelRatio:()=>renderer.getPixelRatio(),
     setPixelRatio:ratio=>renderer.setPixelRatio(ratio),
     metrics:()=>({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronized,backend),...assets.metrics(),raster:raster.metrics(),
-      ui_image_batches:uiImageBatchPrefix.metrics(),link_loss:raster.linkLoss.metrics(),...worldScene.metrics(),...projected.metrics(),
+      ui_image_batches:over.batches.metrics(),link_loss:raster.linkLoss.metrics(),...worldScene.metrics(),...projected.metrics(),
       draw_calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,
-      particle_overlay:particleOverlay?.metrics()??{supported:false},effects:effects?.count??0,...bloom?.metrics()}),
+      particle_overlay:over.particles?.metrics()??{supported:false},effects:effects?.count??0,...bloom?.metrics()}),
   };
 }

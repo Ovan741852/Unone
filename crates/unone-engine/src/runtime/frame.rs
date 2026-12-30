@@ -46,6 +46,66 @@ impl Drop for FrameScopes {
 }
 
 impl FrameScopes {
+    /// Every cell is named, so a new one has to be placed: undone by a scope
+    /// when the frame fails, or left out with the reason.
+    fn begin(cells: &ApiState, script: &Script, data: Option<crate::data_assets::deferred::Tick>) -> Result<Self, String> {
+        let ApiState {
+            host_time,
+            input,
+            sprite_resources,
+            image_groups,
+            world,
+            // Its on-demand delivery is `data`.
+            data_assets: _,
+            // `abort_work` retires what a failed frame left in these.
+            spatial: _,
+            #[cfg(feature = "jobs")]
+                jobs: _,
+            // Not undone: what the game did here before it failed stays, as
+            // what it did to the world does.
+            random: _,
+            observations: _,
+            ui: _,
+            save_payload: _,
+            trace: _,
+            script_profile: _,
+            errors: _,
+            #[cfg(feature = "preview-tools")]
+                ui_churn: _,
+            #[cfg(feature = "preview-tools")]
+                debug_tools: _,
+            // Fixed after load, set by the host, or only nonzero inside a UI
+            // view callback.
+            ui_viewport: _,
+            runtime_packages: _,
+            pure_view: _,
+        } = cells;
+        let mut scopes = FrameScopes {
+            #[cfg(feature = "phase-profile")]
+            phase: None,
+            image_group: None,
+            sprite: None,
+            input: None,
+            host_time: None,
+            data,
+        };
+        scopes.host_time = Some(host_time::TimeScope::begin(host_time, "tick", cells.frame())?);
+        // Input becomes accepted execution only after every retryable host
+        // barrier has passed. A pending spatial/job result is not a failed
+        // physical-input execution and must leave the staged batch intact.
+        scopes.input = Some(InputTick::begin(input));
+        let receipts = input.borrow().pending_presentation().clone();
+        scopes.sprite = Some(sprite_resources::Tick::begin(sprite_resources, world, &receipts)?);
+        scopes.image_group = Some(crate::image_groups::Tick::begin(image_groups, &receipts.image_groups));
+        #[cfg(feature = "phase-profile")]
+        {
+            scopes.phase = phases::TickScope::begin(script.lua(), cells.frame() + 1);
+        }
+        #[cfg(not(feature = "phase-profile"))]
+        let _ = script;
+        Ok(scopes)
+    }
+
     /// Commits host time first: if that fails, nothing else commits.
     fn commit(&mut self) -> Result<(), String> {
         if let Some(scope) = self.host_time.take() {
@@ -86,15 +146,6 @@ impl<'a> Frame<'a> {
         data: Option<crate::data_assets::deferred::Tick>,
     ) -> Result<Self, Box<Diagnostic>> {
         let failed = |message: String| Box::new(script_diagnostic(paths, message));
-        let mut scopes = FrameScopes {
-            #[cfg(feature = "phase-profile")]
-            phase: None,
-            image_group: None,
-            sprite: None,
-            input: None,
-            host_time: None,
-            data,
-        };
         let frame = cells.frame();
         // External jobs may still be pending. Keep that preflight retryable
         // before activating the spatial update phase.
@@ -103,18 +154,7 @@ impl<'a> Frame<'a> {
             cells.jobs.borrow_mut().begin(frame).map_err(failed)?;
         }
         cells.spatial.borrow_mut().begin(frame).map_err(failed)?;
-        scopes.host_time = Some(host_time::TimeScope::begin(&cells.host_time, "tick", frame).map_err(failed)?);
-        // Input becomes accepted execution only after every retryable host
-        // barrier has passed. A pending spatial/job result is not a failed
-        // physical-input execution and must leave the staged batch intact.
-        scopes.input = Some(InputTick::begin(&cells.input));
-        let receipts = cells.input.borrow().pending_presentation().clone();
-        scopes.sprite = Some(sprite_resources::Tick::begin(&cells.sprite_resources, &cells.world, &receipts).map_err(failed)?);
-        scopes.image_group = Some(crate::image_groups::Tick::begin(&cells.image_groups, &receipts.image_groups));
-        #[cfg(feature = "phase-profile")]
-        {
-            scopes.phase = phases::TickScope::begin(script.lua(), frame + 1);
-        }
+        let scopes = FrameScopes::begin(cells, script, data).map_err(failed)?;
         Ok(Self { cells, script, systems, paths, scopes })
     }
 

@@ -64,19 +64,34 @@ pub(super) fn unload() {
     ENABLED.with(|enabled| enabled.set(false));
 }
 
+/// The sprite of an entity that is nothing else. Every field is named, so a new
+/// one has to be placed: a row carries it, or the entity is not in the rows.
 fn sprite<'a>(key: &str, entity: &'a EntitySnapshot) -> Option<&'a SpriteData> {
-    if entity.id != key
-        || entity.transform3d.is_some()
-        || entity.mesh3d.is_some()
-        || entity.rigidbody.is_some()
-        || entity.shader_material.is_some()
-        || !entity.sprite_uniforms.is_empty()
-        || entity.sprite_appearance.is_some()
-        || entity.animation.is_some()
-    {
-        return None;
-    }
-    entity.sprite.as_ref()
+    let EntitySnapshot {
+        id,
+        // In the row or its style.
+        name: _,
+        transform: _,
+        rotation: _,
+        scale: _,
+        sprite,
+        // What no row carries.
+        transform3d,
+        mesh3d,
+        rigidbody,
+        shader_material,
+        sprite_uniforms,
+        sprite_appearance,
+        animation,
+    } = entity;
+    let plain = transform3d.is_none()
+        && mesh3d.is_none()
+        && rigidbody.is_none()
+        && shader_material.is_none()
+        && sprite_uniforms.is_empty()
+        && sprite_appearance.is_none()
+        && animation.is_none();
+    sprite.as_ref().filter(|_| id == key && plain)
 }
 
 /// Only the uncommon remaining entities need the generic JSON encoder.

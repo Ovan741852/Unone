@@ -88,7 +88,7 @@ pub fn record(project_root: impl AsRef<Path>, frames: u64, seed: u64, input_sequ
             Err(diagnostic) => return EngineResult::failure(*diagnostic),
         };
         recorded.push(recorded_frame(index, &snapshot));
-        if let Some(receipts) = runtime.data().last_receipts() {
+        if let Some(receipts) = runtime.data_assets().last_receipts() {
             frame.data_assets = Some(receipts);
             recorded_input.resize_with(recorded_input.len().max(index as usize + 1), InputFrame::default);
             recorded_input[index as usize] = frame;
@@ -218,7 +218,7 @@ fn replay_frames(runtime: &mut EngineRuntime, baseline: &Recording) -> Result<Re
     let mut replay = Replay { first_divergent: None, differences: Vec::new(), omitted: 0, current_digest: String::new() };
     for index in 0..baseline.frames {
         let frame = baseline.input_sequence.get(index as usize).cloned().unwrap_or_default();
-        if runtime.data().last_receipts().is_some() && frame.data_assets.is_none() {
+        if runtime.data_assets().last_receipts().is_some() && frame.data_assets.is_none() {
             return Err(Box::new(Diagnostic::error(
                 "DEFERRED_DATA_TAPE_MISSING",
                 "Recording lacks data receipts",

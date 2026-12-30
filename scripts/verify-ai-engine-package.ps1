@@ -70,7 +70,11 @@ $requiredFiles = @(
     "scripts\profile-player.mjs",
     "scripts\compare-player.mjs",
     "scripts\measure-web-export.mjs",
+    "scripts\measure-web-options.mjs",
+    "scripts\measure-web-browser.mjs",
+    "scripts\measure-web-report.mjs",
     "scripts\measure-web-scenario.mjs",
+    "scripts\measure-web-frames.mjs",
     "scripts\web-bundle-trace.mjs",
     "scripts\compare-web-replay.mjs",
     "scripts\audit-web-bundle.mjs",
@@ -134,7 +138,7 @@ foreach ($helper in @(
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     throw "Node.js is required for behavioral parity. Install Node.js 22+ and rerun this verifier."
 }
-foreach ($tool in @('profile-player.mjs','compare-player.mjs','measure-web-export.mjs','measure-web-scenario.mjs','web-bundle-trace.mjs')) {
+foreach ($tool in @('profile-player.mjs','compare-player.mjs','measure-web-export.mjs','measure-web-options.mjs','measure-web-browser.mjs','measure-web-report.mjs','measure-web-scenario.mjs','measure-web-frames.mjs','web-bundle-trace.mjs')) {
     & node --check (Join-Path $packageRoot "scripts/$tool")
     if ($LASTEXITCODE -ne 0) { throw "Invalid packaged profiling tool: $tool" }
 }

@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 
 export const LIMITS={file:600,function:60,owner:600,open:0,scattered:0};
 /** The engine's code; what others wrote, games, tests and their fixtures are not measured. */
-const MEASURED=/^(?:crates\/[^/]+\/(?:src|build\.rs)|web|scripts|tools|packages|plugins)\b.*\.(?:rs|m?js)$/;
+const MEASURED=/^(?:crates\/[^/]+\/(?:src\/.*|build)|(?:web|scripts|tools|packages|plugins)\/.*)\.(?:rs|m?js)$/;
 const LEFT_OUT=/(?:^|\/)(?:vendor|fixtures|tests|benches|audits|node_modules|generated)\/|(?:^|[/_.-])tests?\.(?:rs|m?js)$|_tests\.rs$/;
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -116,7 +116,7 @@ const JS_FUNCTION=/\bfunction\s*\*?\s*(\w+)\s*\([^;]*?\)\s*\{|(?:^|[,{;}])[ \t]*
 const NOT_A_NAME=new Set(['if','for','while','switch','catch','with','return','function']);
 
 /** A function that only lists things: nothing is decided, repeated or changed in it. */
-const isTable=body=>!/\b(?:if|for|while|loop|match|switch|mut|let|var)\b/.test(body);
+const isTable=body=>!/\b(?:if|for|while|loop|match|switch|mut|let|var)\b|[-+*\/%&|^]=|[^=!<>]=(?![=>])/.test(body.replace(/\bconst\s+[\w$]+(?:\s*:[^=;]*)?\s*=/g,'').replace(/#\[[^\]]*\]/g,''));
 
 /** Functions with the lines of their own (those of a function inside it are not) and with all of them. */
 function functions(code,isRust){
@@ -133,12 +133,12 @@ function functions(code,isRust){
 /** The structs and inherent `impl` blocks of a Rust file. */
 function rustTypes(code,file){
   const types=blocks(code,/((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?\bstruct\s+(\w+)(<[^{;(]*?>)?[^{;(]*\{/g).map(({found,open,to})=>({file,name:found[2],
-    // Lent for a call, or a document whose fields are its format: neither keeps state.
-    keeps:!found[3]?.includes("'")&&!/\b(?:Serialize|Deserialize)\b/.test(found[1]),
+    // What is lent for a call keeps no state.
+    keeps:!found[3]?.includes("'"),
     fields:[...code.slice(open+1,to).matchAll(/(?:^|[,\n])\s*(?:#\[[^\]]*\]\s*)*(pub(?:\([^)]*\))?\s+)?(\w+)\s*:(?!:)/g)].map(field=>({open:Boolean(field[1]),name:field[2]}))}));
   // Enums and tuple structs hold no named fields, but an `impl` can be theirs.
   for(const [,name] of code.matchAll(/\b(?:enum\s+(\w+)|struct\s+(\w+)[^{;(]*\()/g).map(([,one,other])=>[null,one??other]))types.push({file,name,keeps:false,fields:[]});
-  const impls=blocks(code,/(?:^|\n)\s*(?:unsafe\s+)?impl(?:<[^{]*?>)?\s+(\w+)(?:<[^{]*?>)?\s*(?:where[^{]*)?\{/g).map(({found,from,open,to})=>({file,name:found[1],
+  const impls=blocks(code,/(?:^|\n)\s*(?:unsafe\s+)?impl(?:<[^{]*?>)?\s+(?:\w+::)*(\w+)(?:<[^{]*?>)?\s*(?:where[^{]*)?\{/g).map(({found,from,open,to})=>({file,name:found[1],
     lines:lines(code,from,to),changes:/\bfn\s+\w+(?:<[^>]*>)?\s*\(\s*&(?:'\w+\s+)?mut\s+self\b/.test(code.slice(open,to))}));
   return {types,impls};
 }
@@ -204,7 +204,7 @@ export function over(measured){
 }
 
 const EXCUSED=root+'scripts/code-structure.json';
-/** `{"<kind> <id>": {size, why}}`: what may be over its limit, and by how much. */
+/** `{"<kind> <id>": {size, why}}`: what may be over its limit, and how far; without a size it may grow. */
 export const excused=()=>JSON.parse(readFileSync(EXCUSED,'utf8'));
 
 /** What is wrong with `found`, all that is over its limit, given the excuses for it: one line each. */
@@ -213,13 +213,13 @@ export function complaints(found,excuses){
   for(const [name,size] of now){
     const limit=LIMITS[name.split(' ')[0]],excuse=excuses[name];
     if(!excuse)wrong.push(`${name}: ${size}, at most ${limit}`);
-    else if(size>excuse.size)wrong.push(`${name}: ${size}, more than the ${excuse.size} it is excused for`);
+    else if(size>(excuse.size??Infinity))wrong.push(`${name}: ${size}, more than the ${excuse.size} it is excused for`);
   }
   for(const [name,{size,why}] of Object.entries(excuses)){
     if(!why)wrong.push(`${name}: excused without a reason`);
     // Room to work in, but not enough to grow back.
     if(!now.has(name))wrong.push(`${name}: no longer over its limit; run node scripts/code-structure.mjs --lower`);
-    else if(now.get(name)<size*0.9)wrong.push(`${name}: ${now.get(name)}, excused for ${size}; run node scripts/code-structure.mjs --lower`);
+    else if(size&&now.get(name)<size*0.9)wrong.push(`${name}: ${now.get(name)}, excused for ${size}; run node scripts/code-structure.mjs --lower`);
   }
   return wrong;
 }
@@ -227,7 +227,7 @@ export function complaints(found,excuses){
 /** The excuses with today's sizes where those are smaller, without those no longer needed. */
 export function lowered(excuses,found){
   const now=new Map(found.map(({kind,id,size})=>[`${kind} ${id}`,size]));
-  return Object.fromEntries(Object.entries(excuses).filter(([name])=>now.has(name)).map(([name,excuse])=>[name,{...excuse,size:Math.min(excuse.size,now.get(name))}]));
+  return Object.fromEntries(Object.entries(excuses).filter(([name])=>now.has(name)).map(([name,excuse])=>[name,excuse.size?{...excuse,size:Math.min(excuse.size,now.get(name))}:excuse]));
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){

@@ -56,7 +56,7 @@ impl Game {
         let mut runtime = start_runtime(project, seed, Some(settings.window_size()), data)?;
         if let Some(mut read) = lazy {
             let shared = Rc::clone(&package);
-            runtime.data().set_reader(move |source| match shared.get(&format!("content/{source}")) {
+            runtime.data_assets().set_reader(move |source| match shared.get(&format!("content/{source}")) {
                 Ok(bytes) => Ok(bytes.to_vec()),
                 Err(_) => read(source),
             });

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,installPlayerAssetGroups} from './asset-encoding.js';
+import {createAssetCatalog,validateImagePreloadPlan} from './asset-encoding.js';
+import {createImageAssetBroker,installPlayerAssetGroups} from './image-broker.js';
 function fixture(options={}){
  const assets=['a','b','c'].map(id=>({id,source:id+'.png',kind:'texture2d',encoding:{decoder:'image',format:'png',mime:'image/png'}}));
  const catalog=createAssetCatalog({assets}),raw={version:1,groups:{one:['a','b'],two:['b','c'],empty:[]},startup:[],dimensions:Object.fromEntries(assets.map(a=>[a.id,{format:'png',width:2,height:2}])),budget:{max_bytes:48,max_entries:3},...options.plan};
@@ -99,7 +100,7 @@ test('prototype-sensitive asset IDs do not inherit absent authored dimension rec
 });
 
 test('actual metadata inspector rejects authored-dimension fast hits after disposal or cancellation',async()=>{
- const source=fs.readFileSync(new URL('./asset-encoding.js',import.meta.url),'utf8'),start=source.indexOf('function createImageMetadataInspector(');assert(start>=0);
+ const source=fs.readFileSync(new URL('./image-broker.js',import.meta.url),'utf8'),start=source.indexOf('function createImageMetadataInspector(');assert(start>=0);
  const make=vm.runInNewContext(source.slice(start)+'\ncreateImageMetadataInspector',{AbortController,imageDimensions:im=>({width:im.width,height:im.height,bytes:im.width*im.height*4}),abortImageError:()=>Object.assign(Error('IMAGE_ASSET_CANCELLED'),{name:'AbortError'})});
  let reads=0;const inspector=make({specFor:()=>({id:'a'}),entries:new Map(),dimensions:{a:{format:'png',width:2,height:2}},resolveAssetUrl:()=>{reads++;return'a.png';},inspectImage:()=>{reads++;},schedule:fn=>fn(),maxEntries:1});
  assert.equal((await inspector.inspect('a')).width,2);const cancelled=new AbortController();cancelled.abort();await assert.rejects(inspector.inspect('a',{signal:cancelled.signal}),{name:'AbortError'});

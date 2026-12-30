@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAssetCatalog,createImageAssetBroker,validateImagePreloadPlan,IMAGE_PRELOAD_PLAN_VERSION,IMAGE_PRELOAD_PLAN_MAX_BYTES} from './asset-encoding.js';
+import {createAssetCatalog,validateImagePreloadPlan,IMAGE_PRELOAD_PLAN_VERSION,IMAGE_PRELOAD_PLAN_MAX_BYTES} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 const asset=id=>({id,kind:'texture2d',source:id+'.png'});
 const catalog=(ids=['a','b','c'])=>createAssetCatalog({assets:ids.map(asset)});
 const plan=()=>({version:1,groups:{boot:['a','b'],later:['c']},startup:['boot']});

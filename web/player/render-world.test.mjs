@@ -176,6 +176,14 @@ test('multipass interpolation uses a single private buffer per draw, including e
  });
  reader.submit(false,f=>assert.equal(new Float32Array(reader.memory(f.world.instances3d.a))[0],3));
 });
+test('every field of an entity is passed on, or named here',()=>{
+ const source=readFileSync(new URL('../../crates/unone-engine/src/world/entity/observed.rs',import.meta.url),'utf8');
+ const fields=[...source.match(/pub struct EntitySnapshot \{([^}]*)\}/)[1].matchAll(/pub (\w+):/g)].map(([,name])=>name);
+ assert(fields.includes('sprite'));
+ const frames=make();frames.publish({world:{entities:{a:Object.fromEntries(fields.map(name=>[name,{}]))}}});
+ // Physics is the simulation's: nothing draws from it.
+ assert.deepEqual(fields.filter(name=>!Object.hasOwn(frames.current.world.entities.a,name)),['rigidbody'],'add it to entityFields in render-world.mjs');
+});
 test('entity sharing compares values, detects in-place mutation and does not cross sessions',()=>{
  const frames=make();
  const a={id:'a',transform3d:{position:[1,2,3]},sprite:{asset:'a'},private:1};

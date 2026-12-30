@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createImageAhead} from './image-ahead.mjs';
-import {createAssetCatalog,createImageAssetBroker,installPlayerAssetGroups} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker,installPlayerAssetGroups} from './image-broker.js';
 const settle=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
 const ids=Array.from({length:20},(_,i)=>'p'+i);
 function fixture(options={}){const asked=[];const ahead=createImageAhead({order:ids,reach:4,tasks:2,urlFor:async id=>id,load:async id=>{asked.push(id);if(options.fail?.has(id))throw Error('offline');return {id};},...options});return {ahead,asked};}

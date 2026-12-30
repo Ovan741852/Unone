@@ -304,12 +304,12 @@ impl EngineRuntime {
                 "Complete the pending tick before replacing its data receipts.",
             )));
         }
-        self.data().begin_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))
+        self.data_assets().begin_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))
     }
 
     /// A tick without a frame of its own takes the receipts still pending.
     pub(super) fn begin_pending_data(&self) -> Result<Option<crate::data_assets::deferred::Tick>, Box<Diagnostic>> {
-        self.data().begin_tick(self.cells.input.borrow().pending_data_assets.as_deref())
+        self.data_assets().begin_tick(self.cells.input.borrow().pending_data_assets.as_deref())
     }
 
     pub fn physical_input_report(&self) -> serde_json::Value {

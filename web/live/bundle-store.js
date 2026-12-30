@@ -115,6 +115,16 @@ function moduleJson(module) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+function beginVerification(module, spec) {
+  const specBytes = new TextEncoder().encode(JSON.stringify(spec));
+  const specPointer = module._unone_web_alloc(specBytes.byteLength);
+  module.HEAPU8.set(specBytes, specPointer);
+  if (module._unone_web_bundle_begin(specPointer, specBytes.byteLength) !== 0) {
+    const result = moduleJson(module);
+    throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verifier could not start", result.diagnostic?.explanation ?? result.error ?? JSON.stringify(result), result.diagnostic?.facts ?? result);
+  }
+}
+
 function feedChunk(module, chunk, bundleId = null) {
   const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
   const pointer = module._unone_web_alloc(bytes.byteLength);
@@ -125,15 +135,16 @@ function feedChunk(module, chunk, bundleId = null) {
   }
 }
 
+function finishVerification(module) {
+  if (module._unone_web_bundle_finish() !== 0) {
+    const result = moduleJson(module);
+    throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verification failed", result.diagnostic?.explanation ?? "The engine rejected the bundle.", result.diagnostic?.facts ?? {});
+  }
+}
+
 async function verifyBlob(module, spec, blob) {
   return withVerifier(async () => {
-    const specBytes = new TextEncoder().encode(JSON.stringify(spec));
-    const specPointer = module._unone_web_alloc(specBytes.byteLength);
-    module.HEAPU8.set(specBytes, specPointer);
-    if (module._unone_web_bundle_begin(specPointer, specBytes.byteLength) !== 0) {
-      const result = moduleJson(module);
-      throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verifier could not start", result.diagnostic?.explanation ?? result.error ?? JSON.stringify(result), result.diagnostic?.facts ?? result);
-    }
+    beginVerification(module, spec);
     const reader = blob.stream().getReader();
     try {
       while (true) {
@@ -144,10 +155,7 @@ async function verifyBlob(module, spec, blob) {
     } finally {
       reader.releaseLock();
     }
-    if (module._unone_web_bundle_finish() !== 0) {
-      const result = moduleJson(module);
-      throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verification failed", result.diagnostic?.explanation ?? "The engine rejected the bundle.", result.diagnostic?.facts ?? {});
-    }
+    finishVerification(module);
     return moduleJson(module).value;
   });
 }
@@ -176,22 +184,12 @@ function activeGenerationUnreadable(summary, explanation, facts = {}) {
 
 async function getActiveGeneration(database) {
   const transaction = database.transaction("meta", "readonly");
-  const pointer = await requestResult(transaction.objectStore("meta").get("activeGeneration"));
-  if (pointer === undefined) return null;
-  if (!isRecord(pointer) || pointer.key !== "activeGeneration" || !isValidGeneration(pointer.generation)) {
-    activeGenerationUnreadable("active generation pointer is invalid", "The active generation pointer must identify a positive integer generation.");
-  }
+  const generation = activePointerGeneration(await requestResult(transaction.objectStore("meta").get("activeGeneration")));
+  if (generation === null) return null;
   const generationTransaction = database.transaction("generations", "readonly");
-  const record = await requestResult(generationTransaction.objectStore("generations").get(pointer.generation));
-  const validRecord = isRecord(record)
-    && isValidGeneration(record.generation)
-    && record.generation === pointer.generation
-    && Number.isInteger(record.manifest_version)
-    && record.manifest_version >= 0
-    && record.manifest_version <= 0xffffffff
-    && isValidBundleMap(record.bundles);
-  if (!validRecord) {
-    activeGenerationUnreadable("active generation record is missing or invalid", "The active generation pointer must resolve to a valid generation record with matching identity and bundle metadata.", { generation: pointer.generation });
+  const record = await requestResult(generationTransaction.objectStore("generations").get(generation));
+  if (!readableGenerationRecord(record, generation)) {
+    activeGenerationUnreadable("active generation record is missing or invalid", "The active generation pointer must resolve to a valid generation record with matching identity and bundle metadata.", { generation });
   }
   return record;
 }
@@ -248,18 +246,20 @@ function compareAndSetGeneration({ database, expectedGeneration, targetState, st
     const transaction = database.transaction(["generations", "meta"], "readwrite");
     const generations = transaction.objectStore("generations");
     const meta = transaction.objectStore("meta");
-
     const fail = (error) => {
       failure ??= error;
     };
-
-    const pointerRequest = meta.get("activeGeneration");
-    pointerRequest.onerror = () => fail(pointerRequest.error ?? new Error("IndexedDB active pointer read failed"));
-    pointerRequest.onsuccess = () => {
+    // Every step starts inside the request before it: a transaction with nothing asked of it commits.
+    const read = (store, key, failed, use) => {
+      const request = store.get(key);
+      request.onerror = () => fail(request.error ?? new Error(failed));
+      request.onsuccess = () => use(request.result);
+    };
+    const checkPointer = (pointer) => {
       if (failure) return;
       let actualGeneration;
       try {
-        actualGeneration = activePointerGeneration(pointerRequest.result);
+        actualGeneration = activePointerGeneration(pointer);
       } catch (error) {
         fail(error);
         return;
@@ -273,55 +273,44 @@ function compareAndSetGeneration({ database, expectedGeneration, targetState, st
         ));
         return;
       }
-
-      const verifyPrevious = (callback) => {
-        if (actualGeneration === null) {
-          callback();
-          return;
-        }
-        const previousRequest = generations.get(actualGeneration);
-        previousRequest.onerror = () => fail(previousRequest.error ?? new Error("IndexedDB active generation read failed"));
-        previousRequest.onsuccess = () => {
-          if (!readableGenerationRecord(previousRequest.result, actualGeneration)) {
-            fail(engineError(
-              "BUNDLE_ACTIVE_GENERATION_UNREADABLE",
-              "active generation record is missing or invalid",
-              "The active generation pointer must resolve to a valid generation record before it can be replaced.",
-              { generation: actualGeneration },
-            ));
-            return;
-          }
-          callback();
-        };
-      };
-
-      verifyPrevious(() => {
-        if (failure) return;
-        if (targetState === null) {
-          meta.delete("activeGeneration");
-          return;
-        }
-        const targetRequest = generations.get(targetState.generation);
-        targetRequest.onerror = () => fail(targetRequest.error ?? new Error("IndexedDB target generation read failed"));
-        targetRequest.onsuccess = () => {
-          if (!generationRecordMatches(targetRequest.result, targetState)) {
-            fail(engineError(
-              "BUNDLE_STAGE_INVALID",
-              "target generation metadata is missing or changed",
-              "The generation record no longer matches the validated content.",
-              { generation: targetState.generation },
-            ));
-            return;
-          }
-          targetRecord = {
-            ...targetRequest.result,
-            activated_at: new Date().toISOString(),
-          };
-          generations.put(targetRecord);
-          meta.put({ key: "activeGeneration", generation: targetState.generation });
-        };
-      });
+      if (actualGeneration === null) replaceActive();
+      else read(generations, actualGeneration, "IndexedDB active generation read failed", (record) => checkPrevious(record, actualGeneration));
     };
+    const checkPrevious = (record, actualGeneration) => {
+      if (!readableGenerationRecord(record, actualGeneration)) {
+        fail(engineError(
+          "BUNDLE_ACTIVE_GENERATION_UNREADABLE",
+          "active generation record is missing or invalid",
+          "The active generation pointer must resolve to a valid generation record before it can be replaced.",
+          { generation: actualGeneration },
+        ));
+        return;
+      }
+      replaceActive();
+    };
+    const replaceActive = () => {
+      if (failure) return;
+      if (targetState === null) meta.delete("activeGeneration");
+      else read(generations, targetState.generation, "IndexedDB target generation read failed", activateTarget);
+    };
+    const activateTarget = (record) => {
+      if (!generationRecordMatches(record, targetState)) {
+        fail(engineError(
+          "BUNDLE_STAGE_INVALID",
+          "target generation metadata is missing or changed",
+          "The generation record no longer matches the validated content.",
+          { generation: targetState.generation },
+        ));
+        return;
+      }
+      targetRecord = {
+        ...record,
+        activated_at: new Date().toISOString(),
+      };
+      generations.put(targetRecord);
+      meta.put({ key: "activeGeneration", generation: targetState.generation });
+    };
+    read(meta, "activeGeneration", "IndexedDB active pointer read failed", checkPointer);
     transaction.onerror = () => {
       failure ??= transaction.error ?? new Error("IndexedDB generation transaction failed");
     };
@@ -346,13 +335,7 @@ async function fetchBlobAndVerify(module, spec, fetchImpl) {
   return withVerifier(async () => {
     const reader = response.body.getReader();
     const chunks = [];
-    const specBytes = new TextEncoder().encode(JSON.stringify(spec));
-    const specPointer = module._unone_web_alloc(specBytes.byteLength);
-    module.HEAPU8.set(specBytes, specPointer);
-    if (module._unone_web_bundle_begin(specPointer, specBytes.byteLength) !== 0) {
-      const result = moduleJson(module);
-      throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verifier could not start", result.diagnostic?.explanation ?? result.error ?? JSON.stringify(result), result.diagnostic?.facts ?? result);
-    }
+    beginVerification(module, spec);
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -363,12 +346,81 @@ async function fetchBlobAndVerify(module, spec, fetchImpl) {
     } finally {
       reader.releaseLock();
     }
-    if (module._unone_web_bundle_finish() !== 0) {
-      const result = moduleJson(module);
-      throw engineError(result.diagnostic?.code ?? "BUNDLE_VERIFY_FAILED", "bundle verification failed", result.diagnostic?.explanation ?? "The engine rejected the bundle.", result.diagnostic?.facts ?? {});
-    }
+    finishVerification(module);
     return new Blob(chunks);
   });
+}
+
+// The bytes of every bundle, verified: those the browser already keeps, else downloaded.
+async function collectBundles(database, order, module, fetchImpl) {
+  const staged = [];
+  for (const spec of order) {
+    let blob = null;
+    const cached = await getBundleRecord(database, spec.sha256);
+    if (cached && cached.size_bytes === spec.size_bytes) {
+      try {
+        await verifyBlob(module, spec, cached.bytes);
+        blob = cached.bytes;
+      } catch (_error) {
+        blob = null;
+      }
+    }
+    if (!blob) blob = await fetchBlobAndVerify(module, spec, fetchImpl);
+    staged.push({ sha256: spec.sha256, size_bytes: spec.size_bytes, bytes: blob });
+  }
+  return staged;
+}
+
+function nextGeneration(existing, previous) {
+  const highestExisting = (existing ?? [])
+    .map((candidate) => candidate?.generation)
+    .filter(isValidGeneration)
+    .reduce((highest, candidate) => Math.max(highest, candidate), 0);
+  const generation = Math.max(highestExisting, previous?.generation ?? 0) + 1;
+  if (!isValidGeneration(generation)) {
+    throw engineError(
+      "BUNDLE_GENERATION_EXHAUSTED",
+      "bundle generation limit has been reached",
+      "The generation identifier cannot increase safely; the active generation was left unchanged.",
+      { highest_existing_generation: highestExisting, active_generation: previous?.generation ?? null },
+    );
+  }
+  return generation;
+}
+
+// This transaction deliberately excludes `meta`. The active pointer is a
+// commit made only by activateGeneration after the consumer validates the
+// staged candidate. Read existing generations in the same readwrite
+// transaction so identifiers remain monotonic after rollback; an old
+// activated state must never be confused with a newer candidate that reuses
+// its number.
+async function writeCandidate(database, staged, { manifest, bundles, previous }) {
+  const transaction = database.transaction(["bundles", "generations"], "readwrite");
+  const generationsStore = transaction.objectStore("generations");
+  const allocationRequest = generationsStore.getAll();
+  let record = null;
+  let allocationError = null;
+  allocationRequest.onerror = () => {
+    allocationError = allocationRequest.error ?? new Error("IndexedDB generation allocation read failed");
+  };
+  allocationRequest.onsuccess = () => {
+    try {
+      record = {
+        generation: nextGeneration(allocationRequest.result, previous),
+        manifest_version: manifest.version,
+        bundles,
+        staged_at: new Date().toISOString(),
+        previous_generation: previous?.generation ?? null,
+      };
+      for (const item of staged) transaction.objectStore("bundles").put(item);
+      generationsStore.put(record);
+    } catch (error) {
+      allocationError = error;
+    }
+  };
+  await transactionDone(transaction);
+  if (allocationError) throw allocationError;
+  return record;
 }
 
 /**
@@ -388,66 +440,8 @@ export async function stageGeneration(manifestInput, { module, fetchImpl = fetch
     return generationState(previous, database, "already_active");
   }
 
-  const staged = [];
-  for (const spec of order) {
-    let blob = null;
-    const cached = await getBundleRecord(database, spec.sha256);
-    if (cached && cached.size_bytes === spec.size_bytes) {
-      try {
-        await verifyBlob(module, spec, cached.bytes);
-        blob = cached.bytes;
-      } catch (_error) {
-        blob = null;
-      }
-    }
-    if (!blob) blob = await fetchBlobAndVerify(module, spec, fetchImpl);
-    staged.push({ sha256: spec.sha256, size_bytes: spec.size_bytes, bytes: blob });
-  }
-
-  // This transaction deliberately excludes `meta`. The active pointer is a
-  // commit made only by activateGeneration after the consumer validates the
-  // staged candidate. Read existing generations in the same readwrite
-  // transaction so identifiers remain monotonic after rollback; an old
-  // activated state must never be confused with a newer candidate that reuses
-  // its number.
-  const transaction = database.transaction(["bundles", "generations"], "readwrite");
-  const generationsStore = transaction.objectStore("generations");
-  const allocationRequest = generationsStore.getAll();
-  let record = null;
-  let allocationError = null;
-  allocationRequest.onerror = () => {
-    allocationError = allocationRequest.error ?? new Error("IndexedDB generation allocation read failed");
-  };
-  allocationRequest.onsuccess = () => {
-    try {
-      const highestExisting = (allocationRequest.result ?? [])
-        .map((candidate) => candidate?.generation)
-        .filter(isValidGeneration)
-        .reduce((highest, candidate) => Math.max(highest, candidate), 0);
-      const generation = Math.max(highestExisting, previous?.generation ?? 0) + 1;
-      if (!isValidGeneration(generation)) {
-        throw engineError(
-          "BUNDLE_GENERATION_EXHAUSTED",
-          "bundle generation limit has been reached",
-          "The generation identifier cannot increase safely; the active generation was left unchanged.",
-          { highest_existing_generation: highestExisting, active_generation: previous?.generation ?? null },
-        );
-      }
-      record = {
-        generation,
-        manifest_version: manifest.version,
-        bundles,
-        staged_at: new Date().toISOString(),
-        previous_generation: previous?.generation ?? null,
-      };
-      for (const item of staged) transaction.objectStore("bundles").put(item);
-      generationsStore.put(record);
-    } catch (error) {
-      allocationError = error;
-    }
-  };
-  await transactionDone(transaction);
-  if (allocationError) throw allocationError;
+  const staged = await collectBundles(database, order, module, fetchImpl);
+  const record = await writeCandidate(database, staged, { manifest, bundles, previous });
   return {
     ...generationState(record, database, "staged"),
     previous_generation: previous?.generation ?? null,

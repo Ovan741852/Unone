@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBundleTrace} from './web-bundle-trace.mjs';
 import {parseScenario} from './measure-web-scenario.mjs';
-import {scenarioConsole} from './measure-web-export.mjs';
-import {createAssetCatalog,createImageAssetBroker,installPlayerAssetGroups} from '../web/shared/asset-encoding.js';
+import {scenarioConsole} from './measure-web-report.mjs';
+import {createAssetCatalog} from '../web/shared/asset-encoding.js';
+import {createImageAssetBroker,installPlayerAssetGroups} from '../web/shared/image-broker.js';
 
 function runtime() {
   let now=10,timer;

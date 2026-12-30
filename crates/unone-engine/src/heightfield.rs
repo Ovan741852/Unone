@@ -36,8 +36,8 @@ pub struct HeightfieldPatch {
 #[derive(Debug, Clone, Serialize)]
 pub struct Heightfield {
     #[serde(flatten)]
-    pub(crate) definition: HeightfieldDefinition,
-    pub(crate) revision: u64,
+    definition: HeightfieldDefinition,
+    revision: u64,
 }
 
 pub(crate) fn validate_id(id: &str) -> Result<(), String> {
@@ -100,6 +100,10 @@ impl Heightfield {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub(crate) fn at_revision(self, revision: u64) -> Self {
+        Self { revision, ..self }
     }
 
     /// Generate local-space geometry only when a host's (id, revision) cache changes.

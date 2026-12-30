@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 import {createUiCursorHost} from './ui-cursor.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
 const ids={a:'texture://cursor-handoff/a',b:'texture://cursor-handoff/b'};

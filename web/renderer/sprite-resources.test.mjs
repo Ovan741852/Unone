@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
-import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
+import {createAssetCatalog} from '../shared/asset-encoding.js';
+import {createImageAssetBroker} from '../shared/image-broker.js';
 const {createSpriteResourcePool}=await import(process.env.UNONE_SPRITE_RESOURCE_MODULE??'./sprite-resources.js');
 import {createSpritePresentation} from './sprite-presentation.js';
 import {createTextureCachePolicy} from './texture-cache-policy.js';

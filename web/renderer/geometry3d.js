@@ -146,9 +146,26 @@ function createUploadPace(uploadTexture,stageTexture,now){
     reset(){uploaded=new WeakSet();},
   };
 }
+// Meshes that show nothing yet ask for their pictures a few at a time, and only once those that do have theirs.
+const AHEAD=4;
+function createPictureQueue(){
+  let settled=true,paced=true,pending=false,showing=false,ahead=0;
+  return {
+    begin(value){paced=value;pending=showing=false;ahead=0;},
+    // A mesh the first frame has no copy of does not hold it back: the draws that follow ask for its pictures.
+    postpones(unseen){
+      if(!unseen||paced&&settled&&ahead<AHEAD)return false;
+      if(paced)pending=true;
+      return true;
+    },
+    waits(unseen){pending=true;if(unseen)ahead++;else showing=true;},
+    // Whether any picture is still to come.
+    end(){settled=!showing;return pending;},
+  };
+}
 // uploadTexture(texture): puts it on the GPU now (WebGLRenderer.initTexture).
 export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,uploadTexture=null,stageTexture=null,now=()=>performance.now()}){
-  const uploads=createUploadPace(uploadTexture,stageTexture,now);
+  const uploads=createUploadPace(uploadTexture,stageTexture,now),pictures=createPictureQueue();
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
   // Engine values every mesh shader reads; materials share these objects.
@@ -404,8 +421,100 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     for(let i=0;i<count;i++){sortMatrix.fromArray(matrices,i*16);sortMatrix.elements[3]=0;sum.union(one.copy(record.mesh.geometry.boundingSphere).applyMatrix4(sortMatrix));}
     record.mesh.boundingSphere=sum;
   }
-  // Meshes that show nothing yet ask for their pictures a few at a time, and only once those that do have theirs.
-  const AHEAD=4;let settled=true;
+  /** The record of a mesh, with buffers and a material for the mesh as it is now and room for `count` copies. */
+  function recordOf(id,mesh,count,frame){
+    const {materials}=frame,shader=mesh.material?.shader,definition=materials?.[shader];
+    const vertex=definition?.vertex??null,fragment=definition?.fragment??null;
+    const layout=shaderInterface(definition,frame.leasedMaterials);
+    let record=records.get(id);
+    // A kept entry is the same object while its mesh is the same.
+    const shape=frame.keepsMeshes&&record?.entry===mesh?record.shape:JSON.stringify([mesh.format,mesh.texture??null,mesh.material??null]);
+    const revision=String(mesh.revision);
+    if(!record||record.capacity<count||record.shape!==shape||record.layout!==layout||
+        record.vertex!==vertex||record.fragment!==fragment){
+      const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
+      const previous=record;
+      const source=shader?{shader,layout,vertex,fragment,side:null}:null;
+      record={item:'mesh:'+id,revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null,
+        numbered:Boolean(vertex?.includes('unone_copy')),all:null,row:undefined,simpler:[]};
+      if(previous){
+        pendingTrims.delete(id);
+        if(mesh.texture){record.sampler=previous.sampler;previous.sampler=null;}
+        dispose(previous);
+      }
+      records.set(id,record);scene.add(record.mesh);
+    }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==indexTotal(mesh)){
+      update(id,record,mesh,materials);record.revision=revision;
+    }
+    record.entry=mesh;return record;
+  }
+  // From the first time a mesh is not drawn whole its copies are kept here, and those to draw go to the GPU.
+  function keepCopies(record){
+    record.all={matrices:new Float32Array(record.capacity*16),colors:new Float32Array(record.capacity*4).fill(1),seen:new Uint16Array(record.capacity),counts:[],changed:true};
+    record.placement=null;record.colors=undefined;record.tinted=true;
+  }
+  // Where a record's matrices and colours are written, and that they were.
+  const matricesOf=record=>record.all?.matrices??record.mesh.instanceMatrix.array;
+  const colorsOf=record=>record.all?.colors??record.mesh.geometry.getAttribute(INSTANCE_COLOR).array;
+  function moved(record,count){if(record.all)record.all.changed=true;else{record.mesh.count=count;record.mesh.instanceMatrix.needsUpdate=true;}}
+  function coloured(record){if(record.all)record.all.changed=true;else record.mesh.geometry.getAttribute(INSTANCE_COLOR).needsUpdate=true;}
+  function setPacked(record,packed){
+    // Each record is the matrix's first three rows by column; the bottom row is 0,0,0,1.
+    const key=`packed:${packed.revision}`;if(record.placement===key)return;
+    const {count}=packed,f=instanceFloats(packed,memory),m=matricesOf(record),c=colorsOf(record);
+    for(let i=0;i<count;i++){
+      const s=i*INSTANCE_FLOATS;
+      m[s]=f[s];m[s+1]=f[s+1];m[s+2]=f[s+2];m[s+3]=record.numbered?i:0;m[s+4]=f[s+3];m[s+5]=f[s+4];m[s+6]=f[s+5];m[s+7]=0;
+      m[s+8]=f[s+6];m[s+9]=f[s+7];m[s+10]=f[s+8];m[s+11]=0;m[s+12]=f[s+9];m[s+13]=f[s+10];m[s+14]=f[s+11];m[s+15]=1;
+      c[i*4]=f[s+12];c[i*4+1]=f[s+13];c[i*4+2]=f[s+14];c[i*4+3]=f[s+15];
+    }
+    moved(record,count);coloured(record);
+    record.placement=key;record.colors=PACKED_COLORS;record.tinted=true;
+  }
+  function setTransforms(record,transforms,leased){
+    const key=leased?transforms:JSON.stringify(transforms);if(record.placement===key)return;
+    if(!leased||!Array.isArray(record.placement)||!sameTransforms(record.placement,transforms)){
+      const m=matricesOf(record),{numbered}=record;
+      transforms.forEach((t,i)=>{object.position.set(t.position.x,t.position.y,t.position.z);object.rotation.set(t.rotation.x,t.rotation.y,t.rotation.z);
+        object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();object.matrix.toArray(m,i*16);if(numbered)m[i*16+3]=i;});
+      moved(record,transforms.length);
+    }
+    record.placement=key;
+  }
+  // Colours follow their transforms by index; none means every instance white and opaque.
+  function setColors(record,colors,leased){
+    const key=leased?colors:JSON.stringify(colors);if(record.colors===key)return;
+    if(!leased||!sameColors(record.colors,colors)){
+      const array=colorsOf(record);
+      if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;coloured(record);}
+      else if(record.tinted){array.fill(1);record.tinted=false;coloured(record);}
+    }
+    record.colors=key;
+  }
+  // Puts a mesh's own image on it; false while it loads or waits for its upload.
+  function setTexture(record,mesh,specs){
+    const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);
+    const texture=textureFor(spec);if(!texture)throw Error(`GEOMETRY3D_TEXTURE_LOADER_MISSING: ${mesh.texture}`);if(texture.error)throw texture.error;
+    const m=mesh.material??{},map=texture.state==='ready'?sampled(record,texture.texture,m.filter??'linear',m.address??'clamp'):null;
+    if(map===null||!uploads.ready(map))return false;
+    const {material}=record.mesh;
+    if(m.shader)material.uniforms.unone_texture.value=map;
+    else if(material.map!==map){material.map=map;material.needsUpdate=true;}
+    return true;
+  }
+  // Shows a record's copies at `item`, its place among everything drawn; without one, or until it is ready, it is hidden.
+  function show(record,mesh,count,row,item,ready){
+    const instanced=record.mesh,wanted=item!==undefined&&ready&&count>0;
+    if(wanted&&(record.all||record.numbered)&&!instanced.boundingSphere)measureCopies(record,count);
+    if(wanted&&record.all)place(record,mesh,row,count);
+    const drawn=row?row.counts.reduce((sum,n)=>sum+n,0):count,full=row?row.counts[0]:count;
+    instanced.visible=wanted&&full>0;instanced.renderOrder=item?.place??0;
+    record.simpler.forEach((simpler,level)=>{
+      if(!simpler)return;
+      simpler.visible=wanted&&(row?.counts[level+1]??0)>0;simpler.material=instanced.material;simpler.boundingSphere=instanced.boundingSphere;simpler.renderOrder=instanced.renderOrder;
+    });
+    if(wanted){copiesPlaced+=count;copiesDrawn+=drawn;copiesSimpler+=drawn-full;}
+  }
   // Returns true while a declared texture is still loading. Placements are
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock. `shown` names the copies to draw of the
@@ -413,116 +522,32 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   // `places`: which meshes are drawn, and where among everything else (shared/picture-list.mjs).
   function draw(meshes,placements,specs,world={},paced=true,shown=null,places=placesOf({...world,geometry3d:meshes,geometry3d_placements:placements})){
     copiesPlaced=copiesDrawn=copiesSimpler=0;
-    let pending=false,showing=false,ahead=0;const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);
-    const leasedMaterials=worldFieldPublication(materials),leasedPlacements=keepsEntries(placements)||worldFieldPublication(placements);
-    const keepsMeshes=keepsEntries(meshes);
+    const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);pictures.begin(paced);
+    const frame={materials,leasedMaterials:worldFieldPublication(materials),keepsMeshes:keepsEntries(meshes)};
+    const leased=keepsEntries(placements)||worldFieldPublication(placements);
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);
     // Undo the host's left-handed root mirror (world3d scale z = -1) for game shaders.
     shared.unone_handedness.value.makeScale(1,1,world.camera3d?.handedness==='left'?-1:1);
     for(const [id,mesh]of Object.entries(meshes??{})){
       alive.add(id);const placement=placements?.[id],packed=world.geometry3d_instances?.[id]??null;
       const transforms=packed?null:placement?.transforms??AT_ORIGIN,count=packed?packed.count:transforms.length;
+      const record=recordOf(id,mesh,count,frame),row=shown?.[id]??null;
+      if(!record.all&&row&&(row.memory||row.counts.length>1))keepCopies(record);
       const shader=mesh.material?.shader,definition=materials?.[shader];
-      const vertex=definition?.vertex??null,fragment=definition?.fragment??null;
-      const layout=shaderInterface(definition,leasedMaterials);
-      let record=records.get(id);
-      // A kept entry is the same object while its mesh is the same.
-      const shape=keepsMeshes&&record?.entry===mesh?record.shape:JSON.stringify([mesh.format,mesh.texture??null,mesh.material??null]);
-      const revision=String(mesh.revision);
-      if(!record||record.capacity<count||record.shape!==shape||record.layout!==layout||
-          record.vertex!==vertex||record.fragment!==fragment){
-        const capacity=2**Math.ceil(Math.log2(Math.max(1,count)));
-        const previous=record;
-        const source=shader?{shader,layout,vertex,fragment,side:null}:null;
-        record={item:'mesh:'+id,revision,capacity,shape,layout,vertex,fragment,source,mesh:build(mesh,capacity,materials,source),placement:null,colors:null,tinted:false,sampler:null,
-          numbered:Boolean(vertex?.includes('unone_copy')),all:null,row:undefined,simpler:[]};
-        if(previous){
-          pendingTrims.delete(id);
-          if(mesh.texture){record.sampler=previous.sampler;previous.sampler=null;}
-          dispose(previous);
-        }
-        records.set(id,record);scene.add(record.mesh);
-      }else if(record.revision!==revision||record.mesh.geometry.attributes.position.count!==mesh.vertex_count||record.mesh.geometry.index.count!==indexTotal(mesh)){
-        update(id,record,mesh,materials);record.revision=revision;
-      }
-      record.entry=mesh;
-      const instanced=record.mesh,row=shown?.[id]??null;
-      // From the first time a mesh is not drawn whole its copies are kept here, and those to draw go to the GPU.
-      if(!record.all&&row&&(row.memory||row.counts.length>1)){
-        record.all={matrices:new Float32Array(record.capacity*16),colors:new Float32Array(record.capacity*4).fill(1),seen:new Uint16Array(record.capacity),counts:[],changed:true};
-        record.placement=null;record.colors=undefined;record.tinted=true;
-      }
-      const all=record.all,numbered=record.numbered,tints=instanced.geometry.getAttribute(INSTANCE_COLOR);
-      const placed=()=>{if(all)all.changed=true;else{instanced.count=count;instanced.instanceMatrix.needsUpdate=true;}};
-      const coloured=()=>{if(all)all.changed=true;else tints.needsUpdate=true;};
+      const unseen=(count===0||placement?.visible===false)&&(mesh.texture!=null||Object.keys(definition?.samplers??{}).length>0),later=pictures.postpones(unseen);
       let ready=true;
-      // A mesh the first frame has no copy of does not hold it back: the draws that follow ask for its pictures.
-      const unseen=(count===0||placement?.visible===false)&&(mesh.texture!=null||Object.keys(materials?.[shader]?.samplers??{}).length>0),later=unseen&&(!paced||!settled||ahead>=AHEAD);
-      if(later&&paced)pending=true;
-      if(shader){applyMeshShaderValues(instanced.material,materials[shader]);if(later)ready=false;else if(!bindSamplers(instanced.material,materials[shader],specs))ready=false;}
-      if(packed){
-        // Each record is the matrix's first three rows by column; the bottom row is 0,0,0,1.
-        const key=`packed:${packed.revision}`;
-        if(record.placement!==key){
-          const f=instanceFloats(packed,memory),m=all?.matrices??instanced.instanceMatrix.array,c=all?.colors??tints.array;
-          for(let i=0;i<count;i++){
-            const s=i*INSTANCE_FLOATS;
-            m[s]=f[s];m[s+1]=f[s+1];m[s+2]=f[s+2];m[s+3]=numbered?i:0;m[s+4]=f[s+3];m[s+5]=f[s+4];m[s+6]=f[s+5];m[s+7]=0;
-            m[s+8]=f[s+6];m[s+9]=f[s+7];m[s+10]=f[s+8];m[s+11]=0;m[s+12]=f[s+9];m[s+13]=f[s+10];m[s+14]=f[s+11];m[s+15]=1;
-            c[i*4]=f[s+12];c[i*4+1]=f[s+13];c[i*4+2]=f[s+14];c[i*4+3]=f[s+15];
-          }
-          placed();coloured();
-          record.placement=key;record.colors=PACKED_COLORS;record.tinted=true;
-        }
-      }else{
-        const key=leasedPlacements?transforms:JSON.stringify(transforms);
-        if(record.placement!==key){
-          if(!leasedPlacements||!Array.isArray(record.placement)||!sameTransforms(record.placement,transforms)){
-            const m=all?.matrices??instanced.instanceMatrix.array;
-            transforms.forEach((t,i)=>{object.position.set(t.position.x,t.position.y,t.position.z);object.rotation.set(t.rotation.x,t.rotation.y,t.rotation.z);
-              object.scale.set(t.scale.x,t.scale.y,t.scale.z);object.updateMatrix();object.matrix.toArray(m,i*16);if(numbered)m[i*16+3]=i;});
-            placed();
-          }
-          record.placement=key;
-        }
-        // Colours follow their transforms by index; none means every instance white and opaque.
-        const colors=placement?.colors??null,colorKey=leasedPlacements?colors:JSON.stringify(colors);
-        if(record.colors!==colorKey){
-          if(!leasedPlacements||!sameColors(record.colors,colors)){
-            const array=all?.colors??tints.array;
-            if(colors){colors.forEach((c,i)=>array.set(c,i*4));record.tinted=true;coloured();}
-            else if(record.tinted){array.fill(1);record.tinted=false;coloured();}
-          }
-          record.colors=colorKey;
-        }
-      }
-      if(mesh.texture&&!later){
-        const spec=specs.get(mesh.texture);if(spec?.kind!=='texture2d')throw Error(`GEOMETRY3D_TEXTURE_MISSING: ${mesh.texture}`);
-        const texture=textureFor(spec);if(!texture)throw Error(`GEOMETRY3D_TEXTURE_LOADER_MISSING: ${mesh.texture}`);if(texture.error)throw texture.error;
-        const m=mesh.material??{},map=texture.state==='ready'?sampled(record,texture.texture,m.filter??'linear',m.address??'clamp'):null;
-        const loaded=map!==null&&uploads.ready(map);ready&&=loaded;
-        if(loaded){
-          if(shader)instanced.material.uniforms.unone_texture.value=map;
-          else if(instanced.material.map!==map){instanced.material.map=map;instanced.material.needsUpdate=true;}}
-      }
-      if(!ready&&!later){pending=true;if(unseen)ahead++;else showing=true;}
+      if(shader){applyMeshShaderValues(record.mesh.material,definition);ready=!later&&bindSamplers(record.mesh.material,definition,specs);}
+      if(packed)setPacked(record,packed);
+      else{setTransforms(record,transforms,leased);setColors(record,placement?.colors??null,leased);}
       // An untextured mesh draws at once; a textured one waits for its image.
-      const item=places[record.item],wanted=item!==undefined&&ready&&count>0;
-      if(wanted&&(all||numbered)&&!instanced.boundingSphere)measureCopies(record,count);
-      if(wanted&&all)place(record,mesh,row,count);
-      const drawn=row?row.counts.reduce((sum,n)=>sum+n,0):count,full=row?row.counts[0]:count;
-      instanced.visible=wanted&&full>0;instanced.renderOrder=item?.place??0;
-      record.simpler.forEach((simpler,level)=>{
-        if(!simpler)return;
-        simpler.visible=wanted&&(row?.counts[level+1]??0)>0;simpler.material=instanced.material;simpler.boundingSphere=instanced.boundingSphere;simpler.renderOrder=instanced.renderOrder;
-      });
-      if(wanted){copiesPlaced+=count;copiesDrawn+=drawn;copiesSimpler+=drawn-full;}
+      if(mesh.texture&&!later&&!setTexture(record,mesh,specs))ready=false;
+      if(!ready&&!later)pictures.waits(unseen);
+      show(record,mesh,count,row,places[record.item],ready);
     }
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);
     programs.retain(world?.shader_materials);
-    settled=!showing;
-    return pending;
+    return pictures.end();
   }
   return {draw,
     // Compiles the scene's other mesh shaders ahead of their first draw, a step per call: see mesh-programs.js.

@@ -107,7 +107,7 @@ foreach ($directory in @('web/shared','web/renderer','web/vendor/three','tests/h
 }
 Copy-PackageFile (Join-Path $engineRoot 'scripts/verify-host-parity.mjs') 'scripts/verify-host-parity.mjs'
 foreach ($tool in @(
-    'profile-player.mjs','compare-player.mjs','measure-web-export.mjs','measure-web-scenario.mjs','web-bundle-trace.mjs',
+    'profile-player.mjs','compare-player.mjs','measure-web-export.mjs','measure-web-options.mjs','measure-web-browser.mjs','measure-web-report.mjs','measure-web-scenario.mjs','measure-web-frames.mjs','web-bundle-trace.mjs',
     'audit-web-bundle.mjs','compare-web-replay.mjs','immutable-bytes-emitted-runtime.mjs',
     # The comparison shares the official export inventory and runtime verifier.
     'refresh-official-web.mjs','web-export-files.mjs','web-export-content.mjs','web-export-host.mjs',

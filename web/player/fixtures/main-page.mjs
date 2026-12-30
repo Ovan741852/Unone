@@ -111,7 +111,8 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
  const stubs={
   '../shared/runtime-backend.mjs':{createRuntimeBackend:async options=>{page.steps.push('core');page.runtimeOptions=options;return backend;}},
   '../shared/asset-encoding.js':real=>({...real,
-   createAssetCatalog:(...args)=>{page.steps.push('catalog');return real.createAssetCatalog(...args);},
+   createAssetCatalog:(...args)=>{page.steps.push('catalog');return real.createAssetCatalog(...args);}}),
+  '../shared/image-broker.js':real=>({...real,
    createImageAssetBroker(catalog,options){
     page.steps.push('broker');
     const broker=real.createImageAssetBroker(catalog,{...options,createAhead:null,loadImage:url=>picture(String(url),page),inspectImage:async()=>({format:'png',width:8,height:8})});

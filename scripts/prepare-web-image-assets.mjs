@@ -191,11 +191,9 @@ export function validateAuthoredDimensions(plan,assets,logical,validator){
  }
 }
 
-export async function prepareWebImageAssets({project,inputExport,output,plan}){
- requireThat(typeof project==='string'&&typeof inputExport==='string'&&typeof output==='string'&&(plan===undefined||typeof plan==='string'),'IMAGE_PRELOAD_ARGUMENTS','--project --input-export --output [--plan]');
- const checks=new Set(),projectRoot=guardExisting(path.resolve(project),checks),inputRoot=guardExisting(path.resolve(inputExport),checks),out=path.resolve(output);
- requireThat(fs.statSync(projectRoot).isDirectory()&&fs.statSync(inputRoot).isDirectory(),'IMAGE_PRELOAD_ROOT_INVALID');
- requireThat(!fs.existsSync(out)&&!inside(inputRoot,out),'IMAGE_PRELOAD_OUTPUT_NOT_FRESH',out);portablePath(path.basename(out));guardExisting(path.dirname(out),checks);
+// The export as sealed: every indexed file verified, both copies the same, and nothing on disk that is not in the index.
+// `logical` are the files by name, without the generation's copies.
+function readSealedExport(inputRoot,checks){
  const manifestFile=safeFile(inputRoot,'export.json',checks),manifestBytes=fs.readFileSync(manifestFile),manifest=JSON.parse(utf8(manifestBytes));
  requireThat(manifest.version===1&&manifest.renderer_mode==='official'&&Array.isArray(manifest.files)&&/^releases\/[0-9a-f]{64}\/$/.test(manifest.release_root),'IMAGE_PRELOAD_EXPORT_INVALID','official sealed export required');
  const indexed=new Map(),folded=new Set();let total=0;
@@ -206,7 +204,11 @@ export async function prepareWebImageAssets({project,inputExport,output,plan}){
  for(const [name,file]of logical){const copy=indexed.get(release+name);requireThat(copy&&copy.bytes===file.bytes&&copy.sha256===file.sha256,'IMAGE_PRELOAD_ALIAS_MISMATCH',name);}
  for(const name of indexed.keys())if(name.startsWith(release))requireThat(logical.has(name.slice(release.length)),'IMAGE_PRELOAD_GENERATION_UNPAIRED',name);
  const originalHtml=utf8(fs.readFileSync(indexed.get('index.html').source),true),htmlWithoutBase=unbase(originalHtml,release),oldGenerationMatches=webGeneration(htmlWithoutBase,[...logical.values()])===release;
- const validator=await trustedValidator(checks),hostEncoding=logical.get('web/shared/asset-encoding.js'),hostMain=logical.get('web/player/main.js');
+ return{manifest,manifestBytes,logical,htmlWithoutBase,oldGenerationMatches};
+}
+// The plan is checked by this SDK's validator, so the exported player must hold the same one.
+function requireMatchingHost(logical,validator,checks){
+ const hostEncoding=logical.get('web/shared/asset-encoding.js'),hostMain=logical.get('web/player/main.js');
  const common=logical.get('web/shared/common.js');
  if(common){
   // Both validator modules are inside this file. Compare bytes, never execute the export.
@@ -217,12 +219,22 @@ export async function prepareWebImageAssets({project,inputExport,output,plan}){
   requireThat(hostEncoding?.sha256===validator.sha256&&hostMain,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must use matching SDK image-plan host');
   for(const dependency of validator.dependencies)requireThat(logical.get(dependency.path)?.sha256===dependency.sha256,'IMAGE_PRELOAD_HOST_UNSUPPORTED','export must include matching SDK dependency '+dependency.path);
  }
+ return hostMain;
+}
+// Where <head> begins and ends in a page whose player knows image plans.
+function requirePlanLoader(htmlWithoutBase,hostMain){
  const version=metadataTags(htmlWithoutBase,'unone-image-preload-version'),headStart=htmlWithoutBase.indexOf('<head>'),headEnd=htmlWithoutBase.indexOf('</head>');
  requireThat(version.length===1&&version[0].content==='1'&&version[0].at>headStart&&version[0].at<headEnd&&utf8(fs.readFileSync(hostMain.source),true).includes('readImagePreloadPlan'),'IMAGE_PRELOAD_HOST_UNSUPPORTED','image-plan loader/version marker missing');
+ return{headStart,headEnd};
+}
+function readContent(logical){
  const assetFile=logical.get('content/assets.json'),projectFile=logical.get('content/project.json'),presentationFile=logical.get('content/presentation.json');requireThat(assetFile&&projectFile&&presentationFile,'IMAGE_PRELOAD_EXPORT_INVALID','missing content');
  const assets=jsonFile(assetFile.source),payload=jsonFile(projectFile.source),presentation=jsonFile(presentationFile.source);requireThat((presentation.renderer_mode??'official')==='official'&&!presentation.renderer_module,'IMAGE_PRELOAD_OFFICIAL_ONLY');
- const projectIdentity=validateProject(projectRoot,payload,assets,logical,checks,manifest);
- const planFile=plan?guardExisting(path.resolve(plan),checks):safeFile(projectRoot,'player.image-assets.json',checks),rawPlan=boundedPlan(planFile,validator.IMAGE_PRELOAD_PLAN_MAX_BYTES);
+ return{assets,payload};
+}
+// The project's plan in canonical form. What the export recorded for its scripts must still be in it.
+function readPlan(planFile,validator,{assets,payload,logical}){
+ const rawPlan=boundedPlan(planFile,validator.IMAGE_PRELOAD_PLAN_MAX_BYTES);
  const canonicalPlan=validator.validateImagePreloadPlan(JSON.parse(utf8(rawPlan)),validator.createAssetCatalog(assets)),planBytes=Buffer.from(JSON.stringify(canonicalPlan),'utf8');
  // Scripts may request only the groups the export recorded (api.assets.imageGroups);
  // a published plan without one of them would fail those requests at run time.
@@ -234,16 +246,23 @@ export async function prepareWebImageAssets({project,inputExport,output,plan}){
   'IMAGE_PRELOAD_STREAMS_STALE','export the project again after changing individually streamable IDs');
  validateAuthoredDimensions(canonicalPlan,assets,logical,validator);
  requireThat(planBytes.length<=validator.IMAGE_PRELOAD_PLAN_MAX_BYTES,'IMAGE_PRELOAD_PLAN_LIMIT');
- const preflight=requiredBudgetPreflight(canonicalPlan,assets,logical);
+ return{canonicalPlan,planBytes};
+}
+// The page naming the plan, in place of one that named an older plan.
+function pageWithPlan(htmlWithoutBase,logical,{headStart,headEnd}){
  const oldPlan=metadataTags(htmlWithoutBase,'unone-image-assets');requireThat(oldPlan.length<=1&&oldPlan.every(tag=>tag.content===PLAN_PATH&&tag.at>headStart&&tag.at<headEnd),'IMAGE_PRELOAD_META_CONFLICT');
  requireThat(!logical.has(PLAN_PATH)||oldPlan.length===1,'IMAGE_PRELOAD_CONTENT_CONFLICT',PLAN_PATH);requireThat(oldPlan.length===0||logical.has(PLAN_PATH),'IMAGE_PRELOAD_CONTENT_MISSING',PLAN_PATH);
  let template=htmlWithoutBase;if(oldPlan.length)template=template.replace(oldPlan[0].text,'');template=template.replace('<head>','<head>'+PLAN_META);
- logical.set(PLAN_PATH,{path:PLAN_PATH,bytes:planBytes.length,sha256:sha(planBytes),data:planBytes});
+ return template;
+}
+// Every output file by its path: the new generation, its copies beside it, and the page.
+function layOut(logical,template){
  const files=[...logical.values()],newRelease=webGeneration(template,files),indexBytes=Buffer.from(template.replace('<head>','<head><base href="'+newRelease+'">'),'utf8');
  const destinations=new Map();for(const file of files){destinations.set(file.path,file);destinations.set(newRelease+file.path,file);}destinations.set('index.html',{bytes:indexBytes.length,sha256:sha(indexBytes),data:indexBytes});
  const paths=[...destinations.keys()].sort(byteOrder),seen=new Set();for(const name of paths){portablePath(name);requireThat(!seen.has(name.toLowerCase()),'IMAGE_PRELOAD_OUTPUT_COLLISION',name);seen.add(name.toLowerCase());}
- windowsReparseCheck(checks);
- const report={...manifest,release_root:newRelease,total_bytes:paths.reduce((n,name)=>n+destinations.get(name).bytes,0),files:paths.map(name=>({path:name,bytes:destinations.get(name).bytes,sha256:destinations.get(name).sha256})),image_assets:{version:1,path:PLAN_PATH,plan_sha256:sha(planBytes),input_manifest_sha256:sha(manifestBytes),input_generation_matches_content:oldGenerationMatches,validator_sha256:validator.sha256,validator_dependencies:validator.dependencies,validator_origin:validator.mode,project:projectIdentity,startup_preflight:preflight,tool_sha256:sha(fs.readFileSync(TOOL_FILE)),publication:'fresh export, exact Rust seal_web_generation hash primitive; input is unchanged'}};
+ return{newRelease,destinations,paths};
+}
+function writeOutput(out,{destinations,paths},report){
  try{
   fs.mkdirSync(out);
   for(const name of paths){const file=destinations.get(name),target=path.join(out,...name.split('/'));fs.mkdirSync(path.dirname(target),{recursive:true});if(file.data)fs.writeFileSync(target,file.data,{flag:'wx'});else fs.copyFileSync(file.source,target,fs.constants.COPYFILE_EXCL);
@@ -257,6 +276,25 @@ export async function prepareWebImageAssets({project,inputExport,output,plan}){
   error.message+=' (output is incomplete unless export.json was written: '+out+')';
   throw error;
  }
+}
+
+export async function prepareWebImageAssets({project,inputExport,output,plan}){
+ requireThat(typeof project==='string'&&typeof inputExport==='string'&&typeof output==='string'&&(plan===undefined||typeof plan==='string'),'IMAGE_PRELOAD_ARGUMENTS','--project --input-export --output [--plan]');
+ const checks=new Set(),projectRoot=guardExisting(path.resolve(project),checks),inputRoot=guardExisting(path.resolve(inputExport),checks),out=path.resolve(output);
+ requireThat(fs.statSync(projectRoot).isDirectory()&&fs.statSync(inputRoot).isDirectory(),'IMAGE_PRELOAD_ROOT_INVALID');
+ requireThat(!fs.existsSync(out)&&!inside(inputRoot,out),'IMAGE_PRELOAD_OUTPUT_NOT_FRESH',out);portablePath(path.basename(out));guardExisting(path.dirname(out),checks);
+ const {manifest,manifestBytes,logical,htmlWithoutBase,oldGenerationMatches}=readSealedExport(inputRoot,checks);
+ const validator=await trustedValidator(checks),hostMain=requireMatchingHost(logical,validator,checks),head=requirePlanLoader(htmlWithoutBase,hostMain);
+ const {assets,payload}=readContent(logical);
+ const projectIdentity=validateProject(projectRoot,payload,assets,logical,checks,manifest);
+ const {canonicalPlan,planBytes}=readPlan(plan?guardExisting(path.resolve(plan),checks):safeFile(projectRoot,'player.image-assets.json',checks),validator,{assets,payload,logical});
+ const preflight=requiredBudgetPreflight(canonicalPlan,assets,logical);
+ const template=pageWithPlan(htmlWithoutBase,logical,head);
+ logical.set(PLAN_PATH,{path:PLAN_PATH,bytes:planBytes.length,sha256:sha(planBytes),data:planBytes});
+ const layout=layOut(logical,template),{newRelease,destinations,paths}=layout;
+ windowsReparseCheck(checks);
+ const report={...manifest,release_root:newRelease,total_bytes:paths.reduce((n,name)=>n+destinations.get(name).bytes,0),files:paths.map(name=>({path:name,bytes:destinations.get(name).bytes,sha256:destinations.get(name).sha256})),image_assets:{version:1,path:PLAN_PATH,plan_sha256:sha(planBytes),input_manifest_sha256:sha(manifestBytes),input_generation_matches_content:oldGenerationMatches,validator_sha256:validator.sha256,validator_dependencies:validator.dependencies,validator_origin:validator.mode,project:projectIdentity,startup_preflight:preflight,tool_sha256:sha(fs.readFileSync(TOOL_FILE)),publication:'fresh export, exact Rust seal_web_generation hash primitive; input is unchanged'}};
+ return writeOutput(out,layout,report);
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===path.resolve(TOOL_FILE)){

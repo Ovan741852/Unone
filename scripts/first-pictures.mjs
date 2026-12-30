@@ -8,7 +8,8 @@ import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {COMPRESSIBLE,MIME,findBrowser,launchBrowser,startServer} from './measure-web-export.mjs';
+import {COMPRESSIBLE,MIME,startServer} from './measure-web-export.mjs';
+import {findBrowser,launchBrowser} from './measure-web-browser.mjs';
 import {imagePreloads} from './web-export-host.mjs';
 
 const VERSION=2,active=new Set();

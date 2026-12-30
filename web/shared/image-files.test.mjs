@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createImageFiles} from './image-files.mjs';
-import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker} from './image-broker.js';
 const settle=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
 const ids=Array.from({length:8},(_,i)=>'p'+i);
 function fixture(options={}){const asked=[],revoked=[];const files=createImageFiles({order:ids.slice(0,6),ids,maxBytes:1000,urlFor:async id=>'/'+id,tasks:2,createUrl:b=>'blob:'+b.id,revokeUrl:u=>revoked.push(u),

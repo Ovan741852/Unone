@@ -2,8 +2,8 @@
 //! dev-tools) hot reload, which evaluates a candidate in its own VM and adopts
 //! it only when everything succeeded.
 #[cfg(feature = "dev-tools")]
-use super::{EngineRuntime, script::Candidate};
-use super::{script::Script, script_files::ScriptFiles, script_modules::ScriptModules};
+use super::{EngineRuntime, script::Candidate, script_modules::ScriptModules};
+use super::{script::Script, script_files::ScriptFiles};
 use crate::{diagnostics::Diagnostic, performance::StartupCost, project::ProjectConfig, project_paths::ProjectPaths};
 
 /// Loads the entry script into `script` and runs `Game.start`.

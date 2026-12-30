@@ -74,10 +74,10 @@ function imageHeader(file) {
   } finally { fs.closeSync(fd); }
 }
 
-export function audit(directory, {hold = [], nearRatio = .9} = {}) {
-  if (!(nearRatio > 0 && nearRatio <= 1)) throw Error('near-ratio must be greater than zero and at most one');
+// A verified export with its files by name, and the content every part of the audit reads.
+function openExport(directory) {
   const player = verifiedExport(directory, {allowCustomRenderer:true});
-  const {logical, manifest} = player;
+  const {logical} = player;
   function record(name) {
     const value = logical.get(name);
     if (!value) throw Error('Missing logical file: ' + name);
@@ -89,17 +89,13 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
   if (assets.size !== catalog.assets.length) throw Error('Duplicate catalog asset ID');
   const plan = logical.has('content/image-assets.json') ?
     validateImagePreloadPlan(read('content/image-assets.json'), createAssetCatalog(catalog)) : null;
-  const groups = plan?.groups ?? {};
-  const streamable = new Set(plan?.streamable);
-  for (const name of hold) if (!Object.hasOwn(groups, name) && !streamable.has(name)) throw Error('Unknown --hold group or streamable image: ' + name);
-  const findings = [];
-  const finding = (code, subject, evidence) => findings.push({code, severity:'advisory', subject, evidence, guidance:advisories[code]});
-  if (!player.generation_matches) finding('GENERATION_NAME_MISMATCH', manifest.release_root, {manifest_hashes_verified:true});
-  const disk = physicalInventory(player);
-  if (disk.separate_alias_pairs) finding('ALIAS_SEPARATE_FILES', 'export', {pairs:disk.separate_alias_pairs, bytes:disk.separate_alias_bytes});
+  const urlBytes = names => bytesOf(unique(names).map(record));
+  return {player, logical, record, read, payload, assets, plan, urlBytes};
+}
 
-  const digests = new Map(), sources = new Map(), bundles = new Map(), kinds = new Map();
-  for (const [name, file] of logical) collect(digests, file.sha256, name);
+// Which catalog IDs share a source, what each file is used for, and what each bundle holds.
+function catalogUse({assets, record}) {
+  const sources = new Map(), bundles = new Map(), kinds = new Map();
   for (const a of assets.values()) {
     const name = 'content/' + a.source;
     collect(sources, name, a.id);
@@ -114,6 +110,12 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
       entry.files.add(url);
     }
   }
+  return {sources, bundles, kinds};
+}
+
+function repeatedContent({logical, record}, sources, finding) {
+  const digests = new Map();
+  for (const [name, file] of logical) collect(digests, file.sha256, name);
   const duplicates = [...digests].filter(([,paths]) => paths.length>1).map(([sha256, paths]) => ({
     sha256, paths, repeated_bytes:(paths.length-1)*record(paths[0]).bytes,
   })).sort((a,b) => b.repeated_bytes-a.repeated_bytes);
@@ -121,17 +123,23 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
   if (duplicates.length) finding('DUPLICATE_CONTENT_URLS','logical generation',{sets:duplicates.length, repeated_bytes:duplicateBytes});
   const sameSources = [...sources].filter(([,ids]) => ids.length>1).map(([source, ids]) => ({source,ids}));
   if (sameSources.length) finding('ASSET_IDS_SHARE_SOURCE','catalog',{paths:sameSources.length});
+  return {duplicates, duplicateBytes, sameSources};
+}
 
+// The data and fonts the player reads, and which of them wait until they are asked for.
+function payloadUse({payload, logical, record, read}) {
   const staged = payloadDataSources(payload).map(s => ({...s, bytes:record('content/'+s.source).bytes}));
-  const fileSummary = names => bytesOf(unique(names).map(record));
   const lazy = (payload.data_assets ?? []).filter(a => a.on_demand===true).map(a => ({id:a.id,source:a.source,bytes:record('content/'+a.source).bytes}));
-  const dataUrls = unique(staged.map(a => 'content/'+a.source));
   const presentation = logical.has('content/presentation.json') ? read('content/presentation.json') : {};
   const ui = presentation.ui ?? {};
   const fontSources = new Map();
   if (ui.font_source) collect(fontSources,ui.font_source,false);
   for (const face of (ui.fonts ?? [])) collect(fontSources,face.source,face.on_demand===true);
   const fonts = [...fontSources].map(([source,deferred])=>({source,bytes:record('content/'+source).bytes,on_demand:deferred.every(Boolean)}));
+  return {staged, lazy, fonts};
+}
+
+function logicalBreakdown({logical, payload}, kinds, fonts) {
   const fontUrls = new Set(fonts.map(f=>'content/'+f.source));
   const bytecodeUrls = new Set([payload.script_bytecode,payload.script_module_bytecode].filter(Boolean).map(b=>'content/'+b.source));
   const categories = new Map();
@@ -144,12 +152,13 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
     else category=name.startsWith('runtime/')?'runtime':name.startsWith('web/')?'web_host':name.startsWith('content/')?'content_metadata_or_other':'other';
     collect(categories,category,file);
   }
-  const scene = payload.scene ?? {}, entities = Object.values(scene.entities ?? {});
-  const sceneIds = unique([...entities.map(e => e?.sprite?.asset),
-    ...Object.values(scene.particle_effects ?? {}).flatMap(e => (e.emitters ?? []).map(v => v.texture))].filter(id => typeof id==='string' && id));
-  const hidden = unique(entities.filter(e => e.sprite?.visible===false).map(e => e.sprite.asset).filter(Boolean));
+  return categories;
+}
+
+// Bytes and decoded size of these pictures. A size the plan does not declare is read from the file's own header.
+function measureImages({assets, plan, record}, ids, finding) {
   const images = new Map(), headers = new Map(), needInspection = [], coldUnknown = [];
-  for (const id of unique([...Object.values(groups).flat(), ...streamable, ...sceneIds])) {
+  for (const id of ids) {
     const asset = assets.get(id);
     if (!asset || asset.kind!=='texture2d') throw Error('Unknown image dependency: '+id);
     const name = 'content/'+asset.source, file = record(name);
@@ -163,10 +172,20 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
   }
   if (needInspection.length) finding('IMAGE_HEADER_INSPECTION','image preparation',{ids:needInspection});
   if (coldUnknown.length) finding('IMAGE_COLD_DIMENSIONS_UNKNOWN','image preparation',{ids:coldUnknown});
+  return images;
+}
+
+function imageUse(content, {hold, nearRatio, groups, streamable}, finding) {
+  const {payload, plan, urlBytes} = content;
+  const scene = payload.scene ?? {}, entities = Object.values(scene.entities ?? {});
+  const sceneIds = unique([...entities.map(e => e?.sprite?.asset),
+    ...Object.values(scene.particle_effects ?? {}).flatMap(e => (e.emitters ?? []).map(v => v.texture))].filter(id => typeof id==='string' && id));
+  const hidden = unique(entities.filter(e => e.sprite?.visible===false).map(e => e.sprite.asset).filter(Boolean));
+  const images = measureImages(content, unique([...Object.values(groups).flat(), ...streamable, ...sceneIds]), finding);
   function imageSet(ids) {
     const selected = unique(ids), members=selected.map(id => images.get(id));
     return {entries:selected.length, unique_urls:unique(members.map(m => m.source)).length,
-      encoded_url_bytes:fileSummary(members.map(m => m.source)), known_rgba_bytes:sum(members.map(m => m.rgba ?? 0)),
+      encoded_url_bytes:urlBytes(members.map(m => m.source)), known_rgba_bytes:sum(members.map(m => m.rgba ?? 0)),
       unknown_rgba_ids:selected.filter(id => images.get(id).rgba===null)};
   }
   const startup = plan?.startup ?? [], selected = unique([...startup,...hold]);
@@ -185,8 +204,30 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
   checkBudget('selected groups', selection);
   if (imageGroups.length/128>=nearRatio) finding('CATALOG_GROUP_COUNT_NEAR','image plan',{groups:imageGroups.length,limit:128,
     single_image_groups:imageGroups.filter(group=>group.entries===1).map(group=>group.name)});
-  const total = bytesOf([...logical.values()]), metrics = {logical_bytes:total, eager_data_bytes:fileSummary(dataUrls), eager_font_bytes:bytesOf(fonts.filter(f=>!f.on_demand)),
-    image_rgba_bytes:selection.known_rgba_bytes, duplicate_bytes:duplicateBytes};
+  return {groups:imageGroups, max_group_count:128, streamable_count:streamable.size, startup, selected, budget:plan?.budget ?? null, selected_union:selection,
+    hidden_sprite_asset_ids:hidden, scene_dependencies:imageSet(sceneIds), scene_plus_startup:imageSet([...sceneIds,...startup.flatMap(g=>groups[g])])};
+}
+
+export function audit(directory, {hold = [], nearRatio = .9} = {}) {
+  if (!(nearRatio > 0 && nearRatio <= 1)) throw Error('near-ratio must be greater than zero and at most one');
+  const content = openExport(directory);
+  const {player, logical, record, assets, plan, urlBytes} = content, {manifest} = player;
+  const groups = plan?.groups ?? {};
+  const streamable = new Set(plan?.streamable);
+  for (const name of hold) if (!Object.hasOwn(groups, name) && !streamable.has(name)) throw Error('Unknown --hold group or streamable image: ' + name);
+  const findings = [];
+  const finding = (code, subject, evidence) => findings.push({code, severity:'advisory', subject, evidence, guidance:advisories[code]});
+  if (!player.generation_matches) finding('GENERATION_NAME_MISMATCH', manifest.release_root, {manifest_hashes_verified:true});
+  const disk = physicalInventory(player);
+  if (disk.separate_alias_pairs) finding('ALIAS_SEPARATE_FILES', 'export', {pairs:disk.separate_alias_pairs, bytes:disk.separate_alias_bytes});
+
+  const {sources, bundles, kinds} = catalogUse(content);
+  const {duplicates, duplicateBytes, sameSources} = repeatedContent(content, sources, finding);
+  const {staged, lazy, fonts} = payloadUse(content);
+  const categories = logicalBreakdown(content, kinds, fonts);
+  const images = imageUse(content, {hold, nearRatio, groups, streamable}, finding);
+  const total = bytesOf([...logical.values()]), metrics = {logical_bytes:total, eager_data_bytes:urlBytes(staged.map(a => 'content/'+a.source)), eager_font_bytes:bytesOf(fonts.filter(f=>!f.on_demand)),
+    image_rgba_bytes:images.selected_union.known_rgba_bytes, duplicate_bytes:duplicateBytes};
   return {schema, export:{project:manifest.project, variant:manifest.variant, renderer:manifest.renderer_mode,
     release_root:manifest.release_root, generation_matches:player.generation_matches, manifest_sha256:player.manifest_sha256},
     scope:'Static sealed file bytes and authored resource estimates. Browser transfer, runtime use, GPU memory and filesystem allocation require measurement.',
@@ -194,12 +235,11 @@ export function audit(directory, {hold = [], nearRatio = .9} = {}) {
       index_bytes:manifest.files.find(f=>f.path==='index.html').bytes, manifest_bytes:fs.statSync(path.join(player.root,'export.json')).size, ...disk},
     logical_breakdown:[...categories].map(([kind,files])=>({kind,files:files.length,bytes:bytesOf(files)})),
     largest_files:[...logical.values()].sort((a,b)=>b.bytes-a.bytes).slice(0,25).map(({path,bytes})=>({path,bytes})),
-    asset_catalog:{entries:assets.size, bundles:[...bundles.values()].map(({name,entries,files}) => ({name,entries,unique_sources:files.size,source_bytes:fileSummary([...files])})),
+    asset_catalog:{entries:assets.size, bundles:[...bundles.values()].map(({name,entries,files}) => ({name,entries,unique_sources:files.size,source_bytes:urlBytes([...files])})),
       shared_source_ids:sameSources}, duplicate_content:duplicates,
     payload:{project_json_bytes:record('content/project.json').bytes, asset_manifest_bytes:record('content/assets.json').bytes,
       image_plan_bytes:logical.get('content/image-assets.json')?.bytes ?? 0, staged, on_demand:lazy, ui_font_sources:fonts},
-    images:{groups:imageGroups, max_group_count:128, streamable_count:streamable.size, startup, selected, budget:plan?.budget ?? null, selected_union:selection,
-      hidden_sprite_asset_ids:hidden, scene_dependencies:imageSet(sceneIds), scene_plus_startup:imageSet([...sceneIds,...startup.flatMap(g=>groups[g])])},
+    images,
     findings};
 }
 

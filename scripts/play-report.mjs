@@ -15,7 +15,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {observeFirst} from './first-pictures.mjs';
-import {findBrowser,launchBrowser,startServer} from './measure-web-export.mjs';
+import {findBrowser,launchBrowser} from './measure-web-browser.mjs';
+import {startServer} from './measure-web-export.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const LARGER=2,WASTED=256*1024,MB=1<<20;
@@ -81,8 +82,8 @@ export function watchScenes(samples,{scenes,bundles,loose=[]},groups,bytes){
  return {scenes:seen.map(kind=>({names:kind.names,seconds:kind.seconds,visits:kind.visits,held_bytes:sum(new Set([...kind.pictures,...kind.kept]),bytes),drawn_bytes:sum(kind.drawn.keys(),bytes)})),advice};
 }
 
-/** Cuts a play into scenes that hold little and change seldom, from the pictures drawn each second. Null when one scene does as well. */
-export function draftScenes(samples,bytes){
+// The seconds that show one page, and what each drew.
+function pageSeconds(samples){
  const sets=samples.map(s=>new Set(s.drawn)),rows=[];
  for(const [i,ids] of sets.entries()){
   if(!ids.size)continue;
@@ -91,28 +92,39 @@ export function draftScenes(samples,bytes){
   if(last&&next&&!within(ids,last)&&!within(ids,next)&&within(ids,new Set([...last,...next])))continue;
   rows.push({at:samples[i].at,ids});
  }
- if(!rows.length)return null;
- const extra=(a,b)=>{let n=0;for(const id of b)if(!a.has(id))n+=bytes.get(id)??0;return n;};
- // Seconds that look alike are one page. Allow more difference only when there are too many pages to compare.
+ return rows;
+}
+
+// Bytes of what b has and a has not.
+function beyond(a,b,bytes){let n=0;for(const id of b)if(!a.has(id))n+=bytes.get(id)??0;return n;}
+
+// Seconds that look alike are one page. `path` is the page of each second.
+function groupPages(rows,bytes){
+ // Allow more difference only when there are too many pages to compare.
  let pages,path;
  for(let near=MB;;near*=1.5){
   pages=[];path=[];
   for(const row of rows){
-   let at=pages.findIndex(p=>extra(p.look,row.ids)+extra(row.ids,p.look)<=near);
+   let at=pages.findIndex(p=>beyond(p.look,row.ids,bytes)+beyond(row.ids,p.look,bytes)<=near);
    if(at<0){at=pages.length;pages.push({look:row.ids,ids:new Set(),at:[]});}
    for(const id of row.ids)pages[at].ids.add(id);
    pages[at].at.push(row.at);path.push(at);
   }
   if(pages.length<=PAGES)break;
  }
- const whole=sum(new Set(pages.flatMap(p=>[...p.ids])),bytes),minutes=Math.max(1,rows.length/60),n=pages.length;
  for(const p of pages)p.bytes=sum(p.ids,bytes);
- // Join two at a time, always the pair that leaves the least held (the heaviest scene and the average second) and
- // the fewest changes. The best cut on the way from "every page alone" to "one scene" wins, among those worth having.
- const both=pages.map((p,i)=>pages.map((q,j)=>j>i?p.bytes+extra(p.ids,q.ids):0)),turn=pages.map(()=>new Array(n).fill(0)),live=new Set(pages.keys());
+ return {pages,path};
+}
+
+// Which scene each page ends up in.
+// Join two at a time, always the pair that leaves the least held (the heaviest scene and the average second) and
+// the fewest changes. The best cut on the way from "every page alone" to "one scene" wins, among those worth having.
+function joinPages(found,path,seconds,bytes){
+ const pages=[...found],minutes=Math.max(1,seconds/60);
+ const both=pages.map((p,i)=>pages.map((q,j)=>j>i?p.bytes+beyond(p.ids,q.ids,bytes):0)),turn=pages.map(()=>new Array(pages.length).fill(0)),live=new Set(pages.keys());
  const pair=(i,j)=>i<j?both[i][j]:both[j][i];
  let mean=0,changes=0,into=[...pages.keys()];
- for(const p of pages)mean+=p.bytes*p.at.length/rows.length;
+ for(const p of pages)mean+=p.bytes*p.at.length/seconds;
  for(let i=1;i<path.length;i++)if(path[i]!==path[i-1]){changes++;turn[path[i]][path[i-1]]++;turn[path[i-1]][path[i]]++;}
  const fits=cost=>(changes<=OFTEN*minutes&&live.size<=SCENES)||live.size===1?cost:Infinity;
  let best={into,cost:fits(Math.max(...pages.map(p=>p.bytes))+mean+CHANGE*changes/minutes)};
@@ -120,40 +132,59 @@ export function draftScenes(samples,bytes){
   const list=[...live],top=[...list].sort((a,b)=>pages[b].bytes-pages[a].bytes).slice(0,3);let pick=null;
   for(let x=0;x<list.length;x++)for(let y=x+1;y<list.length;y++){
    const i=list[x],j=list[y],p=pages[i],q=pages[j],joined=pair(i,j),rest=top.find(k=>k!==i&&k!==j);
-   const average=mean+(joined*(p.at.length+q.at.length)-p.bytes*p.at.length-q.bytes*q.at.length)/rows.length;
+   const average=mean+(joined*(p.at.length+q.at.length)-p.bytes*p.at.length-q.bytes*q.at.length)/seconds;
    const cost=Math.max(joined,rest===undefined?0:pages[rest].bytes)+average+CHANGE*(changes-turn[i][j])/minutes;
    if(!pick||cost<pick.cost)pick={cost,i,j,average};
   }
   const {i,j}=pick,p=pages[i],q=pages[j];
   mean=pick.average;changes-=turn[i][j];live.delete(j);
   pages[i]={ids:new Set([...p.ids,...q.ids]),at:[...p.at,...q.at],bytes:pair(i,j)};
-  for(const k of live)if(k!==i){both[Math.min(i,k)][Math.max(i,k)]=pages[i].bytes+extra(pages[i].ids,pages[k].ids);turn[i][k]=turn[k][i]+=turn[j][k];}
+  for(const k of live)if(k!==i){both[Math.min(i,k)][Math.max(i,k)]=pages[i].bytes+beyond(pages[i].ids,pages[k].ids,bytes);turn[i][k]=turn[k][i]+=turn[j][k];}
   into=into.map(k=>k===j?i:k);
   const cost=fits(pick.cost);if(cost<=best.cost)best={into,cost};
  }
- const byKey=new Map();best.turns=[];let was=null;
+ return best.into;
+}
+
+// The play cut that way: what each part drew and when, and every change from one to another.
+function cutParts(into,path,rows,bytes){
+ const byKey=new Map(),turns=[];let was=null;
  for(const [at,row] of rows.entries()){
-  const key=best.into[path[at]];if(!byKey.has(key))byKey.set(key,{ids:new Set(),at:[]});
+  const key=into[path[at]];if(!byKey.has(key))byKey.set(key,{ids:new Set(),at:[]});
   const part=byKey.get(key);part.at.push(row.at);for(const id of row.ids)part.ids.add(id);
-  if(was&&was!==part)best.turns.push([was,part]);was=part;
+  if(was&&was!==part)turns.push([was,part]);was=part;
  }
- best.parts=[...byKey.values()];for(const p of best.parts)p.bytes=sum(p.ids,bytes);
- const heaviest=Math.max(...best.parts.map(p=>p.bytes));
- if(best.parts.length<2||whole-heaviest<Math.max(16*MB,whole*.2))return null;
- const list=best.parts;
+ const parts=[...byKey.values()];for(const p of parts)p.bytes=sum(p.ids,bytes);
+ return {parts,turns};
+}
+
+// player.scenes.json for those parts: a bundle for every set of parts that share pictures, and where each goes most.
+function declareParts(list,turns){
  const names=new Map(list.map((p,i)=>[p,'part-'+(i+1)]));
  const bundles={},scenes={},where=new Map();
  for(const [p,me] of names)for(const id of p.ids)where.set(id,[...where.get(id)??[],me]);
  for(const [id,used] of [...where].sort())(bundles[used.length===list.length?'shared':used.join('+')]??=[]).push(id);
  for(const [p,me] of names){
   const exits=new Map();
-  for(const [a,b] of best.turns)if(a===p)exits.set(names.get(b),(exits.get(names.get(b))??0)+1);
+  for(const [a,b] of turns)if(a===p)exits.set(names.get(b),(exits.get(names.get(b))??0)+1);
   const next=[...exits].sort((a,b)=>b[1]-a[1])[0]?.[0];
   scenes[me]={bundles:Object.keys(bundles).filter(key=>key==='shared'||key.split('+').includes(me)),...(next?{next:[next]}:{})};
  }
+ return {names,declaration:{version:1,start:'part-1',bundles,scenes}};
+}
+
+/** Cuts a play into scenes that hold little and change seldom, from the pictures drawn each second. Null when one scene does as well. */
+export function draftScenes(samples,bytes){
+ const rows=pageSeconds(samples);
+ if(!rows.length)return null;
+ const {pages,path}=groupPages(rows,bytes),whole=sum(new Set(pages.flatMap(p=>[...p.ids])),bytes);
+ const {parts,turns}=cutParts(joinPages(pages,path,rows.length,bytes),path,rows,bytes);
+ const heaviest=Math.max(...parts.map(p=>p.bytes));
+ if(parts.length<2||whole-heaviest<Math.max(16*MB,whole*.2))return null;
+ const {names,declaration}=declareParts(parts,turns);
  const spans=at=>{const out=[];for(const t of at){const last=out.at(-1);if(last&&t-last[1]<=3)last[1]=t;else out.push([t,t]);}return out;};
- return {declaration:{version:1,start:'part-1',bundles,scenes},whole_bytes:whole,heaviest_bytes:heaviest,changes:best.turns.length,
-  parts:list.map(p=>({name:names.get(p),memory_bytes:p.bytes,pictures:p.ids.size,seconds:p.at.length,seen_at:spans(p.at)}))};
+ return {declaration,whole_bytes:whole,heaviest_bytes:heaviest,changes:turns.length,
+  parts:parts.map(p=>({name:names.get(p),memory_bytes:p.bytes,pictures:p.ids.size,seconds:p.at.length,seen_at:spans(p.at)}))};
 }
 /** Drawn pictures that take 4 bytes per pixel on the GPU and would take 1 as KTX2 (docs/ktx2-textures.md), largest saving first. */
 export function couldStayCompressed(images,compressed=new Set()){

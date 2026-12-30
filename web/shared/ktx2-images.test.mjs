@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import * as ThreeCore from '../vendor/three/three.core.js';
 import {inspectImageDimensions} from './image-dimensions.mjs';
-import {createAssetCatalog,createImageAssetBroker,installKtx2Images} from './asset-encoding.js';
+import {createAssetCatalog} from './asset-encoding.js';
+import {createImageAssetBroker,installKtx2Images} from './image-broker.js';
 import {createKtx2Transcoder,KTX2_IMAGE_SUPPORT} from './ktx2-transcoder.mjs';
 import {createKtx2Image,flipRgbaRows,inspectKtx2Dimensions,ktx2KeyValues,ktx2TargetFor,ktx2UploadBytes,
   loadKtx2Image,refuseKtx2Image,requireKtx2Orientation,resetKtx2TargetsForTests,setKtx2Targets,webglKtx2Targets,webgpuKtx2Targets} from './ktx2-images.mjs';

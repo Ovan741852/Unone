@@ -132,7 +132,7 @@ test('a package joins its page to the player through web/player/host.js, and eve
   let resolveAssetUrl;
   const page=await openPlayer({world:()=>({observations:{score:3}}),assets:[{id:'texture://a',kind:'texture2d',source:'a.webp'}],
    storage:{getItem(name){asked.push(name);return name==='mine'?null:'{"old":1}';},setItem(){}},
-   modules:{'./host.js':()=>host,'../shared/asset-encoding.js':own=>({...own,createImageAssetBroker:(catalog,options)=>{resolveAssetUrl=options.resolveAssetUrl;return own.createImageAssetBroker(catalog,options);}})}});
+   modules:{'./host.js':()=>host,'../shared/image-broker.js':own=>({...own,createImageAssetBroker:(catalog,options)=>{resolveAssetUrl=options.resolveAssetUrl;return own.createImageAssetBroker(catalog,options);}})}});
   t.after(page.dispose);
   await page.opened();await page.time.frames(3);
   const {payload}=page.commands.find(({kind})=>kind==='load'),{options}=page.renderers[0];

@@ -205,15 +205,15 @@ fn deferred_lifecycle_is_one_request_per_attempt_and_validates_the_entire_receip
     "#;
     let mut runtime = host(script, json!([{"id":"data://intro","source":"intro.bin","loader":"bytes","on_demand":true}]), &[]).unwrap();
     let input = |rows| serde_json::from_value(json!({"data_assets":rows})).unwrap();
-    let plan = runtime.data().request_plan(9, 0).unwrap();
+    let plan = runtime.data_assets().request_plan(9, 0).unwrap();
     assert_eq!(plan["requests"], json!([{"id":"data://intro","request":1}]));
-    assert!(runtime.data().request_plan(9, plan["revision"].as_u64().unwrap() as u32).is_none());
+    assert!(runtime.data_assets().request_plan(9, plan["revision"].as_u64().unwrap() as u32).is_none());
     runtime.tick_with_input(&input(json!([]))).unwrap();
-    assert!(runtime.data().reserve(1, 3).is_none());
+    assert!(runtime.data_assets().reserve(1, 3).is_none());
     let failed = |request| json!({"id":"data://intro","request":request,"state":"failed"});
     assert!(runtime.tick_with_input(&input(json!([failed(1)]))).unwrap_err().explanation.contains("REQUEST_MISMATCH"));
     runtime.tick_with_input(&input(json!([failed(2)]))).unwrap();
-    let ptr = runtime.data().reserve(3, 3).unwrap();
+    let ptr = runtime.data_assets().reserve(3, 3).unwrap();
     unsafe { std::ptr::copy_nonoverlapping(b"abc".as_ptr(), ptr, 3) };
     let ready = |hash: &str| json!({"id":"data://intro","state":"ready","request":3,"sha256":hash});
     let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -223,7 +223,7 @@ fn deferred_lifecycle_is_one_request_per_attempt_and_validates_the_entire_receip
     assert_eq!(runtime.current_frame(), 2);
     runtime.tick_with_input(&input(json!([ready(sha)]))).unwrap();
     assert_eq!(runtime.semantic_observations()["state"], "ready");
-    assert_eq!(runtime.data().request_plan(9, 0).unwrap()["requests"], json!([]));
+    assert_eq!(runtime.data_assets().request_plan(9, 0).unwrap()["requests"], json!([]));
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn native_deferred_reads_only_after_request_and_records_the_exact_receipt() {
     .unwrap();
     let mut r = EngineRuntime::load(root).unwrap();
     r.tick().unwrap(); // File is still absent.
-    assert_eq!(r.data().last_receipts().unwrap().len(), 0);
+    assert_eq!(r.data_assets().last_receipts().unwrap().len(), 0);
     r.tick().unwrap();
     assert_eq!(r.semantic_observations()["state"], "failed");
     std::fs::write(root.join("movie.bin"), b"abc").unwrap();
