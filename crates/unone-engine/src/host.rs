@@ -33,6 +33,10 @@ pub struct HostProject {
     /// Restored state is available in Game.start, never injected after startup.
     #[serde(default)]
     pub restored_save: Option<serde_json::Value>,
+    /// What the host knows before the game begins (the player's language, the device, the clock): one JSON value per
+    /// channel, read with api.input.getHostData in Game.start. The first tick reads its own frame's data instead.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub host_data: BTreeMap<String, serde_json::Value>,
     /// UI viewport aspect, supplied before Game.start; defaults to the
     /// project's declared display shape, else 16:9.
     /// Ignored when viewport_size is present: the physical size then defines
@@ -187,6 +191,7 @@ impl HostProject {
             scene,
             seed,
             restored_save: self.restored_save,
+            host_data: self.host_data,
             viewport_aspect: self.viewport_aspect,
             viewport_size: self.viewport_size,
             viewport_safe_area: self.viewport_safe_area,

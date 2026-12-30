@@ -236,7 +236,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 76] {
+fn authoring_files() -> [(&'static str, &'static str); 78] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -279,10 +279,12 @@ fn authoring_files() -> [(&'static str, &'static str); 76] {
         ("docs/shared-modules.md", include_str!("../../../../docs/shared-modules.md")),
         ("modules/bursts.luau", include_str!("../../../../modules/bursts.luau")),
         ("modules/canvas.luau", include_str!("../../../../modules/canvas.luau")),
+        ("modules/page.luau", include_str!("../../../../modules/page.luau")),
         ("modules/pulse.luau", include_str!("../../../../modules/pulse.luau")),
         ("modules/scenes.luau", include_str!("../../../../modules/scenes.luau")),
         ("modules/sound.luau", include_str!("../../../../modules/sound.luau")),
         ("modules/words.luau", include_str!("../../../../modules/words.luau")),
+        ("modules/world.luau", include_str!("../../../../modules/world.luau")),
         ("docs/web-image-assets.md", include_str!("../../../../docs/web-image-assets.md")),
         ("scripts/serve-player.py", include_str!("../../../../scripts/serve-player.py")),
         ("scripts/verify-ui-example-browser.mjs", include_str!("../../../../scripts/verify-ui-example-browser.mjs")),

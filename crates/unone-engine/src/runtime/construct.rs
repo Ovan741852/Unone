@@ -37,7 +37,7 @@ impl ApiState {
         world: &Rc<RefCell<World>>,
         file_backed: bool,
         seed: u64,
-        restored_save: Option<serde_json::Value>,
+        beginning: Beginning,
         data_assets: crate::data_assets::DataAssets,
         asset_catalog: Vec<crate::AssetCatalogEntry>,
         error_policy: crate::ErrorPolicy,
@@ -71,7 +71,8 @@ impl ApiState {
             #[cfg(feature = "preview-tools")]
             debug_tools: Rc::new(RefCell::new(preview::DebugTools::default())),
             world: Rc::clone(world),
-            input: Rc::new(RefCell::new(InputState::default())),
+            // Read by Game.start alone: the first tick puts its own frame's data in the place of it.
+            input: Rc::new(RefCell::new(InputState { host_data: beginning.host_data, ..Default::default() })),
             random: Rc::new(RefCell::new(DeterministicRng::new(seed))),
             trace: Rc::new(RefCell::new(Vec::new())),
             observations: Rc::new(RefCell::new(crate::ObservationFields::default())),
@@ -84,7 +85,7 @@ impl ApiState {
             // place a game can rebuild its state before the first frame, and an
             // injection after start would both hide the payload and silently
             // overwrite anything start saved.
-            save_payload: Rc::new(RefCell::new(SaveState::new(restored_save))),
+            save_payload: Rc::new(RefCell::new(SaveState::new(beginning.save))),
             data_assets,
             script_profile: Rc::new(RefCell::new(crate::performance::ScriptProfile::default())),
             #[cfg(feature = "preview-tools")]
@@ -147,6 +148,28 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
     Ok(())
 }
 
+/// What a game may already read in `Game.start`: the save, and what the host knew before it.
+#[derive(Default)]
+pub(super) struct Beginning {
+    save: Option<serde_json::Value>,
+    host_data: BTreeMap<String, Rc<serde_json::Value>>,
+}
+
+/// The same bounds as host data in an input frame.
+fn start_host_data(given: BTreeMap<String, serde_json::Value>) -> Result<BTreeMap<String, Rc<serde_json::Value>>, Box<Diagnostic>> {
+    let fits = |(channel, value): (&String, &serde_json::Value)| {
+        crate::valid_host_data_channel(channel) && value.to_string().len() <= crate::HOST_DATA_MAX_BYTES
+    };
+    if given.len() > crate::HOST_DATA_MAX_CHANNELS || !given.iter().all(fits) {
+        return Err(Box::new(Diagnostic::error(
+            "HOST_DATA_INVALID",
+            "Invalid host data at the start",
+            "host_data accepts at most 16 channels (1-128 bytes, no control characters), each at most 262144 bytes of JSON",
+        )));
+    }
+    Ok(given.into_iter().map(|(channel, value)| (channel, Rc::new(value))).collect())
+}
+
 impl EngineRuntime {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn with_world(
@@ -157,7 +180,7 @@ impl EngineRuntime {
         script_bytecode: Option<Vec<u8>>,
         script_modules: Option<ScriptModules>,
         seed: u64,
-        restored_save: Option<serde_json::Value>,
+        beginning: Beginning,
         (initial_viewport_aspect, initial_safe_area): (Option<f64>, Option<[f64; 4]>),
         job_sources: Option<BTreeMap<String, String>>,
         data_assets: crate::data_assets::DataAssets,
@@ -171,7 +194,7 @@ impl EngineRuntime {
             &world,
             script_source.is_none(),
             seed,
-            restored_save,
+            beginning,
             data_assets,
             asset_catalog,
             error_policy,
@@ -337,7 +360,7 @@ impl EngineRuntime {
             None,
             None,
             seed,
-            restored_save,
+            Beginning { save: restored_save, ..Default::default() },
             (None, None),
             None,
             data_assets,
@@ -431,6 +454,7 @@ impl EngineRuntime {
             scene,
             seed,
             restored_save,
+            host_data,
             viewport_aspect,
             viewport_size,
             viewport_safe_area,
@@ -466,7 +490,7 @@ impl EngineRuntime {
             script_bytecode,
             Some(modules),
             seed,
-            restored_save,
+            Beginning { save: restored_save, host_data: start_host_data(host_data)? },
             (viewport_aspect, viewport_safe_area),
             Some(job_sources),
             data_assets,

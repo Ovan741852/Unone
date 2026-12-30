@@ -293,4 +293,35 @@ legacy.fetch({bundles={"saved"}})
 legacy.update(0)
 legacy.update(0)
 assert(not legacy.busy() and #hints==2)
+
+-- A file that fails on the way. The scene opens without it after its patience, but its build may wait for it, and it goes on
+-- being asked for: as the scene is built, and once it is open.
+local come: {[string]: string}, asks, tries = {}, 0, 0
+local broken: Scenes.Declaration={start="door",bundles={core={"data://rules"},extra={}},deferred={"data://rules"},scenes={door={bundles={}},a={bundles={"core","extra"}}}}
+local rough: Scenes.Controller
+rough=Scenes.create({assets={
+	load=function() end,release=function() end,request=function(id: string) asks+=1;if asks==4 then come[id]="ready" end end,
+	status=function(id: string) return {state=come[id] or "failed"} end,
+	groups={setOwner=function() end,retry=function(id: string) tries+=1;if tries==5 then come[id]="ready" end end,status=function(id: string) return {state=come[id] or "error"} end},
+}} :: any,{cover=function() end,close=0.2,open=0,patience=1,build={a=function() return rough.has("core") end}},broken)
+come.core="ready"
+rough.open("a")
+assert(rough.shut()==nil and not rough.has("core") and not rough.has("extra"))
+rough.update(0.3)
+for _=1,2 do rough.update(0.3) end
+assert(rough.current()==nil and math.abs((rough.shut() or 0)-0.6)<1e-6 and rough.status().ready==1 and math.abs(rough.status().since-0.3)<1e-6)
+assert(rough.status().share>0.33 and rough.status().share<0.67)
+rough.update(0.3)
+assert(rough.current()=="a" and rough.busy() and not rough.has("core"),"it is built, and waits for the rules")
+for _=1,20 do if rough.busy() then rough.update(0.5) end end
+assert(rough.has("core") and not rough.busy(),"the rules came as it was built")
+rough.update(0)
+assert(not rough.has("extra") and rough.status().ready==2)
+for _=1,40 do rough.update(0.5) end
+assert(rough.has("extra") and rough.status().share==1,"and the rest while it was open")
+
+local planned, exported=Scenes.planned({assets={load=function() return broken end}} :: any,nil)
+assert(planned==broken and exported)
+planned, exported=Scenes.planned({assets={load=function() error("no such asset") end}} :: any,function() return yard end)
+assert(planned==yard and not exported)
 print("scene transitions passed")

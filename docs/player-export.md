@@ -66,6 +66,7 @@ player's scripts, so their text is not a contract. The file is one module; every
 | --- | --- |
 | `saveKey` | The `localStorage` key of the save, in place of one made from the path and the project's name. |
 | `restore(text)` | Before `Game.start`. Gets the stored text or `null` and returns the save to begin with as JSON text or `null`, or a promise of it. |
+| `page()` | Before `Game.start`. Returns what the site knows better than the player's own look at the browser: `{lang, can}`, or a promise of it. See [Host data](host-data.md#what-a-game-hears-at-its-start). |
 | `update(observations)` | After every accepted state of the game, before it is drawn. |
 | `actions(hostActions)` | Once. Returns the host actions the player uses, wrapped or as they came. |
 | `assetUrl(asset)` | Before a picture or a model's picture is fetched. Returns its address in place of `content/<source>`, or a promise of it. Leave such files out of `content/packs/`: a file in a pack is not asked for. |
@@ -73,7 +74,7 @@ player's scripts, so their text is not a contract. The file is one module; every
 
 ```js
 export const saveKey='my-game:save';
-export {restore, update} from '../../bridge.js';
+export {restore, page, update} from '../../bridge.js';
 ```
 
 ### Opening a game ahead of its player

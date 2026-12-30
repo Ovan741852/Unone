@@ -11,6 +11,7 @@ import { routeBrowserKey } from "../shared/player-input.js";
 import { assertScriptOnlyUpdate } from "../shared/script-reload.js?v=2";
 import { readSave, writeSave } from "./save-store.js?v=1";
 import { createSpriteLayer } from "./sprite-layer.js?v=3";
+import { startHostData } from "../shared/page-facts.mjs";
 
 const canvas = document.querySelector("#game");
 const assetLayer = document.querySelector("#asset-layer");
@@ -332,6 +333,7 @@ async function loadProject() {
   loadedSave = stored != null;
   snapshot=loadHostProject(window.Module,{
       restored_save: stored ?? null,
+      host_data: startHostData(saveProjectKey),
       viewport_aspect: viewportAspect(),
       config,
       script,

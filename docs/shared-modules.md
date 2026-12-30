@@ -23,6 +23,8 @@ hot reload, exports and a plain `luau` test see ordinary files, and an export ru
 | `sound` | Sounds with a gap and a budget, sounds that go on, and one song that steps back when something else is heard |
 | `canvas` | Menus on one canvas: atlas pictures, text that fits, buttons, bubbles, lessons, and what a finger presses |
 | `bursts` | Particle effects over such a canvas, and pictures that fly along a bow to a counter |
+| `page` | What the page or App around the game knows: language, device, clock, what the site can do. See [Host data](host-data.md) |
+| `world` | Under a game in 3D: buffers of copies filled again every frame, one camera, a place on the picture and back |
 | `pulse` | How far players get and how smoothly the game runs, as a few reports a session |
 
 Each file says at its top how it is used. A smallest page:

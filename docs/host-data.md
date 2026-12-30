@@ -15,6 +15,41 @@ local view = api.input.getHostData("game.state")
 if view then current = view end
 ```
 
+## What a game hears at its start
+
+`Game.start` has to know the player's language, device and clock before the first picture. They are not part of
+the save, so the host gives them beside it: `host_data` of the host project, one JSON value per channel, with the
+same bounds. `getHostData` returns them in `Game.start`; the first tick reads its own frame's data instead.
+
+The Web player fills the channel `page` by itself:
+
+| Field | |
+| --- | --- |
+| `device` | `"pc"`, `"tablet"` or `"phone"`, by the pointer and the screen |
+| `now`, `zone` | Milliseconds since 1970, and minutes east of UTC |
+| `calm` | The player asked for little motion |
+| `lang` | The language the page wants, when `page()` of `web/player/host.js` returns one |
+| `newly` | `true` when that is another language than at the last visit, so that a language chosen in the game before is out of date. The last one is kept in `localStorage` under `<save key>:language` |
+| `can` | What the site offers, in the game's own words, from `page()` |
+
+A page or an App can go on talking after the start, on `<host>.locale` `{lang}`, `<host>.clock` `{now, zone}` and
+`<host>.controls` `{keyboard}`. An App that opens a game without a page says everything there, in the first ticks. The
+shared module `page` ([Shared modules](shared-modules.md)) reads both:
+
+```luau
+local Page = require("./unone/page")
+local page
+
+function Game.start(api)
+	page = Page.start(api, "mysite")
+	local lang, own = Page.wanted(api.save.get().lang, page)
+end
+function Game.update(api, dt)
+	local news = Page.heard(api, page)
+	if news and news.lang then speak(news.lang) end
+end
+```
+
 ## Rules
 
 - **Latest state, not a queue.** `sendData` copies the value as JSON when it is called. A later send on the

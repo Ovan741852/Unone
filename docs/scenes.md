@@ -101,8 +101,16 @@ waiting. Ignore taps while `busy()` is true, apart from a cancel or retry contro
    change alone, such as a long sweep into a race and a quick one into the garage. Failed requests retry with increasing pauses. Show
    `status().error` for details. After 20 seconds `status().stuck` lets the game offer
    `scenes.open("menu")` or another way back. A game that can draw without a missing file may set
-   `patience=12`: the scene then opens after that many seconds with what is there. Check
-   `api.assets.status(id).state` before you load deferred data in such a game.
+   `patience=12`: the scene then opens after that many seconds with what is there. It goes on asking
+   for the rest while it is built and while it is open. A `build` that cannot do without a bundle
+   returns false until `has("bundle")` is true. Check `api.assets.status(id).state` before you load
+   deferred data in such a game.
+   For a cover that says how far it is: `shut()` gives the seconds since it closed over
+   everything, nil until then (keep it closed for at least 0.2, a shorter one only flickers), `status().share` how much is there from 0
+   to 1, and `status().since` the seconds since something last arrived.
+   `Scenes.planned(api, function() return require("./source") end)` returns the exported plan and
+   true, or your own plan and false in a run from the sources. Pass that one to `create` as its
+   third argument.
 4. Once open, the controller warms the next scenes one at a time. Use
    `scenes.prepare("race", {assets={"texture://cars/red"}})` to queue an extra choice.
    This does not enter the scene. Both calls also take `bundles={"shop"}`: whole bundles for this

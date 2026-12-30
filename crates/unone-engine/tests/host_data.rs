@@ -49,6 +49,35 @@ fn one_tick_reads_the_whole_value_as_a_table_and_later_ticks_read_nil() {
 }
 
 #[test]
+fn what_the_host_knew_before_the_start_is_there_in_game_start_and_only_there() {
+    let source = r#"
+local said, later
+return {start=function(api) said=api.input.getHostData('page') end,update=function(api)
+ later=api.input.getHostData('page')
+ api.observation.set('said',said and said.lang or '')
+ api.observation.set('later',later and later.lang or '')
+end}
+"#;
+    let project = |host_data: serde_json::Value| SourceProject {
+        config: serde_json::from_value(json!({"name":"host-data"})).unwrap(),
+        source: source.into(),
+        host_data: serde_json::from_value(host_data).unwrap(),
+        ..Default::default()
+    };
+    let mut r = EngineRuntime::load_source_project(project(json!({"page":{"lang":"ja"}}))).unwrap();
+    r.tick().unwrap();
+    assert_eq!(r.semantic_observations()["said"], "ja");
+    assert_eq!(r.semantic_observations()["later"], "", "the first tick does not read it again");
+    r.tick_with_input(&frame(json!({"host_data":{"page":"{\"lang\":\"en\"}"}}))).unwrap();
+    assert_eq!(r.semantic_observations()["later"], "en");
+    let mut r = EngineRuntime::load_source_project(project(json!({}))).unwrap();
+    r.tick().unwrap();
+    assert_eq!(r.semantic_observations()["said"], "", "nothing was told");
+    let refused = EngineRuntime::load_source_project(project(json!({" ":1})));
+    assert_eq!(refused.err().unwrap().code, "HOST_DATA_INVALID");
+}
+
+#[test]
 fn a_failed_tick_keeps_the_value_for_the_retry_and_a_newer_frame_replaces_it() {
     let mut r = runtime();
     assert!(r.tick_with_input(&frame(json!({"actions":{"Fail":true},"host_data":{"game.state":state(1)}}))).is_err());

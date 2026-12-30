@@ -148,6 +148,8 @@ pub struct SourceProject {
     pub scene: Option<SceneFile>,
     pub seed: u64,
     pub restored_save: Option<serde_json::Value>,
+    /// What the host knows before the game begins, read with api.input.getHostData in Game.start.
+    pub host_data: BTreeMap<String, serde_json::Value>,
     pub viewport_aspect: Option<f64>,
     pub viewport_size: Option<[u32; 2]>,
     /// Normalized left, top, right and bottom insets, available at Game.start.

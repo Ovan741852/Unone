@@ -10,13 +10,15 @@ use serde::Serialize;
 use unone_engine::ProjectPaths;
 
 /// Name and source of every shared module.
-pub const MODULES: [(&str, &str); 6] = [
+pub const MODULES: [(&str, &str); 8] = [
     ("bursts", include_str!("../../../modules/bursts.luau")),
     ("canvas", include_str!("../../../modules/canvas.luau")),
+    ("page", include_str!("../../../modules/page.luau")),
     ("pulse", include_str!("../../../modules/pulse.luau")),
     ("scenes", include_str!("../../../modules/scenes.luau")),
     ("sound", include_str!("../../../modules/sound.luau")),
     ("words", include_str!("../../../modules/words.luau")),
+    ("world", include_str!("../../../modules/world.luau")),
 ];
 
 /// The modules a project has, and what this call wrote.
