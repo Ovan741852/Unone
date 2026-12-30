@@ -58,7 +58,7 @@ for(const path of ['runtime-core.mjs','load-project.js'])
 for(const path of ['shared/runtime-worker.js','shared/job-worker.js'])
  writeFileSync('out/'+path,read(path).replace(/import\('\.\/(runtime-core|instance-transfer|job-binary)\.mjs'\)/g,"import('./core.js')"));
 
-const common=['shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projected-frame-material.mjs',
+const common=['shared/renderer-contract.mjs','shared/presentation-policy.mjs','shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projected-frame-material.mjs',
  'shared/picture-list.mjs','shared/projected-geometry.js','shared/heightfields.js','renderer/mesh.js','renderer/texture-cache-policy.js',
  'renderer/ui-text-atlas-policy.js','renderer/projected-frame-policy.js','renderer/projected-raster-policy.js'];
 // The CLI already applied its ordinary disabled-system stubs. Share the
@@ -82,3 +82,12 @@ external.push('renderer/software-surface.js','renderer/three.js');
 const ktx='shared/ktx2-transcoder.mjs';
 writeFileSync(ktx,read(ktx).replace("'./ktx2-worker.js'","'../shared/ktx2-worker.js'"));
 build(modules.filter(file=>/\/(main|three)-\d+\.js$/.test(file)));
+
+// A browser stops at a name that a joined file does not give; esbuild does not look into a file that stays apart.
+const given=new Map(),names=text=>text.split(',').map(name=>name.trim().split(/\s+as\s+/)).filter(([name])=>name);
+const gives=path=>given.get(path)??given.set(path,new Set([...read(path).matchAll(/\bexport\s*\{([^}]*)\}/g)].flatMap(([,list])=>names(list).map(name=>name.at(-1))))).get(path);
+for(const file of Object.keys(inputs))for(const [,list,path] of read(file).matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*["']\.\.\/([^"']+)["']/g)){
+ const joined=path==='shared/common.js'?[0,1].map(ui=>'out/shared/common-'+ui+'.js'):['out/'+path];
+ for(const target of joined.filter(existsSync))for(const [name] of names(list))
+  if(!gives(target).has(name)&&!(target.endsWith('common-0.js')&&/-\d*[13579]\.js$/.test(file)))throw Error(file+' asks '+target+' for '+name);
+}
