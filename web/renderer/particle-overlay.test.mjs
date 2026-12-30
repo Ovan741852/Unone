@@ -92,6 +92,17 @@ test('declared images are on the GPU before the first burst, laid out like a UI 
  }finally{f.dispose();}
 });
 
+test('a frame that may not wait goes without the effects until the browser has linked their program',()=>{
+ const f=fixture();let linked=false,asked=0;const program={isReady(){asked++;return linked;}};f.renderer.properties={get:()=>({currentProgram:program})};
+ const w=world([style()],[row(0)]);try{
+  assert.deepEqual(f.pass.draw(w,{wait:false}),{skipped:false,particles:0});assert.equal(f.renders(),0);
+  assert.equal(f.log.filter(([kind])=>kind==='compile').length,1,'an effect that was never declared links it too');
+  linked=true;assert.equal(f.pass.draw(w,{wait:false}).particles,1);assert.equal(f.renders(),1);
+  const before=asked;f.pass.draw(w,{wait:false});assert.equal(asked,before,'a program that is there is not asked about again');
+  f.pass.contextLost();linked=false;assert.equal(f.pass.draw(w).particles,1,'who asks for one picture gets it whole');
+ }finally{f.dispose();}
+});
+
 test('cells are placed inside their half-texel rim and cross-fade into the next one',async()=>{
  const f=fixture();try{
   await f.pass.ready(effects(A));
