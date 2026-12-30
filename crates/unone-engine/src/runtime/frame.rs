@@ -16,7 +16,7 @@ use super::{
     EngineRuntime, FIXED_DT, cells::ApiState, host_time, input::InputTick, measurements::FrameParts, recoverable_update_error,
     script::Script, script_diagnostic, sprite_resources,
 };
-use crate::{diagnostics::Diagnostic, performance::timed, project::ProjectPaths, systems::SystemSettings, world::WorldSnapshot};
+use crate::{diagnostics::Diagnostic, performance::timed, project_paths::ProjectPaths, systems::SystemSettings, world::WorldSnapshot};
 
 /// The scopes a frame has begun. `commit` takes them one by one; whatever is
 /// still here when the frame ends early rolls back in the order `drop` states.

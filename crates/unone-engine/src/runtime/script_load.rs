@@ -10,11 +10,7 @@ use super::{
     script_files::ScriptFiles,
     script_modules::{self, ScriptModules},
 };
-use crate::{
-    diagnostics::Diagnostic,
-    performance::StartupCost,
-    project::{ProjectConfig, ProjectPaths},
-};
+use crate::{diagnostics::Diagnostic, performance::StartupCost, project::ProjectConfig, project_paths::ProjectPaths};
 
 /// Loads the entry script into `script` and runs `Game.start`.
 #[cfg(feature = "dev-tools")]

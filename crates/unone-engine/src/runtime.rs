@@ -9,11 +9,7 @@ use std::collections::BTreeMap;
 
 #[cfg(feature = "dev-tools")]
 use crate::world::WorldSnapshot;
-use crate::{
-    diagnostics::Diagnostic,
-    project::{ProjectConfig, ProjectPaths},
-    systems::SystemSettings,
-};
+use crate::{diagnostics::Diagnostic, project::ProjectConfig, project_paths::ProjectPaths, systems::SystemSettings};
 
 const FIXED_DT: f64 = 1.0 / 60.0;
 

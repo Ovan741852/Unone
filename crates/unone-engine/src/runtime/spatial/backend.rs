@@ -69,10 +69,10 @@ pub(super) fn execute(executor: &RefCell<Box<dyn SpatialExecutor>>, batch: &Spat
     let result = returned.map_err(Refusal::ExecutorFailed)?;
     let profile = measured.or_else(|| (executor.name() == "cpu").then(|| cpu_profile(executor_ms)));
     if let Some(profile) = &profile {
-        profile.validate_detailed().map_err(|issue| Stop::Execution { code: "SPATIAL_PROFILE_INVALID", issue })?;
+        profile.validate_detailed().map_err(|issue| Stop::Execution { code: "SPATIAL_PROFILE_INVALID", issue: Box::new(issue) })?;
     }
     let started = Instant::now();
-    validate_result_detailed(batch, &result).map_err(|issue| Stop::Execution { code: "SPATIAL_RESULT_INVALID", issue })?;
+    validate_result_detailed(batch, &result).map_err(|issue| Stop::Execution { code: "SPATIAL_RESULT_INVALID", issue: Box::new(issue) })?;
     Ok(Execution { result, profile, executor_ms, validation_ms: elapsed_ms(started) })
 }
 

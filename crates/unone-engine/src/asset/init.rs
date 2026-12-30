@@ -12,8 +12,8 @@ use crate::{
         AssetManifest, AssetSpec, SUPPORTED_ASSET_MANIFEST_VERSION, load_asset_manifest_file, validate_asset_paths, validate_asset_spec,
     },
     diagnostics::{Diagnostic, EngineResult},
-    project::ProjectPaths,
-    project_files::resolve_project_path,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
 };
 
 #[derive(Debug, Clone, Serialize)]

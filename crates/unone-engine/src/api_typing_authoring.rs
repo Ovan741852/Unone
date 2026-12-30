@@ -25,7 +25,7 @@ pub struct ApiTypingsUpdateReport {
 /// Refresh exactly one explicitly marked block in an existing script. The
 /// caller chooses the script; this function never guesses code boundaries.
 pub fn update_api_typings(project_root: impl AsRef<Path>, script: &str) -> EngineResult<ApiTypingsUpdateReport> {
-    let path = match crate::project_files::resolve_project_path(project_root.as_ref(), script) {
+    let path = match crate::project_paths::resolve_project_path(project_root.as_ref(), script) {
         Ok(path) => path,
         Err(error) => return EngineResult::failure(*error),
     };

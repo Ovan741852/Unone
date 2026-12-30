@@ -1,0 +1,6 @@
+{
+  "open crates/unone-engine/src/world.rs World": {
+    "size": 23,
+    "why": "The root of the simulation's state. Its fields are the parts, and each part keeps its own fields private; callers go to the part (world.meshes.set_visible). A new part may raise this number."
+  }
+}

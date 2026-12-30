@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{diagnostics::Diagnostic, project_files::resolve_project_path};
+use crate::{diagnostics::Diagnostic, project_paths::resolve_project_path};
 
 mod declaration;
 mod references;

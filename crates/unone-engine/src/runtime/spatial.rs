@@ -122,7 +122,7 @@ impl SpatialBatches {
 
     /// Notes game data that the API could not read as input.
     pub(crate) fn record_input(&mut self, operation: &str, issue: InputDiagnostic, index: Option<u64>, ticket: Option<u64>) -> String {
-        self.note(operation, About::either(index, ticket), Stop::Input(issue))
+        self.note(operation, About::either(index, ticket), issue.into())
     }
 
     pub(crate) fn record_binding(&mut self, sample: SpatialBindingSample) {
@@ -317,10 +317,13 @@ impl SpatialBatches {
             }
             let batch = this.tickets.awaiting(id)?.batch();
             if let Some(profile) = &profile {
-                profile.validate_detailed().map_err(|issue| Stop::Completion { code: "SPATIAL_PROFILE_INVALID", issue })?;
+                profile
+                    .validate_detailed()
+                    .map_err(|issue| Stop::Completion { code: "SPATIAL_PROFILE_INVALID", issue: Box::new(issue) })?;
             }
             let started = Instant::now();
-            validate_result_detailed(batch, &result).map_err(|issue| Stop::Completion { code: "SPATIAL_RESULT_INVALID", issue })?;
+            validate_result_detailed(batch, &result)
+                .map_err(|issue| Stop::Completion { code: "SPATIAL_RESULT_INVALID", issue: Box::new(issue) })?;
             this.tickets.complete(id, result, elapsed_ms(started));
             let executor_ms = profile.as_ref().map(|profile| profile.total_ms);
             this.profile.record_completion(id, this.tickets.get(id), profile, executor_ms);

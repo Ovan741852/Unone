@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::diagnostics::{ActionSuggestion, Diagnostic, EngineResult};
-use crate::{project::ProjectPaths, systems::SystemSettings};
+use crate::{project_paths::ProjectPaths, systems::SystemSettings};
 
 mod descriptors;
 mod search;

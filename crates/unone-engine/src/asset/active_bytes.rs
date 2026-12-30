@@ -8,7 +8,7 @@ use crate::{
     asset_manifest::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_manifest},
     bundle::{BundleManager, digest_bytes},
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
-    project::ProjectPaths,
+    project_paths::ProjectPaths,
 };
 
 const ACTIVE_ASSET_MANIFEST_BUNDLE_ID: &str = "asset-manifest";

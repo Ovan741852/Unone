@@ -18,7 +18,8 @@ use super::{
 };
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult, SourceLocation},
-    project::{ProjectConfig, ProjectPaths},
+    project::ProjectConfig,
+    project_paths::ProjectPaths,
     systems::SystemSettings,
 };
 
@@ -197,7 +198,7 @@ fn analyzer_argument(path: &Path) -> String {
 /// The script to check: the entry script, or the typed text it was generated from.
 fn typed_script(config: &ProjectConfig, paths: &ProjectPaths) -> Result<PathBuf, Box<Diagnostic>> {
     let Some(declared) = &config.types_script else { return Ok(paths.entry_script.clone()) };
-    let path = crate::project_files::resolve_project_path(&paths.root, declared)?;
+    let path = crate::project_paths::resolve_project_path(&paths.root, declared)?;
     if path.is_file() {
         return Ok(path);
     }
@@ -446,7 +447,7 @@ mod tests {
         fs::write(dir.path().join("scripts/main.luau"), "return {}").unwrap();
         let read = |config: &str| {
             fs::write(dir.path().join("project.unone.json"), config).unwrap();
-            let (config, paths) = crate::project::ProjectPaths::discover(dir.path()).unwrap();
+            let (config, paths) = crate::project_paths::ProjectPaths::discover(dir.path()).unwrap();
             super::typed_script(&config, &paths).map(|path| path.strip_prefix(&paths.root).unwrap().to_string_lossy().replace('\\', "/"))
         };
         assert_eq!(read(r#"{"name":"t"}"#).unwrap(), "scripts/main.luau");

@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -179,25 +179,6 @@ pub enum AspectMode {
     /// The game is shown at exactly the design shape: the Web player
     /// letterboxes it and the native player holds its window to it.
     Keep,
-}
-
-#[derive(Debug, Clone)]
-pub struct ProjectPaths {
-    pub root: PathBuf,
-    pub config: PathBuf,
-    pub entry_script: PathBuf,
-    pub main_scene: Option<PathBuf>,
-    pub test_files: Vec<PathBuf>,
-    pub bundle_manifest: Option<PathBuf>,
-    pub asset_manifest: Option<PathBuf>,
-}
-
-#[cfg(feature = "dev-tools")]
-impl ProjectPaths {
-    /// The project in the folder `root`: its checked configuration and where its files are.
-    pub fn discover(root: impl AsRef<std::path::Path>) -> Result<(ProjectConfig, Self), Box<crate::Diagnostic>> {
-        crate::project_files::discover(root.as_ref())
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]

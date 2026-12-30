@@ -16,8 +16,9 @@ use crate::{
     },
     bundle::BundleManifest,
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineResult},
-    project::{ProjectFileStatus, ProjectPaths},
-    project_files::resolve_project_path,
+    project::ProjectFileStatus,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
 };
 
 #[derive(Debug, Clone, Serialize)]

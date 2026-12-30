@@ -22,6 +22,15 @@ candidates. `--offline` keeps the search text on this machine; a marketplace
 that was not reached is reported, not treated as empty. See
 [the find contract](docs/find.md).
 
+## Changing the engine's own code
+
+Read [how the engine's code is cut](docs/code-structure.md) before adding to `crates/`, `web/`, `scripts/`,
+`tools/`, `packages/` or `plugins/`; it has a table of where each kind of change goes. In short: every piece of
+state has one owner with private fields, `World`, `EngineRuntime` and the players only hold owners, and a type
+or file has at most 600 lines, a function at most 60. `node scripts/code-structure.mjs` shows in two seconds what
+is over; CI fails on it. When it does, look for the missing owner instead of adding to
+`scripts/code-structure.json`.
+
 ## Plugin distribution
 
 For publishing a completed plugin to Koncrate, read

@@ -20,13 +20,8 @@ use super::{
 #[cfg(feature = "dev-tools")]
 use crate::performance::{StartupPhase, timed};
 use crate::{
-    data_assets::DataAssets,
-    diagnostics::Diagnostic,
-    performance::StartupCost,
-    project::{ProjectConfig, ProjectPaths},
-    scene::SceneFile,
-    systems::SystemSettings,
-    world::World,
+    data_assets::DataAssets, diagnostics::Diagnostic, performance::StartupCost, project::ProjectConfig, project_paths::ProjectPaths,
+    scene::SceneFile, systems::SystemSettings, world::World,
 };
 
 /// Everything a runtime is built from, once its project was read.
@@ -81,7 +76,7 @@ impl Blueprint {
         if !data_assets.on_demand().is_empty() {
             let root = paths.root.clone();
             data_assets.set_reader(move |source| {
-                let file = crate::project_files::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
+                let file = crate::project_paths::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
                 std::fs::read(file).map_err(|e| e.to_string())
             });
         }

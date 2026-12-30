@@ -1,8 +1,9 @@
 // Measures what docs/code-structure.md asks of the engine's own code: how long files, functions and the things that
 // hold state are, and which of those leave their state open. `node scripts/code-structure.mjs` lists what is over;
-// code-structure.test.mjs fails on it, but for what code-structure.json excuses.
+// code-structure.test.mjs fails on it, but for what code-structure.json excuses. `--lower` brings that list down to
+// the present sizes; it never raises one.
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -199,6 +200,35 @@ export function over(measured){
   return [...found.values()].sort((a,b)=>a.kind.localeCompare(b.kind)||b.size-a.size||a.id.localeCompare(b.id));
 }
 
+const EXCUSED=root+'scripts/code-structure.json';
+/** `{"<kind> <id>": {size, why}}`: what may be over its limit, and by how much. */
+export const excused=()=>JSON.parse(readFileSync(EXCUSED,'utf8'));
+
+/** What is wrong with `found`, all that is over its limit, given the excuses for it: one line each. */
+export function complaints(found,excuses){
+  const now=new Map(found.map(({kind,id,size})=>[`${kind} ${id}`,size])),wrong=[];
+  for(const [name,size] of now){
+    const limit=LIMITS[name.split(' ')[0]],excuse=excuses[name];
+    if(!excuse)wrong.push(`${name}: ${size}, at most ${limit}`);
+    else if(size>excuse.size)wrong.push(`${name}: ${size}, more than the ${excuse.size} it is excused for`);
+  }
+  for(const [name,{size,why}] of Object.entries(excuses)){
+    if(!why)wrong.push(`${name}: excused without a reason`);
+    // Room to work in, but not enough to grow back.
+    if(!now.has(name))wrong.push(`${name}: no longer over its limit; run node scripts/code-structure.mjs --lower`);
+    else if(now.get(name)<size*0.9)wrong.push(`${name}: ${now.get(name)}, excused for ${size}; run node scripts/code-structure.mjs --lower`);
+  }
+  return wrong;
+}
+
+/** The excuses with today's sizes where those are smaller, without those no longer needed. */
+export function lowered(excuses,found){
+  const now=new Map(found.map(({kind,id,size})=>[`${kind} ${id}`,size]));
+  return Object.fromEntries(Object.entries(excuses).filter(([name])=>now.has(name)).map(([name,excuse])=>[name,{...excuse,size:Math.min(excuse.size,now.get(name))}]));
+}
+
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
-  for(const {kind,id,size} of over(measure(engineFiles())))console.log(`${kind} ${size} ${id}`);
+  const found=over(measure(engineFiles())),excuses=excused();
+  if(process.argv.includes('--lower'))writeFileSync(EXCUSED,JSON.stringify(lowered(excuses,found),null,2)+'\n');
+  for(const {kind,id,size} of found)console.log(`${kind} ${size} ${id}${excuses[`${kind} ${id}`]?'  (excused)':''}`);
 }

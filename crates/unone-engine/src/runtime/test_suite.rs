@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::{EngineRuntime, TestCaseReport, TestSuiteReport, require_replayable};
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
-    project::{InputFrame, ProjectConfig, ProjectPaths, TestSpec},
+    project::{InputFrame, ProjectConfig, TestSpec},
+    project_paths::ProjectPaths,
     world::WorldSnapshot,
 };
 

@@ -7,8 +7,8 @@ use crate::{
     asset_manifest::{AssetSpec, load_declared_manifest},
     data_assets::DataAssetDecl,
     diagnostics::Diagnostic,
-    project::ProjectPaths,
-    project_files::resolve_project_path,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
     sprite_resources::AssetCatalogEntry,
 };
 

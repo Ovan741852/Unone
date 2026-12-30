@@ -16,7 +16,8 @@ use crate::{
     DEFAULT_MEASURED_FRAMES, PerformanceReview, PerformanceTargets, asset,
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineResult},
     layout,
-    project::{InputFrame, ProjectPaths, UiPreviewSpec},
+    project::{InputFrame, UiPreviewSpec},
+    project_paths::ProjectPaths,
     runtime::EngineRuntime,
 };
 

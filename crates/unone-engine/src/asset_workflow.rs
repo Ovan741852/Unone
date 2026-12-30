@@ -6,8 +6,8 @@ use crate::{
     asset_manifest::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_spec},
     bundle::digest_bytes,
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
-    project::ProjectPaths,
-    project_files::resolve_project_path,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
     scene::{parse_scene_file, scene_read_failed},
 };
 

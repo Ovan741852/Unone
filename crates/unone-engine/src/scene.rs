@@ -567,7 +567,7 @@ mod tests {
         },
     ];
 
-    fn write_consumer_project(root: &Path, scene: &str, with_asset_manifest: bool) -> crate::project::ProjectPaths {
+    fn write_consumer_project(root: &Path, scene: &str, with_asset_manifest: bool) -> crate::project_paths::ProjectPaths {
         fs::create_dir_all(root.join("scripts")).unwrap();
         fs::create_dir_all(root.join("scenes")).unwrap();
         let config = if with_asset_manifest {
@@ -593,7 +593,7 @@ mod tests {
             )
             .unwrap();
         }
-        crate::project::ProjectPaths::discover(root).unwrap().1
+        crate::project_paths::ProjectPaths::discover(root).unwrap().1
     }
 
     fn assert_disk_context(diagnostic: &crate::diagnostics::Diagnostic, fixture: NegativeSceneFixture, scene_path: &Path) {

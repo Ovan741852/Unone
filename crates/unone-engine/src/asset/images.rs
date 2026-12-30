@@ -15,8 +15,8 @@ use crate::{
     asset_manifest::{AssetReference, AssetSpec},
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity},
     image_groups::PlanImages,
-    project::ProjectPaths,
-    project_files::resolve_project_path,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
 };
 
 /// How many ids a diagnostic lists; the report has all of them.

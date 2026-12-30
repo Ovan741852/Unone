@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::diagnostics::Diagnostic;
-use crate::project_files::resolve_project_path;
+use crate::project_paths::resolve_project_path;
 
 mod archive;
 mod atomic;
@@ -255,11 +255,11 @@ mod tests {
     #[test]
     fn accepts_only_portable_project_relative_bundle_sources() {
         let directory = tempdir().unwrap();
-        assert!(crate::project_files::resolve_project_path(directory.path(), "assets/bird.svg").is_ok());
+        assert!(crate::project_paths::resolve_project_path(directory.path(), "assets/bird.svg").is_ok());
         for source in
             ["", "/etc/passwd", r"\Windows\system32.dll", "C:/outside/file.bundle", "assets/../outside.bundle", "assets/./bird.svg"]
         {
-            assert!(crate::project_files::resolve_project_path(directory.path(), source).is_err(), "source should be rejected: {source}");
+            assert!(crate::project_paths::resolve_project_path(directory.path(), source).is_err(), "source should be rejected: {source}");
         }
     }
 

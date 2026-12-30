@@ -24,12 +24,7 @@ use super::{
     TraceEvent, input::InputState, random::DeterministicRng, save_state::SaveState, script_diagnostic, spatial, sprite_resources,
     ui_viewport::UiViewportState,
 };
-use crate::{
-    diagnostics::Diagnostic,
-    project::{ProjectConfig, ProjectPaths},
-    ui::UiTree,
-    world::World,
-};
+use crate::{diagnostics::Diagnostic, project::ProjectConfig, project_paths::ProjectPaths, ui::UiTree, world::World};
 
 /// The runtime owns one; the API bindings hold clones of the same cells. Each
 /// cell's own type keeps its rules: this one only holds them together.

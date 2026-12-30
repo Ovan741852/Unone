@@ -222,7 +222,7 @@ impl Rows {
                 members.extend(slots.iter().map(|slot| *slot as f32));
             }
             let bytes = Arc::new(FxDrawBytes {
-                program_revision: program_revision,
+                program_revision,
                 texels: texels.clone(),
                 revision: self.revision,
                 rows: floats(&self.rows),

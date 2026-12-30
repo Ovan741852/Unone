@@ -2,7 +2,7 @@
 //! in the script, and whether a lenient policy may go on after it.
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, SourceLocation},
-    project::ProjectPaths,
+    project_paths::ProjectPaths,
 };
 
 /// Whether a lenient policy may skip the rest of a failed update and run the

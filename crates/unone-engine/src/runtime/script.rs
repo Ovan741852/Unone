@@ -15,7 +15,8 @@ use super::{host_time, script_files::ScriptVersion, script_watchdog};
 use crate::{
     diagnostics::Diagnostic,
     performance::{StartupCost, StartupPhase, timed},
-    project::{ProjectConfig, ProjectPaths},
+    project::ProjectConfig,
+    project_paths::ProjectPaths,
     systems::SystemSettings,
 };
 

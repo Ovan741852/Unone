@@ -5,9 +5,8 @@ use serde::Serialize;
 #[cfg(feature = "physics2d")]
 use std::collections::BTreeMap;
 
-use super::Entities;
 #[cfg(feature = "physics2d")]
-use super::EntityState;
+use super::{Entities, EntityState};
 use crate::{
     scene::{PhysicsSettings, RigidBodyType},
     values::{Vec2, quantize_observation, quantize_vec2},

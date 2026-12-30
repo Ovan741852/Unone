@@ -134,17 +134,17 @@ impl About {
 pub(super) enum Stop {
     Refused(Refusal),
     /// The game's own data is not valid.
-    Input(InputDiagnostic),
+    Input(Box<InputDiagnostic>),
     /// What a host handed back for a ticket does not fit it. The ticket waits
     /// for another completion.
     Completion {
         code: &'static str,
-        issue: InputDiagnostic,
+        issue: Box<InputDiagnostic>,
     },
     /// What the local executor returned does not fit its batch.
     Execution {
         code: &'static str,
-        issue: InputDiagnostic,
+        issue: Box<InputDiagnostic>,
     },
 }
 
@@ -156,7 +156,7 @@ impl From<Refusal> for Stop {
 
 impl From<InputDiagnostic> for Stop {
     fn from(issue: InputDiagnostic) -> Self {
-        Self::Input(issue)
+        Self::Input(Box::new(issue))
     }
 }
 
@@ -165,17 +165,17 @@ impl Stop {
     pub(super) fn explain(self, operation: &str, frame: u64, about: About) -> (String, EngineDiagnostic) {
         let (message, mut diagnostic) = match self {
             Self::Refused(refusal) => explain_refusal(&refusal, operation, about),
-            Self::Input(issue) => (issue.message.clone(), EngineDiagnostic::input(operation, issue)),
+            Self::Input(issue) => (issue.message.clone(), EngineDiagnostic::input(operation, *issue)),
             Self::Completion { code, issue } => {
                 let message = issue.message.clone();
-                let mut diagnostic = EngineDiagnostic::input(operation, issue);
+                let mut diagnostic = EngineDiagnostic::input(operation, *issue);
                 diagnostic.code = code.into();
                 diagnostic.recovery.action = "Correct the host completion and resubmit this pending ticket; its state is unchanged.".into();
                 (message, diagnostic)
             }
             Self::Execution { code, issue } => {
                 let message = issue.message.clone();
-                let mut diagnostic = EngineDiagnostic::input(operation, issue);
+                let mut diagnostic = EngineDiagnostic::input(operation, *issue);
                 diagnostic.code = code.into();
                 diagnostic.recovery.retry = "new_session".into();
                 diagnostic.recovery.action = "Repair the executor contract and create a new runtime or successfully reload.".into();

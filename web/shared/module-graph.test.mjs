@@ -9,15 +9,31 @@ const list=folder=>readdirSync(new URL(folder,root),{withFileTypes:true}).flatMa
  :/\.m?js$/.test(entry.name)&&!entry.name.includes('.test.')?[folder+entry.name]:[]);
 const IMPORT=/^\s*(?:import|export)\b[^'"]*?from\s*['"](\.[^'"]+)['"]|^\s*import\s*['"](\.[^'"]+)['"]/gm;
 
-test('no module of the web host needs itself through another',()=>{
- const files=new Set(list('')),needs=new Map([...files].map(file=>[file,[...readFileSync(new URL(file,root),'utf8').matchAll(IMPORT)]
+/** Every file of the web host, with the files it imports. */
+function graph(){
+ const files=new Set(list(''));
+ return new Map([...files].map(file=>[file,[...readFileSync(new URL(file,root),'utf8').matchAll(IMPORT)]
   .map(([,from,bare])=>posix.join(posix.dirname(file),(from??bare).split('?')[0])).filter(path=>files.has(path))]));
- assert(files.size>100&&needs.get('player/main.js').includes('player/session.mjs'));
+}
+const needs=graph();
+
+test('no module of the web host needs itself through another',()=>{
+ assert(needs.size>100&&needs.get('player/main.js').includes('player/session.mjs'));
  const done=new Set(),way=[];
  function visit(file){
   assert(!way.includes(file),'a circle: '+[...way.slice(way.indexOf(file)),file].join(' -> '));
   if(done.has(file))return;
   way.push(file);needs.get(file).forEach(visit);way.pop();done.add(file);
  }
- files.forEach(visit);
+ [...needs.keys()].forEach(visit);
+});
+
+test('pages need the renderer and what is shared, not the other way round',()=>{
+ const folder=file=>file.split('/')[0],wrong=[];
+ for(const [file,uses] of needs)for(const used of uses){
+  // A setting or a format is read from where it is drawn, if it needs nothing of the renderer itself.
+  const setting=folder(file)==='shared'&&folder(used)==='renderer'&&!needs.get(used).some(file=>folder(file)==='renderer');
+  if(folder(file)==='renderer'&&!['renderer','shared'].includes(folder(used))||folder(file)==='shared'&&folder(used)!=='shared'&&!setting)wrong.push(file+' -> '+used);
+ }
+ assert.deepEqual(wrong,[]);
 });

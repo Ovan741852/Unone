@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::project_path_from_path;
 use crate::{
     diagnostics::{Diagnostic, EngineResult},
-    project::ProjectPaths,
-    project_files::resolve_project_path,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
 };
 
 pub const SUPPORTED_ASSET_MANIFEST_VERSION: u32 = 1;

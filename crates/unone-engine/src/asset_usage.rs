@@ -3,8 +3,9 @@ use crate::{
     asset_manifest::load_declared_manifest,
     bundle::digest_bytes,
     diagnostics::{Diagnostic, EngineResult},
-    project::{ProjectConfig, ProjectPaths},
-    project_files::resolve_project_path,
+    project::ProjectConfig,
+    project_paths::ProjectPaths,
+    project_paths::resolve_project_path,
 };
 use serde::Serialize;
 use std::{

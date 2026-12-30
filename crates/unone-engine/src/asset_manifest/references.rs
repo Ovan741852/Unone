@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::project_path_from_path;
 use crate::{
     diagnostics::Diagnostic,
-    project::ProjectPaths,
+    project_paths::ProjectPaths,
     scene::{SceneFile, parse_scene_file, scene_read_failed},
     shader::ShaderTextureSource,
 };
