@@ -38,7 +38,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/core-evidence"
           cargo test --locked -p unone-engine --lib ui_snapshot_tests 2>&1 | tee "$RUNNER_TEMP/core-evidence/arc-tests.log"
-          grep -Eq '7 passed; 0 failed' "$RUNNER_TEMP/core-evidence/arc-tests.log"
+          grep -Eq '([7-9]|[1-9][0-9]+) passed; 0 failed' "$RUNNER_TEMP/core-evidence/arc-tests.log"
           cargo test --locked -p unone-engine --lib 2>&1 | tee "$RUNNER_TEMP/core-evidence/library-tests.log"
           cargo test --locked -p unone-engine --test retained_image_batch 2>&1 | tee "$RUNNER_TEMP/core-evidence/retained-image-tests.log"
       - uses: actions/upload-artifact@v4
