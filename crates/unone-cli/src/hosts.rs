@@ -7,6 +7,7 @@ mod presentation;
 mod projected_frame;
 mod projected_raster;
 mod texture_cache;
+mod without_gpu;
 
 #[cfg(test)]
 pub(crate) use presentation::STARTUP_LOGO_MAX_BYTES;
@@ -69,6 +70,7 @@ const WEB_PRESENTATION_KEYS: &[&str] = &[
     "error_policy",
     "startup",
     "observation_keys",
+    "without_gpu",
 ];
 const ANDROID_NATIVE_REQUIRES: &[&str] = &["Android SDK", "JDK", "local test signing"];
 

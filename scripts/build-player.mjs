@@ -59,7 +59,7 @@ for(const path of ['shared/runtime-worker.js','shared/job-worker.js'])
  writeFileSync('out/'+path,read(path).replace(/import\('\.\/(runtime-core|instance-transfer|job-binary)\.mjs'\)/g,"import('./core.js')"));
 
 const common=['shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projected-frame-material.mjs',
- 'shared/projected-geometry.js','shared/heightfields.js','renderer/mesh.js','renderer/texture-cache-policy.js',
+ 'shared/picture-list.mjs','shared/projected-geometry.js','shared/heightfields.js','renderer/mesh.js','renderer/texture-cache-policy.js',
  'renderer/ui-text-atlas-policy.js','renderer/projected-frame-policy.js','renderer/projected-raster-policy.js'];
 // The CLI already applied its ordinary disabled-system stubs. Share the
 // unconditional imports, including the UI only for a player that enables it.
@@ -75,7 +75,9 @@ redirect(libraries.flatMap(file=>inputs['out/'+file]),'shared/common.js');
 writeFileSync('developer/main.js',read('developer/main.js')+"\nexport * from '../shared/profile-window.js';");
 build(['developer/main.js']);
 redirect(['shared/profile-window.js'],'developer/main.js');
-external.push('renderer/three.js');
+// Loaded by a page without WebGL only.
+build(['renderer/software-surface.js']);
+external.push('renderer/software-surface.js','renderer/three.js');
 const ktx='shared/ktx2-transcoder.mjs';
 writeFileSync(ktx,read(ktx).replace("'./ktx2-worker.js'","'../shared/ktx2-worker.js'"));
 build(modules.filter(file=>/\/(main|three)-\d+\.js$/.test(file)));

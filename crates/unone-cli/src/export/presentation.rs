@@ -40,6 +40,10 @@ pub(crate) fn append_presentation(project: &Path, files: &mut Vec<(String, Vec<u
             push_unique_content_file(files, format!("content/{path}"), fs::read(inside(project, path)?)?)?;
         }
     }
+    for path in presentation.without_gpu.iter().flat_map(|declared| declared.paths()) {
+        validate_renderer_file_path(path)?;
+        push_unique_content_file(files, format!("content/{path}"), fs::read(inside(project, path)?)?)?;
+    }
     ensure!(
         presentation.job_policy.max_workers <= 4 && presentation.job_policy.memory_budget_mb <= 1024,
         coded!("JOB_POLICY_INVALID", "max_workers must be 0..4 and memory_budget_mb 0..1024")

@@ -109,7 +109,7 @@ function pictureSettings(project,result,assets){
 function presentationFor(project,files,base,assets){
  const file=path.join(project,'player.presentation.json');const raw=fs.existsSync(file)?json(sourceFile(project,'player.presentation.json')):{};
  requireThat(!('image_start'in raw)&&!('image_order'in raw),'LOAD_ORDER_REMOVED','use player.scenes.json (docs/scenes.md)');
- const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','error_policy','startup','windows_gpu_memory','image_start_auto','image_ahead','image_keep_bytes','fetch_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
+ const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','without_gpu','error_policy','startup','windows_gpu_memory','image_start_auto','image_ahead','image_keep_bytes','fetch_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
  if(Object.hasOwn(raw,'windows_gpu_memory'))requireThat(['performance','memory_usage'].includes(raw.windows_gpu_memory),'WEB_REFRESH_PRESENTATION_INVALID','windows_gpu_memory');
  requireThat((raw.renderer_mode??'official')==='official'&&raw.renderer_module==null&&(raw.renderer_files??[]).length===0,'WEB_REFRESH_OFFICIAL_ONLY');
  const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,runtime_backend:'main',job_policy:{mode:'auto',max_workers:2,memory_budget_mb:128},interpolation:false,interpolate_instances:[],...raw};
@@ -131,6 +131,10 @@ function presentationFor(project,files,base,assets){
  if(result.ui.font_source!=null){requireThat(typeof result.ui.font_family==='string','UI_FONT_FAMILY_REQUIRED');validateFont(project,files,{family:result.ui.font_family,source:result.ui.font_source,weight:400},seen);}
  requireThat(Array.isArray(result.render_extensions??[])&&Array.isArray(result.interpolate_instances),'WEB_REFRESH_PRESENTATION_INVALID');const kinds=new Set();
  for(const extension of result.render_extensions??[]){closed(extension,['kind','module','files'],'RENDER_EXTENSION_INVALID');requireThat(typeof extension.kind==='string'&&/^[a-z0-9._-]{1,64}$/.test(extension.kind)&&extension.kind.includes('.')&&!kinds.has(extension.kind)&&typeof extension.module==='string'&&/\.(mjs|js)$/.test(extension.module)&&Array.isArray(extension.files??[]),'RENDER_EXTENSION_INVALID');kinds.add(extension.kind);for(const name of new Set([extension.module,...(extension.files??[])]))put(files,fileRecord(sourceFile(project,urlPath(name,'RENDER_EXTENSION_PATH_INVALID')),'content/'+name));}
+ if(Object.hasOwn(raw,'without_gpu')){
+  const declared=raw.without_gpu;closed(declared,['draw','module','files','looks'],'WITHOUT_GPU_INVALID');requireThat(['auto','paint'].includes(declared.draw??'auto')&&(declared.module===undefined?declared.files===undefined:typeof declared.module==='string'&&/\.m?js$/.test(declared.module))&&Array.isArray(declared.files??[])&&declared.looks!==null&&typeof(declared.looks??{})==='object','WITHOUT_GPU_INVALID');
+  for(const name of [declared.module,...declared.files??[]].filter(Boolean))put(files,fileRecord(sourceFile(project,urlPath(name,'WITHOUT_GPU_INVALID')),'content/'+name));
+ }
  return result;
 }
 export function assembleContent(project,base){

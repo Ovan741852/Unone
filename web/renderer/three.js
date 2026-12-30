@@ -64,6 +64,11 @@ function visibleSprites(snapshot) {
     .sort(compareSpriteEntities);
 }
 
+async function withoutThree(canvas,options) {
+  try{return await (await import('./software-surface.js')).createSoftwareRenderer(canvas,options);}
+  // For the player it is what it was: a browser that gives nothing to draw on. The cause is for the game's author.
+  catch(cause){console.error(cause);throw Object.assign(Error('Error creating WebGL context, and none without it: '+cause?.message,{cause}),{code:'WEBGL_CONTEXT_UNAVAILABLE'});}
+}
 async function loadThree(url) {
   return import(url);
 }
@@ -97,6 +102,10 @@ export async function createThreeRenderer(canvas, options = {}) {
   const useWebGpu = !forceWebGl && !postprocessing && (forceWebGpu || Boolean(navigator.gpu));
   assertRasterBackend(rasterPolicy,useWebGpu?'webgpu':'webgl');
   assertFrameOptions(frameProfile,{backend:useWebGpu?'webgpu':'webgl',raster:rasterPolicy.requested,antialias,bloom:options.bloom??false,ao:options.ao??false});
+  // A game that can do without WebGL is asked before Three.js is loaded: its page then loads software-surface.js only.
+  const open=()=>openSurface(canvas,{antialias,desynchronized,withoutGpu:checkedRaster||frameProfile?null:options.withoutGpu});
+  let startup=useWebGpu||!options.withoutGpu?null:await open();
+  if(startup?.mode==='software')return withoutThree(canvas,options);
   let THREE = await loadThree(options.threeModuleUrl ?? (useWebGpu ? LOCAL_THREE_WEBGPU_URL : LOCAL_THREE_URL));
   let backend = useWebGpu ? "webgpu" : "webgl";
   let renderer;
@@ -115,7 +124,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
   if (!renderer) {
-    const startup=await openSurface(canvas,{antialias,desynchronized});
+    startup??=await open();
+    if(startup.mode==='software')return withoutThree(canvas,options);
     desynchronizedPreparation=startup.hint;
     webglFallback=startup.fallback;
     renderer = new THREE.WebGLRenderer({ canvas, alpha: false, ...startup.options });

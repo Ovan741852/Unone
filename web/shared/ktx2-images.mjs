@@ -131,3 +131,20 @@ export function refuseKtx2Image(image, id, where) {
   if (isKtx2Image(image)) throw ktx2Error('IMAGE_ASSET_KTX2_UNSUPPORTED', `${id} is a KTX2 texture, which ${where} cannot draw; ship this image as PNG or WebP`);
   return image;
 }
+
+const canvases = new WeakMap();
+/** An image a 2D canvas can draw: itself, or the pixels of a KTX2 one. Without WebGL those are never in blocks. */
+export function canvasImage(image, id) {
+  if (!isKtx2Image(image)) return image;
+  const { format, data } = image.ktx2;
+  if (format !== 'rgba') return refuseKtx2Image(image, id, 'a 2D canvas');
+  let canvas = canvases.get(image);
+  if (!canvas) {
+    canvas = Object.assign(globalThis.document.createElement('canvas'), { width: image.width, height: image.height });
+    const context = canvas.getContext('2d'), pixels = context.createImageData(image.width, image.height);
+    pixels.data.set(data);
+    context.putImageData(pixels, 0, 0);
+    canvases.set(image, canvas);
+  }
+  return canvas;
+}

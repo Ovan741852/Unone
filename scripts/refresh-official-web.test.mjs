@@ -62,6 +62,10 @@ test('new import/derived formats fail specifically; unchanged derived products r
 test('fresh presentation/fonts/extensions are copied; unknown fields and unsupported renderer never pass',t=>{
  const root=temporary(t),dir=project(root),b=base(root);write(dir,'fonts/a.ttf','font');write(dir,'passes/custom.mjs','export function createPass(){}');write(dir,'player.presentation.json',{renderer_mode:'official',ui:{fonts:[{family:'A',source:'fonts/a.ttf'}]},render_extensions:[{kind:'studio.custom',module:'passes/custom.mjs'}]});
  const c=assembleContent(dir,b);assert(c.files.has('content/fonts/a.ttf'));assert(c.files.has('content/passes/custom.mjs'));assert.equal(c.presentation.ui.fonts[0].weight,400);assert.equal(c.font_subset_skipped,false);
+ write(dir,'presentation/without-gpu.js','export default {}');write(dir,'presentation/sky.webp','sky');
+ const without_gpu={module:'presentation/without-gpu.js',files:['presentation/sky.webp'],looks:{toy:'lit'}};write(dir,'player.presentation.json',{without_gpu});
+ const seen=assembleContent(dir,b);assert.deepEqual(seen.presentation.without_gpu,without_gpu);for(const name of ['without-gpu.js','sky.webp'])assert(seen.files.has('content/presentation/'+name));
+ for(const wrong of [null,{drawn:'auto'},{draw:'fast'},{files:['a.png']},{module:'a.ts'},{module:'../a.js'}]){write(dir,'player.presentation.json',{without_gpu:wrong});assert.throws(()=>assembleContent(dir,b),/WITHOUT_GPU_INVALID|PATH_INVALID/);}
  write(dir,'player.presentation.json',{ui:{fonts:[{family:'A',source:'fonts/a.ttf',subset:true}],font_subset:{runtime_text:'字'}}});
  const subset=assembleContent(dir,b);assert.equal(subset.font_subset_skipped,true,'the refresh reports that it ships marked faces whole');
  assert.deepEqual(JSON.parse(subset.files.get('content/presentation.json').data).ui,{font_source:null,font_family:null,fonts:[{family:'A',source:'fonts/a.ttf',weight:400}]},'build-only subset settings never reach players');

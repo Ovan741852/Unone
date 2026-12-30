@@ -9,7 +9,7 @@ use super::replace_required;
 // Only the switches that change each template. Keep one copy of the shared code across variants.
 const PLAYER: [&str; 3] = ["ui", "audio", "save"];
 const RENDERER: [&str; 3] = ["ui", "particle", "effekseer"];
-const SHARED: [&str; 2] = ["shared/core.js", "developer/main.js"];
+const SHARED: [&str; 3] = ["shared/core.js", "developer/main.js", "renderer/software-surface.js"];
 const STANDALONE: [&str; 4] = ["shared/runtime-core.mjs", "shared/load-project.js", "shared/runtime-worker.js", "shared/job-worker.js"];
 const DEVELOPMENT: usize = 8;
 const KTX2: usize = 16;
@@ -120,6 +120,14 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "player/host.js",
     "renderer/three.js",
     "renderer/open-surface.js",
+    // Loaded by a page without WebGL only.
+    "renderer/software-surface.js",
+    "renderer/software-looks.js",
+    "renderer/software-paint.js",
+    "renderer/software-particles.js",
+    "renderer/software-pictures.js",
+    "renderer/software-raster.js",
+    "renderer/software-view.js",
     "renderer/mesh.js",
     "renderer/projected.js",
     "renderer/ui-image-batch-prefix.js",

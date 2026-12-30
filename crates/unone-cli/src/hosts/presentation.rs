@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
-use super::{physical_input, projected_frame, projected_raster, texture_cache};
+use super::{physical_input, projected_frame, projected_raster, texture_cache, without_gpu};
 
 #[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -74,6 +74,9 @@ pub struct PresentationSettings {
     /// the project's own build before export.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub render_extensions: Vec<RenderExtension>,
+    /// How the game looks on a page without WebGL. Undeclared, the game does not start there.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "without_gpu::declared")]
+    pub without_gpu: Option<without_gpu::WithoutGpu>,
     /// What the players show while they start. Web exports also write it into
     /// index.html, so it shows before any script loads; the native player
     /// reads it from the packaged presentation.
@@ -277,6 +280,9 @@ impl PresentationSettings {
             self.renderer_mode == RendererMode::Official,
         )?;
         projected_raster::validate(self.projected_raster, self.antialias, self.bloom, self.renderer_mode == RendererMode::Official)?;
+        if let Some(declared) = &self.without_gpu {
+            declared.validate(self.projected_raster)?;
+        }
         match self.renderer_mode {
             RendererMode::Official => ensure!(
                 self.renderer_module.is_none() && self.renderer_files.is_empty(),

@@ -576,9 +576,11 @@ One place opens the drawing surface, `web/renderer/open-surface.js`, from the be
 | `normal` | the high-performance adapter with the requested antialiasing |
 | `default` | the browser's own choice of adapter, same antialiasing |
 | `light` | the same without antialiasing, then whatever context the browser gives; once more after 0.65 seconds, for a GPU process that is coming back. Bloom stays off |
+| `software` | no WebGL at all: only for a game with `without_gpu`, see [playing without a graphics card](#playing-without-a-graphics-card) |
 
 Only a refused context leads on; an exception or a shader error surfaces. Browsers without WebGL 2 stop after the
-first request. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`.
+first request. A permanent failure reports `WEBGL_CONTEXT_UNAVAILABLE`, except for a game that says how it looks
+without WebGL.
 
 During play, a context loss suspends simulation and audio. The player redraws the
 current snapshot after restoration and resumes after the world, UI and cursor all
@@ -609,6 +611,128 @@ own protocol. On resume, request fresh authoritative state if needed. The player
 leaves the transport running. While paused, `sendData` keeps the latest value per
 channel and physical controls stay suspended. Room servers must also expire
 stale input when the browser cannot notify them.
+
+## Playing without a graphics card
+
+Some browsers give no WebGL: a blocked driver, a remote desktop, an old computer. The official Web renderer can draw
+the game on the processor there, with fewer pixels and without what only a graphics card can do. A game asks for it in
+`player.presentation.json`:
+
+```json
+{"without_gpu": {}}
+```
+
+Without this key the page reports `WEBGL_CONTEXT_UNAVAILABLE`, as before. With it nothing changes for a browser that has
+WebGL, and it does not download the code. The simulation, the input, the sound and the UI are the same in both; the UI
+keeps its full size. Native players accept the key and do not use it.
+
+An empty declaration is enough for a game made of sprites, plain meshes and particles. A material with a shader of its
+own is the game's to describe, since no shader runs:
+
+```json
+{"without_gpu": {
+  "looks": {
+    "toy": "lit",
+    "ink": "hidden",
+    "flat_*": {"look": "tint"},
+    "mesh:shot": {"look": "disc", "color": "#fff7a3", "edge": "#ff6c10"}
+  }
+}}
+```
+
+A key is the name of a material, or `mesh:<id>` for one mesh. A final `*` stands for the rest of a name. The mesh comes
+before the material, a whole name before the beginning of one, and a long beginning before a short one.
+
+| Look | What is drawn |
+|---|---|
+| `plain` | the picture times the vertex colour times the copy's colour |
+| `lit` | the same, times a light from the attribute `normal3` and the uniform `sunDir` |
+| `tint` | the outline of the picture in one colour: `color`, or the material's uniform `tone` |
+| `disc`, `ring` | a circle as large as the mesh, in the mesh's plane when that is flat, else facing the camera |
+| `hidden` | nothing |
+
+A look is its name, or an object with `look` and these optional fields:
+
+| Field | For | Meaning |
+|---|---|---|
+| `color` | `tint`, `disc`, `ring` | `#rgb` or `#rrggbb`; a circle takes the mesh's own colour without it |
+| `edge` | `disc` | the colour of a line around it |
+| `radius`, `width` | `disc`, `ring` | the radius and the width of the line, where 1 is half the mesh. Default 1 and 0.24 |
+| `colors` | every mesh | what the numbers in the vertex and copy colours are. `linear` (default): as a shader reads them. `srgb`: as the screen shows them, for a shader that squares them or passes them on. `none`: they are no colours, leave them out |
+| `ambient`, `sun` | `lit` | the light everywhere and the light from the sun. Default 0.8 and 0.3 |
+
+A shader that nobody described is guessed: `lit` when it is solid and has normals, `plain` when it is solid, `hidden` when
+it blends, because the full rectangle of a glow would cover the game. The console then says `WITHOUT_GPU_UNDECLARED` once
+for each such material.
+
+**How it draws.** With a 3D camera it fills triangles with a depth buffer. Without one it paints pictures and shapes with
+Canvas 2D, in the same order as with a graphics card. `"draw": "paint"` paints a 3D scene too: sharper, but every item
+covers the ones before it, and pictures have no perspective. Choose it for a game that is flat pictures under a 3D camera.
+The picture gets smaller when drawing takes longer than 37 ms and larger again below 18 ms; ticks are never touched.
+
+**A module of the game's own.** What no look describes, the game draws in a `.js` or `.mjs` module. Files it imports or
+loads are listed in `files`; they are exported beside it.
+
+```json
+{"without_gpu": {"module": "presentation/without-gpu.js", "files": ["presentation/road.js"]}}
+```
+
+Its default export has the parts it needs, by the same keys as `looks`. A look for the same material still applies, for
+example its `colors`; `hidden` hides it.
+
+```js
+export default {
+  // Before everything else. pixels: Uint32Array, W x H, one tools.rgba number a pixel, the top row first.
+  background(pixels, W, H, world) {},
+  materials: {
+    // Bones, sheet cells, anything a vertex shader does. Once for every copy that is drawn.
+    doll: {vertex(out, mesh, copy, world, tools) {
+      for (let i = 0; i < out.length; i += 9) out[i + 1] += Math.sin(world.time_seconds + out[i]) * .1;
+    }},
+    // The colour of a pixel. The outer function runs once a frame, the inner one for each pixel.
+    skin: {pixel(world, tools, picture) {
+      return (u, v, r, g, b, a) => tools.rgba(r * 255, g * 255, b * 255);
+    }},
+    // A floor without an end at the height y = 0.
+    ground: {plane: 0, pixel(world, tools) {
+      return (x, z) => (Math.floor(x) + Math.floor(z)) & 1 ? tools.rgba(90, 160, 70) : tools.rgba(80, 150, 60);
+    }},
+    // Anything Canvas 2D can draw, at the place of each copy.
+    bar: {mark(ctx, place, copy, world, tools) {
+      ctx.fillStyle = '#ffd924';
+      ctx.fillRect(place.x, place.y, place.scale * copy[12], place.scale * .1);
+    }},
+  },
+};
+```
+
+- `out` has nine numbers a vertex, `x y z u v r g b a`, and starts as the mesh's own. `copy` has the 16 numbers of
+  `api.geometry3d.setInstances`: three axes, the place at 9 to 11, the colour at 12 to 15. `vertex` may change both; a copy
+  whose colour is data must be set to 1 there, or its look must say `"colors": "none"`.
+- `mesh` has `vertices`, `stride` (numbers a vertex), `count` (vertices), `normal` (where in a vertex `normal3` begins, or
+  -1) and `number` (which copy this is).
+- `pixel` gets the colour as numbers from 0 to 1 and returns `tools.rgba`. An alpha of 0 leaves a hole. It works with
+  triangles only: a painted scene ignores it. `picture` is the mesh's own, or null.
+- `plane` needs a `pixel`, which is asked with `x` and `z` alone. The floor stands for every triangle of the mesh that lies
+  at that height; walls in the same mesh are drawn as usual, and for them `pixel` gets all six numbers.
+- `place` has `x`, `y` (canvas pixels), `scale` (pixels in one world unit there), `number`, `mesh` and `corner(x, y, z)`,
+  which turns a point of the mesh into `[x, y]`. With triangles, marks come after all meshes, and one whose place is
+  behind something solid is left out unless the part says `through: true`.
+- `tools.picture(id)` is `{data, width, height, image}`: one number a pixel, the top row first, and an image for
+  `drawImage`. It is null while the picture loads, so ask each frame. `tools.numbers(id)` has the texels of a data texture,
+  `tools.rgba(r, g, b, a)` makes a pixel of numbers from 0 to 255.
+- A module that cannot be loaded, or has a part nobody knows (`WITHOUT_GPU_INVALID`), leaves nothing to draw with: the page
+  reports `WEBGL_CONTEXT_UNAVAILABLE`, and the console has the cause.
+
+**What is not drawn**: timed effects (`api.fx`), bloom, ambient occlusion and other passes, shadows, camera curvature,
+Effekseer, `instances3d`, heightfields and mesh entities. Projected geometry is refused, and `without_gpu` beside
+`"projected_raster": "upper_left_checked"` fails with `WITHOUT_GPU_PROJECTED_UNSUPPORTED`.
+
+**To see it**, start Chrome with `--disable-3d-apis` and open the export. `canvas.dataset.renderMode` is `software` then.
+The renderer's `metrics()` names what is missing: `undeclared` has the materials that were guessed, `not_drawn` the items
+of the last frame that this surface leaves out (`fx`, `world`), `software_ms` its time and `picture` its size. A test can
+demand that both lists are empty. A game with a renderer module of its own gets the same surface when it hands its options
+on to `createThreeRenderer`.
 
 ## Web renderer data ownership
 
