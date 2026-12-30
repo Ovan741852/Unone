@@ -31,7 +31,7 @@ const server = createServer(async (request, response) => {
     }
     const path = resolve(root, `.${pathname}`);
     if (!path.startsWith(resolve(root) + sep)) { response.writeHead(403).end(); return; }
-    response.setHeader('content-type', extname(path) === '.js' ? 'text/javascript' : 'application/octet-stream');
+    response.setHeader('content-type', ['.js', '.mjs'].includes(extname(path)) ? 'text/javascript' : 'application/octet-stream');
     response.end(await readFile(path));
   } catch { response.writeHead(404).end(); }
 });
@@ -55,9 +55,14 @@ try {
     const check = (condition, message) => { if (!condition) throw new Error(message); checks.push(message); };
     let context;
     const canvas = document.querySelector('#view');
+    // A sprite is there once its picture is: a white one lets the shader's own colours through.
+    const white = Object.assign(document.createElement('canvas'), {width: 2, height: 2});
+    Object.assign(white.getContext('2d'), {fillStyle: '#fff'}).fillRect(0, 0, 2, 2);
+    const picture = {getAssetManifest: () => ({assets: [{id: 'white', kind: 'texture2d', source: 'white.png'}]}), loadAssetUrl: async () => white.toDataURL()};
     const renderer = await createThreeRenderer(canvas, {
       kind: 'three-webgl', threeModuleUrl: '/web/vendor/three/three.player.min.js', bloom: false, ao: false,
       onReady(value) { context = value; },
+      ...picture,
     });
     const gl = context.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -65,7 +70,7 @@ try {
     const world = {
       frame: 30, time_seconds: 0.5,
       camera: {position: {x: 0, y: 0}, view_height: 2, zoom: 1},
-      entities: {probe: {id: 'probe', transform: {x: 0, y: 0}, rotation: 0, scale: {x: 1, y: 1}, sprite: {asset: 'test-only-missing-texture', size: {x: 1.5, y: 1.5}, visible: true}}},
+      entities: {probe: {id: 'probe', transform: {x: 0, y: 0}, rotation: 0, scale: {x: 1, y: 1}, sprite: {asset: 'white', size: {x: 1.5, y: 1.5}, visible: true}}},
       shader_materials: {
         probe: {
           fragment: 'vec4 unoneShade(vec2 uv, vec4 color) { vec3 rgb = tint * strength + vec3(offset, 0.0) + veil.rgb * veil.a + vec3(unone_time * 0.1 + unone_frame * 0.001); return vec4(rgb, color.a); }',
@@ -88,6 +93,8 @@ try {
     try {
       check(renderer.backend === 'webgl', 'official WebGL renderer selected');
       check(typeof context.THREE.WebGLRenderer === 'function', 'production minified Three renderer exports loaded');
+      renderer.draw(world, {dt: 0});
+      await renderer.ready();
       standard = probe('standard', world);
       world.entities.probe.shader_material = 'probe';
       const base = probe('shader', world, true);
@@ -129,13 +136,14 @@ try {
     const invalidRenderer = await createThreeRenderer(invalidCanvas, {
       kind: 'three-webgl', threeModuleUrl: '/web/vendor/three/three.player.min.js', bloom: false, ao: false,
       onReady(value) { invalidContext = value; },
+      ...picture,
     });
     let diagnostic = '';
     try {
       const invalid = structuredClone(world);
       invalid.entities.probe.shader_material = 'probe';
       invalid.shader_materials.probe.fragment = 'vec4 unoneShade(vec2 uv, vec4 color) { return vec4(UNONE_TEST_UNDEFINED_SYMBOL); }';
-      try { invalidRenderer.draw(invalid); } catch (error) { diagnostic = error.message; }
+      try { invalidRenderer.draw(invalid); await invalidRenderer.ready(); invalidRenderer.draw(invalid); } catch (error) { diagnostic = error.message; }
       check(diagnostic.includes('SHADER_COMPILE_FAILED: probe'), 'malformed GLSL surfaces SHADER_COMPILE_FAILED with material ID');
     } finally { invalidRenderer.dispose(); }
     const invalidGl = invalidContext.renderer.getContext();

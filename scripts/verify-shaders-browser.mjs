@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{
     if(pathname==='/'){res.setHeader('content-type','text/html');res.end('<!doctype html><canvas id="view"></canvas>');return;}
     const file=resolve(root,'.'+pathname);
     if(!file.startsWith(root+sep)){res.writeHead(403);res.end();return;}
-    res.setHeader('content-type',extname(file)==='.js'?'text/javascript':'application/octet-stream');res.end(await readFile(file));
+    res.setHeader('content-type',['.js','.mjs'].includes(extname(file))?'text/javascript':'application/octet-stream');res.end(await readFile(file));
   }catch{res.writeHead(404);res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
