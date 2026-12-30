@@ -31,7 +31,7 @@ import {particleLayers} from '../shared/particle-rows.mjs';
 import {particlePlace,placesOf} from '../shared/picture-list.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
-import {openSurface,webglDesynchronizedMetrics} from './open-surface.js';
+import {createSurfaceRenderer,openSurface,THREE_LIBRARY_URL,webglDesynchronizedMetrics} from './open-surface.js';
 import {parseProjectedRaster,assertRasterBackend,assertRasterProfile,assertRasterSnapshot} from './projected-raster-policy.js';
 import {createRasterCapability} from './projected-raster-capability.js';
 import {createProjectedRasterPass} from './projected-raster.js';
@@ -49,10 +49,7 @@ import {assetCatalogSpecs} from '../shared/asset-encoding.js';
 import {PRESENTATION_POLICY} from '../shared/presentation-policy.mjs';
 import {createImageStager,probeImageStage,IMAGE_STAGE_WORLD} from '../shared/image-staging.mjs';
 
-const LOCAL_THREE_URL = new URL("../vendor/three/three.module.js", import.meta.url).href;
 const LOCAL_THREE_WEBGPU_URL = new URL("../vendor/three/three.webgpu.js", import.meta.url).href;
-/** The library the WebGL renderer imports on creation (the player fetches it early, without evaluating it). */
-export const THREE_LIBRARY_URL = LOCAL_THREE_URL;
 
 function aspectOf(canvas) {
   return (canvas.clientWidth || canvas.width || 16) / (canvas.clientHeight || canvas.height || 9);
@@ -64,11 +61,6 @@ function visibleSprites(snapshot) {
     .sort(compareSpriteEntities);
 }
 
-async function withoutThree(canvas,options) {
-  try{return await (await import('./software-surface.js')).createSoftwareRenderer(canvas,options);}
-  // For the player it is what it was: a browser that gives nothing to draw on. The cause is for the game's author.
-  catch(cause){console.error(cause);throw Object.assign(Error('Error creating WebGL context, and none without it: '+cause?.message,{cause}),{code:'WEBGL_CONTEXT_UNAVAILABLE'});}
-}
 async function loadThree(url) {
   return import(url);
 }
@@ -85,6 +77,8 @@ export function setSpriteMap(material,map){if(Boolean(material.map)!==Boolean(ma
  * the selected Three.js GPU backend. No Three.js object crosses into Rust.
  */
 export async function createThreeRenderer(canvas, options = {}) {
+  // From a game's own renderer: what this page can draw on is chosen in one place.
+  if(options.withoutGpu)return createSurfaceRenderer(canvas,options,{createThreeRenderer});
   parseTextureCache(options.textureCache);
   parseSpriteResourceBudget(options.spriteResourceBudget);
   let spriteResources=null,spritePresentation=null;
@@ -102,11 +96,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   const useWebGpu = !forceWebGl && !postprocessing && (forceWebGpu || Boolean(navigator.gpu));
   assertRasterBackend(rasterPolicy,useWebGpu?'webgpu':'webgl');
   assertFrameOptions(frameProfile,{backend:useWebGpu?'webgpu':'webgl',raster:rasterPolicy.requested,antialias,bloom:options.bloom??false,ao:options.ao??false});
-  // A game that can do without WebGL is asked before Three.js is loaded: its page then loads software-surface.js only.
-  const open=()=>openSurface(canvas,{antialias,desynchronized,withoutGpu:checkedRaster||frameProfile?null:options.withoutGpu});
-  let startup=useWebGpu||!options.withoutGpu?null:await open();
-  if(startup?.mode==='software')return withoutThree(canvas,options);
-  let THREE = await loadThree(options.threeModuleUrl ?? (useWebGpu ? LOCAL_THREE_WEBGPU_URL : LOCAL_THREE_URL));
+  let THREE = await loadThree(options.threeModuleUrl ?? (useWebGpu ? LOCAL_THREE_WEBGPU_URL : THREE_LIBRARY_URL));
   let backend = useWebGpu ? "webgpu" : "webgl";
   let renderer;
   if (useWebGpu && THREE.WebGPURenderer) {
@@ -119,16 +109,15 @@ export async function createThreeRenderer(canvas, options = {}) {
       renderer = null;
       // A browser can expose navigator.gpu but still reject adapter/device
       // creation. Three.js WebGL is the safe host fallback.
-      THREE = await loadThree(options.threeModuleUrl ?? LOCAL_THREE_URL);
+      THREE = await loadThree(options.threeModuleUrl ?? THREE_LIBRARY_URL);
       backend = "webgl";
     }
   }
   if (!renderer) {
-    startup??=await open();
-    if(startup.mode==='software')return withoutThree(canvas,options);
-    desynchronizedPreparation=startup.hint;
-    webglFallback=startup.fallback;
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: false, ...startup.options });
+    const surface=options.surface??await openSurface(canvas,{antialias,desynchronized});
+    desynchronizedPreparation=surface.hint;
+    webglFallback=surface.fallback;
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: false, ...surface.options });
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));

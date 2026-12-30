@@ -368,6 +368,15 @@ current `step`, `failed_step`, and each step's state, counts, start time
 it runs from boot. `scripts/measure-web-export.mjs` reads these steps for its
 startup breakdown; see [measuring a production Web export](profiling.md#measuring-a-production-web-export).
 
+#### A first page of your own over it
+
+A page that shows the game's title while it loads, from a script of yours, has two helpers in `index.html`:
+
+- `await window.unonePicture('assets/title.webp')` is an address for an `<img>` or a `url()`. The picture comes out of the first
+  pack as soon as its own bytes are in, so nothing is fetched twice; without that pack, or when the line breaks, it is the
+  file's own address. It never rejects. The first pack keeps the order of the bundles of the `start` scene in `player.scenes.json`: name the pictures there first.
+- `window.unoneStartup((now, stop) => …)` tells the state above now and at every change, until `stop()`.
+
 A startup failure keeps the screen up, turns the bar red where it stopped, names
 the step ("Startup failed while loading fonts") and shows the whole error as
 selectable text. `document.body.dataset.playerError` carries the same message.
@@ -735,7 +744,7 @@ Effekseer, `instances3d`, heightfields and mesh entities. Projected geometry is 
 The renderer's `metrics()` names what is missing: `undeclared` has the materials that were guessed, `not_drawn` the items
 of the last frame that this surface leaves out (`fx`, `world`), `software_ms` its time and `picture` its size. A test can
 demand that both lists are empty. A game with a renderer module of its own gets the same surface when it hands its options
-on to `createThreeRenderer`.
+on to `createThreeRenderer`. What every renderer gives the host is listed in `web/shared/renderer-contract.mjs`.
 
 ## Web renderer data ownership
 

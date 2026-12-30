@@ -20,7 +20,7 @@ async function construct({kind='three-webgl',desynchronized=false,gpuFailure=fal
   const canvas={getContext(kind,attributes){calls.push({backend:'precreated',kind,attributes});if(refuseAA&&attributes.antialias)return null;return {getContextAttributes:()=>attributes};}};
   const context={PRESENTATION_POLICY,openSurface:(...args)=>openSurface(...args,async()=>{}),navigator:{gpu:{}},
     window:{matchMedia(){throw Error('must not query or replace OS motion preferences');}},
-    LOCAL_THREE_URL:'webgl',LOCAL_THREE_WEBGPU_URL:'webgpu',
+    THREE_LIBRARY_URL:'webgl',LOCAL_THREE_WEBGPU_URL:'webgpu',
     loadThree:async name=>name==='webgpu'?{WebGPURenderer}:{WebGLRenderer},
     parseTextureCache(){},parseSpriteResourceBudget(){},normalizeAntialias:x=>x??false,normalizeWebglDesynchronized:x=>x??false,
     parseProjectedRaster:()=>({requested:'native'}),parseFrameProfile:()=>null,normalizePostProcessing:()=>null,

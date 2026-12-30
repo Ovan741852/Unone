@@ -2,6 +2,12 @@
 // same context. Passing the context to Three changes Three's internal alpha
 // handling even when its renderer option is alpha:false.
 import {PRESENTATION_POLICY} from '../shared/presentation-policy.mjs';
+import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
+import {checkedRenderer} from '../shared/renderer-contract.mjs';
+
+/** The library the WebGL renderer imports on creation (the player fetches it early, without evaluating it). */
+export const THREE_LIBRARY_URL=new URL('../vendor/three/three.module.js',import.meta.url).href;
+
 // Match Three's internal alpha:true request even when its renderer uses alpha:false.
 const attributes=options=>({
   alpha:true,depth:true,stencil:false,premultipliedAlpha:true,preserveDrawingBuffer:false,
@@ -55,6 +61,24 @@ export async function openSurface(canvas,{antialias,desynchronized=false,without
   }
   if (withoutGpu) return give('software',{antialias:false});
   throw Object.assign(Error('Error creating WebGL context.'),{code:'WEBGL_CONTEXT_UNAVAILABLE'});
+}
+
+/**
+ * The official renderer of this page: WebGL draws (three.js), or the processor does (software-surface.js) for a game that
+ * says how it looks then. Both give what contract.js lists. The surface is opened before either is loaded, so a page
+ * without WebGL never runs the WebGL library.
+ */
+export async function createSurfaceRenderer(canvas,options={},three=null) {
+  // Pixels compared one by one, and a frame profile, are promises only WebGL keeps.
+  const exact=options.projectedRaster==='upper_left_checked'||!!options.projectedMaterialProfile;
+  const surface=options.kind!=='three-webgl'?undefined:await openSurface(canvas,{antialias:normalizeAntialias(options.antialias),
+    desynchronized:normalizeWebglDesynchronized(options.webglDesynchronized),withoutGpu:exact?null:options.withoutGpu});
+  if(surface?.mode==='software'){
+    try{return checkedRenderer(await (await import('./software-surface.js')).createSoftwareRenderer(canvas,options));}
+    // For the player it is what it was: a browser that gives nothing to draw on. The cause is for the game's author.
+    catch(cause){console.error(cause);throw Object.assign(Error('Error creating WebGL context, and none without it: '+cause?.message,{cause}),{code:'WEBGL_CONTEXT_UNAVAILABLE'});}
+  }
+  return checkedRenderer(await (three??await import('./three.js')).createThreeRenderer(canvas,{...options,surface,withoutGpu:undefined}));
 }
 
 export function webglDesynchronizedMetrics(renderer, prepared, backend) {

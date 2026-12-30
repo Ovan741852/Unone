@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openSurface,prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './open-surface.js';
+import {createSurfaceRenderer,openSurface,prepareDesynchronizedWebGL,webglDesynchronizedMetrics} from './open-surface.js';
 import {createPlayerRenderer,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
 
 test('the first successful request needs no retry, with or without the latency hint',async()=>{
@@ -107,4 +107,21 @@ test('selection forwards a validated opt-in only to the official renderer',async
   assert.equal('webglDesynchronized' in seen,false);
   await assert.rejects(createPlayerRenderer({}, {}, {webgl_desynchronized:null},host),/WEBGL_DESYNCHRONIZED_INVALID/);
   await assert.rejects(createPlayerRenderer({}, {}, {renderer_mode:'custom',webgl_desynchronized:true},host),/WEBGL_DESYNCHRONIZED_OFFICIAL_ONLY/);
+});
+
+test('the official renderer is chosen once: WebGL gets the opened surface, a page without WebGL never asks for the WebGL library',async()=>{
+  const gives={draw(){},ready(){},metrics(){},setBloom(){},dispose(){}},asked=[];
+  const three={async createThreeRenderer(canvas,options){asked.push(options);return gives;}};
+  const webgl={getContext:()=>({getContextAttributes:()=>({})})};
+  assert.equal(await createSurfaceRenderer(webgl,{kind:'three-webgl',withoutGpu:{},bloom:true},three),gives);
+  // It must not choose again: what the surface is stands in the options, and what the game does without it is gone.
+  assert.equal(asked[0].surface.mode,'normal');assert.equal(asked[0].withoutGpu,undefined);assert.equal(asked[0].bloom,true);
+  await assert.rejects(createSurfaceRenderer(webgl,{kind:'three-webgl'},{createThreeRenderer:async()=>({draw(){}})}),/RENDERER_CONTRACT_INVALID: missing ready/);
+  const none={getContext:()=>null,ownerDocument:{defaultView:{}}},never={createThreeRenderer:()=>assert.fail('the WebGL renderer was asked for')};
+  const print=console.error;console.error=()=>{};
+  try{
+    // A declaration that cannot be drawn ends as a browser with nothing to draw on, with the cause.
+    await assert.rejects(createSurfaceRenderer(none,{kind:'three-webgl',withoutGpu:{looks:5}},never),e=>e.code==='WEBGL_CONTEXT_UNAVAILABLE'&&!!e.cause);
+    await assert.rejects(createSurfaceRenderer(none,{kind:'three-webgl',withoutGpu:{},projectedMaterialProfile:'x'},never),e=>e.code==='WEBGL_CONTEXT_UNAVAILABLE'&&!e.cause);
+  }finally{console.error=print;}
 });

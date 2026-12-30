@@ -60,7 +60,8 @@ export function assembleHost(root,inspection,enabled,runtime,assets){
  for(const name of inspection.web_files){const short=name.slice(4);if(short==='shared/content-packs.mjs'||short==='shared/profile-window.js'||!on.has('audio')&&short==='shared/audio-playback.js'||!on.has('ui')&&disabledUi.has(short)||!on.has('effekseer')&&short==='renderer/effekseer.js'||!on.has('particle')&&short==='renderer/particle-overlay.js'||short==='vendor/rapier/LICENSE'&&!runtime.compiled_systems.includes('physics3d'))continue;
   let bytes=fs.readFileSync(sourceFile(root,name));
   requireThat(sha(bytes)===pins.get(name)?.sha256&&bytes.length===pins.get(name)?.bytes,'WEB_REFRESH_HOST_CHANGED',name);
-  if(short==='renderer/three.js'){let value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!on.has('particle'))value=replace(replace(value,"import {createParticleOverlay} from './particle-overlay.js';",'const createParticleOverlay=()=>null;'),'import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";','const createParticleRenderer=()=>({draw(){},clear(){},contextLost(_retire){},dispose(){},count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});');if(!on.has('effekseer'))value=replace(value,"import {createEffects} from './effekseer.js';",'const createEffects=async()=>null;');if(!on.has('ui'))value=replace(value,"import {createGpuUi} from './ui-gpu.js';",'const createGpuUi=()=>null;');bytes=Buffer.from(value.replaceAll('../vendor/three/three.module.js','../vendor/three/three.player.min.js'));}
+  if(short==='renderer/three.js'){let value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!on.has('particle'))value=replace(replace(value,"import {createParticleOverlay} from './particle-overlay.js';",'const createParticleOverlay=()=>null;'),'import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";','const createParticleRenderer=()=>({draw(){},clear(){},contextLost(_retire){},dispose(){},count:0,debugBatches:[],metrics:()=>({groups:0,capacity:0,instance_buffer_bytes:0,compactions:0})});');if(!on.has('effekseer'))value=replace(value,"import {createEffects} from './effekseer.js';",'const createEffects=async()=>null;');if(!on.has('ui'))value=replace(value,"import {createGpuUi} from './ui-gpu.js';",'const createGpuUi=()=>null;');bytes=Buffer.from(value);}
+  if(short==='renderer/open-surface.js')bytes=Buffer.from(replace(new TextDecoder('utf-8',{fatal:true}).decode(bytes),'../vendor/three/three.module.js','../vendor/three/three.player.min.js'));
   if(short==='player/main.js')bytes=Buffer.from(player(new TextDecoder('utf-8',{fatal:true}).decode(bytes),on,ktx2));
   put(files,dataRecord(name,bytes));
  }
@@ -114,8 +115,12 @@ export function addStartupPreloads(html,files,presentation,runtime){
  const read=name=>files.has(name)?JSON.parse(moduleText(files.get(name))):{};
  const data=new Set([...read('content/project.json').data_assets??[],...read('content/presentation.json').ui?.fonts??[]].filter(entry=>entry.on_demand!==true&&files.has('content/'+entry.source)).map(entry=>entry.source));
  for(const source of data)links+=`<link rel="preload" as="fetch" crossorigin href="content/${address(source)}">`;
- const found=[],seen=new Set([player]),queue=[player];
- for(const name of queue)for(const [spec,fixed]of specifiers(moduleText(files.get(name)))){const target=fixed?resolveSpecifier(name,spec):null;if(target===null||seen.has(target))continue;seen.add(target);queue.push(target);const query=spec.indexOf('?');found.push(target+(query<0?'':spec.slice(query)));}
+ // Every module an entry imports by itself, level by level.
+ const graph=entry=>{const found=[],seen=new Set([entry]),queue=[entry];
+  for(const name of queue)for(const [spec,fixed]of specifiers(moduleText(files.get(name)))){const target=fixed?resolveSpecifier(name,spec):null;if(target===null||seen.has(target))continue;seen.add(target);queue.push(target);const query=spec.indexOf('?');found.push(target+(query<0?'':spec.slice(query)));}
+  return found;};
+ const found=graph(player),adapter='web/renderer/three.js';
+ if((presentation.renderer_mode??'official')==='official'&&files.has(adapter))for(const name of [adapter,...graph(adapter)])if(!found.includes(name))found.push(name);
  if(files.has(three))found.push(three);
  if(presentation.renderer_mode==='custom')for(const file of presentation.renderer_files??[])if(/\.m?js$/.test(file)&&files.has('content/'+file))found.push('content/'+file);
  for(const name of found)links+=`<link rel="modulepreload" href="${name}">`;

@@ -15,9 +15,9 @@ if(esbuild('--version')!=='0.25.12')throw Error('Expected pinned esbuild 0.25.12
 
 const read=file=>readFileSync(file,'utf8');
 const external=['shared/spatial-gpu.mjs','player/host.js'],owners=new Map(),inputs={};
-function build(entries){
+function build(entries,apart=[]){
  esbuild(...entries,'--bundle','--format=esm','--sourcemap=linked','--legal-comments=eof','--minify-whitespace',
-  '--outdir=out','--outbase=.','--metafile=meta.json',...external.map(path=>'--external:./'+path));
+  '--outdir=out','--outbase=.','--metafile=meta.json',...[...external,...apart].map(path=>'--external:./'+path));
  for(const [file,info] of Object.entries(JSON.parse(read('meta.json')).outputs)){
   if(!info.entryPoint)continue;
   const modules=inputs[file]=[];
@@ -66,11 +66,12 @@ const common=['shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projec
 const libraries=[0,1].map(ui=>{
  const paths=new Set(common);
  for(const [,path] of read('player/main-'+ui+'.js').matchAll(/^import .*?from ['"]\.\.\/([^'"]+)/gm))
-  if(path!==core&&path!=='renderer/three.js')paths.add(path);
+  if(path!==core)paths.add(path);
  if(ui)for(const file of ['ui-geometry','ui-presentation','ui-image-batch','published-nodes'])paths.add('shared/'+file+'.mjs');
  return library('common-'+ui,[...paths]);
 });
-build(libraries);
+// What draws is asked for once there is something to draw on: the one or the other.
+build(libraries,['renderer/three.js','renderer/software-surface.js']);
 redirect(libraries.flatMap(file=>inputs['out/'+file]),'shared/common.js');
 writeFileSync('developer/main.js',read('developer/main.js')+"\nexport * from '../shared/profile-window.js';");
 build(['developer/main.js']);

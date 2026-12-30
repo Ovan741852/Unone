@@ -107,7 +107,7 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
   '../shared/runtime-backend.mjs':{createRuntimeBackend:async()=>backend},
   '../shared/asset-encoding.js':async real=>({...real,createImageAssetBroker:(catalog,options)=>real.createImageAssetBroker(catalog,{...options,createAhead:null,loadImage:url=>picture(String(url),page),inspectImage:async()=>({format:'png',width:8,height:8})})}),
   '../shared/runtime-core.mjs':{prefetchRuntime(){}},
-  '../renderer/three.js':{THREE_LIBRARY_URL:'three.js',async createThreeRenderer(target,options){
+  '../renderer/open-surface.js':{THREE_LIBRARY_URL:'three.js',async createSurfaceRenderer(target,options){
    const state={canvas:target,options,lost:false,frames:[],disposed:false,listeners:new Set()};
    const three=fakeThree(target,()=>state.lost),fit=()=>{target.width=window.innerWidth;target.height=window.innerHeight;};fit();
    const ui=createGpuUi(THREE,three,{createSurface:()=>new Element(page,'canvas'),available:()=>!state.lost,uploadBudgetMs:uiUploadBudgetMs});

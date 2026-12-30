@@ -1,17 +1,17 @@
+import {CONTROLS,VALUES} from '../shared/renderer-contract.mjs';
 // The factory sees only the reader and a generation-scoped availability
 // callback. A replaced renderer cannot address new frames, publish stale
 // restoration events or hold the input clock open.
 function controls(renderer,current) {
   const api={};
   // The host can resize or observe the surface but has no draw/dispose handle.
-  for(const key of ['metrics','ready','images','overlayReady','pixelRatio','setPixelRatio',
-    'isPresentationAvailable','subscribePresentation','animates','setBloom','setAO','resetMeasurements']){
+  for(const key of CONTROLS){
     if(typeof renderer[key]==='function')api[key]=(...args)=>{
       if(!current())throw Error('RENDER_SURFACE_RETIRED');
       return renderer[key](...args);
     };
   }
-  for(const key of ['ui','uiCanvas','imageFit','spriteResources','startupPresentation','backend']){
+  for(const key of VALUES){
     Object.defineProperty(api,key,{get:()=>current()?renderer[key]:undefined});
   }
   return Object.freeze(api);

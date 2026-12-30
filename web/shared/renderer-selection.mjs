@@ -1,6 +1,7 @@
 // The official player owns the runtime, input, persistence and scheduling.
 // Custom renderers are a deliberately selected Web host extension. A module
 // executes as ordinary trusted JS; this selection contract is not a sandbox.
+import {checkedRenderer} from './renderer-contract.mjs';
 import {parseProjectedRaster} from '../renderer/projected-raster-policy.js';
 import {parseFrameProfile} from '../renderer/projected-frame-policy.js';
 import {parseTextureCache} from '../renderer/texture-cache-policy.js';
@@ -76,15 +77,13 @@ export async function createPlayerRenderer(canvas, options, presentation = {}, {
   const module = await loadModule(new URL(modulePath, contentRoot).href);
   if (typeof module.createRenderer !== 'function') throw Error('RENDERER_FACTORY_REQUIRED: custom module must export createRenderer(canvas, options)');
   const renderer = await module.createRenderer(canvas, options);
-  for (const method of ['draw', 'ready', 'metrics', 'setBloom', 'dispose']) {
-    if (typeof renderer?.[method] !== 'function') {
-      // A factory may already have allocated a context. Release it on a bad
-      // returned contract when it provides a usable cleanup method.
-      try { if (typeof renderer?.dispose === 'function') await renderer.dispose(); } catch { /* preserve the contract diagnostic */ }
-      throw Error(`RENDERER_CONTRACT_INVALID: missing ${method}()`);
-    }
+  try { return checkedRenderer(renderer); }
+  catch (error) {
+    // A factory may already have allocated a context. Release it on a bad
+    // returned contract when it provides a usable cleanup method.
+    try { if (typeof renderer?.dispose === 'function') await renderer.dispose(); } catch { /* preserve the contract diagnostic */ }
+    throw error;
   }
-  return renderer;
 }
 
 // Fatal player errors and pagehide can both request cleanup. Renderer factories

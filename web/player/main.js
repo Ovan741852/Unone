@@ -1,6 +1,6 @@
 import * as host from './host.js';
 import {createStageSafeAreaReader} from '../shared/viewport-safe-area.mjs';
-import {createThreeRenderer,THREE_LIBRARY_URL} from '../renderer/three.js';
+import {createSurfaceRenderer,THREE_LIBRARY_URL} from '../renderer/open-surface.js';
 import {createPlayerRenderer,createRendererDisposer,rendererModuleUrls} from '../shared/renderer-selection.mjs';
 import {createCanvasUi,loadPresentationFonts} from '../shared/canvas-ui.mjs';
 import {createUiTextInputHost} from '../shared/ui-text-input.mjs';
@@ -578,7 +578,7 @@ async function start(){
    resourceHost=trial?.target===next?trial.resources:openResources(next);
   },
   detach:()=>{renderer=null;resourceEpoch=Math.max(resourceEpoch,resourceHost?.epoch??0);resourceHost?.close();resourceHost=null;},
-  create:(instanceMemory,onSurfaceChange,current,screen,signal)=>adoptStartupRenderer(()=>createPlayerRenderer(screen??canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,...(presentation.without_gpu?{withoutGpu:presentation.without_gpu}:{}),renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>current()&&publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createThreeRenderer}),{signal:signal??startupAbort.signal,dispose:disposeRenderer})
+  create:(instanceMemory,onSurfaceChange,current,screen,signal)=>adoptStartupRenderer(()=>createPlayerRenderer(screen??canvas,{hostActions:(host.actions??(actions=>actions))(createRendererHostActions(input,{isActive:()=>current()&&!startupAbort.signal.aborted,isInteractive:()=>playback.canPlay})),kind:'three-webgl',bloom:presentation.bloom,...(presentation.without_gpu?{withoutGpu:presentation.without_gpu}:{}),renderPasses,spriteResourceBudget:imagePreloadPlan?.budget,...(profiler?{profiler}:{}),releaseOnDispose:true,onSurfaceChange,onRasterState:raster=>current()&&publishRasterState(metrics,document.body,raster,message=>console.info(message)),instanceMemory,getAssetManifest:()=>assets,getAssetCatalog:()=>assetCatalog,getImageAssets:()=>imageAssets,loadDataAssetUrl:asset=>new URL("content/"+asset.source,document.baseURI).href,loadAssetUrl:async asset=>{requireAssetEncoding(asset,asset.kind==='mesh3d'?'mesh':asset.kind==='effekseer'?'effekseer':'image');return assetUrl(asset);}},presentation,{createOfficial:createSurfaceRenderer}),{signal:signal??startupAbort.signal,dispose:disposeRenderer})
  });
  await surface.start();
  metrics.renderer_mode=presentation.renderer_mode??'official';metrics.renderer=metrics.renderer_mode==='official'?'three-webgl':'custom-module';metrics.renderer_module=presentation.renderer_module??null;document.body.dataset.playerRenderer=metrics.renderer_mode;

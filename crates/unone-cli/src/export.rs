@@ -22,7 +22,7 @@ use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
 pub(crate) use templates::{KTX2_FILES, WEB_FILES, join_scripts, joined_files};
-use templates::{patch_player_template, patch_renderer_template, template_unused};
+use templates::{minified_library, patch_player_template, patch_renderer_template, template_unused};
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -306,6 +306,9 @@ impl<'a> WebExport<'a> {
                     source.display()
                 )
             })?;
+            if path == "renderer/open-surface.js" {
+                bytes = minified_library(bytes)?;
+            }
             if path == "renderer/three.js" {
                 bytes = patch_renderer_template(bytes, settings)?;
             }

@@ -7,6 +7,7 @@ use super::replace_required;
 use crate::hosts::{PresentationSettings, RendererMode, RuntimeBackend};
 
 const PLAYER: &str = "web/player/main.js";
+const ADAPTER: &str = "web/renderer/three.js";
 /// Every renderer, a project's own too, imports it by a URL the player builds, so the module graph does not show it.
 const THREE: &str = "web/vendor/three/three.player.min.js";
 /// A production export's compiled scripts, fetched before Core starts.
@@ -53,9 +54,13 @@ pub(super) fn add_startup_preloads(
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
-    // Only the official renderer calls into the joined Three adapter.
-    if ships("web/shared/common.js") && presentation.renderer_mode == RendererMode::Official {
-        modules.push("web/renderer/three.js".into());
+    // The player asks for the adapter once it has something to draw on (renderer/open-surface.js).
+    if presentation.renderer_mode == RendererMode::Official && ships(ADAPTER) {
+        for path in std::iter::once(ADAPTER.to_owned()).chain(crate::web_dependencies::static_graph(files, ADAPTER)?) {
+            if !modules.contains(&path) {
+                modules.push(path);
+            }
+        }
     }
     if ships(THREE) {
         modules.push(THREE.to_owned());

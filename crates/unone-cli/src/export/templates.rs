@@ -48,13 +48,10 @@ pub(crate) fn join_scripts(files: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
     let player = fs::read(root.join("player/main.js"))?;
     for i in 0..64 {
         let bytes = patch_player_template(player.clone(), &settings(PLAYER, i)?, i & DEVELOPMENT != 0, i & KTX2 != 0, i & PACKS != 0)?;
-        let bytes = replace_required(
-            String::from_utf8(bytes)?,
-            "import {createThreeRenderer,THREE_LIBRARY_URL} from '../renderer/three.js';",
-            "const THREE_LIBRARY_URL=new URL('../vendor/three/three.player.min.js',import.meta.url).href; async function createThreeRenderer(...args){return (await import('../renderer/three.js')).createThreeRenderer(...args);}",
-        )?;
         fs::write(root.join(format!("player/main-{i}.js")), bytes)?;
     }
+    let surface = root.join("renderer/open-surface.js");
+    fs::write(&surface, minified_library(fs::read(&surface)?)?)?;
     let renderer = fs::read(root.join("renderer/three.js"))?;
     for i in 0..8 {
         fs::write(root.join(format!("renderer/three-{i}.js")), patch_renderer_template(renderer.clone(), &settings(RENDERER, i)?)?)?;
@@ -120,6 +117,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "player/host.js",
     "renderer/three.js",
     "renderer/open-surface.js",
+    "shared/renderer-contract.mjs",
     // Loaded by a page without WebGL only.
     "renderer/software-surface.js",
     "renderer/software-looks.js",
@@ -284,7 +282,13 @@ pub(super) fn template_unused(path: &str, settings: &unone_engine::SystemSetting
         || (path == "vendor/rapier/LICENSE" && !compiled.iter().any(|v| v == "physics3d"))
 }
 
-/// Stubs the renderer's imports of disabled systems and points it at the minified three.js build.
+/// The minified three.js build instead of the readable one.
+pub(super) fn minified_library(surface: Vec<u8>) -> Result<Vec<u8>> {
+    let text = String::from_utf8(surface)?;
+    Ok(replace_required(text, "../vendor/three/three.module.js", "../vendor/three/three.player.min.js")?.into_bytes())
+}
+
+/// Stubs the renderer's imports of disabled systems.
 pub(super) fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::SystemSettings) -> Result<Vec<u8>> {
     let mut text = String::from_utf8(bytes)?;
     if !settings.is_enabled("particle") {
@@ -305,7 +309,7 @@ pub(super) fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::S
     if !settings.is_enabled("ui") {
         text = replace_required(text, "import {createGpuUi} from './ui-gpu.js';", "const createGpuUi = () => null;")?;
     }
-    Ok(text.replace("../vendor/three/three.module.js", "../vendor/three/three.player.min.js").into_bytes())
+    Ok(text.into_bytes())
 }
 
 /// Stubs the player's imports of disabled systems and fills its profiling and
