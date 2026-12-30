@@ -1216,8 +1216,8 @@ mod tests {
             assert!(image_plan_warning(&report).is_none());
             let page = fs::read_to_string(out.join("index.html")).unwrap();
             assert_eq!(page.matches(r#"name="unone-image-assets""#).count(), 1);
-            assert_eq!(page.matches("content/packs/start.bin").count(), 1);
-            assert_eq!(page.matches("content/packs.json").count(), 1);
+            assert_eq!(page.matches("'content/packs/start.bin',").count(), 1);
+            assert_eq!(page.matches("'content/packs.json',").count(), 1);
             assert!(!page.contains("content/garage.png") && !page.contains("content/scenes.json") && !page.contains(".luaubc"));
             assert!(!page.contains("content/length.bin") && !page.contains("content/coast.png"));
             let release = out.join(report["release_root"].as_str().unwrap());
@@ -1283,7 +1283,7 @@ mod tests {
             assert_eq!(out.join("web/shared/content-packs.mjs").exists(), enabled);
             assert_eq!(report.get("packs").is_some(), enabled);
             assert_eq!(page.contains("content/script.luaubc") && page.contains("content/scenes.json"), !enabled);
-            assert_eq!(page.contains("content/packs.json"), enabled);
+            assert_eq!(page.contains("'content/packs.json',"), enabled);
             p
         };
         let off = run(false, json!({}), "off");

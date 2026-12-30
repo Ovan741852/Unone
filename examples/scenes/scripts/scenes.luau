@@ -29,10 +29,13 @@ type Config = {
 	-- false: the game shows curtain() itself, as the last child of its own root.
 	cover: (((number, string) -> ()) | false)?, close: number?, open: number?, declaration: Declaration?,
 	-- Seconds after which the scene opens without what is still missing. Only for games that can draw without it.
+	-- What is missing is asked for again all the while: as its build goes on, and once it is open.
 	patience: number?,
 }
 type Need = {name: string, options: Options, groups: Set, data: Set, total: number}
-type Progress = {ready: number, total: number, error: string?, stuck: boolean}
+-- since: seconds since something last arrived. share: how much is there, 0..1; it creeps on while a large file says nothing.
+type Progress = {ready: number, total: number, error: string?, stuck: boolean, since: number, share: number}
+local function empty(total: number): Progress return {ready=0, total=total, stuck=false, since=0, share=0} end
 
 local function create(api: Host, config: Config, declaration: Declaration?)
 	local assets, groups = api.assets, api.assets.groups
@@ -141,7 +144,7 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 		return true
 	end
 
-	local function poll(target: Need, progress: Progress): boolean
+	local function poll(target: Need, progress: Progress, dt: number): boolean
 		local ready, failure = 0, nil :: string?
 		for _, set in {target.groups, target.data} do
 			local group = set == target.groups
@@ -166,7 +169,10 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 				end
 			end
 		end
+		progress.since = if ready == progress.ready then progress.since + dt else 0
 		progress.ready, progress.error = ready, failure
+		local coming = if ready < target.total then 0.8 * (1 - math.exp(-progress.since / 5)) else 0
+		progress.share = if target.total == 0 then 1 else (ready + coming) / target.total
 		return ready == target.total
 	end
 
@@ -187,11 +193,12 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	end
 	local warming, crowded = false, false
 	local failing = 0
-	local progress: Progress = {ready=0, total=0, stuck=false}
-	local background: Progress = {ready=0, total=0, stuck=false}
+	local progress, background = empty(0), empty(0)
+	-- The scene that opened, or is being built, without all of its files.
+	local missing: Need? = nil
 	local phase, k, elapsed = "idle", 1, 0
 	local covered, started = false, false
-	local shown = 0
+	local shown, shut = 0, nil :: number?
 	local function panel(): Curtain
 		return {kind="panel", id="curtain", rect={x=0,y=0,width=100,height=100}, style={background={0,0,0,shown}}}
 	end
@@ -202,13 +209,14 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			api.ui.setRoot({kind="screen", id="transition", node="transition", children={panel()}})
 		end
 		covered = amount > 0
+		if amount >= 1 and target then shut = shut or 0 end
 	end
 	local function go(name: string, options: Options?)
 		local nextScene = need(name, options)
 		assert((nextScene.options.close or 0) >= 0 and (nextScene.options.open or 0) >= 0, "negative transition duration")
 		if current == nil then k = 1 end
 		target, phase, elapsed, started = nextScene, "closing", 0, false
-		progress = {ready=0, total=nextScene.total, stuck=false}
+		progress, missing, shut = empty(nextScene.total), nil, nil
 		table.clear(queue)
 		ahead, warming = 1, false
 	end
@@ -217,17 +225,19 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 	end
 	local function update(dt: number)
 		local t = target
-		if not t and not queue[ahead] then return end
+		if not t and not queue[ahead] and not missing then return end
 		clock += dt
 		table.clear(fresh)
+		if missing and poll(missing, progress, dt) then missing = nil end
 		if not t then
 			local nextScene = queue[ahead]
+			if not nextScene then return end
 			if not warming then
 				local acquired = acquire(nextScene, "preload", nil)
 				if acquired == false then return end
 				warming, failing = acquired == true, 0
 			end
-			local done = not warming or poll(nextScene, background)
+			local done = not warming or poll(nextScene, background, dt)
 			-- What cannot be fetched ahead is asked for again when somebody goes there.
 			if background.error then failing += dt end
 			if done or failing >= 15 then
@@ -238,6 +248,7 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			return
 		end
 		elapsed += dt
+		if shut then shut += dt end
 		progress.stuck = elapsed >= 20
 		local name = t.name
 		if phase == "closing" then
@@ -262,7 +273,8 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			phase, crowded = "waiting", next(keep.groups) ~= nil
 		end
 		if phase == "waiting" then
-			if not poll(t, progress) and elapsed < (config.patience or math.huge) then
+			local whole = poll(t, progress, dt)
+			if not whole and elapsed < (config.patience or math.huge) then
 				-- What was fetched ahead may fill the picture budget: this scene comes first.
 				if progress.error and crowded then
 					crowded = acquire(t, "load", {name=name, options={}, groups={}, data={}, total=0}) ~= true
@@ -270,6 +282,7 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 				cover(1, name)
 				return
 			end
+			if not whole then missing = t end
 			local first = current == nil
 			current, phase = name, "building"
 			table.clear(boot)
@@ -294,15 +307,35 @@ local function create(api: Host, config: Config, declaration: Declaration?)
 			fetch({bundles=plan.scenes[name].fetch or {}})
 		end
 	end
+	-- Whether all of a bundle is in memory.
+	local function has(bundle: string): boolean
+		if headless then return true end
+		local state = groups.status(bundle).state
+		if state ~= "ready" and state ~= "unsupported" then return false end
+		for _, id in plan.bundles[bundle] do
+			if (deferred[id] or (not plan.deferred and isData(id))) and assets.status(id).state ~= "ready" then return false end
+		end
+		return true
+	end
 	return {
 		open=go, prepare=prepare, fetch=fetch, update=update,
 		current=function() return current end,
 		coming=function() return if target then target.name else nil end,
 		busy=function() return target ~= nil end,
 		status=function() return progress end,
+		has=has,
+		-- Seconds since the cover closed over everything in this change. Nil until it has.
+		shut=function() return shut end,
 		curtain=function(): Curtain? return if shown > 0 then panel() else nil end,
 	}
 end
 
+-- The plan the game was exported with. A run from the sources has none: it gives `source`, and false.
+local function planned(api: Host, source: (() -> Declaration)?): (Declaration?, boolean)
+	local ok, plan = pcall(api.assets.load, "data://unone/scenes")
+	if ok and plan then return plan, true end
+	return if source then source() else nil, false
+end
+
 export type Controller = typeof(create(nil :: never, {}))
-return {create=create}
+return {create=create, planned=planned}
