@@ -210,7 +210,8 @@ export function createRaster(){
    * Draws the copies of a mesh (software-view.js `read`). `job` says how: `texture` and its `data`, `cut` (the alpha of a
    * picture's pixel, 0 to 255, below which there is a hole), `wrap`, `blend`, `side`, `colors`, `sun`, `tone` (the one colour of
    * a `tint`, whose picture comes as `outlineOf` it), `pixel`, `level`
-   * (the height of the floor `plane` drew: triangles in it are left out), and `vertex(b)`, which gives the corners a game
+   * (the height of the floor `plane` drew: triangles in it are left out), `copy(b)`, which gives the copy at b as a game changed
+   * it, and `vertex(b)`, which gives the corners a game
    * made for the copy at b, as x, y, z, u, v, r, g, b, a, and the copy.
    */
   function draw(mesh,job,view){
@@ -218,8 +219,8 @@ export function createRaster(){
     job.count=mesh.count;job.vertices=mesh.vertices;job.wide=mesh.stride;job.normal=mesh.normal;
     eachCopy(mesh,(b,start,end)=>{
       let src=mesh.vertices,{stride,uv,color:at}=mesh,M=poses;
-      if(job.vertex){({corners:src,copy:M}=job.vertex(b));b=0;stride=9;uv=3;at=5;}
-      if(job.fades&&!(M[b+15]>.02))return;
+      if(job.copy){M=job.copy(b);b=0;}else if(job.vertex){({corners:src,copy:M}=job.vertex(b));b=0;stride=9;uv=3;at=5;}
+      if((job.fades||job.copy)&&!(M[b+15]>.02))return;
       const seen=place(mesh,src,stride,uv,M,b,view),behind=seen===SOME,inFloor=i=>Math.abs(M[b+1]*src[i*stride]+M[b+4]*src[i*stride+1]+M[b+7]*src[i*stride+2]+M[b+10]-level)<1e-3;
       if(seen===NONE)return;
       for(let i=start;i<end;i+=3){
@@ -234,7 +235,7 @@ export function createRaster(){
     });
   }
 
-  /** An endless floor at height `level`, filled row by row: `at(x, z)` gives the colour there. */
+  /** An endless floor at height `level`, filled row by row: `at(x, z)` gives the colour there, 0 for a hole. */
   function plane(level,at,view){
     const high=view.ey-level;
     if(!(high>0))return;
@@ -245,10 +246,10 @@ export function createRaster(){
         const inv=-Y/high;
         if(inv<=0){i+=W;continue;}
         const dx=rx/(focal*inv),dz=rz/(focal*inv);let x=view.ex+X/inv-dx*(W/2-.5),h=view.ez+Z/inv-dz*(W/2-.5);
-        for(const end=i+W;i<end;i++,x+=dx,h+=dz){pixels[i]=at(x,h);z[i]=inv;}
+        for(const end=i+W;i<end;i++,x+=dx,h+=dz){const own=at(x,h);if(own>>>24){pixels[i]=own;z[i]=inv;}}
       }else for(let n=0;n<W;n++,i++){
         const side=(n+.5-W/2)/focal,inv=-(Y+ry*side)/high;
-        if(inv>0){pixels[i]=at(view.ex+(X+rx*side)/inv,view.ez+(Z+rz*side)/inv);z[i]=inv;}
+        if(inv>0){const own=at(view.ex+(X+rx*side)/inv,view.ez+(Z+rz*side)/inv);if(own>>>24){pixels[i]=own;z[i]=inv;}}
       }
     }
   }

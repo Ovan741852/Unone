@@ -4,7 +4,7 @@ import {createCanvas,css} from './software-pictures.js';
 import {boxOf,spot} from './software-view.js';
 
 const LOOKS=new Set(['plain','lit','tint','disc','ring','hidden']),FIELDS=new Set(['look','color','edge','radius','width','colors','ambient','sun']);
-const COLORS=new Set(['linear','srgb','none']),PARTS=['vertex','pixel','mark'];
+const COLORS=new Set(['linear','srgb','none']),PARTS=['copy','vertex','pixel','mark'];
 const SUN=[.35,.85,.4],AMBIENT=.8,LIGHT=.3;
 const invalid=message=>{throw Error('WITHOUT_GPU_INVALID: '+message);};
 

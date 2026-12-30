@@ -685,6 +685,8 @@ export default {
   // Before everything else. pixels: Uint32Array, W x H, one tools.rgba number a pixel, the top row first.
   background(pixels, W, H, world) {},
   materials: {
+    // The place and the colour of a copy: a hop, a number that is no colour. The cheapest part: it leaves the corners alone.
+    crowd: {copy(copy, mesh, world) { copy[10] += Math.abs(Math.sin(world.time_seconds * 5 + mesh.number)); }},
     // Bones, sheet cells, anything a vertex shader does. Once for every copy that is drawn.
     doll: {vertex(out, mesh, copy, world, tools) {
       for (let i = 0; i < out.length; i += 9) out[i + 1] += Math.sin(world.time_seconds + out[i]) * .1;
@@ -707,13 +709,14 @@ export default {
 ```
 
 - `out` has nine numbers a vertex, `x y z u v r g b a`, and starts as the mesh's own. `copy` has the 16 numbers of
-  `api.geometry3d.setInstances`: three axes, the place at 9 to 11, the colour at 12 to 15. `vertex` may change both; a copy
-  whose colour is data must be set to 1 there, or its look must say `"colors": "none"`.
+  `api.geometry3d.setInstances`: three axes, the place at 9 to 11, the colour at 12 to 15. An alpha of 0 leaves the copy
+  out. `vertex` may change both and runs for every corner of every copy, seen or not, so leave light to the look `lit`. A copy
+  whose colour is data must get 1 in one of them, or its look must say `"colors": "none"`.
 - `mesh` has `vertices`, `stride` (numbers a vertex), `count` (vertices), `normal` (where in a vertex `normal3` begins, or
   -1) and `number` (which copy this is).
 - `pixel` gets the colour as numbers from 0 to 1 and returns `tools.rgba`. An alpha of 0 leaves a hole. It works with
   triangles only: a painted scene ignores it. `picture` is the mesh's own, or null.
-- `plane` needs a `pixel`, which is asked with `x` and `z` alone. The floor stands for every triangle of the mesh that lies
+- `plane` needs a `pixel`, which is asked with `x` and `z` alone. An alpha of 0 is a hole here too. The floor stands for every triangle of the mesh that lies
   at that height; walls in the same mesh are drawn as usual, and for them `pixel` gets all six numbers.
 - `place` has `x`, `y` (canvas pixels), `scale` (pixels in one world unit there), `number`, `mesh` and `corner(x, y, z)`,
   which turns a point of the mesh into `[x, y]`. With triangles, marks come after all meshes, and one whose place is

@@ -107,8 +107,12 @@ export async function createSoftwareRenderer(canvas,options={}){
     return {mesh,entry,look,mark:false,texture,data:null,cut:blend==='cutout'?255*(material.alpha_cutoff??.5):blended?0:30,wrap:material.address==='repeat',
       blend:blend==='additive'?ADD:blended?OVER:0,additive:blend==='additive',side:material.double_sided||mesh.billboard?0:frame.view.facing??1,linear:(material.filter??'linear')==='linear',
       colors:look.colors??'linear',fades:look.colors!=='none',sun:lit?sunOf(look,uniforms):null,tone:look.look==='tint'?toneOf(look,uniforms):null,
-      pixel:part?.pixel?.(world,tools,texture&&tools.picture(entry.texture))??null,level:part?.plane,vertex:part?.vertex?cornersOf(mesh,part,world):null,
+      pixel:part?.pixel?.(world,tools,texture&&tools.picture(entry.texture))??null,level:part?.plane,vertex:part?.vertex?cornersOf(mesh,part,world):null,copy:part?.copy&&!part.vertex?copyOf(mesh,part,world):null,
       bend:frame.view.flat?.5:Infinity};
+  }
+  // What a module's `copy` made of one, its corners as they are.
+  function copyOf(mesh,part,world){
+    return b=>{for(let m=0;m<16;m++)corner[m]=mesh.poses[b+m];mesh.number=b/16;part.copy(corner,mesh,world,tools);return corner;};
   }
   // What a module's `vertex` made of a copy: its corners as x, y, z, u, v, r, g, b, a, first the mesh's own, and the copy,
   // which it may change as well.
@@ -123,7 +127,7 @@ export async function createSoftwareRenderer(canvas,options={}){
         for(let m=0;m<6;m++)out[k+3+m]=vertices[j+uv+m];
       }
       for(let m=0;m<16;m++)corner[m]=poses[b+m];
-      mesh.number=b/16;part.vertex(out,mesh,corner,world,tools);
+      mesh.number=b/16;part.copy?.(corner,mesh,world,tools);part.vertex(out,mesh,corner,world,tools);
       return given;
     };
   }

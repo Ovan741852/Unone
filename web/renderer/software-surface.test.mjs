@@ -102,7 +102,7 @@ test('a module makes pixels, corners, a floor and marks; a mark behind something
  const seen=[],module={background(pixels){pixels.fill(0xff000001);},materials:{
   dots:{pixel:(world,tools)=>(u,v,r)=>u<.5?tools.rgba(255*r,255,0):0},
   wide:{vertex(out,mesh,copy){for(let i=0;i<out.length;i+=9)out[i]*=2;copy[12]=0;}},
-  ground:{plane:-2,pixel:(world,tools,picture)=>(u,v,r)=>r===undefined?tools.rgba(9,99,9):tools.rgba(picture.width,0,99)},
+  ground:{plane:-2,pixel:(world,tools,picture)=>(u,v,r)=>r===undefined?u<-1?0:tools.rgba(9,99,9):tools.rgba(picture.width,0,99)},
   sign:{mark(ctx,place,copy,world,tools){seen.push([place.x,place.y,place.corner(1,0,0)[0]>place.x,tools.numbers('n')[1]]);}},
  }};
  // A floor and a wall in one mesh: the floor has no end, the wall is where it is.
@@ -114,13 +114,23 @@ test('a module makes pixels, corners, a floor and marks; a mark behind something
  const pixel=(x,y)=>canvas.at(Math.round(canvas.width*(.5+x*.0866)),Math.round(canvas.width*(.5-y*.0866))).slice(0,3);
  assert.deepEqual(pixel(-.5,0),[255,255,0]);assert.deepEqual(pixel(.5,.5),[1,0,0],'a pixel without cover is not drawn');
  assert.deepEqual([pixel(-.8,3),pixel(.8,3)],[[0,255,255],[0,255,255]],'twice as wide, without red');
- assert.deepEqual([pixel(3,-4),pixel(3,0)],[[9,99,9],[1,0,99]]);
+ assert.deepEqual([pixel(3,-4),pixel(-4,-4),pixel(3,0)],[[9,99,9],[1,0,0],[1,0,99]],'the floor has a hole on the left');
  assert.equal(seen.length,1,'the first sign is behind the wide one');assert.equal(renderer.metrics().marks,1);assert.deepEqual(seen[0].slice(2),[true,2]);
+});
+
+test('a module moves, colours and leaves out copies without a look at their corners, as triangles and on paper',async()=>{
+ const module={materials:{crowd:{copy(copy,mesh){copy[9]+=2*mesh.number;copy[12]=1;copy[13]=0;copy[15]=mesh.number===1?0:1;}}}};
+ const world={camera3d:eye,geometry3d:{crowd:square(1,{material:{shader:'crowd'}})},geometry3d_placements:{crowd:{transforms:[at(-2,0),at(-2,0),at(-2,0)]}}};
+ for(const draw of ['auto','paint']){
+  const {draw:show,canvas}=await surface({module:'m.js',code:module,draw,looks:{crowd:'plain'}},{size:[200,200]});show(world);
+  const red=x=>{const [r,g]=canvas.at(Math.round(canvas.width*(.5+x*.0866)),canvas.height/2|0);return r>200&&g<60;};
+  assert.deepEqual([-2,0,2].map(red),[true,false,true],draw);
+ }
 });
 
 test('the module in docs/player-export.md does what it says',async()=>{
  const text=readFileSync(new URL('../../docs/player-export.md',import.meta.url),'utf8').replaceAll('\r\n','\n'),source=/```js\n(export default \{\n  \/\/ Before everything else[\s\S]*?)```/.exec(text)[1];
- const code=(await import('data:text/javascript,'+encodeURIComponent(source))).default,colour=[.2,.4,.6,1],parts=['doll','skin','ground','bar'];
+ const code=(await import('data:text/javascript,'+encodeURIComponent(source))).default,colour=[.2,.4,.6,1],parts=['crowd','doll','skin','ground','bar'];
  const {draw,canvas,renderer}=await surface({module:'m.js',code,looks:{skin:{look:'plain',colors:'srgb'}}});
  draw({time_seconds:0,camera3d:{...eye,position:{x:0,y:3,z:10}},geometry3d:Object.fromEntries(parts.map(shader=>[shader,square(1,{material:{shader},colour})])),
   geometry3d_placements:Object.fromEntries(parts.map((shader,n)=>[shader,{transforms:[at(n*2-3,1.5,0)]}]))});

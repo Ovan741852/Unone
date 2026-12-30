@@ -75,7 +75,7 @@ export function createPainter(pictures){
     c.globalCompositeOperation=job.additive?'lighter':'source-over';
     eachCopy(job.mesh,(b,start,end)=>{
       let src=job.mesh.vertices,{stride,uv,color}=job.mesh,M=poses;
-      if(job.vertex){({corners:src,copy:M}=job.vertex(b));b=0;stride=9;uv=3;color=5;}
+      if(job.copy){M=job.copy(b);b=0;if(!(M[15]>.02))return;}else if(job.vertex){({corners:src,copy:M}=job.vertex(b));b=0;stride=9;uv=3;color=5;}
       if(!place(job,src,stride,uv,color,M,b))return;
       if(!job.texture){areas(indices,start,end);return;}
       for(let i=start;i<end;){
