@@ -3,7 +3,7 @@
 //!
 //! [`DeveloperProtocol`] owns a connection's lifecycle: open, replay, and forwarding every
 //! other command to the open [`DeveloperSession`] (`session.rs`), which selects the command's
-//! handler in one match; the handlers are in `commands.rs`. `enact.rs` applies typed edits,
+//! handler in one match; the handlers are in `commands.rs`. `crate::world_edits` applies typed edits,
 //! `replay.rs` reruns a recording, and `pointers.rs` resolves selectors and diffs snapshots.
 //!
 //! Adding a per-session command: add a [`DeveloperRequest`] variant (its doc comment is
@@ -15,16 +15,16 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Diagnostic, EngineResult, InputFrame};
+use crate::{
+    Diagnostic, EngineResult, InputFrame,
+    world_edits::{EnactOperation, Selector},
+};
 
 mod commands;
-mod enact;
 mod pointers;
 mod replay;
 mod session;
 
-pub(crate) use enact::apply_operations;
-pub use enact::{Change, EnactOperation, Selector};
 pub use session::DeveloperSession;
 
 const JOURNAL_CAPACITY: usize = 1024;
@@ -194,11 +194,6 @@ impl DeveloperProtocol {
         }
         result
     }
-}
-
-/// Generated from the exact request type used by both CLI and MCP.
-pub fn developer_request_schema() -> Value {
-    crate::contract_schema("developer").expect("developer schema is registered")
 }
 
 // Names developer_tests.rs reaches through `use super::*`.

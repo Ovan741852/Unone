@@ -5,8 +5,8 @@
 //! Each checks its argument count as its arguments are converted
 //! ([`Counted`]), after the UI-view check.
 use super::namespace::{Namespace, Sim, SimMut, Ungated};
-use super::value::{json_to_lua, lua_value_to_json};
 use super::{Lua, Value};
+use crate::lua::value::{json_to_lua, lua_value_to_json};
 use crate::runtime::sprite_resources::Resource;
 use mlua::{AnyUserData, FromLuaMulti, MetaMethod, MultiValue, UserData, UserDataFields, UserDataMethods};
 use std::marker::PhantomData;

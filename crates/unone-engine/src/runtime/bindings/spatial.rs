@@ -288,7 +288,7 @@ fn boundary<T>(
 }
 
 fn encode_json(lua: &Lua, value: serde_json::Value) -> mlua::Result<Value> {
-    super::value::observation_json_to_lua(lua, value)
+    crate::lua::value::observation_json_to_lua(lua, value)
 }
 fn encode<T: Serialize>(lua: &Lua, value: T) -> mlua::Result<Value> {
     encode_json(lua, serde_json::to_value(value).map_err(mlua::Error::external)?)

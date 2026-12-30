@@ -4,23 +4,23 @@ use mlua::{Lua, Table, Value};
 // boundary as observations. Keep this guard above the Core UI component limit
 // (16 wrappers plus the tree/children/rect fields) so a valid reusable UI tree
 // is not rejected before UiTree validation can produce its specific diagnostic.
-pub(super) const MAX_OBSERVATION_DEPTH: usize = 64;
+pub(crate) const MAX_OBSERVATION_DEPTH: usize = 64;
 // Count expanded occurrences, not just distinct tables: a tiny acyclic graph
 // such as t={t,t} can otherwise expand exponentially into JSON. This admits
 // a full documented spatial result while bounding work at this shared boundary.
 const MAX_SERIALIZED_NODES: usize = 1_048_576;
 
-pub(super) struct ConversionBudget {
-    pub(super) remaining: usize,
-    pub(super) ancestors: Vec<usize>,
+pub(crate) struct ConversionBudget {
+    pub(crate) remaining: usize,
+    pub(crate) ancestors: Vec<usize>,
 }
 
 impl ConversionBudget {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { remaining: MAX_SERIALIZED_NODES, ancestors: Vec::new() }
     }
 
-    pub(super) fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
+    pub(crate) fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
         self.remaining = self
             .remaining
             .checked_sub(nodes)
@@ -28,7 +28,7 @@ impl ConversionBudget {
         Ok(())
     }
 
-    pub(super) fn consume(&mut self) -> Result<(), String> {
+    pub(crate) fn consume(&mut self) -> Result<(), String> {
         self.remaining = self
             .remaining
             .checked_sub(1)
@@ -61,7 +61,7 @@ fn mark_array(lua: &Lua, table: &Table) -> mlua::Result<()> {
 
 /// Mark a caller's contiguous serializable table without copying or changing it.
 /// Later mutations are validated again when the value crosses the JSON boundary.
-pub(super) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result<Table> {
+pub(crate) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result<Table> {
     let table = match table {
         Some(table) => table,
         None => lua.create_table()?,
@@ -98,7 +98,7 @@ pub(super) fn observation_array(lua: &Lua, table: Option<Table>) -> mlua::Result
     Ok(table)
 }
 
-pub(in crate::runtime) fn lua_value_to_json(value: Value) -> Result<serde_json::Value, String> {
+pub(crate) fn lua_value_to_json(value: Value) -> Result<serde_json::Value, String> {
     lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), None)
 }
 
@@ -108,10 +108,10 @@ pub(in crate::runtime) fn lua_value_to_json(value: Value) -> Result<serde_json::
 /// table, so the address cannot be reused while cached; entries the next
 /// publication does not reach are dropped with it.
 #[derive(Default)]
-pub(in crate::runtime) struct UiConversionCache {
+pub(crate) struct UiConversionCache {
     entries: std::collections::HashMap<usize, CachedSubtree>,
-    pub(in crate::runtime) reused: u64,
-    pub(in crate::runtime) converted: u64,
+    pub(crate) reused: u64,
+    pub(crate) converted: u64,
 }
 struct CachedSubtree {
     _table: Table,
@@ -120,11 +120,11 @@ struct CachedSubtree {
 }
 /// Small tables (a rectangle, a colour) convert about as fast as they clone.
 const MIN_CACHED_NODES: usize = 8;
-pub(super) struct UiConversionFrame<'a> {
+pub(crate) struct UiConversionFrame<'a> {
     previous: &'a mut std::collections::HashMap<usize, CachedSubtree>,
     next: std::collections::HashMap<usize, CachedSubtree>,
     // Set when a mutable table is met, so no ancestor of it is cached.
-    pub(super) thawed: bool,
+    pub(crate) thawed: bool,
     reused: u64,
     converted: u64,
 }
@@ -132,7 +132,7 @@ pub(super) struct UiConversionFrame<'a> {
 impl UiConversionCache {
     /// Runs `convert` over this cache; what it converted is kept only when it
     /// succeeds.
-    pub(super) fn convert<T, E>(&mut self, convert: impl FnOnce(&mut UiConversionFrame<'_>) -> Result<T, E>) -> Result<T, E> {
+    pub(crate) fn convert<T, E>(&mut self, convert: impl FnOnce(&mut UiConversionFrame<'_>) -> Result<T, E>) -> Result<T, E> {
         let mut frame = UiConversionFrame {
             previous: &mut self.entries,
             next: std::collections::HashMap::new(),
@@ -153,11 +153,11 @@ impl UiConversionCache {
 
 /// `lua_value_to_json` for `api.ui.setRoot`, reusing unchanged frozen subtrees.
 /// The result is the same JSON the uncached conversion produces.
-pub(in crate::runtime) fn ui_value_to_json(value: Value, cache: &mut UiConversionCache) -> Result<serde_json::Value, String> {
+pub(crate) fn ui_value_to_json(value: Value, cache: &mut UiConversionCache) -> Result<serde_json::Value, String> {
     cache.convert(|frame| lua_value_to_json_at(value, 0, false, None, &mut ConversionBudget::new(), Some(frame)))
 }
 
-pub(super) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
+pub(crate) fn portable_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
     let arrays = arrays_for(lua, &value)?;
     lua_value_to_json_at(value, 0, false, arrays.as_ref(), &mut ConversionBudget::new(), None)
 }
@@ -175,12 +175,12 @@ fn arrays_for(lua: &Lua, value: &Value) -> Result<Option<Table>, String> {
 // as target-sized Integers. Preserve the existing portable i32 save/input
 // boundary while allowing observations to expose all finite Luau numbers.
 // Canonicalize wide integral values to JSON floats, matching WASM's Number path.
-pub(in crate::runtime) fn observation_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
+pub(crate) fn observation_value_to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, String> {
     let arrays = arrays_for(lua, &value)?;
     lua_value_to_json_at(value, 0, true, arrays.as_ref(), &mut ConversionBudget::new(), None)
 }
 
-pub(super) fn lua_value_to_json_at(
+pub(crate) fn lua_value_to_json_at(
     value: Value,
     depth: usize,
     observation: bool,
@@ -326,7 +326,7 @@ fn table_to_json(
 
 /// The array index a positive integral key names, or an error when it is past
 /// the portable integer range; None when the key is not a positive integer.
-pub(super) fn array_index(key: &Value) -> Option<Result<usize, String>> {
+pub(crate) fn array_index(key: &Value) -> Option<Result<usize, String>> {
     match *key {
         Value::Integer(key) if key > 0 => Some(ensure_portable_integer(luau_integer_to_i64(key)).map(|key| key as usize)),
         Value::Number(key) if key.is_finite() && key.fract() == 0.0 && key > 0.0 => Some(if key > PORTABLE_INTEGER_MAX as f64 {
@@ -384,18 +384,18 @@ fn ensure_portable_number(value: f64) -> Result<(), String> {
     Ok(())
 }
 
-pub(in crate::runtime) fn json_to_lua(lua: &Lua, value: serde_json::Value) -> mlua::Result<Value> {
+pub(crate) fn json_to_lua(lua: &Lua, value: serde_json::Value) -> mlua::Result<Value> {
     json_to_lua_at(lua, value, false)
 }
 
 // Result/observation records use the finite binary64 number boundary, while
 // saves and inputs retain their established portable signed-i32 restriction.
-pub(super) fn observation_json_to_lua(lua: &Lua, value: serde_json::Value) -> mlua::Result<Value> {
+pub(crate) fn observation_json_to_lua(lua: &Lua, value: serde_json::Value) -> mlua::Result<Value> {
     json_to_lua_at(lua, value, true)
 }
 
 /// JSON a binding returns, converted by `json_to_lua` after its borrows end.
-pub(super) struct Json(pub(super) serde_json::Value);
+pub(crate) struct Json(pub(crate) serde_json::Value);
 
 impl mlua::IntoLua for Json {
     fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
@@ -404,7 +404,7 @@ impl mlua::IntoLua for Json {
 }
 
 /// As [`Json`], by `observation_json_to_lua`.
-pub(super) struct ObservationJson(pub(super) serde_json::Value);
+pub(crate) struct ObservationJson(pub(crate) serde_json::Value);
 
 impl mlua::IntoLua for ObservationJson {
     fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {

@@ -1,7 +1,7 @@
 //! `api.save`: the one save payload a game keeps between runs.
 use super::Value;
 use super::namespace::{Args, Decode, Namespace, Whole};
-use super::value::Json;
+use crate::lua::value::Json;
 
 pub(super) fn save(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("set", |sim, Payload(value): Payload| {

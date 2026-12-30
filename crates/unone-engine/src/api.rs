@@ -61,6 +61,17 @@ pub fn typings() -> &'static str {
     include_str!("engine.d.luau")
 }
 
+/// The lines that bound the generated types in a game script.
+pub(crate) const BEGIN: &str = "-- BEGIN UNONE API TYPES";
+pub(crate) const END: &str = "-- END UNONE API TYPES";
+
+/// The explicitly owned block used by both project init and type refresh.
+/// No strict directive or game code belongs inside this generated block.
+pub fn api_typings_block() -> String {
+    let types = typings().replace("\r\n", "\n");
+    format!("{BEGIN}\n{}\n{END}", types.trim())
+}
+
 /// Search the public engine API and attach the shared no-match guidance.
 ///
 /// An empty query is intentionally a complete index request. A non-empty

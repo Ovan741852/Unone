@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::asset::AssetSpec;
+use crate::asset_manifest::AssetSpec;
 use crate::diagnostics::Diagnostic;
 
 use super::*;

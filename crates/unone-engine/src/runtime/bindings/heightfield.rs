@@ -19,7 +19,7 @@ struct Shape<T>(T);
 impl<T: serde::de::DeserializeOwned + Send + 'static> Arg for Shape<T> {
     type Raw = Value;
     fn decode(value: Value) -> mlua::Result<Self> {
-        let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+        let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
         serde_json::from_value(json).map(Shape).map_err(|error| mlua::Error::RuntimeError(format!("HEIGHTFIELD_INVALID: {error}")))
     }
 }

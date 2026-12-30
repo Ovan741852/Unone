@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::world::{Vec2, quantize_observation, quantize_vec2};
+use crate::values::{Vec2, quantize_observation, quantize_vec2};
 
 mod mix;
 mod sources;

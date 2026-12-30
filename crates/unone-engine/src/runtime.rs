@@ -15,16 +15,16 @@ use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, SourceLocation},
     performance::{FrameCounts, PerformanceCollector, StartupPhase, timed},
     project::{ProjectConfig, ProjectPaths},
+    scene::SceneFile,
     systems::SystemSettings,
     ui::UiTree,
-    world::{SceneFile, World, WorldSnapshot},
+    world::{World, WorldSnapshot},
 };
 
 const FIXED_DT: f64 = 1.0 / 60.0;
 
 // Building a runtime and loading its script.
 mod construct;
-mod determinism;
 mod script_load;
 mod script_modules;
 // One frame: the input it admits, the transaction, rollback checkpoints, runs.
@@ -49,8 +49,6 @@ mod reports;
 // Developer and preview tools.
 #[cfg(feature = "dev-tools")]
 mod analyzer;
-#[cfg(feature = "dev-tools")]
-pub(crate) mod import_nodes;
 #[cfg(feature = "preview-tools")]
 mod memory;
 #[cfg(feature = "phase-profile")]
@@ -348,7 +346,7 @@ impl EngineRuntime {
         }
         let ui = self.script.api.get::<Table>("ui").map_err(|e| e.to_string())?;
         let render = ui.get::<Function>("_materialize").map_err(|e| e.to_string())?;
-        let request = bindings::value::json_to_lua(&self.script.lua, request).map_err(|e| e.to_string())?;
+        let request = crate::lua::value::json_to_lua(&self.script.lua, request).map_err(|e| e.to_string())?;
         #[cfg(feature = "dev-tools")]
         let _watch = script_watchdog::watch(&self.script.lua, "A UI view callback", script_watchdog::limit(&self.config));
         render.call::<bool>(request).map_err(|e| e.to_string())?;
@@ -445,12 +443,12 @@ impl EngineRuntime {
     #[cfg(feature = "dev-tools")]
     pub(crate) fn enact_developer(
         &mut self,
-        operations: &[crate::developer::EnactOperation],
+        operations: &[crate::world_edits::EnactOperation],
         dry_run: bool,
     ) -> Result<(WorldSnapshot, Vec<serde_json::Value>), Box<Diagnostic>> {
         let mut world = self.cells.world.borrow().clone();
         let mut ui = self.cells.ui.borrow().clone();
-        let results = crate::developer::apply_operations(&mut world, &mut ui, &self.systems, operations)?;
+        let results = crate::world_edits::apply_operations(&mut world, &mut ui, &self.systems, operations)?;
         world.follow_audio_entities();
         let mut snapshot = world.snapshot();
         snapshot.observations = self.cells.observations.borrow().clone();
@@ -556,11 +554,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{DeterministicRng, EngineRuntime, hex_digest, observation_digest};
-    use crate::{
-        project::InputFrame,
-        ui::UiTree,
-        world::{SceneFile, Vec2},
-    };
+    use crate::{project::InputFrame, scene::SceneFile, ui::UiTree, values::Vec2};
 
     fn write_project(dir: &std::path::Path, script: &str) {
         fs::create_dir_all(dir.join("scripts")).unwrap();
@@ -1185,7 +1179,7 @@ return Game
         let frame = InputFrame {
             actions: BTreeMap::new(),
             pointer: Some(crate::project::PointerInput {
-                position: crate::world::Vec2 { x: 3.0, y: 4.0 },
+                position: crate::values::Vec2 { x: 3.0, y: 4.0 },
                 down: true,
                 screen_position: None,
             }),
@@ -1194,7 +1188,7 @@ return Game
 
         let snapshot = runtime.tick_with_input(&frame).unwrap();
 
-        assert_eq!(snapshot.entities.get("player").unwrap().transform, crate::world::Vec2 { x: 3.0, y: 4.0 });
+        assert_eq!(snapshot.entities.get("player").unwrap().transform, crate::values::Vec2 { x: 3.0, y: 4.0 });
     }
 
     #[test]

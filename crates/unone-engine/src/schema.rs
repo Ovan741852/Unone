@@ -52,6 +52,11 @@ pub fn contract_schema(name: &str) -> Option<Value> {
     Some(value)
 }
 
+/// The request type CLI and MCP share.
+pub fn developer_request_schema() -> Value {
+    contract_schema("developer").expect("developer schema is registered")
+}
+
 /// What the `ui` contract states beyond its Rust types: no null fields, the
 /// contract limits, and the value ranges the parser checks.
 fn patch_ui_schema(value: &mut Value) {

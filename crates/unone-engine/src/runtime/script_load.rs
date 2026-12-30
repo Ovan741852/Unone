@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 #[cfg(feature = "dev-tools")]
 use super::{
-    ApiState, DeterministicRng, InputState, SaveState, Script, ScriptModuleSources, ScriptStamp, TraceEvent, build_api, determinism,
-    hex_digest, host_time, script_watchdog, ui_viewport::UiViewportState,
+    ApiState, DeterministicRng, InputState, SaveState, Script, ScriptModuleSources, ScriptStamp, TraceEvent, build_api, hex_digest,
+    host_time, script_watchdog, ui_viewport::UiViewportState,
 };
 use super::{EngineRuntime, ScriptModules, script_diagnostic, script_modules, timed_startup};
 #[cfg(feature = "dev-tools")]
@@ -194,7 +194,7 @@ impl EngineRuntime {
         modules: &Rc<ScriptModuleSources>,
         limit: std::num::NonZeroU32,
     ) -> Result<ReloadCandidate, Box<Diagnostic>> {
-        let lua = determinism::new_vm()?;
+        let lua = crate::lua::vm::new_vm()?;
         install_require(&lua, &self.config, &self.paths, ScriptModules::Source(Rc::clone(modules)))?;
         let watch = script_watchdog::watch(&lua, script_watchdog::TOP_LEVEL, limit);
         let table = evaluate_script(&lua, &self.paths, source)?;

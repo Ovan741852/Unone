@@ -7,8 +7,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-const MAX_ENCODED_RESOURCE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_ENCODED_REGISTRY_BYTES: usize = 32 * 1024 * 1024;
+/// The JSON of one resource, and of all a world keeps: what hosts receive.
+pub(crate) const MAX_ENCODED_RESOURCE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_ENCODED_REGISTRY_BYTES: usize = 32 * 1024 * 1024;
 
 /// Local-to-stage affine transform: x'=a*x+c*y+tx, y'=b*x+d*y+ty.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -98,6 +99,11 @@ struct Generation {
 pub struct UiImageBatchResource(Arc<Generation>);
 
 impl UiImageBatchResource {
+    /// Generation `revision` of a validated definition.
+    pub(crate) fn new(revision: u64, definition: UiImageBatchDefinition) -> Self {
+        let asset_string_bytes = definition.quads.iter().map(|q| q.asset.len()).sum();
+        Self(Arc::new(Generation { revision, definition, asset_string_bytes, encoded: OnceLock::new() }))
+    }
     pub fn revision(&self) -> u64 {
         self.0.revision
     }
@@ -140,65 +146,6 @@ impl Serialize for UiImageBatchResource {
 }
 
 pub(crate) type Resources = BTreeMap<String, UiImageBatchResource>;
-
-impl crate::world::World {
-    pub(crate) fn define_ui_image_batch(
-        &mut self,
-        id: String,
-        definition: UiImageBatchDefinition,
-        tree: Option<&mut Arc<UiTree>>,
-    ) -> Result<(), String> {
-        if id.trim().is_empty() || id.len() > 1024 {
-            return Err("UI_IMAGE_BATCH_ID: resource id must contain 1..1024 bytes and non-whitespace text".into());
-        }
-        definition.validate()?;
-        if self.ui_image_batches.get(&id).is_some_and(|r| r.definition() == &definition) {
-            return Ok(());
-        }
-        let revision = self
-            .ui_image_batch_revision
-            .checked_add(1)
-            .filter(|v| *v <= 9_007_199_254_740_991)
-            .ok_or("UI_IMAGE_BATCH_REVISION: generation exhausted")?;
-        let asset_string_bytes = definition.quads.iter().map(|q| q.asset.len()).sum();
-        let resource = UiImageBatchResource(Arc::new(Generation { revision, definition, asset_string_bytes, encoded: OnceLock::new() }));
-        let encoded_bytes = resource.encoded_json().get().len();
-        if encoded_bytes > MAX_ENCODED_RESOURCE_BYTES {
-            return Err(format!(
-                "UI_IMAGE_BATCH_ENCODED_LIMIT: resource JSON uses {encoded_bytes} bytes, limit={MAX_ENCODED_RESOURCE_BYTES}; escaped strings count at their encoded size"
-            ));
-        }
-        let mut candidate = self.ui_image_batches.clone();
-        candidate.insert(id, resource);
-        if candidate.len() > 256 || candidate.values().map(|r| r.quads().len()).sum::<usize>() > ui_contract().host_max_nodes {
-            return Err("UI_IMAGE_BATCH_RESOURCE_LIMIT: registry allows at most 256 resources and host_max_nodes total quads".into());
-        }
-        let bytes = candidate.iter().map(|(id, r)| id.len() + r.asset_string_bytes()).sum::<usize>();
-        if bytes > ui_contract().max_string_bytes {
-            return Err("UI_STRING_LIMIT: retained image registry exceeds string budget".into());
-        }
-        let encoded_bytes = candidate.values().map(|r| r.encoded_json().get().len()).sum::<usize>();
-        if encoded_bytes > MAX_ENCODED_REGISTRY_BYTES {
-            return Err(format!(
-                "UI_IMAGE_BATCH_ENCODED_LIMIT: registry JSON definitions use {encoded_bytes} bytes, limit={MAX_ENCODED_REGISTRY_BYTES}"
-            ));
-        }
-        if let Some(tree) = tree {
-            tree.validate_image_batch_resources(&candidate)?;
-            Arc::make_mut(tree).refresh_image_batch_counts(&candidate);
-        }
-        self.ui_image_batches = candidate;
-        self.ui_image_batch_revision = revision;
-        Ok(())
-    }
-
-    pub(crate) fn remove_ui_image_batch(&mut self, id: &str, tree: Option<&UiTree>) -> Result<bool, String> {
-        if tree.is_some_and(|tree| tree.references_image_batch(id)) {
-            return Err(format!("UI_IMAGE_BATCH_IN_USE: '{id}' is referenced by the published UI; replace the tree before removal"));
-        }
-        Ok(self.ui_image_batches.remove(id).is_some())
-    }
-}
 
 impl UiTree {
     pub fn references_image_batch(&self, id: &str) -> bool {
@@ -318,7 +265,7 @@ mod tests {
         drop(snapshot);
         assert!(weak.upgrade().is_none(), "Core retains no retired generation history");
         world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
-        world.load_scene_data(crate::world::SceneFile::default()).unwrap();
+        world.load_scene_data(crate::SceneFile::default()).unwrap();
         assert!(world.ui_image_batches.is_empty());
         world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
         assert_eq!(world.ui_image_batches["art"].revision(), revision + 2);

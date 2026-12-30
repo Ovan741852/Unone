@@ -128,7 +128,7 @@ end}
 #[cfg(feature = "dev-tools")]
 #[test]
 fn developer_edits_detach_candidates_and_rejections_keep_identity_and_digest() {
-    use crate::developer::{Change, EnactOperation, Selector};
+    use crate::world_edits::{Change, EnactOperation, Selector};
     let mut runtime = game("return {start=function(api)api.ui.setRoot(root)end,update=function()end}");
     let old = runtime.observe();
     let old_bytes = serde_json::to_vec(&old).unwrap();

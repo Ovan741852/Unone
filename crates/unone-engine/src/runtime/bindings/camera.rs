@@ -4,7 +4,8 @@
 use super::namespace::Whole;
 use super::namespace::{Arg, Namespace, Needs, PerFunction, SimMut, Wording, Xy, Xyz, field, missing_field, only_keys, within};
 use super::{Lua, Table, Value};
-use crate::world::{CameraState, Vec2, Vec3, validate_vec2, validate_vec3};
+use crate::values::{Vec2, Vec3, validate_vec2, validate_vec3};
+use crate::world::CameraState;
 use mlua::IntoLua;
 
 /// Only `getPosition` has always used the hint wording; new functions use
@@ -204,7 +205,7 @@ impl Arg for TransformRequest {
             handedness: field(&transform, "handedness")?,
             rect: match field::<Value>(&transform, "rect")? {
                 Value::Nil => None,
-                value => Some(super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?),
+                value => Some(crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?),
             },
             up: match field::<Option<Table>>(&transform, "up")? {
                 Some(up) => Some(within("up", Xyz::decode(up))?.0),

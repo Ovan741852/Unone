@@ -1,6 +1,7 @@
 //! VM-local ownership and transactional presentation feedback, never GPU state.
 use super::*;
 use crate::sprite_resources::*;
+use crate::values::{MAX_PRESENTATION_INTEGER, MAX_TEXTURE_ID_BYTES};
 use std::rc::Weak;
 
 #[derive(Debug)]

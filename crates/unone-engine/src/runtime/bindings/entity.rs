@@ -1,8 +1,9 @@
 //! `api.entity`: spawning entities, their transforms, velocity and sprites.
 use super::namespace::{Arg, Namespace, Ungated, Xy, Xyz, field, only_keys, within};
-use super::value::lua_value_to_json;
 use super::{Lua, Table, Value};
-use crate::world::{SpriteAnimationData, SpriteData, Transform2DData, Transform3DData};
+use crate::lua::value::lua_value_to_json;
+use crate::scene::{SpriteAnimationData, SpriteData};
+use crate::values::{Transform2DData, Transform3DData};
 use mlua::IntoLua;
 
 pub(super) fn entity(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {

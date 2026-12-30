@@ -267,13 +267,9 @@ impl EngineRuntime {
             }
             #[cfg(feature = "physics3d")]
             if self.systems.is_enabled("physics3d") {
-                let mut world = self.cells.world.borrow_mut();
-                let world = &mut *world;
-                if let Some(physics) = &mut world.physics3d {
-                    physics.step(FIXED_DT, &mut world.entities).map_err(|message| {
-                        Box::new(Diagnostic::error("PHYSICS3D_STATE_INVALID", "3D simulation exceeded its numeric bounds", message))
-                    })?;
-                }
+                self.cells.world.borrow_mut().step_bodies(FIXED_DT).map_err(|message| {
+                    Box::new(Diagnostic::error("PHYSICS3D_STATE_INVALID", "3D simulation exceeded its numeric bounds", message))
+                })?;
             }
             Ok(())
         });

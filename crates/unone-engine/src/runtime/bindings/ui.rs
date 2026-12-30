@@ -3,9 +3,9 @@
 #[cfg(feature = "phase-profile")]
 use super::super::phase_profile::{self, Phase};
 use super::super::ui_viewport::UiViewportState;
-use super::value::{UiConversionCache, json_to_lua, lua_value_to_json};
 use super::{ApiState, Lua, Table, Value};
 use crate::error_policy::ErrorState;
+use crate::lua::value::{UiConversionCache, json_to_lua, lua_value_to_json};
 use crate::ui::{ReuseCounts, UiPublishError, UiReuse, UiTree};
 use crate::world::World;
 use std::cell::{Cell, RefCell};
@@ -268,10 +268,11 @@ impl Publisher {
 
     fn convert(&self, _lua: &Lua, value: Value) -> mlua::Result<serde_json::Value> {
         #[cfg(feature = "phase-profile")]
-        let value =
-            phase_profile::measure(_lua, Phase::UiConvert, || super::value::ui_value_to_json(value, &mut self.conversion.borrow_mut()));
+        let value = phase_profile::measure(_lua, Phase::UiConvert, || {
+            crate::lua::value::ui_value_to_json(value, &mut self.conversion.borrow_mut())
+        });
         #[cfg(not(feature = "phase-profile"))]
-        let value = super::value::ui_value_to_json(value, &mut self.conversion.borrow_mut());
+        let value = crate::lua::value::ui_value_to_json(value, &mut self.conversion.borrow_mut());
         value.map_err(mlua::Error::RuntimeError)
     }
 

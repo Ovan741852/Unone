@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use mlua::{Function, Table, Value};
 
-use super::bindings::value::lua_value_to_json;
 use super::{EngineRuntime, UiTree};
+use crate::lua::value::lua_value_to_json;
 
 /// Frozen nodes built the way the UI package builds them: a node built the
 /// same way again is the same table.

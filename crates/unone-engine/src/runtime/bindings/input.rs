@@ -1,10 +1,10 @@
 //! `api.input`: this tick's actions, pointer, gamepads, UI edits and host
 //! data, plus the gestures package.
 use super::namespace::{Namespace, Package, Ungated, Xy};
-use super::value::{Json, ObservationJson};
 use super::{Lua, Value};
+use crate::lua::value::{Json, ObservationJson};
 use crate::project::GamepadInput;
-use crate::world::Vec2;
+use crate::values::Vec2;
 use mlua::IntoLua;
 
 /// Radial stick deadzone for api.input.getGamepad (docs/input-gamepad.md).

@@ -7,12 +7,13 @@ use std::{
 
 use serde::Serialize;
 
-use super::declaration::{
-    AssetManifest, AssetSpec, SUPPORTED_ASSET_MANIFEST_VERSION, load_asset_manifest_file, validate_asset_paths, validate_asset_spec,
-};
 use crate::{
+    asset_manifest::{
+        AssetManifest, AssetSpec, SUPPORTED_ASSET_MANIFEST_VERSION, load_asset_manifest_file, validate_asset_paths, validate_asset_spec,
+    },
     diagnostics::{Diagnostic, EngineResult},
-    project::{ProjectPaths, resolve_project_path},
+    project::ProjectPaths,
+    project_files::resolve_project_path,
 };
 
 #[derive(Debug, Clone, Serialize)]

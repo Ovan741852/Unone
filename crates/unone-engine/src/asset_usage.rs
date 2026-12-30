@@ -1,9 +1,10 @@
 //! Read-only, bounded source evidence. Never executes scripts or proves dead assets.
 use crate::{
-    asset::load_declared_manifest,
+    asset_manifest::load_declared_manifest,
     bundle::digest_bytes,
     diagnostics::{Diagnostic, EngineResult},
-    project::{ProjectConfig, ProjectPaths, resolve_project_path},
+    project::{ProjectConfig, ProjectPaths},
+    project_files::resolve_project_path,
 };
 use serde::Serialize;
 use std::{

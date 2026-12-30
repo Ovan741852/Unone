@@ -6,8 +6,23 @@ use serde_json::{Map, Value};
 
 use crate::{
     diagnostics::{Diagnostic, SourceLocation},
-    world::{SceneEntity, SceneFile, validate_scale3d, validate_transform2d, validate_vec3},
+    values::{validate_scale3d, validate_transform2d, validate_vec3},
 };
+
+mod camera;
+mod components;
+mod file;
+
+pub use camera::{Camera2DData, Camera3DData, CameraHandedness, CameraRect};
+pub(crate) use camera::{
+    default_camera3d_fov, default_camera3d_position, default_camera3d_up, default_view_height, validate_camera_curvature,
+    validate_camera_up,
+};
+pub use components::{
+    AnimationData, Mesh3DData, PhysicsSettings, RigidBody2DData, RigidBodyType, SpriteAnimationData, SpriteData, SpriteSheet,
+};
+pub(crate) use file::SceneEntity;
+pub use file::SceneFile;
 
 #[derive(Debug, Clone, Copy)]
 enum SceneSourceKind {
@@ -101,7 +116,8 @@ fn parse_and_validate(text: &str, source: SceneSource<'_>) -> Result<SceneFile, 
 
 fn validate_scene(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), Box<Diagnostic>> {
     if let Some(physics) = &scene.physics3d {
-        physics.validate(scene).map_err(|message| scene_error(source, "SCENE_PHYSICS3D_INVALID", "Invalid 3D physics", message))?;
+        let standing = |id: &str| scene.entities.iter().find(|e| e.id == id).and_then(|e| e.transform3d.as_ref());
+        physics.validate(standing).map_err(|message| scene_error(source, "SCENE_PHYSICS3D_INVALID", "Invalid 3D physics", message))?;
     }
     validate_shader_materials(scene, source)?;
     validate_particle_effects(scene, source)?;
@@ -238,9 +254,9 @@ fn validate_camera3d(scene: &SceneFile, source: SceneSource<'_>) -> Result<(), B
             "Camera3D fov_degrees must be a finite number greater than 1 and less than 179.",
         ));
     }
-    if let Err(explanation) = crate::world::validate_camera_curvature(camera3d.curvature)
+    if let Err(explanation) = validate_camera_curvature(camera3d.curvature)
         .and_then(|()| camera3d.rect.as_ref().map_or(Ok(()), |rect| rect.validate()))
-        .and_then(|()| crate::world::validate_camera_up(camera3d.up))
+        .and_then(|()| validate_camera_up(camera3d.up))
     {
         return Err(scene_error(source, "SCENE_CAMERA3D_INVALID", "Camera3D curvature, rect or up is invalid", &explanation));
     }
@@ -383,7 +399,7 @@ pub(crate) fn validate_runtime_entity(entity: &SceneEntity) -> Result<(), Box<Di
 }
 
 /// Sprite size rule shared with `entity.setSprite`.
-pub(crate) fn sprite_size_valid(sprite: &crate::world::SpriteData) -> bool {
+pub(crate) fn sprite_size_valid(sprite: &SpriteData) -> bool {
     sprite.size.x > 0.0 && sprite.size.y > 0.0 && sprite.size.x.is_finite() && sprite.size.y.is_finite()
 }
 
@@ -394,7 +410,7 @@ const MAX_ANIMATION_FRAMES: usize = 1_024;
 
 /// Sheet, frame, opacity and order rule shared by scenes, `entity.spawn` and
 /// `entity.setSprite`.
-pub(crate) fn sprite_frame_problem(sprite: &crate::world::SpriteData) -> Option<String> {
+pub(crate) fn sprite_frame_problem(sprite: &SpriteData) -> Option<String> {
     if !sprite.opacity.is_finite() || !(0.0..=1.0).contains(&sprite.opacity) {
         return Some(format!("Sprite opacity must be a number from 0 to 1, got {}.", sprite.opacity));
     }
@@ -416,10 +432,7 @@ pub(crate) fn sprite_frame_problem(sprite: &crate::world::SpriteData) -> Option<
 }
 
 /// Clip rule shared by scenes, `entity.spawn` and `entity.playSpriteAnimation`.
-pub(crate) fn sprite_animation_problem(
-    sprite: Option<&crate::world::SpriteData>,
-    clip: &crate::world::SpriteAnimationData,
-) -> Option<String> {
+pub(crate) fn sprite_animation_problem(sprite: Option<&SpriteData>, clip: &SpriteAnimationData) -> Option<String> {
     let Some(sheet) = sprite.and_then(|sprite| sprite.sheet) else {
         return Some("needs a Sprite with a sheet = {columns, rows} to animate.".to_string());
     };
@@ -512,13 +525,10 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{parse_scene_file, parse_scene_fragment, validate_typed_scene};
+    use super::{SceneFile, parse_scene_file, parse_scene_fragment, validate_typed_scene};
     use crate::{
-        asset::{inspect, read_scene_references},
-        asset_workflow::describe_asset,
-        bundle::pack_project,
-        runtime::EngineRuntime,
-        world::{SceneFile, World},
+        asset::inspect, asset_manifest::read_scene_references, asset_workflow::describe_asset, bundle::pack_project,
+        runtime::EngineRuntime, world::World,
     };
 
     #[derive(Clone, Copy)]

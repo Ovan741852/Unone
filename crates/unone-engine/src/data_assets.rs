@@ -112,45 +112,6 @@ fn error(code: &str, explanation: String) -> Box<Diagnostic> {
     Box::new(Diagnostic::error(code, "Invalid data asset", explanation))
 }
 
-/// Data asset declarations and the bytes of each eagerly read one, by id.
-#[cfg(feature = "dev-tools")]
-type ProjectDataAssets = (Vec<DataAssetDecl>, BTreeMap<String, Vec<u8>>);
-
-/// Declarations and bytes for a project on disk, read from its asset manifest.
-#[cfg(feature = "dev-tools")]
-pub(crate) fn read_from_project(paths: &crate::project::ProjectPaths) -> Result<ProjectDataAssets, Box<Diagnostic>> {
-    if paths.asset_manifest.is_none() {
-        return Ok(Default::default());
-    }
-    let manifest = crate::asset::load_declared_manifest(paths)?;
-    let mut decls = Vec::new();
-    let mut bytes = BTreeMap::new();
-    for asset in manifest.assets.iter().filter(|asset| asset.kind == "data") {
-        let decl = decl_for(asset);
-        if decl.on_demand {
-            decls.push(decl);
-            continue;
-        }
-        let path = crate::project::resolve_project_path(&paths.root, &asset.source)?;
-        let data = std::fs::read(&path)
-            .map_err(|e| error("ASSET_DATA_READ_FAILED", format!("Data asset '{}': {}: {e}", asset.id, path.display())))?;
-        bytes.insert(asset.id.clone(), data);
-        decls.push(decl);
-    }
-    Ok((decls, bytes))
-}
-
-/// The declaration a manifest entry of kind "data" produces.
-#[cfg(feature = "dev-tools")]
-pub fn decl_for(asset: &crate::AssetSpec) -> DataAssetDecl {
-    DataAssetDecl {
-        id: asset.id.clone(),
-        source: asset.source.clone(),
-        loader: asset.encoding.as_ref().map_or_else(|| "bytes".to_string(), |e| e.decoder.clone()),
-        on_demand: asset.encoding.as_ref().is_some_and(|e| e.on_demand),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

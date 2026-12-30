@@ -684,7 +684,7 @@ impl FxWorld {
             .clocks
             .iter()
             .zip(&self.clocks)
-            .map(|(name, clock)| (name.clone(), crate::world::quantize_observation(clock.time)))
+            .map(|(name, clock)| (name.clone(), crate::values::quantize_observation(clock.time)))
             .collect();
         let kinds = self.observed().into_iter().map(|(name, (alive, inputs))| (name, FxKindObservation { alive, inputs })).collect();
         Some(FxObservation { clocks, kinds })

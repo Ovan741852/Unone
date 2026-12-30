@@ -6,10 +6,11 @@ use super::namespace::{Namespace, Whole};
 #[cfg(feature = "physics3d")]
 use {
     super::namespace::Arg,
-    super::value::{ObservationJson, lua_value_to_json},
     super::{Table, Value},
+    crate::lua::value::{ObservationJson, lua_value_to_json},
     crate::rigid3d::{Body3D, Cast3D, Joint3D, Overlap3D, PhysicsWorld3D, Pose3D, Ray3D},
-    crate::world::{Vec3, World},
+    crate::values::Vec3,
+    crate::world::World,
 };
 
 #[cfg(feature = "physics2d")]
@@ -22,7 +23,8 @@ pub(super) fn physics(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
 #[cfg(feature = "physics3d")]
 pub(super) fn physics3d(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.read("sweepSphere", |sim, SweepRequest(request): SweepRequest| {
-        let result = crate::physics3d::sweep_sphere(&sim.world(), request).map_err(mlua::Error::RuntimeError)?;
+        let world = sim.world();
+        let result = crate::physics3d::sweep_sphere(|id| world.standing(id), request).map_err(mlua::Error::RuntimeError)?;
         json(result)
     })?;
     bodies(ns)?;
@@ -135,7 +137,7 @@ fn commands(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
             physics_mut(&mut world)?.move_body(&id, pose, method == "moveKinematic").map_err(mlua::Error::RuntimeError)?;
             if method == "teleport" {
                 let world = &mut *world;
-                world.physics3d.as_ref().unwrap().sync(&mut world.entities);
+                world.place_bodies();
             }
             Ok(())
         })?;

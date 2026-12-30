@@ -1,9 +1,15 @@
-//! Plain vectors and transforms, their validation, and the quantization that
-//! keeps observations stable across platforms.
+//! What every part of the engine may name: plain vectors and transforms, their
+//! validation, the quantization that keeps observations stable across platforms,
+//! and limits several parts share.
 
 use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::Diagnostic;
+
+/// The largest integer a JavaScript host reads exactly.
+pub const MAX_PRESENTATION_INTEGER: u64 = (1u64 << 53) - 1;
+/// The longest id of a texture, in UTF-8 bytes.
+pub(crate) const MAX_TEXTURE_ID_BYTES: usize = 2048;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -50,7 +56,7 @@ pub struct Transform2DData {
     pub scale: Vec2,
 }
 
-pub(super) fn default_scale2d() -> Vec2 {
+pub(crate) fn default_scale2d() -> Vec2 {
     Vec2 { x: 1.0, y: 1.0 }
 }
 
@@ -142,7 +148,7 @@ pub(crate) fn validate_scale3d(scale: Vec3) -> Result<(), Box<Diagnostic>> {
     Ok(())
 }
 
-pub(super) fn quantize_vec3(value: Vec3) -> Vec3 {
+pub(crate) fn quantize_vec3(value: Vec3) -> Vec3 {
     Vec3 { x: quantize_observation(value.x), y: quantize_observation(value.y), z: quantize_observation(value.z) }
 }
 

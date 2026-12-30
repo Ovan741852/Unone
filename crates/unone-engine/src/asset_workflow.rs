@@ -3,10 +3,11 @@ use std::{collections::BTreeSet, fs, path::Path};
 use serde::Serialize;
 
 use crate::{
-    asset::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_spec},
+    asset_manifest::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_spec},
     bundle::digest_bytes,
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
-    project::{ProjectPaths, resolve_project_path},
+    project::ProjectPaths,
+    project_files::resolve_project_path,
     scene::{parse_scene_file, scene_read_failed},
 };
 

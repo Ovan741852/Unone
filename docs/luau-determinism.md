@@ -68,4 +68,4 @@ Implementation basis: pinned `mlua 0.11.6`, `luau0-src 0.18.3+luau709`, Luau
 `VM/src/lmathlib.cpp` (stock RNG seeds from pointer/time/clock and math delegates
 to platform routines), and `VM/src/loslib.cpp` (ambient clocks/calendar). Re-audit
 this boundary when updating the VM/toolchain. Engine RNG lives in `runtime.rs`; JSON conversion lives in
-`runtime/bindings/value.rs`, and guards in `runtime/determinism.rs`.
+`lua/value.rs`, and guards in `lua/vm.rs`.

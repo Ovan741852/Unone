@@ -1,8 +1,8 @@
 #[cfg(feature = "preview-tools")]
 use super::super::preview::{DebugControl, DebugTab};
-#[cfg(feature = "preview-tools")]
-use super::value::lua_value_to_json;
 use super::{ApiState, Lua, Table};
+#[cfg(feature = "preview-tools")]
+use crate::lua::value::lua_value_to_json;
 #[cfg(feature = "preview-tools")]
 use mlua::{Function, Value};
 #[cfg(feature = "preview-tools")]

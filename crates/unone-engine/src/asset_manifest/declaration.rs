@@ -10,14 +10,13 @@ use serde::{Deserialize, Serialize};
 
 use super::project_path_from_path;
 use crate::{
-    bundle::BundleManager,
     diagnostics::{Diagnostic, EngineResult},
-    project::{ProjectPaths, resolve_project_path},
+    project::ProjectPaths,
+    project_files::resolve_project_path,
 };
 
 pub const SUPPORTED_ASSET_MANIFEST_VERSION: u32 = 1;
 pub const SUPPORTED_ASSET_KINDS: &[&str] = &["texture2d", "mesh3d", "spine", "effekseer", "audio", "data"];
-const ACTIVE_ASSET_MANIFEST_BUNDLE_ID: &str = "asset-manifest";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -168,21 +167,12 @@ pub(crate) fn load_declared_manifest(paths: &ProjectPaths) -> Result<AssetManife
 }
 
 /// Read, parse and validate the asset manifest file at `path`.
-pub(super) fn load_asset_manifest_file(root: &Path, path: &Path) -> Result<AssetManifest, Box<Diagnostic>> {
+pub(crate) fn load_asset_manifest_file(root: &Path, path: &Path) -> Result<AssetManifest, Box<Diagnostic>> {
     let text = fs::read_to_string(path).map_err(|error| {
         Box::new(Diagnostic::error("ASSET_MANIFEST_READ_FAILED", "Unable to read asset manifest", format!("{}: {}", path.display(), error)))
     })?;
     let manifest: AssetManifest = serde_json::from_str(&text).map_err(|error| {
         Box::new(Diagnostic::error("ASSET_MANIFEST_INVALID", "Asset manifest is not valid JSON", format!("{}: {}", path.display(), error)))
-    })?;
-    validate_asset_manifest(root, &manifest)?;
-    Ok(manifest)
-}
-
-pub(crate) fn load_active_asset_manifest(root: &Path, manager: &BundleManager) -> Result<AssetManifest, Box<Diagnostic>> {
-    let bytes = manager.read_active_bundle(ACTIVE_ASSET_MANIFEST_BUNDLE_ID)?;
-    let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|error| {
-        Box::new(Diagnostic::error("ASSET_ACTIVE_MANIFEST_INVALID", "Active asset manifest is not valid JSON", error.to_string()))
     })?;
     validate_asset_manifest(root, &manifest)?;
     Ok(manifest)

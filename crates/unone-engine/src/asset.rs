@@ -1,38 +1,20 @@
-//! The game-owned asset manifest: declarations, static scene references,
-//! `asset inspect`, `asset init`, and verified reads from the active bundle.
-
-use std::path::{Path, PathBuf};
-
-use crate::{diagnostics::Diagnostic, project::resolve_project_path};
+//! Declared assets at work: `asset inspect`, `asset init`, verified reads from the
+//! active bundle, and what a runtime is given of them. What a declaration is and
+//! says: `crate::asset_manifest`.
 
 mod active_bytes;
-mod declaration;
+mod catalog;
 mod images;
 mod init;
 mod inspection;
-mod references;
 
+pub(crate) use active_bytes::load_active_asset_manifest;
 pub use active_bytes::{AssetReadReport, ResolvedAssetBytes, read, resolve_asset_bytes};
-pub use declaration::{AssetCompanion, AssetEncoding, AssetImport, AssetManifest, AssetSpec, SUPPORTED_ASSET_KINDS, manifest};
-pub(crate) use declaration::{load_active_asset_manifest, load_declared_manifest, load_for_pack, validate_asset_spec};
+pub use catalog::data_asset_decl;
+pub(crate) use catalog::{read_catalog, read_data_assets};
 pub use images::{ImageReport, ImageWeight};
 pub use init::{AssetInitReport, init_asset_manifest};
 pub use inspection::{AssetInspectBlocker, AssetInspectReport, inspect, inspect_strict};
-pub(crate) use references::read_scene_references;
-pub use references::{AssetReference, StaticReferenceScope};
-
-/// Check that a path from project.unone.json lies inside the project root and
-/// resolve it as a project-relative path. Shared by every part of this module.
-fn project_path_from_path(root: &Path, path: &Path, label: &str) -> Result<PathBuf, Box<Diagnostic>> {
-    let relative = path.strip_prefix(root).map_err(|_| {
-        Box::new(Diagnostic::error(
-            "ASSET_PATH_OUTSIDE_PROJECT",
-            "Asset workflow path is outside the project root",
-            format!("{label} '{}' must be inside the project root.", path.display()),
-        ))
-    })?;
-    resolve_project_path(root, &relative.to_string_lossy().replace('\\', "/"))
-}
 
 #[cfg(test)]
 pub(crate) mod workflow_test_support {
@@ -127,7 +109,7 @@ mod tests {
             r#"{"version":1,"assets":[{"id":"asset://same","source":"assets/a.svg","kind":"texture2d","bundle":"content"},{"id":"asset://same","source":"assets/a.svg","kind":"texture2d","bundle":"content"}]}"#,
         )
         .unwrap();
-        assert_eq!(super::manifest(dir.path()).diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
+        assert_eq!(crate::asset_manifest::manifest(dir.path()).diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
         assert_eq!(read(dir.path(), "asset://same", None, None).diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
         assert_eq!(describe_asset(dir.path(), "asset://same").diagnostics[0].code, "ASSET_MANIFEST_DUPLICATE_ID");
     }

@@ -39,6 +39,7 @@ pub use capacity::{UiBudget, UiPublishError, UiRejection, ui_contract};
 pub use follow::UiFollow;
 #[cfg(feature = "ui")]
 pub(crate) use image_batch::Resources;
+pub(crate) use image_batch::{MAX_ENCODED_REGISTRY_BYTES, MAX_ENCODED_RESOURCE_BYTES};
 pub use image_batch::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform};
 pub use image_quad::UiImageQuad;
 pub use node::{UiImageFit, UiNode};

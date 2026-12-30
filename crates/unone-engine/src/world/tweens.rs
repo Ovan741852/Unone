@@ -1,13 +1,13 @@
 //! Live tweens and the clocks they run on.
-use super::def::{Channel, Goal, Key, Looped, Spec, Track, invalid, number, seconds};
-use crate::ShaderUniform;
-use crate::world::{RigidBodyType, World, quantize_observation};
+use super::{EntityState, World};
+use crate::{
+    scene::RigidBodyType,
+    shader::ShaderUniform,
+    tween::{Channel, Goal, Key, Looped, MAX_TWEENS, Spec, Track, TweenObservation, invalid, number, seconds},
+    values::quantize_observation,
+};
 use std::collections::BTreeMap;
 
-/// Tweens kept at once, ended ones whose values can still be read included.
-pub const MAX_TWEENS: usize = 1024;
-/// Keys of one track.
-pub const MAX_TWEEN_KEYS: usize = 64;
 /// Values, driven numbers and marks one tween may have in all.
 const MAX_TWEEN_PARTS: usize = 256;
 const MAX_CLOCKS: usize = 16;
@@ -110,16 +110,6 @@ pub(crate) struct TweenWorld {
     /// Ended tweens forgotten to make room.
     dropped: u64,
     warnings: Vec<String>,
-}
-
-/// What observations carry of tweens.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct TweenObservation {
-    pub playing: usize,
-    /// Ended tweens whose values can still be read.
-    pub held: usize,
-    /// A hash of every tween's name and place.
-    pub state: String,
 }
 
 /// `names` for an error: the first few, and how many more.
@@ -322,7 +312,7 @@ impl World {
                     channel.name()
                 ));
             }
-            let now = channel.read(entity).ok_or_else(|| invalid(format!("entities.{id}: it has no sprite, so no opacity")))?;
+            let now = read(*channel, entity).ok_or_else(|| invalid(format!("entities.{id}: it has no sprite, so no opacity")))?;
             out.push((Target::Entity(id.to_string(), *channel), track.clone().starting_from(now)));
         }
         Ok(())
@@ -459,7 +449,7 @@ impl World {
         driven.retain(|(target, track)| {
             let value = track.at(place);
             let written = match target {
-                Target::Entity(id, channel) => self.entities.get_mut(id).is_some_and(|entity| channel.write(entity, value)),
+                Target::Entity(id, channel) => self.entities.get_mut(id).is_some_and(|entity| write(*channel, entity, value)),
                 Target::Uniform(material, uniform) => {
                     let current = self.shader_materials.get(material).and_then(|declared| declared.uniforms.get(uniform));
                     // A write copies the registry the last snapshot shares: skip one that changes nothing.
@@ -514,4 +504,48 @@ impl World {
             self.write_tween(&name);
         }
     }
+}
+
+/// Transforms refuse a scale of 0; a key of 0 or less shrinks the entity out of sight instead.
+const LEAST_SCALE: f64 = 0.0001;
+
+fn slot(channel: Channel, entity: &mut EntityState) -> Option<&mut f64> {
+    if channel == Channel::Opacity {
+        return entity.sprite.as_mut().map(|sprite| &mut sprite.opacity);
+    }
+    if let Some(solid) = &mut entity.transform3d {
+        return Some(match channel {
+            Channel::X => &mut solid.position.x,
+            Channel::Y => &mut solid.position.y,
+            Channel::Z => &mut solid.position.z,
+            Channel::RotationX => &mut solid.rotation.x,
+            Channel::RotationY => &mut solid.rotation.y,
+            Channel::RotationZ => &mut solid.rotation.z,
+            Channel::ScaleX => &mut solid.scale.x,
+            Channel::ScaleY => &mut solid.scale.y,
+            Channel::ScaleZ | Channel::Opacity => &mut solid.scale.z,
+        });
+    }
+    match channel {
+        Channel::X => Some(&mut entity.transform.x),
+        Channel::Y => Some(&mut entity.transform.y),
+        Channel::RotationZ => Some(&mut entity.rotation),
+        Channel::ScaleX => Some(&mut entity.scale.x),
+        Channel::ScaleY => Some(&mut entity.scale.y),
+        _ => None,
+    }
+}
+
+fn read(channel: Channel, entity: &mut EntityState) -> Option<f64> {
+    slot(channel, entity).map(|slot| *slot)
+}
+
+/// False when the entity no longer has this number.
+fn write(channel: Channel, entity: &mut EntityState, value: f64) -> bool {
+    let value = match channel {
+        Channel::Opacity => value.clamp(0.0, 1.0),
+        Channel::ScaleX | Channel::ScaleY | Channel::ScaleZ => value.max(LEAST_SCALE),
+        _ => value,
+    };
+    slot(channel, entity).map(|slot| *slot = value).is_some()
 }

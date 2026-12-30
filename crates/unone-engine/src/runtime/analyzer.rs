@@ -11,8 +11,8 @@ use std::{
 use mlua::{Table, Value};
 
 use super::{
-    CheckReport, EngineRuntime, ScriptModules, TypeCheckReport, determinism, script_diagnostic, script_load::install_require,
-    script_modules, script_watchdog,
+    CheckReport, EngineRuntime, ScriptModules, TypeCheckReport, script_diagnostic, script_load::install_require, script_modules,
+    script_watchdog,
 };
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult, SourceLocation},
@@ -86,7 +86,7 @@ fn entry_contract(config: &ProjectConfig, paths: &ProjectPaths) -> Result<(Strin
             format!("{}: {}", paths.entry_script.display(), err),
         ))
     })?;
-    let lua = determinism::new_vm()?;
+    let lua = crate::lua::vm::new_vm()?;
     let modules = ScriptModules::Source(Rc::new(script_modules::read_from_disk(&paths.entry_script)?));
     install_require(&lua, config, paths, modules)?;
     let watch = script_watchdog::watch(&lua, script_watchdog::TOP_LEVEL, script_watchdog::limit(config));
@@ -187,7 +187,7 @@ fn analyzer_argument(path: &Path) -> String {
 /// The script to check: the entry script, or the typed text it was generated from.
 fn typed_script(config: &ProjectConfig, paths: &ProjectPaths) -> Result<PathBuf, Box<Diagnostic>> {
     let Some(declared) = &config.types_script else { return Ok(paths.entry_script.clone()) };
-    let path = crate::project::resolve_project_path(&paths.root, declared)?;
+    let path = crate::project_files::resolve_project_path(&paths.root, declared)?;
     if path.is_file() {
         return Ok(path);
     }

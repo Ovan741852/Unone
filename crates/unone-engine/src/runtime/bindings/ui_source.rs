@@ -11,7 +11,7 @@
 use mlua::{Table, Value};
 use serde_json::Map;
 
-use super::value::{ConversionBudget, MAX_OBSERVATION_DEPTH, UiConversionCache, UiConversionFrame, array_index, lua_value_to_json_at};
+use crate::lua::value::{ConversionBudget, MAX_OBSERVATION_DEPTH, UiConversionCache, UiConversionFrame, array_index, lua_value_to_json_at};
 use crate::ui::{FreshNode, Resources, SourceNode, UiReuse, UiSource};
 
 /// The source of `root` for `UiReuse::build`, or None for the full path.

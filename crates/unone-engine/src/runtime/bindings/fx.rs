@@ -132,7 +132,7 @@ struct Stats(serde_json::Value);
 
 impl IntoLua for Stats {
     fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
-        super::value::json_to_lua(lua, self.0)
+        crate::lua::value::json_to_lua(lua, self.0)
     }
 }
 

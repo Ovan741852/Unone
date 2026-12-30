@@ -14,7 +14,7 @@ fn add(p: &mut PhysicsWorld3D, id: &str, b: Body3D, position: Vec3) {
 }
 fn step(p: &mut PhysicsWorld3D, n: usize) {
     for _ in 0..n {
-        p.step(1. / 60., &mut BTreeMap::new()).unwrap();
+        p.step(1. / 60., |_, _, _| {}).unwrap();
     }
 }
 fn floor(p: &mut PhysicsWorld3D) {

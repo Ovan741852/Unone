@@ -1,54 +1,16 @@
 //! Entities: what one holds (sprite, animation, transforms) and the World
 //! operations that spawn, change and remove them.
 
-use serde::{Deserialize, Serialize};
-
 use std::collections::BTreeMap;
 
-use super::{
-    AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, RigidBodyState, SceneEntity, SpriteAnimationState, SpriteData, Transform2DData,
-    Transform3DData, Vec2, World,
-    math::default_scale2d,
-    math::{quantize_observation, quantize_vec2, quantize_vec3},
-    validate_scale3d, validate_transform2d, validate_vec2, validate_vec3,
+use super::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, RigidBodyState, SpriteAnimationState, World};
+use crate::{
+    scene::{Mesh3DData, SceneEntity, SpriteData},
+    values::{
+        Transform2DData, Transform3DData, Vec2, default_scale2d, quantize_observation, quantize_vec2, quantize_vec3, validate_scale3d,
+        validate_transform2d, validate_vec2, validate_vec3,
+    },
 };
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Mesh3DData {
-    pub asset: String,
-    #[serde(default = "default_true")]
-    pub visible: bool,
-    /// A material the scene declares or api.material.set added (docs/materials.md).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub material: Option<String>,
-}
-
-/// Skeletal animation state an entity publishes for a host to play.
-///
-/// The engine stores which clip is selected and since which frame; it does not
-/// evaluate bones, meshes or blending. The only declared asset kind for this
-/// today is Spine, and the host owns that runtime.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct AnimationData {
-    pub asset: String,
-    pub animation: String,
-    #[serde(default = "default_true", rename = "loop")]
-    pub looping: bool,
-    #[serde(default = "default_speed")]
-    pub speed: f64,
-}
-
-fn default_speed() -> f64 {
-    1.0
-}
-
-pub(super) fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone)]
 pub(crate) struct EntityState {

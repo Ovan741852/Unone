@@ -1,7 +1,5 @@
 //! Opt-in rigid-body simulation. Gameplay commands and collision responses stay in Lua.
-#[cfg(feature = "physics3d")]
-use crate::world::EntityState;
-use crate::world::Vec3;
+use crate::values::{Transform3DData, Vec3};
 #[cfg(feature = "physics3d")]
 use rapier3d::{
     na::{Isometry3, Translation3, UnitQuaternion},
@@ -177,19 +175,15 @@ pub struct Physics3DScene {
 }
 #[cfg(feature = "physics3d")]
 impl Physics3DScene {
-    pub fn validate(&self, scene: &crate::world::SceneFile) -> Result<(), String> {
+    /// `standing` says where the scene puts an entity.
+    pub fn validate<'a>(&self, standing: impl Fn(&str) -> Option<&'a Transform3DData>) -> Result<(), String> {
         check(self.gravity)?;
         if self.bodies.len() > MAX_BODIES {
             return Err("PHYSICS3D_BODY_LIMIT: maximum 16384 bodies".into());
         }
         for (id, body) in &self.bodies {
             body.validate()?;
-            let transform = scene
-                .entities
-                .iter()
-                .find(|e| e.id == *id)
-                .and_then(|e| e.transform3d.as_ref())
-                .ok_or_else(|| format!("PHYSICS3D_ENTITY_MISSING: {id} requires Transform3D"))?;
+            let transform = standing(id).ok_or_else(|| format!("PHYSICS3D_ENTITY_MISSING: {id} requires Transform3D"))?;
             check(transform.position)?;
             check(transform.rotation)?;
         }
@@ -326,7 +320,7 @@ pub struct QueryHit3D {
 }
 #[cfg(not(feature = "physics3d"))]
 impl Physics3DScene {
-    pub fn validate(&self, _: &crate::world::SceneFile) -> Result<(), String> {
+    pub fn validate<'a>(&self, _: impl Fn(&str) -> Option<&'a Transform3DData>) -> Result<(), String> {
         Err("SYSTEM_NOT_COMPILED: scene.physics3d requires a runtime built with physics3d; rebuild for this project or remove the physics scene.".into())
     }
 }

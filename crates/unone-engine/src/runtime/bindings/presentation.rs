@@ -14,9 +14,9 @@ use super::{Lua, Value};
 #[cfg(feature = "particle")]
 use crate::particle::ParticlePlay;
 #[cfg(feature = "effekseer")]
-use crate::world::Vec2;
+use crate::values::Vec2;
 #[cfg(feature = "particle")]
-use crate::world::Vec3;
+use crate::values::Vec3;
 #[cfg(feature = "particle")]
 use mlua::IntoLua;
 

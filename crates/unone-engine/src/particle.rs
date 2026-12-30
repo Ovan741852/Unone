@@ -1,5 +1,5 @@
 //! Seeded, fixed-frame 3D particles. Definitions are data; no host clock or script eval.
-use crate::{Vec3, world::quantize_observation};
+use crate::values::{Vec3, quantize_observation};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},

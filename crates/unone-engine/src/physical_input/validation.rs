@@ -1,4 +1,4 @@
-use crate::physical_input::*;
+use super::*;
 fn need(ok: bool, message: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("INPUT_PHYSICAL_INVALID: {message}")) }
 }

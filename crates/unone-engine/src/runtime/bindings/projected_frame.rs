@@ -22,7 +22,7 @@ fn fields(t: &Table, keys: &[&str]) -> mlua::Result<()> {
     Ok(())
 }
 fn json<T: serde::de::DeserializeOwned>(value: Value) -> mlua::Result<T> {
-    let v = super::value::lua_value_to_json(value).map_err(error)?;
+    let v = crate::lua::value::lua_value_to_json(value).map_err(error)?;
     serde_json::from_value(v).map_err(error)
 }
 fn dense(t: Table, max: usize) -> mlua::Result<Vec<Value>> {

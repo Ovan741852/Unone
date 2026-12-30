@@ -1,6 +1,9 @@
 //! Validate the complete appearance before changing any entity field.
-use crate::world::{Transform2DData, World};
-use crate::{ShaderUniform, SpriteAppearance, SpriteAppearanceMetadata, SpriteData};
+use super::World;
+use crate::{
+    ShaderUniform, SpriteAppearance, SpriteAppearanceMetadata, SpriteData,
+    values::{Transform2DData, validate_transform2d},
+};
 use std::collections::BTreeMap;
 
 pub(crate) struct AppliedAppearance {
@@ -18,7 +21,7 @@ impl World {
         material: Option<&str>,
         appearance: &SpriteAppearance,
     ) -> Result<AppliedAppearance, String> {
-        crate::world::validate_transform2d(
+        validate_transform2d(
             appearance.transform.position,
             appearance.transform.rotation,
             appearance.transform.scale,

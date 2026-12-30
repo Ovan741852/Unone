@@ -238,7 +238,7 @@ fn init_report(plan: &InitPlan, project_name: &str) -> ProjectInitReport {
     }
 }
 
-fn init_failure<T: Serialize>(
+fn init_failure<T: serde::Serialize>(
     mut diagnostic: Diagnostic,
     root: Option<&Path>,
     phase: &str,

@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use crate::{
-    asset::{AssetSpec, load_active_asset_manifest},
+    asset::load_active_asset_manifest,
+    asset_manifest::AssetSpec,
     bundle::{BundleManager, digest_bytes, read_asset_from_archive},
     diagnostics::Diagnostic,
 };

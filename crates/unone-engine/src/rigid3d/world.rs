@@ -217,7 +217,8 @@ impl PhysicsWorld3D {
             self.dirty = false;
         }
     }
-    pub fn step(&mut self, dt: f64, entities: &mut BTreeMap<String, EntityState>) -> Result<(), String> {
+    /// `place` hears where each body stands (position, Euler rotation) when any may have moved.
+    pub fn step(&mut self, dt: f64, place: impl FnMut(&str, Vec3, Vec3)) -> Result<(), String> {
         if self.ids.is_empty() && self.previous.is_empty() {
             self.contacts.clear();
             return Ok(());
@@ -234,7 +235,7 @@ impl PhysicsWorld3D {
         self.integrate(dt);
         self.check_finite()?;
         self.dirty = false;
-        self.sync(entities);
+        self.sync(place);
         self.simulation_dirty = false;
         let current = self.touching();
         self.publish_contacts(current);
@@ -353,14 +354,12 @@ impl PhysicsWorld3D {
         self.contacts.sort_by(|a, b| (&a.a, &a.b, a.sensor).cmp(&(&b.a, &b.b, b.sensor)));
         self.previous = current.into_keys().collect();
     }
-    pub fn sync(&self, entities: &mut BTreeMap<String, EntityState>) {
+    /// Tells `place` where every body stands: position and Euler rotation.
+    pub fn sync(&self, mut place: impl FnMut(&str, Vec3, Vec3)) {
         for (id, (h, _, _)) in &self.ids {
-            if let Some(t) = entities.get_mut(id).and_then(|e| e.transform3d.as_mut()) {
-                let b = &self.bodies[*h];
-                t.position = out(*b.translation());
-                let (x, y, z) = b.rotation().euler_angles();
-                t.rotation = Vec3 { x: x as f64, y: y as f64, z: z as f64 };
-            }
+            let b = &self.bodies[*h];
+            let (x, y, z) = b.rotation().euler_angles();
+            place(id, out(*b.translation()), Vec3 { x: x as f64, y: y as f64, z: z as f64 });
         }
     }
     pub fn snapshot(&self) -> Snapshot3D {

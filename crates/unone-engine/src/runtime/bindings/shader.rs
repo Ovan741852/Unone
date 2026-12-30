@@ -23,7 +23,7 @@ struct Uniform(ShaderUniform);
 impl Arg for Uniform {
     type Raw = Value;
     fn decode(value: Value) -> mlua::Result<Self> {
-        let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+        let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
         let value = serde_json::from_value(json).map_err(|_| {
             mlua::Error::RuntimeError("SHADER_UNIFORM_INVALID: expected a finite number or an array of 2, 3, or 4 finite numbers".into())
         })?;
@@ -42,7 +42,7 @@ impl Arg for Source {
             match source {
                 Value::Nil => None,
                 value => {
-                    let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+                    let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
                     Some(serde_json::from_value(json).map_err(|_| {
                         mlua::Error::RuntimeError("SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}".into())
                     })?)

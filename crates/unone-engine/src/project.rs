@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::world::Vec2;
+use crate::values::Vec2;
 
 #[derive(Debug, Clone, Deserialize, Default, Serialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -232,16 +232,6 @@ pub struct ProjectInitAction {
     pub reason: String,
     pub prerequisites: Vec<usize>,
 }
-
-#[cfg(feature = "dev-tools")]
-mod authoring;
-#[cfg(feature = "dev-tools")]
-pub(crate) use authoring::resolve_project_path;
-#[cfg(feature = "dev-tools")]
-pub use authoring::{init, inspect};
-#[cfg(feature = "dev-tools")]
-#[path = "ui_preview_fixture.rs"]
-mod ui_preview_fixture;
 
 mod checks;
 mod input;

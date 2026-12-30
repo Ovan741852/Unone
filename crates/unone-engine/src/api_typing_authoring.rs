@@ -1,5 +1,8 @@
 //! Explicitly bounded refresh of a project's inlined canonical API contract.
-use crate::{ActionSuggestion, Diagnostic, EngineResult};
+use crate::{
+    ActionSuggestion, Diagnostic, EngineResult,
+    api::{BEGIN, END, api_typings_block},
+};
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
@@ -7,9 +10,6 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
-
-const BEGIN: &str = "-- BEGIN UNONE API TYPES";
-const END: &str = "-- END UNONE API TYPES";
 
 #[derive(Debug, Serialize)]
 pub struct ApiTypingsUpdateReport {
@@ -22,17 +22,10 @@ pub struct ApiTypingsUpdateReport {
     pub end_marker: &'static str,
 }
 
-/// The explicitly owned block used by both project init and type refresh.
-/// No strict directive or game code belongs inside this generated block.
-pub fn api_typings_block() -> String {
-    let types = crate::api::typings().replace("\r\n", "\n");
-    format!("{BEGIN}\n{}\n{END}", types.trim())
-}
-
 /// Refresh exactly one explicitly marked block in an existing script. The
 /// caller chooses the script; this function never guesses code boundaries.
 pub fn update_api_typings(project_root: impl AsRef<Path>, script: &str) -> EngineResult<ApiTypingsUpdateReport> {
-    let path = match crate::project::resolve_project_path(project_root.as_ref(), script) {
+    let path = match crate::project_files::resolve_project_path(project_root.as_ref(), script) {
         Ok(path) => path,
         Err(error) => return EngineResult::failure(*error),
     };

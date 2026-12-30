@@ -1,4 +1,7 @@
 use serde::{Deserialize, Serialize};
+
+mod validation;
+
 pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
@@ -157,7 +160,7 @@ pub struct PhysicalReceipt {
 }
 impl PhysicalBatch {
     pub fn validate(&self) -> Result<(), String> {
-        crate::physical_input_validation::validate(self)
+        validation::validate(self)
     }
     pub fn canonical(self) -> Result<Self, String> {
         fn zeros(v: &mut serde_json::Value) {

@@ -1,13 +1,11 @@
 //! Portable presentation feedback. Resource ownership itself stays outside World.
-use crate::{ShaderMaterialDefinition, ShaderUniform, SpriteSheet, Transform2DData, Vec2};
+use crate::{ShaderMaterialDefinition, ShaderUniform, SpriteSheet, Transform2DData, Vec2, values::MAX_PRESENTATION_INTEGER};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_SPRITE_RESOURCES: usize = 4096;
-pub(crate) const MAX_TEXTURE_ID_BYTES: usize = 2048;
 pub const MAX_PRESENTATION_RECEIPTS: usize = 256;
 pub const MAX_SPRITE_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
-pub const MAX_PRESENTATION_INTEGER: u64 = (1u64 << 53) - 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -173,19 +171,6 @@ fn opaque() -> f64 {
 }
 fn visible() -> bool {
     true
-}
-
-#[cfg(feature = "dev-tools")]
-pub(crate) fn read_catalog(paths: &crate::ProjectPaths) -> Result<Vec<AssetCatalogEntry>, Box<crate::Diagnostic>> {
-    if paths.asset_manifest.is_none() {
-        return Ok(Vec::new());
-    }
-    Ok(crate::asset::load_declared_manifest(paths)?
-        .assets
-        .into_iter()
-        .filter(|asset| asset.kind == "texture2d")
-        .map(|asset| AssetCatalogEntry { id: asset.id, kind: asset.kind })
-        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

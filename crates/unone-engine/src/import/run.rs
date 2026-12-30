@@ -290,7 +290,7 @@ fn read_png_input(asset_id: &str, path: &Path) -> Result<ImportValue, Box<Diagno
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let header = decoder.read_header_info().map_err(decode_error)?;
     let (width, height) = (header.width, header.height);
-    let side = 1..=crate::runtime::import_nodes::MAX_IMAGE_SIDE;
+    let side = 1..=super::nodes::MAX_IMAGE_SIDE;
     // The png crate limits its working storage separately from our output buffer.
     let pixels = u64::from(width) * u64::from(height);
     if !side.contains(&width) || !side.contains(&height) || pixels > (64 << 20) / 4 {

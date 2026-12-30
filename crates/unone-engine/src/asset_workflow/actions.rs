@@ -2,7 +2,7 @@
 //! `game` commands that list what each waits on.
 use std::path::Path;
 
-use crate::asset::AssetSpec;
+use crate::asset_manifest::AssetSpec;
 
 use super::{AssetActiveReport, AssetAuthoringFileReport, AssetPublicationReport, AssetWorkflowAction};
 

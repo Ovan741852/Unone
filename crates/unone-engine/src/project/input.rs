@@ -198,9 +198,9 @@ impl InputFrame {
             return Err(Box::new(crate::Diagnostic::error("INPUT_FRAME_INVALID", "Invalid action name", "Action names must not be blank")));
         }
         if let Some(pointer) = &self.pointer {
-            crate::world::validate_vec2(pointer.position, "Pointer position")?;
+            crate::values::validate_vec2(pointer.position, "Pointer position")?;
             if let Some(screen) = pointer.screen_position {
-                crate::world::validate_vec2(screen, "Pointer screen position")?;
+                crate::values::validate_vec2(screen, "Pointer screen position")?;
             }
         }
         Ok(())

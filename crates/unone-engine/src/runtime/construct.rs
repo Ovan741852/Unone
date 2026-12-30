@@ -14,7 +14,7 @@ use super::preview;
 use super::timed_startup;
 use super::{
     ApiState, DeterministicRng, EngineRuntime, InputState, MAX_SCRIPT_MODULES, SaveState, Script, ScriptModules, SourceProject, build_api,
-    determinism, script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
+    script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
 };
 #[cfg(feature = "dev-tools")]
 use crate::performance::StartupPhase;
@@ -22,8 +22,9 @@ use crate::{
     diagnostics::Diagnostic,
     performance::{FrameCounts, PerformanceCollector},
     project::{ProjectConfig, ProjectPaths},
+    scene::SceneFile,
     systems::SystemSettings,
-    world::{SceneFile, World},
+    world::World,
 };
 
 impl ApiState {
@@ -99,7 +100,7 @@ impl ApiState {
 impl Script {
     /// A new VM with the Engine API bound to `cells`, before any script loads.
     fn new(cells: &ApiState, systems: &SystemSettings) -> Result<Self, Box<Diagnostic>> {
-        let lua = determinism::new_vm()?;
+        let lua = crate::lua::vm::new_vm()?;
         let api = build_api(&lua, cells, systems).map_err(|err| {
             Box::new(Diagnostic::error("ENGINE_API_BIND_FAILED", "Unable to create the Luau Engine API", err.to_string()))
         })?;
@@ -345,9 +346,9 @@ impl EngineRuntime {
             if let Some(scene) = &paths.main_scene {
                 world.borrow_mut().load_scene(scene)?;
             }
-            let (decls, data) = crate::data_assets::read_from_project(&paths)?;
+            let (decls, data) = crate::asset::read_data_assets(&paths)?;
             let data_assets = crate::data_assets::DataAssets::new(decls, data)?;
-            let catalog = crate::sprite_resources::read_catalog(&paths)?;
+            let catalog = crate::asset::read_catalog(&paths)?;
             let image_groups = crate::image_preload_declarations(&paths.root)?;
             Ok::<_, Box<Diagnostic>>((config, paths, world, data_assets, catalog, image_groups))
         })?;
@@ -546,7 +547,7 @@ fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
 #[cfg(feature = "dev-tools")]
 fn read_deferred_data_from(data_assets: &RefCell<crate::data_assets::DataAssets>, root: PathBuf) {
     data_assets.borrow_mut().reader.0 = Some(Box::new(move |source| {
-        let file = crate::project::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
+        let file = crate::project_files::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
         std::fs::read(file).map_err(|e| e.to_string())
     }));
 }

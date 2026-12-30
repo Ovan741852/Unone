@@ -1,5 +1,5 @@
 //! Continuous sphere/sphere queries. No integration or gameplay lifecycle.
-use crate::world::{Vec3, World};
+use crate::values::Vec3;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -58,7 +58,8 @@ fn sweep(relative: Vec3, delta: Vec3, radius: f64) -> Option<f64> {
     let t = c / (-b + discriminant.sqrt());
     (0.0..=1.0).contains(&t).then_some(t)
 }
-pub fn sweep_sphere(world: &World, request: SphereSweep) -> Result<Option<SweepHit>, String> {
+/// `standing` says where a target is now; `None` for one without a Transform3D.
+pub fn sweep_sphere(standing: impl Fn(&str) -> Option<Vec3>, request: SphereSweep) -> Result<Option<SweepHit>, String> {
     if !valid(request.from)
         || !valid(request.to)
         || !request.radius.is_finite()
@@ -72,7 +73,7 @@ pub fn sweep_sphere(world: &World, request: SphereSweep) -> Result<Option<SweepH
     let mut hit: Option<SweepHit> = None;
     let mut ids = std::collections::BTreeSet::new();
     for target in request.targets {
-        let current = target_position(world, &target, &mut ids)?;
+        let current = target_position(&standing, &target, &mut ids)?;
         let relative = sub(request.from, target.previous_position);
         let target_delta = sub(current, target.previous_position);
         let Some(t) = sweep(relative, sub(delta, target_delta), request.radius + target.radius) else {
@@ -91,7 +92,11 @@ pub fn sweep_sphere(world: &World, request: SphereSweep) -> Result<Option<SweepH
 
 /// Where a target stands now, once its id is unique and its previous
 /// position and radius are sound.
-fn target_position(world: &World, target: &Target, ids: &mut std::collections::BTreeSet<String>) -> Result<Vec3, String> {
+fn target_position(
+    standing: &impl Fn(&str) -> Option<Vec3>,
+    target: &Target,
+    ids: &mut std::collections::BTreeSet<String>,
+) -> Result<Vec3, String> {
     if !ids.insert(target.id.clone())
         || !valid(target.previous_position)
         || !target.radius.is_finite()
@@ -100,12 +105,7 @@ fn target_position(world: &World, target: &Target, ids: &mut std::collections::B
     {
         return Err("SWEEP_INVALID: unique target ids, finite previous positions and positive bounded radii required".into());
     }
-    let current = world
-        .entities
-        .get(&target.id)
-        .and_then(|e| e.transform3d.as_ref())
-        .ok_or_else(|| format!("SWEEP_TARGET_MISSING: {} requires Transform3D", target.id))?
-        .position;
+    let current = standing(&target.id).ok_or_else(|| format!("SWEEP_TARGET_MISSING: {} requires Transform3D", target.id))?;
     if !valid(current) {
         return Err(format!("SWEEP_INVALID: target {} exceeds coordinate bounds", target.id));
     }
@@ -132,7 +132,7 @@ mod tests {
     }
     #[test]
     fn query_is_read_only_breaks_ties_and_rejects_invalid_targets() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         world
             .load_scene_data(
                 serde_json::from_value(serde_json::json!({"entities":[
@@ -144,13 +144,13 @@ mod tests {
         let target = |id: &str| Target { id: id.into(), radius: 0.5, previous_position: Vec3::default() };
         let request =
             |targets| SphereSweep { from: Vec3 { x: -10.0, y: 0.0, z: 0.0 }, to: Vec3 { x: 10.0, y: 0.0, z: 0.0 }, radius: 0.5, targets };
-        let hit = sweep_sphere(&world, request(vec![target("b"), target("a")])).unwrap().unwrap();
+        let hit = sweep_sphere(|id| world.standing(id), request(vec![target("b"), target("a")])).unwrap().unwrap();
         assert_eq!(hit.id, "a");
         assert_eq!(hit.fraction, 0.45);
         assert_eq!(world.entities["a"].transform3d.as_ref().unwrap().position, Vec3::default());
-        assert!(sweep_sphere(&world, request(vec![target("missing")])).is_err());
-        assert!(sweep_sphere(&world, request(vec![target("a"), target("a")])).is_err());
-        assert!(sweep_sphere(&world, request(vec![])).unwrap().is_none());
+        assert!(sweep_sphere(|id| world.standing(id), request(vec![target("missing")])).is_err());
+        assert!(sweep_sphere(|id| world.standing(id), request(vec![target("a"), target("a")])).is_err());
+        assert!(sweep_sphere(|id| world.standing(id), request(vec![])).unwrap().is_none());
         assert!(
             serde_json::from_value::<SphereSweep>(
                 serde_json::json!({"from":{"x":0,"y":0,"z":0},"to":{"x":1,"y":0,"z":0},"radius":1,"targets":[],"speed":10})

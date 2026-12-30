@@ -1,6 +1,12 @@
-use super::*;
+//! A project on disk: finding it, resolving its paths, inspecting it and
+//! starting a new one. What its files say is `crate::project`.
+
 use crate::diagnostics::{ActionSuggestion, Diagnostic, EngineResult};
-use std::{fs, path::Path};
+use crate::project::*;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 mod init;
 mod root;

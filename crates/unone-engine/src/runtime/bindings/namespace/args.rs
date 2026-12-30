@@ -1,6 +1,6 @@
 //! How Luau arguments become the Rust values a binding takes, how what it
 //! returns goes back to Luau, and how argument errors name their function.
-use crate::world::{Vec2, Vec3};
+use crate::values::{Vec2, Vec3};
 use mlua::{FromLua, FromLuaMulti, IntoLua, IntoLuaMulti, Lua, MultiValue, Table, Value};
 
 /// One argument as the binding wants it, decoded from what mlua converted.
@@ -44,19 +44,19 @@ impl<'l> Decode<'l> {
 
     /// An observation value as JSON, arrays as the registry marks them.
     pub(in crate::runtime::bindings) fn observation_json(&self, value: Value) -> Result<serde_json::Value, String> {
-        super::super::value::observation_value_to_json(self.lua, value)
+        crate::lua::value::observation_value_to_json(self.lua, value)
     }
 
     /// A save payload as JSON, arrays as the registry marks them.
     #[cfg(feature = "save")]
     pub(in crate::runtime::bindings) fn portable_json(&self, value: Value) -> Result<serde_json::Value, String> {
-        super::super::value::portable_value_to_json(self.lua, value)
+        crate::lua::value::portable_value_to_json(self.lua, value)
     }
 
     /// Check `table` (a new empty table for nil) is an observation array and
     /// mark it as one, as `api.observation.array` does.
     pub(in crate::runtime::bindings) fn observation_array(&self, table: Option<Table>) -> mlua::Result<Table> {
-        super::super::value::observation_array(self.lua, table)
+        crate::lua::value::observation_array(self.lua, table)
     }
 }
 

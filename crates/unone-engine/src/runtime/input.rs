@@ -9,11 +9,7 @@ use std::{
 };
 
 use super::EngineRuntime;
-use crate::{
-    diagnostics::Diagnostic,
-    project::InputFrame,
-    world::{Vec2, WorldSnapshot},
-};
+use crate::{diagnostics::Diagnostic, project::InputFrame, values::Vec2, world::WorldSnapshot};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct InputState {

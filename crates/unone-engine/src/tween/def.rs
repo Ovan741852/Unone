@@ -1,8 +1,9 @@
 //! What the game gives `api.tween`, checked: keys, tracks and the numbers of an entity a track can drive.
 use super::ease::{EASES, Ease};
-use super::world::MAX_TWEEN_KEYS;
-use crate::world::EntityState;
 use std::collections::BTreeMap;
+
+/// Keys of one track.
+pub const MAX_TWEEN_KEYS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Key {
@@ -64,11 +65,11 @@ pub(crate) fn invalid(message: impl std::fmt::Display) -> String {
 }
 
 /// Seconds from 0 to a day.
-pub(super) fn seconds(value: f64, what: &str) -> Result<f64, String> {
+pub(crate) fn seconds(value: f64, what: &str) -> Result<f64, String> {
     if (0.0..=86_400.0).contains(&value) { Ok(value) } else { Err(invalid(format!("{what} is seconds from 0 to 86400, not {value}"))) }
 }
 
-pub(super) fn number(value: f64, what: &str) -> Result<f64, String> {
+pub(crate) fn number(value: f64, what: &str) -> Result<f64, String> {
     if value.is_finite() && value.abs() <= 1.0e9 {
         Ok(value)
     } else {
@@ -150,9 +151,6 @@ pub(crate) enum Channel {
     Opacity,
 }
 
-/// Transforms refuse a scale of 0; a key of 0 or less shrinks the entity out of sight instead.
-const LEAST_SCALE: f64 = 0.0001;
-
 impl Channel {
     /// The numbers `name` means on an entity with (`solid`) or without a Transform3D: "scale" is every axis.
     pub fn named(name: &str, solid: bool) -> Result<&'static [Self], String> {
@@ -193,46 +191,5 @@ impl Channel {
             Self::ScaleZ => "scale_z",
             Self::Opacity => "opacity",
         }
-    }
-
-    fn slot(self, entity: &mut EntityState) -> Option<&mut f64> {
-        if self == Self::Opacity {
-            return entity.sprite.as_mut().map(|sprite| &mut sprite.opacity);
-        }
-        if let Some(solid) = &mut entity.transform3d {
-            return Some(match self {
-                Self::X => &mut solid.position.x,
-                Self::Y => &mut solid.position.y,
-                Self::Z => &mut solid.position.z,
-                Self::RotationX => &mut solid.rotation.x,
-                Self::RotationY => &mut solid.rotation.y,
-                Self::RotationZ => &mut solid.rotation.z,
-                Self::ScaleX => &mut solid.scale.x,
-                Self::ScaleY => &mut solid.scale.y,
-                Self::ScaleZ | Self::Opacity => &mut solid.scale.z,
-            });
-        }
-        match self {
-            Self::X => Some(&mut entity.transform.x),
-            Self::Y => Some(&mut entity.transform.y),
-            Self::RotationZ => Some(&mut entity.rotation),
-            Self::ScaleX => Some(&mut entity.scale.x),
-            Self::ScaleY => Some(&mut entity.scale.y),
-            _ => None,
-        }
-    }
-
-    pub fn read(self, entity: &mut EntityState) -> Option<f64> {
-        self.slot(entity).map(|slot| *slot)
-    }
-
-    /// False when the entity no longer has this number.
-    pub fn write(self, entity: &mut EntityState, value: f64) -> bool {
-        let value = match self {
-            Self::Opacity => value.clamp(0.0, 1.0),
-            Self::ScaleX | Self::ScaleY | Self::ScaleZ => value.max(LEAST_SCALE),
-            _ => value,
-        };
-        self.slot(entity).map(|slot| *slot = value).is_some()
     }
 }

@@ -11,11 +11,12 @@ use std::{
 
 use serde::Serialize;
 
-use super::{declaration::AssetSpec, references::AssetReference};
 use crate::{
+    asset_manifest::{AssetReference, AssetSpec},
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity},
     image_groups::PlanImages,
-    project::{ProjectPaths, resolve_project_path},
+    project::ProjectPaths,
+    project_files::resolve_project_path,
 };
 
 /// How many ids a diagnostic lists; the report has all of them.

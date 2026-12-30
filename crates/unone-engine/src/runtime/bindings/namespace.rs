@@ -219,7 +219,7 @@ impl<'a, G: Gate> Namespace<'a, G> {
         let (view, label) = (Rc::clone(&self.view), self.label(name));
         let guard = self.lua.create_function(move |_, ()| super::ensure_not_view(&view, &label))?;
         let table: Table = self.lua.load(package.source).set_name(package.chunk).call((
-            super::value::json_to_lua(self.lua, package.manifest)?,
+            crate::lua::value::json_to_lua(self.lua, package.manifest)?,
             declared,
             guard,
         ))?;

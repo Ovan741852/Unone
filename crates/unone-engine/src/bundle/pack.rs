@@ -8,7 +8,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::asset::{AssetManifest, AssetReference, AssetSpec, load_for_pack, read_scene_references};
+use crate::asset_manifest::{AssetManifest, AssetReference, AssetSpec, load_for_pack, read_scene_references};
 use crate::diagnostics::{Diagnostic, EngineResult};
 use crate::project::{ProjectConfig, ProjectPaths};
 

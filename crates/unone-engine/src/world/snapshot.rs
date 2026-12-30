@@ -23,9 +23,14 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::audio::{AudioEvent, AudioLoop, AudioMix};
+use crate::{
+    audio::{AudioEvent, AudioLoop, AudioMix},
+    scene::{Camera2DData, Camera3DData, Mesh3DData, RigidBodyType, SpriteData},
+    ui::{UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UiTree},
+    values::{Transform3DData, Vec2},
+};
 
-use super::{Camera2DData, Camera3DData, Contact, EffectInstance, Mesh3DData, RigidBodyType, SpriteData, Transform3DData, Vec2, World};
+use super::{Contact, EffectInstance, World};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EntitySnapshot {
@@ -243,5 +248,31 @@ impl World {
             audio_mix: self.audio.observed_mix(),
             tweens: self.tweens.observation(),
         }
+    }
+}
+
+impl WorldSnapshot {
+    /// The published UI as the hosts draw it this frame: every following component
+    /// where its entity projects through the 2D camera at the UI's viewport aspect.
+    /// Previews, strict checks and verification inspect this tree.
+    ///
+    /// That aspect is the tree's own: the runtime's viewport when the tree was
+    /// validated, which is the host-reported shape, else the project's `display`,
+    /// else 16:9. Every `UiTree` is built with a positive finite one.
+    pub fn presented_ui(&self) -> Option<UiTree> {
+        let tree = self.ui.as_deref()?;
+        if !tree.has_follow() {
+            return Some(tree.clone());
+        }
+        let height = (self.camera.view_height / self.camera.zoom).max(0.0001);
+        let width = height * tree.viewport_aspect;
+        Some(tree.resolve_follow(|follow| {
+            self.entities.get(&follow.entity).map(|entity| {
+                (
+                    UI_DESIGN_WIDTH / 2.0 + (entity.transform.x + follow.x - self.camera.position.x) / width * UI_DESIGN_WIDTH,
+                    UI_DESIGN_HEIGHT / 2.0 + (entity.transform.y + follow.y - self.camera.position.y) / height * UI_DESIGN_HEIGHT,
+                )
+            })
+        }))
     }
 }

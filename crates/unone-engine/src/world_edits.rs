@@ -8,9 +8,16 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::error;
-use crate::{Diagnostic, Transform2DData, Vec2};
-use crate::{systems::SystemSettings, ui::UiTree, world::World};
+use crate::{
+    Diagnostic, Transform2DData, Vec2,
+    systems::SystemSettings,
+    ui::UiTree,
+    world::{CameraState, World},
+};
+
+fn error(code: &str, detail: impl Into<String>) -> Box<Diagnostic> {
+    Box::new(Diagnostic::error(code, "Developer operation rejected", detail))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -197,7 +204,7 @@ fn edit_ui_node(ui: &mut Option<Arc<UiTree>>, id: &str, change: &Change) -> Resu
 
 /// Sets the perspective camera after the validation a scene's camera3d gets,
 /// rather than a second set of FOV rules.
-fn set_camera3d(camera: &mut crate::world::CameraState, camera3d: crate::Camera3DData) -> Result<(), String> {
+fn set_camera3d(camera: &mut CameraState, camera3d: crate::Camera3DData) -> Result<(), String> {
     crate::scene::validate_typed_scene(&crate::SceneFile { camera3d: Some(camera3d.clone()), ..crate::SceneFile::default() })
         .map_err(|diagnostic| diagnostic.explanation.clone())?;
     camera.set_perspective(camera3d)

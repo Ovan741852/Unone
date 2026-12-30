@@ -2,7 +2,7 @@
 use super::namespace::{Arg, Fields, Namespace, Whole};
 use crate::{
     audio::{AudioBus, AudioChange, AudioOptions},
-    world::Vec2,
+    values::Vec2,
 };
 use mlua::Table;
 

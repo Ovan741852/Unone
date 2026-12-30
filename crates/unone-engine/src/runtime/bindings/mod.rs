@@ -46,7 +46,6 @@ mod ui;
 mod ui_cursor;
 #[cfg(feature = "ui")]
 mod ui_source;
-pub(super) mod value;
 
 /// Publish `$name` from `$build` when `$cfg` is compiled in, or else the stub
 /// that names the missing feature. Members keep the order of the calls, which

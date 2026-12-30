@@ -1,11 +1,11 @@
 //! The simulation's state: one value that rollback checkpoints, hot reload and
 //! developer edits clone whole. The modules below hold the parts the world
 //! itself simulates (camera, entities, sprites, effects, 2D physics, scene
-//! files, the observation). Other subsystems own a type kept in a World field
-//! (audio, particle, rigid3d, application, network), and some add `impl World`
-//! blocks in their own module (projected, geometry3d, heightfield, shader,
-//! data_texture, sprite_appearance, ui image batches). Types are re-exported
-//! here, so paths stay `crate::world::X`.
+//! loading, tweens, the observation) and what a game may change of data other
+//! modules define: meshes, heightfields, textures, shader materials, projected
+//! batches, UI images. Those modules own their types and know nothing of the
+//! world; whatever takes `&mut World` lives here. What a scene file says is
+//! `crate::scene`, plain vectors and transforms are `crate::values`.
 //!
 //! Tests live in `mod tests` below: `world_with` builds a world directly (no
 //! scene validation); `World::default()` plus `load_scene_data` goes through it.
@@ -15,30 +15,38 @@ use std::collections::BTreeMap;
 #[cfg(feature = "dev-tools")]
 use std::{fs, path::Path};
 
-use crate::{audio::AudioBus, diagnostics::Diagnostic, scene::validate_typed_scene};
+use crate::{
+    audio::AudioBus,
+    diagnostics::Diagnostic,
+    scene::{SceneFile, validate_typed_scene},
+};
 
 mod camera;
+mod data_texture;
 mod effects;
 mod entity;
-mod math;
+mod geometry3d;
+mod heightfield;
 mod physics2d;
-mod scene;
+#[cfg(feature = "physics3d")]
+mod physics3d;
+mod projected;
+mod projected_frame;
+mod shader;
 mod snapshot;
 mod sprite;
+mod sprite_appearance;
+mod tweens;
+mod ui_images;
 
-pub use camera::{Camera2DData, Camera3DData, CameraHandedness, CameraRect};
-pub(crate) use camera::{CameraState, validate_camera_curvature, validate_camera_up};
+pub(crate) use camera::CameraState;
 pub use effects::EffectInstance;
 pub(crate) use entity::EntityState;
-pub use entity::{AnimationData, Mesh3DData};
-pub use math::{Transform2DData, Transform3DData, Vec2, Vec3};
-pub(crate) use math::{quantize_observation, quantize_vec2, validate_scale3d, validate_transform2d, validate_vec2, validate_vec3};
-pub use physics2d::{Contact, PhysicsSettings, RigidBody2DData, RigidBodyType};
+pub use physics2d::Contact;
 pub(crate) use physics2d::{Physics2D, RigidBodyState};
-pub use scene::{SceneEntity, SceneFile};
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
 pub(crate) use sprite::SpriteAnimationState;
-pub use sprite::{SpriteAnimationData, SpriteData, SpriteSheet};
+use tweens::TweenWorld;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct World {
@@ -70,7 +78,7 @@ pub(crate) struct World {
     pub physics3d: Option<crate::rigid3d::PhysicsWorld3D>,
     pub particles: crate::particle::ParticleWorld,
     pub fx: crate::fx::FxWorld,
-    pub tweens: crate::tween::TweenWorld,
+    pub tweens: TweenWorld,
     pub(crate) network: crate::network::NetworkState,
     pub frame: u64,
     /// True while a tick's script and physics run, before `frame` advances.
@@ -128,7 +136,7 @@ impl World {
         let physics3d = scene.physics3d;
         self.particles.definitions = crate::Shared::new(scene.particle_effects);
         self.fx.set_kinds(scene.fx_kinds, &scene.shader_materials);
-        self.tweens = crate::tween::TweenWorld::default();
+        self.tweens = TweenWorld::default();
         self.shader_materials = crate::Shared::new(scene.shader_materials);
         self.physics2d.settings = scene.physics;
         self.lighting = scene.lighting;
@@ -180,8 +188,10 @@ impl World {
 mod tests {
     #[cfg(feature = "physics2d")]
     use super::physics2d::resolve_circle_pair;
-    use super::{
-        AudioBus, Camera3DData, EntityState, PhysicsSettings, RigidBodyState, RigidBodyType, SceneFile, Transform2DData, Vec2, Vec3, World,
+    use super::{AudioBus, EntityState, RigidBodyState, SceneFile, TweenWorld, World};
+    use crate::{
+        scene::{Camera3DData, PhysicsSettings, RigidBodyType},
+        values::{Transform2DData, Transform3DData, Vec2, Vec3, quantize_observation},
     };
     use std::collections::BTreeMap;
 
@@ -254,7 +264,7 @@ mod tests {
             audio: AudioBus::default(),
             particles: crate::particle::ParticleWorld::default(),
             fx: crate::fx::FxWorld::default(),
-            tweens: crate::tween::TweenWorld::default(),
+            tweens: TweenWorld::default(),
             render_pipeline: None,
             lighting: None,
             materials: BTreeMap::new(),
@@ -521,7 +531,7 @@ mod tests {
             match value {
                 serde_json::Value::Number(number) => {
                     let number = number.as_f64().unwrap();
-                    if super::quantize_observation(number) != number {
+                    if quantize_observation(number) != number {
                         found.push(path)
                     }
                 }
@@ -548,7 +558,7 @@ mod tests {
             );
             entity.rotation = NOISE;
             entity.scale = Vec2 { x: 1.0 + NOISE, y: 1.0 + NOISE };
-            entity.transform3d = Some(super::Transform3DData {
+            entity.transform3d = Some(Transform3DData {
                 position: Vec3 { x: NOISE, y: NOISE, z: NOISE },
                 rotation: Vec3 { x: NOISE, y: NOISE, z: NOISE },
                 scale: Vec3 { x: 1.0 + NOISE, y: 1.0 + NOISE, z: 1.0 + NOISE },

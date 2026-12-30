@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod cache;
 mod encode;
+pub(crate) mod nodes;
 mod provenance;
 mod run;
 mod stamp;
@@ -150,7 +151,7 @@ pub fn prepare_imports(project_root: &Path) -> Result<ImportReport, Box<Diagnost
     if paths.asset_manifest.is_none() {
         return Ok(ImportReport::default());
     }
-    let Ok(manifest) = crate::asset::load_declared_manifest(&paths) else { return Ok(ImportReport::default()) };
+    let Ok(manifest) = crate::asset_manifest::load_declared_manifest(&paths) else { return Ok(ImportReport::default()) };
     let imported: Vec<&AssetSpec> = manifest.assets.iter().filter(|a| a.import.is_some()).collect();
     let report = ImportReport { imports: imported.len(), ..ImportReport::default() };
     if imported.is_empty() {

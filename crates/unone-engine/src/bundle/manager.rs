@@ -9,9 +9,10 @@ use std::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::asset::AssetSpec;
+use crate::asset_manifest::AssetSpec;
 use crate::diagnostics::{ActionSuggestion, Diagnostic, EngineResult};
-use crate::project::{ProjectPaths, resolve_project_path};
+use crate::project::ProjectPaths;
+use crate::project_files::resolve_project_path;
 
 use super::*;
 

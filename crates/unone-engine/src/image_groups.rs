@@ -5,7 +5,7 @@
 //! reports each group's state back as recorded presentation input. Neither the
 //! requests nor the reports enter World, so they never change a snapshot or its
 //! digest; a replay reproduces `status` from the recorded reports.
-use crate::sprite_resources::MAX_TEXTURE_ID_BYTES;
+use crate::values::{MAX_PRESENTATION_INTEGER, MAX_TEXTURE_ID_BYTES};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -161,7 +161,7 @@ pub(crate) fn validate_receipts(receipts: &[ImageGroupReceipt]) -> Result<(), St
         if r.ready > r.total || r.total > MAX_GROUP_IMAGES {
             return invalid("counts are out of range");
         }
-        if r.bytes > crate::MAX_PRESENTATION_INTEGER {
+        if r.bytes > MAX_PRESENTATION_INTEGER {
             return invalid("bytes must be an exact safe integer");
         }
         match &r.error {
@@ -344,7 +344,7 @@ impl Registry {
     }
 
     fn bump_revision(&mut self) {
-        self.revision = (self.revision + 1).min(crate::MAX_PRESENTATION_INTEGER);
+        self.revision = (self.revision + 1).min(MAX_PRESENTATION_INTEGER);
     }
 
     pub fn fetch_bundle(&mut self, name: &str) -> Result<(), String> {

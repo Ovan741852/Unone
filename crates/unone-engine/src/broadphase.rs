@@ -1,7 +1,7 @@
 //! Deterministic dynamic uniform grid for the existing circle solver.
 //! Re-query only newly entered cells after a positional correction. This keeps
 //! the legacy lexicographic single-pass order, including correction-created hits.
-use crate::world::Vec2;
+use crate::values::Vec2;
 use std::collections::{BTreeMap, BTreeSet};
 type Cell = (i64, i64);
 

@@ -1,8 +1,8 @@
 //! `api.observation`: named values a run publishes for hosts, tests and
 //! replays.
 use super::namespace::{Args, Decode, Namespace, Ungated};
-use super::value::observation_array;
 use super::{Table, Value};
+use crate::lua::value::observation_array;
 
 pub(super) fn observation(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     // Raw: it returns the caller's own table (a new one for nil), marked in

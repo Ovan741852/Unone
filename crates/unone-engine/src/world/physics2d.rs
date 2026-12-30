@@ -1,83 +1,17 @@
-//! 2D rigid bodies: body data, the world's physics settings, contacts, and
-//! the fixed step that integrates, lands on the ground and resolves overlaps.
+//! 2D rigid bodies: their state, contacts, and the fixed step that integrates, lands on the ground and resolves overlaps.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 #[cfg(feature = "physics2d")]
 use std::collections::BTreeMap;
 
 #[cfg(feature = "physics2d")]
 use super::EntityState;
-use super::{
-    Vec2, World,
-    math::{quantize_observation, quantize_vec2},
-    validate_vec2,
+use super::World;
+use crate::{
+    scene::{PhysicsSettings, RigidBodyType},
+    values::{Vec2, quantize_observation, quantize_vec2, validate_vec2},
 };
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(rename_all = "lowercase")]
-pub enum RigidBodyType {
-    #[default]
-    Dynamic,
-    Static,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct RigidBody2DData {
-    #[serde(default)]
-    pub body_type: RigidBodyType,
-    #[serde(default = "default_mass")]
-    pub mass: f64,
-    #[serde(default = "default_radius")]
-    pub radius: f64,
-    #[serde(default)]
-    pub velocity: Vec2,
-    #[serde(default)]
-    pub restitution: f64,
-}
-
-fn default_mass() -> f64 {
-    1.0
-}
-
-fn default_radius() -> f64 {
-    0.5
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct PhysicsSettings {
-    #[serde(default = "default_gravity")]
-    pub gravity: Vec2,
-    #[serde(default)]
-    pub ground_y: Option<f64>,
-    /// Velocity lost per second by every dynamic body, as a fraction.
-    ///
-    /// Defaults to none, which is what this engine simulated before the field
-    /// existed: a body keeps its velocity forever unless something takes it.
-    #[serde(default)]
-    pub linear_damping: f64,
-    /// Horizontal velocity lost per second while a body rests on the ground.
-    ///
-    /// Without it a landed body slides the length of the level, which silently
-    /// turns a miss into a hit.
-    #[serde(default)]
-    pub ground_friction: f64,
-}
-
-fn default_gravity() -> Vec2 {
-    Vec2 { x: 0.0, y: -9.8 }
-}
-
-impl Default for PhysicsSettings {
-    fn default() -> Self {
-        Self { gravity: default_gravity(), ground_y: None, linear_damping: 0.0, ground_friction: 0.0 }
-    }
-}
 
 /// Two bodies that touched during a physics step.
 ///

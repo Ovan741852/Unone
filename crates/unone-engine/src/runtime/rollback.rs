@@ -11,7 +11,7 @@
 //! asynchronous work between ticks and are not checkpointed yet.
 use std::{cell::RefCell, sync::Arc};
 
-use super::{ApiState, DeterministicRng, EngineRuntime, InputState, SaveState, bindings, script_diagnostic, sprite_resources};
+use super::{ApiState, DeterministicRng, EngineRuntime, InputState, SaveState, script_diagnostic, sprite_resources};
 use crate::{diagnostics::Diagnostic, ui::UiTree, world::World};
 
 /// Everything the simulation needs to continue from one tick.
@@ -78,7 +78,7 @@ impl EngineRuntime {
         let _watch = super::script_watchdog::watch(&self.script.lua, "Game.saveState", super::script_watchdog::limit(&self.config));
         let value: mlua::Value =
             save.call(self.script.api.clone()).map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
-        let state = bindings::value::lua_value_to_json(value).map_err(|error| {
+        let state = crate::lua::value::lua_value_to_json(value).map_err(|error| {
             Box::new(Diagnostic::error(
                 "GAME_STATE_INVALID",
                 "Game.saveState returned something that is not plain data",
@@ -167,7 +167,7 @@ impl EngineRuntime {
         *self.cells.host_time.borrow_mut() = checkpoint.host_time.clone();
         self.cells.spatial.borrow_mut().restore_frame_mark(checkpoint.spatial_frame);
         if let (Some((_, load)), Some(state)) = (&self.script.state_hooks, &checkpoint.game) {
-            let state = bindings::value::json_to_lua(&self.script.lua, state.clone())
+            let state = crate::lua::value::json_to_lua(&self.script.lua, state.clone())
                 .map_err(|error| Box::new(script_diagnostic(&self.paths, error.to_string())))?;
             #[cfg(feature = "dev-tools")]
             let _watch = super::script_watchdog::watch(&self.script.lua, "Game.loadState", super::script_watchdog::limit(&self.config));

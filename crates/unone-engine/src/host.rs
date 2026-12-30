@@ -286,13 +286,13 @@ impl HostInputState {
     }
 
     pub fn set_pointer(&mut self, position: crate::Vec2, down: bool) -> Result<(), Box<Diagnostic>> {
-        crate::world::validate_vec2(position, "Pointer position")?;
+        crate::values::validate_vec2(position, "Pointer position")?;
         self.pointer = Some(crate::PointerInput { position, down, screen_position: None });
         Ok(())
     }
 
     pub fn set_screen_pointer(&mut self, position: crate::Vec2) -> Result<(), Box<Diagnostic>> {
-        crate::world::validate_vec2(position, "Pointer screen position")?;
+        crate::values::validate_vec2(position, "Pointer screen position")?;
         self.pointer
             .get_or_insert(crate::PointerInput { position: crate::Vec2::default(), down: false, screen_position: None })
             .screen_position = Some(position);

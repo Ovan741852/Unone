@@ -1,4 +1,6 @@
-use crate::{projected_frame::ProjectedFrameDraw, projected_frame_material::FrameClipPolicy};
+use super::ProjectedFrameDraw;
+use crate::projected_frame_material::FrameClipPolicy;
+
 pub(crate) fn invalid(message: &str) -> String {
     format!("PROJECTED_FRAME_INVALID: {message}")
 }

@@ -56,7 +56,7 @@ fn invalid(message: impl std::fmt::Display) -> String {
 }
 
 fn vm() -> Result<Lua, String> {
-    let lua = super::determinism::new_pure_vm().map_err(|e| e.explanation)?;
+    let lua = crate::lua::vm::new_pure_vm().map_err(|e| e.explanation)?;
     lua.set_memory_limit(VM_BYTES).map_err(|e| e.to_string())?;
     Ok(lua)
 }
@@ -112,7 +112,7 @@ fn to_lua(lua: &Lua, value: &ImportValue) -> mlua::Result<Value> {
             table.set("rgba", lua.create_buffer(rgba)?)?;
             Value::Table(table)
         }
-        ImportValue::Json(value) => super::bindings::value::json_to_lua(lua, value.clone())?,
+        ImportValue::Json(value) => crate::lua::value::json_to_lua(lua, value.clone())?,
     })
 }
 
@@ -136,7 +136,7 @@ fn from_lua(value: Value, kind: ImportPortType, port: &str) -> Result<ImportValu
             Ok(ImportValue::Image { width, height, rgba: rgba.to_vec() })
         }
         ImportPortType::Json => {
-            super::bindings::value::lua_value_to_json(value).map(ImportValue::Json).map_err(|e| invalid(format!("output '{port}': {e}")))
+            crate::lua::value::lua_value_to_json(value).map(ImportValue::Json).map_err(|e| invalid(format!("output '{port}': {e}")))
         }
     }
 }
@@ -167,7 +167,7 @@ pub fn run_import_node(
     for (port, value) in inputs {
         lua_inputs.set(port.as_str(), to_lua(&lua, value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
-    let lua_params = super::bindings::value::json_to_lua(&lua, params.clone()).map_err(|e| invalid(format!("params: {e}")))?;
+    let lua_params = crate::lua::value::json_to_lua(&lua, params.clone()).map_err(|e| invalid(format!("params: {e}")))?;
     let run: Function = node.get("run").map_err(|e| e.to_string())?;
     let result: Table = run.call((lua_inputs, lua_params)).map_err(|e| format!("IMPORT_NODE_FAILED [{path}:{name}]: {e}"))?;
     let mut outputs = BTreeMap::new();

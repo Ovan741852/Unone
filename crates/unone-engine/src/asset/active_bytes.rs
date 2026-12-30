@@ -4,12 +4,14 @@ use std::{fs, path::Path};
 
 use serde::Serialize;
 
-use super::declaration::{AssetManifest, AssetSpec, load_active_asset_manifest, load_declared_manifest};
 use crate::{
+    asset_manifest::{AssetManifest, AssetSpec, load_declared_manifest, validate_asset_manifest},
     bundle::{BundleManager, digest_bytes},
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
     project::ProjectPaths,
 };
+
+const ACTIVE_ASSET_MANIFEST_BUNDLE_ID: &str = "asset-manifest";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AssetReadReport {
@@ -235,6 +237,15 @@ fn write_output(path: &Path, bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
     fs::write(path, bytes).map_err(|error| {
         Box::new(Diagnostic::error("ASSET_OUTPUT_WRITE_FAILED", "Unable to write asset contents", format!("{}: {}", path.display(), error)))
     })
+}
+
+pub(crate) fn load_active_asset_manifest(root: &Path, manager: &BundleManager) -> Result<AssetManifest, Box<Diagnostic>> {
+    let bytes = manager.read_active_bundle(ACTIVE_ASSET_MANIFEST_BUNDLE_ID)?;
+    let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|error| {
+        Box::new(Diagnostic::error("ASSET_ACTIVE_MANIFEST_INVALID", "Active asset manifest is not valid JSON", error.to_string()))
+    })?;
+    validate_asset_manifest(root, &manifest)?;
+    Ok(manifest)
 }
 
 #[cfg(test)]

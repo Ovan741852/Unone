@@ -92,7 +92,7 @@ fn run(work: &Work, profile: &mut program_cache::Profile) -> Result<Vec<u8>, Str
         return Err(err("JOB_CANCELLED"));
     }
     let phase = Instant::now();
-    let lua = crate::runtime::determinism::new_job_vm().map_err(|e| e.explanation)?;
+    let lua = crate::lua::vm::new_job_vm().map_err(|e| e.explanation)?;
     lua.set_memory_limit(VM_BYTES).map_err(|e| e.to_string())?;
     let counter = std::cell::Cell::new(0u64);
     let cancelled = Arc::clone(&work.cancelled);

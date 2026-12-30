@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::project::resolve_project_path;
+use crate::project_files::resolve_project_path;
 
 use super::*;
 

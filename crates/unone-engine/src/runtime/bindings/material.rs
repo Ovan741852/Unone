@@ -3,7 +3,7 @@
 //! every host shade the same surfaces.
 use super::Value;
 use super::namespace::{Arg, Namespace, Ungated};
-use super::value::ObservationJson;
+use crate::lua::value::ObservationJson;
 
 fn invalid(error: String) -> mlua::Error {
     mlua::Error::RuntimeError(format!("MATERIAL_INVALID: {error}"))
@@ -31,7 +31,7 @@ struct Surface(crate::Material);
 impl Arg for Surface {
     type Raw = Value;
     fn decode(value: Value) -> mlua::Result<Self> {
-        let json = super::value::lua_value_to_json(value).map_err(invalid)?;
+        let json = crate::lua::value::lua_value_to_json(value).map_err(invalid)?;
         serde_json::from_value(json).map(Surface).map_err(|error| invalid(error.to_string()))
     }
 }

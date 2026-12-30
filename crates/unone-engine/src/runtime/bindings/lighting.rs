@@ -3,7 +3,7 @@
 //! light the scene the same way.
 use super::Value;
 use super::namespace::{Arg, Namespace, Ungated};
-use super::value::ObservationJson;
+use crate::lua::value::ObservationJson;
 
 pub(super) fn lighting(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("set", |sim, Lighting(lighting): Lighting| {
@@ -26,7 +26,7 @@ impl Arg for Lighting {
         let lighting = match value {
             Value::Nil => None,
             value => {
-                let json = super::value::lua_value_to_json(value).map_err(invalid)?;
+                let json = crate::lua::value::lua_value_to_json(value).map_err(invalid)?;
                 let lighting: crate::Lighting = serde_json::from_value(json).map_err(|error| invalid(error.to_string()))?;
                 lighting.validate().map_err(invalid)?;
                 Some(lighting)

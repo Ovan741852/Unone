@@ -20,12 +20,11 @@ pub use script_bytecode::{
     encode_bytecode, script_bytecode_format,
 };
 mod shader;
-mod sprite_appearance;
 mod sprite_resources;
 pub use sprite_resources::{
-    AssetCatalogEntry, MAX_PRESENTATION_INTEGER, MAX_PRESENTATION_RECEIPTS, MAX_SPRITE_RESOURCE_BYTES, MAX_SPRITE_RESOURCES,
-    PresentationResourceInput, SpriteAppearance, SpriteAppearanceMetadata, SpriteAppearanceReceipt, SpriteResourcePlan,
-    SpriteResourcePlanUpdate, SpriteResourceReceipt, SpriteResourceState, SpriteSubmissionState,
+    AssetCatalogEntry, MAX_PRESENTATION_RECEIPTS, MAX_SPRITE_RESOURCE_BYTES, MAX_SPRITE_RESOURCES, PresentationResourceInput,
+    SpriteAppearance, SpriteAppearanceMetadata, SpriteAppearanceReceipt, SpriteResourcePlan, SpriteResourcePlanUpdate,
+    SpriteResourceReceipt, SpriteResourceState, SpriteSubmissionState,
 };
 /// Backend-independent packed geometry batches and reference query semantics.
 pub mod spatial;
@@ -33,6 +32,7 @@ pub use shader::{
     ShaderAttribute, ShaderInterpolation, ShaderMaterialDefinition, ShaderSampler, ShaderSamplerType, ShaderTextureSource, ShaderUniform,
     ShaderVarying,
 };
+mod lua;
 mod mesh;
 pub use mesh::{MeshAsset, MeshLod, validate_mesh_geometry};
 mod data_texture;
@@ -60,7 +60,6 @@ pub use projected::{
 };
 mod physical_input;
 mod physical_input_session;
-mod physical_input_validation;
 mod projected_frame;
 pub use physical_input::{PhysicalBatch, PhysicalEvent, PhysicalReceipt};
 pub use projected_frame::{PROJECTED_FRAME_GOURAUD_PROFILE, PROJECTED_FRAME_PROFILE, ProjectedFrame, ProjectedFrameDraw};
@@ -75,6 +74,8 @@ mod api_typing_authoring;
 #[cfg(feature = "dev-tools")]
 mod asset;
 #[cfg(feature = "dev-tools")]
+mod asset_manifest;
+#[cfg(feature = "dev-tools")]
 mod asset_usage;
 #[cfg(feature = "dev-tools")]
 mod asset_workflow;
@@ -82,10 +83,7 @@ mod audio;
 mod data_assets;
 mod lighting;
 pub mod material;
-mod projected_frame_validation;
 mod render_pipeline;
-#[cfg(feature = "dev-tools")]
-pub use data_assets::decl_for as data_asset_decl;
 pub use data_assets::{BUILTIN_DATA_LOADERS, DataAssetDecl, DataAssetReceipt, FILE_ARRIVING};
 pub use lighting::{
     AmbientLight, Environment, HemisphereLight, Lighting, MAX_POINT_LIGHTS, PointLight, SHADOW_MAP_SIZES, Shadows, SunLight,
@@ -113,11 +111,15 @@ mod performance_targets;
 mod physics3d;
 mod platform;
 mod project;
+#[cfg(feature = "dev-tools")]
+mod project_files;
 mod rigid3d;
 mod runtime;
 mod runtime_packages;
 #[cfg(feature = "dev-tools")]
-pub use runtime::import_nodes::{ImportNodeDefinition, ImportPortType, ImportValue, describe_import_nodes, run_import_node};
+mod ui_preview_fixture;
+#[cfg(feature = "dev-tools")]
+pub use import::nodes::{ImportNodeDefinition, ImportPortType, ImportValue, describe_import_nodes, run_import_node};
 #[cfg(feature = "preview-tools")]
 pub use runtime::{DebugControl, DebugTab, PreviewRequest};
 #[cfg(feature = "dev-tools")]
@@ -137,6 +139,7 @@ mod schema;
 mod systems;
 mod ui;
 mod ui_cursor;
+mod values;
 pub use ui::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform, UiPublishError, UiRejection};
 pub use ui_cursor::{CursorFilter, UiCursor};
 mod coded_error;
@@ -158,23 +161,29 @@ mod observation_fields;
 #[cfg(feature = "dev-tools")]
 mod verify;
 mod world;
+#[cfg(feature = "dev-tools")]
+mod world_edits;
 pub use observation_fields::ObservationFields;
 mod observation_scope;
 pub use observation_scope::{ObservationKeys, host_observation_keys, set_host_observation_keys};
 
 #[cfg(feature = "dev-tools")]
 pub use api::{
-    ApiDescriptor, ApiParameter, ApiSearchAction, ApiSearchReport, api_search_result, describe as api_describe, search as api_search,
-    typings as api_typings, used_by as api_used_by,
+    ApiDescriptor, ApiParameter, ApiSearchAction, ApiSearchReport, api_search_result, api_typings_block, describe as api_describe,
+    search as api_search, typings as api_typings, used_by as api_used_by,
 };
 #[cfg(feature = "dev-tools")]
-pub use api_typing_authoring::{ApiTypingsUpdateReport, api_typings_block, update_api_typings};
+pub use api_typing_authoring::{ApiTypingsUpdateReport, update_api_typings};
 #[cfg(feature = "dev-tools")]
 pub use asset::{
-    AssetCompanion, AssetEncoding, AssetImport, AssetInitReport, AssetInspectBlocker, AssetInspectReport, AssetManifest, AssetReadReport,
-    AssetReference, AssetSpec, ImageReport, ImageWeight, ResolvedAssetBytes, SUPPORTED_ASSET_KINDS, StaticReferenceScope,
-    init_asset_manifest, inspect as inspect_assets, inspect_strict as inspect_assets_strict, manifest as load_asset_manifest,
-    read as read_asset, resolve_asset_bytes,
+    AssetInitReport, AssetInspectBlocker, AssetInspectReport, AssetReadReport, ImageReport, ImageWeight, ResolvedAssetBytes,
+    data_asset_decl, init_asset_manifest, inspect as inspect_assets, inspect_strict as inspect_assets_strict, read as read_asset,
+    resolve_asset_bytes,
+};
+#[cfg(feature = "dev-tools")]
+pub use asset_manifest::{
+    AssetCompanion, AssetEncoding, AssetImport, AssetManifest, AssetReference, AssetSpec, SUPPORTED_ASSET_KINDS, StaticReferenceScope,
+    manifest as load_asset_manifest,
 };
 #[cfg(feature = "dev-tools")]
 pub use asset_usage::{AssetUsageFile, AssetUsageIndex, AssetUsageReference, AssetUsageScope, asset_usages};
@@ -193,7 +202,7 @@ pub use bundle::{
     BundleVerification, BundleVerifier, build_bundle_archive, pack_project, read_asset_from_archive,
 };
 #[cfg(feature = "dev-tools")]
-pub use developer::{Change, DeveloperProtocol, DeveloperRequest, DeveloperSession, EnactOperation, Selector, developer_request_schema};
+pub use developer::{DeveloperProtocol, DeveloperRequest, DeveloperSession};
 pub use diagnostics::{
     ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineDiagnostic, EngineDiagnosticContext, EngineDiagnosticRecovery, EngineResult,
     SourceLocation,
@@ -233,9 +242,12 @@ pub use runtime::{
 };
 #[cfg(feature = "dev-tools")]
 pub use runtime::{SelectedTest, TestSelection, read_script_modules, test_suite_diagnostics};
-pub use scene::parse_scene_fragment;
+pub use scene::{
+    AnimationData, Camera2DData, Camera3DData, CameraHandedness, CameraRect, Mesh3DData, PhysicsSettings, RigidBody2DData, RigidBodyType,
+    SceneFile, SpriteAnimationData, SpriteData, SpriteSheet, parse_scene_fragment,
+};
 #[cfg(feature = "dev-tools")]
-pub use schema::{SCHEMA_NAMES, contract_schema};
+pub use schema::{SCHEMA_NAMES, contract_schema, developer_request_schema};
 pub use systems::{
     SystemDescriptor, SystemReport, SystemSearchReport, SystemSetReport, SystemSettings, SystemState, SystemStatus, compiled_systems,
     describe as describe_system, search as search_systems,
@@ -245,16 +257,15 @@ pub use ui::{
     UiSliderAxis, UiSliderDrag, UiStyle, UiTextAlign, UiTextOverflow, UiTextShadow, UiTextWrap, UiTree, UiUsage, UiVerticalAlign,
     ui_contract,
 };
+pub use values::{MAX_PRESENTATION_INTEGER, Transform2DData, Transform3DData, Vec2, Vec3};
 #[cfg(feature = "dev-tools")]
 pub use verify::{DEFAULT_VERIFY_STEPS, StepStatus, VERIFY_STEPS, VerifyReport, VerifyStep, check_layouts, verify};
-pub use world::{
-    AnimationData, AnimationSnapshot, Camera2DData, Camera3DData, CameraHandedness, CameraRect, Contact, EffectInstance, EntitySnapshot,
-    Mesh3DData, PhysicsSettings, RigidBody2DData, RigidBodySnapshot, RigidBodyType, SceneFile, SpriteAnimationData, SpriteData,
-    SpriteSheet, Transform2DData, Transform3DData, Vec2, Vec3, WorldSnapshot,
-};
+pub use world::{AnimationSnapshot, Contact, EffectInstance, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
+#[cfg(feature = "dev-tools")]
+pub use world_edits::{Change, EnactOperation, Selector};
 
 #[cfg(feature = "dev-tools")]
-pub use project::{init as init_project, inspect as inspect_project};
+pub use project_files::{init as init_project, inspect as inspect_project};
 #[cfg(feature = "dev-tools")]
 pub use systems::{inspect as inspect_systems, set as set_system};
 

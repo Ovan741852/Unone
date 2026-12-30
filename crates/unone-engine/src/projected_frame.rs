@@ -1,5 +1,4 @@
 //! Atomic ordered reference frames, distinct from legacy projected batches.
-use crate::projected_frame_validation::{invalid, validate_draw};
 use crate::{
     ProjectedScissor,
     projected_frame_material::{FrameClipPolicy, FrameInitial, ProjectedFrameMaterial},
@@ -7,6 +6,10 @@ use crate::{
 use base64::Engine;
 use serde::{Serialize, ser::SerializeStruct};
 use std::sync::{Arc, OnceLock};
+use validation::validate_draw;
+mod validation;
+pub(crate) use validation::invalid;
+
 pub const PROJECTED_FRAME_PROFILE: &str = "rgb8_encoded_rebuild_v1";
 pub const PROJECTED_FRAME_GOURAUD_PROFILE: &str = "rgb8_encoded_gouraud_v1";
 pub const MAX_PROJECTED_FRAME_DRAWS: usize = 1024;
@@ -136,25 +139,10 @@ impl ProjectedFrame {
         }
         Ok(Self { profile, initial, draws, revision: 0 })
     }
-    fn same(&self, b: &Self) -> bool {
+    pub(crate) fn same(&self, b: &Self) -> bool {
         self.profile == b.profile
             && self.initial == b.initial
             && self.draws.len() == b.draws.len()
             && self.draws.iter().zip(&b.draws).all(|(a, b)| a.same(b))
-    }
-}
-impl crate::world::World {
-    pub(crate) fn set_projected_frame(&mut self, mut frame: ProjectedFrame) -> Result<(), String> {
-        if !self.projected_geometry.is_empty() {
-            return Err("PROJECTED_FRAME_MIXED: remove legacy batches before setFrame".into());
-        }
-        if self.projected_frame.as_ref().is_some_and(|old| old.same(&frame)) {
-            return Ok(());
-        }
-        let revision = self.projected_revision.checked_add(1).ok_or("PROJECTED_REVISION_LIMIT")?;
-        frame.revision = revision;
-        self.projected_revision = revision;
-        self.projected_frame = Some(frame);
-        Ok(())
     }
 }

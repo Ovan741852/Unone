@@ -6,11 +6,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de::Error as DeError, ser::Error as SerError};
 
 use super::{
-    AnimationData, Camera2DData, Camera3DData, Mesh3DData, PhysicsSettings, RigidBody2DData, SpriteAnimationData, SpriteData,
-    Transform3DData, Vec2, Vec3,
-    camera::{default_camera3d_fov, default_camera3d_position, default_view_height},
-    math::default_scale2d,
+    camera::{Camera2DData, Camera3DData, default_camera3d_fov, default_camera3d_position, default_view_height},
+    components::{AnimationData, Mesh3DData, PhysicsSettings, RigidBody2DData, SpriteAnimationData, SpriteData},
 };
+use crate::values::{Transform3DData, Vec2, Vec3, default_scale2d};
 
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]

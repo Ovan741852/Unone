@@ -10,7 +10,7 @@ fn error(message: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::RuntimeError(format!("GEOMETRY3D_INVALID: {message}"))
 }
 fn json<T: serde::de::DeserializeOwned>(value: Value, what: &str) -> mlua::Result<T> {
-    let json = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+    let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
     serde_json::from_value(json).map_err(|e| error(format!("{what}: {e}")))
 }
 fn transform(value: Value) -> mlua::Result<crate::Transform3DData> {

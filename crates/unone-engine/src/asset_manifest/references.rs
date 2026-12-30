@@ -8,9 +8,8 @@ use super::project_path_from_path;
 use crate::{
     diagnostics::Diagnostic,
     project::ProjectPaths,
-    scene::{parse_scene_file, scene_read_failed},
+    scene::{SceneFile, parse_scene_file, scene_read_failed},
     shader::ShaderTextureSource,
-    world::SceneFile,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,7 +37,7 @@ fn read_main_scene(paths: &ProjectPaths) -> Result<Option<SceneFile>, Box<Diagno
 }
 
 /// The textures the main scene's shader materials sample.
-pub(super) fn read_shader_images(paths: &ProjectPaths) -> Result<BTreeSet<String>, Box<Diagnostic>> {
+pub(crate) fn read_shader_images(paths: &ProjectPaths) -> Result<BTreeSet<String>, Box<Diagnostic>> {
     let materials = read_main_scene(paths)?.map(|scene| scene.shader_materials).unwrap_or_default();
     Ok(materials
         .into_values()
@@ -81,7 +80,7 @@ pub(crate) fn read_scene_references(paths: &ProjectPaths) -> Result<Vec<AssetRef
     Ok(references)
 }
 
-pub(super) fn static_reference_scope(paths: &ProjectPaths) -> StaticReferenceScope {
+pub(crate) fn static_reference_scope(paths: &ProjectPaths) -> StaticReferenceScope {
     let mut roots_inspected = vec!["project.unone.json".to_string()];
     if paths.main_scene.is_some() {
         roots_inspected.push("main_scene".to_string());

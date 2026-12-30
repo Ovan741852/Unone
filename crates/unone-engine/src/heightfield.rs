@@ -36,11 +36,11 @@ pub struct HeightfieldPatch {
 #[derive(Debug, Clone, Serialize)]
 pub struct Heightfield {
     #[serde(flatten)]
-    definition: HeightfieldDefinition,
-    revision: u64,
+    pub(crate) definition: HeightfieldDefinition,
+    pub(crate) revision: u64,
 }
 
-fn validate_id(id: &str) -> Result<(), String> {
+pub(crate) fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id.len() > 128 {
         return Err("HEIGHTFIELD_INVALID: id must contain 1..128 UTF-8 bytes".into());
     }
@@ -152,45 +152,5 @@ impl Heightfield {
         }
         self.revision = revision;
         Ok(())
-    }
-}
-
-impl crate::world::World {
-    pub(crate) fn set_heightfield(&mut self, id: String, definition: HeightfieldDefinition) -> Result<(), String> {
-        validate_id(&id)?;
-        let mut next = Heightfield::new(definition)?;
-        if let Some(previous) = self.heightfields.get(&id) {
-            if previous.definition == next.definition {
-                return Ok(());
-            }
-        } else if self.heightfields.len() >= MAX_HEIGHTFIELDS {
-            return Err("HEIGHTFIELD_LIMIT: at most 16 fields per world".into());
-        }
-        let other_samples: usize =
-            self.heightfields.iter().filter(|(key, _)| **key != id).map(|(_, field)| field.definition.sample_count()).sum();
-        if other_samples + next.definition.sample_count() > MAX_WORLD_HEIGHTFIELD_SAMPLES {
-            return Err("HEIGHTFIELD_LIMIT: at most 1048576 samples per world".into());
-        }
-        next.revision = self.heightfield_revision.checked_add(1).ok_or("HEIGHTFIELD_REVISION_LIMIT")?;
-        self.heightfield_revision = next.revision;
-        self.heightfields.insert(id, next);
-        Ok(())
-    }
-
-    pub(crate) fn update_heightfield(&mut self, id: &str, patch: HeightfieldPatch) -> Result<(), String> {
-        let mut next = self.heightfields.get(id).ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))?.clone();
-        let previous_revision = next.revision;
-        next.update(patch)?;
-        if next.revision == previous_revision {
-            return Ok(());
-        }
-        next.revision = self.heightfield_revision.checked_add(1).ok_or("HEIGHTFIELD_REVISION_LIMIT")?;
-        self.heightfield_revision = next.revision;
-        self.heightfields.insert(id.to_owned(), next);
-        Ok(())
-    }
-
-    pub(crate) fn remove_heightfield(&mut self, id: &str) -> Result<(), String> {
-        self.heightfields.remove(id).map(|_| ()).ok_or_else(|| format!("HEIGHTFIELD_MISSING: {id}"))
     }
 }

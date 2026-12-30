@@ -8,16 +8,16 @@ use std::{
 
 use serde::Serialize;
 
-use super::{
-    declaration::{AssetManifest, AssetSpec, load_asset_manifest_file},
-    images::ImageReport,
-    project_path_from_path,
-    references::{AssetReference, StaticReferenceScope, read_scene_references, read_shader_images, static_reference_scope},
-};
+use super::images::ImageReport;
 use crate::{
+    asset_manifest::{
+        AssetManifest, AssetReference, AssetSpec, StaticReferenceScope, load_asset_manifest_file, project_path_from_path,
+        read_scene_references, read_shader_images, static_reference_scope,
+    },
     bundle::BundleManifest,
     diagnostics::{ActionSuggestion, Diagnostic, DiagnosticSeverity, EngineResult},
-    project::{ProjectFileStatus, ProjectPaths, resolve_project_path},
+    project::{ProjectFileStatus, ProjectPaths},
+    project_files::resolve_project_path,
 };
 
 #[derive(Debug, Clone, Serialize)]

@@ -53,7 +53,7 @@ fn scissor(t: &Table, view: crate::projected::DesignView) -> mlua::Result<Option
     match t.get::<Value>("scissor")? {
         Value::Nil => Ok(None),
         value => {
-            let value = super::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+            let value = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
             let scissor = serde_json::from_value::<crate::ProjectedScissor>(value)
                 .map_err(|_| error("exact scissor{x,y,width,height} integers required"))?;
             scissor.validate().map_err(mlua::Error::RuntimeError)?;

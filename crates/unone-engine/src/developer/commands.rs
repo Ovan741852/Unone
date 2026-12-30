@@ -85,9 +85,9 @@ impl DeveloperSession {
         }
         self.reserve_recording(input, frames, data_budget)?;
         if let Some(pointer) = &input.pointer {
-            crate::world::validate_vec2(pointer.position, "Pointer position")?;
+            crate::values::validate_vec2(pointer.position, "Pointer position")?;
             if let Some(screen) = pointer.screen_position {
-                crate::world::validate_vec2(screen, "Pointer screen position")?;
+                crate::values::validate_vec2(screen, "Pointer screen position")?;
             }
         }
         Ok(data_budget)

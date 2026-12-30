@@ -3,7 +3,7 @@ use crate::{Diagnostic, EngineRuntime};
 use std::path::Path;
 
 fn read_fixture(root: &Path, relative: &str) -> Result<serde_json::Value, Box<Diagnostic>> {
-    let path = super::resolve_project_path(root, relative).map_err(|cause| {
+    let path = crate::project_files::resolve_project_path(root, relative).map_err(|cause| {
         Box::new(Diagnostic::error(
             "UI_SAVE_FIXTURE_PATH_INVALID",
             "UI preview save fixture must remain inside the project root",

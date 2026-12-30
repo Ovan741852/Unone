@@ -82,7 +82,8 @@ mod tests {
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("--!nonstrict\n-- From the Unone SDK (modules/words.luau)."), "{}", &text[..80]);
 
-        fs::write(&file, text.replace('\n', "\r\n")).unwrap();
+        let other = if text.contains("\r\n") { text.replace("\r\n", "\n") } else { text.replace('\n', "\r\n") };
+        fs::write(&file, other).unwrap();
         assert!(bring_up_to_date(dir.path(), &[]).unwrap().written.is_empty(), "line endings are the checkout's matter");
         fs::write(&file, "return {}").unwrap();
         assert_eq!(bring_up_to_date(dir.path(), &[]).unwrap().written, ["words"]);
