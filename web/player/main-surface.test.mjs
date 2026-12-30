@@ -55,7 +55,7 @@ test('UI that follows an entity, the cursor picture and input rows use the size 
  const cursor={kind:'image',asset:'texture://arrow',width:8,height:8,hotspot_x:0,hotspot_y:0,filter:'nearest'};
  const page=await play(t,{presentation:{physical_input:'ordered_physical_v1'},assets:[file('arrow')],
   world:()=>({camera,ui:screen(name),ui_cursor:cursor,entities:{hero:{id:'hero',transform:{x:2,y:0}}}})});
- const middle=()=>{for(let x=0;x<100;x+=.5)if(page.host.uiInput.hitTest(x,50))return x+1;return null;},layer=page.layer.children.find(child=>child.drawn);
+ const middle=()=>{for(let x=0;x<100;x+=.5)if(page.host.ui.hits.hitTest(x,50))return x+1;return null;},layer=page.layer.children.find(child=>child.drawn);
  const check=async label=>{
   page.window.emit('resize');await page.time.frames(4);
   const {innerWidth:width,innerHeight:height}=page.window;page.canvas.emit('pointermove',{pointerId:1,pointerType:'mouse',clientX:width/2,clientY:height/2,buttons:0});await page.time.frames(4);
@@ -92,5 +92,14 @@ test('a surface that was only tried leaves the UI with the renderer that comes b
  const page=await play(t,{world:()=>({camera,ui:screen(button)}),renderer:(state,page)=>page.renderers.length?paper(page,DRAW_SKIPPED.raster_unavailable):{}});
  page.renderers[0].lose(true);await page.time.frames(60*8);assert.equal(page.renderers.length,2,'another one was tried');assert.equal(page.host.playback.canPlay,false);
  page.renderers[0].lose(false);await page.time.frames(60);assert.equal(page.host.playback.canPlay,true);
- assert.equal(page.host.uiRenderer.report().backend,'three.js');
+ assert.equal(page.host.ui.tree.report().backend,'three.js');
+});
+
+test('a window that changes size in the frame of a tick shows the newer of the two states',async t=>{
+ const page=await openPlayer({world:()=>({time_seconds:0})});t.after(page.dispose);
+ await page.opened();await page.time.frames(3);
+ Object.assign(page.window,{innerWidth:800,innerHeight:600});page.window.emit('resize');
+ const before=page.commands.length;await page.time.frames(1);
+ assert.deepEqual(page.commands.slice(before).map(({kind})=>kind),['tick','viewport'],'both are asked for in one frame');
+ assert.equal(page.renderers[0].frames.at(-1).world.frame,page.commands.length,'the answer to the last command is what is drawn');
 });

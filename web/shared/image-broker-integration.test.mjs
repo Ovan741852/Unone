@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 import {createAssetCatalog,createImageAssetBroker} from './asset-encoding.js';
 import {createCanvasUi} from './canvas-ui.mjs';
 import {createUiCursorHost} from './ui-cursor.mjs';
-import {completeStartupPresentation,startupCancelled} from './startup-presentation.mjs';
+import {completeStartupPresentation} from './startup-presentation.mjs';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
-import {createStartupScreen} from './startup-screen.mjs';
+import {openPlayer} from '../player/fixtures/main-page.mjs';
 
 const ID='texture://shared';
 const flush=async()=>{for(let i=0;i<24;i++)await Promise.resolve();};
@@ -102,45 +101,31 @@ test('Canvas asset invalidation reacquires an admitted scene image synchronously
   assert.equal(images.calls.length,1);assert.equal(images.closes(),0);assert.equal(canvas.ui.report().assets[0].state,'ready');
 });
 
-test('actual player start cannot create a late image broker after pagehide while manifests are pending',async()=>{
-  const pending=new Map(),counts={catalogs:0,brokers:0,preparations:0};
-  const context={startupAbort:new AbortController(),startupCancelled,location:{search:''},startupScreen:createStartupScreen({schedule(){}}),
-    playerProfileOptions:()=>null,projectPayload:null,uiAssetManifest:null,imageAssets:null,
-    json:url=>new Promise(resolve=>pending.set(url,resolve)),
-    createAssetCatalog(){counts.catalogs++;return {};},
-    createImageAssetBroker(){counts.brokers++;return {async prepareScene(){counts.preparations++;}};},
-  };
-  const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
-  const begin=source.indexOf('async function start(){'),end=source.indexOf('\nfunction pointer(',begin);
-  assert(begin>=0&&end>begin,'test the actual production start function');
-  vm.createContext(context);vm.runInContext(source.slice(begin,end),context);
-  const starting=context.start();assert.equal(pending.size,3);
-  context.startupAbort.abort();
+test('actual player start cannot create a late image broker after pagehide while manifests are pending',async t=>{
+  const pending=new Map(),later=path=>()=>new Promise(resolve=>pending.set(path,value=>resolve(Response.json(value))));
+  const page=await openPlayer({world:()=>({}),files:Object.fromEntries(['content/project.json','content/assets.json','content/presentation.json'].map(path=>[path,later(path)]))});
+  t.after(page.dispose);
+  assert.equal(pending.size,3);
+  page.leave();
   pending.get('content/project.json')({config:{name:'test'},scene:{entities:[]}});
   pending.get('content/assets.json')({assets:[]});pending.get('content/presentation.json')({});
-  await assert.rejects(starting,{name:'AbortError'});
-  assert.deepEqual(counts,{catalogs:0,brokers:0,preparations:0});
+  await page.settle();
+  assert.deepEqual(page.steps,[]);assert.equal(page.body.dataset.playerError,undefined,'leaving is no failure');
 });
 
-test('actual failure cleanup accepts the exported UI-disabled stub and retires the broker/backend',()=>{
-  const trace=[],retire=name=>({dispose:()=>trace.push(name)}),error=Error('intentional failure');
-  const context={errors:{fatal:value=>assert.equal(value,error)},profiler:null,performanceFeed:retire('feed'),startupAbort:new AbortController(),cursorHost:retire('cursor'),textInputs:retire('text'),
-    uiScroll:retire('scroll'),uiRenderer:null,orderedQueue:null,orderedRouter:null,publishPhysical:()=>trace.push('physical'),
-    playback:retire('playback'),uiInput:retire('input'),imageGroupHost:null,surface:{close:()=>trace.push('surface')},
-    imageAssets:retire('images'),audio:retire('audio'),backend:{close:()=>trace.push('backend')},
-    startupScreen:createStartupScreen({schedule(){}}),document:{body:{dataset:{}}},console:{error(){}}};
+test('actual failure cleanup accepts the exported UI-disabled stub and retires the broker/backend',async t=>{
   const producer=fs.readFileSync(new URL('../../crates/unone-cli/src/export/templates.rs',import.meta.url),'utf8');
   const line=producer.split(/\r?\n/).find(value=>value.includes('const disabledUiCompleted =')&&value.includes('const createCanvasUi ='));
   assert(line,'use the real exporter stub, not an invented disabled-host contract');
-  const disabled=JSON.parse(line.trim().replace(/,$/,''));
-  const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
-  const feedBegin=source.indexOf('function publishPerformanceFeed(){'),feedEnd=source.indexOf('let orderedQueue=',feedBegin);
-  assert(feedBegin>=0&&feedEnd>feedBegin,'execute the actual fenced feed consumer cleanup');
-  const begin=source.indexOf('function fail('),end=source.indexOf('\nfunction publishPhysical(',begin);
-  assert(begin>=0&&end>begin);vm.createContext(context);vm.runInContext(disabled+';uiRenderer=createCanvasUi();'+source.slice(feedBegin,feedEnd)+source.slice(begin,end),context);
-  assert.doesNotThrow(()=>context.fail(error));assert.equal(context.startupAbort.signal.aborted,true);
-  assert.equal(context.document.body.dataset.playerError,'intentional failure');assert.equal(context.startupScreen.report().state,'failed','the startup screen shows the failure');
-  assert.deepEqual(trace,['feed','playback','cursor','text','scroll','physical','input','surface','images','audio','backend']);
-  assert.equal(context.performanceFeed,null);context.disposePerformanceFeed();assert.equal(trace.filter(name=>name==='feed').length,1);
-  assert.match(context.document.body.dataset.playerError,/intentional failure/);
+  const disabled=new Function(JSON.parse(line.trim().replace(/,$/,''))+';return {createCanvasUi,loadPresentationFonts};')();
+  const page=await openPlayer({world:()=>({}),modules:{'../shared/canvas-ui.mjs':disabled},search:'?unone_performance_feed=1',
+    answer:({kind},{ticks})=>{if(kind==='tick'&&ticks===2)throw Error('intentional failure');}});
+  t.after(page.dispose);
+  await page.opened();
+  for(let i=0;i<40&&!page.body.dataset.playerError;i++){await page.time.frames(1);if(page.body.dataset.playerCompletion)page.fed=true;}
+  assert.equal(page.body.dataset.playerError,'intentional failure');
+  assert.equal(JSON.parse(page.body.dataset.playerStartup).state,'failed','the startup screen shows the failure');
+  assert.deepEqual(page.ended,['renderer','images','runtime']);
+  assert.equal(page.fed,true);assert.equal(page.body.dataset.playerCompletion,undefined,'the performance feed is withdrawn');
+  page.leave();assert.deepEqual(page.ended.filter(name=>name==='images').length,2,'leaving closes again what a failure closed, harmlessly');
 });

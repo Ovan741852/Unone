@@ -4,17 +4,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
-import {createPlaybackLifecycle} from '../player/playback-lifecycle.mjs';
-import {adoptStartupRenderer,completeStartupPresentation,startupCancelled} from './startup-presentation.mjs';
-import {assertRasterReady} from './raster-diagnostics.mjs';
 import {createStartupPresentationState} from '../renderer/startup-presentation-state.js';
 import {createRasterCapability} from '../renderer/projected-raster-capability.js';
-import {createPlayerCompletionMetrics,DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
-import {createCanvasUi} from './canvas-ui.mjs';
-import {serializedSavePayload,createSavePublication,attachSavePublication} from './save-publication.mjs';
-import {createStartupScreen} from './startup-screen.mjs';
-import {startHostData} from './page-facts.mjs';
-import {createRendererHostActions} from './host-input.js';
+import {DRAW_COMPLETED,DRAW_SKIPPED} from './player-completion.mjs';
+import {createSavePublication,attachSavePublication} from './save-publication.mjs';
+import {createSession} from '../player/session.mjs';
+import {openPlayer} from '../player/fixtures/main-page.mjs';
 
 // Run against the sealed generation, including the import.meta URLs the browser sees.
 const exported=process.env.UNONE_JOINED_EXPORT;
@@ -76,148 +71,157 @@ if(exported){
  });
 }
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-function fixture({checked=true,uiRenderer,uiSnapshot,worldOutcome=DRAW_COMPLETED,cursorOutcome=()=>DRAW_COMPLETED,cursorReady=async()=>{},restoredSave='{}',savePayload={},storageError=null}={}){
- let lost=false,id=0,draws=0,validations=0,starts=0,made=0,disposed=0;
- const frames=new Map(),logs=[],writes=[],metrics={},abort=new AbortController(),view={width:1280,height:720,dpr:1};
- let state;const cap=createRasterCapability({policy:{requested:'upper_left_checked'},profile:{version:'test',hash:'aa'},
-  validate:()=>{validations++;return {samples:919,passed:919};},onState:()=>state?.changed()});cap.ensure(view);
+/**
+ * The real player up to its first frame, over a context that can be lost; `checked` runs the renderer's real raster proof.
+ * The clocks it makes at READY only count. `world` is what Game.start publishes, `ui` the drawing of the UI,
+ * `cursorOutcome` and `cursorReady` the cursor's.
+ */
+async function startup(t,{checked=true,world={},draw,cursorOutcome=()=>DRAW_COMPLETED,cursorReady=async()=>{},saved='{}',savePayload={},publication=null,storageError=null,modules={},...options}={}){
+ let lost=false,validations=0,starts=0,made=0,state,proof,save;
+ const view={width:1280,height:720,dpr:1},writes=[],ready=()=>page.info.filter(line=>line.startsWith('UNONE_PLAYER_READY'));
+ const cap=createRasterCapability({policy:{requested:'upper_left_checked'},profile:{version:'test',hash:'aa'},validate:()=>{validations++;return {samples:919,passed:919};},onState:()=>state?.changed()});cap.ensure(view);
  const available=()=>{if(lost){cap.lost();return false;}return cap.metrics().status!=='lost';};
  state=createStartupPresentationState({available,metrics:cap.metrics,view:()=>view});
- const raster=()=>({projected:{...cap.metrics(),completed_game_draw:state.metrics()}});
- const renderer={startupPresentation:state,isPresentationAvailable:available,metrics:()=>({raster:raster()}),ready:async()=>{},dispose:()=>disposed++};
- const raf=f=>{frames.set(++id,f);return id;};
- const playerCompletion=createPlayerCompletionMetrics({now:()=>0}),ui=uiRenderer??{draw:()=>DRAW_COMPLETED,ready:async()=>{},releaseAll(){}},events=new Map();
- const canvas={addEventListener(name,fn){const list=events.get(name)??new Set();list.add(fn);events.set(name,list);},removeEventListener(name,fn){events.get(name)?.delete(fn);}};
- const context={renderer,canvas,playerCompletion,profiler:null,performanceFeed:null,metrics,serializedSavePayload,startupAbort:abort,startupCancelled,assertRasterReady,renderCount:0,orderedRouter:null,publishPhysical(){},
-  draw(at=null,start=null,inFlight=false,source='manual',budget=1000/60){draws++;context.renderCount++;const world=available()?worldOutcome:DRAW_SKIPPED.raster_unavailable;if(available()){cap.ensure(view);state.drawn();}playerCompletion.attempt();return playerCompletion.finish(world,ui.draw(context.snapshot,{width:100,height:100,dpr:1}),cursorOutcome(),0,0,source,at,start,inFlight,budget);},
-  requestAnimationFrame:raf,completeStartupPresentation:opts=>completeStartupPresentation({...opts,nextFrame:raf,cancelFrame:n=>frames.delete(n)}),
-  performance:{now:()=>0,getEntriesByType:()=>[]},window:{playerBoot:0,addEventListener(){}},URL,
-  document:{body:{dataset:{}}},console:{info:s=>logs.push(s)},startupScreen:createStartupScreen({schedule(){}}),snapshot:{world:{frame:0,...(uiSnapshot?{ui:uiSnapshot}:{})},save_payload:savePayload},
-  saved:restoredSave,key:'startup-save',localStorage:{setItem(key,text){if(storageError)throw storageError;writes.push({key,text,ready:logs.some(s=>s.startsWith('UNONE_PLAYER_READY'))});}},
-  playback:createPlaybackLifecycle({setMode:mode=>context.scheduler.setMode(mode),setInteractive(){},refreshViewport(){}}),
-  createPlaybackClocks(){made++;return {setMode(mode){assert.equal(mode,'play');starts++;}};},frozen:false,tickOnce:async()=>{},fail(){},
-  uiScroll:{cancel(){}},uiRenderer:ui,cursorHost:{ready:cursorReady},input:{releaseAll(){}},audio:null,physicalViewport:()=>[1280,720],backend:{request:async()=>{}}};
- let source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
- const persistSource=source.slice(source.indexOf('function persistSave('),source.indexOf('function draw('));
- const begin=source.indexOf('async function finishStartup(');
- if(begin>=0)source=source.slice(begin,source.indexOf('async function start(){',begin));
- else source='async function finishStartup(presentation,kind){'+source.slice(source.indexOf(' draw();await renderer.ready();'),source.indexOf('\n}\nfunction pointer'))+'\n}';
- vm.createContext(context);vm.runInContext(persistSource+source,context);
- const result={settled:false,error:null};const promise=context.finishStartup(checked?{projected_raster:'upper_left_checked'}:{},'main').then(()=>result.settled=true,e=>{result.settled=true;result.error=e;});
- return {context,frames,logs,writes,metrics,promise,result,abort,cap,counts:()=>({draws,validations,starts,made,disposed}),
-  lose(){lost=true;for(const fn of events.get('webglcontextlost')??[])fn();},restore(){lost=false;cap.restored();for(const fn of events.get('webglcontextrestored')??[])fn();},async frame(before=()=>{}){const fs=[...frames.values()];frames.clear();before();for(const f of fs)f();await flush();}};
+ const page=await openPlayer({world:()=>world,presentation:checked?{projected_raster:'upper_left_checked'}:{},
+  storage:{getItem:()=>saved,setItem(key,text){if(storageError)throw storageError;writes.push({key,text,ready:ready().length>0});}},
+  answer:({kind})=>{
+   if(kind!=='load')return undefined;
+   const value={world:{frame:0,entities:{},...world},save_payload:savePayload};
+   return publication?attachSavePublication(value,publication):value;
+  },
+  draw(value){if(!available())return DRAW_SKIPPED.raster_unavailable;cap.ensure(view);state.drawn();return draw?.(value)??DRAW_COMPLETED;},
+  renderer:()=>proof={...(checked?{startupPresentation:state}:{}),isPresentationAvailable:available,metrics:()=>({raster:{projected:{...cap.metrics(),completed_game_draw:state.metrics()}}})},
+  modules:{
+   '../shared/async-scheduler.mjs':own=>({...own,createPlaybackClocks(){made++;return {setMode(mode){if(mode==='play')starts++;}};}}),
+   '../shared/ui-cursor.mjs':own=>({...own,createUiCursorHost:()=>({update:cursorOutcome,ready:cursorReady,report:()=>({}),dispose(){}})}),
+   './save-slot.mjs':own=>({createSaveSlot:(...args)=>save=own.createSaveSlot(...args)}),
+   ...modules},...options});
+ t.after(page.dispose);
+ return {page,cap,writes,ready,get proof(){return proof;},get save(){return save;},
+  metrics:()=>JSON.parse(page.body.dataset.playerMetrics??'{}'),screen:()=>JSON.parse(page.body.dataset.playerStartup),error:()=>page.body.dataset.playerError,
+  counts:()=>({draws:page.renderers[0].frames.length,validations,starts,made,disposed:page.ended.filter(name=>name==='renderer').length}),
+  lose(){lost=true;page.canvas.emit('webglcontextlost');},restore(){lost=false;cap.restored();page.canvas.emit('webglcontextrestored');},
+  async frame(before=()=>{}){before();await page.time.frames(1);}};
 }
-test('actual production startup entry waits raw-loss event gap, redraws, then publishes exactly one READY and starts scheduler once',async()=>{
- const h=fixture();await flush();assert.equal(h.counts().draws,2);await h.frame(()=>h.lose());
- assert.equal(h.logs.filter(x=>x.startsWith('UNONE_PLAYER_READY')).length,0);assert.equal(h.counts().made,0);assert.equal(h.result.settled,false);
- h.restore();await flush();await h.frame();await h.frame();await h.promise;assert.equal(h.result.error,null);
+test('actual production startup entry waits raw-loss event gap, redraws, then publishes exactly one READY and starts scheduler once',async t=>{
+ const h=await startup(t);assert.equal(h.counts().draws,2);await h.frame(()=>h.lose());
+ assert.equal(h.ready().length,0);assert.equal(h.counts().made,0);
+ h.restore();await h.page.settle();await h.frame();await h.frame();assert.equal(h.error(),undefined);
  assert.deepEqual(h.counts(),{draws:4,validations:2,starts:1,made:1,disposed:0});
- assert.equal(h.metrics.raster.projected.completed_game_draw.context_epoch,2);assert.equal(h.metrics.startup_presentation.phase,'ready');
- assert.equal(h.logs.filter(x=>x.startsWith('UNONE_PLAYER_READY')).length,1);assert.equal(h.context.startupScreen.report().state,'ready','READY hides the startup screen');
- assert.equal(h.context.playerCompletion.snapshot().raf_diagnostics.source_counts.startup,4);assert.equal(h.context.playerCompletion.snapshot().successful_submission_raf_intervals.retained,0,'startup barriers never masquerade as scheduler RAF samples');
+ assert.equal(h.metrics().raster.projected.completed_game_draw.context_epoch,2);assert.equal(h.metrics().startup_presentation.phase,'ready');
+ assert.equal(h.ready().length,1);assert.equal(h.screen().state,'ready','READY hides the startup screen');
+ const seen=h.page.host.completion.snapshot();
+ assert.equal(seen.raf_diagnostics.source_counts.startup,4);assert.equal(seen.successful_submission_raf_intervals.retained,0,'startup barriers never masquerade as scheduler RAF samples');
 });
-test('actual production startup entry pagehide cancellation prevents late READY and scheduler creation',async()=>{
- const h=fixture();await flush();h.abort.abort();await flush();assert.equal(h.result.settled,true);await h.promise;
- assert.equal(h.result.error.name,'AbortError');assert.equal(h.counts().made,0);assert.equal(h.frames.size,0);assert.equal(h.logs.length,0);
+test('actual production startup entry pagehide cancellation prevents late READY and scheduler creation',async t=>{
+ const h=await startup(t);h.page.leave();await h.page.settle();await h.frame();
+ assert.equal(h.error(),undefined,'a start that was given up is no failure');assert.equal(h.counts().made,0);assert.equal(h.ready().length,0);
 });
-test('actual production factory assignment disposes a late resolved renderer after pagehide',async()=>{
- const source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
- const assignment=source.split('\n').find(line=>line.trimStart().startsWith('create:(instanceMemory,onSurfaceChange,current,screen,signal)=>adoptStartupRenderer('));let release,disposed=0;
- const context={host:{},imagePreloadPlan:null,adoptStartupRenderer,createRendererHostActions,input:{},renderPasses:{},createPlayerRenderer:()=>new Promise(r=>release=r),canvas:{},presentation:{},createSurfaceRenderer(){},
-  startupAbort:new AbortController(),resizeStageViewport:async()=>{},disposeRenderer:()=>disposed++,profiler:null};vm.createContext(context);
- vm.runInContext('const factory={'+assignment+'};async function construct(){return factory.create();}',context);const promise=context.construct();
- context.startupAbort.abort();release({});await assert.rejects(promise,{name:'AbortError'});assert.equal(disposed,1);assert.equal(context.renderer,undefined);
+test('actual production factory disposes a late resolved renderer after pagehide',async t=>{
+ let release,disposed=0;
+ const h=await openPlayer({world:()=>({}),modules:{'../renderer/open-surface.js':own=>({...own,createSurfaceRenderer:()=>new Promise(resolve=>{release=resolve;})})}});t.after(h.dispose);
+ h.leave();release({isPresentationAvailable:()=>true,dispose(){disposed++;}});await h.settle();
+ assert.equal(disposed,1);assert.equal(h.body.dataset.playerError,undefined);assert.equal(h.commands.filter(({kind})=>kind==='tick').length,0);
 });
-test('a package joins its page to the player through web/player/host.js, and every export is optional',async()=>{
- const source=fs.readFileSync(process.env.UNONE_STARTUP_MAIN_SOURCE??new URL('../player/main.js',import.meta.url),'utf8');
+test('a package joins its page to the player through web/player/host.js, and every export is optional',async t=>{
  const template=await import('../player/host.js');assert.deepEqual(Object.keys(template),[]);
- const take=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
- const restore=take(' document.title=project.config.name;key=','\n stageDisplay=project.config');
- const accept='function acceptSnapshot'+take('(value,{reset=false,newSession=false','if(newSession)')+'}';
- const actions='actions='+take('(host.actions??',',kind:\'three-webgl\'').replace(/,$/,'');
- for(const [host,key,save,kept,lang] of [[{},'unone-player:/g/:name',{old:1},'renderer',undefined],
-  [{saveKey:'mine',restore:async text=>JSON.stringify({...JSON.parse(text??'{}'),more:2}),actions:own=>'page+'+own,page:async()=>({lang:'ja',can:{feedback:true}}),update:o=>seen.push(o)},'mine',{more:2},'page+renderer','ja']]){
-  const seen=globalThis.seen=[],order=[];
-  const context={host,startHostData,JSON,Error,document:{},location:{pathname:'/g/'},project:{config:{name:'name'}},key:null,saved:null,actions:null,snapshot:null,seen,
-   localStorage:{getItem:k=>k==='mine'?null:'{"old":1}'},recovery:{accept:()=>order.push(seen.length)},input:{},startupAbort:new AbortController(),createRendererHostActions:()=>'renderer'};
-  vm.createContext(context);await vm.runInContext('(async()=>{'+restore+'\n'+actions+'})()',context);
-  assert.equal(context.key,key);assert.equal(JSON.stringify(context.project.restored_save),JSON.stringify(save));assert.equal(context.saved,JSON.stringify(save));assert.equal(context.actions,kept);
-  assert.equal(context.project.host_data.page.lang,lang);assert.equal(context.project.host_data.page.device,'pc');
-  vm.runInContext(accept+';acceptSnapshot({world:{observations:{score:3}}})',context);
-  assert.equal(JSON.stringify(seen),host.update?JSON.stringify([{score:3}]):"[]");assert.deepEqual(order,[seen.length],'the page hears of a state before the recovery point');
+ const seen=[],asked=[];let drawn=0;
+ const full={saveKey:'mine',restore:async text=>JSON.stringify({...JSON.parse(text??'{}'),more:2}),actions:()=>'page+renderer',page:async()=>({lang:'ja',can:{feedback:true}}),
+  update:observations=>seen.push(observations),assetUrl:asset=>'blob:'+asset.source,drawn(){drawn++;}};
+ for(const [host,key,save,lang] of [[{},'unone-player:/:page',{old:1},undefined],[full,'mine',{more:2},'ja']]){
+  let resolveAssetUrl;
+  const page=await openPlayer({world:()=>({observations:{score:3}}),assets:[{id:'texture://a',kind:'texture2d',source:'a.webp'}],
+   storage:{getItem(name){asked.push(name);return name==='mine'?null:'{"old":1}';},setItem(){}},
+   modules:{'./host.js':()=>host,'../shared/asset-encoding.js':own=>({...own,createImageAssetBroker:(catalog,options)=>{resolveAssetUrl=options.resolveAssetUrl;return own.createImageAssetBroker(catalog,options);}})}});
+  t.after(page.dispose);
+  await page.opened();await page.time.frames(3);
+  const {payload}=page.commands.find(({kind})=>kind==='load'),{options}=page.renderers[0];
+  assert.equal(asked.filter(name=>!name.endsWith(':language')).at(-1),key);assert.deepEqual(payload.restored_save,save);
+  assert.equal(payload.host_data.page.lang,lang);assert.equal(payload.host_data.page.device,'pc');
+  assert.equal(options.hostActions==='page+renderer',host===full);
+  const url=host===full?'blob:a.webp':'https://player.test/content/a.webp';
+  assert.equal(resolveAssetUrl({source:'a.webp'}),url);assert.equal(await options.loadAssetUrl({id:'texture://a',kind:'texture2d',source:'a.webp'}),url);
+  assert.equal(seen.length>0,host===full);assert.equal(drawn>0,host===full);
  }
- const where=vm.runInNewContext('host=>{'+take('const assetUrl=','\n')+'return assetUrl}',{URL,document:{baseURI:'https://site/g/'}});
- assert.equal(where({})({source:'a.webp'}),'https://site/g/content/a.webp');assert.equal(where({assetUrl:a=>'blob:'+a.source})({source:'a.webp'}),'blob:a.webp');
- assert.match(source,/resolveAssetUrl:assetUrl,/);assert.match(source,/return assetUrl\(asset\);\}\},presentation/);
- delete globalThis.seen;assert.match(source,/onRafEnd:\([^)]*\)=>\{host\.drawn\?\.\(\);/);
+ assert(seen.every(({score})=>score===3));
+ const order=[],session=createSession({host:{update:()=>order.push('page')},recovery:{accept:()=>order.push('recovery')},completion:{accept(){}},clock:{dropped:0,redraw(){}},resources:()=>null,groups:()=>null});
+ session.open({memory(){}},{publish(){}});session.accept({world:{}});
+ assert.deepEqual(order,['page','recovery'],'the page hears of a state before the recovery point');
 });
-test('actual READY commit resamples/cancels after metrics callbacks, without a later await gap',async()=>{
- const h=fixture();await flush();const original=h.context.renderer.metrics;let committing=0;
- h.context.renderer.metrics=()=>{if(h.metrics.startup_presentation?.phase==='committing'&&++committing===2)h.abort.abort();return original();};
- await h.frame();await h.promise;assert.equal(h.result.error?.name,'AbortError');assert.equal(h.counts().made,0);assert.equal(h.logs.length,0);
+test('actual READY commit resamples/cancels after metrics callbacks, without a later await gap',async t=>{
+ const h=await startup(t),original=h.proof.metrics;let committing=0;
+ h.page.renderers[0].renderer.metrics=()=>{if(h.metrics().startup_presentation?.phase==='committing'&&++committing===1)h.page.leave();return original();};
+ await h.frame();assert.equal(committing>0,true);assert.equal(h.error(),undefined);assert.equal(h.counts().made,0);assert.equal(h.ready().length,0);
 });
-test('actual ordinary and checked startup wait for delayed Canvas-only images without polling RAF or starting simulation',async()=>{
+test('actual ordinary and checked startup wait for delayed UI pictures without polling RAF or starting simulation',async t=>{
  for(const checked of [false,true]){
-  let resolve;const pending=new Promise(yes=>resolve=yes),paint=[];
-  const context={setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(){paint.push('image');}};
-  const ui=createCanvasUi({width:100,height:100,getContext:()=>context},{resolveAsset:()=>pending});
-  const h=fixture({checked,uiRenderer:ui,uiSnapshot:{children:[{kind:'image',id:'only',asset:'texture://only',rect:{x:0,y:0,width:100,height:100}}]}});
-  await flush();assert.equal(h.result.settled,false);assert.equal(h.counts().draws,1);assert.equal(h.frames.size,0,'asset wait schedules no polling RAF');
-  assert.equal(h.context.playerCompletion.snapshot().completed_draws,0);assert.equal(h.logs.length,0);assert.equal(h.counts().made,0,'no scheduler or simulation before READY');
-  resolve({width:16,height:16});await flush();assert.equal(h.counts().draws,2);assert.equal(paint.length,1);assert.equal(h.logs.length,0);
-  await h.frame();await h.promise;assert.equal(h.result.error,null);assert.equal(h.logs.filter(x=>x.startsWith('UNONE_PLAYER_READY')).length,1);assert.equal(h.counts().starts,1);assert.equal(h.context.playerCompletion.snapshot().completed_draws,2);ui.dispose();
+  let resolve;const pending=new Promise(yes=>{resolve=yes;});
+  const h=await startup(t,{checked,picture:()=>pending,assets:[{id:'texture://only',kind:'texture2d',source:'only.png'}],
+   world:{ui:{kind:'screen',id:'screen',node:'screen',children:[{kind:'image',id:'only',node:'only',asset:'texture://only',rect:{x:0,y:0,width:100,height:100}}]}}});
+  const completed=()=>h.page.host.completion.snapshot().completed_draws,frames=h.page.time.requestAnimationFrame;let asked=0;
+  globalThis.requestAnimationFrame=callback=>{asked++;return frames(callback);};
+  assert.equal(h.counts().draws,1);assert.equal(completed(),0);assert.equal(h.ready().length,0);assert.equal(h.counts().made,0,'no scheduler or simulation before READY');
+  await h.page.settle();assert.equal(asked,0,'asset wait schedules no polling RAF');
+  resolve({naturalWidth:16,naturalHeight:16,width:16,height:16});await h.page.settle();
+  assert.equal(h.counts().draws,2);assert.equal(h.ready().length,0);
+  await h.frame();assert.equal(h.error(),undefined);assert.equal(h.ready().length,1);assert.equal(h.counts().starts,1);assert.equal(completed(),2);
  }
 });
-test('startup never treats an unknown renderer outcome as a completed presentation',async()=>{
- const h=fixture({checked:false,worldOutcome:{status:'unknown'}});await flush();await h.promise;
- assert.match(h.result.error?.message??'',/PLAYER_COMPLETION_CONTRACT_MISSING/);assert.equal(h.logs.length,0);assert.equal(h.counts().made,0);assert.equal(h.frames.size,0);
+test('startup never treats an unknown renderer outcome as a completed presentation',async t=>{
+ const h=await startup(t,{checked:false,draw:()=>({status:'unknown'})});await h.page.settle();
+ assert.match(h.error(),/PLAYER_COMPLETION_CONTRACT_MISSING/);assert.equal(h.ready().length,0);assert.equal(h.counts().made,0);
 });
-test('pointer entry at the final RAF barrier cannot READY a newly required pending cursor',async()=>{
- let visible=false,loaded=false,resolve;const pending=new Promise(yes=>resolve=yes);
- const h=fixture({checked:false,cursorOutcome:()=>visible&&!loaded?DRAW_SKIPPED.cursor_assets_pending:DRAW_COMPLETED,cursorReady:()=>visible&&!loaded?pending:Promise.resolve()});
- await flush();assert.equal(h.context.playerCompletion.snapshot().completed_draws,2);
- await h.frame(()=>visible=true);assert.equal(h.logs.length,0);assert.equal(h.counts().made,0);assert.equal(h.context.playerCompletion.outcome(),DRAW_SKIPPED.cursor_assets_pending);
- await h.frame();assert.equal(h.frames.size,0,'newly required assets wait without polling');assert.equal(h.result.settled,false);
- loaded=true;resolve();await flush();for(let i=0;i<4&&!h.result.settled;i++)await h.frame();await h.promise;
- assert.equal(h.result.error,null);assert.equal(h.logs.filter(x=>x.startsWith('UNONE_PLAYER_READY')).length,1);assert.equal(h.counts().starts,1);
+test('pointer entry at the final RAF barrier cannot READY a newly required pending cursor',async t=>{
+ let visible=false,loaded=false,resolve;const pending=new Promise(yes=>{resolve=yes;});
+ const h=await startup(t,{checked:false,cursorOutcome:()=>visible&&!loaded?DRAW_SKIPPED.cursor_assets_pending:DRAW_COMPLETED,cursorReady:()=>visible&&!loaded?pending:Promise.resolve()});
+ const {completion}=h.page.host;assert.equal(completion.snapshot().completed_draws,2);
+ await h.frame(()=>{visible=true;});assert.equal(h.ready().length,0);assert.equal(h.counts().made,0);assert.equal(completion.outcome(),DRAW_SKIPPED.cursor_assets_pending);
+ await h.frame();const {draws}=h.counts();await h.frame();assert.equal(h.counts().draws,draws,'newly required assets wait without polling');assert.equal(h.ready().length,0);
+ loaded=true;resolve();await h.page.settle();for(let i=0;i<4&&!h.ready().length;i++)await h.frame();
+ assert.equal(h.error(),undefined);assert.equal(h.ready().length,1);assert.equal(h.counts().starts,1);
 });
 
-test('Game.start save changes are persisted exactly once before READY, including private encoded publications',async()=>{
+test('Game.start save changes are persisted exactly once before READY, including private encoded publications',async t=>{
  for(const checked of [false,true]){
-  const entry=createSavePublication('{"large":"'+'x'.repeat(112*1024)+'","coins":2}');
-  const h=fixture({checked,restoredSave:'{"coins":1}',savePayload:entry.value});attachSavePublication(h.context.snapshot,entry);
-  await flush();assert.equal(h.writes.length,0);assert.equal(h.logs.length,0);
-  await h.frame();await h.promise;assert.equal(h.result.error,null);
-  assert.deepEqual(h.writes,[{key:'startup-save',text:entry.text,ready:false}]);assert.equal(h.context.saved,entry.text);assert.equal(h.counts().starts,1);
-  const stringify=JSON.stringify;let saveEncodes=0;
-  try{JSON.stringify=(value,...args)=>{if(value===entry.value)saveEncodes++;return stringify(value,...args);};for(let i=0;i<120;i++)h.context.persistSave();}
+  const publication=createSavePublication('{"large":"'+'x'.repeat(112*1024)+'","coins":2}');
+  const h=await startup(t,{checked,saved:'{"coins":1}',savePayload:publication.value,publication});
+  assert.equal(h.writes.length,0);assert.equal(h.ready().length,0);
+  await h.frame();assert.equal(h.error(),undefined);
+  assert.deepEqual(h.writes,[{key:'unone-player:/:page',text:publication.text,ready:false}]);assert.deepEqual(h.save.payload,publication.value);assert.equal(h.counts().starts,1);
+  const snapshot=attachSavePublication({world:{frame:0},save_payload:publication.value},publication),stringify=JSON.stringify;let saveEncodes=0;
+  try{JSON.stringify=(value,...args)=>{if(value===publication.value)saveEncodes++;return stringify(value,...args);};for(let i=0;i<120;i++)h.save.write(snapshot);}
   finally{JSON.stringify=stringify;}
   assert.equal(saveEncodes,0,'unchanged granted publications never stringify their payload');assert.equal(h.writes.length,1,'unchanged granted publications never rewrite storage');
   for(const text of ['{"coins":9}','null']){
-   const next=createSavePublication(text);h.context.snapshot=attachSavePublication({...h.context.snapshot,save_payload:next.value},next);h.context.persistSave();h.context.persistSave();
-   assert.equal(h.writes.at(-1).text,text);assert.equal(h.context.saved,text);
+   const next=createSavePublication(text),changed=attachSavePublication({world:{frame:0},save_payload:next.value},next);h.save.write(changed);h.save.write(changed);
+   assert.equal(h.writes.at(-1).text,text);assert.deepEqual(h.save.payload,next.value);
   }
   assert.equal(h.writes.length,3,'changed and cleared payloads each write exactly once');
  }
 });
 
-test('a startup storage failure preserves the persisted marker and prevents READY/scheduler creation',async()=>{
+test('a startup storage failure preserves the persisted marker and prevents READY/scheduler creation',async t=>{
  for(const checked of [false,true]){
-  const error=Error('storage quota denied'),h=fixture({checked,restoredSave:'{"coins":1}',savePayload:{coins:2},storageError:error});
-  await flush();await h.frame();await h.promise;
-  assert.equal(h.result.error,error);assert.equal(h.context.saved,'{"coins":1}');assert.equal(h.writes.length,0);
-  assert.equal(h.logs.length,0);assert.equal(h.counts().made,0);assert.equal(h.counts().starts,0);assert.equal(h.context.startupScreen.report().state,'loading');
+  const h=await startup(t,{checked,saved:'{"coins":1}',savePayload:{coins:2},storageError:Error('storage quota denied')});
+  await h.frame();
+  assert.equal(h.error(),'storage quota denied');assert.deepEqual(h.save.payload,{coins:1});assert.equal(h.writes.length,0);
+  assert.equal(h.ready().length,0);assert.equal(h.counts().made,0);assert.equal(h.counts().starts,0);assert.equal(h.screen().state,'failed');
  }
 });
 
-test('restarting while paused persists new Game.start contents without waiting for a tick',async()=>{
- const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8'),writes=[],prepared=[];
- const context={host:{},startHostData,readSafeArea:()=>[4,0,3,0],serializedSavePayload,errors:{reset(){}},URL,document:{baseURI:'https://example.org/'},errorPolicy:null,saved:'{"coins":1}',key:'restart-save',frozen:true,snapshot:{world:{frame:0},save_payload:{coins:1}},
-  localStorage:{setItem:(key,text)=>writes.push({key,text})},canvas:{clientWidth:100,clientHeight:100},physicalViewport:()=>[100,100],stageDisplay:null,fitStage(){},json:async()=>({config:{}}),withCatalog:project=>project,uiAssetManifest:null,dataAssets:async()=>[],
-  startupAbort:new AbortController(),resizeStageViewport:async()=>{},imagePreloadPlan:null,imageGroupHost:null,imageAssets:{prepareScene:async scene=>prepared.push(scene)},
-  setPaused:async value=>{context.frozen=value;},sessionSeed:()=>'7',backend:{request:async command=>{assert.equal(prepared.length,1,'scene image preparation completes before the restarted Core load');assert.equal(command.kind,'load');assert.deepEqual(Array.from(command.payload.viewport_safe_area),[4,0,3,0]);assert.equal(command.seed,'7','restart starts a new session seed');assert.equal(command.payload.restored_save.coins,1);return{world:{frame:0},save_payload:{coins:2}};}},
-  acceptSnapshot:value=>context.snapshot=value,configurePhysical(){},orderedRouter:null,audio:null,scheduler:{resetClock(){}},draw(){}};
- const requiredSource=source.slice(source.indexOf('function assertRequiredImagePreparation('),source.indexOf('async function readImagePreloadPlan('));
- vm.createContext(context);vm.runInContext(requiredSource+source.slice(source.indexOf('function persistSave('),source.indexOf('function draw('))+source.slice(source.indexOf('async function restart(){'),source.indexOf('async function finishStartup(')),context);
- await context.restart();assert.deepEqual(writes,[{key:'restart-save',text:'{"coins":2}'}]);assert.equal(context.saved,'{"coins":2}');assert.equal(context.frozen,true);
+test('restarting while paused persists new Game.start contents without waiting for a tick',async t=>{
+ let panel=null,loads=0;const writes=[];
+ const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8').replace('const createProfileWindow=()=>null,createDeveloper=()=>null;',"import {createDeveloper} from '../developer/main.js';\nconst createProfileWindow=()=>null;");
+ const page=await openPlayer({world:()=>({}),source,storage:{getItem:()=>'{"coins":1}',setItem:(key,text)=>writes.push({key,text})},
+  modules:{'../developer/main.js':()=>({createDeveloper:()=>({connect:tools=>{panel=tools;},failed(){}})})},
+  answer:({kind},{steps})=>{if(kind==='load'){steps.push('load');return {world:{frame:0,entities:{}},save_payload:{coins:++loads}};}}});
+ t.after(page.dispose);
+ await page.opened();assert.deepEqual(writes,[]);
+ await panel.setPaused(true);page.window.getComputedStyle=()=>({paddingLeft:'40px',paddingTop:'0px',paddingRight:'30px',paddingBottom:'0px'});
+ page.steps.length=0;await panel.restart();
+ assert.deepEqual(page.steps,['prepare','load'],'scene image preparation completes before the restarted Core load');
+ const [first,again]=page.commands.filter(({kind})=>kind==='load');
+ assert.deepEqual([...again.payload.viewport_safe_area],[4,0,3,0]);assert.equal(again.payload.restored_save.coins,1);
+ assert.notEqual(again.seed,undefined);assert.notEqual(again.seed,first.seed,'restart starts a new session seed');
+ assert.deepEqual(writes,[{key:'unone-player:/:page',text:'{"coins":2}'}]);assert.equal(panel.getPaused(),true);
 });

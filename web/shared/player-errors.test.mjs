@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 import {playerErrorPolicy,createRecoveryReporter} from './player-errors.mjs';
+import {createSession} from '../player/session.mjs';
+import {openPlayer} from '../player/fixtures/main-page.mjs';
 
 const RELEASE={ui_capacity:'keep_previous',script_errors:'continue',max_consecutive_script_errors:60};
 const STRICT={ui_capacity:'fail',script_errors:'fail',max_consecutive_script_errors:60};
@@ -71,20 +72,18 @@ test('a restarted session counts from zero again and dispose removes the notice'
 
 // The actual player: every accepted snapshot passes through the reporter, and
 // the load payload carries the resolved policy before Game.start runs.
-const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
 test('actual player hands every accepted world to the reporter',()=>{
- const line=source.split('\n').find(text=>text.startsWith('function acceptSnapshot('));assert(line,'acceptSnapshot missing');
- const seen=[];const context={host:{},snapshot:undefined,recovery:{accept:world=>seen.push(world)},resourceHost:null,resourcePlan:undefined,imageGroupHost:null,renderWorld:{publish(){}},scheduler:null,backend:{memory(){}},
-  playerCompletion:{accept(){}}};
- vm.createContext(context);vm.runInContext(line+';globalThis.acceptSnapshot=acceptSnapshot;',context);
- const value={world:{frame:3,recovered_errors:{ui_rejections:1}}};context.acceptSnapshot(value);
- assert.deepEqual(seen,[value.world]);assert.throws(()=>context.acceptSnapshot({}),/HOST_SNAPSHOT_INVALID/);assert.equal(seen.length,1);
+ const seen=[],session=createSession({host:{},recovery:{accept:world=>seen.push(world)},completion:{accept(){}},clock:{dropped:0,redraw(){}},resources:()=>null,groups:()=>null});
+ session.open({memory(){}},{publish(){}});
+ const value={world:{frame:3,recovered_errors:{ui_rejections:1}}};session.accept(value);
+ assert.deepEqual(seen,[value.world]);assert.throws(()=>session.accept({}),/HOST_SNAPSHOT_INVALID/);assert.equal(seen.length,1);
 });
-test('actual player sends the resolved policy in both load payloads',()=>{
- const start=source.slice(source.indexOf('async function start(){'),source.indexOf('function pointer('));
- const resolve=start.indexOf('errorPolicy=playerErrorPolicy(presentation,location.search)'),attach=start.indexOf('if(errorPolicy)project.error_policy=errorPolicy;'),load=start.indexOf("backend.request({kind:'load',payload:project");
- assert(resolve>=0&&attach>resolve&&load>attach,'start() resolves the policy, then attaches it before loading');
- const restart=source.slice(source.indexOf('async function restart(){'),source.indexOf('async function finishStartup('));
- const again=restart.indexOf('if(errorPolicy)projectPayload.error_policy=errorPolicy;'),reload=restart.indexOf("backend.request({kind:'load',payload:projectPayload");
- assert(again>=0&&reload>again,'restart() keeps the same policy');
+test('actual player sends the resolved policy in both load payloads',async t=>{
+ let panel=null;
+ const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8').replace('const createProfileWindow=()=>null,createDeveloper=()=>null;',"import {createDeveloper} from '../developer/main.js';\nconst createProfileWindow=()=>null;");
+ const page=await openPlayer({world:()=>({}),source,presentation:{error_policy:{script_errors:'continue'}},modules:{'../developer/main.js':()=>({createDeveloper:()=>({connect:tools=>{panel=tools;},failed(){}})})}});
+ t.after(page.dispose);
+ await page.opened();await panel.restart();
+ const loads=page.commands.filter(command=>command.kind==='load');
+ assert.equal(loads.length,2);for(const load of loads)assert.equal(load.payload.error_policy?.script_errors,'continue');
 });

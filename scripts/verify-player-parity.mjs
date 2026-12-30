@@ -31,8 +31,8 @@ try {
   if([manifest.preview_tools,hasDeveloperABI,hasPanel,hasHostProfiler].some(v=>v!==values.development))
     throw new Error('PLAYER_VARIANT_ISOLATION_FAILED: manifest, actual WASM ABI and shipped tools must match development mode');
   const playerScript=readFileSync(join(output,'web/player/main.js'),'utf8');
-  if(/\/\* PROFILE_/.test(playerScript)||(!values.development&&/profileWindow|unoneDeveloper/.test(playerScript)))
-    throw new Error('PLAYER_PROFILE_TEMPLATE_FAILED: unresolved instrumentation or production tool references');
+  if(/developer\/main\.js|profile-window\.js/.test(playerScript)!==values.development)
+    throw new Error('PLAYER_PROFILE_TEMPLATE_FAILED: a development player loads its tools and a production player names none');
   const verifyArgs=[join(toolRoot,'scripts/verify-host-parity.mjs'),'--source-root',root,'--cli',cli,'--fixture',fixture,'--export',output];
   if(values.development&&!values.fixture)verifyArgs.push('--exercise-tools');
   const good=run(process.execPath,verifyArgs);

@@ -1,26 +1,18 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import fs from 'node:fs';
-import {createOrderedPhysicalRouter} from './ordered-physical-router.mjs';import {createOrderedPhysicalQueue} from './ordered-physical-queue.mjs';
-import {createUiPointerRouter} from './canvas-ui.mjs';import {createHostInput} from './host-input.js';import {createLegacyPointerRouting,routeBrowserPointer,routeBrowserKey} from './player-input.js';
-const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
-class Target{
- events=new Map();addEventListener(k,f){this.events.set(k,[...this.events.get(k)??[],f]);}removeEventListener(k,f){this.events.set(k,(this.events.get(k)??[]).filter(x=>x!==f));}
- emit(type,patch={}){this.onEmit?.(type);const e={type,target:this,preventDefault(){},stopPropagation(){},...patch};for(const fn of [...this.events.get(type)??[]])fn(e);}
-}
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {createUiPointerRouter} from './canvas-ui.mjs';
+import {openControls,Target} from '../player/fixtures/controls.mjs';
 function fixture(slider=false,{initialFocus=true,focusCallSucceeds=false,synchronousWindowFocus=false,activate=true}={}){
- const canvas=new Target(),win=new Target(),doc=new Target();let actualFocus=initialFocus,focusCalls=0;doc.hidden=false;doc.hasFocus=()=>actualFocus;let clock=0,captureThrows=false;
+ const canvas=new Target(),win=new Target(),doc=new Target();let actualFocus=initialFocus,focusCalls=0;doc.hidden=false;doc.hasFocus=()=>actualFocus;let clock=0,captureThrows=false,h=null;
+ performance.now=()=>(++clock+.5)/1000; // The queue counts whole microseconds.
  const entryTrace=[];for(const [name,target]of [['canvas',canvas],['window',win],['document',doc]])target.onEmit=type=>entryTrace.push({target:name,type,has_focus:actualFocus});
  Object.assign(canvas,{width:200,height:100,getBoundingClientRect:()=>({left:0,top:0,width:200,height:100}),focus:()=>{focusCalls++;if(focusCallSucceeds)actualFocus=true;if(synchronousWindowFocus)win.emit('focus');doc.emit('focusin',{target:canvas});},
-  setPointerCapture:id=>{if(captureThrows)throw Error('capture denied');canvas.emit('gotpointercapture',{pointerId:id});}});
- const input=createHostInput(),actions=[],sliders=[],ui=createUiPointerRouter({onAction:e=>{actions.push(e);input.queueActionTransition(e.action,e.phase==='down');},onSlider:e=>{sliders.push(e);input.queueSliderInteraction(e);}});
+  setPointerCapture:id=>{if(captureThrows)throw Error('capture denied');canvas.emit('gotpointercapture',{pointerId:id});},hasPointerCapture:()=>false,releasePointerCapture(){}});
+ const actions=[],sliders=[],ui=createUiPointerRouter({onAction:e=>{actions.push(e);h.input.queueActionTransition(e.action,e.phase==='down');},onSlider:e=>{sliders.push(e);h.input.queueSliderInteraction(e);}});
  const rect={x:0,y:50,width:50,height:50},node=slider?{kind:'slider',id:'gain',rect,drag:{axis:'horizontal',reverse:false,enabled:true,track_rect:rect,hit_rect:rect}}:{kind:'button',id:'button',text:'button',action:'UI',rect};
  const tree=children=>({kind:'screen',id:'screen',node:'screen',children});ui.setTree(tree([node]));
- const errors=[],context={canvas,screenSize:()=>canvas,input,orderedQueue:null,orderedRouter:null,orderedEpoch:0,physicalProfile:'ordered_physical_v1',snapshot:{},hasWorldPointer:false,audio:null,
-  uiInput:Object.assign(ui,{view:{}}),textInputs:{setExternalInput(){},suspend(){},routeKey:()=>false,pointer:()=>false},uiScroll:{cancel(){},setExternalInput(){},pointer:()=>false,routeKey:()=>false,routeWheel:()=>false},createLegacyPointerRouting,routeBrowserPointer,routeBrowserKey,createOrderedPhysicalQueue,
-  createOrderedPhysicalRouter:options=>createOrderedPhysicalRouter({...options,window:win,document:doc,nowUs:()=>++clock}),publishPhysical(){},fail:e=>errors.push(e),worldFromPointer:(_,e)=>({x:e.clientX,y:e.clientY})};
- vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function pointer(event,down,kind){'),source.indexOf("canvas.addEventListener('pointerdown'")),context);
- vm.runInContext(source.slice(source.indexOf('function configurePhysical(){'),source.indexOf('async function json(')),context);context.configurePhysical();if(activate)context.orderedRouter.activate();
+ h=openControls({canvas,window:win,document:doc,hits:ui,profile:'ordered_physical_v1'});if(activate)h.controls.activate();
  const pointer=(phase,patch={})=>canvas.emit('pointer'+phase,{pointerId:-17,pointerType:'mouse',button:0,buttons:1,clientX:25,clientY:25,...patch});
- return{context,canvas,doc,win,input,ui,node,tree,actions,sliders,errors,pointer,entryTrace,setFocus:value=>actualFocus=value,focusCalls:()=>focusCalls,denyCapture:()=>captureThrows=true,rows:()=>context.orderedQueue.lease().events};
+ return{...h,canvas,doc,win,ui,scroll:h.ui.scroll,node,tree,actions,sliders,pointer,entryTrace,setFocus:value=>actualFocus=value,focusCalls:()=>focusCalls,denyCapture:()=>captureThrows=true};
 }
 test('actual configured entry and real UI controller retain engine ownership across chord/outside/layout removal/disabled',()=>{
  for(const slider of [false,true]){
@@ -41,7 +33,7 @@ test('actual configured entry re-focuses canvas without losing first down and su
 });
 test('actual configured capture exception cancels UI and retains diagnostic reset before terminal shutdown',()=>{
  const h=fixture();h.denyCapture();h.pointer('down');assert.equal(h.errors.length,1);
- const report=h.context.orderedQueue.report();assert.match(report.fault,/capture denied/);assert.equal(report.last_pending.kind,'reset');assert.equal(report.last_pending.reason,'pointer_cancel');
+ const report=h.report();assert.match(report.fault,/capture denied/);assert.equal(report.last_pending.kind,'reset');assert.equal(report.last_pending.reason,'pointer_cancel');
  assert.equal(h.ui.capturedPointers.length,0);assert.equal(h.input.consumeFrame().pointer.down,false);
 });
 test('UI primary release inside a middle-button chord ends the existing UI stream at that edge',()=>{
@@ -78,7 +70,7 @@ test('orphan up and held move are host-owned while normal hover and the next fre
 test('focus acquisition never bypasses pause, hidden, readiness or disposal barriers',()=>{
  for(const gate of ['pause','hidden','disposed','not_ready']){
   const h=fixture(false,{initialFocus:false,focusCallSucceeds:true,activate:gate!=='not_ready'});
-  if(gate==='pause')h.context.orderedRouter.setPaused(true);else if(gate==='hidden')h.doc.hidden=true;else h.context.orderedRouter.dispose();
+  if(gate==='pause')h.controls.setPaused(true);else if(gate==='hidden')h.doc.hidden=true;else h.controls.dispose();
   h.pointer('down',{clientX:180});assert.equal(h.focusCalls(),0);assert.equal(h.input.pendingPointerFrames.length,0);
  }
 });
@@ -92,7 +84,7 @@ test('keyup without an admitted start stays host-owned after focus; real down/up
 test('UI key owner survives reset while prior game keys become host-owned without synthetic releases',()=>{
  const key={code:'ArrowDown',location:0,repeat:false,isComposing:false};
  for(const owner of ['engine_ui','game']){
-  const h=fixture();h.context.uiScroll.routeKey=()=>owner==='engine_ui';h.win.emit('keydown',key);h.win.emit('blur');h.win.emit('focus');h.win.emit('keyup',key);
+  const h=fixture();h.scroll.routeKey=()=>owner==='engine_ui';h.win.emit('keydown',key);h.win.emit('blur');h.win.emit('focus');h.win.emit('keyup',key);
   const rows=h.rows();assert.deepEqual(rows.filter(e=>e.kind==='key').map(e=>[e.state,e.route]),[['down',owner],['up',owner==='engine_ui'?'engine_ui':'host_ui']]);
   assert.equal(rows.filter(e=>e.kind==='reset'&&e.reason==='blur').length,1);
  }

@@ -48,7 +48,7 @@ try {
   }
   const inventory=JSON.parse(readFileSync(join(output,'export.json'),'utf8'));
   for(const unwanted of ['web/shared/audio-playback.js','web/shared/ui-tree.js','web/renderer/particles.js','web/renderer/particle-overlay.js','web/renderer/effekseer.js'])if(inventory.files.some(f=>f.path===unwanted))throw new Error(`Disabled host module packaged: ${unwanted}`);
-  const player=readFileSync(join(output,'web/player/main.js'),'utf8');
+  const player=inventory.files.filter(f=>f.path.startsWith('web/player/')).map(f=>readFileSync(join(output,f.path),'utf8')).join('\n');
   if(player.includes('localStorage.'))throw new Error('Disabled save touches storage');
   // Every relative static import must resolve inside the actual export.
   for(const file of inventory.files.filter(f=>f.path.endsWith('.js')&&!f.path.includes('/vendor/')&&!f.path.startsWith('runtime/'))){

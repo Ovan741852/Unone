@@ -110,7 +110,21 @@ pub(crate) const KTX2_FILES: &[&str] = &[
 
 pub(crate) const WEB_FILES: &[&str] = &[
     "player/main.js",
+    "player/content.mjs",
+    "player/controls.mjs",
+    "player/first-frame.mjs",
+    "player/frames.mjs",
+    "player/image-plan.mjs",
+    "player/launch.mjs",
+    "player/performance.mjs",
     "player/playback-lifecycle.mjs",
+    "player/profile.mjs",
+    "player/save-slot.mjs",
+    "player/screen.mjs",
+    "player/session.mjs",
+    "player/stage.mjs",
+    "player/ticks.mjs",
+    "player/ui-hosts.mjs",
     "player/render-world.mjs",
     "player/render-surface.mjs",
     "shared/ui-input.mjs",
@@ -264,6 +278,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
 /// Template modules that only serve a disabled system, an uncompiled one, or development.
 pub(super) fn template_unused(path: &str, settings: &unone_engine::SystemSettings, compiled: &[Value], development: bool) -> bool {
     (path == "shared/profile-window.js" && !development)
+        || (path == "player/save-slot.mjs" && !settings.is_enabled("save"))
         || (path == "shared/audio-playback.js" && !settings.is_enabled("audio"))
         || (path == "shared/ui-tree.js" && !settings.is_enabled("ui"))
         || (path == "shared/canvas-ui.mjs" && !settings.is_enabled("ui"))
@@ -313,8 +328,7 @@ pub(super) fn patch_renderer_template(bytes: Vec<u8>, settings: &unone_engine::S
     Ok(text.into_bytes())
 }
 
-/// Stubs the player's imports of disabled systems and fills its profiling and
-/// developer hooks for this variant.
+/// Stubs the player's imports of disabled systems, and gives a development player its tools.
 pub(super) fn patch_player_template(
     bytes: Vec<u8>,
     settings: &unone_engine::SystemSettings,
@@ -347,17 +361,18 @@ pub(super) fn patch_player_template(
     if !settings.is_enabled("save") {
         text = replace_required(
             text,
-            "const next=serializedSavePayload(snapshot);if(next!==saved){localStorage.setItem(key,next);saved=next;}",
-            "",
-        )?;
-        text = replace_required(
-            text,
-            "try{saved=localStorage.getItem(key);if(host.restore)saved=await host.restore(saved);project.restored_save=JSON.parse(saved??'null');}catch(error){throw new Error(`SAVE_READ_FAILED: ${error.message}`);}",
-            "project.restored_save=null;",
+            "import {createSaveSlot} from './save-slot.mjs';",
+            "const createSaveSlot = () => ({read:async()=>{},payload:null,write(){}});",
         )?;
     }
-    text = fill_profile_markers(text, development)?;
-    Ok(fill_developer_markers(text, development).into_bytes())
+    if development {
+        text = replace_required(
+            text,
+            "const createProfileWindow=()=>null,createDeveloper=()=>null;",
+            "import {createProfileWindow} from '../shared/profile-window.js';\nimport {createDeveloper} from '../developer/main.js';",
+        )?;
+    }
+    Ok(text.into_bytes())
 }
 
 fn stub_player_ui(text: String) -> Result<String> {
@@ -382,37 +397,4 @@ fn stub_player_ui(text: String) -> Result<String> {
         "const createUiScrollHost = () => ({draw:s=>s,pointer:()=>false,routeKey:()=>false,routeWheel:()=>false,setExternalInput(){},cancel(){},dispose(){}});",
     )?;
     replace_required(text, "import {createUiFollow} from '../shared/ui-follow.mjs';", "const createUiFollow = () => ({resolve:s=>s});")
-}
-
-/// Development players get the profile window's code at each marker; production players get nothing there.
-fn fill_profile_markers(mut text: String, development: bool) -> Result<String> {
-    for (marker, code) in [
-        ("/* PROFILE_IMPORT */", "import {createProfileWindow} from '../shared/profile-window.js';"),
-        ("/* PROFILE_INIT */", "const profileWindow=createProfileWindow();"),
-        (
-            "/* PROFILE_FRAME */",
-            "profileWindow.frame(renderMs,{start_ms:began,frame:snapshot.world?.frame??snapshot.frame,paused:frozen});",
-        ),
-        ("/* PROFILE_INPUT */", "const inputEnd=performance.now();"),
-        ("/* PROFILE_TICK_END */", "const tickEnd=performance.now();"),
-        ("/* PROFILE_TICK */", ""),
-        (
-            "/* PROFILE_POST_TICK */",
-            "const postEnd=performance.now();profileWindow.tick({frame:snapshot.world?.frame??snapshot.frame,start_ms:began,end_ms:postEnd,input_ms:inputEnd-began,wasm_tick_publish_ms:tickEnd-inputEnd,decode_ms:decodeEnd-tickEnd,post_tick_ms:postEnd-decodeEnd});",
-        ),
-        ("/* PROFILE_WAKE */", "onWake:span=>profileWindow.wake(span),"),
-        ("/* PROFILE_ERROR */", "profileWindow.stop({dropped_steps:scheduler?.totalDroppedSteps??0});"),
-    ] {
-        text = replace_required(text, marker, if development { code } else { "" })?;
-    }
-    Ok(text)
-}
-
-/// Development players connect the developer panel at its markers; production players drop the markers.
-fn fill_developer_markers(text: String, development: bool) -> String {
-    if development {
-        text.replace("/* DEVELOPER_IMPORT */", "import {createDeveloper} from '../developer/main.js';\nconst developer=createDeveloper();").replace("/* DEVELOPER_FAIL */", "developer.failed(error,snapshot?.world?.frame??null);").replace("/* DEVELOPER_CONNECT */", "developer.connect({profileWindow,getSnapshot:()=>snapshot,acceptSnapshot,coreRequest,setTransport,restart,backendReport:()=>backend.report(),getStats:()=>({...lastStats,dropped_steps:scheduler?.totalDroppedSteps??0}),getBoot:()=>metrics,draw,getRendererImages:()=>renderer.images?.()??null,getImageFit:()=>renderer.imageFit??null,getUiReport:()=>uiRenderer.report(),tick:tickOnce,releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>renderer.setBloom(value),queueInput:frame=>{manualInput=frame;}});")
-    } else {
-        text.replace("/* DEVELOPER_IMPORT */", "").replace("/* DEVELOPER_FAIL */", "").replace("/* DEVELOPER_CONNECT */", "")
-    }
 }

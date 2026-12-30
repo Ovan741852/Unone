@@ -26,13 +26,13 @@ test('a focused text field that closes, is disabled or appears focused lets the 
   page.state.world={camera:camera(),ui:screen(...children)};const before=page.ticks;await page.time.frames(4);
   assert.equal(page.body.dataset.playerError,undefined);assert.ok(page.ticks>before+2);
  }
- assert.equal(page.host.textInputs.report().fields,0);assert.deepEqual(page.errors,[]);
+ assert.equal(page.host.ui.text.report().fields,0);assert.deepEqual(page.errors,[]);
 });
 
 test('a first screen with a focused text field opens',async t=>{
  const page=await openPlayer({world:()=>({camera:camera(),ui:screen(field({focused:true}))})});t.after(page.dispose);
  await page.opened();await page.time.frames(4);
- assert.equal(page.host.playback.canPlay,true);assert.equal(page.host.textInputs.report().focused,'name');
+ assert.equal(page.host.playback.canPlay,true);assert.equal(page.host.ui.text.report().focused,'name');
 });
 
 test('scrolling asks the clock for a frame instead of drawing at once, in play and while paused',async t=>{
@@ -42,7 +42,7 @@ test('scrolling asks the clock for a frame instead of drawing at once, in play a
   if(paused){page.window.emit('unone-host-pause');await page.time.frames(5);}
   const before=drawn();wheel();assert.equal(drawn(),before,'no draw outside the display');
   await page.time.frames(1);assert.equal(drawn(),before+1);
-  assert.equal(page.host.uiInput.hitTest(30,25)?.nodeId,paused?'far':'list','the row comes into view with the second step');
+  assert.equal(page.host.ui.hits.hitTest(30,25)?.nodeId,paused?'far':'list','the row comes into view with the second step');
  }
 });
 
@@ -53,7 +53,7 @@ test('while a picture loads or has failed, buttons and pointer belong to the scr
   assert.deepEqual(await tapped(page),['buy_old']);
   page.state.world={camera:camera(7),ui:screen(picture('art',name),button('close','close_new'))};await page.time.frames(6);
   assert.deepEqual(await tapped(page),['close_new'],name);
-  assert.equal(page.host.uiInput.view.world.camera.position.x,7,name);
+  assert.equal(page.host.ui.hits.view.world.camera.position.x,7,name);
   page.dispose();
  }
 });
@@ -63,10 +63,10 @@ test('a world picture that is missing blocks no button either; a frame that was 
  const page=await play(t,{camera:camera(),ui:screen(button('old','old'))},{draw:()=>answer});
  for(const reason of ['raster_unavailable','raster_validation','frame_resources_pending','frame_pass_incomplete']){
   answer=DRAW_SKIPPED[reason];page.state.world={camera:camera(3),ui:screen(button('new','new'))};await page.time.frames(3);
-  assert.deepEqual(await tapped(page),['old'],reason);assert.equal(page.host.uiInput.view.world.camera.position.x,0,reason);
+  assert.deepEqual(await tapped(page),['old'],reason);assert.equal(page.host.ui.hits.view.world.camera.position.x,0,reason);
  }
  answer=DRAW_SKIPPED.world_assets_pending;await page.time.frames(3);
- assert.deepEqual(await tapped(page),['new']);assert.equal(page.host.uiInput.view.world.camera.position.x,3);
+ assert.deepEqual(await tapped(page),['new']);assert.equal(page.host.ui.hits.view.world.camera.position.x,3);
 });
 
 test('a fast display draws a publication once, and again only for what can change it',async t=>{
@@ -93,10 +93,10 @@ test('while the UI pass keeps its old picture, its old buttons stay',async t=>{
  let held=0;
  for(let i=0;i<30;i++){
   await page.time.frames(1);
-  if(page.host.uiInput.hitTest(65,65))break;
-  held++;assert.equal(page.host.uiInput.hitTest(50,45)?.nodeId,'old');assert.equal(page.host.uiInput.view.world.camera.position.x,0);
+  if(page.host.ui.hits.hitTest(65,65))break;
+  held++;assert.equal(page.host.ui.hits.hitTest(50,45)?.nodeId,'old');assert.equal(page.host.ui.hits.view.world.camera.position.x,0);
  }
- assert.ok(held>5,`held ${held}`);assert.equal(page.host.uiInput.hitTest(65,65).nodeId,'new');assert.equal(page.host.uiInput.view.world.camera.position.x,3);
+ assert.ok(held>5,`held ${held}`);assert.equal(page.host.ui.hits.hitTest(65,65).nodeId,'new');assert.equal(page.host.ui.hits.view.world.camera.position.x,3);
  assert.ok(page.host.completion.snapshot().skip_counts.ui_held>5);
 });
 

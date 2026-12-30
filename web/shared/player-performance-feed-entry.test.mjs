@@ -1,30 +1,27 @@
-// Exercise the real player's small consumer boundary, without emulating its VM,
+// Exercise the real player's small consumer boundary (web/player/performance.mjs), without its VM,
 // scheduler or renderer. Diagnostic-only failures must not escape that boundary.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
+import {createPlayerCompletionMetrics} from './player-completion.mjs';
+import {createPlayerPerformance} from '../player/performance.mjs';
 
-const source=fs.readFileSync(new URL('../player/main.js',import.meta.url),'utf8');
-const start=source.indexOf('function publishPerformanceFeed(){'),end=source.indexOf('let orderedQueue=',start);
-assert(start>=0&&end>start,'Player performance-feed consumer boundary missing');
-const boundary=source.slice(start,end);
-function consumer(feed,dataset){
- return vm.runInNewContext('let performanceFeed=feed;'+boundary+';({publish:publishPerformanceFeed,dispose:disposePerformanceFeed,active:()=>performanceFeed!==null})',
-  {feed,document:{body:{dataset}}});
+/** The player's performance report with the feed asked for, over `dataset` as the page's own. */
+function consumer(dataset,completion=createPlayerCompletionMetrics({now:()=>10})){
+ for(const [key,value] of Object.entries({window:{},location:{search:'?unone_performance_feed=1'},document:{body:{dataset}}}))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+ return createPlayerPerformance({completion,run:()=>({droppedSteps:null,paused:false,backend:'main'}),parts:()=>({}),owners:()=>({})});
 }
 test('a failed publication and failed diagnostic error sink cannot escape into RAF handling',()=>{
- let reads=0,disposals=0,reports=0;
+ let reads=0,reports=0;
  const dataset={};Object.defineProperty(dataset,'playerCompletionFeedError',{set(){reports++;throw Error('DOM sink failed');}});
- const c=consumer({publish(){reads++;throw Error('snapshot failed');},dispose(){disposals++;throw Error('DOM deletion failed');}},dataset);
- assert.doesNotThrow(()=>c.publish());assert.equal(c.active(),false);
- assert.equal(reads,1);assert.equal(disposals,1);assert.equal(reports,2);
- assert.doesNotThrow(()=>c.publish());assert.doesNotThrow(()=>c.dispose());assert.equal(reads,1);assert.equal(disposals,1);
+ const c=consumer(dataset,{snapshot(){reads++;throw Error('snapshot failed');}});
+ assert.doesNotThrow(()=>c.publish());assert.equal(reads,1);assert.equal(reports,1);
+ assert.doesNotThrow(()=>c.publish());assert.doesNotThrow(()=>c.dispose());assert.equal(reads,1,'a feed that failed once is over');
 });
 test('teardown releases the feed before deletion errors and leaves other cleanup runnable',()=>{
- let disposals=0,remainingCleanup=false;
- const dataset={},c=consumer({publish(){},dispose(){disposals++;throw Error('cannot delete report');}},dataset);
- assert.doesNotThrow(()=>{c.dispose();remainingCleanup=true;});
- assert.equal(remainingCleanup,true);assert.equal(c.active(),false);assert.equal(disposals,1);
- assert.equal(dataset.playerCompletionFeedError,'cannot delete report');c.dispose();assert.equal(disposals,1);
+ let deletions=0,remainingCleanup=false;
+ const dataset=new Proxy({},{deleteProperty(){deletions++;throw Error('cannot delete report');}}),c=consumer(dataset);
+ c.publish();assert(dataset.playerCompletion,'the feed is on the page');
+ assert.doesNotThrow(()=>{c.stopFeed();remainingCleanup=true;});
+ assert.equal(remainingCleanup,true);assert.equal(deletions,1);
+ assert.equal(dataset.playerCompletionFeedError,'cannot delete report');c.stopFeed();assert.equal(deletions,1);
 });

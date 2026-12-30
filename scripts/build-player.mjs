@@ -61,12 +61,14 @@ for(const path of ['shared/runtime-worker.js','shared/job-worker.js'])
 const common=['shared/renderer-contract.mjs','shared/presentation-policy.mjs','shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projected-frame-material.mjs',
  'shared/picture-list.mjs','shared/projected-geometry.js','shared/heightfields.js','renderer/mesh.js','renderer/texture-cache-policy.js',
  'renderer/ui-text-atlas-policy.js','renderer/projected-frame-policy.js','renderer/projected-raster-policy.js'];
-// The CLI already applied its ordinary disabled-system stubs. Share the
-// unconditional imports, including the UI only for a player that enables it.
+// The CLI already applied its ordinary disabled-system stubs. Share what the
+// player's own modules import, including the UI only for a player that enables it.
 const libraries=[0,1].map(ui=>{
- const paths=new Set(common);
- for(const [,path] of read('player/main-'+ui+'.js').matchAll(/^import .*?from ['"]\.\.\/([^'"]+)/gm))
-  if(path!==core)paths.add(path);
+ const paths=new Set(common),own=['player/main-'+ui+'.js'];
+ for(const file of own)for(const [,above,path] of read(file).matchAll(/^import .*?from ['"](\.\.?\/)([^'"]+)/gm)){
+  if(above==='../'){if(path!==core)paths.add(path);}
+  else if(!own.includes('player/'+path)&&!external.includes('player/'+path))own.push('player/'+path);
+ }
  if(ui)for(const file of ['ui-geometry','ui-presentation','ui-image-batch','published-nodes'])paths.add('shared/'+file+'.mjs');
  return library('common-'+ui,[...paths]);
 });

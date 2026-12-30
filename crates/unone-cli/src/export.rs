@@ -932,14 +932,22 @@ mod tests {
                     "always-imported host dependency {name} survives the UI-disabled export"
                 );
             }
-            let player = fs::read_to_string(output.join("web/player/main.js")).unwrap();
+            let player = fs::read_dir(output.join("web/player"))
+                .unwrap()
+                .map(|file| fs::read_to_string(file.unwrap().path()).unwrap())
+                .collect::<String>();
             assert_eq!(player.contains("localStorage.setItem"), !minimal, "a save-disabled export neither persists nor restores saves");
             if minimal {
                 let start = player.find("const createCanvasUi = () => ({").expect("the UI has a stand-in");
                 let stand_in = player[start..].split("const loadPresentationFonts").next().unwrap();
-                for call in player.split("uiRenderer.").skip(1) {
-                    let name: String = call.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-                    assert!(stand_in.contains(&name), "the player calls uiRenderer.{name}, which the disabled UI does not have");
+                let calls: Vec<String> = [" tree.", "(tree.", "ui.tree."]
+                    .iter()
+                    .flat_map(|owner| player.split(owner).skip(1))
+                    .map(|call| call.chars().take_while(|c| c.is_ascii_alphanumeric()).collect())
+                    .collect();
+                assert!(calls.iter().any(|name| name == "setDeferredFonts") && calls.iter().any(|name| name == "draw"), "{calls:?}");
+                for name in calls {
+                    assert!(stand_in.contains(&name), "the player calls ui.tree.{name}, which the disabled UI does not have");
                 }
             }
             let renderer = fs::read_to_string(output.join("web/renderer/three.js")).unwrap();
