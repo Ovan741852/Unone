@@ -3,8 +3,6 @@
 // webglcontextlost arrived only after the next program link failed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 import * as THREE from '../vendor/three/three.module.js';
 import {createLinkLossGuard,isSuspectedContextLoss,suspectedContextLoss,LINK_LOSS_WAIT_MS} from './link-loss.js';
 import {createShaderMaterials} from './shader-materials.js';
@@ -14,11 +12,7 @@ import {createRasterCapability} from './projected-raster-capability.js';
 import {createTextureCachePolicy} from './texture-cache-policy.js';
 import {createAssetCatalog,createImageAssetBroker} from '../shared/asset-encoding.js';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
-
-const source=fs.readFileSync(new URL('./three.js',import.meta.url),'utf8');
-function between(start,end){const a=source.indexOf(start),b=source.indexOf(end,a);assert(a>=0&&b>a,`three.js section ${start}`);return source.slice(a,b);}
-// The actual production availability check and draw wrapper.
-const production=between('  function rasterAvailable(',"  canvas.addEventListener('webglcontextlost',rasterLost)")+between('  function drawOrSkip(','\n  return {');
+import {openRenderer} from './fixtures/webgl.mjs';
 
 function clock(){
  let now=0,next=1;const timers=new Map();
@@ -38,70 +32,60 @@ function threeProgram(renderer,gl,linked){
  return {glProgram,getUniforms(){if(cached===undefined){if(renderer.debug.checkShaderErrors&&gl.getProgramParameter(glProgram,gl.LINK_STATUS)===false)renderer.debug.onShaderError(gl,glProgram,{stage:'vertex'},{stage:'fragment'});cached={};}return cached;}};
 }
 
-function playerFixture(logs){
- const c=clock(),canvas=new EventTarget(),gl=fakeGl(logs),notified=[];
- const linkLoss=createLinkLossGuard({canvas,...c,onChange:outcome=>notified.push(outcome)});
- const renderer={debug:{},resets:0,getContext:()=>gl,resetState(){this.resets++;}};
- const materials=createShaderMaterials(THREE,renderer,'webgl',{linkLoss});
- let status='host',program=threeProgram(renderer,gl,false),checks=0;
- const context={renderer,linkLoss,DRAW_COMPLETED,DRAW_SKIPPED,isSuspectedContextLoss,startupPresentation:null,profile:null,
-  rasterCapability:{metrics:()=>({status})},rasterLost(){status='lost';},
-  // Stands in for three.js draw(): skip while raster is unavailable, else render, which first uses the program.
-  draw(){if(!context.rasterAvailable())return DRAW_SKIPPED.raster_unavailable;checks++;program.getUniforms();return DRAW_COMPLETED;}};
- vm.createContext(context);vm.runInContext(production,context);
- canvas.addEventListener('webglcontextlost',()=>context.rasterLost());
- // On restore three.js rebuilds every program in the new context.
- canvas.addEventListener('webglcontextrestored',()=>{status='host';program=threeProgram(renderer,gl,true);});
- return {c,canvas,gl,linkLoss,renderer,notified,draw:()=>context.drawOrSkip({}),checks:()=>checks,status:()=>status,
-  dispose(){materials.dispose();linkLoss.dispose();}};
+// The whole renderer drawing one box, whose program does not link. `log` is what the driver says about it.
+async function playerFixture(t,log=''){
+ const c=clock(),notified=[];
+ t.mock.method(performance,'now',c.now);t.mock.method(globalThis,'setTimeout',c.setTimer);t.mock.method(globalThis,'clearTimeout',c.clearTimer);t.mock.method(console,'log',()=>{});
+ const lab=await openRenderer(),{renderer}=lab;
+ const at={position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}};
+ const world={camera3d:{position:{x:0,y:0,z:5},target:{x:0,y:0,z:0},fov_degrees:50},entities:{box:{id:'box',mesh3d:{asset:'mesh://primitive/box',visible:true},transform3d:at}},particles:[]};
+ lab.breakPrograms(()=>({log}));
+ renderer.subscribePresentation(()=>notified.push(renderer.metrics().link_loss));
+ lab.calls.length=0;t.after(()=>renderer.dispose());
+ return {...lab,c,notified,draw:()=>renderer.draw({world}),link:()=>lab.breakPrograms(()=>null),status:()=>renderer.metrics().raster.projected.status,
+  // What reached the GPU since the last look.
+  worked(){const drawn=lab.calls.some(([name])=>name==='clear'||name.startsWith('draw'));lab.calls.length=0;return drawn;}};
 }
 
-test('empty link logs on a live context skip frames until the loss that arrives later, and the player recovers',async()=>{
- const f=playerFixture();try{
-  assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable,'the frame whose link failed is skipped, not fatal');
-  assert.equal(f.renderer.resets,1,'three.js GL state is reset after the draw unwound');
-  assert.deepEqual(f.gl.deleted,[],'the shaders stay attached so the program can be checked again');
-  const settled=f.linkLoss.settled();
-  f.c.advance(1000);assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
-  assert.equal(f.checks(),1,'no draw reaches GPU work while the wait is open');
-  f.gl.setLost(true);f.canvas.dispatchEvent(new Event('webglcontextlost'));
-  assert.equal(await settled,'lost');assert.equal(f.linkLoss.pending(),false);assert.equal(f.status(),'lost');
-  assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
-  f.gl.setLost(false);f.canvas.dispatchEvent(new Event('webglcontextrestored'));
-  assert.equal(f.draw(),DRAW_COMPLETED);
-  f.c.advance(10*LINK_LOSS_WAIT_MS);assert.equal(f.c.timers(),0);
-  assert.equal(f.draw(),DRAW_COMPLETED,'a closed wait leaves nothing that fails later');
-  assert.deepEqual(f.notified,['suspected','lost']);
-  assert.deepEqual(f.linkLoss.metrics(),{waiting:false,suspected_losses:1,last_outcome:'lost',wait_ms:LINK_LOSS_WAIT_MS});
- }finally{f.dispose();}
+test('empty link logs on a live context skip frames until the loss that arrives later, and the player recovers',async t=>{
+ const f=await playerFixture(t),{waiting}=f.renderer.metrics().link_loss;assert.equal(waiting,false);
+ assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable,'the frame whose link failed is skipped, not fatal');
+ assert.equal(f.count('deleteShader'),0,'the shaders stay attached so the program can be checked again');assert.equal(f.worked(),true);
+ f.c.advance(1000);assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
+ assert.equal(f.worked(),false,'no draw reaches GPU work while the wait is open');
+ f.lose();assert.equal(f.status(),'lost');
+ assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
+ f.link();f.restore();
+ assert.equal(f.draw(),DRAW_COMPLETED);
+ f.c.advance(10*LINK_LOSS_WAIT_MS);assert.equal(f.c.timers(),0);
+ assert.equal(f.draw(),DRAW_COMPLETED,'a closed wait leaves nothing that fails later');
+ assert.deepEqual(f.notified.map(({waiting,last_outcome})=>[waiting,last_outcome]),[[true,null],[false,'lost']]);
+ assert.deepEqual(f.renderer.metrics().link_loss,{waiting:false,suspected_losses:1,last_outcome:'lost',wait_ms:LINK_LOSS_WAIT_MS});
 });
 
-test('isContextLost() turning true before webglcontextlost also ends the wait as a loss',async()=>{
- const f=playerFixture();try{
-  assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);const settled=f.linkLoss.settled();
-  f.gl.setLost(true);
-  assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);assert.equal(f.status(),'lost','the raw flag reaches the ordinary loss path');
-  assert.equal(await settled,'lost');assert.equal(f.c.timers(),0);
- }finally{f.dispose();}
+test('isContextLost() turning true before webglcontextlost also ends the wait as a loss',async t=>{
+ const f=await playerFixture(t);
+ assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
+ f.lose({told:false});
+ assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);assert.equal(f.status(),'lost','the raw flag reaches the ordinary loss path');
+ assert.equal(f.renderer.metrics().link_loss.last_outcome,'lost');assert.equal(f.c.timers(),0);
 });
 
-test('a link failure with a log fails at once with SHADER_COMPILE_FAILED',()=>{
- const f=playerFixture({shaderLog:"ERROR: 0:3: 'strength' : undeclared identifier"});try{
-  assert.throws(()=>f.draw(),error=>/^SHADER_COMPILE_FAILED: engine-program\n/.test(error.message)&&error.message.includes('undeclared identifier')&&!isSuspectedContextLoss(error));
-  assert.equal(f.linkLoss.pending(),false);assert.equal(f.c.timers(),0);assert.deepEqual(f.notified,[]);
-  assert.equal(f.gl.deleted.length,2);
- }finally{f.dispose();}
+test('a link failure with a log fails at once with SHADER_COMPILE_FAILED',async t=>{
+ const f=await playerFixture(t,"ERROR: 0:3: 'strength' : undeclared identifier");
+ assert.throws(()=>f.draw(),error=>/^SHADER_COMPILE_FAILED: engine-program\n/.test(error.message)&&error.message.includes('undeclared identifier')&&!isSuspectedContextLoss(error));
+ assert.equal(f.c.timers(),0);assert.deepEqual(f.notified,[]);
+ assert.equal(f.count('deleteShader'),2);
 });
 
-test('empty link logs and no loss: the same program fails with SHADER_COMPILE_FAILED after the bounded wait',()=>{
- const f=playerFixture();try{
-  assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);
-  f.c.advance(LINK_LOSS_WAIT_MS-1);assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);assert.equal(f.checks(),1);
-  f.c.advance(1);assert.deepEqual(f.notified,['suspected','alive'],'the end of the wait is announced, so a waiting startup samples again');
-  assert.throws(()=>f.draw(),error=>/^SHADER_COMPILE_FAILED: engine-program\n/.test(error.message)
-   &&error.message.includes(`empty logs and the context stayed alive through a ${LINK_LOSS_WAIT_MS} ms wait`));
-  assert.equal(f.checks(),2);assert.equal(f.gl.deleted.length,2);
- }finally{f.dispose();}
+test('empty link logs and no loss: the same program fails with SHADER_COMPILE_FAILED after the bounded wait',async t=>{
+ const f=await playerFixture(t);
+ assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);f.worked();
+ f.c.advance(LINK_LOSS_WAIT_MS-1);assert.equal(f.draw(),DRAW_SKIPPED.raster_unavailable);assert.equal(f.worked(),false);
+ f.c.advance(1);assert.deepEqual(f.notified.map(({waiting,last_outcome})=>[waiting,last_outcome]),[[true,null],[false,'alive']],'the end of the wait is announced, so a waiting startup samples again');
+ assert.throws(()=>f.draw(),error=>/^SHADER_COMPILE_FAILED: engine-program\n/.test(error.message)
+  &&error.message.includes(`empty logs and the context stayed alive through a ${LINK_LOSS_WAIT_MS} ms wait`));
+ assert.equal(f.count('deleteShader'),2);assert.equal(f.programs.length,1,'the same program was checked twice');
 });
 
 test('a wait that ended alive condemns only the programs that failed in it',()=>{

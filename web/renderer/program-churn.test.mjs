@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.js';
 import {createParticleRenderer} from './particles.js';
-import {setSpriteMap} from './three.js';
+import {setSpriteMap} from './world-sprites.js';
 
 // Setting material.needsUpdate (or letting three.js do it in its two-pass path for transparent DoubleSide materials)
 // makes three.js rebuild that material's program parameters and cache key on its next draw. Doing it for every sprite

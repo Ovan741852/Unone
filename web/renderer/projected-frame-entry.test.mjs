@@ -1,61 +1,62 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
-import {projectedFrame,createProjectedFrameDecoder} from '../shared/projected-frame.mjs';
-import {assertFrameSnapshot} from './projected-frame-policy.js';
-import {createStartupPresentationState} from './startup-presentation-state.js';
-import {createFrameDraws} from './projected-frame-draws.js';import {frameProfileCases} from './projected-frame-profile.js';
-import * as THREE from '../vendor/three/three.player.min.js';
-import {framePresentationIdentity} from './projected-frame-publication.js';
-import {assertFrameGpuError} from './projected-frame-target-query.js';
-import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
-const frameFixture=()=>({profile:'rgb8_encoded_rebuild_v1',initial:{rgb8:[17,24,39],depth:1},draws:[],revision:1});
-function fixture(){
- const events=[],noop=()=>{};let complete=true;
- const context={spritePresentation:null,spriteResources:null,ui:null,worldSubmitted:false,prepareMeshPrograms(){},DRAW_COMPLETED,DRAW_SKIPPED,placesOf:()=>({}),uiImageBatchPrefix:{clear:noop},profile:null,textureCache:{begin:noop,sweep:noop},framePublicationIdentity:null,framePresentationIdentity,frameProfile:'rgb8_encoded_rebuild_v1',framePublication:null,projectedFrame,frameDecoder:createProjectedFrameDecoder(),assertFrameSnapshot,
-  assertProjectedBackend:noop,assertRasterSnapshot:noop,assertFrameGpuError:noop,rasterAvailable:()=>true,projectedEntries:()=>[],heightfieldEntries:()=>[],
-  backend:'webgl',rasterPolicy:{requested:'upper_left_checked'},bloom:null,effects:null,lastDrawTime:null,presentationContext:()=>({}),presentationHooks:[],
-  renderer:{info:{reset:noop},getContext:()=>({NO_ERROR:0,getError:()=>0}),render(){events.push('ordinary');}},worldOf:x=>x,resize:noop,
-  checkedRaster:true,validateRaster:()=>true,specsOf:()=>new Map(),visibleSprites:()=>[],records:new Map(),shaderMaterials:{retain:noop},
-  scene:{},camera:{},camera3d:{},dataTextures:{sync(){},clear(){},contextLost(){},metrics:()=>({})},geometry3d:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},fx:{draw:()=>false,clear(){},contextLost(){},metrics:()=>({})},curvature:{prepare(){},viewport(){},curvature:0},world3d:{scale:{z:1}},bufferSize:{x:1,y:1},drawInRect:(_,draw)=>draw(),lighting:{apply(){},dress(){},metrics:()=>({})},environment:null,meshEntities:{draw:()=>false,clear(){},contextLost(){}},heightfields:{draw:noop},instances:{draw:noop},particles:{draw:noop},
-  projected:{entries:()=>[],prepare:noop,draw:noop},rasterPass:{draw:noop},
-  frameDraws:{prepare(frame){events.push(['prepare',frame.draws.length]);return true;}},
-  framePass:{draw(draws,camera,frame){events.push(['frame',frame.revision]);return complete;}},
-  startupPresentation:{invalidate(){},drawn(){events.push('completed');}}};
- const source=fs.readFileSync(process.env.UNONE_FRAME_THREE_SOURCE??new URL('./three.js',import.meta.url),'utf8');vm.createContext(context);
- vm.runInContext(source.slice(source.indexOf('  function draw('),source.indexOf('  function clearTextures(')),context);
- const snapshot={projected_world_visible:false,projected_frame:frameFixture()};
- return {context,events,snapshot,draw:()=>context.draw(snapshot),incomplete:()=>complete=false};
-}
-test('actual official draw routes ordered Frame once and publishes only the completed frame revision',()=>{
- const f=fixture();f.draw();assert.equal(f.events.filter(e=>e[0]==='prepare').length,1);
- assert.equal(f.events.filter(e=>e[0]==='frame').length,1);assert.equal(f.events.at(-1),'completed');
- assert.equal(f.context.framePublication.revision,1);
-});
-test('actual official draw rejects undeclared Frame and missing/visible-world snapshots before GPU',()=>{
- const f=fixture();f.context.frameProfile=null;assert.throws(f.draw,/FRAME_NOT_DECLARED/);assert.deepEqual(f.events,[]);
- f.context.frameProfile='rgb8_encoded_rebuild_v1';delete f.snapshot.projected_frame;assert.throws(f.draw,/FRAME_REQUIRED/);
- f.snapshot.projected_frame=frameFixture();f.snapshot.projected_world_visible=true;assert.throws(f.draw,/FRAME_WORLD_DEPTH_UNSUPPORTED/);
-});
-test('actual Frame pass incomplete return never publishes completed-game token',()=>{
- const f=fixture();f.incomplete();f.draw();assert.equal(f.events.filter(e=>e==='completed').length,0);
-});
-test('new Core revision1 with new pending texture revokes the previous completed-game proof',()=>{
- const f=fixture(),texture=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);let ready=false;
- const records={white:{state:'ready',texture},pending:{state:'loading'}},draws=createFrameDraws(THREE,s=>records[s.id]);
- f.context.frameDraws=draws;f.context.specsOf=()=>new Map(Object.keys(records).map(id=>[id,{id,kind:'texture2d'}]));
- const metrics=()=>({status:'validated',context_epoch:1,target_generation:1,last_validation:{context_epoch:1,target_generation:1,physical_size:[1280,720],dpr:1}});
- const state=createStartupPresentationState({available:()=>true,metrics,view:()=>({width:1280,height:720,dpr:1,material_profile:f.context.frameProfile,frame_revision:f.context.framePublication?.revision??null})});
- f.context.startupPresentation=state;const frame=frameProfileCases(1280,720).find(c=>c.id==='alpha-always').frame;frame.revision=1;
- f.snapshot.projected_frame=frame;f.draw();assert.equal(state.sample().state,'presented');
- const next=structuredClone(frame);next.draws[0].texture='pending';f.snapshot.projected_frame=next;f.draw();
- assert.equal(state.sample().state,'needs_draw');assert.equal(state.metrics(),null);
- records.pending={state:'ready',texture};f.draw();assert.equal(state.sample().state,'presented');assert.equal(state.metrics().game_draw_sequence,2);
- draws.clear();texture.dispose();state.dispose();
-});
+// How the whole renderer takes a game's own frame: when it is decoded, refused, drawn, and reported as on the canvas.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {openRenderer,createPictures} from './fixtures/webgl.mjs';
+import {frameProfileCases} from './projected-frame-profile.js';
 
-test('actual entry attributes an ordinary-render GPU error before invoking the game Frame pass',()=>{
- const f=fixture();let pending=0;f.context.assertFrameGpuError=assertFrameGpuError;
- f.context.renderer.getContext=()=>({NO_ERROR:0,getError(){const e=pending;pending=0;return e;}});
- f.context.renderer.render=()=>{pending=0x0500;};
- assert.throws(f.draw,/stage=official\.ordinary-render gl_error=0x0500/);
- assert(!f.events.some(e=>e[0]==='frame'));assert(!f.events.includes('completed'));
+const SIZE=[128,72],assets=['white','pending'].map(id=>({id,kind:'texture2d',source:id+'.png'}));
+const empty=(revision=1)=>({profile:'rgb8_encoded_rebuild_v1',initial:{rgb8:[17,24,39],depth:1},draws:[],revision});
+const textured=()=>frameProfileCases(...SIZE).find(({id})=>id==='alpha-always').frame;
+async function open(options={}){
+  const readers={},pictures=createPictures(),lab=await openRenderer({size:SIZE,frames:true,pictures,assets,profiler:{renderer:null,provide(name,read){readers[name]=read;}},...options});
+  lab.calls.length=0;
+  return {...lab,pictures,readers,draw:(frame,world={projected_world_visible:false})=>lab.renderer.draw({...world,...(frame?{projected_frame:frame}:{})}),
+    report:()=>lab.renderer.metrics().raster.projected};
+}
+
+test('an ordered frame is drawn once and only the completed frame revision is published',async()=>{
+  const f=await open();assert.equal(f.renderer.startupPresentation.sample().state,'needs_draw');
+  assert.equal(f.draw({...textured(),revision:7}).status,'completed');
+  assert.equal(f.calls.filter(([name])=>name==='drawElements').length,1);
+  assert.equal(f.report().frame_revision,7);assert.equal(f.report().completed_game_draw.frame_revision,7);
+  f.renderer.dispose();
+});
+test('undeclared frames, missing frames and a visible world are refused before the GPU is asked',async()=>{
+  const bare=await openRenderer({size:SIZE,checked:true});bare.calls.length=0;
+  assert.throws(()=>bare.renderer.draw({projected_world_visible:false,projected_frame:empty()}),/FRAME_NOT_DECLARED/);assert.deepEqual(bare.calls,[]);
+  bare.renderer.dispose();
+  const f=await open();
+  assert.throws(()=>f.draw(null),/FRAME_REQUIRED/);assert.throws(()=>f.draw(empty(),{projected_world_visible:true}),/WORLD_DEPTH_UNSUPPORTED/);
+  assert.deepEqual(f.calls,[]);f.renderer.dispose();
+});
+test('a frame the context was lost in is not a completed one',async()=>{
+  const f=await open();
+  f.watch('drawArrays',()=>f.lose({told:false})); // the frame's own first pass: an empty world has none
+  assert.equal(f.draw(empty()).reason,'frame_pass_incomplete');
+  assert.equal(f.renderer.startupPresentation.metrics(),null);
+  f.renderer.dispose();
+});
+test('a new frame whose picture is on its way takes back the proof of the last one',async()=>{
+  const f=await open(),{startupPresentation:proof}=f.renderer,frame={...textured(),revision:1};
+  f.draw(frame);assert.equal(proof.sample().state,'presented');
+  const next=structuredClone(frame);next.draws[0].texture='pending';f.pictures.hold('pending');
+  assert.equal(f.draw(next).reason,'frame_resources_pending');
+  assert.equal(proof.sample().state,'needs_draw');assert.equal(proof.metrics(),null);
+  f.pictures.arrive('pending');await Promise.resolve();await Promise.resolve();
+  f.draw(next);assert.equal(proof.sample().state,'presented');assert.equal(proof.metrics().game_draw_sequence,2);
+  f.renderer.dispose();
+});
+test('a GPU error of the world\'s own draw is named before the frame is drawn',async()=>{
+  const f=await open();let clears=0;
+  f.watch('clear',()=>{clears++;f.raise(0x0500);});
+  assert.throws(()=>f.draw(empty()),/stage=official\.ordinary-render gl_error=0x0500/);
+  assert.equal(clears,1,'the frame was not begun');assert.equal(f.renderer.startupPresentation.metrics(),null);
+  f.watch('clear',null);f.renderer.dispose();
+});
+test('one decoder is kept for every draw, and clearTextures() releases what it holds',async()=>{
+  const f=await open(),frame=textured(),decoded=()=>f.readers.frame_decoder();
+  f.draw(frame);f.draw(frame);assert.equal(decoded().geometry_decodes,1);assert.equal(decoded().geometry_reuses,1);
+  f.renderer.clearTextures();assert.equal(f.report().frame_revision,null);
+  f.draw(frame);assert.equal(decoded().geometry_decodes,2);
+  f.renderer.dispose();
 });

@@ -1,33 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {PRESENTATION_POLICY} from './presentation-policy.mjs';
-import {openSurface} from '../renderer/open-surface.js';
+import {choosesWebGpu,openThree} from '../renderer/open-three.js';
 import {inspectHostSnapshot,resolveSystems,assembleHost,validateDependencies} from '../../scripts/web-export-host.mjs';
 
-const source=fs.readFileSync(new URL('../renderer/three.js',import.meta.url),'utf8');
-const begin=source.indexOf('export async function createThreeRenderer(');
-const end=source.indexOf('  renderer.setPixelRatio(',begin);
-assert(begin>=0&&end>begin,'official renderer construction boundary');
-const construction=source.slice(begin,end).replace('export async function','async function')+'return {renderer,backend};\n}';
-
 async function construct({kind='three-webgl',desynchronized=false,gpuFailure=false,refuseAA=false}={}){
-  const calls=[];
-  class WebGLRenderer {constructor(options){calls.push({backend:'webgl',options});}}
-  class WebGPURenderer {constructor(options){calls.push({backend:'webgpu',options});}async init(){if(gpuFailure)throw Error('adapter refused');}}
+  const calls=[],SRGBColorSpace='srgb';
+  class Renderer {setPixelRatio(){}setClearColor(){}getContext(){return {getExtension:()=>null};}}
+  class WebGLRenderer extends Renderer {constructor(options){super();calls.push({backend:'webgl',options});}}
+  class WebGPURenderer extends Renderer {constructor(options){super();calls.push({backend:'webgpu',options});}async init(){if(gpuFailure)throw Error('adapter refused');}}
   const canvas={getContext(kind,attributes){calls.push({backend:'precreated',kind,attributes});if(refuseAA&&attributes.antialias)return null;return {getContextAttributes:()=>attributes};}};
-  const context={PRESENTATION_POLICY,openSurface:(...args)=>openSurface(...args,async()=>{}),navigator:{gpu:{}},
-    window:{matchMedia(){throw Error('must not query or replace OS motion preferences');}},
-    THREE_LIBRARY_URL:'webgl',LOCAL_THREE_WEBGPU_URL:'webgpu',
-    loadThree:async name=>name==='webgpu'?{WebGPURenderer}:{WebGLRenderer},
-    parseTextureCache(){},parseSpriteResourceBudget(){},normalizeAntialias:x=>x??false,normalizeWebglDesynchronized:x=>x??false,
-    parseProjectedRaster:()=>({requested:'native'}),parseFrameProfile:()=>null,normalizePostProcessing:()=>null,
-    assertRasterBackend(){},assertFrameOptions(){}};
-  vm.createContext(context);vm.runInContext(construction,context);
-  const result=await context.createThreeRenderer(canvas,{kind,antialias:true,webglDesynchronized:desynchronized,powerPreference:'low-power'});
-  return {calls,result};
+  const page={navigator:{gpu:{}},window:{matchMedia(){throw Error('must not query or replace OS motion preferences');}}},before={};
+  for(const [name,value]of Object.entries(page)){before[name]=Object.getOwnPropertyDescriptor(globalThis,name);Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});}
+  try{
+    const result=await openThree(canvas,{webgpu:choosesWebGpu(kind,null),kind,antialias:true,desynchronized},
+      async url=>url.endsWith('three.webgpu.js')?{WebGPURenderer,SRGBColorSpace}:{WebGLRenderer,SRGBColorSpace});
+    return {calls,result};
+  }finally{for(const name in page)if(before[name])Object.defineProperty(globalThis,name,before[name]);else delete globalThis[name];}
 }
 
 test('official presentation policy is fixed and independent of system motion preferences',()=>{

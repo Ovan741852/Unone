@@ -1,14 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {visibleHeightOf} from '../shared/webgpu-snapshot.js';
+import * as THREE from '../vendor/three/three.core.js';
+import {createView} from './view.js';
 
-// Exercise the production resize closure (Ovan741852/Unone#2), not a copy of it.
-const source=await readFile(new URL('./three.js',import.meta.url),'utf8');
-const start=source.indexOf('  let resizedTo = null;'),end=source.indexOf('  function textureFor(',start);
-assert(start>=0&&end>start,'production resize markers');
-const resizeSource=source.slice(start,end);
-
+// The renderer's own view (Ovan741852/Unone#2).
 // A canvas that counts every drawing-buffer write, and a renderer that sizes it as three.js does.
 function fixture({clientWidth=926,clientHeight=428,ratio=1.5}={}){
   const writes={width:0,height:0},canvas={clientWidth,clientHeight,_width:300,_height:150};
@@ -19,8 +14,8 @@ function fixture({clientWidth=926,clientHeight=428,ratio=1.5}={}){
     setPixelRatio(value){this._ratio=value;this.setSize(this._w??1,this._h??1,false);},
     setSize(width,height){calls.setSize++;this._w=width;this._h=height;canvas.width=Math.floor(width*this._ratio);canvas.height=Math.floor(height*this._ratio);this.setViewport(0,0,width,height);},
     setViewport(x,y,width,height){calls.viewports.push([x,y,width,height]);}};
-  const camera={position:{},updateProjectionMatrix(){camera.updates=(camera.updates??0)+1;}};
-  const resize=new Function('canvas','renderer','camera','visibleHeightOf',`${resizeSource}\nreturn resize;`)(canvas,renderer,camera,visibleHeightOf);
+  const {resize,camera}=createView(THREE,renderer,canvas),update=camera.updateProjectionMatrix;
+  camera.updates=0;camera.updateProjectionMatrix=()=>{camera.updates++;update.call(camera);};
   return {resize,canvas,renderer,camera,writes,calls};
 }
 const world=(x=0,zoom=1)=>({camera:{position:{x,y:2},view_height:10,zoom}});

@@ -951,9 +951,10 @@ mod tests {
                 }
             }
             let renderer = fs::read_to_string(output.join("web/renderer/three.js")).unwrap();
+            let world = fs::read_to_string(output.join("web/renderer/world-scene.js")).unwrap();
             assert!(
-                renderer.contains("particles.contextLost(retire);"),
-                "actual renderer retains its explicit particle owner lifecycle consumer"
+                world.contains("parts=[meshEntities,instances,particles,") && world.contains("part.contextLost(retire)"),
+                "the world lets go of what its particles hold with every other part"
             );
             if minimal {
                 assert!(
