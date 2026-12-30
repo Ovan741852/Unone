@@ -70,7 +70,7 @@ test('actual player keeps accepting and drawing worker updates when optional gam
  assert.equal(calls,1);assert.equal(pads.length,3);assert(pads.every(p=>p.length===0));assert.equal(f.session.snapshot.world.frame,3);assert.equal(f.completion.snapshot().completed_draws,3);assert.deepEqual(f.remote().posts,['init','tick','tick','tick']);assert.equal(page.controls.gamepads().state,'blocked');f.backend.close();
 });
 test('actual player manual replay frames do not poll browser controllers',async()=>{
- let calls=0;const {controls}=openControls({navigator:{getGamepads(){calls++;return [];}}}),f=await fixture(null,{controls});controls.queue({actions:[]});await f.ticks.run();assert.equal(calls,0,'manual input must not poll hardware');assert.equal(f.session.snapshot.world.frame,1);await f.ticks.run();assert.equal(calls,1);f.backend.close();
+ let calls=0;const {controls}=openControls({navigator:{getGamepads(){calls++;return [];}}}),f=await fixture(null,{controls});controls.overrideNext({actions:[]});await f.ticks.run();assert.equal(calls,0,'manual input must not poll hardware');assert.equal(f.session.snapshot.world.frame,1);await f.ticks.run();assert.equal(calls,1);f.backend.close();
 });
 test('an in-flight update evicted by a command backlog still completes the real tick unchanged',async()=>{
  async function backlog(profiler){

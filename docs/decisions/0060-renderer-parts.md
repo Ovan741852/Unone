@@ -22,7 +22,8 @@ Each part now owns its state and says at its top what that is:
 
 `three.js` makes them, draws one frame in order, and is what a page holds. A part gets what it needs
 when it is made and imports no other part's state. A new kind of thing in the world is a part in
-`world-scene.js`: it has `draw`, `clear` and `contextLost(retire)`, and nothing in `three.js` changes.
+`world-scene.js`: it has `draw` (which returns whether something of it is still on its way), `clear` and
+`contextLost(retire)`, and nothing in `three.js` changes.
 
 What an export leaves out (particles, the overlay, Effekseer, the GPU UI) is imported by `three.js`
 only, so the exporter still changes that one file.
@@ -37,3 +38,11 @@ Every call to the GPU is the same as before for the same frames. Two things diff
 - On dispose, what a host's hooks and passes hold is released before the world's textures and not
   after them.
 - `getAssetCatalog` that is not a function is refused before the canvas is opened.
+
+Reading the parts afresh showed four older faults, repaired with them (`renderer-end.test.mjs`):
+
+- A renderer that leaves its context to the next one (`keepSurface`) also releases the environment map,
+  the sun's shadow map and the empty data textures.
+- When a host's `onReady` fails, the renderer it was given is ended.
+- A host may ask `isPresentationAvailable()` from `onSurfaceChange(false)`; it used to call itself without end.
+- A frame whose `instances3d` still wait for their mesh answers `world_assets_pending`, as every other mesh does.

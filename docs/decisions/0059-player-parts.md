@@ -31,9 +31,13 @@ browser; the tests of a part make that part. Nothing cuts source text any more.
 Two rules that the split showed:
 
 - Whoever asks the runtime for something accepts the answer in the same turn it arrives. A wait in
-  between lets a newer state be accepted first and then be overwritten (`ticks.mjs`, `send`).
+  between lets a newer state be accepted first and then be overwritten (`session.request`; `ticks.mjs`, `send`).
 - A renderer, a UI host or a profiler that is not there yet is `null`, and the part that owns it says
-  so (`screen.ready`), not each of its readers.
+  so (`screen.canDraw`), not each of its readers.
 
-Nothing a page, a game or a host can see changed: `host.js`, the page's `window.unone…` accessors,
+Three older faults of a game's end were repaired on the way (`player-end.test.mjs`): a game that fails or
+is left closes its network room; with `ordered_physical_v1` the page tells why a game failed, where
+ending it used to fail too; and what fails because the game ended no longer replaces the first reason.
+
+Nothing else a page, a game or a host can see changed: `host.js`, the page's `window.unone…` accessors,
 `document.body.dataset` and the file name `web/player/main.js`.

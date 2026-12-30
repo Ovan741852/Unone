@@ -64,6 +64,8 @@ export function createDataTextures(THREE,{memory}={}){
     // What an unbound sampler reads: one zero texel of the sampler's kind.
     zero(kind){let texture=zeros.get(kind);if(!texture){texture=kind==='int'?create('r32i',1,1,new Uint8Array(4)):create('rgba8',1,1,new Uint8Array(4));zeros.set(kind,texture);}return texture;},
     integer:id=>FORMATS[records.get(id)?.format]?.integer,
+    // The empty ones too: a renderer that ends may leave its context to the next one.
+    dispose(){for(const texture of zeros.values())texture.dispose();zeros.clear();},
     contextLost(retire){for(const record of records.values())retire(record.texture);for(const texture of zeros.values())retire(texture);},
     clear(){for(const record of records.values())record.texture.dispose();records.clear();},
     metrics:()=>({data_textures:records.size,data_texture_uploads:uploads})};

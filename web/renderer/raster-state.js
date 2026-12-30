@@ -14,7 +14,7 @@ import {createStartupPresentationState} from './startup-presentation-state.js';
  */
 export function createRasterState(THREE,renderer,canvas,{policy,surface,projected,post,profile,onLost,onRestoring,onRestored,onState}){
   const checked=policy.requested==='upper_left_checked',listeners=new Set();
-  let startup=null;
+  let startup=null,losing=false;
   const contextAntialias=()=>renderer.getContext?.()?.getContextAttributes?.()?.antialias;
   const known=value=>typeof value==='boolean'?value:null;
   const report=Object.freeze({webgl_fallback:surface.fallback,antialias_requested:surface.antialias,context_antialias:known(contextAntialias()),
@@ -34,7 +34,11 @@ export function createRasterState(THREE,renderer,canvas,{policy,surface,projecte
   function lost(event){
     event?.preventDefault?.();
     if(['lost','failed','disposed'].includes(status()))return;
-    onLost();capability.lost();
+    // Who hears of it may ask whether the canvas can be drawn on, and would find the loss once more.
+    if(losing)return;
+    losing=true;
+    try{onLost();}finally{losing=false;}
+    capability.lost();
     profile?.record('context','lost',{context_epoch:capability.metrics().context_epoch});
   }
   function restored(){
@@ -69,7 +73,9 @@ export function createRasterState(THREE,renderer,canvas,{policy,surface,projecte
   canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
   if(checked)startup=createStartupPresentationState({available,metrics:capability.metrics,view:()=>({...view(),...projected.frameState()})});
   return {
-    available,validate,metrics,linkLoss,
+    /** Whether the canvas can be drawn on now. The question that finds the context lost lets go of all it held (`onLost`). */
+    available,
+    validate,metrics,linkLoss,
     // The proof that a finished picture of the game is on the canvas; only a checked raster gives one.
     startup,
     /** Calls `listener` when availability can change without a context event (a wait opened or closed). */

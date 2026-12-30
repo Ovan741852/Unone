@@ -52,9 +52,10 @@ export function createWorldAssets(THREE,{loadAssetUrl,getImageAssets,getAssetCat
     textures.set(id,record);cache.touch(id,record,{persistent});
   }
 
-  // `owner` 'frame' keeps it only while frames ask for it, and for as long as the cache has room after that.
-  function texture(asset,owner='persistent'){
-    const id=String(asset?.id??''),persistent=owner!=='frame',pictures=getImageAssets?.();
+  // What every frame asks for again is kept `whileUsed`: while frames do, and for as long as the cache has room after that.
+  // What a material holds on to is kept 'always', which is until `clear`; once asked for so, a texture stays so.
+  function texture(asset,keep='always'){
+    const id=String(asset?.id??''),persistent=keep!=='whileUsed',pictures=getImageAssets?.();
     if(!id||(!pictures&&typeof loadAssetUrl!=='function')){missing=true;return null;}
     const existing=textures.get(id);
     if(existing){if(existing.state!=='ready')missing=true;cache.touch(id,existing,{persistent});return existing;}
@@ -104,7 +105,7 @@ export function createWorldAssets(THREE,{loadAssetUrl,getImageAssets,getAssetCat
       // pass getAssetManifest keep the exact per-draw rebuild, so their in-place edits stay visible.
       ?()=>assetCatalogSpecs(getAssetCatalog())
       :()=>new Map((getAssetManifest?.()?.assets??[]).map(asset=>[String(asset.id),asset])),
-    /** Starts a frame: from here on `missing` tells whether something was asked for that is not there. */
+    /** Starts a frame: from here on `missing` tells whether a texture was asked for that is not there. Of meshes their part tells. */
     begin(){missing=false;cache.begin();},
     get missing(){return missing;},
     /** Resolves when nothing asked for so far is on its way; `check` throws what failed. */

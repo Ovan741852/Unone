@@ -54,7 +54,7 @@ const startupScreen=createStartupScreen({root:document.querySelector('#unone-sta
 const profileWindow=createProfileWindow(),developer=createDeveloper();
 // Ends everything of this page that waits: the start, downloads, listeners.
 const stopped=new AbortController();
-const live=()=>{if(stopped.signal.aborted)throw startupCancelled();};
+const ensureStarting=()=>{if(stopped.signal.aborted)throw startupCancelled();};
 // What the start measured and found, as document.body.dataset.playerMetrics tells it.
 const metrics={};
 const sinceBoot=()=>performance.now()-window.playerBoot;
@@ -68,7 +68,7 @@ let phase='startup',frozen=false;
 const redraw=()=>scheduler?.invalidate?.();
 const clock={redraw,get dropped(){return scheduler?.totalDroppedSteps??null;}};
 const errors=createPlayerErrorChannel({target:window,context:()=>({phase,backend:session.kind})});
-const recovery=createRecoveryReporter({target:document.body,onError:record=>errors.recovered(record)});
+const errorReporter=createRecoveryReporter({target:document.body,onError:record=>errors.recovered(record)});
 const completion=createPlayerCompletionMetrics();
 // Input-to-presentation timing (unonePlayerPerformance input_latency): only the time of the
 // earliest input not yet consumed by a tick. Passive capture listeners never change routing.
@@ -76,8 +76,8 @@ for(const type of ['keydown','keyup','pointerdown','pointermove','pointerup','po
  window.addEventListener(type,event=>completion.noteInput(event.timeStamp,performance.now()),{capture:true,passive:true});
 
 const profile=createPlayerProfile(),input=createHostInput(),disposeRenderer=createRendererDisposer();
-const session=createSession({host,recovery,completion,clock,resources:()=>screen.sprites,groups:()=>groups});
-const screen=createScreen({canvas,layer,resources:session.resources});
+const session=createSession({host,errorReporter,completion,clock,sprites:()=>screen.sprites,groups:()=>groups});
+const screen=createScreen({canvas,layer,startingState:session.startingState});
 const stage=createStage({canvas,layer,screen,session,redraw,stopped:stopped.signal,onError:fail});
 const ui=createUiHosts({canvas,layer,screen,input,redraw,onError:fail,assets:()=>manifest,images:()=>images,
  openWindow:async request=>{session.accept(await session.request({kind:'ui',request}));},
@@ -101,7 +101,7 @@ const playback=createPlaybackLifecycle({
 });
 const run=()=>({droppedSteps:clock.dropped,paused:frozen,backend:session.kind??null});
 const frames=createFrames({screen,session,ui,controls,completion,playback,profile,profileWindow,paused:()=>frozen,
- stats:()=>({bridge_ms:ticks.publicationMs,decoded_images:images?.report()??null,frozen,dropped_steps:clock.dropped??0,backend:session.report(),interpolation:session.interpolation(),completion:completion.snapshot(run())})});
+ stats:()=>({bridge_ms:ticks.commandMs,decoded_images:images?.report()??null,frozen,dropped_steps:clock.dropped??0,backend:session.report(),interpolation:session.interpolation(),completion:completion.snapshot(run())})});
 const drawStartup=()=>frames.draw(null,null,false,'startup');
 const assetsReady=()=>Promise.all([screen.renderer.ready(),ui.tree.ready(),ui.cursor.ready()]);
 
@@ -112,8 +112,9 @@ const removeAccessors=[installPlayerAssetGroups(window,()=>images),installImageF
 stopped.signal.addEventListener('abort',()=>{window.unonePackAbort?.abort();packs?.stop();},{once:true});
 
 const words=error=>{try{return String(error?.message??error);}catch{return 'unknown error';}};
-/** Whatever the engine cannot recover from ends the game here, and the page says why. */
+/** Whatever the engine cannot recover from ends the game here, and the page says why. What fails because of that is no news. */
 function fail(error){
+ if(stopped.signal.aborted)return;
  const message=words(error);
  developer?.failed(error,session.snapshot?.world?.frame??null);
  errors.fatal(error);profile.publish();report.stopFeed();stopped.abort();playback.dispose();
@@ -125,7 +126,7 @@ function fail(error){
 /** The page goes away for good. */
 function leave(){
  playback.dispose();for(const remove of removeAccessors)remove();
- report.dispose();recovery.dispose();errors.dispose();stopped.abort();
+ report.dispose();errorReporter.dispose();errors.dispose();stopped.abort();
  ui.dispose();closeParts();
 }
 function closeParts(){
@@ -150,7 +151,7 @@ const projectData=(project,onProgress=null)=>fetchProjectData(project,document.b
 async function describe(project){
  project.restored_save=save.payload;
  project.host_data=startHostData(saveKey,await host.page?.());
- stage.open(project);
+ stage.describe(project);
  if(errorPolicy)project.error_policy=errorPolicy;
  if(groups)project.image_group_host=true;
 }
@@ -166,7 +167,7 @@ async function restart(){
  const project=withCatalog(await json('content/project.json'),manifest);
  await describe(project);
  const preparation=await images.prepareScene(project.scene);
- live();assertRequiredImagePreparation(plan,preparation);
+ ensureStarting();assertRequiredImagePreparation(plan,preparation);
  await load(project,await projectData(project));
  controls.restart();controls.activate();controls.setPaused(!playback.canPlay);
  audio?.reset();audio?.sync(session.snapshot.world);
@@ -174,7 +175,7 @@ async function restart(){
  await setPaused(wasPaused);
 }
 
-// The start, step by step. A start that was given up stops at the next `live()`.
+// The start, step by step. A start that was given up stops at the next `ensureStarting()`.
 
 // Files are read for the game itself, so packs that are not needed yet wait.
 let starting=true,reading=0;
@@ -185,14 +186,14 @@ async function readGame(){
  profile.open(location.search,{observeUi:ui.tree.setAssetObserver,rebuildRenderer,packs:()=>packs});
  const early=earlyPacks();
  const [project,assets,presentation]=await Promise.all([json('content/project.json'),json('content/assets.json'),json('content/presentation.json')]);
- live();startupScreen.complete('content');
+ ensureStarting();startupScreen.complete('content');
  // One immutable presentation index per fetched manifest. The player owns this JSON and adopts it,
  // so the renderer never rebuilds the asset index per draw and in-place edits fail instead of drifting.
  const catalog=createAssetCatalog(assets,{adopt:true});
  manifest=assets;withCatalog(project,assets);
  launch.warmStartup(presentation,prefetchRuntime);
  const index=early.index&&await early.index;
- live();
+ ensureStarting();
  if(index)try{packs=createContentPacks({index,baseURI:document.baseURI,early:early.files,assets:assets.assets,fetchKeepBytes:presentation.fetch_keep_bytes,busy});}
  catch(error){console.warn('CONTENT_PACK_INDEX_INVALID',error);}
  if(packs)Object.defineProperty(metrics,'packs',{enumerable:true,get:packs.report});
@@ -226,7 +227,7 @@ function loadEveryFile({project,presentation}){
 }
 /** The pictures the first scene needs; gives what loads every other file, where the game asks for that. */
 async function prepareImages(game){
- plan=await readImagePreloadPlan(game.catalog,stopped.signal);live();
+ plan=await readImagePreloadPlan(game.catalog,stopped.signal);ensureStarting();
  installKtx2Images(KTX2_IMAGE_SUPPORT);
  images=openImages(game);
  const everyFile=game.presentation.load_all_first?loadEveryFile(game):null;
@@ -235,7 +236,7 @@ async function prepareImages(game){
  // Scene declarations own future render dependencies, including hidden sprites.
  // Prepare an explicitly bounded plan before simulation and the READY barrier.
  const preparation=await images.prepareScene(game.project.scene,{onProgress:({done,total})=>startupScreen.progress('images',done,total)});
- live();assertRequiredImagePreparation(plan,preparation);startupScreen.complete('images');
+ ensureStarting();assertRequiredImagePreparation(plan,preparation);startupScreen.complete('images');
  return everyFile;
 }
 async function openFonts(declared){
@@ -243,7 +244,7 @@ async function openFonts(declared){
  startupScreen.start('fonts');
  await loadPresentationFonts(declared,contentUrl,(loaded,total)=>startupScreen.progress('fonts',loaded,total));
  ui.tree.setDeferredFonts(fonts,()=>{if(session.snapshot&&screen.renderer)frames.draw();},fail);
- live();startupScreen.complete('fonts');
+ ensureStarting();startupScreen.complete('fonts');
  if(family)ui.tree.setFont(family);
 }
 async function openRuntime({presentation,kind}){
@@ -256,7 +257,7 @@ async function openRuntime({presentation,kind}){
   }:undefined,...(profile.profiler?{profiler:profile.profiler}:{})});
  session.open(runtime,createRenderWorld(createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]})));
  if(stopped.signal.aborted)runtime.close();
- live();startupScreen.complete('runtime');
+ ensureStarting();startupScreen.complete('runtime');
  Object.assign(metrics,{runtime_ready_ms:sinceBoot(),error_policy:errorPolicy??'strict',simulate_ahead:launch.simulatesAhead(presentation,kind)});
 }
 async function openSave(project){
@@ -296,7 +297,7 @@ async function openScreen(game){
  const renderPasses=await renderExtensions(presentation.render_extensions);
  await screen.open({createReader:session.createReader,create:rendererMaker(game,renderPasses),dispose:disposeRenderer,
   available:playback.setSurfaceAvailable,switched:()=>ui.tree.invalidatePresenter?.(),
-  recovery:official&&!presentation.render_extensions?.length
+  replacement:official&&!presentation.render_extensions?.length
    ?{allowed:()=>phase==='runtime'&&playback.canRecover&&!stopped.signal.aborted,compose:ui.draw,onError:fail}:null});
  Object.assign(metrics,{renderer_mode:presentation.renderer_mode??'official',renderer:official?'three-webgl':'custom-module',renderer_module:presentation.renderer_module??null});
  status.playerRenderer=metrics.renderer_mode;
@@ -314,11 +315,11 @@ async function waitBehindCover(hold,{project}){
 // The game is ready to run and waits here for the last of its files.
 async function waitForFiles(everyFile,{project}){
  const {failed,stalled}=await everyFile.ready;
- live();
+ ensureStarting();
  if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));
  // Pictures of effects are decoded after everything else; the first burst must not start without them.
  await images.deferredScene();await screen.renderer.overlayReady?.(project.scene?.particle_effects);
- frames.showEffects();live();
+ frames.showEffects();ensureStarting();
  startupScreen.complete('files');
 }
 /** Sounds arrive after `firstFrame`, once the game is on screen; one asked for early plays when it is there. */
@@ -328,16 +329,16 @@ async function openAudio({project},everyFile,firstFrame){
   fetchImpl:packs?.fetch,urgent:packs?.urgent,loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(plan?.sounds??{}).flat()});
  audio?.settled.then(()=>{const failures=audio?.report().failures??[];if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(stopped.signal.aborted){const retiring=audio;audio=null;retiring?.dispose();}
- live();startupScreen.complete('audio');
+ ensureStarting();startupScreen.complete('audio');
 }
 
 /** Draws until the game is on screen, whole; the frame that shows it also starts its time. */
 async function present({presentation,kind}){
- live();startupScreen.start('present');
+ ensureStarting();startupScreen.start('present');
  const first=watchFirstFrame({canvas,screen,completion,checked:launch.isOfficial(presentation)&&launch.isChecked(presentation)});
  const commit=()=>{
   drawStartup();metrics.raster=screen.renderer.metrics().raster;
-  live();
+  ensureStarting();
   if(first.sample().state!=='presented')return false;
   begin(presentation,kind);
  };
@@ -359,7 +360,7 @@ function begin(presentation,kind){
  scheduler=createPlaybackClocks({ahead:metrics.simulate_ahead===true,tick:ticks.run,render:frames.draw,onError:fail,
   // Probe the raw context before admitting a command, even if no RAF or
   // DOM contextlost event has run since the previous deadline.
-  canTick:()=>screen.ready,
+  canTick:()=>screen.canDraw,
   workMs:()=>{const {execute_ms,pack_ms}=session.report();return execute_ms+pack_ms;},
   // A display faster than the simulation comes back to a publication that is already on screen, whole.
   repeats:()=>launch.drawsBetweenTicks(presentation,screen.renderer),
@@ -370,7 +371,7 @@ function begin(presentation,kind){
  developer?.connect({profileWindow,getSnapshot:()=>session.snapshot,acceptSnapshot:session.accept,coreRequest:session.developer,setTransport:session.setTransport,
   restart,backendReport:session.report,getStats:()=>({...frames.lastStats,dropped_steps:clock.dropped??0}),getBoot:()=>metrics,draw:frames.draw,tick:ticks.run,
   getRendererImages:()=>screen.renderer.images?.()??null,getImageFit:()=>screen.renderer.imageFit??null,getUiReport:()=>ui.tree.report(),
-  releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>screen.renderer.setBloom(value),queueInput:controls.queue});
+  releaseInput:()=>input.releaseAll(),setPaused,getPaused:()=>frozen,setBloom:value=>screen.renderer.setBloom(value),queueInput:controls.overrideNext});
  report.publish();
  phase='runtime';playback.start();
  watchPixelRatio();
@@ -392,7 +393,7 @@ async function start(){
  await openSave(project);
  await describe(project);
  const data=await dataLoad;
- live();startupScreen.start('game');
+ ensureStarting();startupScreen.start('game');
  const hold=globalThis.unoneHold;
  if(!everyFile&&!hold)images.startAheadEarly();
  await load(project,data);

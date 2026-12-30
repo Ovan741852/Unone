@@ -22,8 +22,8 @@ export async function openLoop({backend,renderer,ui,cursor,profiler=null,control
  for(const [key,value] of Object.entries({document:{body},localStorage:storage}))Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
  let scheduler=null,reader=null;
  const clock={redraw:()=>scheduler?.invalidate?.(),get dropped(){return scheduler?.totalDroppedSteps??null;}};
- const session=createSession({host:{},recovery:createRecoveryReporter({target:body,log:null,doc:null}),completion,clock,resources:()=>null,groups:()=>null});
- const screen={renderer,canvas:{width:1,height:1},sprites:null,ready:true,submit:(snap,draw)=>reader.submit(snap,frame=>draw(renderer,frame))};
+ const session=createSession({host:{},errorReporter:createRecoveryReporter({target:body,log:null,doc:null}),completion,clock,sprites:()=>null,groups:()=>null});
+ const screen={renderer,canvas:{width:1,height:1},sprites:null,canDraw:true,submit:(snap,draw)=>reader.submit(snap,frame=>draw(renderer,frame))};
  const profile=createPlayerProfile(profiler),save=createSaveSlot('k',()=>saved);
  await save.read();
  const ticks=createTicks({session,screen,controls,completion,profile,groups:()=>null,audio:()=>null,save:state=>save.write(state)});

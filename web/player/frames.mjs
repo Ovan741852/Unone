@@ -34,7 +34,7 @@ export function createFrames({screen,session,ui,controls,completion,playback,pro
   // What the player sees decides what a press means: a missing picture changes neither buttons nor camera.
   // The raw loss bit can change during submission, before DOM events arrive.
   const holes=completion.holes();
-  if(holes&&screen.ready&&token===playback.generation){
+  if(holes&&screen.canDraw&&token===playback.generation){
    ui.hits.commit(frame);
    if(playback.needsFrame)playback.presented(token,holes.some(reason=>mayFill(reason,screen.renderer))?'late':'completed');
   }

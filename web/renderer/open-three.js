@@ -12,8 +12,8 @@ export function choosesWebGpu(kind,postprocessing){
 }
 
 /**
- * `surface` is a WebGL surface the host opened already. Gives what was made: `fallback` tells that the browser refused the
- * context that was asked for first, `desynchronized` how the request for a low-latency canvas went.
+ * `surface` is a WebGL surface the host opened already. Gives what was made: `fallback` tells that the browser gave no
+ * context until less was asked for (open-surface.js), `desynchronized` how the request for a low-latency canvas went.
  */
 export async function openThree(canvas,{webgpu,kind,antialias,desynchronized,threeModuleUrl,surface:opened},load=url=>import(url)){
   let THREE = await load(threeModuleUrl ?? (webgpu ? LOCAL_THREE_WEBGPU_URL : THREE_LIBRARY_URL));

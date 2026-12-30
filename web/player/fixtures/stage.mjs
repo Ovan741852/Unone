@@ -18,10 +18,10 @@ export async function openStage({width=800,height=600,devicePixelRatio=1,rendere
  Object.defineProperties(globalThis,{window:{value:window,configurable:true},innerWidth:{get:()=>window.innerWidth,configurable:true},innerHeight:{get:()=>window.innerHeight,configurable:true},
   requestAnimationFrame:{value:callback=>frames.push(callback),configurable:true}});
  const session={running,async request(command){requests.push(command);return {world:{}};},accept:(...args)=>accepted.push(args)};
- const screen=createScreen({canvas,layer,resources:()=>({world:{}})});
+ const screen=createScreen({canvas,layer,startingState:()=>({world:{}})});
  const renderer={ratio:rendererRatio,pixelRatio(){return this.ratio;},setPixelRatio(value){ratios.push(value);this.ratio=value;},draw(){}};
  if(rendererRatio!==null)await screen.open({createReader:()=>({submit(){}}),create:async()=>renderer,dispose(){},available(){},switched(){}});
  const stage=createStage({canvas,layer,screen,session,redraw(){},stopped:stopped.signal,onError:error=>errors.push(error)});
- const project={config:{display}};stage.open(project);
+ const project={config:{display}};stage.describe(project);
  return {stage,screen,window,canvas,layer,session,renderer,project,frames,requests,accepted,ratios,errors,stopped,flush(){for(const frame of frames.splice(0))frame();}};
 }

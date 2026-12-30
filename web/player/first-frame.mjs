@@ -16,7 +16,7 @@ export function watchFirstFrame({canvas,screen,completion,checked}){
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
  return {
   sample(){
-   const world=gate?gate.sample():{state:contextLost||!screen.ready?'lost':'presented'},combined=completion.outcome();
+   const world=gate?gate.sample():{state:contextLost||!screen.canDraw?'lost':'presented'},combined=completion.outcome();
    // reason: what the last draw still waited for, so that waiting is told apart from a picture that will not settle.
    if(incomplete&&world.state!=='lost'&&(combined.status==='completed'||INCOMPLETE.has(combined.reason)))return {state:'presented',token:null};
    if(world.state!=='presented')return world.state==='needs_draw'&&combined.reason?{...world,reason:combined.reason}:world;

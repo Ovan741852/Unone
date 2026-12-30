@@ -97,7 +97,7 @@ test('developer manual world input bypasses projection and does not drain browse
  event('down',at(65),true);
  look(snapshot(70));
  const manual={actions:{Replay:true},pointer:{position:{x:-10,y:23},down:true}};
- controls.queue(manual);
+ controls.overrideNext(manual);
  await tick();
  assert.deepEqual(frames[0],manual);
  assert.equal(input.pendingPointerFrames.length,1);

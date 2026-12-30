@@ -73,7 +73,7 @@ test('a restarted session counts from zero again and dispose removes the notice'
 // The actual player: every accepted snapshot passes through the reporter, and
 // the load payload carries the resolved policy before Game.start runs.
 test('actual player hands every accepted world to the reporter',()=>{
- const seen=[],session=createSession({host:{},recovery:{accept:world=>seen.push(world)},completion:{accept(){}},clock:{dropped:0,redraw(){}},resources:()=>null,groups:()=>null});
+ const seen=[],session=createSession({host:{},errorReporter:{accept:world=>seen.push(world)},completion:{accept(){}},clock:{dropped:0,redraw(){}},sprites:()=>null,groups:()=>null});
  session.open({memory(){}},{publish(){}});
  const value={world:{frame:3,recovered_errors:{ui_rejections:1}}};session.accept(value);
  assert.deepEqual(seen,[value.world]);assert.throws(()=>session.accept({}),/HOST_SNAPSHOT_INVALID/);assert.equal(seen.length,1);

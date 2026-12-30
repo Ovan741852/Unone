@@ -38,7 +38,7 @@ for(const mode of ['broker','loader']){
     }};
     const f=fixture({max_idle_bytes:16},mode==='broker'?broker:null);
     const scene=new ThreeCore.Scene(),dataTextures=createDataTextures(ThreeCore);
-    const records=new Map(),textureFor=asset=>{const record=f.assets.texture(asset,'frame');records.set(asset.id,record);return record;};
+    const records=new Map(),textureFor=asset=>{const record=f.assets.texture(asset,'whileUsed');records.set(asset.id,record);return record;};
     const resident=()=>[...records].filter(([,record])=>!record.discarded).map(([id])=>id);
     const geometry=createGeometry3DRenderer(ThreeCore,scene,{textureFor,curvature:createWorldCurvature(),dataTextures,compileMesh:()=>null});
     const mesh={format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision:1,
@@ -99,14 +99,14 @@ test('direct production constructor rejects malformed cache policy before any br
 
 test('a texture deduplicates sprite owners and keeps what the frame shows, whatever the limit',async()=>{
   const f=fixture();f.assets.begin();
-  const a=f.assets.texture(asset,'frame'),b=f.assets.texture(asset,'frame');assert.equal(a,b);
+  const a=f.assets.texture(asset,'whileUsed'),b=f.assets.texture(asset,'whileUsed');assert.equal(a,b);
   await flush();assert.equal(f.loads.length,1);const texture=f.texture('atlas');f.loads[0].resolve(texture);await a.promise;
-  f.assets.texture({id:'other'},'frame');f.assets.cache.sweep();
+  f.assets.texture({id:'other'},'whileUsed');f.assets.cache.sweep();
   assert.equal(texture.disposed,0);assert.equal(f.assets.cache.metrics().pinned_bytes_estimate,16);
 });
 
 test('asking for good promotes a shared sprite texture to persistent non-sprite dependency',async()=>{
-  const f=fixture();f.assets.begin();const a=f.assets.texture(asset,'frame');await flush();
+  const f=fixture();f.assets.begin();const a=f.assets.texture(asset,'whileUsed');await flush();
   const texture=f.texture('atlas');f.loads[0].resolve(texture);await a.promise;
   assert.equal(f.assets.texture(asset),a);assert.equal(a.persistent,true);
   for(let i=0;i<4;i++){f.assets.begin();f.assets.cache.sweep();}
@@ -114,19 +114,19 @@ test('asking for good promotes a shared sprite texture to persistent non-sprite 
 });
 
 test('a texture discards a late pending completion after a clear without replacing newer generation',async()=>{
-  const f=fixture();f.assets.begin();const old=f.assets.texture(asset,'frame');await flush();
+  const f=fixture();f.assets.begin();const old=f.assets.texture(asset,'whileUsed');await flush();
   f.assets.clear();
-  const newer=f.assets.texture(asset,'frame');await flush();assert.notEqual(old,newer);
+  const newer=f.assets.texture(asset,'whileUsed');await flush();assert.notEqual(old,newer);
   const oldTexture=f.texture('old'),newTexture=f.texture('new');
   f.loads[1].resolve(newTexture);await newer.promise;f.loads[0].resolve(oldTexture);await old.promise;
   assert.equal(oldTexture.disposed,1);assert.equal(newTexture.disposed,0);
-  assert.equal(f.assets.texture(asset,'frame'),newer);assert.equal(newer.texture,newTexture);
+  assert.equal(f.assets.texture(asset,'whileUsed'),newer);assert.equal(newer.texture,newTexture);
 });
 
 test('clearing releases ready textures once and rejects late pending ones',async()=>{
-  const f=fixture();f.assets.begin();const ready=f.assets.texture(asset,'frame');await flush();
+  const f=fixture();f.assets.begin();const ready=f.assets.texture(asset,'whileUsed');await flush();
   const texture=f.texture('ready');f.loads[0].resolve(texture);await ready.promise;
-  const pending=f.assets.texture({id:'pending'},'frame');await flush();f.assets.clear();f.assets.clear();
+  const pending=f.assets.texture({id:'pending'},'whileUsed');await flush();f.assets.clear();f.assets.clear();
   assert.equal(texture.disposed,1);
   const late=f.texture('late');f.loads[1].resolve(late);await pending.promise;
   assert.equal(late.disposed,1);assert.equal(f.entries(),0);
@@ -150,7 +150,7 @@ test('clearing must cancel a mesh already waiting for its shared texture',async(
 });
 
 test('a mesh reuses a sprite texture and normal clear releases every resource once',async()=>{
-  const f=fixture();f.assets.begin();const sprite=f.assets.texture(asset,'frame');await flush();
+  const f=fixture();f.assets.begin();const sprite=f.assets.texture(asset,'whileUsed');await flush();
   const texture=f.texture('shared');f.loads[0].resolve(texture);await sprite.promise;
   const mesh=f.assets.mesh('mesh',specs);await flush();f.fetches[0].resolve(FILE);await mesh.promise;
   assert.equal(f.loads.length,1);assert.equal(sprite.persistent,true);assert.equal(mesh.material.map,texture);
@@ -161,20 +161,20 @@ test('a mesh reuses a sprite texture and normal clear releases every resource on
 
 test('shared decoded ready image creates the local sampler synchronously without a pending frame or second loader',()=>{
  let acquired=0,released=0,closed=0;const image={width:2,height:2,close(){closed++;}},lease={state:'ready',image,error:null,promise:Promise.resolve(image),release(){released++;}};
- const f=fixture(undefined,{acquire(id){assert.equal(id,'atlas');acquired++;return lease;}});f.assets.begin();const r=f.assets.texture(asset,'frame');
+ const f=fixture(undefined,{acquire(id){assert.equal(id,'atlas');acquired++;return lease;}});f.assets.begin();const r=f.assets.texture(asset,'whileUsed');
  assert.equal(r.state,'ready');assert.equal(f.assets.missing,false);assert.equal(r.texture.image,image);assert.equal(f.loads.length,0);assert.equal(acquired,1);
  assert.equal(r.texture.colorSpace,'srgb');assert.equal(r.texture.magFilter,ThreeCore.NearestFilter);assert.equal(r.texture.flipY,true);assert.equal(r.texture.generateMipmaps,false);
  assert.equal(f.assets.texture(asset),r);assert.equal(acquired,1);const texture=r.texture;f.assets.clear();f.assets.clear();assert.equal(texture.disposed,1);assert.equal(released,1);assert.equal(closed,0);
 });
 test('shared pending generation releases on clear and never adopts a late image into its replacement',async()=>{
  const leases=[];let closed=0;const broker={acquire(){const wait=deferred(),state={state:'loading',image:null,released:0};const lease={get state(){return state.released?'error':state.state;},get image(){return state.released?null:state.image;},error:null,promise:wait.promise,release(){state.released++;}};leases.push({state,wait,lease});return lease;}};
- const f=fixture(undefined,broker);f.assets.begin();const old=f.assets.texture(asset,'frame');assert.equal(f.assets.missing,true);
- f.assets.clear();assert.equal(leases[0].state.released,1);const newer=f.assets.texture(asset,'frame');
+ const f=fixture(undefined,broker);f.assets.begin();const old=f.assets.texture(asset,'whileUsed');assert.equal(f.assets.missing,true);
+ f.assets.clear();assert.equal(leases[0].state.released,1);const newer=f.assets.texture(asset,'whileUsed');
  const image={width:2,height:2,close(){closed++;}};leases[1].state.image=image;leases[1].state.state='ready';leases[1].wait.resolve(image);await newer.promise;
  leases[0].state.image=image;leases[0].state.state='ready';leases[0].wait.resolve(image);await old.promise;
- assert.equal(f.assets.texture(asset,'frame'),newer);assert.equal(newer.state,'ready');assert.equal(f.allocated.length,1,'late retired lease cannot allocate a GPU texture');assert.equal(closed,0);f.assets.clear();assert.equal(leases[1].state.released,1);
+ assert.equal(f.assets.texture(asset,'whileUsed'),newer);assert.equal(newer.state,'ready');assert.equal(f.allocated.length,1,'late retired lease cannot allocate a GPU texture');assert.equal(closed,0);f.assets.clear();assert.equal(leases[1].state.released,1);
 });
 test('shared acquisition and decoded-image failures remain explicit and release only the failed owner',async()=>{
- const error=Error('missing decoded asset'),f=fixture(undefined,{acquire(){throw error;}});const r=f.assets.texture(asset,'frame');assert.equal(r.state,'error');assert.equal(r.error,error);assert.equal(f.allocated.length,0);f.assets.clear();
- let released=0;const bad=fixture(undefined,{acquire(){return{state:'error',image:null,error,promise:Promise.reject(error),release(){released++;}};}}),failed=bad.assets.texture(asset,'frame');assert.equal(failed.state,'error');await failed.promise;bad.assets.clear();assert.equal(released,1);
+ const error=Error('missing decoded asset'),f=fixture(undefined,{acquire(){throw error;}});const r=f.assets.texture(asset,'whileUsed');assert.equal(r.state,'error');assert.equal(r.error,error);assert.equal(f.allocated.length,0);f.assets.clear();
+ let released=0;const bad=fixture(undefined,{acquire(){return{state:'error',image:null,error,promise:Promise.reject(error),release(){released++;}};}}),failed=bad.assets.texture(asset,'whileUsed');assert.equal(failed.state,'error');await failed.promise;bad.assets.clear();assert.equal(released,1);
 });

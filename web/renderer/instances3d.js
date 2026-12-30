@@ -23,11 +23,12 @@ export function partitionInstances(view,count,cellSize=64){
 export function createInstanceRenderer(THREE,scene,assetFor,memory,lighting=null){
   const records=new Map(),rendered=new Set(),object=new THREE.Object3D();let count=0;
   const dispose=r=>{for(const c of r.cells.values()){scene.remove(c.mesh);c.mesh.dispose();}};
+  /** Whether a mesh of one is still on its way. */
   function draw(batches,specs){
-    count=0;rendered.clear();const alive=new Set();
+    count=0;rendered.clear();const alive=new Set();let pending=false;
     for(const [id,batch] of Object.entries(batches??{})){
       if(batch.format!=='f32le-p3-q4-s3-v1')throw new Error('INSTANCE_FORMAT_UNSUPPORTED: '+batch.format);
-      alive.add(id);const asset=assetFor(batch.asset,specs);if(asset.error)throw asset.error;if(!asset.geometry)continue;
+      alive.add(id);const asset=assetFor(batch.asset,specs);if(asset.error)throw asset.error;if(!asset.geometry){pending=true;continue;}
       let r=records.get(id);
       if(r&&r.asset!==batch.asset){dispose(r);records.delete(id);r=null;}
       if(!r){r={asset:batch.asset,cells:new Map(),data:null,count:0};records.set(id,r);}
@@ -70,6 +71,7 @@ export function createInstanceRenderer(THREE,scene,assetFor,memory,lighting=null
       r.data=key;r.count=batch.count;
     }
     for(const [id,r]of records)if(!alive.has(id)){dispose(r);records.delete(id);}
+    return pending;
   }
   return {draw,contextLost(retire){for(const r of records.values())for(const c of r.cells.values())retire(c.mesh);},get count(){return count;},metrics(){let cells=0,submitted=0;for(const r of records.values())cells+=r.cells.size;for(const mesh of rendered)submitted+=mesh.count;return {instance_cells:cells,submitted_instance_cells:rendered.size,submitted_instances:submitted,culled_instances:count-submitted};},clear(){for(const r of records.values())dispose(r);records.clear();rendered.clear();count=0;}};
 }

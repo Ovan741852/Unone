@@ -18,7 +18,7 @@ async function fixture(){
  const assets=createWorldAssets(THREE,{...providers,textureCache:{max_idle_bytes:16}});
  const sprites=createWorldSprites(THREE,renderer,{root:new THREE.Group(),backend:'webgl',assets,linkLoss:null,stager:null,...providers,preparing:compile=>compile()});
  const world=visible=>({frame:1,entities:{slot:{id:'slot',transform:{x:0,y:0},sprite:{asset:ASSET,visible}}}});
- const render=visible=>{assets.begin();const complete=sprites.draw(world(visible),assets.specs());assets.cache.sweep();return complete;};
+ const render=visible=>{assets.begin();const waiting=sprites.draw(world(visible),assets.specs());assets.cache.sweep();return !waiting;};
  assert.equal(render(true),false);await sprites.ready();assert.equal(render(true),true);assert.equal(loads,1);assert.equal(uploads,1);assert.equal(compiles,1);
  return {render,retired:()=>sprites.metrics().sprite_resources.texture_retired,entries:()=>assets.cache.metrics().entries,counts:()=>({loads,uploads,compiles}),
   dispose(){sprites.dispose();assets.clear();broker.dispose();}};

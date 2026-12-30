@@ -120,7 +120,7 @@ export async function createThreeRenderer(canvas, options = {}) {
   const finish=(outcome,result)=>{profile?.outcome(outcome);return result;};
   const unavailable=()=>finish('skipped_raster_unavailable',DRAW_SKIPPED.raster_unavailable);
 
-  // A frame of other content takes back the proof that the last one is on the canvas, also when it cannot be drawn now.
+  // A whole frame of other content takes back the proof that the last one is on the canvas, also when it cannot be drawn now.
   function readFrame(snapshot){
     assertProjectedBackend(snapshot,backend);
     assertRasterSnapshot(wanted.raster,snapshot);
@@ -165,7 +165,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     });
     worldSubmitted=true;
     const output=rect?null:bloom?.worldTarget(pipeline)??null;
-    worldScene.prepareMeshPrograms(world,output,pipeline&&bloom?(output?null:bloom.postTarget):undefined);
+    worldScene.prepareMeshPrograms(world,pipeline&&bloom?[output?null:bloom.postTarget,output]:[output]);
   }
 
   function draw(snapshot,drawOptions={}){
@@ -243,8 +243,11 @@ export async function createThreeRenderer(canvas, options = {}) {
     renderer.dispose?.();
   }
 
-  await hooks.open(options.onReady);
-  if(wanted.checked){try{view.resize({});raster.validate();}catch(error){dispose();throw error;}}
+  // Nobody has the renderer yet: what fails here also ends it.
+  try{
+    await hooks.open(options.onReady);
+    if(wanted.checked){view.resize({});raster.validate();}
+  }catch(error){dispose();throw error;}
 
   return {
     draw:drawOrSkip,

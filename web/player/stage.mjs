@@ -44,8 +44,8 @@ export function createStage({canvas,layer,screen,session,redraw,stopped,onError}
   try{await Promise.all(changes);}catch(error){onError(error);}
  }
  return {
-  /** A project is about to be loaded: the stage takes its display, and the project the size it starts with. */
-  open(project){
+  /** Tells a project that is about to be loaded the size it starts with, and takes its display. */
+  describe(project){
    display=project.config?.display??null;fit();
    project.viewport_aspect=canvas.clientWidth/canvas.clientHeight;
    project.viewport_size=sentSize=size();

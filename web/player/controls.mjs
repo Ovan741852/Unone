@@ -14,7 +14,7 @@ const FOREIGN='input,textarea,select,[contenteditable=true],#unone-developer';
  */
 export function createControls({canvas,screen,ui,input,completion,playing,unlock,onReport,onError}){
  const gamepads=createGamepadPolling();
- let queue=null,router=null,epoch=0,profile;
+ let queue=null,router=null,epoch=0,inputProfile;
  let manual=null,hasWorldPointer=false,network=null;
 
  // A canvas whose box has no size (collapsed mid-gesture, a pane still opening) maps pointers through the last box it
@@ -78,10 +78,10 @@ export function createControls({canvas,screen,ui,input,completion,playing,unlock
  }
  function publish(){if(router)onReport(router.report());}
 
- /** A new session begins: nothing is held, and an ordered queue starts a new epoch. */
+ /** A new session begins: with an ordered profile nothing is held any more and its queue starts a new epoch. Without one what is held stays held. */
  function restart(){
-  ui.text.setExternalInput(Boolean(profile));
-  if(!profile)return;
+  ui.text.setExternalInput(Boolean(inputProfile));
+  if(!inputProfile)return;
   router?.dispose();queue=createOrderedPhysicalQueue({epoch:++epoch});
   ui.text.suspend();input.releaseAll();ui.hits.releaseAll();ui.scroll.cancel();
   router=createOrderedPhysicalRouter({canvas,surface:()=>screen.size(),queue,managePause:false,onError,
@@ -103,15 +103,16 @@ export function createControls({canvas,screen,ui,input,completion,playing,unlock
 
  return {
   /** The input profile the game declares, for every session from now on. */
-  use(declared){profile=declared;restart();},
+  use(declared){inputProfile=declared;restart();},
   restart,
   activate(){router?.activate();},
-  setPaused(value){router?.setPaused(value);publish();},
+  /** A queue that takes nothing more is not told: the game is ending, and this is part of it. */
+  setPaused(value){if(!queue?.report().fault)router?.setPaused(value);publish();},
   syncViewport(){router?.syncViewport();publish();},
   /** Lets go of everything held, so nothing pressed before a pause is still down after it. */
   release(){manual=null;ui.text.suspend();ui.scroll.cancel();letGo();},
   /** The next tick takes this frame instead of the player's input (developer tools). */
-  queue(frame){manual=frame;},
+  overrideNext(frame){manual=frame;},
   /** What one tick takes: the input frame, whether it is the player's own, and when its earliest event came. */
   take(){
    const live=manual==null;
@@ -130,12 +131,13 @@ export function createControls({canvas,screen,ui,input,completion,playing,unlock
    }
    return {frame,live,consumed};
   },
-  /** The runtime took the ordered rows of a command, up to its receipt; or the command failed. */
+  /** The runtime took the ordered rows of a command, up to its receipt. */
   commit(receipt){queue?.commit(receipt);},
+  /** The command failed: the queue takes nothing more, and says why. */
   terminate(message){try{queue?.terminate(message);}catch{}publish();},
   /** Why the ordered queue takes nothing more, null while it does. */
   get fault(){return queue?.report().fault??null;},
-  /** The game's network commands; what arrives is input too. */
+  /** The game's network commands. What arrives is input, so this needs an ordered profile; without one nothing connects. */
   syncNetwork(world){
    if(!router)return;
    network??=createNetworkHost({row:(state,peer,data)=>router.network(state,peer,data)});
@@ -143,6 +145,6 @@ export function createControls({canvas,screen,ui,input,completion,playing,unlock
   },
   publish,
   gamepads:()=>gamepads.report(),
-  dispose(){router?.dispose();publish();},
+  dispose(){network?.dispose();router?.dispose();publish();},
  };
 }

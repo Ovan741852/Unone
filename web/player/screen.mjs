@@ -14,8 +14,8 @@ export function mayFill(reason,renderer){
  return !missing||missing.loading.length>0||missing.failed.length===0;
 }
 
-/** `resources` gives the state a new renderer starts from: the world and the plan of its managed sprites. */
-export function createScreen({canvas,layer,resources}){
+/** `startingState` gives what a new renderer starts from: the world and the plan of its managed sprites. */
+export function createScreen({canvas,layer,startingState}){
  // The canvas the game is on: #game, or the one that replaced it after a lost context. Input and layout stay with #game,
  // whose own buffer keeps the size it had.
  let shown=canvas,renderer=null,surface=null;
@@ -30,7 +30,7 @@ export function createScreen({canvas,layer,resources}){
  const drawing=()=>trying??renderer;
  function openSprites(target){
   const host=createSpriteResourceHost(target,{after:epoch=Math.max(epoch,sprites?.epoch??0)});
-  host.acceptSnapshot(resources());
+  host.acceptSnapshot(startingState());
   return host;
  }
  function attach(next){
@@ -42,7 +42,7 @@ export function createScreen({canvas,layer,resources}){
  }
  // Keep #game as the input, layout and accessibility target for the entire
  // session. A replacement GPU surface sits below the cursor and ignores input.
- const replacement=({allowed,compose,switched,onError})=>({
+ const replacementCanvas=({allowed,compose,switched,onError})=>({
   allowed,fatal:onError,
   failed:error=>console.warn('WEBGL_STANDBY_FAILED',error),
   open(){
@@ -55,7 +55,7 @@ export function createScreen({canvas,layer,resources}){
   },
   prepare(target){
    if(trial.target!==target)Object.assign(trial,{target,sprites:openSprites(target)});
-   else trial.sprites.acceptSnapshot(resources());
+   else trial.sprites.acceptSnapshot(startingState());
   },
   preview(frame,target,world){
    trying=target;
@@ -83,7 +83,7 @@ export function createScreen({canvas,layer,resources}){
   /** The host of the renderer's managed sprites, null without a renderer. */
   get sprites(){return sprites;},
   /** Whether there is a renderer and its context is alive. */
-  get ready(){return Boolean(renderer)&&renderer.isPresentationAvailable?.()!==false;},
+  get canDraw(){return Boolean(renderer)&&renderer.isPresentationAvailable?.()!==false;},
   /** The pixels the UI, the cursor and input rows count in. Those of the canvas, but where the processor draws the world it
    *  has fewer, and the UI a canvas of its own. */
   size(target=shown){
@@ -102,13 +102,13 @@ export function createScreen({canvas,layer,resources}){
   },
   /**
    * Makes the renderer and draws from now on. `create` and `dispose` make and end one, `available` hears whether it can
-   * draw, `switched` that another one draws the UI. `recovery` ({allowed, compose, onError}) lets another canvas take over
+   * draw, `switched` that another one draws the UI. `replacement` ({allowed, compose, onError}) lets another canvas take over
    * from one whose context does not come back; `compose` draws the UI over a frame.
    */
-  open({createReader,create,dispose,available,switched,recovery=null}){
+  open({createReader,create,dispose,available,switched,replacement=null}){
    surface=createRenderSurface({createReader,create,dispose,available,detach,
     attach(next){attach(next);switched();},
-    recovery:recovery&&replacement({...recovery,switched})});
+    recovery:replacement&&replacementCanvas({...replacement,switched})});
    return surface.start();
   },
   submit:(snap,draw)=>surface.submit(snap,draw),

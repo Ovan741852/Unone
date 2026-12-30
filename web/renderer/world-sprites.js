@@ -37,7 +37,7 @@ export function createWorldSprites(THREE,renderer,{root,backend,assets,linkLoss,
     mesh.position.set(entity.transform.x,entity.transform.y,spriteDepth(sprite));material.opacity=sprite.opacity??1;
     mesh.scale.set((sprite.size?.x??1)*(scale.x??1),(sprite.size?.y??1)*(scale.y??1),1);
     mesh.rotation.z=entity.rotation??0;syncSpriteCell(record,sprite,geometry);
-    const id=String(sprite.asset??''),texture=assets.texture(specs.get(id),'frame'),ready=texture?.state==='ready';
+    const id=String(sprite.asset??''),texture=assets.texture(specs.get(id),'whileUsed'),ready=texture?.state==='ready';
     record.assetId=id;setSpriteMap(material,ready?texture.texture:null);
     mesh.material=materials.assign(entity,material,world);mesh.renderOrder=Number(sprite.layer??0);
     return mesh.visible=ready;
@@ -67,12 +67,12 @@ export function createWorldSprites(THREE,renderer,{root,backend,assets,linkLoss,
 
   return {
     managed:pool?.public??UNSUPPORTED,
-    /** Whether every sprite is there; a plain one that is not makes `assets.missing` true. */
+    /** Whether a managed sprite is still on its way; a plain one that is makes `assets.missing` true. */
     draw(world,specs){
-      if(!presentation){drawAllPlain(world,specs);return true;}
+      if(!presentation){drawAllPlain(world,specs);return false;}
       const complete=presentation.draw(world);
       materials.retain(presentation.legacyEntities());
-      return Boolean(complete);
+      return !complete;
     },
     // A batch hides the meshes it packs for this submission only. The presentation's own visibility comes back
     // afterwards, even when it throws, so a record the presentation did not touch this frame keeps its state.

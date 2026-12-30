@@ -144,7 +144,7 @@ test('a package joins its page to the player through web/player/host.js, and eve
   assert.equal(seen.length>0,host===full);assert.equal(drawn>0,host===full);
  }
  assert(seen.every(({score})=>score===3));
- const order=[],session=createSession({host:{update:()=>order.push('page')},recovery:{accept:()=>order.push('recovery')},completion:{accept(){}},clock:{dropped:0,redraw(){}},resources:()=>null,groups:()=>null});
+ const order=[],session=createSession({host:{update:()=>order.push('page')},errorReporter:{accept:()=>order.push('recovery')},completion:{accept(){}},clock:{dropped:0,redraw(){}},sprites:()=>null,groups:()=>null});
  session.open({memory(){}},{publish(){}});session.accept({world:{}});
  assert.deepEqual(order,['page','recovery'],'the page hears of a state before the recovery point');
 });

@@ -1,4 +1,6 @@
 // The world in the three.js scene: each kind of thing in a snapshot has a part here that keeps its objects between frames.
+// A new kind joins `parts` (a lost context), `sync` (every frame; the part's draw returns whether something of it is still on
+// its way), `clear` and `metrics`; the player publishes only the fields of a world its render-world module lists.
 import {createLighting} from './lighting.js';
 import {createEnvironment} from './hdr.js';
 import {createInstanceRenderer} from './instances3d.js';
@@ -19,7 +21,7 @@ const packaged=asset=>typeof document==='undefined'?asset.source:new URL('conten
 
 /** `createParticles` is the particle system's renderer, `sprites` what world-sprites.js takes besides what is known here. */
 export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,stager,createParticles,memory,sprites:spriteOptions,loadDataAssetUrl=packaged,profile}){
-  const {scene,root,world3d}=view,frameTexture=asset=>assets.texture(asset,'frame');
+  const {scene,root,world3d}=view,frameTexture=asset=>assets.texture(asset,'whileUsed');
   const lighting=createLighting(THREE,renderer,world3d);
   const instances=createInstanceRenderer(THREE,world3d,assets.mesh,memory,lighting);
   const meshEntities=createMeshEntityRenderer(THREE,world3d,assets.mesh,lighting);
@@ -38,11 +40,12 @@ export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,st
   // Scene-level: Three's environment and background belong to the root scene. Made when a world first names one.
   let environment=null;
 
+  /** Whether the environment map is still on its way. */
   function light(world,specs){
     lighting.apply(world.camera3d?world.lighting:null,world.camera3d);
-    if(!world.lighting?.environment&&!environment)return true;
+    if(!world.lighting?.environment&&!environment)return false;
     environment??=createEnvironment(THREE,scene,loadDataAssetUrl);
-    return !environment.sync(world.camera3d?world.lighting?.environment:null,specs);
+    return environment.sync(world.camera3d?world.lighting?.environment:null,specs);
   }
 
   return {
@@ -53,14 +56,13 @@ export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,st
      * Whether all of it is there; a texture that is not makes `assets.missing` true.
      */
     sync({world,visible,terrain,camera,specs,paced,whole}){
-      const waiting=[!sprites.draw(world,specs),!light(world,specs),meshEntities.draw(world,visible,specs)];
+      const waiting=[sprites.draw(world,specs),light(world,specs),meshEntities.draw(world,visible,specs)];
       profile?.mark('scene_sync');
       heightfields.draw(visible?terrain:[],specs);
       dataTextures.sync(world.data_textures);
       const places=placesOf(world),shown=world.camera3d&&!whole?world.geometry3d_shown:null;
       waiting.push(geometry3d.draw(visible?world.geometry3d:{},world.geometry3d_placements,specs,world,paced,shown,places),
-        fx.draw(visible?world:null,specs,places));
-      instances.draw(visible?world.instances3d:{},specs);
+        fx.draw(visible?world:null,specs,places),instances.draw(visible?world.instances3d:{},specs));
       particles.draw(visible?particleLayers(world).particles:[],camera,particle=>particlePlace(world,particle),!world.camera3d);
       profile?.mark('subrenderer_prepare');
       return !waiting.some(Boolean);
@@ -72,11 +74,11 @@ export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,st
       curvature.viewport(area.width,area.height);
       geometry3d.viewport(area.x,area.y,area.width,area.height);
     },
-    // other: where a later frame may draw the world, when the game can turn post-processing on and off.
-    prepareMeshPrograms(world,output,other){
-      if(other===undefined)compiler.drawsTo(output);else compiler.drawsTo(other,output);
+    /** `targets`: where the world is drawn, null for the canvas; both, where the game can turn post-processing on and off. */
+    prepareMeshPrograms(world,targets){
+      compiler.drawsTo(...targets);
       if(!compiler.inBackground)return;
-      geometry3d.prepare(world,other===undefined?(output?'post':'canvas'):'both');fx.prepare();
+      geometry3d.prepare(world,targets.length>1?'both':targets[0]?'post':'canvas');fx.prepare();
     },
     ready:()=>sprites.ready(),
     images(){
@@ -88,7 +90,8 @@ export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,st
       sprites.clear();
       instances.clear();heightfields.clear();geometry3d.clear();fx.clear();dataTextures.clear();meshEntities.clear();
     },
-    dispose(){particles.dispose();sprites.dispose();},
+    /** The end, together with `clear`: this lets go of what stays through one. */
+    dispose(){particles.dispose();sprites.dispose();dataTextures.dispose();lighting.dispose();environment?.dispose();},
     metrics:()=>({...sprites.metrics(),instances:instances.count,...instances.metrics(),mesh_entities:meshEntities.count,mesh_entity_batches:meshEntities.batches,
       ...heightfields.metrics(),...geometry3d.metrics(),...fx.metrics(),...dataTextures.metrics(),curvature:curvature.curvature,
       particles:particles.count,particle_pool:particles.metrics(),particle_batches:particles.debugBatches}),
