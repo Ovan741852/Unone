@@ -726,9 +726,9 @@ export async function createThreeRenderer(canvas, options = {}) {
     }
   }
 
-  function drawOverlay(snapshot) {
+  function drawOverlay(snapshot,options) {
     const world=snapshot?.world??snapshot;
-    if(particleOverlay)return particleOverlay.draw(world);
+    if(particleOverlay)return particleOverlay.draw(world,options);
     if(particleLayers(world).overlay)throw Error('PARTICLE_OVERLAY_BACKEND_UNSUPPORTED: particles over the UI need the official WebGL renderer');
     return {skipped:false,particles:0};
   }

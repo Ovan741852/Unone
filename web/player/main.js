@@ -235,6 +235,12 @@ function mayFill(reason,target){
  if(reason!=='world_assets_pending')return reason.endsWith('_assets_pending');
  const missing=target.images?.();return !missing||missing.loading.length>0||missing.failed.length===0;
 }
+// The first pictures go without the effects over the UI: linking their program would hold them back. Zero where the start
+// had the time for it, behind a loading page that waits for every file or behind a site's cover.
+let effectsAfter=12;
+function drawEffects(target,frame,drawSource){
+ if(!effectsAfter)target.drawOverlay?.(frame,{wait:false});else if(drawSource!=='startup')effectsAfter--;
+}
 function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,target,frame){
  const token=playback.generation;
  const began=performance.now();
@@ -243,7 +249,7 @@ function submitDrawFrame(pd,rafTime,startedAt,inFlight,drawSource,budgetMs,targe
  const drawOptions=drawSource==='startup'?{paced:false}:undefined;
  const outcome=pd?profiler.within(pd,'renderer_draw',()=>target.draw(frame,drawOptions)):target.draw(frame,drawOptions);
  resourceHost?.collect();
-  const uiOutcome=renderUi(frame,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});target.drawOverlay?.(frame);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
+  const uiOutcome=renderUi(frame,{paced:drawSource==='scheduler_raf'&&!frozen,frameStart:rafTime});drawEffects(target,frame,drawSource);if(pd){profiler.set(pd,uiRenderer.assetDiagnostics());profiler.mark(pd,'ui_draw');}const submittedAt=performance.now();renderMs=submittedAt-began;
  const cursorOutcome=cursorHost.update(frame.world.ui_cursor);const cursorReport=JSON.stringify(cursorHost.report());if(document.body.dataset.playerCursor!==cursorReport)document.body.dataset.playerCursor=cursorReport;
  const combined=playerCompletion.finish(outcome,uiOutcome,cursorOutcome,frame.world.frame,performance.now(),drawSource,rafTime,startedAt,inFlight,budgetMs);
  // What the player sees decides what a press means: a missing picture changes neither buttons nor camera.
@@ -576,13 +582,14 @@ async function start(){
   const present=()=>draw(null,null,false,'startup');
   present();await abortable(Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),startupAbort.signal);present();
   metrics.prepared_ms=performance.now()-window.playerBoot;document.body.dataset.playerPrepared='1';
+  effectsAfter=0;renderer.overlayReady?.(project.scene?.particle_effects)?.catch(error=>console.error('EFFECTS_NOT_READY: '+error));
   await abortable(hold,startupAbort.signal);metrics.released_ms=performance.now()-window.playerBoot;
   await resizeStageViewport();
  }
  // The game is ready to run and waits here for the last of its files.
  if(everyFile){const {failed,stalled}=await everyFile.ready;if(startupAbort.signal.aborted)throw startupCancelled();if(failed.length||stalled)console.error('LOAD_ALL_FIRST_INCOMPLETE: '+(stalled?'nothing came for a minute':failed.join(', ')));
   // Pictures of effects are decoded after everything else; the first burst must not start without them.
-  await imageAssets.deferredScene();await renderer.overlayReady?.(project.scene?.particle_effects);if(startupAbort.signal.aborted)throw startupCancelled();
+  await imageAssets.deferredScene();await renderer.overlayReady?.(project.scene?.particle_effects);effectsAfter=0;if(startupAbort.signal.aborted)throw startupCancelled();
   startupScreen.complete('files');}
  startupScreen.start('audio');
  let opened;const firstFrame=new Promise(resolve=>{opened=resolve;});

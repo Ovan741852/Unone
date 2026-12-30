@@ -58,7 +58,7 @@ export function createParticleOverlay(THREE,renderer,{available=()=>true,texture
  // looks: what a style means for its particles, one per style and reused; images: the picture of every texture id the
  // scene's overlay effects name.
  const runs=[],looks=[],images=new Map(),loading=new Set(),missing=new Set();
- let broker=null,catalog=null,declared=null,filled=null,fitRun=0,live=0,used=0,draws=0,fills=0,submits=0,compiled=false,disposed=false;
+ let broker=null,catalog=null,declared=null,filled=null,fitRun=0,live=0,used=0,draws=0,fills=0,submits=0,compiled=false,linking=null,disposed=false;
 
  function material(){
   return new THREE.ShaderMaterial({vertexShader:VERTEX,fragmentShader:FRAGMENT,uniforms:{stage:{value:stage},images:{value:Array(MAX_TEXTURES).fill(white)}},
@@ -119,7 +119,7 @@ export function createParticleOverlay(THREE,renderer,{available=()=>true,texture
    upload(owner,image,staged);return;
   }
  }
- /** What the scene may play over its UI. Its program is linked here, before the first burst needs it. */
+ /** What the scene may play over its UI. Its program is linked from here on, before the first burst needs it. */
  function declare(effects){
   const images_=getImageAssets?.()??null,catalog_=getAssetCatalog?.()??null;
   if(images_!==broker||catalog_!==catalog){forgetAll();broker=images_;catalog=catalog_;declared=null;}
@@ -129,8 +129,15 @@ export function createParticleOverlay(THREE,renderer,{available=()=>true,texture
   declared={effects};
   for(const owner of [...images.values()])if(!ids.has(owner.id)&&owner.wanted){owner.wanted=false;if(owner.tracked)textureCache?.pinOwner(owner,false);else forget(owner);}
   if(broker)for(const id of ids)want(id);
-  if(any&&!compiled){compiled=true;runAt(0,1);try{renderer.compile?.(scene,camera);}catch(error){if(!isSuspectedContextLoss(error))throw error;compiled=false;try{renderer.resetState?.();}catch{/* the next draw compiles */}}}
+  if(any&&!compiled)link();
  }
+ function link(){
+  compiled=true;const {mesh}=runAt(0,1);
+  try{renderer.compile?.(scene,camera);const program=renderer.properties?.get(mesh.material)?.currentProgram;linking=typeof program?.isReady==='function'?program:null;}
+  catch(error){if(!isSuspectedContextLoss(error))throw error;compiled=false;try{renderer.resetState?.();}catch{/* the next draw compiles */}}
+ }
+ /** Whether the browser is still busy with the program: a look at it now would hold the frame until it is done. */
+ function busy(){if(linking?.isReady())linking=null;return linking!==null;}
 
  function look(i,style){
   const entry=looks[i]??={texture:null,shape:-1,aspect:1,insetU:0,insetV:0,blocks:false,additive:0,run:null,unit:0};
@@ -183,17 +190,19 @@ export function createParticleOverlay(THREE,renderer,{available=()=>true,texture
  }
 
  function clear(){
-  const old=runs.splice(0);looks.length=0;filled=declared=broker=catalog=null;live=used=0;compiled=false;
+  const old=runs.splice(0);looks.length=0;filled=declared=broker=catalog=null;live=used=0;compiled=false;linking=null;
   for(const run of old){scene.remove(run.mesh);run.geometry.dispose();run.mesh.material.dispose();}
   forgetAll();
  }
  return {
-  /** Draws the world's overlay particles over whatever the canvas holds. Nothing to draw: nothing is submitted. */
-  draw(world){
+  /** Draws the world's overlay particles over whatever the canvas holds. Nothing to draw: nothing is submitted.
+   *  `wait: false`: while their program is still being linked the frame goes on without them. */
+  draw(world,{wait=true}={}){
    if(disposed||!available()||renderer.getContext().isContextLost())return {skipped:true,particles:0};
    draws++;declare(world?.particle_effects);if(loading.size)loadOne();
    const {overlay}=particleLayers(world);
    if(!overlay){if(live||filled){filled=null;live=used=looks.length=0;for(const run of runs){run.count=0;run.mesh.visible=false;}}missing.clear();return {skipped:false,particles:0};}
+   if(!wait){if(!compiled)link();if(busy())return {skipped:false,particles:0};}
    renderer.getDrawingBufferSize(size);
    if(imageFit&&fitRun!==imageFit.run){fitRun=imageFit.run;filled=null;}
    // The same publication drawn again (a display faster than the game) keeps its buffer.
