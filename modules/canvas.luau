@@ -61,6 +61,7 @@ function K.ease(t) K.soft = max(K.soft, K.t + t) end
 -- so a frame costs what changed in it and not what it shows. Games draw everything every time and need not know.
 local before: any = {} -- the nodes of the last frame
 local sheets: any, sheet = {}, 0 -- the pictures of each batch of the last frame, by when its first picture came
+local SHEETS, NONE = 512, table.freeze({}) -- more batches than any page has are not remembered
 local function same(a: any, b: any): boolean
 	for k, v in a do
 		local w = b[k]
@@ -196,8 +197,8 @@ function K.quad(b, name, x, y, w, h, op, tint)
 	local quads = b.quads
 	if not b.old then
 		sheet += 1
-		b.old, b.moved = sheets[sheet] or {}, 0 -- moved: how far the pictures of the last frame lie behind these
-		sheets[sheet] = quads
+		b.old, b.moved = sheets[sheet] or NONE, 0 -- moved: how far the pictures of the last frame lie behind these
+		if sheet <= SHEETS then sheets[sheet] = quads end
 	end
 	local olds, moved = b.old, b.moved
 	local at = #quads + 1

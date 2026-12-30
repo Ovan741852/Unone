@@ -157,6 +157,19 @@ do
 	K.flush(hud, "hud")
 	K.finish("page")
 	assert(root.children[1].id == "hud" and root.children[2].id == "hud.17", "a batch may be named")
+	-- a test may draw for ever without beginning a new page: only so many batches are remembered
+	local weak = setmetatable({}, {__mode = "k"})
+	K.begin()
+	for _ = 1, 2000 do
+		local one = K.batch()
+		K.quad(one, "white", 10, 10, 5, 5)
+		weak[one.quads] = true
+	end
+	collectgarbage()
+	collectgarbage()
+	local left = 0
+	for _ in weak do left += 1 end
+	assert(left <= 513, "batches nobody has any more are let go")
 end
 
 -- pulse: a report at the first mark, and no standstill for the time it was put away
