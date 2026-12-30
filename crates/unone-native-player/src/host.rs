@@ -26,6 +26,21 @@ pub(crate) trait PlayerWindow: HasWindowHandle + HasDisplayHandle + Send + Sync 
 
 pub(crate) type SharedWindow = Arc<dyn PlayerWindow>;
 
+/// The game's window, in physical pixels.
+pub(crate) fn window_attributes([width, height]: [u32; 2]) -> WindowAttributes {
+    let attributes = Window::default_attributes().with_title("Unone Native Player");
+    // A phone's window is its whole screen: on iOS a requested size shrinks it to a corner.
+    #[cfg(not(target_os = "ios"))]
+    let attributes = attributes.with_inner_size(PhysicalSize::new(width, height));
+    #[cfg(target_os = "ios")]
+    let _ = (width, height);
+    // The native player has no file-import contract. Keep Windows OLE
+    // drag/drop registration disabled; this does not affect rendering.
+    #[cfg(target_os = "windows")]
+    let attributes = winit::platform::windows::WindowAttributesExtWindows::with_drag_and_drop(attributes, false);
+    attributes
+}
+
 #[cfg(any(target_os = "ios", test))]
 fn window_insets_px(origin: [i32; 2], size: [u32; 2], safe_origin: [i32; 2], safe_size: [u32; 2]) -> [f64; 4] {
     let left = f64::from(safe_origin[0]) - f64::from(origin[0]);

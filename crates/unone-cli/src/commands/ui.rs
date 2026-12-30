@@ -80,7 +80,7 @@ struct PreviewOptions {
 /// structural findings.
 fn preview(globals: &Globals, options: PreviewOptions) -> Result<ExitCode> {
     let PreviewOptions { frames, seed, input_sequence, save_fixture, cols, rows, strict, overlap_policy } = options;
-    let mut runtime = match EngineRuntime::load_ui_preview(&globals.project, seed, save_fixture.as_deref()) {
+    let mut runtime = match unone_engine::load_ui_preview(&globals.project, seed, save_fixture.as_deref()) {
         Ok(runtime) => runtime,
         Err(diagnostic) => {
             return print_failure(*diagnostic, globals.json);

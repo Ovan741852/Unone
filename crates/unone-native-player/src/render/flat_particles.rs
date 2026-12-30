@@ -16,19 +16,19 @@ pub(super) struct FlatParticles {
 
 impl FlatParticles {
     pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: Arc<wgpu::BindGroup>, samples: u32) -> Self {
-        let camera = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let camera = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-flat-particle-camera"),
             size: 64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let camera_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let camera_group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("native-flat-particle-camera"),
             layout: camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera.as_entire_binding() }],
         });
         let target = PassTarget { samples, depth: true, flat: true };
-        Self { particles: Particles::new(&gpu.device, gpu.scene_format, camera_layout, texture_layout, white, target), draws: Vec::new(), camera, camera_group }
+        Self { particles: Particles::new(gpu.device(), gpu.scene_format(), camera_layout, texture_layout, white, target), draws: Vec::new(), camera, camera_group }
     }
 
     /// Takes the frame's particles and cuts them into draws.
@@ -47,9 +47,9 @@ impl FlatParticles {
             .filter_map(|id| Some((id.clone(), textures.bind_group(id)?.clone())))
             .collect();
         self.draws = orders.into_iter().zip(batches.iter().map(|batch| batch.additive)).collect();
-        self.particles.upload(&gpu.device, &gpu.queue, &data, batches, images);
-        stats.uploaded += self.particles.uploaded as u64;
-        let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
+        self.particles.upload(gpu.device(), gpu.queue(), &data, batches, images);
+        stats.upload(self.particles.uploaded());
+        let aspect = gpu.aspect();
         let half_height = s.camera.visible_height() as f32 / 2.;
         let camera = [
             s.camera.position.x as f32, s.camera.position.y as f32, 0., half_height,
@@ -57,7 +57,7 @@ impl FlatParticles {
             1., 0., 0., 0.,
             0., 1., 0., 0.,
         ];
-        gpu.queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&camera));
+        gpu.queue().write_buffer(&self.camera, 0, bytemuck::cast_slice(&camera));
     }
 
     /// The draws of an item of the picture, first to last.
@@ -68,6 +68,6 @@ impl FlatParticles {
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, batch: usize, stats: &mut Stats) {
         pass.set_bind_group(0, &self.camera_group, &[]);
         self.particles.draw_batch(pass, batch);
-        stats.draws += 1;
+        stats.draw_uncounted(1);
     }
 }

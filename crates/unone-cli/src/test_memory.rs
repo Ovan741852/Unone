@@ -252,7 +252,7 @@ pub struct Ledger {
     /// only counts its own tests.
     dir: Option<PathBuf>,
     /// Why the shared directory is not used.
-    pub problem: Option<String>,
+    problem: Option<String>,
     owner: String,
     alive: Option<File>,
     /// The entries when there is no shared directory.
@@ -266,6 +266,11 @@ pub struct Ledger {
 static OWNERS: AtomicU64 = AtomicU64::new(0);
 
 impl Ledger {
+    /// Why this run shares no memory count with others, when it does not.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
     /// Joins the ledger in [`shared_dir`] for a run of `project`.
     pub fn open(project: &str, probe: Probe) -> Self {
         Self::open_in(Some(shared_dir()), project, probe)

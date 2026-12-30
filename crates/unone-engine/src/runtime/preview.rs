@@ -1,7 +1,11 @@
 //! Development-only Lua tool registry. Callbacks execute between simulation ticks.
-use super::*;
-use mlua::Value;
-use serde::Deserialize;
+use std::collections::BTreeMap;
+
+use mlua::{Function, Value};
+use serde::{Deserialize, Serialize};
+
+use super::{EngineRuntime, memory, observation_digest, profiling};
+use crate::diagnostics::Diagnostic;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
@@ -29,16 +33,37 @@ impl DebugControl {
 }
 #[derive(Default, Clone)]
 pub(super) struct DebugTools {
-    pub revision: u64,
+    /// Goes up with every tab and control, so a host knows its list is old.
+    revision: u64,
     tabs: BTreeMap<String, DebugTab>,
     controls: BTreeMap<String, DebugControl>,
     callbacks: BTreeMap<String, Function>,
 }
 impl DebugTools {
+    /// No tools yet, at a revision that makes every list handed out so far old.
     #[cfg(feature = "dev-tools")]
-    pub fn with_revision(revision: u64) -> Self {
-        Self { revision, ..Self::default() }
+    pub fn reload_candidate(&self) -> Self {
+        Self { revision: self.revision + 1, ..Self::default() }
     }
+
+    /// The callback of button `id`, or of checkbox `id` about to become `value`.
+    /// The caller must have seen the tools at `revision`.
+    fn callback(&self, id: &str, revision: u64, value: Option<bool>) -> mlua::Result<Function> {
+        if revision != self.revision {
+            return Err(error("DEBUG_STALE_REVISION: refresh tools before invoking"));
+        }
+        let takes_value = match self.controls.get(id) {
+            None => return Err(error("DEBUG_CONTROL_NOT_FOUND: refresh tools and use a registered ID")),
+            Some(DebugControl::Label { .. }) => None,
+            Some(DebugControl::Button { .. }) => Some(false),
+            Some(DebugControl::Checkbox { .. }) => Some(true),
+        };
+        if takes_value != Some(value.is_some()) {
+            return Err(error("DEBUG_INVOKE_INVALID: checkbox needs boolean value; button takes no value; label cannot be invoked"));
+        }
+        self.callbacks.get(id).cloned().ok_or_else(|| error("DEBUG_CALLBACK_NOT_FOUND"))
+    }
+
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"revision":self.revision,"tabs":self.tabs.values().collect::<Vec<_>>(),"controls":self.controls.values().collect::<Vec<_>>()})
     }
@@ -132,14 +157,23 @@ pub enum PreviewRequest {
 }
 impl EngineRuntime {
     pub fn preview_request(&mut self, request: PreviewRequest) -> Result<serde_json::Value, Box<Diagnostic>> {
+        Panel(self).answer(request)
+    }
+}
+
+/// The developer panel's requests, run between ticks.
+struct Panel<'a>(&'a mut EngineRuntime);
+
+impl Panel<'_> {
+    fn answer(&mut self, request: PreviewRequest) -> Result<serde_json::Value, Box<Diagnostic>> {
         match request {
-            PreviewRequest::MemorySample { label, collect, warmup } => self.memory_sample(&label, collect, warmup),
-            PreviewRequest::MemoryReport {} => Ok(self.memory_report()),
+            PreviewRequest::MemorySample { label, collect, warmup } => self.0.memory_sample(&label, collect, warmup),
+            PreviewRequest::MemoryReport {} => Ok(self.0.memory_report()),
             PreviewRequest::MemoryReset {} => {
-                self.script.lua.set_app_data(memory::History::default());
-                Ok(self.memory_report())
+                memory::reset(self.0.script.lua());
+                Ok(self.0.memory_report())
             }
-            PreviewRequest::Tools {} => Ok(serde_json::json!({"tools":self.cells.debug_tools.borrow().describe()})),
+            PreviewRequest::Tools {} => Ok(serde_json::json!({"tools":self.0.cells.debug_tools.borrow().describe()})),
             PreviewRequest::ProfileStart { sampling } => {
                 self.start_profile(sampling)?;
                 Ok(self.profile_window())
@@ -167,93 +201,74 @@ impl EngineRuntime {
                 "Use sampling=false for production-bytecode Core timings, or an ordinary preview build for function and VM sampling.",
             )));
         }
-        if profiling::state(&self.script.lua).borrow().active {
+        if profiling::state(self.0.script.lua()).borrow().is_active() {
             return Err(Box::new(Diagnostic::error(
                 "PROFILE_ACTIVE",
                 "A measurement is already active",
                 "Call profile.stop before starting another window.",
             )));
         }
-        self.performance = PerformanceCollector::default();
-        self.cells.ui_churn.borrow_mut().start_window();
+        self.0.measurements.restart();
+        self.0.cells.ui_churn.borrow_mut().start_window();
         #[cfg(feature = "jobs")]
-        self.cells.jobs.borrow_mut().profile_start();
-        profiling::start(&self.script.lua, self.cells.world.borrow().clock.frame(), sampling);
+        self.0.cells.jobs.borrow_mut().profile_start();
+        profiling::start(self.0.script.lua(), self.0.cells.frame(), sampling);
         Ok(())
     }
 
     fn stop_profile(&mut self) {
         #[cfg(feature = "jobs")]
-        self.cells.jobs.borrow_mut().profile_stop();
-        self.script.lua.remove_interrupt();
-        profiling::state(&self.script.lua).borrow_mut().active = false;
-        self.cells.ui_churn.borrow_mut().stop_window();
+        self.0.cells.jobs.borrow_mut().profile_stop();
+        profiling::stop(self.0.script.lua());
+        self.0.cells.ui_churn.borrow_mut().stop_window();
     }
 
     /// The measurement window, the frame costs and what build measured them.
     fn profile_window(&self) -> serde_json::Value {
-        serde_json::json!({"performance":self.performance_report(),"window":profiling::state(&self.script.lua).borrow().report(),
-        "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.cells.world.borrow().clock.frame(),"jobs":self.jobs_report()})
+        serde_json::json!({"performance":self.0.performance_report(),"window":profiling::state(self.0.script.lua()).borrow().report(),
+        "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.0.cells.frame(),"jobs":self.0.jobs().report()})
     }
 
     /// Runs a developer tool's callback: a button press, or a checkbox set to
     /// `value`. The tools must be at `revision`.
     fn invoke_tool(&mut self, id: &str, revision: u64, value: Option<bool>) -> Result<(), Box<Diagnostic>> {
-        let mut started = false;
-        let result = (|| -> mlua::Result<()> {
-            let (callback, checkbox) = {
-                let tools = self.cells.debug_tools.borrow();
-                if revision != tools.revision {
-                    return Err(error("DEBUG_STALE_REVISION: refresh tools before invoking"));
-                }
-                let control =
-                    tools.controls.get(id).ok_or_else(|| error("DEBUG_CONTROL_NOT_FOUND: refresh tools and use a registered ID"))?;
-                let checkbox = matches!(control, DebugControl::Checkbox { .. });
-                if matches!(control, DebugControl::Label { .. }) || checkbox != value.is_some() {
-                    return Err(error(
-                        "DEBUG_INVOKE_INVALID: checkbox needs boolean value; button takes no value; label cannot be invoked",
-                    ));
-                }
-                (tools.callbacks.get(id).cloned().ok_or_else(|| error("DEBUG_CALLBACK_NOT_FOUND"))?, checkbox)
-            };
-            // No registry borrow survives arbitrary Lua execution. Failure can
-            // leave Lua/game changes; do not promise rollback of a Lua heap.
-            #[cfg(feature = "dev-tools")]
-            let _watch = script_watchdog::watch(&self.script.lua, "A developer tool callback", script_watchdog::limit(&self.config));
-            started = true;
-            callback.call::<()>(value)?;
-            if checkbox {
-                self.cells.debug_tools.borrow_mut().set(id, Value::Boolean(value.unwrap()))?;
-            }
-            Ok(())
-        })();
-        result.map_err(|error| {
-            let aftermath = match started {
-                true => "The callback had started and may have changed game state; inspect a fresh snapshot before retrying",
-                false => "No callback ran, so nothing changed",
-            };
-            let mut diagnostic =
-                Diagnostic::error("DEBUG_INVOKE_FAILED", "Developer tool invocation failed", format!("{error}. {aftermath}."));
-            diagnostic.facts = serde_json::json!({"callback_started": started});
-            Box::new(diagnostic)
-        })
+        // No registry borrow survives arbitrary Lua execution. Failure can
+        // leave Lua/game changes; do not promise rollback of a Lua heap.
+        let callback = self.0.cells.debug_tools.borrow().callback(id, revision, value).map_err(|error| tool_failed(error, false))?;
+        let _watch = self.0.script.watch("A developer tool callback");
+        callback.call::<()>(value).map_err(|error| tool_failed(error, true))?;
+        if let Some(checked) = value {
+            self.0.cells.debug_tools.borrow_mut().set(id, Value::Boolean(checked)).map_err(|error| tool_failed(error, true))?;
+        }
+        Ok(())
     }
 
     /// The tools, the observation with its digest and save payload, the frame
     /// costs and the last 200 log lines.
     fn development_snapshot(&self) -> Result<serde_json::Value, Box<Diagnostic>> {
-        let snapshot = self.observe();
+        let snapshot = self.0.observe();
         let digest = observation_digest(&snapshot).map_err(|error| {
             Box::new(Diagnostic::error("OBSERVATION_SERIALIZATION_FAILED", "Cannot read development snapshot", error.to_string()))
         })?;
-        let trace = self.cells.trace.borrow();
+        let trace = self.0.cells.trace.borrow();
         Ok(serde_json::json!({
-            "tools":self.cells.debug_tools.borrow().describe(),
-            "observation":{"project":self.config.name,"world":snapshot,"observation_digest":digest,"save_payload":self.save_payload()},
-            "performance":self.performance_report(),
+            "tools":self.0.cells.debug_tools.borrow().describe(),
+            "observation":{"project":self.0.config.name,"world":snapshot,"observation_digest":digest,"save_payload":self.0.save_payload()},
+            "performance":self.0.performance_report(),
             "logs":trace.iter().rev().take(200).rev().collect::<Vec<_>>(),
         }))
     }
+}
+
+/// A developer tool that could not run, or stopped halfway.
+fn tool_failed(error: mlua::Error, started: bool) -> Box<Diagnostic> {
+    let aftermath = match started {
+        true => "The callback had started and may have changed game state; inspect a fresh snapshot before retrying",
+        false => "No callback ran, so nothing changed",
+    };
+    let mut diagnostic = Diagnostic::error("DEBUG_INVOKE_FAILED", "Developer tool invocation failed", format!("{error}. {aftermath}."));
+    diagnostic.facts = serde_json::json!({"callback_started": started});
+    Box::new(diagnostic)
 }
 
 #[cfg(test)]

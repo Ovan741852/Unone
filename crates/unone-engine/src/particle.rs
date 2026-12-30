@@ -993,7 +993,7 @@ mod tests {
         assert!(world.snapshot(0, false).is_empty());
         world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         world.advance(999);
-        assert!(world.live.is_empty());
+        assert!(world.is_idle());
     }
     fn limits(max_handles: u32, max_particles: u32) -> ParticleLimits {
         ParticleLimits { max_handles: NonZeroU32::new(max_handles).unwrap(), max_particles: NonZeroU32::new(max_particles).unwrap() }
@@ -1052,7 +1052,7 @@ mod tests {
             most = most.max(drawn);
             world.advance(frame);
         }
-        assert!(most > 100 && world.live.is_empty(), "the plays were seen alive ({most}) and to their end");
+        assert!(most > 100 && world.is_idle(), "the plays were seen alive ({most}) and to their end");
     }
     fn still(e: &mut ParticleEmitter) {
         e.velocity_min = Vec3::default();

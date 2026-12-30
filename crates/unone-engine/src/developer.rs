@@ -3,12 +3,12 @@
 //!
 //! [`DeveloperProtocol`] owns a connection's lifecycle: open, replay, and forwarding every
 //! other command to the open [`DeveloperSession`] (`session.rs`), which selects the command's
-//! handler in one match; the handlers are in `commands.rs`. `crate::world_edits` applies typed edits,
+//! handler in one match; the handlers are in `session/commands.rs`. `crate::world_edits` applies typed edits,
 //! `replay.rs` reruns a recording, and `pointers.rs` resolves selectors and diffs snapshots.
 //!
 //! Adding a per-session command: add a [`DeveloperRequest`] variant (its doc comment is
 //! schema text), return its session from `DeveloperRequest::session`, write the handler as a
-//! `DeveloperSession` method in `commands.rs`, and add its arm to the session's dispatch
+//! `DeveloperSession` method in `session/commands.rs`, and add its arm to the session's dispatch
 //! match. Every one of these matches is exhaustive, so a forgotten arm does not compile.
 use std::path::Path;
 
@@ -20,7 +20,6 @@ use crate::{
     world_edits::{EnactOperation, Selector},
 };
 
-mod commands;
 mod pointers;
 mod replay;
 mod session;

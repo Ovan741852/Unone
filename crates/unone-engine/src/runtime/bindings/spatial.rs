@@ -283,7 +283,7 @@ fn boundary<T>(
         if issue.path == "handle" {
             issue.path = if matches!(operation, "spatial.take" | "spatial.cancel") { "ticket" } else { "index" }.into();
         }
-        mlua::Error::RuntimeError(spatial.borrow().record_input(operation, issue, index, ticket))
+        mlua::Error::RuntimeError(spatial.borrow_mut().record_input(operation, issue, index, ticket))
     })
 }
 

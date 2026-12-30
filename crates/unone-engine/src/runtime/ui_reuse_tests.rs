@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use mlua::{Function, Table, Value};
 
-use super::{EngineRuntime, UiTree};
-use crate::lua::value::lua_value_to_json;
+use super::EngineRuntime;
+use crate::{lua::value::lua_value_to_json, ui::UiTree};
 
 /// Frozen nodes built the way the UI package builds them: a node built the
 /// same way again is the same table.
@@ -51,8 +51,8 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let runtime = EngineRuntime::load_source("Reuse", "main.luau", "return {start=function()end,update=function()end}", None).unwrap();
-        let set_root = runtime.script.api.get::<Table>("ui").unwrap().get("setRoot").unwrap();
-        let kit = runtime.script.lua.load(KIT).eval().unwrap();
+        let set_root = runtime.script.api().get::<Table>("ui").unwrap().get("setRoot").unwrap();
+        let kit = runtime.script.lua().load(KIT).eval().unwrap();
         runtime.cells.ui_churn.borrow_mut().start_window();
         Self { runtime, set_root, kit }
     }
@@ -63,11 +63,11 @@ impl Harness {
     }
 
     fn screen(&self, children: Vec<Table>) -> Table {
-        self.call("screen", self.runtime.script.lua.create_sequence_from(children).unwrap())
+        self.call("screen", self.runtime.script.lua().create_sequence_from(children).unwrap())
     }
 
     fn eval<R: mlua::FromLuaMulti>(&self, chunk: &str) -> R {
-        self.runtime.script.lua.load(chunk).call(self.kit.clone()).unwrap()
+        self.runtime.script.lua().load(chunk).call(self.kit.clone()).unwrap()
     }
 
     /// Publishes `root`, then checks the result against the full check of the
@@ -128,13 +128,13 @@ fn a_republish_parses_only_the_changed_path_and_builds_the_full_checks_tree() {
     assert_eq!(h.publish(&h.screen(vec![a.clone(), b2.clone(), c.clone()])), Ok((2, 16)));
     // Three levels down, the path is still all that is parsed.
     let inner: Table = h.call("card", ("inner", 4));
-    let outer: Table = h.call("holder", ("outer", h.runtime.script.lua.create_sequence_from([inner.clone()]).unwrap()));
+    let outer: Table = h.call("holder", ("outer", h.runtime.script.lua().create_sequence_from([inner.clone()]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![outer.clone(), b2.clone(), c.clone()])), Ok((6, 12)));
     let leaf: Table = h.call("text", ("inner-2", "moved", 7));
     let outer2: Table = h.call("replace", (outer, 1, h.call::<Table>("replace", (inner, 2, leaf))));
     assert_eq!(h.publish(&h.screen(vec![outer2, b2, c])), Ok((3, 15)));
     // A subtree moved one level deeper is parsed again for its new depth.
-    let deeper: Table = h.call("holder", ("deeper", h.runtime.script.lua.create_sequence_from([a]).unwrap()));
+    let deeper: Table = h.call("holder", ("deeper", h.runtime.script.lua().create_sequence_from([a]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![deeper])), Ok((7, 0)));
     // The churn report counts reused nodes as published unchanged.
     let report = h.runtime.cells.ui_churn.borrow().report().unwrap().ui;
@@ -147,7 +147,7 @@ fn a_republish_parses_only_the_changed_path_and_builds_the_full_checks_tree() {
 fn an_aspect_change_rebuilds_anchored_subtrees_for_the_new_viewport() {
     let mut h = Harness::new();
     let corner: Table = h.call("anchored", "corner");
-    let holder: Table = h.call("holder", ("hud", h.runtime.script.lua.create_sequence_from([corner]).unwrap()));
+    let holder: Table = h.call("holder", ("hud", h.runtime.script.lua().create_sequence_from([corner]).unwrap()));
     let card: Table = h.call("card", ("card", 2));
     assert_eq!(h.publish(&h.screen(vec![holder.clone(), card.clone()])), Ok((5, 0)));
     let before = *h.committed().children[0].children()[0].rect();
@@ -163,14 +163,14 @@ fn redefining_an_image_batch_reparses_the_subtrees_that_draw_it() {
     let define = |quads: usize| {
         h.runtime
             .script
-            .lua
+            .lua()
             .load(format!(
                 "local q = {{}} for i = 1, {quads} do q[i] = {{asset='texture://tile', rect={{x=0, y=0, width=10, height=10}}}} end
                  return function(api) api.ui.imageBatch.define('art', {{bounds={{x=0, y=0, width=10, height=10}}, quads=q}}) end"
             ))
             .eval::<Function>()
             .unwrap()
-            .call::<()>(h.runtime.script.api.clone())
+            .call::<()>(h.runtime.script.api().clone())
             .unwrap();
     };
     define(1);
@@ -201,7 +201,7 @@ fn duplicate_ids_across_reused_and_new_subtrees_are_still_refused() {
     // The same subtree twice, and a subtree beside one of its own nodes.
     assert_eq!(h.publish(&h.screen(vec![a.clone(), a.clone()])).unwrap_err(), "ui.setRoot node id 'a' is duplicated");
     let a1: Table = a.get::<Table>("children").unwrap().get(1).unwrap();
-    let beside: Table = h.call("holder", ("beside", h.runtime.script.lua.create_sequence_from([a1.clone()]).unwrap()));
+    let beside: Table = h.call("holder", ("beside", h.runtime.script.lua().create_sequence_from([a1.clone()]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![a.clone(), beside.clone()])), Err(duplicated.into()));
     // Two new nodes with one id.
     let twins: Table = h.call(
@@ -210,7 +210,7 @@ fn duplicate_ids_across_reused_and_new_subtrees_are_still_refused() {
             "twins",
             h.runtime
                 .script
-                .lua
+                .lua()
                 .create_sequence_from([h.call::<Table>("text", ("t", "1", 1)), h.call::<Table>("text", ("t", "2", 2))])
                 .unwrap(),
         ),
@@ -222,7 +222,7 @@ fn duplicate_ids_across_reused_and_new_subtrees_are_still_refused() {
     assert_eq!(h.publish(&h.screen(vec![a.clone(), beside.clone(), b.clone()])), Err(duplicated.into()));
     // Without its old holder, a reused node may sit anywhere at its depth.
     assert_eq!(h.publish(&h.screen(vec![beside, b.clone()])), Ok((1, 5)));
-    let lua = &h.runtime.script.lua;
+    let lua = &h.runtime.script.lua();
     let renamed: Table = h.call("holder", ("beside", lua.create_sequence_from([h.call::<Table>("text", ("x", "x", 1))]).unwrap()));
     let again: Table = h.call("holder", ("again", lua.create_sequence_from([a1]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![renamed, again, b])), Ok((3, 5)));
@@ -233,13 +233,14 @@ fn a_reused_subtree_counts_toward_the_node_budget_and_a_refusal_keeps_the_cache(
     let h = Harness::new();
     let (a, b): (Table, Table) = (h.call("card", ("a", 4)), h.call("card", ("b", 4)));
     let budget: Table = h.eval("return {max_nodes = 10}");
-    let fits: Table = h.call("screen", (h.runtime.script.lua.create_sequence_from([a.clone(), b.clone()]).unwrap(), budget.clone()));
+    let fits: Table = h.call("screen", (h.runtime.script.lua().create_sequence_from([a.clone(), b.clone()]).unwrap(), budget.clone()));
     assert_eq!(h.publish(&fits), Ok((10, 0)));
     let extra: Table = h.call("text", ("extra", "x", 1));
-    let over: Table = h.call("screen", (h.runtime.script.lua.create_sequence_from([a.clone(), b.clone(), extra]).unwrap(), budget.clone()));
+    let over: Table =
+        h.call("screen", (h.runtime.script.lua().create_sequence_from([a.clone(), b.clone(), extra]).unwrap(), budget.clone()));
     let error = h.publish(&over).unwrap_err();
     assert!(error.starts_with("UI_NODE_LIMIT") && error.contains("used=11, limit=10"), "{error}");
-    let fits: Table = h.call("screen", (h.runtime.script.lua.create_sequence_from([a, b]).unwrap(), budget));
+    let fits: Table = h.call("screen", (h.runtime.script.lua().create_sequence_from([a, b]).unwrap(), budget));
     assert_eq!(h.publish(&fits), Ok((0, 10)));
 }
 
@@ -263,7 +264,7 @@ fn scopes_above_a_reused_subtree_are_checked_again_where_it_lands() {
     let refused = h.publish(&h.screen(vec![make(30)])).unwrap_err();
     assert!(refused.starts_with("UI_BACKGROUND_BOUNDS: node 'backdrop'"), "{refused}");
     // Moved under a component that is not its scope, it is refused too.
-    let other: Table = h.call("holder", ("other", h.runtime.script.lua.create_sequence_from([backdrop]).unwrap()));
+    let other: Table = h.call("holder", ("other", h.runtime.script.lua().create_sequence_from([backdrop]).unwrap()));
     assert!(h.publish(&h.screen(vec![other])).unwrap_err().starts_with("UI_BACKGROUND_SCOPE"));
 }
 
@@ -271,11 +272,11 @@ fn scopes_above_a_reused_subtree_are_checked_again_where_it_lands() {
 fn a_new_following_component_checks_the_reused_nodes_below_it() {
     let h = Harness::new();
     let controls: Table =
-        h.call("holder", ("controls", h.runtime.script.lua.create_sequence_from([h.call::<Table>("button", "press")]).unwrap()));
-    let plain: Table = h.call("holder", ("plate", h.runtime.script.lua.create_sequence_from([controls.clone()]).unwrap()));
+        h.call("holder", ("controls", h.runtime.script.lua().create_sequence_from([h.call::<Table>("button", "press")]).unwrap()));
+    let plain: Table = h.call("holder", ("plate", h.runtime.script.lua().create_sequence_from([controls.clone()]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![plain])), Ok((3, 0)));
     let follow: Table = h.eval("return {follow = table.freeze({entity = 'hero'})}");
-    let following: Table = h.call("holder", ("plate", h.runtime.script.lua.create_sequence_from([controls]).unwrap(), follow));
+    let following: Table = h.call("holder", ("plate", h.runtime.script.lua().create_sequence_from([controls]).unwrap(), follow));
     let error = h.publish(&h.screen(vec![following])).unwrap_err();
     assert!(error.starts_with("UI_FOLLOW_INTERACTIVE"), "{error}");
 }
@@ -284,7 +285,7 @@ fn a_new_following_component_checks_the_reused_nodes_below_it() {
 fn a_subtree_moved_into_scroll_content_is_checked_for_its_new_space() {
     let h = Harness::new();
     let (text, corner): (Table, Table) = (h.call("text", ("label", "x", 1)), h.call("anchored", "corner"));
-    let lua = &h.runtime.script.lua;
+    let lua = &h.runtime.script.lua();
     assert_eq!(h.publish(&h.screen(vec![text.clone(), corner.clone()])), Ok((2, 0)));
     let scroll: Table = h.call("scroll", ("list", lua.create_sequence_from([text.clone()]).unwrap()));
     assert_eq!(h.publish(&h.screen(vec![scroll, corner.clone()])), Ok((2, 1)), "the label is parsed again as scroll content");
@@ -357,7 +358,7 @@ fn committed_rows(runtime: &EngineRuntime, root: &Table) -> (serde_json::Value, 
 #[test]
 fn a_scroll_while_the_game_is_not_republishing_shows_the_scrolled_rows() {
     let mut runtime = package_runtime();
-    let view: Table = runtime.script.lua.load(PACKAGE_VIEW).call(runtime.script.api.clone()).unwrap();
+    let view: Table = runtime.script.lua().load(PACKAGE_VIEW).call(runtime.script.api().clone()).unwrap();
     let update: Function = view.get("update").unwrap();
     let root: Table = update.call(()).unwrap();
     for _ in 0..5 {
@@ -384,7 +385,7 @@ fn a_scroll_while_the_game_is_not_republishing_shows_the_scrolled_rows() {
     // Published again, the tree shows the rows the list holds now: no cache
     // serves the rows it held when it was first published.
     let before = runtime.cells.ui_churn.borrow().report().unwrap().ui;
-    runtime.script.api.get::<Table>("ui").unwrap().get::<Function>("setRoot").unwrap().call::<bool>(root.clone()).unwrap();
+    runtime.script.api().get::<Table>("ui").unwrap().get::<Function>("setRoot").unwrap().call::<bool>(root.clone()).unwrap();
     assert_eq!(committed_rows(&runtime, &root).1, rows);
     let after = runtime.cells.ui_churn.borrow().report().unwrap().ui;
     assert_eq!(after.skipped_republishes, before.skipped_republishes, "a root holding a live list is never trusted unchanged");

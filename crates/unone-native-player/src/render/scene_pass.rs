@@ -18,7 +18,7 @@ pub(super) struct ScenePass {
 impl ScenePass {
     /// `samples` is the world pass's MSAA sample count.
     pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, samples: u32) -> Self {
-        let device = &gpu.device;
+        let device = gpu.device();
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 64,
@@ -37,11 +37,11 @@ impl ScenePass {
             label: None,
             source: wgpu::ShaderSource::Wgsl(include_str!("../render.wgsl").into()),
         });
-        let lighting = LightingGpu::new(device, &gpu.queue, texture_layout);
+        let lighting = LightingGpu::new(device, gpu.queue(), texture_layout);
         let materials = MaterialsGpu::new(device);
-        let layouts = [Some(camera_layout), Some(texture_layout), Some(&lighting.layout), Some(&materials.layout)];
-        let mesh_pipeline = mesh_pipeline(device, &shader, &layouts, gpu.scene_format, samples);
-        let sky_pipeline = sky_pipeline(device, &shader, &layouts, gpu.scene_format, samples);
+        let layouts = [Some(camera_layout), Some(texture_layout), Some(lighting.layout()), Some(materials.layout())];
+        let mesh_pipeline = mesh_pipeline(device, &shader, &layouts, gpu.scene_format(), samples);
+        let sky_pipeline = sky_pipeline(device, &shader, &layouts, gpu.scene_format(), samples);
         Self { camera, camera_group, mesh_pipeline, sky_pipeline, lighting, materials }
     }
 }

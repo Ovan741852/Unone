@@ -16,7 +16,7 @@ pub extern "C" fn unone_web_data_requests(after_revision: u32) -> i32 {
         let Some(runtime) = runtime.as_ref() else {
             return -1;
         };
-        let Some(plan) = runtime.data_asset_request_plan(SESSION.with(Cell::get), after_revision) else {
+        let Some(plan) = runtime.data().request_plan(SESSION.with(Cell::get), after_revision) else {
             return 1;
         };
         OUTPUT.with(|o| *o.borrow_mut() = serde_json::to_vec(&plan).expect("request plan serializes"));
@@ -28,9 +28,7 @@ pub extern "C" fn unone_web_deferred_reserve(session: u32, request: u32, length:
     if session == 0 || SESSION.with(Cell::get) != session {
         return std::ptr::null_mut();
     }
-    RUNTIME
-        .with(|r| r.borrow_mut().as_mut().and_then(|runtime| runtime.reserve_deferred_bytes(request, length)))
-        .unwrap_or(std::ptr::null_mut())
+    RUNTIME.with(|r| r.borrow_mut().as_mut().and_then(|runtime| runtime.data().reserve(request, length))).unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(test)]

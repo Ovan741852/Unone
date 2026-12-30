@@ -108,7 +108,7 @@ fn headless_input_sequence_has_the_same_edges_and_releases_missing_frames() {
 
 #[cfg(feature = "dev-tools")]
 fn inspect(runtime: &EngineRuntime) -> Value {
-    runtime.replay_adapter_call("inspect", json!({})).unwrap()
+    runtime.replay_adapter().call("inspect", json!({})).unwrap()
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn reload_and_replay_reads_do_not_publish_or_consume_pending_host_edges() {
     let mut runtime = runtime();
     runtime.set_input("A", true);
     runtime.reload_source(SOURCE.replace("id='input-edges'", "id='input-edges-reloaded'")).unwrap();
-    assert_eq!(runtime.replay_adapter_identity().unwrap()["id"], "input-edges-reloaded");
+    assert_eq!(runtime.replay_adapter().identity().unwrap()["id"], "input-edges-reloaded");
     assert_eq!(runtime.semantic_observations()["reload"]["A"], state(true, false, false));
     assert_eq!(inspect(&runtime)["A"], state(true, false, false));
     runtime.tick().unwrap();
@@ -154,7 +154,7 @@ fn reload_and_replay_reads_do_not_publish_or_consume_pending_host_edges() {
     assert_eq!(inspect(&runtime)["A"], state(true, true, false));
     runtime.set_input("A", false);
     runtime.reload_source(SOURCE).unwrap();
-    assert_eq!(runtime.replay_adapter_identity().unwrap()["id"], "input-edges");
+    assert_eq!(runtime.replay_adapter().identity().unwrap()["id"], "input-edges");
     assert_eq!(runtime.semantic_observations()["reload"]["A"], state(false, true, false));
     runtime.set_input("ReloadFail", true);
     assert!(
@@ -164,7 +164,7 @@ fn reload_and_replay_reads_do_not_publish_or_consume_pending_host_edges() {
             .explanation
             .contains("reload failed")
     );
-    assert_eq!(runtime.replay_adapter_identity().unwrap()["id"], "input-edges");
+    assert_eq!(runtime.replay_adapter().identity().unwrap()["id"], "input-edges");
     assert_eq!(inspect(&runtime)["A"], state(false, true, false));
     runtime.tick().unwrap();
     assert_eq!(edge(&runtime, "A"), state(false, false, true));

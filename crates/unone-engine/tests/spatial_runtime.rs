@@ -98,7 +98,7 @@ fn reading_spatial_profiles_preserves_world_digests_and_exposes_measured_work() 
     for _ in 0..2 {
         assert_eq!(observation_digest(&control.tick().unwrap()).unwrap(), observation_digest(&measured.tick().unwrap()).unwrap());
     }
-    let profile = measured.spatial_profile();
+    let profile = measured.spatial().profile();
     assert_eq!(profile["totals"]["submitted_batches"], 1);
     assert_eq!(profile["totals"]["completed_batches"], 1);
     assert_eq!(profile["last"]["bodies"], 1);
@@ -106,7 +106,7 @@ fn reading_spatial_profiles_preserves_world_digests_and_exposes_measured_work() 
     assert!(profile["last"]["executor"]["phases_ms"]["cpu_execute"].as_f64().unwrap() >= 0.0);
     assert!(profile["last"]["executor"]["phases_ms"]["gpu_kernel"].is_null());
     assert!(profile["last"]["executor"]["gpu_kernel_unavailable_reason"].is_string());
-    assert_eq!(profile, measured.spatial_profile());
+    assert_eq!(profile, measured.spatial().profile());
 }
 
 // An external tool is intentionally explicit rather than silently skipped.
@@ -219,36 +219,36 @@ return {
     assert_eq!(pending["tickets"][0]["batch_sha256"].as_str().unwrap().len(), 64);
     runtime.tick().unwrap();
     assert_eq!(runtime.semantic_observations()["completed"], true);
-    assert_eq!(runtime.spatial_report()["indices"], 0);
-    assert_eq!(runtime.spatial_report()["tickets"], 0);
+    assert_eq!(runtime.spatial().report()["indices"], 0);
+    assert_eq!(runtime.spatial().report()["tickets"], 0);
 }
 
 #[test]
 fn external_results_share_cpu_snapshots_and_enforce_host_barrier_and_envelopes() {
     let mut cpu = runtime(BATCH_SCRIPT);
     let mut external = runtime(BATCH_SCRIPT);
-    external.set_spatial_external_backend("test-webgpu".into()).unwrap();
+    external.spatial().set_external_backend("test-webgpu".into()).unwrap();
     cpu.tick().unwrap();
     external.tick().unwrap();
     assert_eq!(serde_json::to_value(cpu.observe()).unwrap(), serde_json::to_value(external.observe()).unwrap());
     let before_completion = observation_digest(&external.observe()).unwrap();
-    let task = external.drain_spatial_tasks().pop().unwrap();
-    assert!(external.drain_spatial_tasks().is_empty());
-    assert!(external.set_spatial_external_backend("replacement".into()).unwrap_err().contains("BUSY"));
+    let task = external.spatial().drain_tasks().pop().unwrap();
+    assert!(external.spatial().drain_tasks().is_empty());
+    assert!(external.spatial().set_external_backend("replacement".into()).unwrap_err().contains("BUSY"));
     assert!(external.tick().unwrap_err().explanation.contains("SPATIAL_PENDING"));
     assert_eq!(external.current_frame(), 1);
     let result = execute_cpu(&task.batch).unwrap();
     let mut invalid = result.clone();
     invalid.version += 1;
-    assert!(external.complete_spatial_task(task.id, invalid).is_err());
+    assert!(external.spatial().complete(task.id, invalid).is_err());
     let mut invalid = result.clone();
     invalid.results.pop();
-    assert!(external.complete_spatial_task(task.id, invalid).is_err());
+    assert!(external.spatial().complete(task.id, invalid).is_err());
     let mut invalid = result.clone();
     invalid.results[0].hits[0].id = 999;
-    assert!(external.complete_spatial_task(task.id, invalid).is_err());
-    external.complete_spatial_task(task.id, result.clone()).unwrap();
-    assert!(external.complete_spatial_task(task.id, result).is_err());
+    assert!(external.spatial().complete(task.id, invalid).is_err());
+    external.spatial().complete(task.id, result.clone()).unwrap();
+    assert!(external.spatial().complete(task.id, result).is_err());
     assert_eq!(observation_digest(&external.observe()).unwrap(), before_completion);
     cpu.tick().unwrap();
     external.tick().unwrap();
@@ -280,7 +280,7 @@ impl SpatialExecutor for CountingExecutor {
 fn executors_dispatch_after_successful_script_update_and_fault_on_invalid_results() {
     let calls = Rc::new(Cell::new(0));
     let mut successful = runtime(BATCH_SCRIPT);
-    successful.set_spatial_executor(Box::new(CountingExecutor { calls: Rc::clone(&calls), corrupt_version: false })).unwrap();
+    successful.spatial().set_executor(Box::new(CountingExecutor { calls: Rc::clone(&calls), corrupt_version: false })).unwrap();
     assert_eq!(calls.get(), 0);
     successful.tick().unwrap();
     assert_eq!(calls.get(), 1);
@@ -288,18 +288,18 @@ fn executors_dispatch_after_successful_script_update_and_fault_on_invalid_result
     assert_eq!(calls.get(), 1);
 
     let mut failed = runtime(&BATCH_SCRIPT.replace("api.observation.set('ticket', ticket)", "error('update failed after submitting')"));
-    failed.set_spatial_executor(Box::new(CountingExecutor { calls: Rc::clone(&calls), corrupt_version: false })).unwrap();
+    failed.spatial().set_executor(Box::new(CountingExecutor { calls: Rc::clone(&calls), corrupt_version: false })).unwrap();
     assert!(failed.tick().unwrap_err().explanation.contains("update failed after submitting"));
     assert_eq!(calls.get(), 1, "failed script update must never execute its batch");
     assert_eq!(failed.current_frame(), 0);
     assert!(failed.tick().unwrap_err().explanation.contains("SPATIAL_FAILED"));
-    assert!(failed.drain_spatial_tasks().is_empty());
+    assert!(failed.spatial().drain_tasks().is_empty());
 
     let mut invalid = runtime(BATCH_SCRIPT);
-    invalid.set_spatial_executor(Box::new(CountingExecutor { calls, corrupt_version: true })).unwrap();
+    invalid.spatial().set_executor(Box::new(CountingExecutor { calls, corrupt_version: true })).unwrap();
     assert!(invalid.tick().unwrap_err().explanation.contains("result version"));
     assert_eq!(invalid.current_frame(), 0);
-    assert!(invalid.spatial_report()["fault"].is_string());
+    assert!(invalid.spatial().report()["fault"].is_string());
     assert!(invalid.tick().unwrap_err().explanation.contains("SPATIAL_FAILED"));
 }
 
@@ -327,15 +327,15 @@ return {
 }
 "#,
     );
-    runtime.set_spatial_external_backend("test-webgpu".into()).unwrap();
+    runtime.spatial().set_external_backend("test-webgpu".into()).unwrap();
     runtime.tick().unwrap();
-    let tasks = runtime.drain_spatial_tasks();
+    let tasks = runtime.spatial().drain_tasks();
     assert_eq!(tasks.len(), 1);
-    assert_eq!(runtime.spatial_report()["indices"], 0);
+    assert_eq!(runtime.spatial().report()["indices"], 0);
     let task = &tasks[0];
-    runtime.complete_spatial_task(task.id, execute_cpu(&task.batch).unwrap()).unwrap();
+    runtime.spatial().complete(task.id, execute_cpu(&task.batch).unwrap()).unwrap();
     runtime.tick().unwrap();
-    assert_eq!(runtime.spatial_report()["tickets"], 0);
+    assert_eq!(runtime.spatial().report()["tickets"], 0);
 }
 
 #[test]
@@ -357,9 +357,9 @@ fn spatial_state_enters_canonical_snapshot_only_after_an_index_is_created() {
 #[test]
 fn reload_preserves_indices_and_backend_while_invalidating_previous_tickets() {
     let mut runtime = runtime(BATCH_SCRIPT);
-    runtime.set_spatial_external_backend("test-webgpu".into()).unwrap();
+    runtime.spatial().set_external_backend("test-webgpu".into()).unwrap();
     runtime.tick().unwrap();
-    let old_task = runtime.drain_spatial_tasks().pop().unwrap();
+    let old_task = runtime.spatial().drain_tasks().pop().unwrap();
     let index = runtime.semantic_observations()["index"].as_u64().unwrap();
     let replacement = format!(
         r#"
@@ -388,14 +388,14 @@ return {{
         old_ticket = old_task.id
     );
     runtime.reload_source(replacement).unwrap();
-    assert_eq!(runtime.spatial_report()["backend"], "test-webgpu");
-    assert_eq!(runtime.spatial_report()["tickets"], 0);
-    assert_eq!(runtime.spatial_report()["indices"], 1);
-    assert!(runtime.complete_spatial_task(old_task.id, execute_cpu(&old_task.batch).unwrap()).unwrap_err().contains("UNKNOWN"));
+    assert_eq!(runtime.spatial().report()["backend"], "test-webgpu");
+    assert_eq!(runtime.spatial().report()["tickets"], 0);
+    assert_eq!(runtime.spatial().report()["indices"], 1);
+    assert!(runtime.spatial().complete(old_task.id, execute_cpu(&old_task.batch).unwrap()).unwrap_err().contains("UNKNOWN"));
     runtime.tick().unwrap();
-    let task = runtime.drain_spatial_tasks().pop().unwrap();
+    let task = runtime.spatial().drain_tasks().pop().unwrap();
     assert!(task.id > old_task.id);
-    runtime.complete_spatial_task(task.id, execute_cpu(&task.batch).unwrap()).unwrap();
+    runtime.spatial().complete(task.id, execute_cpu(&task.batch).unwrap()).unwrap();
     runtime.tick().unwrap();
     assert_eq!(runtime.semantic_observations()["reloaded"], true);
 }
@@ -430,14 +430,14 @@ fn external_cpu_job_barrier_can_be_retried_without_poisoning_spatial() {
         }"#
     });
     let mut tested = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
-    tested.jobs_host_request(json!({"kind":"configure","workers":1})).unwrap();
+    tested.jobs().request(json!({"kind":"configure","workers":1})).unwrap();
     tested.tick().unwrap();
-    let tasks = tested.jobs_host_request(json!({"kind":"drain"})).unwrap();
+    let tasks = tested.jobs().request(json!({"kind":"drain"})).unwrap();
     assert!(tested.tick().unwrap_err().explanation.contains("JOB_BARRIER_NOT_READY"));
-    assert!(tested.spatial_report()["fault"].is_null());
+    assert!(tested.spatial().report()["fault"].is_null());
     for task in tasks["tasks"].as_array().unwrap() {
-        let reply = EngineRuntime::execute_job_host(task.clone()).unwrap();
-        tested.jobs_host_request(reply).unwrap();
+        let reply = unone_engine::JobsHost::execute(task.clone()).unwrap();
+        tested.jobs().request(reply).unwrap();
     }
     tested.tick().unwrap();
     assert_eq!(tested.current_frame(), 2);

@@ -396,7 +396,7 @@ fn invalid_requests_and_recording_limits_reject_before_mutation() {
         ]}),
     );
     assert_eq!(oversized.diagnostics[0].code, "DEVELOPER_REQUEST_TOO_LARGE");
-    protocol.session.as_mut().unwrap().recorded_ticks = 60_000;
+    protocol.session.as_mut().unwrap().fill_recording();
     let full = protocol.execute_json(dir.path(), json!({"command":"step","session":id,"expected_revision":0}));
     assert_eq!(full.diagnostics[0].code, "RECORDING_FULL");
     assert_eq!(opened, ok(&mut protocol, dir.path(), json!({"command":"snapshot","session":id})));
@@ -495,7 +495,7 @@ return Game
     fs::write(dir.path().join("scene.json"), r#"{"entities":[{"id":"player", "name":"Player", "transform":{"x":2,"y":1}}]}"#).unwrap();
     let mut protocol = DeveloperProtocol::default();
     let opened = open(&mut protocol, dir.path());
-    let presented = |protocol: &DeveloperProtocol| protocol.session.as_ref().unwrap().runtime.observe().presented_ui().unwrap();
+    let presented = |protocol: &DeveloperProtocol| protocol.session.as_ref().unwrap().runtime().observe().presented_ui().unwrap();
     let before = presented(&protocol);
     assert_eq!(before.viewport_aspect, 1080.0 / 1920.0);
     ok(

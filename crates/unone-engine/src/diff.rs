@@ -88,7 +88,7 @@ pub fn record(project_root: impl AsRef<Path>, frames: u64, seed: u64, input_sequ
             Err(diagnostic) => return EngineResult::failure(*diagnostic),
         };
         recorded.push(recorded_frame(index, &snapshot));
-        if let Some(receipts) = runtime.last_data_receipts() {
+        if let Some(receipts) = runtime.data().last_receipts() {
             frame.data_assets = Some(receipts);
             recorded_input.resize_with(recorded_input.len().max(index as usize + 1), InputFrame::default);
             recorded_input[index as usize] = frame;
@@ -103,7 +103,7 @@ pub fn record(project_root: impl AsRef<Path>, frames: u64, seed: u64, input_sequ
         input_sequence: recorded_input,
         observation_digest: digest,
         recorded,
-        host_time: runtime.host_time_recorded_prefix(),
+        host_time: runtime.host_time().recorded_prefix(),
         physical_input_profile,
     });
     result.effects.push(format!("recorded {frames} frames at seed {seed}"));
@@ -158,7 +158,7 @@ pub fn diff(project_root: impl AsRef<Path>, baseline: &Recording) -> EngineResul
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };
 
-    if let Err(error) = runtime.host_time_replay_complete() {
+    if let Err(error) = runtime.host_time().replay_complete() {
         return EngineResult::failure(Diagnostic::error("HOST_TIME_REPLAY_MISMATCH", "Clock tape did not replay completely", error));
     }
 
@@ -218,7 +218,7 @@ fn replay_frames(runtime: &mut EngineRuntime, baseline: &Recording) -> Result<Re
     let mut replay = Replay { first_divergent: None, differences: Vec::new(), omitted: 0, current_digest: String::new() };
     for index in 0..baseline.frames {
         let frame = baseline.input_sequence.get(index as usize).cloned().unwrap_or_default();
-        if runtime.last_data_receipts().is_some() && frame.data_assets.is_none() {
+        if runtime.data().last_receipts().is_some() && frame.data_assets.is_none() {
             return Err(Box::new(Diagnostic::error(
                 "DEFERRED_DATA_TAPE_MISSING",
                 "Recording lacks data receipts",

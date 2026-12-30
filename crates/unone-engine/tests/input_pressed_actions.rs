@@ -133,7 +133,7 @@ fn headless_sequence_uses_the_same_press_snapshot() {
 
 #[cfg(feature = "dev-tools")]
 fn inspect(r: &EngineRuntime) -> Value {
-    r.replay_adapter_call("inspect", json!({})).unwrap()
+    r.replay_adapter().call("inspect", json!({})).unwrap()
 }
 
 #[test]

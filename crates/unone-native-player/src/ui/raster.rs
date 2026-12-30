@@ -1,130 +1,47 @@
-//! Rasterizing UI leaves: the fonts and image catalog, each leaf's SVG
-//! markup in surface pixels, and the raster of a window of that markup.
-use std::collections::BTreeMap;
+//! Rasterizing UI leaves: each leaf's SVG markup in surface pixels, and the
+//! raster of a window of that markup.
+mod images;
+mod text;
 
 use unone_engine::{UiNode, UiStyle};
 
+use super::{catalog::Catalog, fonts::Fonts};
 use crate::{Package, R};
 
-/// The fonts and images UI leaves draw with, and the markup and raster of
+/// The fonts and pictures UI leaves draw with, and the markup and raster of
 /// leaves.
 pub(super) struct Rasterizer {
-    /// Drawable images by asset id, as data URIs.
-    pub(super) images: BTreeMap<String, String>,
-    /// Image sizes in pixels by asset id.
-    pub(super) image_sizes: BTreeMap<String, (f64, f64)>,
-    /// Images not loaded yet (on-demand packages): asset id to source path.
-    pub(super) image_sources: BTreeMap<String, String>,
-    pub(super) options: resvg::usvg::Options<'static>,
-    /// The default font family.
-    pub(super) family: String,
-    /// Pictures of shown nodes that the app is still downloading.
-    pub(super) coming: std::collections::BTreeSet<String>,
-    /// Pictures that cannot be drawn: an error, or left out of a released game.
-    pub(super) left_out: crate::recovery::LeftOut,
-}
-
-fn load_font(
-    options: &mut resvg::usvg::Options<'_>,
-    package: &Package,
-    path: &str,
-    alias: Option<(&str, u16)>,
-) -> R<()> {
-    if !crate::safe_package_path(path) {
-        return Err("UI_FONT_PATH_INVALID".into());
-    }
-    let bytes = package.get(&format!("content/{path}"))?;
-    if !(bytes.starts_with(b"\0\x01\0\0")
-        || bytes.starts_with(b"OTTO")
-        || (alias.is_none() && bytes.starts_with(b"ttcf")))
-    {
-        return Err(format!(
-            "UI_FONT_FORMAT_UNSUPPORTED: {path}; package a TTF or OTF font"
-        ));
-    }
-    let db = options.fontdb_mut();
-    let ids = db.load_font_source(resvg::usvg::fontdb::Source::Binary(std::sync::Arc::new(
-        bytes.to_vec(),
-    )));
-    if ids.is_empty() {
-        return Err(format!("UI_FONT_INVALID: {path}; no readable font faces"));
-    }
-    if let Some((family, weight)) = alias {
-        for id in ids {
-            let mut face = db.face(id).expect("just loaded font face").clone();
-            face.families = vec![(
-                family.to_owned(),
-                resvg::usvg::fontdb::Language::English_UnitedStates,
-            )];
-            face.weight = resvg::usvg::fontdb::Weight(weight);
-            db.remove_face(id);
-            db.push_face_info(face);
-        }
-    }
-    Ok(())
+    catalog: Catalog,
+    fonts: Fonts,
 }
 
 impl Rasterizer {
-    /// Load the package's UI fonts and image catalog.
     pub(super) fn new(package: &Package) -> R<Self> {
-        let mut options = resvg::usvg::Options::default();
-        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
-        let presentation: serde_json::Value =
-            serde_json::from_slice(package.get("content/presentation.json")?)
-                .map_err(|e| e.to_string())?;
-        if let Some(path) = presentation["ui"]["font_source"].as_str() {
-            load_font(&mut options, package, path, None)?;
-        }
-        if let Some(fonts) = presentation["ui"]["fonts"].as_array() {
-            let mut pairs = std::collections::BTreeSet::new();
-            for font in fonts {
-                let family = font["family"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or("UI_FONT_INVALID: fonts[].family is required")?;
-                let source = font["source"]
-                    .as_str()
-                    .ok_or("UI_FONT_INVALID: fonts[].source is required")?;
-                let weight = font
-                    .get("weight")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(400);
-                if !(100..=900).contains(&weight) || !pairs.insert((family.to_owned(), weight)) {
-                    return Err("UI_FONT_INVALID: catalog family/weight pairs must be unique; weights are integers from 100 to 900".into());
-                }
-                load_font(&mut options, package, source, Some((family, weight as u16)))?;
-            }
-        }
-        // Project faces take precedence over installed fonts with the same name.
-        crate::system_fonts::load(options.fontdb_mut());
-        let family = presentation["ui"]["font_family"]
-            .as_str()
-            .or_else(|| presentation["ui"]["fonts"][0]["family"].as_str())
-            .unwrap_or("sans-serif")
-            .to_owned();
-        let assets: serde_json::Value = serde_json::from_slice(package.get("content/assets.json")?)
-            .map_err(|e| e.to_string())?;
-        let mut raster = Self {
-            images: BTreeMap::new(), image_sizes: BTreeMap::new(),
-            image_sources: BTreeMap::new(), coming: std::collections::BTreeSet::new(), options, family,
-            left_out: Default::default(),
-        };
-        for asset in assets["assets"]
-            .as_array()
-            .ok_or("UI_ASSET_MANIFEST_INVALID")?
-        {
-            if asset["kind"] != "texture2d" {
-                continue;
-            }
-            let id = asset["id"].as_str().ok_or("UI_ASSET_ID_MISSING")?;
-            let source = asset["source"].as_str().ok_or("UI_ASSET_SOURCE_MISSING")?;
-            if package.on_demand.is_some() || Self::waits_for_use(package, source)? {
-                raster.image_sources.insert(id.into(), source.into());
-            } else {
-                raster.load_image(package, id, source)?;
-            }
-        }
-        Ok(raster)
+        let fonts = Fonts::new(package)?;
+        Ok(Self { catalog: Catalog::new(package, &fonts)?, fonts })
+    }
+
+    #[cfg(test)]
+    pub(super) fn fonts(&self) -> &Fonts {
+        &self.fonts
+    }
+
+    pub(super) fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    pub(super) fn catalog_mut(&mut self) -> &mut Catalog {
+        &mut self.catalog
+    }
+
+    /// Read a picture left for its first use (on-demand packages).
+    pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<()> {
+        self.catalog.ensure(package, &self.fonts, id)
+    }
+
+    /// The pictures shown nodes lack that the app has downloaded since, now readable.
+    pub(super) fn arrived(&mut self, package: &Package) -> R<Vec<String>> {
+        self.catalog.arrived(package, &self.fonts)
     }
 
     /// The whole surface in one raster, as the tile path composes it; raster
@@ -142,6 +59,7 @@ impl Rasterizer {
     }
     /// One leaf's markup in surface pixels: its clip groups, background,
     /// content and border, with definition ids named by `index`.
+    #[cfg(test)]
     pub(super) fn node_markup(&self, index: usize, node: &UiNode, width: u32, height: u32) -> R<String> {
         let opacity = node.style().and_then(|s| s.opacity).unwrap_or(1.);
         self.markup(index, node, width, height, opacity)
@@ -220,7 +138,7 @@ impl Rasterizer {
             "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='{}' height='{}'><g transform='translate({} {})'>{markup}</g></svg>",
             size[0], size[1], -f64::from(origin[0]), -f64::from(origin[1])
         );
-        let tree = resvg::usvg::Tree::from_str(&svg, &self.options)
+        let tree = resvg::usvg::Tree::from_str(&svg, self.fonts.options())
             .map_err(|e| format!("UI_RASTER_FAILED: {e}"))?;
         let mut pixmap =
             resvg::tiny_skia::Pixmap::new(size[0], size[1]).ok_or("UI_SURFACE_SIZE_INVALID")?;

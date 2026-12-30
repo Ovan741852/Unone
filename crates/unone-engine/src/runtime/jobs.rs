@@ -35,7 +35,7 @@ fn err(code: &str) -> String {
     format!("{code}: inspect the jobs contract with game api search jobs --json")
 }
 fn hash(b: &[u8]) -> String {
-    super::hex_digest(b)
+    super::digest::hex_digest(b)
 }
 
 fn native_workers() -> usize {
@@ -526,12 +526,12 @@ end}
         let mut a = runtime(SOURCE);
         let mut b = runtime(SOURCE);
         b.cells.jobs.borrow_mut().inline = true;
-        a.jobs_host_request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
+        a.jobs().request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
         for _ in 0..30 {
             let x = a.tick().unwrap();
             let y = b.tick().unwrap();
             assert_eq!(observation_digest(&x).unwrap(), observation_digest(&y).unwrap());
-            let packet = a.jobs_binary_request(&binary::packet(&serde_json::json!({"kind":"drain"}), &[]).unwrap()).unwrap();
+            let packet = a.jobs().binary_request(&binary::packet(&serde_json::json!({"kind":"drain"}), &[]).unwrap()).unwrap();
             let (header, data) = binary::split(&packet).unwrap();
             let header: serde_json::Value = serde_json::from_slice(header).unwrap();
             for task in header["tasks"].as_array().unwrap().iter().rev() {
@@ -543,9 +543,9 @@ end}
                     &data[offset..offset + length],
                 )
                 .unwrap();
-                let reply = EngineRuntime::execute_job_binary(&request).unwrap();
-                a.jobs_binary_request(&reply).unwrap();
-                assert!(a.jobs_binary_request(&reply).is_err());
+                let reply = crate::JobsHost::execute_binary(&request).unwrap();
+                a.jobs().binary_request(&reply).unwrap();
+                assert!(a.jobs().binary_request(&reply).is_err());
             }
         }
     }
@@ -558,16 +558,16 @@ end}
         let mut external = runtime(&source);
         let mut inline = runtime(&source);
         inline.cells.jobs.borrow_mut().inline = true;
-        external.jobs_host_request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
+        external.jobs().request(serde_json::json!({"kind":"configure","workers":2})).unwrap();
         for _ in 0..30 {
             let a = external.tick().unwrap();
             let b = inline.tick().unwrap();
             assert_eq!(observation_digest(&a).unwrap(), observation_digest(&b).unwrap());
-            let tasks = external.jobs_host_request(serde_json::json!({"kind":"drain"})).unwrap();
+            let tasks = external.jobs().request(serde_json::json!({"kind":"drain"})).unwrap();
             for task in tasks["tasks"].as_array().unwrap().iter().rev() {
                 let reply = execute_host(task.clone()).unwrap();
-                external.jobs_host_request(reply.clone()).unwrap();
-                assert!(external.jobs_host_request(reply).is_err());
+                external.jobs().request(reply.clone()).unwrap();
+                assert!(external.jobs().request(reply).is_err());
             }
         }
     }
@@ -605,7 +605,7 @@ end,update=function(api)n+=1 end}"#;
             }
         }
         assert!(a.cells.jobs.borrow().schedules.is_empty());
-        assert_eq!(a.jobs_report().unwrap()["totals"]["completed"], 3);
+        assert_eq!(a.jobs().report().unwrap()["totals"]["completed"], 3);
     }
     #[test]
     fn schedule_options_and_callback_failures_are_explicit() {
@@ -647,7 +647,7 @@ end,update=function(api)n+=1 end}"#;
             }
             assert_eq!(a.jobs.as_ref().unwrap()["jobs"][0]["delivered"], false);
         }
-        assert_eq!(threaded.jobs_report().unwrap()["totals"]["completed"], 29);
+        assert_eq!(threaded.jobs().report().unwrap()["totals"]["completed"], 29);
     }
     #[test]
     fn early_take_unknown_operation_and_wrong_phase_fail_without_silent_success() {
@@ -812,7 +812,7 @@ end,update=function(api)n+=1 end}"#;
                 runs.insert(
                     name,
                     serde_json::json!({"mean_ms":raw.iter().sum::<f64>()/raw.len() as f64,
-                    "p95_ms":sorted[(sorted.len()*95).div_ceil(100)-1],"raw_ms":raw,"jobs":r.jobs_report()}),
+                    "p95_ms":sorted[(sorted.len()*95).div_ceil(100)-1],"raw_ms":raw,"jobs":r.jobs().report()}),
                 );
                 checkpoints.insert(name, digests);
             }

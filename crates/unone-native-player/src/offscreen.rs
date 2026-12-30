@@ -61,8 +61,9 @@ impl HostLoop for Frames {
 
 /// Draws the run's frames, one after another, until it ends.
 pub(crate) fn run(app: &mut App) -> R<()> {
-    let settings = &app.settings;
-    let size = PhysicalSize::new(settings.width.unwrap_or(1280), settings.height.unwrap_or(720));
+    let settings = app.settings();
+    let [width, height] = settings.window_size();
+    let size = PhysicalSize::new(width, height);
     let view: *mut AnyObject = unsafe { msg_send![class!(NSView), new] };
     let view = NonNull::new(view).ok_or("OFFSCREEN_VIEW_UNAVAILABLE")?;
     let window = Arc::new(Unseen { view, size, scale: settings.pixel_ratio.unwrap_or(1.) });
@@ -72,5 +73,5 @@ pub(crate) fn run(app: &mut App) -> R<()> {
         objc2::rc::autoreleasepool(|_| app.on_window_event(&frames, WindowId::dummy(), WindowEvent::RedrawRequested));
         app.on_about_to_wait();
     }
-    app.error.take().map_or(Ok(()), Err)
+    app.error().map_or(Ok(()), |error| Err(error.to_owned()))
 }

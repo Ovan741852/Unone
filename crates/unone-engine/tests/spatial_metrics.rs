@@ -37,8 +37,8 @@ return {
     let payload=serde_json::to_vec(&json!({"config":{"name":"generic-spatial-conversion","entry_script":"main.luau","systems":{"physics2d":false,"physics3d":false,"jobs":false}},"script":source,"scene":{"entities":[]}})).unwrap();
     let mut runtime = HostProject::parse(&payload).unwrap().into_runtime(42).unwrap();
     let digest = observation_digest(&runtime.observe()).unwrap();
-    let first = runtime.spatial_profile();
-    assert_eq!(first, runtime.spatial_profile());
+    let first = runtime.spatial().profile();
+    assert_eq!(first, runtime.spatial().profile());
     assert_eq!(digest, observation_digest(&runtime.observe()).unwrap());
     runtime.tick().unwrap();
     runtime.tick().unwrap();

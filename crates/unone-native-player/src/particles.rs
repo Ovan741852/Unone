@@ -97,9 +97,13 @@ pub struct Particles {
     batches: Vec<Batch>,
     white: Arc<wgpu::BindGroup>,
     images: BTreeMap<String, Arc<wgpu::BindGroup>>,
-    pub uploaded: usize,
+    uploaded: usize,
 }
 impl Particles {
+    /// Bytes the last upload wrote.
+    pub fn uploaded(&self) -> u64 {
+        self.uploaded as u64
+    }
     pub fn draw_calls(&self) -> u64 {
         self.batches.iter().filter(|b| b.count > 0).count() as u64
     }

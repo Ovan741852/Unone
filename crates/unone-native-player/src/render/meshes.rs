@@ -100,8 +100,8 @@ impl Meshes {
         let texture_id = value["texture"].as_str().ok_or("TEXTURE_ID_MISSING")?;
         let texture = textures.mesh_atlas(gpu, index, texture_id, package)?;
         let id = asset["id"].as_str().ok_or("ASSET_ID_MISSING")?;
-        self.by_id.insert(id.into(), Mesh::upload(&gpu.device, [None, None], &vertices, &indices, bounding_radius(&positions), texture));
-        self.add_lods(&gpu.device, id, &lower);
+        self.by_id.insert(id.into(), Mesh::upload(gpu.device(), [None, None], &vertices, &indices, bounding_radius(&positions), texture));
+        self.add_lods(gpu.device(), id, &lower);
         Ok(())
     }
 
@@ -171,7 +171,7 @@ impl Meshes {
             let normals = crate::lighting::vertex_normals(&mesh.positions, &mesh.indices);
             // Heightfield UVs use image-row coordinates: v=0 is PNG top.
             let vertices = crate::lighting::mesh_vertices(&mesh.positions, |n| [mesh.uvs[n * 2], mesh.uvs[n * 2 + 1]], &normals);
-            stats.uploaded += (vertices.len() * 4 + mesh.indices.len() * 4) as u64;
+            stats.upload((vertices.len() * 4 + mesh.indices.len() * 4) as u64);
             let labels = [Some("heightfield-vertices"), Some("heightfield-indices")];
             self.by_id.insert(asset.clone(), Mesh::upload(device, labels, &vertices, &mesh.indices, bounding_radius(&mesh.positions), texture));
             self.heightfield_revisions.insert(id.to_owned(), field.revision());

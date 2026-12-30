@@ -35,7 +35,7 @@ pub(super) struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     // Cursor coordinates use physical window pixels, not the bounded render target.
-    pub(super) window_size: (u32, u32),
+    window_size: (u32, u32),
     pipeline: wgpu::RenderPipeline,
     vertex_buffer: wgpu::Buffer,
     vertex_capacity: usize,
@@ -198,6 +198,11 @@ impl Renderer {
         (height * self.aspect(), height)
     }
 
+    /// The window's pixels as a share of the window, y up.
+    pub(super) fn normalize_pointer(&self, x: f64, y: f64) -> Vec2 {
+        normalize_window_pointer(self.window_size, x, y)
+    }
+
     pub(super) fn screen_to_world(&self, x: f64, y: f64, snapshot: &WorldSnapshot) -> Vec2 {
         let (visible_width, visible_height) = self.visible_extent(snapshot);
         let normalized = normalize_window_pointer(self.window_size, x, y);
@@ -323,7 +328,7 @@ fn rect_vertices([x, y]: [f32; 2], [width, height]: [f32; 2], color: [f32; 3]) -
         .map(|position| Vertex { position, color })
 }
 
-pub(super) fn normalize_window_pointer(size: (u32, u32), x: f64, y: f64) -> Vec2 {
+fn normalize_window_pointer(size: (u32, u32), x: f64, y: f64) -> Vec2 {
     Vec2 { x: x / f64::from(size.0.max(1)), y: 1.0 - y / f64::from(size.1.max(1)) }
 }
 

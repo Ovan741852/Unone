@@ -8,11 +8,11 @@ use super::failure;
 
 #[derive(Default)]
 pub struct State {
-    pub dropped_steps: u64,
-    pub paused: bool,
+    dropped_steps: u64,
+    paused: bool,
     pending_input: Option<InputFrame>,
     clear_input: bool,
-    pub render_ms: Option<f64>,
+    render_ms: Option<f64>,
     journal: Vec<Value>,
     sequence: u64,
 }
@@ -46,6 +46,17 @@ fn is_mutating(method: &str) -> bool {
 }
 
 impl State {
+    /// Whether the panel holds the game; ticks then come only from `step`.
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// What a profile tells about the window: how long its last draw took and the steps it gave up so far.
+    pub fn drew(&mut self, render: std::time::Duration, dropped_steps: u64) {
+        self.render_ms = Some(render.as_secs_f64() * 1000.0);
+        self.dropped_steps = dropped_steps;
+    }
+
     pub fn tick(&mut self, runtime: &mut EngineRuntime) -> Result<WorldSnapshot, Box<unone_engine::Diagnostic>> {
         if let Some(frame) = self.pending_input.take() {
             self.clear_input = true;
@@ -109,7 +120,7 @@ impl State {
                 json!({"state":if self.paused {"paused"} else {"running"},"frame":runtime.current_frame(),"cause":null,"images":{"loading":[],"failed":[]}})
             }
             "jobs" => {
-                json!({"runtime":runtime.jobs_report(),"host":{"backend":"native"},"note":"Timing does not affect next-tick delivery; source paths and job IDs join runtime traces."})
+                json!({"runtime":runtime.jobs().report(),"host":{"backend":"native"},"note":"Timing does not affect next-tick delivery; source paths and job IDs join runtime traces."})
             }
             "snapshot" => snapshot(runtime)?,
             "observations" => json!({

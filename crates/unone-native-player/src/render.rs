@@ -43,7 +43,7 @@ use post::{PostChain, Sizes};
 pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
 use scene2d::{Scene2d, Space};
 use scene_pass::ScenePass;
-use stats::Stats;
+use stats::{Counts, Phase, Stats};
 use textures::{TextureResidency, Textures, solid_texture};
 use world3d::World3d;
 
@@ -80,7 +80,7 @@ pub struct Renderer {
     world_visible: bool,
     /// The scene has no 3D camera: sprites draw on their own.
     is_2d: bool,
-    pub(crate) stats: Stats,
+    stats: Stats,
     clock: GpuClock,
     /// Every frame is timed, for a report.
     timed: bool,
@@ -106,9 +106,9 @@ impl Renderer {
         // passes. An adapter without 4x support for these formats keeps
         // single sampling.
         let samples = gpu.samples(presentation_flag(package, "antialias"));
-        let msaa = (samples > 1).then(|| Msaa::new(&gpu.device, gpu.scene_size(), gpu.scene_format));
-        let camera_layout = scene_pass::camera_layout(&gpu.device);
-        let texture_layout = Textures::create_layout(&gpu.device);
+        let msaa = (samples > 1).then(|| Msaa::new(gpu.device(), gpu.scene_size(), gpu.scene_format()));
+        let camera_layout = scene_pass::camera_layout(gpu.device());
+        let texture_layout = Textures::create_layout(gpu.device());
         let pass = ScenePass::new(&gpu, &camera_layout, &texture_layout, samples);
         let white_texture = solid_texture(&gpu, &texture_layout, [255, 255, 255, 255]);
         let scene = Scene2d::new(&gpu, &camera_layout, &texture_layout, white_texture.clone(), samples);
@@ -117,16 +117,16 @@ impl Renderer {
         let environment_sources = assets::environment_sources(&assets, package)?;
         let mut textures = Textures::new(texture_layout, TextureCatalog::new(&assets)?);
         let mut meshes = Meshes::load(&gpu, &assets, &index, package, &mut textures)?;
-        let builtin_texture = solid_texture(&gpu, &textures.layout, [230, 236, 245, 255]);
-        meshes.add_builtins(&gpu.device, builtin_texture);
-        let targets = FrameTargets::new(&gpu.device, gpu.scene_size(), msaa);
+        let builtin_texture = solid_texture(&gpu, textures.layout(), [230, 236, 245, 255]);
+        meshes.add_builtins(gpu.device(), builtin_texture);
+        let targets = FrameTargets::new(gpu.device(), gpu.scene_size(), msaa);
         let post = presentation_bloom.then(|| new_post(&gpu, &targets));
-        let particles = crate::particles::Particles::new(&gpu.device, gpu.scene_format, &camera_layout, &textures.layout, white_texture.clone(), crate::particles::PassTarget { samples, depth: true, flat: false });
-        let overlay = ParticleOverlay::new(&gpu, &camera_layout, &textures.layout, white_texture.clone());
-        let projected = crate::projected::Projected::new(&gpu.device, gpu.config.format, &textures.layout);
+        let particles = crate::particles::Particles::new(gpu.device(), gpu.scene_format(), &camera_layout, textures.layout(), white_texture.clone(), crate::particles::PassTarget { samples, depth: true, flat: false });
+        let overlay = ParticleOverlay::new(&gpu, &camera_layout, textures.layout(), white_texture.clone());
+        let projected = crate::projected::Projected::new(gpu.device(), gpu.format(), textures.layout());
         let budget = Budget::from_plan(package.files.get(crate::asset_groups::PLAN_PATH).map(Vec::as_slice))?;
         let groups = AssetGroups::new(package, &assets, budget)?;
-        let ui = crate::ui::Surface::new(&gpu.device, gpu.config.format, package)?;
+        let ui = crate::ui::Surface::new(gpu.device(), gpu.format(), package)?;
         Ok(Self {
             residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
@@ -160,9 +160,9 @@ impl Renderer {
     }
 
     fn resize_targets(&mut self) {
-        self.targets.resize(&self.gpu.device, self.gpu.scene_size());
+        self.targets.resize(self.gpu.device(), self.gpu.scene_size());
         if let Some(post) = &mut self.post {
-            post.resize(&self.gpu.device, &self.gpu.queue, sizes(&self.gpu), &self.targets.depth);
+            post.resize(self.gpu.device(), self.gpu.queue(), sizes(&self.gpu), self.targets.depth());
         }
     }
 
@@ -173,14 +173,13 @@ impl Renderer {
         let world = s.camera3d.is_some() && s.projected_world_visible && s.projected_geometry.is_empty();
         let range = self.scale_range().filter(|_| world);
         if self.timed || range.is_some_and(|[least, most]| least < most) {
-            self.clock.start(&self.gpu.device, &self.gpu.queue);
+            self.clock.start(self.gpu.device(), self.gpu.queue());
         }
         // A post chain that runs anyway brings a smaller picture to the surface for nothing.
-        let shown_by_post = self.gpu.scene_format != self.gpu.config.format;
+        let shown_by_post = self.gpu.scene_format() != self.gpu.format();
         let full = if world && shown_by_post { world_share(self.gpu.pixel_ratio()) } else { 1. };
         let share = full * range.map_or(1., |range| self.pace.scale(range));
-        if share != self.gpu.scene_share {
-            self.gpu.scene_share = share;
+        if self.gpu.share_scene(share) {
             self.resize_targets();
         }
     }
@@ -192,7 +191,7 @@ impl Renderer {
 
     /// Takes the GPU times that have come back: for a report, and to keep pace.
     fn take_gpu_times(&mut self) {
-        let frames = self.clock.times(&self.gpu.device);
+        let frames = self.clock.times(self.gpu.device());
         if let Some(range @ [least, most]) = self.scale_range() && least < most && !self.is_2d {
             frames.iter().filter_map(|frame| frame.get("frame")).for_each(|ms| self.pace.took(*ms, range));
         }
@@ -213,16 +212,16 @@ impl Renderer {
     }
 
     pub fn resolution(&self) -> [u32; 2] {
-        [self.gpu.config.width, self.gpu.config.height]
+        self.gpu.size()
     }
 
     /// The adapter's description.
     pub fn adapter(&self) -> &str {
-        &self.gpu.name
+        self.gpu.name()
     }
 
     pub(crate) fn memory_profile(&self) -> WindowsGpuMemory {
-        self.gpu.memory_profile
+        self.gpu.memory_profile()
     }
 
     pub fn set_lod_enabled(&mut self, enabled: bool) {
@@ -237,19 +236,14 @@ impl Renderer {
 
     pub fn projected_buffer_bytes(&self)->usize {self.projected.retained_bytes()}
 
-    pub fn cpu_phases(&self) -> [(&'static str, f64); 9] {
-        let stats = &self.stats;
-        [
-            ("ui_raster",self.ui.raster_ms),
-            ("prepare", stats.prepare_ms),
-            ("classify", stats.classify_ms),
-            ("instance_upload", stats.upload_ms),
-            ("sprite_prepare", stats.sprite_prepare_ms),
-            ("sprite_upload", stats.sprite_upload_ms),
-            ("acquire", stats.acquire_ms),
-            ("encode_submit", stats.submit_ms),
-            ("present", stats.present_ms),
-        ]
+    /// What the last frame submitted.
+    pub fn counts(&self) -> &Counts {
+        self.stats.counts()
+    }
+
+    /// Milliseconds of CPU time by phase of the last frame.
+    pub fn cpu_phases(&self) -> impl Iterator<Item = (&'static str, f64)> {
+        std::iter::once(("ui_raster", self.ui.raster_ms())).chain(self.stats.phases())
     }
 
     /// The GPU times of the frames that came back since the last call (`--gpu-times`), by pass.
@@ -268,7 +262,7 @@ impl Renderer {
     }
 
     pub(crate) fn gpu_allocator_report(&self) -> Option<serde_json::Value> {
-        let allocator = self.gpu.device.generate_allocator_report()?;
+        let allocator = self.gpu.device().generate_allocator_report()?;
         Some(serde_json::json!({
             "reserved_bytes": allocator.total_reserved_bytes,
             "allocated_bytes": allocator.total_allocated_bytes,
@@ -289,7 +283,7 @@ impl Renderer {
     }
     /// The game's asset group requests; their revision tells what this renderer already has.
     pub(crate) fn asset_groups(&mut self) -> &mut AssetGroups {
-        &mut self.residency.groups
+        self.residency.groups_mut()
     }
 
     pub fn sprite_feedback(&mut self,s:&WorldSnapshot)->unone_engine::PresentationResourceInput {
@@ -322,48 +316,30 @@ impl Renderer {
         let started = std::time::Instant::now();
         self.size_scene(s);
         self.prepare(s)?;
-        self.projected.prepare(&self.gpu.device,&self.gpu.queue,self.textures.bind_groups(),|id|self.textures.coming(id),&s.projected_geometry)?;
-        self.stats.uploaded+=self.projected.uploaded;
+        self.projected.prepare(self.gpu.device(),self.gpu.queue(),self.textures.bind_groups(),|id|self.textures.coming(id),&s.projected_geometry)?;
+        self.stats.upload(self.projected.uploaded());
         self.prepare_ui(s, package)?;
-        self.stats.uploaded+=self.overlay.prepare(&self.gpu,s,&mut self.textures);
-        self.stats.prepare_ms = started.elapsed().as_secs_f64() * 1000.;
+        self.stats.upload(self.overlay.prepare(&self.gpu,s,&mut self.textures));
+        self.stats.ran(Phase::Prepare, started);
         let started = std::time::Instant::now();
-        let Some(output) = self.acquire()? else {
+        let Some(output) = self.gpu.acquire()? else {
             return Ok(false);
         };
-        self.stats.acquire_ms = started.elapsed().as_secs_f64() * 1000.;
+        self.stats.ran(Phase::Acquire, started);
         let started = std::time::Instant::now();
         let view = output.texture.create_view(&Default::default());
-        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let mut encoder = self.gpu.device().create_command_encoder(&Default::default());
         self.draw(&mut encoder, &view);
-        self.gpu.queue.submit([encoder.finish()]);
-        self.clock.submitted(&self.gpu.device, &self.gpu.queue);
+        self.gpu.queue().submit([encoder.finish()]);
+        self.clock.submitted(self.gpu.device(), self.gpu.queue());
         self.take_gpu_times();
         self.drawn += 1;
         self.residency.submitted(s,self.scene_visible());
-        self.stats.submit_ms = started.elapsed().as_secs_f64() * 1000.;
+        self.stats.ran(Phase::EncodeSubmit, started);
         let started = std::time::Instant::now();
-        self.gpu.queue.present(output);
-        self.stats.present_ms = started.elapsed().as_secs_f64() * 1000.;
+        self.gpu.queue().present(output);
+        self.stats.ran(Phase::Present, started);
         Ok(true)
-    }
-
-    /// The surface texture to draw this frame; None to skip the frame.
-    fn acquire(&mut self) -> R<Option<wgpu::SurfaceTexture>> {
-        match self.gpu.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(Some(t)),
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                self.gpu.surface.configure(&self.gpu.device, &self.gpu.config);
-                Ok(None)
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                self.gpu.recreate_surface()?;
-                Ok(None)
-            }
-            _ => Err("NATIVE_SURFACE_INVALID".into()),
-        }
     }
 
     /// Prepare the world: hidden, the 2D path, or the 3D path after its sprites.
@@ -372,7 +348,7 @@ impl Renderer {
         if !self.world_visible {
             self.is_2d=false;
             self.stats.begin_prepare();
-            self.stats.lod_ms=0.;
+            self.stats.batched(None);
             self.world.hide();
             return self.prepare_scene(s, Space::Hidden);
         }
@@ -392,7 +368,7 @@ impl Renderer {
         }
         self.is_2d = true;
         self.stats.begin_prepare();
-        self.stats.lod_ms = 0.;
+        self.stats.batched(None);
         self.world.clear_rows();
         self.prepare_scene(s, Space::Flat)
     }
@@ -410,7 +386,7 @@ impl Renderer {
     }
 
     fn prepare_ui(&mut self, s: &WorldSnapshot, package: &Package) -> R<()> {
-        let (width, height) = (self.gpu.config.width, self.gpu.config.height);
+        let [width, height] = self.gpu.size();
         // Following components sit where their entities project this frame.
         let followed=s.ui.as_deref().filter(|tree|tree.has_follow()).map(|tree|{
             let view_height=s.camera.visible_height();
@@ -419,8 +395,8 @@ impl Renderer {
                 50.0+(entity.transform.x+follow.x-s.camera.position.x)/view_width*100.0,
                 50.0+(entity.transform.y+follow.y-s.camera.position.y)/view_height*100.0)))
         });
-        self.ui.prepare(&self.gpu.device,&self.gpu.queue,followed.as_ref().or(s.ui.as_deref()),&s.ui_image_batches,width,height,package)?;
-        self.stats.uploaded+=self.ui.upload_bytes;
+        self.ui.prepare(self.gpu.device(),self.gpu.queue(),followed.as_ref().or(s.ui.as_deref()),&s.ui_image_batches,width,height,package)?;
+        self.stats.upload(self.ui.upload_bytes());
         Ok(())
     }
 
@@ -444,14 +420,14 @@ impl Renderer {
         let presentation = frame.is_none() && self.presentation_bloom;
         let settings = frame.map(|frame| frame.post).unwrap_or_default();
         // A scene in the target's own format and size is shown as it is; any other the chain brings there, with no pass on too.
-        if !presentation && !settings.any() && self.gpu.scene_format == self.gpu.config.format && self.gpu.scene_share == 1. {
+        if !presentation && !settings.any() && self.gpu.scene_is_surface() {
             return None;
         }
         let post = self.post.get_or_insert_with(|| new_post(&self.gpu, &self.targets));
         if presentation {
-            post.use_presentation(&self.gpu.queue);
+            post.use_presentation(self.gpu.queue());
         } else {
-            post.configure(&self.gpu.queue, settings, self.world.lens(), !self.is_2d);
+            post.configure(self.gpu.queue(), settings, self.world.lens(), !self.is_2d);
         }
         Some(post.scene_view().clone())
     }
@@ -472,7 +448,7 @@ impl Renderer {
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         // Bringing a picture out of the GPU's own memory costs a phone a good part of drawing it: only what is read again.
         let keep_depth = self.post.as_ref().is_some_and(PostChain::reads_depth) || self.projected.shows();
-        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)), self.scene.has_sprites());
+        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format())), self.scene.has_sprites());
         self.world.draw(encoder, color, (self.targets.pass_depth(), keep_depth), &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
         if keep_depth {
             self.targets.resolve_depth(encoder);
@@ -481,7 +457,7 @@ impl Renderer {
 
     /// The sprites into `view`, cleared first on the 2D path.
     fn draw_sprites(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: bool) {
-        let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format)) } else { wgpu::LoadOp::Load };
+        let load = if clear { wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format())) } else { wgpu::LoadOp::Load };
         let scene_pass = self.scene_pass_enabled();
         self.scene.draw(encoder, self.targets.color(view, load, false), self.targets.pass_depth(), &self.textures, scene_pass, &self.clock, &mut self.stats);
     }
@@ -492,7 +468,7 @@ impl Renderer {
         let post = self.post.as_ref().filter(|_| post);
         let ui = frame.is_none_or(|frame| frame.ui) && self.ui.shows();
         let particles = self.overlay.draw_calls();
-        self.stats.draws += u64::from(ui) + particles;
+        self.stats.draw_uncounted(u64::from(ui) + particles);
         let over = |mut pass: wgpu::RenderPass<'_>| {
             if ui {
                 self.ui.draw(&mut pass);
@@ -508,9 +484,9 @@ impl Renderer {
             }
         }
         if projected {
-            self.projected.draw(encoder,view,&self.targets.depth,self.is_2d,self.gpu.config.width,self.gpu.config.height);
-            self.stats.draws+=self.projected.draws;self.stats.triangles+=self.projected.triangles;
-            self.stats.submitted+=self.projected.draws;
+            self.projected.draw(encoder,view,self.targets.depth(),self.is_2d,self.gpu.size());
+            let (batches, triangles) = self.projected.drawn();
+            self.stats.draw_batches(batches, triangles);
         }
         if ui || particles > 0 {
             over(crate::ui::Surface::over(encoder, view, self.clock.pass("ui")));
@@ -541,11 +517,11 @@ fn on_screen([least, most]: [f64; 2], pixel_ratio: f64) -> [f64; 2] {
 }
 
 fn sizes(gpu: &Gpu) -> Sizes {
-    Sizes { scene: gpu.scene_size(), surface: [gpu.config.width, gpu.config.height] }
+    Sizes { scene: gpu.scene_size(), surface: gpu.size() }
 }
 
 fn new_post(gpu: &Gpu, targets: &FrameTargets) -> PostChain {
-    PostChain::new(&gpu.device, gpu.programs.post(&gpu.device, gpu.scene_format, gpu.config.format), sizes(gpu), &targets.depth)
+    PostChain::new(gpu.device(), gpu.programs().post(gpu.device(), gpu.scene_format(), gpu.format()), sizes(gpu), targets.depth())
 }
 
 /// A boolean option of content/presentation.json; false when absent or unreadable.

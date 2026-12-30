@@ -183,7 +183,7 @@ impl EmbeddedPlayer {
     }
     /// The game answers Esc itself. Else that key would end it here: a host with a way back of its own keeps it from the game.
     pub fn keeps_escape(&self) -> bool {
-        self.launcher.game().is_some_and(|app| app.snapshot.application.escape_behavior == unone_engine::EscapeBehavior::Action)
+        self.launcher.game().is_some_and(|app| app.snapshot().application.escape_behavior == unone_engine::EscapeBehavior::Action)
     }
     /// One display frame. False once the game has asked to quit or failed to start.
     pub fn frame(&mut self) -> bool {
@@ -303,7 +303,7 @@ pub extern "C" fn unone_player_prepare(
 /// True after the first game frame has been submitted to the display surface.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_game_presented(player: *const EmbeddedPlayer) -> bool {
-    unsafe { player.as_ref() }.and_then(|p| p.launcher.game()).is_some_and(|app| app.ready_emitted)
+    unsafe { player.as_ref() }.and_then(|p| p.launcher.game()).is_some_and(|app| app.drawn() > 0)
 }
 
 /// Number of game frames successfully submitted to the display surface.
@@ -311,7 +311,7 @@ pub extern "C" fn unone_player_game_presented(player: *const EmbeddedPlayer) -> 
 pub extern "C" fn unone_player_presented_frames(player: *const EmbeddedPlayer) -> u64 {
     unsafe { player.as_ref() }
         .and_then(|player| player.launcher.game())
-        .map_or(0, |app| app.drawn)
+        .map_or(0, |app| app.drawn())
 }
 
 /// See include/unone_player.h.
@@ -360,20 +360,20 @@ pub unsafe extern "C" fn unone_player_set_host_image(player: *mut EmbeddedPlayer
 pub unsafe extern "C" fn unone_player_observation(player: *const EmbeddedPlayer, key: *const c_char) -> *mut c_char {
     let Some(app) = (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()) else { return std::ptr::null_mut() };
     if key.is_null() { return std::ptr::null_mut(); }
-    let value = unsafe { CStr::from_ptr(key) }.to_str().ok().and_then(|name| app.snapshot.observations.get(name));
+    let value = unsafe { CStr::from_ptr(key) }.to_str().ok().and_then(|name| app.snapshot().observations.get(name));
     value.and_then(|v| CString::new(v.to_string()).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_player_tick(player: *const EmbeddedPlayer) -> u64 {
-    (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()).map_or(0, |app| app.snapshot.frame as u64)
+    (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()).map_or(0, |app| app.snapshot().frame as u64)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_player_gamepad(player: *mut EmbeddedPlayer, slot: u8, connected: bool, buttons: u16,
     lx: i16, ly: i16, rx: i16, ry: i16, lt: u8, rt: u8) {
     if let Some(app) = (unsafe { player.as_mut() }).and_then(|p| p.launcher.game_mut()) {
-        app.embedded_pads.update(slot, connected, crate::gamepad::XInputGamepad {
+        app.set_host_pad(slot, connected, crate::gamepad::XInputGamepad {
             buttons, thumb_lx: lx, thumb_ly: ly, thumb_rx: rx, thumb_ry: ry, left_trigger: lt, right_trigger: rt,
         });
     }
@@ -460,7 +460,7 @@ pub extern "C" fn unone_player_error(player: *mut EmbeddedPlayer) -> *mut c_char
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unone_player_recovered_errors(player: *const EmbeddedPlayer) -> *mut c_char {
     let Some(app) = (unsafe { player.as_ref() }).and_then(|p| p.launcher.game()) else { return std::ptr::null_mut() };
-    crate::recovery::all(app.snapshot.recovered_errors.as_ref(), &app.picture_errors())
+    app.recovered_errors()
         .and_then(|recovered| CString::new(recovered.to_string()).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 

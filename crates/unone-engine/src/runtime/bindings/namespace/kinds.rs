@@ -4,7 +4,7 @@
 use super::Namespace;
 use super::args::{Args, Out};
 use super::cells::{Host, Sim, SimMut};
-use crate::runtime::ApiState;
+use crate::runtime::cells::ApiState;
 use crate::systems::SystemSettings;
 use mlua::{FromLuaMulti, IntoLuaMulti, Lua, Table};
 use std::rc::Rc;

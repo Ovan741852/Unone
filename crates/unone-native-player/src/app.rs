@@ -1,419 +1,251 @@
-//! The running game: starting it from a package, advancing its ticks, and
-//! stopping it on failure.
+//! The running player: the game, what the player does to it, and the window
+//! and sound that show it. The parts own their state; this puts them together:
+//! starting, one tick, stopping on failure. `events` reacts to the host,
+//! `frame` draws one display frame and `report` says how a run went.
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
-use serde_json::{Value, json};
-use unone_engine::{EngineRuntime, WindowsGpuMemory, WorldSnapshot};
+use unone_engine::WindowsGpuMemory;
 
 use crate::{
-    R, Settings, audio, gamepad,
+    R, Settings, audio,
+    captures::Captures,
+    controls::{Controls, Sight},
+    game::{Game, read_presentation},
     host::{HostLoop, SharedWindow},
-    keyboard, mouse, physical,
-    package::{LoadedPackage, Package, start_runtime},
-    recovery, render, replay,
-    report::Samples,
+    pace::Pace,
+    package::{LoadedPackage, Package},
+    physical, recovery,
+    render::Renderer,
     save,
-    settings::{resolve_seed, tool_run, windows_gpu_memory},
-    startup, ui,
+    settings::{tool_run, windows_gpu_memory},
+    startup::Stopped,
+    support::Unsupported,
+    telemetry::Telemetry,
 };
 
+mod events;
+mod frame;
+mod report;
+#[cfg(test)]
+mod tests;
+
 pub(crate) struct App {
-    pub(crate) gpu_memory: WindowsGpuMemory,
-    pub(crate) input_replay: Option<replay::InputSequence>,
-    pub(crate) save: save::SaveFile,
-    pub(crate) replay_pending_presentation: bool,
-    pub(crate) host_input: unone_engine::InputFrame,
-    pub(crate) pending_host_data: std::collections::BTreeMap<String, String>,
-    #[cfg(embedded)]
-    pub(crate) embedded_pads: gamepad::EmbeddedPads,
-    /// Live controllers, created on the first interactive tick.
-    pub(crate) gamepads: Option<gamepad::Gamepads>,
-    pub(crate) keyboard_input: keyboard::ActionQueue,
-    pub(crate) mouse_right_input: mouse::ScreenButtonQueue,
-    pub(crate) mouse_middle_input: mouse::ScreenButtonQueue,
-    pub(crate) pointer_edges: std::collections::VecDeque<unone_engine::PointerInput>,
-    pub(crate) world_pointer_owner: Option<u64>,
-    /// Ordered input rows, when the package declares physical_input.
-    pub(crate) physical: Option<physical::Queue>,
-    pub(crate) ui_input: ui::PointerRouter,
-    pub(crate) cursor: [f64; 2],
-    pub(crate) package: Rc<Package>,
-    pub(crate) runtime: EngineRuntime,
-    pub(crate) snapshot: WorldSnapshot,
-    pub(crate) settings: Settings,
-    pub(crate) report: Option<PathBuf>,
-    pub(crate) window: Option<SharedWindow>,
-    pub(crate) renderer: Option<render::Renderer>,
-    pub(crate) ready_emitted: bool,
-    pub(crate) audio: audio::NativeAudio,
-    pub(crate) last: Option<Instant>,
-    /// Elapsed nanoseconds times 60 not yet run as ticks; a tick is 10^9.
-    pub(crate) tick_backlog: u128,
-    pub(crate) dropped: u64,
-    pub(crate) drawn: u64,
-    pub(crate) samples: Samples,
-    pub(crate) boot: Instant,
-    pub(crate) boot_ms: f64,
-    pub(crate) error: Option<String>,
-    pub(crate) paused: bool,
-    pub(crate) capture_start: Option<Instant>,
-    pub(crate) measured_ms: f64,
-    pub(crate) measured_initial_frame: Option<u64>,
-    pub(crate) captures: Vec<(String, f64)>,
-    pub(crate) presentation_warnings: std::collections::BTreeSet<String>,
-    pub(crate) quit_request_presented: bool,
-    /// The policy this run sent to the runtime (None is strict) and why.
-    pub(crate) error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
-    pub(crate) recovery: recovery::RecoveryLog,
+    settings: Settings,
+    /// Where the run's report goes, when it writes one.
+    report: Option<PathBuf>,
+    gpu_memory: WindowsGpuMemory,
+    game: Game,
+    controls: Controls,
+    pace: Pace,
+    audio: audio::NativeAudio,
+    /// None in a headless run and while the app is in the background.
+    display: Option<Display>,
+    telemetry: Telemetry,
+    captures: Captures,
+    unsupported: Unsupported,
+    quit_request_presented: bool,
+    /// Why the run failed.
+    error: Option<String>,
     /// Interactive play that fails once its renderer exists shows the error
-    /// until the window closes (startup::Stopped).
-    pub(crate) stopped: Option<startup::Stopped>,
+    /// until the window closes.
+    stopped: Option<Stopped>,
+}
+
+/// The window, and what draws the game in it.
+struct Display {
+    // Goes first: its surface is the window's.
+    renderer: Renderer,
+    window: SharedWindow,
+}
+
+impl Display {
+    fn view(&self) -> physical::View {
+        physical::View::of(&self.window)
+    }
 }
 
 impl App {
-    pub(crate) fn sync_sprite_resources(&mut self)->R<()> {
-        if let Some(renderer)=&mut self.renderer {
-            let groups=self.runtime.image_group_plan_since(renderer.asset_groups().revision());
-            renderer.asset_groups().accept(groups);
-            let plan=self.runtime.sprite_resource_plan_since(renderer.sprite_plan_revision());
-            renderer.sync_sprite_resources(&self.snapshot,plan,&self.package)?;
-        }
-        Ok(())
-    }
-    #[cfg(any(embedded, test))]
-    pub(crate) fn set_host_data(&mut self, channel: &str, value: &str) -> bool {
-        use unone_engine::{valid_host_data_channel, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS};
-        if self.input_replay.is_some() || !valid_host_data_channel(channel) || value.len() > HOST_DATA_MAX_BYTES
-            || (!self.pending_host_data.contains_key(channel) && self.pending_host_data.len() >= HOST_DATA_MAX_CHANNELS)
-            || serde_json::from_str::<serde_json::Value>(value).is_err() {
-            return false;
-        }
-        self.pending_host_data.insert(channel.to_owned(), value.to_owned());
-        true
-    }
-
-    /// A picture for UI image nodes, by its `host://` id. False before the renderer exists.
-    #[cfg(embedded)]
-    pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
-        self.renderer.as_mut().is_some_and(|renderer| renderer.set_host_image(id, bytes))
-    }
-
-    /// The files of the pictures the last frame lacked because the app was still downloading them.
-    #[cfg(embedded)]
-    pub(crate) fn pictures_coming(&self) -> Vec<String> {
-        self.renderer.as_ref().map_or_else(Vec::new, |renderer| renderer.pictures_coming())
-    }
-
-    /// Both GUI and headless replay use the kernel's normalized input entry point.
-    pub(crate) fn advance_tick(&mut self) -> R<()> {
-        self.sync_sprite_resources()?;
-        let mut input = if let Some(replay) = &self.input_replay {
-            replay.frame()
-        } else {
-            self.live_input()?
-        };
-        // Presentation readiness is recorded input. A replay's own receipts
-        // remain authoritative unless it asked for this machine's.
-        if self.input_replay.as_ref().is_none_or(|replay| replay.live_resources) && let Some(renderer)=&mut self.renderer {
-            input.presentation_resources=renderer.sprite_feedback(&self.snapshot);
-        }
-        self.snapshot = self.runtime.tick_with_input(&input).map_err(|error| error.explanation)?;
-        if self.snapshot.recovered_errors.is_some() && let Some(renderer)=&mut self.renderer {
-            renderer.asset_groups().resend();
-        }
-        let pictures = self.picture_errors();
-        for line in self.recovery.observe(self.snapshot.recovered_errors.as_ref(), &pictures, Instant::now()) {
-            recovery::warn(&line);
-        }
-        if let Some(replay) = &mut self.input_replay { replay.applied(); }
-        self.save.persist(&self.runtime)
-    }
-
-    /// The UI pictures the game went on without.
-    pub(crate) fn picture_errors(&self) -> recovery::PictureErrors {
-        self.renderer.as_ref().map(render::Renderer::picture_errors).unwrap_or_default()
-    }
-
-    /// This tick's input from the player's own devices and UI.
-    fn live_input(&mut self) -> R<unone_engine::InputFrame> {
-        self.ui_input.reconcile(self.snapshot.ui.as_deref());
-        if let Some(error) = self.ui_input.take_error() { return Err(error); }
-        if let Some((action, down)) = self.ui_input.next_edge() {
-            self.host_input.actions.insert(action, down);
-        }
-        let mut input = self.host_input.clone();
-        input.host_data = std::mem::take(&mut self.pending_host_data);
-        #[cfg(embedded)]
-        self.embedded_pads.apply(&mut input);
-        // Independent held sources with the same action name combine by OR.
-        for action in self.keyboard_input.tick_actions() {
-            input.actions.insert(action.into(), true);
-        }
-        input.ui_sliders = self.ui_input.drain_sliders();
-        let primary_edge = self.pointer_edges.pop_front();
-        let (right_down,middle_down,secondary_screen)=mouse::tick_secondary(primary_edge.is_some(),&mut self.mouse_right_input,&mut self.mouse_middle_input);
-        if right_down { input.actions.insert("MouseRight".into(), true); }
-        if middle_down {input.actions.insert("MouseMiddle".into(),true);}
-        // Measurement and report runs read no controllers, so their
-        // results never depend on what is plugged in.
-        if self.report.is_none() && !self.settings.headless {
-            let pads = self.gamepads.get_or_insert_with(gamepad::Gamepads::new).poll();
-            gamepad::apply(&pads, &mut input);
-        }
-        if let Some(pointer) = primary_edge {
-            input.pointer = Some(pointer);
-        } else if let Some([x, y]) = secondary_screen {
-            // Secondary buttons expose coordinates without changing the
-            // primary (left mouse/touch) pointer's down/pressed semantics.
-            let down = input.pointer.as_ref().is_some_and(|pointer| pointer.down);
-            input.pointer = Some(self.pointer_at(x, y, down));
-        }
-        input.physical = self.physical.as_mut().map(physical::Queue::lease).transpose()?;
-        Ok(input)
-    }
-
-    /// The declared input rows with the window as it is now; None without a declaration or a window.
-    pub(crate) fn physical(&mut self) -> Option<&mut physical::Queue> {
-        let window = self.window.as_ref()?;
-        let (size, scale) = (window.inner_size(), window.scale_factor());
-        let queue = self.physical.as_mut()?;
-        queue.viewport(physical::View { width: size.width, height: size.height, scale });
-        Some(queue)
-    }
-
-    pub(crate) fn reset_input(&mut self) {
-        self.ui_input.reset();
-        self.keyboard_input.reset();
-        self.mouse_right_input.reset();
-        self.mouse_middle_input.reset();
-        self.host_input = Default::default();
-        self.pointer_edges.clear();
-        self.world_pointer_owner = None;
-    }
-    // Same Camera2D mapping as the Web host; gameplay owns any 3D raycast policy.
-    fn pointer_at(&self, x: f64, y: f64, down: bool) -> unone_engine::PointerInput {
-        let c = &self.snapshot.camera;
-        let size = self.window.as_ref().unwrap().inner_size();
-        let h = c.visible_height();
-        unone_engine::PointerInput {
-            position: unone_engine::Vec2 {
-                x: c.position.x
-                    + (x - 50.) / 100. * h * size.width as f64 / size.height.max(1) as f64,
-                y: c.position.y + (y - 50.) / 100. * h,
-            },
-            down,
-            screen_position: Some(unone_engine::Vec2 { x, y }),
-        }
-    }
-    pub(crate) fn world_pointer(&mut self, x: f64, y: f64, down: bool, edge: bool) {
-        let p = self.pointer_at(x, y, down);
-        self.host_input.pointer = Some(p.clone());
-        if edge {
-            self.pointer_edges.push_back(p);
-        }
-    }
     pub(crate) fn new(
         package: impl Into<LoadedPackage>,
-        settings: Settings,
+        mut settings: Settings,
         report: Option<PathBuf>,
         boot: Instant,
         store: save::Store,
     ) -> R<Self> {
-        let Booted { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy, physical } =
-            Booted::start(package.into(), settings, store)?;
-        let audio = audio::NativeAudio::new(Rc::clone(&package));
+        let package = package.into();
+        if !settings.measure_seconds.is_finite() || settings.measure_seconds < 0. {
+            return Err("INVALID_MEASUREMENT_DURATION".into());
+        }
+        let presentation = read_presentation(&package.0)?;
+        let gpu_memory = windows_gpu_memory(&presentation)?;
+        let game = Game::start(package, &presentation, &mut settings, store)?;
+        // A replay's frames carry their own rows.
+        let physical = if game.is_replay() { None } else { physical::Queue::declared(&presentation) };
+        // Measurement and report runs read no controllers, so their
+        // results never depend on what is plugged in.
+        let controls = Controls::new(physical, report.is_none() && !settings.headless);
         Ok(Self {
-            gpu_memory,
-            input_replay,
-            save,
-            replay_pending_presentation: false,
-            package,
-            ui_input: Default::default(),
-            cursor: [0., 0.],
-            host_input: Default::default(),
-            pending_host_data: Default::default(),
-            #[cfg(embedded)]
-            embedded_pads: Default::default(),
-            gamepads: None,
-            keyboard_input: Default::default(),
-            mouse_right_input: Default::default(),
-            mouse_middle_input:Default::default(),
-            pointer_edges: Default::default(),
-            world_pointer_owner: None,
-            physical,
-            runtime,
-            snapshot,
-            settings,
             report,
-            window: None,
-            renderer: None,
-            ready_emitted: false,
-            audio,
-            last: None,
-            tick_backlog: 0,
-            dropped: 0,
-            drawn: 0,
-            samples: Default::default(),
-            boot,
-            boot_ms: 0.,
-            error: None,
-            paused: false,
-            capture_start: None,
-            measured_ms: 0.,
-            measured_initial_frame: None,
-            captures: Vec::new(),
-            presentation_warnings: Default::default(),
+            gpu_memory,
+            controls,
+            pace: Default::default(),
+            audio: audio::NativeAudio::new(Rc::clone(game.package())),
+            game,
+            display: None,
+            telemetry: Telemetry::new(boot, settings.warmup),
+            captures: Default::default(),
+            unsupported: Default::default(),
             quit_request_presented: false,
-            error_policy,
-            recovery: Default::default(),
+            error: None,
             stopped: None,
+            settings,
         })
     }
+
     /// Takes over the window and renderer that a startup screen or `resumed` opened.
-    pub(crate) fn adopt(&mut self, window: SharedWindow, mut renderer: render::Renderer) -> R<()> {
+    pub(crate) fn adopt(&mut self, window: SharedWindow, mut renderer: Renderer) -> R<()> {
         if renderer.memory_profile() != self.gpu_memory {
             return Err("WINDOWS_GPU_MEMORY_MISMATCH: startup and game device settings differ".into());
         }
         renderer.set_lod_enabled(!self.settings.disable_lod);
-        renderer.leave_out_bad_pictures(self.error_policy.0.is_some());
+        renderer.leave_out_bad_pictures(self.game.is_lenient());
         if self.settings.gpu_times {
             renderer.time_frames();
         }
-        let size = window.inner_size();
-        replay::update_runtime_viewport(&mut self.runtime, self.input_replay.is_some(), size.width, size.height)?;
-        self.snapshot = self.runtime.observe();
-        if let Some(physical) = &mut self.physical {
-            physical.activate(physical::View { width: size.width, height: size.height, scale: window.scale_factor() });
-        }
-        self.window = Some(window);
-        self.renderer = Some(renderer);
+        let display = self.display.insert(Display { renderer, window });
+        let view = display.view();
+        self.game.set_viewport(view.width, view.height)?;
+        self.game.observe();
+        self.controls.shown(view);
         self.audio.resume();
-        self.boot_ms = self.boot.elapsed().as_secs_f64() * 1000.;
+        self.telemetry.booted();
         Ok(())
     }
-    pub(crate) fn draw_stopped(&mut self) {
-        if let (Some(stopped), Some(renderer), Some(window)) = (&mut self.stopped, &mut self.renderer, &self.window)
-            && let Err(error) = stopped.draw(renderer, window)
-        {
-            eprintln!("{error}");
-        }
+
+    pub(crate) fn advance_tick(&mut self) -> R<()> {
+        self.sync_pictures()?;
+        let input = match self.game.recorded_input() {
+            Some(input) => input,
+            None => self.controls.frame(sight(&self.game, &self.display))?,
+        };
+        self.game.tick(input, self.display.as_mut().map(|display| &mut display.renderer))
     }
-    pub(crate) fn fail(&mut self, e: String, event_loop: &dyn HostLoop) {
+
+    fn sync_pictures(&mut self) -> R<()> {
+        self.display.as_mut().map_or(Ok(()), |display| self.game.sync_pictures(&mut display.renderer))
+    }
+
+    /// A --headless run: the warmup and measured ticks without a window, then
+    /// the report. It ends like a GUI tool run: a failed tick stops it, and
+    /// that error, or one writing the report, is in the report and the result.
+    pub(crate) fn run_headless(&mut self) -> R<()> {
+        self.telemetry.booted();
+        for i in 0..self.settings.frames + self.settings.warmup {
+            let ticking = Instant::now();
+            if let Err(error) = self.advance_tick() {
+                self.error = Some(error);
+                break;
+            }
+            if i >= self.settings.warmup {
+                self.telemetry.ticked(ticking.elapsed());
+            }
+        }
+        self.finish();
+        self.error.clone().map_or(Ok(()), Err)
+    }
+
+    fn fail(&mut self, error: String, event_loop: &dyn HostLoop) {
         // Interactive play keeps the window open on the error, like the Web
         // player; tool runs exit at once with it.
-        if !tool_run(&self.settings) && self.renderer.is_some() && self.stopped.is_none() {
-            self.stopped = Some(startup::Stopped::new(&self.package, &e));
-            self.error = Some(e);
+        if !tool_run(&self.settings) && self.display.is_some() && self.stopped.is_none() {
+            self.stopped = Some(Stopped::new(self.game.package(), &error));
+            self.error = Some(error);
             self.finish();
             self.draw_stopped();
             return;
         }
-        self.error = Some(e);
+        self.error = Some(error);
         self.finish();
         event_loop.exit();
     }
-}
 
-/// What `App::new` sets up before any window: the started runtime, its
-/// first snapshot and the settings it ran with.
-pub(crate) struct Booted {
-    package: Rc<Package>,
-    settings: Settings,
-    gpu_memory: WindowsGpuMemory,
-    input_replay: Option<replay::InputSequence>,
-    save: save::SaveFile,
-    pub(crate) runtime: EngineRuntime,
-    pub(crate) snapshot: WorldSnapshot,
-    error_policy: (Option<unone_engine::ErrorPolicy>, &'static str),
-    physical: Option<physical::Queue>,
-}
-
-impl Booted {
-    pub(crate) fn start(loaded: LoadedPackage, mut settings: Settings, store: save::Store) -> R<Self> {
-        let LoadedPackage(package, lazy) = loaded;
-        let package = Rc::new(package);
-        if !settings.measure_seconds.is_finite() || settings.measure_seconds < 0. {
-            return Err("INVALID_MEASUREMENT_DURATION".into());
-        }
-        let seed = resolve_seed(&settings);
-        settings.seed = Some(seed);
-        let presentation = read_presentation(&package)?;
-        let gpu_memory = windows_gpu_memory(&presentation)?;
-        let spatial_backend = settings.spatial_backend.clone()
-            .or_else(|| presentation.get("spatial_backend").and_then(Value::as_str).map(str::to_owned))
-            .unwrap_or_else(|| "cpu".to_owned());
-        replay::validate_spatial_backend(settings.input_sequence.is_some(),&spatial_backend)?;
-        let input_replay = if let Some(path) = &settings.input_sequence {
-            replay::validate_options(settings.fixed_tick, settings.warmup, settings.prewarm_ticks,
-                settings.freeze_simulation, settings.frames, settings.measure_seconds)?;
-            Some(replay::InputSequence::load(path, settings.live_resources)?)
-        } else { None };
-        let mut project = package.host_project()?;
-        if let Some(safe_area) = settings.host_safe_area {
-            project.viewport_safe_area = Some(safe_area);
-        }
-        // Without a window nobody loads the groups; status then reads "unsupported".
-        project.image_group_host = !settings.headless && package.files.contains_key(crate::asset_groups::PLAN_PATH);
-        let error_policy = recovery::resolve(settings.error_policy.as_deref(), tool_run(&settings), &presentation)?;
-        project.error_policy = error_policy.0;
-        let mut save = save::SaveFile::open(&settings, store, &project)?;
-        project.restored_save = save.take_restored();
-        let data = package.data_assets(&project)?;
-        // The first window size: the command line's, else the project's design size, else 1280 x 720.
-        if settings.width.is_none() && settings.height.is_none()
-            && let Some(display) = project.config.display
+    fn draw_stopped(&mut self) {
+        if let (Some(stopped), Some(display)) = (&mut self.stopped, &mut self.display)
+            && let Err(error) = stopped.draw(&mut display.renderer, &display.window)
         {
-            settings.width = Some(display.width.get());
-            settings.height = Some(display.height.get());
+            eprintln!("{error}");
         }
-        let mut runtime = start_runtime(project,seed,Some([settings.width.unwrap_or(1280),settings.height.unwrap_or(720)]),data)?;
-        if let Some(mut read) = lazy {
-            let shared = Rc::clone(&package);
-            runtime.set_data_asset_reader(move |source| match shared.get(&format!("content/{source}")) {
-                Ok(bytes) => Ok(bytes.to_vec()),
-                Err(_) => read(source),
-            });
-        }
-        attach_spatial_backend(&mut runtime, &spatial_backend)?;
-        let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
-        // Game.start may already have replaced the restored payload.
-        save.persist(&runtime)?;
-        // A replay's frames carry their own rows.
-        let physical = if input_replay.is_none() { physical::Queue::declared(&presentation) } else { None };
-        Ok(Self { package, settings, gpu_memory, input_replay, save, runtime, snapshot, error_policy, physical })
     }
 }
 
-/// content/presentation.json, or an empty object when the package has none.
-fn read_presentation(package: &Package) -> R<Value> {
-    Ok(package.files.get("content/presentation.json")
-        .map(|bytes| serde_json::from_slice::<Value>(bytes)).transpose()
-        .map_err(|e| e.to_string())?.unwrap_or_else(|| json!({})))
+/// What the controls aim at. Of the two parts, so that the controls stay free to change.
+fn sight<'a>(game: &'a Game, display: &Option<Display>) -> Sight<'a> {
+    Sight { snapshot: game.snapshot(), window: display.as_ref().map(Display::view) }
 }
 
-/// Run spatial queries on the GPU when the backend asks for it ("auto" only
-/// when an adapter is available).
-fn attach_spatial_backend(runtime: &mut EngineRuntime, spatial_backend: &str) -> R<()> {
-    match spatial_backend {
-        "cpu" => {},
-        "gpu" => runtime.set_spatial_executor(Box::new(unone_spatial_gpu::SpatialGpuExecutor::new()?))?,
-        "auto" => {
-            if let Ok(executor) = unone_spatial_gpu::SpatialGpuExecutor::new() {
-                runtime.set_spatial_executor(Box::new(executor))?;
-            }
-        },
-        _ => return Err("SPATIAL_BACKEND_INVALID: expected cpu, gpu or auto".into()),
+/// What the program or the app around the player asks.
+impl App {
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
     }
-    Ok(())
+
+    pub(crate) fn package(&self) -> &Package {
+        self.game.package()
+    }
+
+    /// Why the run failed, if it did.
+    pub(crate) fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// The UI pictures the game went on without.
+    fn picture_errors(&self) -> recovery::PictureErrors {
+        self.display.as_ref().map(|display| display.renderer.picture_errors()).unwrap_or_default()
+    }
 }
 
-/// The first snapshot after `ticks` ticks run before the window opens,
-/// stopping early when the game asks to quit.
-fn prewarm(runtime: &mut EngineRuntime, ticks: u64) -> R<WorldSnapshot> {
-    let mut snapshot = runtime.observe();
-    for _ in 0..ticks {
-        if snapshot.application.quit_requested { break; }
-        snapshot = runtime.tick().map_err(|e| e.explanation)?;
+/// What only a host app asks.
+#[cfg(any(embedded, test))]
+impl App {
+    /// What the game published last.
+    pub(crate) fn snapshot(&self) -> &unone_engine::WorldSnapshot {
+        self.game.snapshot()
     }
-    Ok(snapshot)
+
+    pub(crate) fn set_host_data(&mut self, channel: &str, value: &str) -> bool {
+        !self.game.is_replay() && self.controls.set_host_data(channel, value)
+    }
+}
+
+#[cfg(embedded)]
+impl App {
+    /// Game frames that reached the screen.
+    pub(crate) fn drawn(&self) -> u64 {
+        self.telemetry.drawn()
+    }
+
+    /// The errors the game went on from.
+    pub(crate) fn recovered_errors(&self) -> Option<serde_json::Value> {
+        self.game.recovered_errors(&self.picture_errors())
+    }
+
+    pub(crate) fn set_host_pad(&mut self, slot: u8, connected: bool, state: crate::gamepad::XInputGamepad) {
+        self.controls.set_host_pad(slot, connected, state);
+    }
+
+    /// The window's size and uncovered part, from a host that knows them. A replay keeps its own.
+    pub(crate) fn set_host_viewport(&mut self, size: winit::dpi::PhysicalSize<u32>, safe_area: [f64; 4]) -> bool {
+        self.game.is_replay()
+            || (self.game.set_viewport(size.width, size.height).is_ok() && self.game.set_safe_area(safe_area).is_ok())
+    }
+
+    /// A picture for UI image nodes, by its `host://` id. False before the renderer exists.
+    pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
+        self.display.as_mut().is_some_and(|display| display.renderer.set_host_image(id, bytes))
+    }
+
+    /// The files of the pictures the last frame lacked because the app was still downloading them.
+    pub(crate) fn pictures_coming(&self) -> Vec<String> {
+        self.display.as_ref().map_or_else(Vec::new, |display| display.renderer.pictures_coming())
+    }
 }

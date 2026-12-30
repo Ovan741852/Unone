@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use unone_engine::{UiImageFit, UiNode, UiRect};
 
-use super::raster::{LeafBox, Rasterizer};
+use super::{catalog::Catalog, raster::LeafBox};
 use super::quads::Instance;
 use crate::R;
 
@@ -33,7 +33,7 @@ struct Pixels {
 }
 
 /// The pictures of a leaf that the GPU can draw; None leaves it to the rasterizer.
-pub(super) fn assets<'a>(raster: &Rasterizer, node: &'a UiNode) -> Option<Vec<&'a str>> {
+pub(super) fn assets<'a>(catalog: &Catalog, node: &'a UiNode) -> Option<Vec<&'a str>> {
     let style = node.style();
     if style.is_some_and(|s| s.background.is_some() || s.border_width.is_some_and(|w| w > 0.)) {
         return None;
@@ -43,13 +43,12 @@ pub(super) fn assets<'a>(raster: &Rasterizer, node: &'a UiNode) -> Option<Vec<&'
         UiNode::ImageBatch { quads, .. } => quads.iter().map(|quad| quad.asset.as_str()).collect(),
         _ => return None,
     };
-    let drawable = |id: &&str| match raster.images.get(*id) {
-        Some(uri) => {
-            let (w, h) = raster.image_sizes[*id];
+    let drawable = |id: &&str| match catalog.uri(id).zip(catalog.size(id)) {
+        Some((uri, (w, h))) => {
             !uri.starts_with("data:image/svg") && w.max(h) <= f64::from(MAX_SIDE)
         }
         // Still on its way from the app, or left out; under the strict policy the rasterizer words the error.
-        None => raster.on_its_way(id) || raster.left_out.lenient,
+        None => catalog.on_its_way(id) || catalog.leaves_out(),
     };
     names.iter().all(drawable).then_some(names)
 }
@@ -111,23 +110,23 @@ impl Pictures {
     }
     /// Decode and upload what the page needs and does not hold yet; let go of
     /// the longest unused pictures beyond the budget. Returns uploaded bytes.
-    pub(super) fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, raster: &Rasterizer, wanted: &[&str]) -> R<u64> {
+    pub(super) fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, catalog: &Catalog, wanted: &[&str]) -> R<u64> {
         self.turn += 1;
         let mut missing = std::collections::BTreeSet::new();
         for id in wanted {
             match self.held.get_mut(*id) {
                 Some(picture) => picture.used = self.turn,
-                None => if raster.images.contains_key(*id) { missing.insert(*id); },
+                None => if catalog.uri(id).is_some() { missing.insert(*id); },
             }
         }
         let missing: Vec<&str> = missing.into_iter().collect();
         let mut uploaded = 0;
         // A page can bring dozens of pictures. A few at a time bounds the decoded pixels held at once.
         for group in missing.chunks(16) {
-            let decoded = super::surface::share(group, |id| decode(&raster.images[*id], id));
+            let decoded = super::surface::share(group, |id| decode(catalog.uri(id).expect("only pictures that are here are missing"), id));
             for (id, pixels) in group.iter().zip(decoded) {
                 // One that cannot be read is held as a clear pixel, so it is not decoded again.
-                let pixels = raster.left_out.take(pixels)?.unwrap_or_else(|| Pixels { size: [1, 1], levels: vec![vec![0; 4]] });
+                let pixels = catalog.leave_out(pixels)?.unwrap_or_else(|| Pixels { size: [1, 1], levels: vec![vec![0; 4]] });
                 let picture = self.upload(device, queue, layout, &pixels);
                 uploaded += picture.bytes;
                 self.held.insert((*id).to_owned(), picture);
@@ -226,15 +225,15 @@ impl Pen<'_> {
 }
 
 /// The instances of an image leaf, in the order they are painted.
-pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surface: [u32; 2]) -> R<Vec<(String, Instance)>> {
+pub(super) fn instances(catalog: &Catalog, index: usize, node: &UiNode, surface: [u32; 2]) -> R<Vec<(String, Instance)>> {
     let leaf = LeafBox::new(index, node, surface[0], surface[1]);
     let mut out = Vec::new();
     let mut pen = Pen { leaf, opacity: node.style().and_then(|s| s.opacity).unwrap_or(1.), surface, out: &mut out };
     const PLAIN: [f64; 3] = [1.; 3];
     match node {
         UiNode::Image { id, asset, fit, slice, .. } => {
-            let Some(&(iw, ih)) = raster.image_sizes.get(asset) else {
-                if !raster.on_its_way(asset) { raster.picture(asset)?; }
+            let Some((iw, ih)) = catalog.size(asset) else {
+                if !catalog.on_its_way(asset) { catalog.picture(asset)?; }
                 return Ok(out);
             };
             let [cx, cy, cw, ch] = leaf.content;
@@ -245,7 +244,7 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
             };
             let patches = slice.patches(iw, ih, cw.max(f64::EPSILON), ch.max(f64::EPSILON), leaf.surface_height)
                 .map_err(|e| format!("{e}; node={id}; asset={asset}"));
-            let Some(patches) = raster.left_out.take(patches)? else { return Ok(out) };
+            let Some(patches) = catalog.leave_out(patches)? else { return Ok(out) };
             let whole = slice.source.unwrap_or(UiRect { x: 0., y: 0., width: iw, height: ih });
             for (s, d) in patches {
                 pen.put(asset, [iw, ih], [cx + d.x, cy + d.y, d.width, d.height], [0.; 2], [s.x, s.y, s.width, s.height],
@@ -255,12 +254,12 @@ pub(super) fn instances(raster: &Rasterizer, index: usize, node: &UiNode, surfac
         UiNode::ImageBatch { id, quads, .. } => {
             let (fw, fh) = (f64::from(surface[0]), f64::from(surface[1]));
             for (at, quad) in quads.iter().enumerate() {
-                let Some(&(iw, ih)) = raster.image_sizes.get(&quad.asset) else {
-                    if !raster.on_its_way(&quad.asset) { raster.picture(&quad.asset)?; }
+                let Some((iw, ih)) = catalog.size(&quad.asset) else {
+                    if !catalog.on_its_way(&quad.asset) { catalog.picture(&quad.asset)?; }
                     continue;
                 };
                 let s = quad.source_for_size(iw, ih).map_err(|e| format!("{e}; asset={}; quad={at}; batch={id}", quad.asset));
-                let Some(s) = raster.left_out.take(s)? else { continue };
+                let Some(s) = catalog.leave_out(s)? else { continue };
                 let r = quad.rect;
                 let source = [s.x, s.y, s.width, s.height];
                 let (dest, slant) = match quad.transform {
@@ -358,7 +357,7 @@ mod tests {
                 "style":{"opacity":opacity},"slice":{"left":13,"top":13,"right":13,"bottom":13,"pixels_per_unit":1.37}}]);
             for x in [10.13, 10.47, 11.91] {
                 let pixels = render(&mut surface, &device, &queue, &package, frame(x, 1.), [333, 217]);
-                assert!(x < 10.2 || surface.upload_bytes < 4096, "only numbers travel: {}", surface.upload_bytes);
+                assert!(x < 10.2 || surface.upload_bytes() < 4096, "only numbers travel: {}", surface.upload_bytes());
                 for y in 45..195 {
                     for column in 45..265 {
                         let p = &pixels[(y * 333 + column) * 4..][..4];
@@ -369,12 +368,11 @@ mod tests {
             let pixels = render(&mut surface, &device, &queue, &package, frame(10., 0.5), [333, 217]);
             assert!(pixels[(100 * 333 + 150) * 4 + 3].abs_diff(128) <= 1, "opacity");
             // A coloured box costs numbers, whatever changes about it, and looks as the rasterizer draws it.
-            let panel = |x: f64, opacity: f64| json!([{"kind":"panel","id":"p","rect":{"x":x,"y":10,"width":20,"height":20},"style":{"background":[1,0,0,1],"opacity":opacity}}]);
             for alpha in [1., 0.6] {
                 let boxed = json!([{"kind":"panel","id":"p","rect":{"x":10.1,"y":12.3,"width":61.7,"height":70.9},
                     "style":{"background":[0.8,0.3,0.1,alpha],"border_color":[0.1,0.5,0.9,alpha],"border_width":4,"border_radius":12}}]);
                 let pixels = render(&mut surface, &device, &queue, &package, boxed.clone(), [300, 200]);
-                assert!(surface.upload_bytes < 4096);
+                assert!(surface.upload_bytes() < 4096);
                 let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":boxed})).unwrap();
                 let expected = super::super::raster::Rasterizer::new(&package).unwrap().rasterize_tree(&tree, 300, 200).unwrap();
                 for (at, (a, b)) in pixels.chunks(4).zip(expected.chunks(4)).enumerate() {

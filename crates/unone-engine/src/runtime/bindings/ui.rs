@@ -1,7 +1,7 @@
 //! `api.ui`. Not registered through the namespace API yet: every function
 //! here is on its UNMIGRATED list.
 #[cfg(feature = "phase-profile")]
-use super::super::phase_profile::{self, Phase};
+use super::super::profiling::phases::{self, Phase};
 use super::super::ui_viewport::UiViewportState;
 use super::{ApiState, Lua, Table, Value};
 use crate::error_policy::ErrorState;
@@ -40,7 +40,7 @@ fn image_batch(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                 ));
             }
             #[cfg(feature = "phase-profile")]
-            let value = phase_profile::measure(_lua, Phase::ImageBatchConvert, || lua_value_to_json(value));
+            let value = phases::measure(_lua, Phase::ImageBatchConvert, || lua_value_to_json(value));
             #[cfg(not(feature = "phase-profile"))]
             let value = lua_value_to_json(value);
             let value = value.map_err(mlua::Error::RuntimeError)?;
@@ -55,7 +55,7 @@ fn image_batch(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             };
             #[cfg(feature = "phase-profile")]
             {
-                phase_profile::measure(_lua, Phase::ImageBatchValidateCommit, admit)
+                phases::measure(_lua, Phase::ImageBatchValidateCommit, admit)
             }
             #[cfg(not(feature = "phase-profile"))]
             {
@@ -76,7 +76,7 @@ fn image_batch(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                 || remove_world.borrow_mut().ui_images.remove(&id, remove_ui.borrow().as_deref()).map_err(mlua::Error::RuntimeError);
             #[cfg(feature = "phase-profile")]
             {
-                phase_profile::measure(_lua, Phase::ImageBatchRemove, remove)
+                phases::measure(_lua, Phase::ImageBatchRemove, remove)
             }
             #[cfg(not(feature = "phase-profile"))]
             {
@@ -99,8 +99,8 @@ fn viewport_functions(lua: &Lua, state: &ApiState, ui_api: &Table) -> mlua::Resu
             json_to_lua(
                 lua,
                 serde_json::json!({
-                    "aspect":v.aspect, "revision":v.revision, "safeInsets":v.insets, "safeRect":rect,
-                    "safeBounds":{"left":rect.x, "top":v.insets.top, "width":rect.width, "height":rect.height}
+                    "aspect":v.aspect(), "revision":v.revision(), "safeInsets":v.insets(), "safeRect":rect,
+                    "safeBounds":{"left":rect.x, "top":v.insets().top, "width":rect.width, "height":rect.height}
                 }),
             )
         })?,
@@ -131,7 +131,7 @@ fn inspect(lua: &Lua, state: &ApiState) -> mlua::Result<mlua::Function> {
         json_to_lua(
             lua,
             serde_json::json!({"contract": crate::ui::ui_contract(), "usage": inspect_state.borrow().as_deref().map(UiTree::usage),
-            "rejections": errors.ui_rejections, "last_rejection": errors.last_ui_rejection}),
+            "rejections": errors.ui_rejections(), "last_rejection": errors.last_ui_rejection()}),
         )
     })
 }
@@ -221,7 +221,7 @@ impl Publisher {
             *self.ui.borrow_mut() = Some(Arc::new(tree));
         };
         #[cfg(feature = "phase-profile")]
-        phase_profile::measure(lua, Phase::UiCommitDrop, commit);
+        phases::measure(lua, Phase::UiCommitDrop, commit);
         #[cfg(not(feature = "phase-profile"))]
         commit();
         Ok(true)
@@ -239,7 +239,7 @@ impl Publisher {
                 .ui
                 .borrow()
                 .as_ref()
-                .is_some_and(|tree| tree.publication == *stamp && tree.viewport_aspect == self.viewport.borrow().aspect)
+                .is_some_and(|tree| tree.publication == *stamp && tree.viewport_aspect == self.viewport.borrow().aspect())
         {
             return true;
         }
@@ -251,17 +251,17 @@ impl Publisher {
     // conversion and check below build; None sends the root to them.
     fn reusing(&self, _lua: &Lua, value: &Value) -> Option<(UiTree, Option<ReuseCounts>)> {
         let Value::Table(root) = value else { return None };
-        let aspect = self.viewport.borrow().aspect;
+        let aspect = self.viewport.borrow().aspect();
         let world = self.world.borrow();
         let resources = world.ui_images.all();
         let walk = || super::ui_source::ui_source(root, &self.reuse.borrow(), &mut self.conversion.borrow_mut(), aspect, resources);
         #[cfg(feature = "phase-profile")]
-        let source = phase_profile::measure(_lua, Phase::UiConvert, walk)?;
+        let source = phases::measure(_lua, Phase::UiConvert, walk)?;
         #[cfg(not(feature = "phase-profile"))]
         let source = walk()?;
         let build = || self.reuse.borrow_mut().build(source, aspect, resources);
         #[cfg(feature = "phase-profile")]
-        let (tree, counts) = phase_profile::measure(_lua, Phase::UiValidate, build)?;
+        let (tree, counts) = phases::measure(_lua, Phase::UiValidate, build)?;
         #[cfg(not(feature = "phase-profile"))]
         let (tree, counts) = build()?;
         Some((tree, Some(counts)))
@@ -269,9 +269,8 @@ impl Publisher {
 
     fn convert(&self, _lua: &Lua, value: Value) -> mlua::Result<serde_json::Value> {
         #[cfg(feature = "phase-profile")]
-        let value = phase_profile::measure(_lua, Phase::UiConvert, || {
-            crate::lua::value::ui_value_to_json(value, &mut self.conversion.borrow_mut())
-        });
+        let value =
+            phases::measure(_lua, Phase::UiConvert, || crate::lua::value::ui_value_to_json(value, &mut self.conversion.borrow_mut()));
         #[cfg(not(feature = "phase-profile"))]
         let value = crate::lua::value::ui_value_to_json(value, &mut self.conversion.borrow_mut());
         value.map_err(mlua::Error::RuntimeError)
@@ -280,11 +279,12 @@ impl Publisher {
     // Anchored nodes resolve against the host's real viewport, so the
     // same declaration lands in the same corner on any screen shape.
     fn validate(&self, _lua: &Lua, value: serde_json::Value) -> Result<UiTree, UiPublishError> {
-        let parse =
-            || UiTree::try_from_json_for_viewport_with_resources(value, self.viewport.borrow().aspect, self.world.borrow().ui_images.all());
+        let parse = || {
+            UiTree::try_from_json_for_viewport_with_resources(value, self.viewport.borrow().aspect(), self.world.borrow().ui_images.all())
+        };
         #[cfg(feature = "phase-profile")]
         {
-            phase_profile::measure(_lua, Phase::UiValidate, parse)
+            phases::measure(_lua, Phase::UiValidate, parse)
         }
         #[cfg(not(feature = "phase-profile"))]
         {
@@ -296,7 +296,7 @@ impl Publisher {
         match error {
             UiPublishError::Rejected(mut rejection) => {
                 // The frame whose snapshot would have carried this tree.
-                rejection.frame = Some({ self.world.borrow().clock.first_shown() });
+                rejection.frame = Some(self.world.borrow().clock.first_shown());
                 let message = rejection.message.clone();
                 if self.errors.borrow_mut().reject_ui(*rejection) {
                     return Ok(false);

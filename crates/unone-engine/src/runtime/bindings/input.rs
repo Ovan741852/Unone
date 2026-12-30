@@ -23,9 +23,9 @@ pub(super) fn input(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     interactions(ns)?;
     actions(ns)?;
     gamepads(ns)?;
-    ns.read("getPointerPosition", |sim, (): ()| Ok(Xy(sim.input().pointer.position)))?;
-    ns.read("getScreenPointerPosition", |sim, (): ()| Ok(Xy(sim.input().pointer.screen_position)))?;
-    ns.read("isPointerDown", |sim, (): ()| Ok(sim.input().pointer.down))
+    ns.read("getPointerPosition", |sim, (): ()| Ok(Xy(sim.input().pointer().position)))?;
+    ns.read("getScreenPointerPosition", |sim, (): ()| Ok(Xy(sim.input().pointer().screen_position)))?;
+    ns.read("isPointerDown", |sim, (): ()| Ok(sim.input().pointer().down))
 }
 
 /// Physical input, UI edits and host data: JSON of this tick, nil otherwise.
@@ -35,48 +35,32 @@ fn interactions(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
         // Physical v1 validates metadata as safe binary64 integers, including
         // monotonic microseconds past i32::MAX. Keep saves on their own boundary.
         // A game in design pixels (display.pixels) gets its points and viewports in them.
-        let Some(batch) = &input.physical.active else { return Ok(None) };
+        let Some(batch) = input.physical().active() else { return Ok(None) };
         let mut value = serde_json::to_value(batch).map_err(mlua::Error::external)?;
         if let Some(design) = sim.world().projection.design() {
             crate::projected::design_physical_batch(&mut value, design);
         }
         Ok(Some(ObservationJson(value)))
     })?;
-    ns.read("getTextInputInteraction", |sim, id: String| match sim.input().ui_text_inputs.get(&id) {
+    ns.read("getTextInputInteraction", |sim, id: String| match sim.input().text_input(&id) {
         Some(event) => Ok(Some(ObservationJson(serde_json::to_value(event).map_err(mlua::Error::external)?))),
         None => Ok(None),
     })?;
     // Host data (docs/host-data.md): the JSON value a custom renderer sent on this channel, as a
     // table, in the tick that consumed it; nil on other ticks. Numbers keep binary64 like observations.
-    ns.read("getHostData", |sim, channel: String| Ok(sim.input().host_data.get(&channel).map(|value| ObservationJson((**value).clone()))))?;
-    ns.read("getSliderInteraction", |sim, id: String| match sim.input().ui_sliders.get(&id) {
+    ns.read("getHostData", |sim, channel: String| Ok(sim.input().host_data(&channel).map(|value| ObservationJson(value.clone()))))?;
+    ns.read("getSliderInteraction", |sim, id: String| match sim.input().slider(&id) {
         Some(event) => Ok(Some(Json(serde_json::to_value(event).map_err(mlua::Error::external)?))),
         None => Ok(None),
     })
 }
 
-/// Action state. Each read of a named action is noted (dev-tools), so check
-/// can report names nothing presses.
+/// Action state.
 fn actions(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.read("isDown", |sim, action: String| {
-        let input = sim.input();
-        #[cfg(feature = "dev-tools")]
-        input.note_action_read(&action);
-        Ok(input.down.get(&action).copied().unwrap_or(false))
-    })?;
-    ns.read("wasPressed", |sim, action: String| {
-        let input = sim.input();
-        #[cfg(feature = "dev-tools")]
-        input.note_action_read(&action);
-        Ok(input.pressed.contains(&action))
-    })?;
-    ns.read("hasPressedActions", |sim, (): ()| Ok(!sim.input().pressed.is_empty()))?;
-    ns.read("wasReleased", |sim, action: String| {
-        let input = sim.input();
-        #[cfg(feature = "dev-tools")]
-        input.note_action_read(&action);
-        Ok(input.released.contains(&action))
-    })
+    ns.read("isDown", |sim, action: String| Ok(sim.input().is_down(&action)))?;
+    ns.read("wasPressed", |sim, action: String| Ok(sim.input().was_pressed(&action)))?;
+    ns.read("hasPressedActions", |sim, (): ()| Ok(sim.input().any_pressed()))?;
+    ns.read("wasReleased", |sim, action: String| Ok(sim.input().was_released(&action)))
 }
 
 // Gamepads (docs/input-gamepad.md): a radial deadzone keeps resting sticks
@@ -91,13 +75,13 @@ fn gamepads(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
                     crate::project::GAMEPAD_SLOTS
                 )));
             }
-            Some(slot) => input.gamepads.iter().find(|pad| pad.slot == slot),
-            None => input.gamepads.iter().min_by_key(|pad| pad.slot),
+            Some(slot) => input.gamepads().iter().find(|pad| pad.slot == slot),
+            None => input.gamepads().iter().min_by_key(|pad| pad.slot),
         };
         Ok(pad.cloned().map(Gamepad))
     })?;
     ns.read("getGamepads", |sim, (): ()| {
-        let mut pads: Vec<Gamepad> = sim.input().gamepads.iter().cloned().map(Gamepad).collect();
+        let mut pads: Vec<Gamepad> = sim.input().gamepads().iter().cloned().map(Gamepad).collect();
         pads.sort_by_key(|pad| pad.0.slot);
         Ok(Gamepads(pads))
     })

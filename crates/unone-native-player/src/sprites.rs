@@ -20,11 +20,18 @@ pub struct Run {
 
 #[derive(Default)]
 pub struct Frame {
-    pub instances: Vec<Instance>,
-    pub runs: Vec<Run>,
+    instances: Vec<Instance>,
+    runs: Vec<Run>,
 }
 
 impl Frame {
+    pub fn instances(&self) -> &[Instance] {
+        &self.instances
+    }
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+    #[cfg(test)]
     pub fn prepare(&mut self, entities: &BTreeMap<String, EntitySnapshot>) {
         self.prepare_selected(entities, |_|true);
     }

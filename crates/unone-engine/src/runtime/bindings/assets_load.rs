@@ -37,7 +37,7 @@ fn load(lua: &Lua, state: &ApiState, cache: Table, registered: Table) -> mlua::R
     lua.create_function(move |lua, id: String| {
         if store.borrow().decl(&id).is_some_and(|decl| decl.on_demand) {
             super::ensure_not_view(&view, "assets.load")?;
-            return store.borrow_mut().deferred.load(&vm, &id, |bytes| frozen_buffer(lua, bytes)).map(Value::Buffer);
+            return store.borrow_mut().on_demand_mut().load(&vm, &id, |bytes| frozen_buffer(lua, bytes)).map(Value::Buffer);
         }
         let cached: Value = cache.raw_get(id.as_str())?;
         if !cached.is_nil() {

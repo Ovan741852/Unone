@@ -11,7 +11,9 @@ use std::{
 use mlua::{Table, Value};
 
 use super::{
-    CheckReport, EngineRuntime, ScriptModules, TypeCheckReport, script_diagnostic, script_load::install_require, script_modules,
+    CheckReport, EngineRuntime, TypeCheckReport, script_diagnostic,
+    script_load::install_require,
+    script_modules::{self, ScriptModules},
     script_watchdog,
 };
 use crate::{
@@ -22,55 +24,63 @@ use crate::{
 
 impl EngineRuntime {
     pub fn check(project_root: impl AsRef<Path>) -> EngineResult<CheckReport> {
-        let (config, paths) = match ProjectPaths::discover(project_root) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        let (source, entrypoints) = match entry_contract(&config, &paths) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        let strict_mode = source.lines().next().map(|line| line.trim() == "--!strict").unwrap_or(false);
-        let mut result = EngineResult::success(CheckReport {
-            project: config.name.clone(),
-            script: paths.entry_script.display().to_string(),
-            strict_mode,
-            entrypoints,
-            type_check: None,
-        });
-        scan_project_scripts(&config, &paths, &source, &mut result);
-        if !strict_mode {
-            result.diagnostics.push(Diagnostic::warning(
-                "STRICT_MODE_NOT_ENABLED",
-                "Entry script does not enable strict mode",
-                "Only Luau syntax and the Engine entrypoint contract are checked currently; add --!strict so type analysis can report problems earlier.",
-            ));
-        }
-        result
+        check(project_root.as_ref())
     }
 
     pub fn check_with_types(project_root: impl AsRef<Path>) -> EngineResult<CheckReport> {
-        let mut result = Self::check(&project_root);
-        if !result.ok {
-            return result;
-        }
-        let (config, paths) = match ProjectPaths::discover(project_root) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        match typed_script(&config, &paths).and_then(|script| run_luau_analyzer_with(&analyzer_path(), &script)) {
-            Ok(report) => {
-                if let Some(check) = result.value.as_mut() {
-                    check.type_check = Some(report);
-                }
-            }
-            Err(diagnostic) => {
-                result.ok = false;
-                result.diagnostics.push(*diagnostic);
-            }
-        }
-        result
+        check_with_types(project_root.as_ref())
     }
+}
+
+fn check(project_root: &Path) -> EngineResult<CheckReport> {
+    let (config, paths) = match ProjectPaths::discover(project_root) {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let (source, entrypoints) = match entry_contract(&config, &paths) {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let strict_mode = source.lines().next().map(|line| line.trim() == "--!strict").unwrap_or(false);
+    let mut result = EngineResult::success(CheckReport {
+        project: config.name.clone(),
+        script: paths.entry_script.display().to_string(),
+        strict_mode,
+        entrypoints,
+        type_check: None,
+    });
+    scan_project_scripts(&config, &paths, &source, &mut result);
+    if !strict_mode {
+        result.diagnostics.push(Diagnostic::warning(
+            "STRICT_MODE_NOT_ENABLED",
+            "Entry script does not enable strict mode",
+            "Only Luau syntax and the Engine entrypoint contract are checked currently; add --!strict so type analysis can report problems earlier.",
+        ));
+    }
+    result
+}
+
+fn check_with_types(project_root: &Path) -> EngineResult<CheckReport> {
+    let mut result = check(project_root);
+    if !result.ok {
+        return result;
+    }
+    let (config, paths) = match ProjectPaths::discover(project_root) {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    match typed_script(&config, &paths).and_then(|script| run_luau_analyzer_with(&analyzer_path(), &script)) {
+        Ok(report) => {
+            if let Some(check) = result.value.as_mut() {
+                check.type_check = Some(report);
+            }
+        }
+        Err(diagnostic) => {
+            result.ok = false;
+            result.diagnostics.push(*diagnostic);
+        }
+    }
+    result
 }
 
 /// Reads the entry script and evaluates it in a fresh VM with the project's

@@ -39,17 +39,13 @@ end}
     let report = runtime.memory_report();
     // used_memory counts Luau's 16 KiB small-object pages (lmem.cpp
     // kSmallPageSize = 16360 bytes). Fragmentation after a full GC depends on
-    // collection timing and moves the reading by several whole pages between
-    // otherwise identical rounds. The defect this guards against, retaining
-    // each published tree, grows by megabytes per 120-tick round.
+    // collection timing: a single round can read some twenty pages high and the
+    // next one low again. The defect this guards against, retaining each
+    // published tree, grows by megabytes in every 120-tick round, so the lower
+    // of the last two rounds tells them apart.
     const PAGE: u64 = 16 * 1024 - 24;
-    for sample in report["samples"].as_array().unwrap() {
-        if sample["label"] != "published" {
-            continue;
-        }
-        assert!(
-            sample["lua_used_after_bytes"].as_u64().unwrap() <= baseline + 16 * PAGE,
-            "same-phase reachable UI heap grew beyond warmup: {report}"
-        );
-    }
+    let published = report["samples"].as_array().unwrap().iter().filter(|sample| sample["label"] == "published");
+    let retained: Vec<u64> = published.map(|sample| sample["lua_used_after_bytes"].as_u64().unwrap()).collect();
+    let settled = retained[retained.len() - 2..].iter().min().unwrap();
+    assert!(*settled <= baseline + 16 * PAGE, "same-phase reachable UI heap grew beyond warmup: {report}");
 }

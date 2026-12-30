@@ -1,7 +1,9 @@
 //! Coarse opt-in Core spans. No per-node clocks, VM hooks or gameplay timing API.
-use super::{Lua, Rc, RefCell, profiling};
+use mlua::Lua;
 use std::{
+    cell::RefCell,
     collections::VecDeque,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -9,7 +11,7 @@ const LIMIT: usize = 1024;
 const N: usize = 14;
 
 #[derive(Clone, Copy)]
-pub(super) enum Phase {
+pub(in crate::runtime) enum Phase {
     Script,
     Physics,
     Observe,
@@ -67,7 +69,7 @@ impl Frame {
     }
 }
 
-pub(super) struct Profile {
+pub(super) struct Phases {
     current: Option<Frame>,
     frames: VecDeque<Frame>,
     totals: [Duration; N],
@@ -75,7 +77,7 @@ pub(super) struct Profile {
     attempted: u64,
     completed: u64,
 }
-impl Default for Profile {
+impl Default for Phases {
     fn default() -> Self {
         Self {
             current: None,
@@ -90,7 +92,7 @@ impl Default for Profile {
 fn ms(value: Duration) -> f64 {
     value.as_secs_f64() * 1000.0
 }
-impl Profile {
+impl Phases {
     fn finish(&mut self, completed: bool, total: Duration) {
         let Some(mut frame) = self.current.take() else {
             return;
@@ -131,15 +133,15 @@ impl Profile {
 }
 
 /// Every exit after admission, including errors, closes the attempted frame.
-pub(super) struct TickScope {
-    shared: Rc<RefCell<profiling::Profile>>,
+pub(in crate::runtime) struct TickScope {
+    shared: Rc<RefCell<super::Profile>>,
     id: u64,
     started: Instant,
     completed: bool,
 }
 impl TickScope {
     pub fn begin(lua: &Lua, frame: u64) -> Option<Self> {
-        let shared = profiling::state(lua);
+        let shared = super::state(lua);
         let id = {
             let mut p = shared.borrow_mut();
             if !p.active {
@@ -176,7 +178,7 @@ impl Drop for TickScope {
 }
 
 struct Span {
-    shared: Rc<RefCell<profiling::Profile>>,
+    shared: Rc<RefCell<super::Profile>>,
     id: u64,
     phase: Phase,
     started: Instant,
@@ -192,8 +194,8 @@ impl Drop for Span {
         }
     }
 }
-pub(super) fn measure<T>(lua: &Lua, phase: Phase, work: impl FnOnce() -> T) -> T {
-    let shared = profiling::state(lua);
+pub(in crate::runtime) fn measure<T>(lua: &Lua, phase: Phase, work: impl FnOnce() -> T) -> T {
+    let shared = super::state(lua);
     let id = {
         let p = shared.borrow();
         if p.active && p.phases.current.is_some() { Some(p.id) } else { None }
@@ -207,7 +209,7 @@ mod tests {
     use super::*;
     #[test]
     fn attempted_frames_are_bounded_and_parent_children_are_not_added() {
-        let mut p = Profile::default();
+        let mut p = Phases::default();
         for frame in 1..=1030 {
             let mut current = Frame::new(frame);
             current.record(Phase::Script, Duration::from_millis(10));
@@ -248,14 +250,14 @@ mod tests {
         )
         .unwrap();
         r.preview_request(crate::PreviewRequest::ProfileStart { sampling: false }).unwrap();
-        let expected = callbacks(&r.script.lua);
+        let expected = callbacks(r.script.lua());
         r.script
-            .lua
+            .lua()
             .globals()
             .set(
                 "check_callbacks",
                 r.script
-                    .lua
+                    .lua()
                     .create_function(move |lua, ()| {
                         assert_eq!(callbacks(lua), expected, "phase-profile must not replace VM callbacks during update");
                         Ok(())
@@ -264,6 +266,6 @@ mod tests {
             )
             .unwrap();
         r.tick().unwrap();
-        assert_eq!(callbacks(&r.script.lua), expected);
+        assert_eq!(callbacks(r.script.lua()), expected);
     }
 }

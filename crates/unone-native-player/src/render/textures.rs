@@ -37,7 +37,7 @@ const IDLE_BYTES: u64 = 64 << 20;
 /// Uploaded textures by asset id, with what each costs.
 pub(super) struct Textures {
     /// The texture, its sampler and its row order, which every textured pipeline binds.
-    pub(super) layout: wgpu::BindGroupLayout,
+    layout: wgpu::BindGroupLayout,
     catalog: TextureCatalog,
     /// Bind groups of the resident textures.
     bound: BTreeMap<String, Arc<wgpu::BindGroup>>,
@@ -121,6 +121,10 @@ impl Textures {
         }
     }
 
+    pub(super) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
     /// The bind group of resident texture `id`.
     pub(super) fn bind_group(&self, id: &str) -> Option<&Arc<wgpu::BindGroup>> {
         self.bound.get(id)
@@ -148,7 +152,7 @@ impl Textures {
             "content/{}",
             texture["source"].as_str().ok_or("TEXTURE_SOURCE_MISSING")?
         ))?;
-        let (group, bytes, size) = load_texture(&gpu.device, &gpu.queue, &self.layout, bytes, u64::MAX)
+        let (group, bytes, size) = load_texture(gpu.device(), gpu.queue(), &self.layout, bytes, u64::MAX)
             .map_err(|error| format!("{error}; asset={}", texture["id"]))?;
         let Uploaded { group, view, rows } = group.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?;
         self.views.insert(texture_id.to_owned(), (view, rows));
@@ -189,7 +193,7 @@ impl Textures {
             self.coming.insert(id.into());
             return Ok(None);
         }
-        let loaded = load_texture(&gpu.device, &gpu.queue, &self.layout, package.get(&path)?, max_bytes)?;
+        let loaded = load_texture(gpu.device(), gpu.queue(), &self.layout, package.get(&path)?, max_bytes)?;
         Ok(self.keep(id, loaded))
     }
 
@@ -202,12 +206,12 @@ impl Textures {
             Some((id.as_str(), package.get(&format!("content/{source}")).ok()?))
         }).collect();
         if missing.len() < 2 { return; }
-        let (features, max_side) = (gpu.device.features(), gpu.device.limits().max_texture_dimension_2d);
+        let (features, max_side) = (gpu.device().features(), gpu.device().limits().max_texture_dimension_2d);
         for group in missing.chunks(16) { // so many wait as pixels at once
             let decoded = crate::ui::share(group, |(_, bytes)| read_texture(bytes, features, u64::MAX, max_side));
             for ((id, _), decoded) in group.iter().zip(decoded) {
                 let Ok((size, bytes, pixels)) = decoded else { continue };
-                let texture = pixels.map(|pixels| upload(&gpu.device, &gpu.queue, &self.layout, &pixels, TEXTURE_LABELS));
+                let texture = pixels.map(|pixels| upload(gpu.device(), gpu.queue(), &self.layout, &pixels, TEXTURE_LABELS));
                 self.keep(id, (texture, bytes, size));
             }
         }
@@ -215,7 +219,7 @@ impl Textures {
 
     /// `ensure` for a picture that can wait: it is decoded on another thread and uploaded in a later frame.
     fn ensure_soon(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
-        let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device.features(), gpu.device.limits().max_texture_dimension_2d));
+        let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device().features(), gpu.device().limits().max_texture_dimension_2d));
         if self.bound.contains_key(id) || self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) || !ahead.available() {
             return self.ensure_now(gpu, package, id, max_bytes);
         }
@@ -226,7 +230,7 @@ impl Textures {
         }
         let Some((size, bytes, pixels)) = ahead.take(id, max_bytes, || package.get(&path))? else { return Ok(Fetched::Later) };
         let pixels = pixels.filter(|_| bytes <= max_bytes);
-        let texture = pixels.map(|pixels| upload(&gpu.device, &gpu.queue, &self.layout, &pixels, TEXTURE_LABELS));
+        let texture = pixels.map(|pixels| upload(gpu.device(), gpu.queue(), &self.layout, &pixels, TEXTURE_LABELS));
         Ok(self.keep(id, (texture, bytes, size)).map_or(Fetched::OverBudget, Fetched::Ready))
     }
 
@@ -292,7 +296,7 @@ impl Textures {
             None => solid_texture(gpu, &self.layout, [255; 4]),
             Some(id) => {
                 let (view, rows) = self.views.get(id)?;
-                texture_group(&gpu.device, &self.layout, view, rows, sampling, Some("native-sampled-texture"))
+                texture_group(gpu.device(), &self.layout, view, rows, sampling, Some("native-sampled-texture"))
             }
         };
         self.sampled.insert(key, group.clone());
@@ -321,12 +325,17 @@ pub(super) struct TextureResidency {
     /// Images particles have used; they stay resident like scene-declared art
     /// while the particle registry still names them (see `note_particles`).
     particle: BTreeSet<String>,
-    pub(super) groups: AssetGroups,
+    groups: AssetGroups,
 }
 
 impl TextureResidency {
     pub(super) fn new(budget: Budget, groups: AssetGroups) -> Self {
         Self { resources: Resources::new(next_epoch(), budget), plan_revision: None, plan: Vec::new(), particle: BTreeSet::new(), groups }
+    }
+
+    /// The game's asset group requests; their revision tells what this renderer already has.
+    pub(super) fn groups_mut(&mut self) -> &mut AssetGroups {
+        &mut self.groups
     }
 
     pub(super) fn plan_revision(&self) -> Option<u64> {
@@ -416,7 +425,7 @@ impl TextureResidency {
         serde_json::json!({"resident_textures":textures.bound.len(),"resident_rgba_bytes_estimate":textures.bytes.values().sum::<u64>(),
             "mesh_pinned_textures":textures.pinned.len(),"unused_sprite_cache_entries":textures.idle.len(),"unused_sprite_cache_bytes":textures.idle_bytes(),
             "prepared":self.resources.report(),"groups":self.groups.report(),"known_image_size_entries":textures.estimates.len(),
-            "managed_sprite_budget":{"max_bytes":self.resources.budget.max_bytes,"max_entries":self.resources.budget.max_entries},
+            "managed_sprite_budget":{"max_bytes":self.resources.budget().max_bytes,"max_entries":self.resources.budget().max_entries},
             "managed_budget_excludes":"ordinary unprepared sprites, mesh/projected/UI owners and temporary incoming/outgoing overlap",
             "scope":"native world texture owners; excludes UI encoded images, render targets and driver/in-flight allocations",
             "readiness":"texture upload commands queued in current renderer epoch; submitted appearance requires successful surface draw submission"})
@@ -496,7 +505,7 @@ fn upload(
 /// A 1x1 texture of one colour.
 pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8; 4]) -> Arc<wgpu::BindGroup> {
     let labels = [Some("native-solid-texture"), Some("native-solid-texture-bind-group")];
-    upload(&gpu.device, &gpu.queue, layout, &Pixels::rgba((1, 1), rgba.to_vec()), labels).group
+    upload(gpu.device(), gpu.queue(), layout, &Pixels::rgba((1, 1), rgba.to_vec()), labels).group
 }
 
 const TEXTURE_LABELS: [Option<&str>; 2] = [Some("native-texture"), Some("native-texture-bind-group")];

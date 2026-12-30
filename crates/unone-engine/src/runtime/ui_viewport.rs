@@ -5,14 +5,42 @@ use crate::{Diagnostic, UiInsets, UiRect};
 /// their named physical edge, independently of the requested UI rect origin.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct UiViewportState {
-    pub aspect: f64,
-    pub revision: u64,
-    pub insets: UiInsets,
+    aspect: f64,
+    revision: u64,
+    insets: UiInsets,
 }
 
 impl UiViewportState {
     pub fn new(aspect: f64) -> Self {
         Self { aspect, revision: 0, insets: UiInsets::default() }
+    }
+
+    pub fn aspect(&self) -> f64 {
+        self.aspect
+    }
+
+    /// Goes up with every change of the shape or the insets.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn insets(&self) -> UiInsets {
+        self.insets
+    }
+
+    pub fn set_aspect(&mut self, aspect: f64) -> Result<(), Box<Diagnostic>> {
+        if !aspect.is_finite() || aspect <= 0.0 {
+            return Err(Box::new(Diagnostic::error(
+                "VIEWPORT_ASPECT_INVALID",
+                "viewport aspect must be a finite number greater than 0",
+                format!("The host provided {aspect}; the engine will not infer UI layout from it."),
+            )));
+        }
+        if self.aspect != aspect {
+            self.aspect = aspect;
+            self.revision += 1;
+        }
+        Ok(())
     }
 
     pub fn set_insets(&mut self, values: [f64; 4]) -> Result<(), Box<Diagnostic>> {
@@ -55,19 +83,7 @@ impl EngineRuntime {
     /// gets the project's declared design shape (`display`), else the
     /// reference 16:9 layout; headless runs and tests use the same.
     pub fn set_viewport_aspect(&mut self, aspect: f64) -> Result<(), Box<Diagnostic>> {
-        if !aspect.is_finite() || aspect <= 0.0 {
-            return Err(Box::new(Diagnostic::error(
-                "VIEWPORT_ASPECT_INVALID",
-                "viewport aspect must be a finite number greater than 0",
-                format!("The host provided {aspect}; the engine will not infer UI layout from it."),
-            )));
-        }
-        let mut view = self.cells.ui_viewport.borrow_mut();
-        if view.aspect != aspect {
-            view.aspect = aspect;
-            view.revision += 1;
-        }
-        Ok(())
+        self.cells.ui_viewport.borrow_mut().set_aspect(aspect)
     }
 
     /// Update normalized stage insets. Left/right are percentages of the stage
@@ -77,7 +93,7 @@ impl EngineRuntime {
     }
 
     pub fn viewport_aspect(&self) -> f64 {
-        self.cells.ui_viewport.borrow().aspect
+        self.cells.ui_viewport.borrow().aspect()
     }
 
     /// Physical render-target pixels. Hosts report this before each resized frame.

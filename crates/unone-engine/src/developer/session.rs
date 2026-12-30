@@ -1,52 +1,52 @@
 //! One developer session: a runtime plus its revision, bounded journal and recording.
 //!
-//! This file owns the session state and the bookkeeping every command shares (journal,
-//! revisions, recording budget, snapshot and journal reports). [`DeveloperSession::execute`]
-//! selects the command handler in one match; the handlers live in `commands.rs`.
-use std::collections::VecDeque;
+//! This file owns the session state and the bookkeeping every command shares (revisions,
+//! snapshot and journal reports). [`DeveloperSession::execute`] selects the command handler
+//! in one match; the handlers live in `commands.rs`, the journal and recording in `tape.rs`.
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::pointers::{differences, select, validate_paths};
-use super::{
-    DeveloperRequest, JOURNAL_CAPACITY, MAX_RECORDING_BYTES, MAX_REQUEST_BYTES, RECORDING_CAPACITY, Selector, engine_result, error,
-};
+use super::{DeveloperRequest, Selector, engine_result, error};
 use crate::{Diagnostic, EngineResult, EngineRuntime};
 
-static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+mod commands;
+mod tape;
 
-#[derive(Debug, Clone, Serialize)]
-struct JournalEntry {
-    sequence: u64,
-    revision: u64,
-    frame: u64,
-    kind: String,
-    data: Value,
-}
+use tape::{Journal, Recording};
+
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 /// A runtime and its bounded observation history. All mutations are serialized by its host.
 /// Wrapping an existing runtime lets a host expose its real game, rather than a second simulation.
 pub struct DeveloperSession {
-    pub(super) runtime: EngineRuntime,
-    pub(super) id: String,
+    runtime: EngineRuntime,
+    id: String,
+    seed: u64,
+    initial_digest: String,
     revision: u64,
-    pub(super) sequence: u64,
-    journal: VecDeque<JournalEntry>,
-    pub(super) recording: Vec<Value>,
-    recording_bytes: usize,
-    pub(super) recorded_ticks: u64,
-    pub(super) initial_digest: String,
-    pub(super) seed: u64,
-    pub(super) faulted: bool,
-    pub(super) failure_evidence: Option<Value>,
-    pub(super) snapshot: Value,
+    journal: Journal,
+    recording: Recording,
+    faulted: bool,
+    failure_evidence: Option<Value>,
+    snapshot: Value,
 }
 
 impl DeveloperSession {
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    #[cfg(test)]
+    pub(super) fn runtime(&self) -> &EngineRuntime {
+        &self.runtime
+    }
+
+    /// As many ticks as a recording holds, without running them.
+    #[cfg(test)]
+    pub(super) fn fill_recording(&mut self) {
+        self.recording.add(json!({"frames": 60_000}));
     }
 
     pub fn new(mut runtime: EngineRuntime, seed: u64) -> Self {
@@ -58,14 +58,11 @@ impl DeveloperSession {
         let mut session = Self {
             runtime,
             id,
-            revision: 0,
-            sequence: 0,
-            journal: VecDeque::new(),
-            recording: Vec::new(),
-            recording_bytes: 0,
-            recorded_ticks: 0,
-            initial_digest,
             seed,
+            initial_digest,
+            revision: 0,
+            journal: Journal::default(),
+            recording: Recording::default(),
             faulted: false,
             failure_evidence: None,
             snapshot,
@@ -106,29 +103,12 @@ impl DeveloperSession {
         }
     }
 
-    pub(super) fn push(&mut self, kind: &str, data: Value) {
-        let bytes = serde_json::to_vec(&data).expect("journal serializes").len();
-        let data = if bytes > 16 * 1024 {
-            json!({"truncated": true, "original_bytes": bytes, "omitted_changes": 1,
-                "reason": "Journal entry exceeds 16 KiB; inspect the current snapshot or export the recording"})
-        } else {
-            data
-        };
-        self.sequence += 1;
-        if self.journal.len() == JOURNAL_CAPACITY {
-            self.journal.pop_front();
-        }
-        self.journal.push_back(JournalEntry {
-            sequence: self.sequence,
-            revision: self.revision,
-            frame: self.snapshot["frame"].as_u64().unwrap_or(0),
-            kind: kind.into(),
-            data,
-        });
+    fn push(&mut self, kind: &str, data: Value) {
+        self.journal.push(kind, self.revision, self.snapshot["frame"].as_u64().unwrap_or(0), data);
     }
 
-    pub(super) fn metadata(&self) -> Value {
-        json!({"session": self.id, "revision": self.revision, "cursor": self.sequence,
+    fn metadata(&self) -> Value {
+        json!({"session": self.id, "revision": self.revision, "cursor": self.journal.cursor(),
             "frame": self.snapshot["frame"], "faulted": self.faulted,
             "script_generation": self.runtime.developer_generation(),
             "script_digest": self.runtime.developer_script_digest(),
@@ -139,7 +119,7 @@ impl DeveloperSession {
             "supported_dimensions": ["3d", "2d"]})
     }
 
-    pub(super) fn check_revision(&self, revision: u64) -> Result<(), Box<Diagnostic>> {
+    fn check_revision(&self, revision: u64) -> Result<(), Box<Diagnostic>> {
         if self.faulted {
             return Err(error("SESSION_FAULTED", "A script failed; inspect the snapshot/journal and open a new session before mutating"));
         }
@@ -148,13 +128,10 @@ impl DeveloperSession {
             diagnostic.facts = json!({"session": self.id, "expected_revision": revision, "actual_revision": self.revision});
             return Err(diagnostic);
         }
-        if self.recording.len() >= RECORDING_CAPACITY {
-            return Err(error("RECORDING_FULL", "Export the recording and open a new session; no unrecorded mutation was applied"));
-        }
-        Ok(())
+        self.recording.has_room()
     }
 
-    pub(super) fn capture(&mut self, kind: &str, before: &Value, extra: Value) {
+    fn capture(&mut self, kind: &str, before: &Value, extra: Value) {
         self.revision += 1;
         self.snapshot = serde_json::to_value(self.runtime.observe()).expect("snapshot serializes");
         let (mut changes, omitted) = differences(before, &self.snapshot);
@@ -173,33 +150,6 @@ impl DeveloperSession {
                 self.push(field, self.snapshot[field].clone());
             }
         }
-    }
-
-    pub(super) fn reserve_recording(
-        &self,
-        request: &impl Serialize,
-        tick_count: u64,
-        receipt_bytes_per_tick: usize,
-    ) -> Result<(), Box<Diagnostic>> {
-        if self.recorded_ticks + tick_count > 60_000 {
-            return Err(error("RECORDING_FULL", "Export the recording and open a new session; recording is limited to 60,000 ticks"));
-        }
-        let size = serde_json::to_vec(request).map_err(|detail| error("DEVELOPER_REQUEST_INVALID", detail.to_string()))?.len();
-        if size > MAX_REQUEST_BYTES {
-            return Err(error("DEVELOPER_REQUEST_TOO_LARGE", "Input/operations must fit within 64 KiB"));
-        }
-        let per_tick = 96usize.saturating_add(receipt_bytes_per_tick);
-        let reserved = (tick_count as usize).saturating_mul(per_tick);
-        if (self.recording_bytes + size + 1024).saturating_add(reserved) > MAX_RECORDING_BYTES {
-            return Err(error("RECORDING_FULL", "Export the recording and open a new session; recording is limited to 16 MiB"));
-        }
-        Ok(())
-    }
-
-    pub(super) fn record(&mut self, command: Value) {
-        self.recorded_ticks += command["frames"].as_u64().unwrap_or(0);
-        self.recording_bytes += serde_json::to_vec(&command).expect("recording serializes").len();
-        self.recording.push(command);
     }
 
     pub(super) fn snapshot_report(&self, selector: Option<&Selector>, paths: &[String]) -> Result<Value, Box<Diagnostic>> {
@@ -222,23 +172,9 @@ impl DeveloperSession {
         Ok(report)
     }
 
-    pub(super) fn journal_report(&self, after: u64, limit: usize) -> Result<Value, Box<Diagnostic>> {
-        if after > self.sequence {
-            return Err(error("CURSOR_INVALID", "Cursor is ahead of this session"));
-        }
-        if !(1..=256).contains(&limit) {
-            return Err(error("LIMIT_INVALID", "limit must be 1..256"));
-        }
-        let oldest = self.journal.front().map_or(self.sequence + 1, |entry| entry.sequence);
-        let entries: Vec<_> = self.journal.iter().filter(|entry| entry.sequence > after).take(limit).collect();
-        let next = entries.last().map_or(after, |entry| entry.sequence);
+    fn journal_report(&self, after: u64, limit: usize) -> Result<Value, Box<Diagnostic>> {
         let mut report = self.metadata();
-        report["entries"] = json!(entries);
-        report["next_cursor"] = json!(next);
-        report["has_more"] = json!(next < self.sequence);
-        report["oldest_cursor"] = json!(oldest);
-        report["lost_events"] = json!(after < oldest.saturating_sub(1));
-        report["dropped_count"] = json!(oldest.saturating_sub(after.saturating_add(1)));
+        self.journal.report(after, limit, &mut report)?;
         Ok(report)
     }
 }

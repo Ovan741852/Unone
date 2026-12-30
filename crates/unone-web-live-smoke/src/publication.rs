@@ -6,7 +6,7 @@ use super::*;
 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
 #[derive(Default)]
 pub(crate) struct PublicationProfile {
-    pub(crate) active: bool,
+    active: bool,
     id: u64,
     count: u64,
     input_bytes: u64,
@@ -31,6 +31,13 @@ impl PublicationProfile {
     /// A fresh window that records from now on.
     pub(crate) fn window(id: u64) -> Self {
         Self { active: true, id, ..Default::default() }
+    }
+    /// Keep what was recorded, and record no more.
+    pub(crate) fn stop(&mut self) {
+        self.active = false;
+    }
+    pub(crate) fn is_recording(&self) -> bool {
+        self.active
     }
     pub(crate) fn record(&mut self, sample: [f64; 4], work: unone_engine::CanonicalHashWork, frame: u64, path: &'static str) {
         if !self.active {
@@ -108,7 +115,7 @@ fn write_snapshot_prepared(project: &str, snapshot: &WorldSnapshot, save: &save_
 /// Whether a publication profile window is open.
 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
 pub(crate) fn measuring() -> bool {
-    PUBLICATION_PROFILE.with(|p| p.borrow().active)
+    PUBLICATION_PROFILE.with(|p| p.borrow().is_recording())
 }
 
 /// Builds without the profile never measure.
@@ -455,7 +462,7 @@ fn publication_profile_is_bounded_and_frozen_outside_window() {
     assert_eq!(p.report()["phases"]["canonical_hash_ms"]["p99_ms"], 2.);
     assert_eq!(p.report()["frames"][0]["frame"], 76);
     assert_eq!(p.report()["frames"][1023]["path"], "retained");
-    p.active = false;
+    p.stop();
     let stopped = p.report();
     p.record([99.; 4], unone_engine::CanonicalHashWork::default(), 1100, "direct");
     assert_eq!(p.report(), stopped);

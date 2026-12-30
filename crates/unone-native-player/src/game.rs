@@ -1,0 +1,283 @@
+//! The game that runs in this player: its runtime, what it published last,
+//! the save it keeps and, in a replay, the recorded input that drives it.
+use std::{rc::Rc, time::Instant};
+
+use serde_json::{Value, json};
+use unone_engine::{DisplayConfig, EngineRuntime, ErrorPolicy, InputFrame, WorldSnapshot};
+
+use crate::{
+    R, Settings,
+    package::{LoadedPackage, Package, start_runtime},
+    recovery,
+    render::Renderer,
+    replay::{self, InputSequence},
+    save::{SaveFile, Store},
+    settings::{resolve_seed, tool_run},
+};
+
+pub(crate) struct Game {
+    package: Rc<Package>,
+    runtime: EngineRuntime,
+    snapshot: WorldSnapshot,
+    save: SaveFile,
+    replay: Option<InputSequence>,
+    /// The policy this run sent to the runtime (None is strict) and why.
+    error_policy: (Option<ErrorPolicy>, &'static str),
+    recovery: recovery::RecoveryLog,
+}
+
+impl Game {
+    /// Starts the package's game. `settings` learns the seed and the window size it starts with.
+    pub(crate) fn start(loaded: LoadedPackage, presentation: &Value, settings: &mut Settings, store: Store) -> R<Self> {
+        let LoadedPackage(package, lazy) = loaded;
+        let package = Rc::new(package);
+        let seed = resolve_seed(settings);
+        settings.seed = Some(seed);
+        let spatial_backend = settings.spatial_backend.clone()
+            .or_else(|| presentation.get("spatial_backend").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| "cpu".to_owned());
+        let replay = open_replay(settings, &spatial_backend)?;
+        let mut project = package.host_project()?;
+        if let Some(safe_area) = settings.host_safe_area {
+            project.viewport_safe_area = Some(safe_area);
+        }
+        // Without a window nobody loads the groups; status then reads "unsupported".
+        project.image_group_host = !settings.headless && package.files.contains_key(crate::asset_groups::PLAN_PATH);
+        let error_policy = recovery::resolve(settings.error_policy.as_deref(), tool_run(settings), presentation)?;
+        project.error_policy = error_policy.0;
+        let mut save = SaveFile::open(settings, store, &project)?;
+        project.restored_save = save.take_restored();
+        let data = package.data_assets(&project)?;
+        // The first window size: the command line's, else the project's design size, else 1280 x 720.
+        if settings.width.is_none() && settings.height.is_none() && let Some(display) = project.config.display {
+            settings.width = Some(display.width.get());
+            settings.height = Some(display.height.get());
+        }
+        let mut runtime = start_runtime(project, seed, Some(settings.window_size()), data)?;
+        if let Some(mut read) = lazy {
+            let shared = Rc::clone(&package);
+            runtime.data().set_reader(move |source| match shared.get(&format!("content/{source}")) {
+                Ok(bytes) => Ok(bytes.to_vec()),
+                Err(_) => read(source),
+            });
+        }
+        attach_spatial_backend(&mut runtime, &spatial_backend)?;
+        let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
+        // Game.start may already have replaced the restored payload.
+        save.persist(&runtime)?;
+        Ok(Self { package, runtime, snapshot, save, replay, error_policy, recovery: Default::default() })
+    }
+
+    pub(crate) fn package(&self) -> &Rc<Package> {
+        &self.package
+    }
+
+    /// What the last tick published.
+    pub(crate) fn snapshot(&self) -> &WorldSnapshot {
+        &self.snapshot
+    }
+
+    pub(crate) fn display(&self) -> Option<DisplayConfig> {
+        self.runtime.display()
+    }
+
+    /// Whether a bad picture is left out instead of ending the run.
+    pub(crate) fn is_lenient(&self) -> bool {
+        self.error_policy.0.is_some()
+    }
+}
+
+/// Ticks.
+impl Game {
+    pub(crate) fn is_replay(&self) -> bool {
+        self.replay.is_some()
+    }
+
+    /// The recorded input of the next tick, in a replay.
+    pub(crate) fn recorded_input(&self) -> Option<InputFrame> {
+        self.replay.as_ref().map(InputSequence::frame)
+    }
+
+    /// One tick with `input`, for the renderer that shows the game, if any.
+    /// Both GUI and headless replay use the kernel's normalized input entry point.
+    pub(crate) fn tick(&mut self, mut input: InputFrame, mut renderer: Option<&mut Renderer>) -> R<()> {
+        // Presentation readiness is recorded input. A replay's own receipts
+        // remain authoritative unless it asked for this machine's.
+        if self.replay.as_ref().is_none_or(InputSequence::has_live_resources) && let Some(renderer) = &mut renderer {
+            input.presentation_resources = renderer.sprite_feedback(&self.snapshot);
+        }
+        self.snapshot = self.runtime.tick_with_input(&input).map_err(|error| error.explanation)?;
+        if self.snapshot.recovered_errors.is_some() && let Some(renderer) = &mut renderer {
+            renderer.asset_groups().resend();
+        }
+        let pictures = renderer.map(|renderer| renderer.picture_errors()).unwrap_or_default();
+        for line in self.recovery.observe(self.snapshot.recovered_errors.as_ref(), &pictures, Instant::now()) {
+            recovery::warn(&line);
+        }
+        if let Some(replay) = &mut self.replay {
+            replay.applied();
+        }
+        self.save.persist(&self.runtime)
+    }
+
+    /// A tick nobody plays: without input, and without keeping its save.
+    #[cfg(any(embedded, test))]
+    pub(crate) fn run_idle(&mut self) -> R<()> {
+        self.snapshot = self.runtime.tick_with_input(&InputFrame::default()).map_err(|error| error.explanation)?;
+        Ok(())
+    }
+
+    /// A replay's frame is on the screen: the next may run.
+    pub(crate) fn presented(&mut self) {
+        if let Some(replay) = &mut self.replay {
+            replay.presented();
+        }
+    }
+
+    /// Whether a replay's last tick still has to reach the screen. A lost
+    /// surface is tried again without consuming another input.
+    pub(crate) fn awaits_presentation(&self) -> bool {
+        self.replay.as_ref().is_some_and(InputSequence::awaits_presentation)
+    }
+}
+
+/// What the window and the renderer have to do with the game.
+impl Game {
+    /// Tells the game its window's size. The display surface can resize in a
+    /// replay too, but OS window events are not replay input.
+    pub(crate) fn set_viewport(&mut self, width: u32, height: u32) -> R<()> {
+        if !self.is_replay() && height > 0 {
+            self.runtime.set_viewport_size(width.max(1), height).map_err(|e| e.explanation)?;
+        }
+        Ok(())
+    }
+
+    /// The part of the window nothing covers, in percent of its left, top, right and bottom.
+    #[cfg(any(embedded, target_os = "ios"))]
+    pub(crate) fn set_safe_area(&mut self, [left, top, right, bottom]: [f64; 4]) -> R<()> {
+        self.runtime.set_viewport_safe_area(left, top, right, bottom).map_err(|e| e.explanation)
+    }
+
+    /// Publishes again what the game shows, after its window was told to it.
+    pub(crate) fn observe(&mut self) {
+        self.snapshot = self.runtime.observe();
+    }
+
+    /// Hands the renderer the pictures the game asks for now.
+    pub(crate) fn sync_pictures(&self, renderer: &mut Renderer) -> R<()> {
+        let groups = self.runtime.image_group_plan_since(renderer.asset_groups().revision());
+        renderer.asset_groups().accept(groups);
+        let plan = self.runtime.sprite_resource_plan_since(renderer.sprite_plan_revision());
+        renderer.sync_sprite_resources(&self.snapshot, plan, &self.package)
+    }
+
+    pub(crate) fn draw(&self, renderer: &mut Renderer) -> R<bool> {
+        renderer.render(&self.snapshot, &self.package)
+    }
+}
+
+/// What the report of a run says about the game.
+impl Game {
+    /// The errors the game went on from: the runtime's, and the pictures left out.
+    pub(crate) fn recovered_errors(&self, pictures: &recovery::PictureErrors) -> Option<Value> {
+        recovery::all(self.snapshot.recovered_errors.as_ref(), pictures)
+    }
+
+    pub(crate) fn error_policy_report(&self, pictures: &recovery::PictureErrors) -> Value {
+        recovery::report(self.error_policy.0.as_ref(), self.error_policy.1, self.recovered_errors(pictures))
+    }
+
+    pub(crate) fn save_report(&self) -> Value {
+        self.save.report()
+    }
+
+    pub(crate) fn spatial_report(&self) -> Value {
+        self.runtime.spatial().report()
+    }
+
+    pub(crate) fn replay_report(&self) -> Option<Value> {
+        self.replay.as_ref().map(InputSequence::report)
+    }
+}
+
+fn open_replay(settings: &Settings, spatial_backend: &str) -> R<Option<InputSequence>> {
+    replay::validate_spatial_backend(settings.input_sequence.is_some(), spatial_backend)?;
+    let Some(path) = &settings.input_sequence else { return Ok(None) };
+    replay::validate_options(settings.fixed_tick, settings.warmup, settings.prewarm_ticks,
+        settings.freeze_simulation, settings.frames, settings.measure_seconds)?;
+    InputSequence::load(path, settings.live_resources).map(Some)
+}
+
+/// content/presentation.json, or an empty object when the package has none.
+pub(crate) fn read_presentation(package: &Package) -> R<Value> {
+    Ok(package.files.get("content/presentation.json")
+        .map(|bytes| serde_json::from_slice::<Value>(bytes)).transpose()
+        .map_err(|e| e.to_string())?.unwrap_or_else(|| json!({})))
+}
+
+/// Run spatial queries on the GPU when the backend asks for it ("auto" only
+/// when an adapter is available).
+fn attach_spatial_backend(runtime: &mut EngineRuntime, spatial_backend: &str) -> R<()> {
+    match spatial_backend {
+        "cpu" => {}
+        "gpu" => runtime.spatial().set_executor(Box::new(unone_spatial_gpu::SpatialGpuExecutor::new()?))?,
+        "auto" => {
+            if let Ok(executor) = unone_spatial_gpu::SpatialGpuExecutor::new() {
+                runtime.spatial().set_executor(Box::new(executor))?;
+            }
+        }
+        _ => return Err("SPATIAL_BACKEND_INVALID: expected cpu, gpu or auto".into()),
+    }
+    Ok(())
+}
+
+/// The first snapshot after `ticks` ticks run before the window opens,
+/// stopping early when the game asks to quit.
+fn prewarm(runtime: &mut EngineRuntime, ticks: u64) -> R<WorldSnapshot> {
+    let mut snapshot = runtime.observe();
+    for _ in 0..ticks {
+        if snapshot.application.quit_requested { break; }
+        snapshot = runtime.tick().map_err(|e| e.explanation)?;
+    }
+    Ok(snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCRIPT: &str = "return {start=function(api) end,update=function(api) api.observation.set('viewport',api.ui.getViewport()) end}";
+
+    /// A game that says how large its window is; `inputs` names a recorded sequence to replay.
+    fn game(inputs: Option<&std::path::Path>) -> Game {
+        let project = json!({"config":{"name":"viewport","entry_script":"main.luau",
+            "systems":{"save":false,"physics2d":false,"physics3d":false}},"scene":{"entities":[]},"script":SCRIPT});
+        let files = [("content/project.json".into(), serde_json::to_vec(&project).unwrap())].into();
+        let package = Package { on_demand: None, digest: "fixture".into(), files };
+        let mut settings = Settings { headless: true, fixed_tick: true, frames: 5, input_sequence: inputs.map(Into::into), ..Default::default() };
+        Game::start(package.into(), &json!({}), &mut settings, Store::Unavailable("no save".into())).unwrap()
+    }
+
+    fn after_a_tick(game: &mut Game) -> String {
+        let input = game.recorded_input().unwrap_or_default();
+        game.tick(input, None).unwrap();
+        unone_engine::observation_digest(game.snapshot()).unwrap()
+    }
+
+    #[test]
+    fn a_window_size_reaches_a_played_game_and_never_a_replay() {
+        let inputs = std::env::temp_dir().join(format!("unone-native-viewport-{}.json", std::process::id()));
+        std::fs::write(&inputs, "[]").unwrap();
+        let (mut still, mut resized, mut played) = (game(Some(&inputs)), game(Some(&inputs)), game(None));
+        for [width, height] in [[800, 600], [720, 1280], [0, 0], [2560, 1440]] {
+            resized.set_viewport(width, height).unwrap();
+            assert_eq!(after_a_tick(&mut resized), after_a_tick(&mut still));
+        }
+        played.set_viewport(720, 1280).unwrap();
+        for _ in 0..4 {
+            after_a_tick(&mut played);
+        }
+        assert_ne!(played.snapshot().observations["viewport"], still.snapshot().observations["viewport"]);
+        std::fs::remove_file(inputs).unwrap();
+    }
+}

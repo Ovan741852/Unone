@@ -9,10 +9,11 @@ impl Renderer {
     /// projected geometry and UI.
     pub fn capture(&mut self, path: &std::path::Path) -> R<()> {
         let readback = Readback::new(&self.gpu);
-        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let mut encoder = self.gpu.device().create_command_encoder(&Default::default());
         self.draw(&mut encoder, &readback.view);
         let pixels = readback.finish(&self.gpu, encoder)?;
-        write_png(path, self.gpu.config.width, self.gpu.config.height, &pixels)
+        let [width, height] = self.gpu.size();
+        write_png(path, width, height, &pixels)
     }
 }
 
@@ -28,26 +29,25 @@ struct Readback {
 
 impl Readback {
     fn new(gpu: &Gpu) -> Self {
-        let width = gpu.config.width;
-        let height = gpu.config.height;
+        let [width, height] = gpu.size();
         let size = wgpu::Extent3d {
             width,
             height,
             depth_or_array_layers: 1,
         };
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("native-capture"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: gpu.config.format,
+            format: gpu.format(),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
         let stride = (width * 4).div_ceil(256) * 256;
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: stride as u64 * height as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
@@ -71,12 +71,12 @@ impl Readback {
             },
             size,
         );
-        let submission = gpu.queue.submit([encoder.finish()]);
+        let submission = gpu.queue().submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |v| {
             let _ = tx.send(v);
         });
-        gpu.device
+        gpu.device()
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(submission),
                 timeout: Some(std::time::Duration::from_secs(10)),
@@ -96,7 +96,7 @@ impl Readback {
         drop(mapped);
         buffer.unmap();
         if matches!(
-            gpu.config.format,
+            gpu.format(),
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
         ) {
             for p in pixels.chunks_exact_mut(4) {

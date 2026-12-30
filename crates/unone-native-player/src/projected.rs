@@ -14,7 +14,7 @@ struct Record {
 pub(crate) struct Projected {
     pipelines:[wgpu::RenderPipeline;4],records:BTreeMap<String,Record>,order:Vec<String>,
     material_layout:wgpu::BindGroupLayout,samplers:[wgpu::Sampler;4],
-    pub uploaded:u64,pub triangles:u64,pub draws:u64,
+    uploaded:u64,triangles:u64,draws:u64,
 }
 // Core limits a world's live projected payload to 64 MiB. Keep some upload
 // slack for changing geometry, but never retain every batch's historical peak.
@@ -118,8 +118,12 @@ impl Projected {
         }Ok(())
     }
     /// Whether there is anything to draw.
+    /// Bytes `prepare` wrote.
+    pub fn uploaded(&self)->u64 {self.uploaded}
+    /// Batches and triangles of the last draw.
+    pub fn drawn(&self)->(u64,u64) {(self.draws,self.triangles)}
     pub fn shows(&self)->bool {!self.order.is_empty()}
-    pub fn draw(&mut self,encoder:&mut wgpu::CommandEncoder,view:&wgpu::TextureView,depth:&wgpu::TextureView,clear_depth:bool,width:u32,height:u32) {
+    pub fn draw(&mut self,encoder:&mut wgpu::CommandEncoder,view:&wgpu::TextureView,depth:&wgpu::TextureView,clear_depth:bool,[width,height]:[u32;2]) {
         self.draws=0;self.triangles=0;if self.order.is_empty() {return;}
         let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor {label:Some("projected-passthrough"),
             color_attachments:&[Some(wgpu::RenderPassColorAttachment {view,depth_slice:None,resolve_target:None,

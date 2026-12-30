@@ -367,7 +367,7 @@ mod tests {
     fn sprite_size_defaults_to_unit_dimensions() {
         let scene: SceneFile = serde_json::from_str(r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player"}}]}"#).unwrap();
 
-        let sprite = scene.entities.get(0).unwrap().sprite.as_ref().unwrap();
+        let sprite = scene.entities[0].sprite.as_ref().unwrap();
         assert_eq!(sprite.size, Vec2 { x: 1.0, y: 1.0 });
     }
 
@@ -377,10 +377,10 @@ mod tests {
             serde_json::from_str(r#"{"entities":[{"id":"player","transform":{"x":2.0,"y":3.0},"sprite":{"asset":"asset://player"}}]}"#)
                 .unwrap();
 
-        assert_eq!(scene.entities.get(0).unwrap().transform, Vec2 { x: 2.0, y: 3.0 });
-        assert_eq!(scene.entities.get(0).unwrap().rotation, 0.0);
-        assert_eq!(scene.entities.get(0).unwrap().scale, Vec2 { x: 1.0, y: 1.0 });
-        assert_eq!(scene.entities.get(0).unwrap().sprite.as_ref().unwrap().layer, 0);
+        assert_eq!(scene.entities[0].transform, Vec2 { x: 2.0, y: 3.0 });
+        assert_eq!(scene.entities[0].rotation, 0.0);
+        assert_eq!(scene.entities[0].scale, Vec2 { x: 1.0, y: 1.0 });
+        assert_eq!(scene.entities[0].sprite.as_ref().unwrap().layer, 0);
 
         let mut world = World::default();
         world.load_scene_data(scene).unwrap();
@@ -426,7 +426,7 @@ mod tests {
             }]
         }))
         .unwrap();
-        assert_eq!(max_layer_scene.entities.get(0).unwrap().sprite.as_ref().unwrap().layer, i32::MAX);
+        assert_eq!(max_layer_scene.entities[0].sprite.as_ref().unwrap().layer, i32::MAX);
         let out_of_range = serde_json::from_value::<SceneFile>(serde_json::json!({
             "entities": [{
                 "id": "invalid",

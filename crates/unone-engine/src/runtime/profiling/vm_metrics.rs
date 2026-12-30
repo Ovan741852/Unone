@@ -33,7 +33,7 @@ struct Counters {
 }
 
 #[derive(Default, Clone, Serialize)]
-pub(super) struct Frame {
+pub(in crate::runtime) struct Frame {
     pub frame: u64,
     pub completed: bool,
     pub allocation_growth_bytes: u64,
@@ -46,7 +46,7 @@ pub(super) struct Frame {
 /// Owns the VM and the stable callback storage until restoration, including on
 /// errors/unwind. mlua's userdata and existing sampling hook remain untouched.
 #[cfg(not(feature = "phase-profile"))]
-pub(super) struct Probe {
+pub(in crate::runtime) struct Probe {
     _lua: Lua,
     counters: Box<Counters>,
 }
@@ -156,7 +156,7 @@ unsafe extern "C-unwind" fn on_allocate(state: *mut ffi::lua_State, old: usize, 
 }
 /// The callbacks of `lua`, which identify its probe; 0 when they cannot be read.
 #[cfg(not(feature = "phase-profile"))]
-pub(super) fn callbacks_of(lua: &Lua) -> usize {
+pub(in crate::runtime) fn callbacks_of(lua: &Lua) -> usize {
     let mut callbacks = 0;
     // SAFETY: exec_raw provides a live state; no Lua stack is modified.
     let _ = unsafe { lua.exec_raw::<()>((), |state| callbacks = ffi::lua_callbacks(state) as usize) };
@@ -169,7 +169,7 @@ pub(super) fn callbacks_of(lua: &Lua) -> usize {
 /// even while the stack itself is being moved. The sampler takes this at the
 /// next VM safe point instead, where the stack is whole.
 #[cfg(not(feature = "phase-profile"))]
-pub(super) fn take_pending(callbacks: usize) -> (u64, u64) {
+pub(in crate::runtime) fn take_pending(callbacks: usize) -> (u64, u64) {
     let mut cursor = ACTIVE.with(Cell::get);
     while !cursor.is_null() {
         // SAFETY: active scopes own their boxes and drop in stack order.

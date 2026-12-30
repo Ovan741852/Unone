@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn it_counts_frames_that_missed_the_fixed_timestep_budget() {
         let mut collector = PerformanceCollector::default();
-        collector.record(collector.frame_count, frame(1_000, 0, 0), FrameParts::default());
+        collector.record(0, frame(1_000, 0, 0), FrameParts::default());
         collector.record(1, frame(20_000, 0, 0), FrameParts::default());
         let report = collector.report(FrameCounts::default(), 0, Duration::from_micros(16_667));
         assert_eq!(report.frames_over_budget, 1);
@@ -603,11 +603,11 @@ mod tests {
     fn it_bounds_samples_while_preserving_cumulative_totals_and_maxima() {
         let mut collector = PerformanceCollector::default();
         collector.record(0, frame(100_000, 0, 0), FrameParts::default());
-        for _ in 0..MAX_FRAME_SAMPLES {
-            collector.record(collector.frame_count, frame(1_000, 0, 0), FrameParts::default());
+        for index in 1..=MAX_FRAME_SAMPLES as u64 {
+            collector.record(index, frame(1_000, 0, 0), FrameParts::default());
         }
 
-        assert_eq!(collector.samples.len(), MAX_FRAME_SAMPLES);
+        assert_eq!(collector.window_len(), MAX_FRAME_SAMPLES);
 
         let report = collector.report(FrameCounts::default(), 0, Duration::from_micros(16_667));
 

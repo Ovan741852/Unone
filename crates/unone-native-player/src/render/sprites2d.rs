@@ -6,16 +6,25 @@ use wgpu::util::DeviceExt;
 
 use unone_engine::WorldSnapshot;
 
-use super::{Gpu, R, Stats, programs::{Programs, depth_state}, textures::{TextureResidency, Textures}};
+use super::{Gpu, R, Stats, stats::Phase, programs::{Programs, depth_state}, textures::{TextureResidency, Textures}};
 
 /// A run of sprites, with the pipeline and uniforms of its shader material.
 pub(super) struct SpriteDraw {
-    pub(super) asset: String,
-    pub(super) sprites: std::ops::Range<u32>,
-    pub(super) material: Option<(Arc<wgpu::RenderPipeline>, u32)>,
+    asset: String,
+    sprites: std::ops::Range<u32>,
+    material: Option<(Arc<wgpu::RenderPipeline>, u32)>,
 }
 
 impl SpriteDraw {
+    pub(super) fn new(asset: String, sprites: std::ops::Range<u32>, material: Option<(Arc<wgpu::RenderPipeline>, u32)>) -> Self {
+        Self { asset, sprites, material }
+    }
+
+    #[cfg(test)]
+    pub(super) fn sprites(&self) -> std::ops::Range<u32> {
+        self.sprites.clone()
+    }
+
     /// Take in the run after this one when both draw alike.
     pub(super) fn join(&mut self, next: &Self) -> bool {
         let plain = self.material.is_none() && next.material.is_none();
@@ -45,7 +54,7 @@ pub(super) struct Sprites2d {
 impl Sprites2d {
     /// `samples` is the world pass's MSAA sample count.
     pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, samples: u32) -> Self {
-        let device = &gpu.device;
+        let device = gpu.device();
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-sprite-camera"),
             size: 16,
@@ -61,7 +70,7 @@ impl Sprites2d {
             }],
         });
         let layouts = [Some(camera_layout), Some(texture_layout)];
-        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.scene_format, samples, depth));
+        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.scene_format(), samples, depth));
         let quad_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("native-sprite-quad"),
             contents: bytemuck::cast_slice(&[
@@ -96,29 +105,29 @@ impl Sprites2d {
         let started = std::time::Instant::now();
         let here = |entity: &unone_engine::EntitySnapshot| entity.sprite.as_ref().is_none_or(|sprite| !textures.coming(&sprite.asset));
         self.frame.prepare_selected(&s.entities, |entity| residency.drawable(entity) && here(entity));
-        for run in &self.frame.runs {
+        for run in self.frame.runs() {
             if textures.bind_group(&run.asset).is_none() {
                 return Err(format!("NATIVE_SPRITE_TEXTURE_MISSING: {}", run.asset));
             }
         }
-        stats.sprite_prepare_ms = started.elapsed().as_secs_f64() * 1000.;
+        stats.ran(Phase::SpritePrepare, started);
         let started = std::time::Instant::now();
         let height = s.camera.visible_height();
         let camera = [
             s.camera.position.x as f32,
             s.camera.position.y as f32,
             height as f32,
-            gpu.config.width as f32 / gpu.config.height.max(1) as f32,
+            gpu.aspect(),
         ];
         if self.last_camera != Some(camera) {
-            gpu.queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&camera));
-            stats.uploaded += std::mem::size_of_val(&camera) as u64;
+            gpu.queue().write_buffer(&self.camera, 0, bytemuck::cast_slice(&camera));
+            stats.upload(std::mem::size_of_val(&camera) as u64);
             self.last_camera = Some(camera);
         }
-        let bytes = bytemuck::cast_slice(&self.frame.instances);
+        let bytes = bytemuck::cast_slice(self.frame.instances());
         if bytes.len() > self.capacity {
             self.capacity = bytes.len().next_power_of_two();
-            self.instances = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            self.instances = Some(gpu.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some("native-sprite-instances"),
                 size: self.capacity as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
@@ -126,19 +135,20 @@ impl Sprites2d {
             }));
             self.last_instances.clear();
         }
-        if self.last_instances != self.frame.instances {
+        if self.last_instances != self.frame.instances() {
             if !bytes.is_empty() {
-                gpu.queue.write_buffer(self.instances.as_ref().unwrap(), 0, bytes);
-                stats.uploaded += bytes.len() as u64;
+                gpu.queue().write_buffer(self.instances.as_ref().unwrap(), 0, bytes);
+                stats.upload(bytes.len() as u64);
             }
-            self.last_instances.clone_from(&self.frame.instances);
+            self.last_instances.clear();
+            self.last_instances.extend_from_slice(self.frame.instances());
         }
-        stats.sprite_upload_ms = started.elapsed().as_secs_f64() * 1000.;
+        stats.ran(Phase::SpriteUpload, started);
         Ok(())
     }
 
     pub(super) fn runs(&self) -> &[crate::sprites::Run] {
-        &self.frame.runs
+        self.frame.runs()
     }
 
     pub(super) fn draw(
@@ -164,9 +174,7 @@ impl Sprites2d {
         }
         pass.draw_indexed(0..6, 0, draw.sprites.clone());
         let count = draw.sprites.len() as u64;
-        stats.draws += 1;
-        stats.submitted += count;
-        stats.triangles += 2 * count;
+        stats.draw(count, 2 * count);
     }
 }
 

@@ -1,5 +1,6 @@
 //! Shared validated UI generations: no authored aliases and no snapshot mutation.
-use super::{EngineRuntime, UiTree, observation_digest};
+use super::{EngineRuntime, observation_digest};
+use crate::ui::UiTree;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

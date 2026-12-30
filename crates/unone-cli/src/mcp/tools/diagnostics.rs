@@ -185,7 +185,7 @@ fn ui_preview_tool(project: &Path, arguments: &Value) -> ToolReply {
 
 /// Run the project and report its UI layout, so a caller can read the screen.
 fn ui_preview(project: &Path, request: &UiPreviewRequest<'_>) -> EngineResult<LayoutReport> {
-    let mut runtime = match EngineRuntime::load_ui_preview(project, request.seed, request.save_fixture.as_deref()) {
+    let mut runtime = match unone_engine::load_ui_preview(project, request.seed, request.save_fixture.as_deref()) {
         Ok(runtime) => runtime,
         Err(diagnostic) => return EngineResult::failure(*diagnostic),
     };

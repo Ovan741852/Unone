@@ -1,7 +1,16 @@
 //! VM-local ownership and transactional presentation feedback, never GPU state.
-use super::*;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
+
+use serde::Serialize;
+
+use super::EngineRuntime;
 use crate::sprite_resources::*;
 use crate::values::{MAX_PRESENTATION_INTEGER, MAX_TEXTURE_ID_BYTES};
+use crate::world::World;
 use std::rc::Weak;
 
 #[derive(Debug)]

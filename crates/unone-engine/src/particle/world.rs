@@ -80,13 +80,19 @@ pub(crate) struct ParticleWorld {
     definitions: crate::Shared<BTreeMap<String, ParticleDefinition>>,
     /// What the project declares, or the engine's defaults.
     limits: ParticleLimits,
-    pub(super) live: BTreeMap<String, Instance>,
+    live: BTreeMap<String, Instance>,
     next: u64,
 }
 
 impl ParticleWorld {
     pub fn definitions(&self) -> &crate::Shared<BTreeMap<String, ParticleDefinition>> {
         &self.definitions
+    }
+
+    /// Whether nothing plays any more.
+    #[cfg(test)]
+    pub fn is_idle(&self) -> bool {
+        self.live.is_empty()
     }
 
     /// A scene's effects; what plays goes on with the definition it started with.

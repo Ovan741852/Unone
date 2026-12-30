@@ -202,17 +202,17 @@ fn stage_and_restore(project: &Path, r: &Request, seed: u64) -> Phase<Staged> {
 /// The adapter's identity once it accepted the versions and restored the
 /// scenario completely.
 fn restore_adapter(runtime: &mut EngineRuntime, r: &Request, source: &Value, actual: &Value) -> Phase<Value> {
-    let identity = runtime.replay_adapter_identity().map_err(|e| anyhow!(e.explanation))?;
+    let identity = runtime.replay_adapter().identity().map_err(|e| anyhow!(e.explanation))?;
     if r.mode == "exact_version" && identity != r.reproduction["adapter"] {
         return Ok(ControlFlow::Break(status_report("incompatible", "Adapter identity/version differs")));
     }
     if r.mode == "compatible_version" {
-        let compatibility=runtime.replay_adapter_call("compatible",json!({"source":source,"target":actual,"sourceAdapter":r.reproduction["adapter"],"targetAdapter":identity,"scenarioSchema":r.reproduction["scenarioSchema"]})).map_err(|e|fault("execution_failed",e.explanation))?;
+        let compatibility=runtime.replay_adapter().call("compatible",json!({"source":source,"target":actual,"sourceAdapter":r.reproduction["adapter"],"targetAdapter":identity,"scenarioSchema":r.reproduction["scenarioSchema"]})).map_err(|e|fault("execution_failed",e.explanation))?;
         if compatibility != true {
             return Ok(ControlFlow::Break(status_report("incompatible", "Adapter did not explicitly accept source/target compatibility")));
         }
     }
-    match runtime.replay_adapter_call("restore", r.reproduction.clone()) {
+    match runtime.replay_adapter().call("restore", r.reproduction.clone()) {
         Ok(v) if v == true => {}
         Ok(_) => {
             return Ok(ControlFlow::Break(status_report("incomplete", "Adapter could not completely initialize this scenario")));
@@ -243,7 +243,7 @@ fn run_ticks(runtime: &mut EngineRuntime, r: &Request, frames: &[InputFrame], ma
         }
         ticks += 1;
         let inspection_start = Instant::now();
-        let mut evidence = match runtime.replay_adapter_call("inspect", json!({"tick":i})) {
+        let mut evidence = match runtime.replay_adapter().call("inspect", json!({"tick":i})) {
             Ok(v) => v,
             Err(e) => {
                 stopped = Some(("execution_failed", e.explanation));

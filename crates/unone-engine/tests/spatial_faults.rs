@@ -65,37 +65,37 @@ fn terminal_executor_failure_does_not_partially_commit_a_multi_batch_tick() {
     let source = ONE_BATCH.replace("elseif phase == 2 then", "api.spatial.submit(index, {})\n        elseif phase == 2 then");
     let calls = Rc::new(Cell::new(0));
     let mut runtime = runtime(&source);
-    runtime.set_spatial_executor(Box::new(FailSecondBatch(Rc::clone(&calls)))).unwrap();
+    runtime.spatial().set_executor(Box::new(FailSecondBatch(Rc::clone(&calls)))).unwrap();
     assert!(runtime.tick().unwrap_err().explanation.contains("synthetic device lost"));
     assert_eq!(calls.get(), 2);
     assert_eq!(runtime.current_frame(), 0);
-    let info = runtime.spatial_report();
+    let info = runtime.spatial().report();
     assert_eq!(info["backend"], "injected-device");
     assert_eq!(info["indices"], 1);
     assert_eq!(info["tickets"], 0);
     assert_eq!(info["pending"], 0);
     assert!(info["fault"].as_str().unwrap().contains("synthetic device lost"));
-    let profile = runtime.spatial_profile();
+    let profile = runtime.spatial().profile();
     assert_eq!(profile["totals"]["submitted_batches"], 2);
     assert_eq!(profile["totals"]["completed_batches"], 0);
     assert_eq!(profile["totals"]["failed_batches"], 2);
     assert!(profile["last"].is_null());
-    assert!(runtime.drain_spatial_tasks().is_empty());
+    assert!(runtime.spatial().drain_tasks().is_empty());
     assert!(runtime.tick().unwrap_err().explanation.contains("SPATIAL_FAILED"));
-    assert!(runtime.set_spatial_external_backend("replacement".into()).unwrap_err().contains("SPATIAL_FAILED"));
-    assert_eq!(runtime.spatial_profile(), profile);
+    assert!(runtime.spatial().set_external_backend("replacement".into()).unwrap_err().contains("SPATIAL_FAILED"));
+    assert_eq!(runtime.spatial().profile(), profile);
     assert_eq!(calls.get(), 2, "a terminal fault must not silently retry or use CPU");
 }
 
 #[test]
 fn rejected_completion_attempts_preserve_state_and_allow_the_valid_retry() {
     let mut runtime = runtime(ONE_BATCH);
-    runtime.set_spatial_external_backend("injected-external".into()).unwrap();
+    runtime.spatial().set_external_backend("injected-external".into()).unwrap();
     runtime.tick().unwrap();
-    let task = runtime.drain_spatial_tasks().pop().unwrap();
+    let task = runtime.spatial().drain_tasks().pop().unwrap();
     let result = execute_cpu(&task.batch).unwrap();
     let digest = observation_digest(&runtime.observe()).unwrap();
-    let profile = runtime.spatial_profile();
+    let profile = runtime.spatial().profile();
     let mut wrong_version = result.clone();
     wrong_version.version += 1;
     let mut missing_query = result.clone();
@@ -103,12 +103,12 @@ fn rejected_completion_attempts_preserve_state_and_allow_the_valid_retry() {
     let mut foreign_hit = result.clone();
     foreign_hit.results[0].hits[0].id = 999;
     for invalid in [wrong_version, missing_query, foreign_hit] {
-        assert!(runtime.complete_spatial_task(task.id, invalid).is_err());
+        assert!(runtime.spatial().complete(task.id, invalid).is_err());
         assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
-        assert_eq!(runtime.spatial_profile(), profile);
-        assert!(runtime.spatial_report()["fault"].is_null());
+        assert_eq!(runtime.spatial().profile(), profile);
+        assert!(runtime.spatial().report()["fault"].is_null());
     }
-    assert!(runtime.complete_spatial_task(task.id + 1_000, result.clone()).is_err());
+    assert!(runtime.spatial().complete(task.id + 1_000, result.clone()).is_err());
     let invalid_profile = SpatialExecutionProfile {
         clock: "host_monotonic".into(),
         total_ms: f64::NAN,
@@ -117,39 +117,39 @@ fn rejected_completion_attempts_preserve_state_and_allow_the_valid_retry() {
         readback_bytes: 0,
         gpu_kernel_unavailable_reason: Some("Synthetic external executor has no GPU timestamps".into()),
     };
-    assert!(runtime.complete_spatial_task_with_profile(task.id, result.clone(), Some(invalid_profile)).is_err());
+    assert!(runtime.spatial().complete_with_profile(task.id, result.clone(), Some(invalid_profile)).is_err());
     assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
-    assert_eq!(runtime.spatial_profile(), profile);
+    assert_eq!(runtime.spatial().profile(), profile);
     assert!(runtime.tick().unwrap_err().explanation.contains("SPATIAL_PENDING"));
     assert_eq!(runtime.current_frame(), 1);
-    assert!(runtime.spatial_report()["fault"].is_null());
-    runtime.complete_spatial_task(task.id, result.clone()).unwrap();
-    let completed_profile = runtime.spatial_profile();
-    assert!(runtime.complete_spatial_task(task.id, result.clone()).is_err());
-    assert_eq!(runtime.spatial_profile(), completed_profile);
+    assert!(runtime.spatial().report()["fault"].is_null());
+    runtime.spatial().complete(task.id, result.clone()).unwrap();
+    let completed_profile = runtime.spatial().profile();
+    assert!(runtime.spatial().complete(task.id, result.clone()).is_err());
+    assert_eq!(runtime.spatial().profile(), completed_profile);
     assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
     runtime.tick().unwrap();
     let observed: SpatialBatchResult = serde_json::from_value(runtime.semantic_observations()["result"].clone()).unwrap();
     assert_eq!(observed, result);
-    assert_eq!(runtime.spatial_report()["tickets"], 0);
+    assert_eq!(runtime.spatial().report()["tickets"], 0);
 }
 
 #[cfg(feature = "dev-tools")]
 #[test]
 fn host_fault_retires_late_work_and_successful_reload_restores_the_existing_backend() {
     let mut runtime = runtime(ONE_BATCH);
-    runtime.set_spatial_external_backend("injected-external".into()).unwrap();
+    runtime.spatial().set_external_backend("injected-external".into()).unwrap();
     runtime.tick().unwrap();
-    let old = runtime.drain_spatial_tasks().pop().unwrap();
+    let old = runtime.spatial().drain_tasks().pop().unwrap();
     let index = runtime.semantic_observations()["index"].as_u64().unwrap();
-    runtime.fail_spatial("synthetic host device loss".into());
-    let fault_profile = runtime.spatial_profile();
+    runtime.spatial().fail("synthetic host device loss".into());
+    let fault_profile = runtime.spatial().profile();
     assert_eq!(fault_profile["totals"]["failed_batches"], 1);
-    assert_eq!(runtime.spatial_report()["tickets"], 0);
-    assert!(runtime.complete_spatial_task(old.id, execute_cpu(&old.batch).unwrap()).unwrap_err().contains("SPATIAL_FAILED"));
+    assert_eq!(runtime.spatial().report()["tickets"], 0);
+    assert!(runtime.spatial().complete(old.id, execute_cpu(&old.batch).unwrap()).unwrap_err().contains("SPATIAL_FAILED"));
     assert!(runtime.tick().unwrap_err().explanation.contains("SPATIAL_FAILED"));
     assert_eq!(runtime.current_frame(), 1);
-    assert_eq!(runtime.spatial_profile(), fault_profile);
+    assert_eq!(runtime.spatial().profile(), fault_profile);
     let replacement = format!(
         r#"
 local index, ticket, phase = {index}, nil, 0
@@ -172,22 +172,22 @@ return {{
 "#
     );
     runtime.reload_source(replacement).unwrap();
-    assert_eq!(runtime.spatial_report()["backend"], "injected-external");
-    assert_eq!(runtime.spatial_report()["indices"], 1);
-    assert!(runtime.spatial_report()["fault"].is_null());
-    assert_eq!(runtime.spatial_profile()["totals"]["submitted_batches"], 0);
-    assert!(runtime.spatial_profile()["last"].is_null());
-    let reset_profile = runtime.spatial_profile();
-    assert!(runtime.complete_spatial_task(old.id, execute_cpu(&old.batch).unwrap()).unwrap_err().contains("UNKNOWN"));
-    assert_eq!(runtime.spatial_profile(), reset_profile);
+    assert_eq!(runtime.spatial().report()["backend"], "injected-external");
+    assert_eq!(runtime.spatial().report()["indices"], 1);
+    assert!(runtime.spatial().report()["fault"].is_null());
+    assert_eq!(runtime.spatial().profile()["totals"]["submitted_batches"], 0);
+    assert!(runtime.spatial().profile()["last"].is_null());
+    let reset_profile = runtime.spatial().profile();
+    assert!(runtime.spatial().complete(old.id, execute_cpu(&old.batch).unwrap()).unwrap_err().contains("UNKNOWN"));
+    assert_eq!(runtime.spatial().profile(), reset_profile);
     runtime.tick().unwrap();
-    let fresh = runtime.drain_spatial_tasks().pop().unwrap();
+    let fresh = runtime.spatial().drain_tasks().pop().unwrap();
     assert!(fresh.id > old.id);
-    runtime.complete_spatial_task(fresh.id, execute_cpu(&fresh.batch).unwrap()).unwrap();
+    runtime.spatial().complete(fresh.id, execute_cpu(&fresh.batch).unwrap()).unwrap();
     runtime.tick().unwrap();
     assert_eq!(runtime.semantic_observations()["recovered"], true);
-    assert_eq!(runtime.spatial_profile()["totals"]["completed_batches"], 1);
-    assert_eq!(runtime.spatial_profile()["totals"]["failed_batches"], 0);
+    assert_eq!(runtime.spatial().profile()["totals"]["completed_batches"], 1);
+    assert_eq!(runtime.spatial().profile()["totals"]["failed_batches"], 0);
 }
 
 #[cfg(feature = "dev-tools")]
@@ -196,15 +196,15 @@ fn failed_reload_preserves_pending_work_profiles_and_future_handles() {
     let mut tested = runtime(ONE_BATCH);
     let mut control = runtime(ONE_BATCH);
     for runtime in [&mut tested, &mut control] {
-        runtime.set_spatial_external_backend("injected-external".into()).unwrap();
+        runtime.spatial().set_external_backend("injected-external".into()).unwrap();
         runtime.tick().unwrap();
     }
-    let original = tested.drain_spatial_tasks().pop().unwrap();
-    let control_task = control.drain_spatial_tasks().pop().unwrap();
+    let original = tested.spatial().drain_tasks().pop().unwrap();
+    let control_task = control.spatial().drain_tasks().pop().unwrap();
     let index = tested.semantic_observations()["index"].as_u64().unwrap();
     let before_digest = observation_digest(&tested.observe()).unwrap();
-    let before_profile = tested.spatial_profile();
-    let before_report = tested.spatial_report();
+    let before_profile = tested.spatial().profile();
+    let before_report = tested.spatial().report();
     let rejected = format!(
         r#"return {{
         start = function() end,
@@ -218,13 +218,13 @@ fn failed_reload_preserves_pending_work_profiles_and_future_handles() {
     );
     assert!(tested.reload_source(rejected).unwrap_err().explanation.contains("synthetic candidate rejection"));
     assert_eq!(observation_digest(&tested.observe()).unwrap(), before_digest);
-    assert_eq!(tested.spatial_profile(), before_profile);
-    assert_eq!(tested.spatial_report(), before_report);
+    assert_eq!(tested.spatial().profile(), before_profile);
+    assert_eq!(tested.spatial().report(), before_report);
     assert!(tested.tick().unwrap_err().explanation.contains("SPATIAL_PENDING"));
-    assert_eq!(tested.spatial_profile(), before_profile);
-    assert!(tested.spatial_report()["fault"].is_null());
-    tested.complete_spatial_task(original.id, execute_cpu(&original.batch).unwrap()).unwrap();
-    control.complete_spatial_task(control_task.id, execute_cpu(&control_task.batch).unwrap()).unwrap();
+    assert_eq!(tested.spatial().profile(), before_profile);
+    assert!(tested.spatial().report()["fault"].is_null());
+    tested.spatial().complete(original.id, execute_cpu(&original.batch).unwrap()).unwrap();
+    control.spatial().complete(control_task.id, execute_cpu(&control_task.batch).unwrap()).unwrap();
     assert_eq!(observation_digest(&tested.tick().unwrap()).unwrap(), observation_digest(&control.tick().unwrap()).unwrap());
     assert_eq!(tested.semantic_observations()["next_index"], control.semantic_observations()["next_index"]);
     assert_eq!(tested.semantic_observations()["result"]["results"][0]["hits"][0]["id"], 17);
@@ -237,20 +237,20 @@ fn cancelling_completed_unconsumed_work_rejects_its_late_duplicate_without_a_fau
         "api.spatial.cancel(ticket); api.observation.set('cancelled', true)",
     );
     let mut runtime = runtime(&source);
-    runtime.set_spatial_external_backend("injected-external".into()).unwrap();
+    runtime.spatial().set_external_backend("injected-external".into()).unwrap();
     runtime.tick().unwrap();
-    let task = runtime.drain_spatial_tasks().pop().unwrap();
+    let task = runtime.spatial().drain_tasks().pop().unwrap();
     let result = execute_cpu(&task.batch).unwrap();
-    runtime.complete_spatial_task(task.id, result.clone()).unwrap();
+    runtime.spatial().complete(task.id, result.clone()).unwrap();
     runtime.tick().unwrap();
     assert_eq!(runtime.semantic_observations()["cancelled"], true);
     let digest = observation_digest(&runtime.observe()).unwrap();
-    let profile = runtime.spatial_profile();
+    let profile = runtime.spatial().profile();
     assert_eq!(profile["totals"]["completed_batches"], 1);
     assert_eq!(profile["totals"]["cancelled_tickets"], 1);
-    assert!(runtime.complete_spatial_task(task.id, result).unwrap_err().contains("UNKNOWN"));
+    assert!(runtime.spatial().complete(task.id, result).unwrap_err().contains("UNKNOWN"));
     assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
-    assert_eq!(runtime.spatial_profile(), profile);
-    assert!(runtime.spatial_report()["fault"].is_null());
+    assert_eq!(runtime.spatial().profile(), profile);
+    assert!(runtime.spatial().report()["fault"].is_null());
     runtime.tick().unwrap();
 }

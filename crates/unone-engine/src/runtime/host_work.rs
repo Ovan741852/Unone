@@ -4,64 +4,73 @@
 use super::jobs;
 use super::{EngineRuntime, SpatialTask};
 
-impl EngineRuntime {
+/// The spatial batches as the host that runs them sees them.
+pub struct SpatialHost<'a>(pub(super) &'a EngineRuntime);
+
+impl SpatialHost<'_> {
     /// Host-owned executor selection. Configure before the first simulation tick.
-    pub fn set_spatial_executor(&mut self, executor: Box<dyn crate::spatial::SpatialExecutor>) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().set_executor(executor)
+    pub fn set_executor(&self, executor: Box<dyn crate::spatial::SpatialExecutor>) -> Result<(), String> {
+        self.0.cells.spatial.borrow_mut().set_executor(executor)
     }
 
     /// The asynchronous host executes drained tasks before the following tick.
-    pub fn set_spatial_external_backend(&mut self, name: String) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().set_external_backend(name)
+    pub fn set_external_backend(&self, name: String) -> Result<(), String> {
+        self.0.cells.spatial.borrow_mut().set_external_backend(name)
     }
 
-    pub fn drain_spatial_tasks(&mut self) -> Vec<SpatialTask> {
-        self.cells.spatial.borrow_mut().drain_tasks()
+    pub fn drain_tasks(&self) -> Vec<SpatialTask> {
+        self.0.cells.spatial.borrow_mut().drain_tasks()
     }
 
-    pub fn complete_spatial_task(&mut self, id: u64, result: crate::spatial::SpatialBatchResult) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().complete(id, result)
+    pub fn complete(&self, id: u64, result: crate::spatial::SpatialBatchResult) -> Result<(), String> {
+        self.0.cells.spatial.borrow_mut().complete(id, result)
     }
 
     /// Optional host diagnostics accompany completion without changing the
     /// result, ticket lifecycle, or canonical state. Older hosts may omit them.
-    pub fn complete_spatial_task_with_profile(
-        &mut self,
+    pub fn complete_with_profile(
+        &self,
         id: u64,
         result: crate::spatial::SpatialBatchResult,
         profile: Option<crate::spatial::SpatialExecutionProfile>,
     ) -> Result<(), String> {
-        self.cells.spatial.borrow_mut().complete_with_profile(id, result, profile)
+        self.0.cells.spatial.borrow_mut().complete_with_profile(id, result, profile)
     }
 
-    pub fn spatial_profile(&self) -> serde_json::Value {
-        self.cells.spatial.borrow().profile()
+    pub fn profile(&self) -> serde_json::Value {
+        self.0.cells.spatial.borrow().profile()
     }
 
     /// The latest detached diagnostic remains readable after a failed tick.
-    pub fn spatial_diagnostic(&self) -> Option<crate::diagnostics::EngineDiagnostic> {
-        self.cells.spatial.borrow().last_diagnostic()
+    pub fn last_diagnostic(&self) -> Option<crate::diagnostics::EngineDiagnostic> {
+        self.0.cells.spatial.borrow().last_diagnostic()
     }
 
-    pub fn spatial_report(&self) -> serde_json::Value {
-        self.cells.spatial.borrow().info()
+    pub fn report(&self) -> serde_json::Value {
+        self.0.cells.spatial.borrow().info()
     }
 
-    pub fn fail_spatial(&mut self, message: String) {
-        self.cells.spatial.borrow_mut().fail(message);
+    pub fn fail(&self, message: String) {
+        self.0.cells.spatial.borrow_mut().fail(message);
     }
+}
 
+/// The jobs as the host that runs them sees them.
+pub struct JobsHost<'a>(pub(super) &'a EngineRuntime);
+
+impl JobsHost<'_> {
     /// UJB1 host transport; opaque payloads never pass through JSON values.
-    pub fn jobs_binary_request(&mut self, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn binary_request(&self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return self.cells.jobs.borrow_mut().binary(bytes);
+        if self.0.systems.is_enabled("jobs") {
+            return self.0.cells.jobs.borrow_mut().binary(bytes);
         }
         let _ = bytes;
         Err("JOBS_SYSTEM_DISABLED".into())
     }
 
-    pub fn execute_job_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    /// Run one job here, for a host whose workers hold no runtime.
+    pub fn execute_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
         #[cfg(feature = "jobs")]
         {
             jobs::execute_binary(bytes)
@@ -74,16 +83,16 @@ impl EngineRuntime {
     }
 
     /// Host-only executor transport. Never exposed to game Lua.
-    pub fn jobs_host_request(&mut self, request: serde_json::Value) -> Result<serde_json::Value, String> {
+    pub fn request(&self, request: serde_json::Value) -> Result<serde_json::Value, String> {
         #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return self.cells.jobs.borrow_mut().host(request);
+        if self.0.systems.is_enabled("jobs") {
+            return self.0.cells.jobs.borrow_mut().host(request);
         }
         let _ = request;
         Err("JOBS_SYSTEM_DISABLED".into())
     }
 
-    pub fn execute_job_host(request: serde_json::Value) -> Result<serde_json::Value, String> {
+    pub fn execute(request: serde_json::Value) -> Result<serde_json::Value, String> {
         #[cfg(feature = "jobs")]
         {
             jobs::execute_host(request)
@@ -96,10 +105,10 @@ impl EngineRuntime {
     }
 
     /// Diagnostic-only executor capabilities and costs; never available to gameplay.
-    pub fn jobs_report(&self) -> Option<serde_json::Value> {
+    pub fn report(&self) -> Option<serde_json::Value> {
         #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            return Some(self.cells.jobs.borrow().report());
+        if self.0.systems.is_enabled("jobs") {
+            return Some(self.0.cells.jobs.borrow().report());
         }
         None
     }

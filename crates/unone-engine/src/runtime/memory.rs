@@ -1,7 +1,12 @@
 //! Opt-in VM retention evidence, not a retaining-path or cross-host leak detector.
-use super::*;
+use super::EngineRuntime;
+use crate::diagnostics::Diagnostic;
+use mlua::Lua;
 use serde_json::{Value as Json, json};
-use std::{collections::VecDeque, time::Instant};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    time::Instant,
+};
 
 const LIMIT: usize = 128;
 #[derive(Default)]
@@ -11,57 +16,69 @@ pub(super) struct History {
     dropped: u64,
     sampled_peak: usize,
 }
+impl History {
+    fn add(&mut self, before: usize, after: usize, mut sample: Json) {
+        self.sequence += 1;
+        self.sampled_peak = self.sampled_peak.max(before).max(after);
+        sample["sequence"] = self.sequence.into();
+        self.samples.push_back(sample);
+        if self.samples.len() > LIMIT {
+            self.samples.pop_front();
+            self.dropped += 1;
+        }
+    }
+}
+
+/// Forgets every sample.
+pub(super) fn reset(lua: &Lua) {
+    lua.set_app_data(History::default());
+}
+
+/// Reads the VM's heap at `tick`, after a full collection when `collect`.
+fn sample(lua: &Lua, tick: u64, label: &str, collect: bool, warmup: bool) -> Result<(), Box<Diagnostic>> {
+    if label.is_empty() || label.len() > 160 {
+        return Err(Box::new(Diagnostic::error(
+            "MEMORY_LABEL_INVALID",
+            "Use a 1..160 byte phase label",
+            "Compare the same workload phase, for example idle_after_round; set warmup=true during asset/cache warmup.",
+        )));
+    }
+    let started = Instant::now();
+    let before = lua.used_memory();
+    let gc_ms = if collect {
+        let start = Instant::now();
+        lua.gc_collect()
+            .map_err(|e| Box::new(Diagnostic::error("MEMORY_GC_FAILED", "Explicit Luau full collection failed", e.to_string())))?;
+        Some(start.elapsed().as_secs_f64() * 1000.0)
+    } else {
+        None
+    };
+    let after = lua.used_memory();
+    if lua.app_data_ref::<History>().is_none() {
+        reset(lua);
+    }
+    let sample = json!({"tick":tick,"label":label,"warmup":warmup,"collected":collect,
+        "lua_used_before_bytes":before,"lua_used_after_bytes":after,
+        "reclaimed_bytes":if collect {Some(before.saturating_sub(after))} else {None},
+        "full_gc_wall_ms":gc_ms,"measurement_wall_ms":started.elapsed().as_secs_f64()*1000.0});
+    lua.app_data_mut::<History>().unwrap().add(before, after, sample);
+    Ok(())
+}
+
 impl EngineRuntime {
     pub fn memory_sample(&mut self, label: &str, collect: bool, warmup: bool) -> Result<Json, Box<Diagnostic>> {
-        if label.is_empty() || label.len() > 160 {
-            return Err(Box::new(Diagnostic::error(
-                "MEMORY_LABEL_INVALID",
-                "Use a 1..160 byte phase label",
-                "Compare the same workload phase, for example idle_after_round; set warmup=true during asset/cache warmup.",
-            )));
-        }
-        let started = Instant::now();
-        let before = self.script.lua.used_memory();
-        let gc_ms = if collect {
-            let start = Instant::now();
-            self.script
-                .lua
-                .gc_collect()
-                .map_err(|e| Box::new(Diagnostic::error("MEMORY_GC_FAILED", "Explicit Luau full collection failed", e.to_string())))?;
-            Some(start.elapsed().as_secs_f64() * 1000.0)
-        } else {
-            None
-        };
-        let after = self.script.lua.used_memory();
-        if self.script.lua.app_data_ref::<History>().is_none() {
-            self.script.lua.set_app_data(History::default());
-        }
-        {
-            let mut h = self.script.lua.app_data_mut::<History>().unwrap();
-            h.sequence += 1;
-            h.sampled_peak = h.sampled_peak.max(before).max(after);
-            let sequence = h.sequence;
-            h.samples.push_back(json!({"sequence":sequence,"tick":self.cells.world.borrow().clock.frame(),
-                "label":label,"warmup":warmup,"collected":collect,
-                "lua_used_before_bytes":before,"lua_used_after_bytes":after,
-                "reclaimed_bytes":if collect {Some(before.saturating_sub(after))} else {None},
-                "full_gc_wall_ms":gc_ms,"measurement_wall_ms":started.elapsed().as_secs_f64()*1000.0}));
-            if h.samples.len() > LIMIT {
-                h.samples.pop_front();
-                h.dropped += 1;
-            }
-        }
+        sample(self.script.lua(), self.cells.frame(), label, collect, warmup)?;
         Ok(self.memory_report())
     }
 
     pub fn memory_report(&self) -> Json {
-        let h = self.script.lua.app_data_ref::<History>();
-        let Some(h) = h else {
-            return report(&History::default());
-        };
-        report(&h)
+        match self.script.lua().app_data_ref::<History>() {
+            Some(history) => report(&history),
+            None => report(&History::default()),
+        }
     }
 }
+
 // Least-squares retained bytes per tick across samples: noise in a long run
 // breaks strict monotonic growth, while a slow drift still shows here. None when
 // every sample was taken at the same tick.

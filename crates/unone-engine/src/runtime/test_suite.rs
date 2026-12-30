@@ -10,7 +10,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{EngineRuntime, TestCaseReport, TestSuiteReport};
+use super::{EngineRuntime, TestCaseReport, TestSuiteReport, require_replayable};
 use crate::{
     diagnostics::{ActionSuggestion, Diagnostic, EngineResult},
     project::{InputFrame, ProjectConfig, ProjectPaths, TestAssertion, TestSpec},
@@ -54,36 +54,44 @@ struct Case {
 
 impl EngineRuntime {
     pub fn run_tests(project_root: impl AsRef<Path>) -> EngineResult<TestSuiteReport> {
-        Self::run_tests_with(project_root, &TestSelection::default())
+        run_tests(project_root.as_ref(), &TestSelection::default())
+    }
+
+    pub fn run_tests_with(project_root: impl AsRef<Path>, selection: &TestSelection) -> EngineResult<TestSuiteReport> {
+        run_tests(project_root.as_ref(), selection)
     }
 
     /// The tests a selection keeps, checked as a run checks them, without running any.
     pub fn list_tests(project_root: impl AsRef<Path>, selection: &TestSelection) -> EngineResult<Vec<SelectedTest>> {
-        match selected_cases(project_root.as_ref(), selection) {
-            Ok((_, _, cases)) => EngineResult::success(
-                cases.into_iter().map(|case| SelectedTest { path: case.path, name: case.spec.name, frames: case.spec.frames }).collect(),
-            ),
-            Err(diagnostic) => EngineResult::failure(*diagnostic),
-        }
+        list_tests(project_root.as_ref(), selection)
     }
+}
 
-    pub fn run_tests_with(project_root: impl AsRef<Path>, selection: &TestSelection) -> EngineResult<TestSuiteReport> {
-        let (config, root, cases) = match selected_cases(project_root.as_ref(), selection) {
-            Ok(value) => value,
-            Err(diagnostic) => return EngineResult::failure(*diagnostic),
-        };
-        let mut diagnostics = Vec::new();
-        let cases: Vec<TestCaseReport> = cases
-            .into_iter()
-            .map(|case| match selection.rollback {
-                Some(rollback) => run_rollback_case(&root, case, rollback, &mut diagnostics),
-                None => run_case(&root, case, &mut diagnostics),
-            })
-            .collect();
-        let mut result = EngineResult::success(TestSuiteReport::new(config.name, cases));
-        result.diagnostics = test_suite_diagnostics(diagnostics);
-        result
+fn list_tests(project_root: &Path, selection: &TestSelection) -> EngineResult<Vec<SelectedTest>> {
+    match selected_cases(project_root, selection) {
+        Ok((_, _, cases)) => EngineResult::success(
+            cases.into_iter().map(|case| SelectedTest { path: case.path, name: case.spec.name, frames: case.spec.frames }).collect(),
+        ),
+        Err(diagnostic) => EngineResult::failure(*diagnostic),
     }
+}
+
+fn run_tests(project_root: &Path, selection: &TestSelection) -> EngineResult<TestSuiteReport> {
+    let (config, root, cases) = match selected_cases(project_root, selection) {
+        Ok(value) => value,
+        Err(diagnostic) => return EngineResult::failure(*diagnostic),
+    };
+    let mut diagnostics = Vec::new();
+    let cases: Vec<TestCaseReport> = cases
+        .into_iter()
+        .map(|case| match selection.rollback {
+            Some(rollback) => run_rollback_case(&root, case, rollback, &mut diagnostics),
+            None => run_case(&root, case, &mut diagnostics),
+        })
+        .collect();
+    let mut result = EngineResult::success(TestSuiteReport::new(config.name, cases));
+    result.diagnostics = test_suite_diagnostics(diagnostics);
+    result
 }
 
 /// What a suite's cases reported, as the suite reports it wherever they ran: why
@@ -126,7 +134,7 @@ fn selected_cases(project_root: &Path, selection: &TestSelection) -> Result<(Pro
         let path = config.test_files.get(index).cloned().unwrap_or_else(|| file.display().to_string()).replace('\\', "/");
         let spec = read_case(file)?;
         if spec.host_time.is_none() {
-            EngineRuntime::require_replayable_host_time(&config)?;
+            require_replayable(&config)?;
         }
         cases.push(Case { path, spec });
     }
@@ -261,7 +269,7 @@ fn run_loaded_case(mut runtime: EngineRuntime, spec: &TestSpec, report: &mut Tes
             }
         }
         Some(run) => {
-            if let Err(error) = runtime.host_time_replay_complete() {
+            if let Err(error) = runtime.host_time().replay_complete() {
                 report.failures.push(error);
             }
             for assertion in &spec.assertions {
@@ -347,7 +355,7 @@ fn roll_back_case(root: &Path, spec: &TestSpec, rollback: u32, report: &mut Test
         }
         last = Some(actual);
     }
-    if let Err(error) = rolled.host_time_replay_complete() {
+    if let Err(error) = rolled.host_time().replay_complete() {
         report.failures.push(error);
     }
     let world = last.unwrap_or_else(|| rolled.observe());

@@ -67,8 +67,8 @@ pub struct Surface {
     tree_key: Vec<u8>,
     size: [u32; 2],
     visible: bool,
-    pub raster_ms: f64,
-    pub upload_bytes: u64,
+    raster_ms: f64,
+    upload_bytes: u64,
 }
 struct Atlas {
     texture: Texture,
@@ -274,14 +274,14 @@ impl Surface {
     /// Take a picture from the embedding app and raster the leaves showing it again.
     #[cfg(any(embedded, test))]
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
-        if !self.raster.set_host_image(id, bytes) { return false; }
+        if !self.raster.catalog_mut().set_host_image(id, bytes) { return false; }
         self.show_again(id);
         true
     }
     /// The files of the pictures shown nodes lack because the app is still downloading them.
     #[cfg(any(embedded, test))]
     pub(crate) fn pictures_coming(&self) -> Vec<String> {
-        self.raster.coming_files()
+        self.raster.catalog().coming_files()
     }
     /// Raster the leaves with this picture again, and the page with them.
     fn show_again(&mut self, id: &str) {
@@ -294,10 +294,18 @@ impl Surface {
     }
     /// Interactive play of a released game goes on without a picture that cannot be drawn.
     pub(crate) fn leave_out_bad_pictures(&mut self, lenient: bool) {
-        self.raster.left_out.lenient = lenient;
+        self.raster.catalog_mut().set_lenient(lenient);
     }
     pub(crate) fn picture_errors(&self) -> crate::recovery::PictureErrors {
-        self.raster.left_out.errors()
+        self.raster.catalog().errors()
+    }
+    /// How long the last prepare rastered and decoded; none when the page stayed as it was.
+    pub fn raster_ms(&self) -> f64 {
+        self.raster_ms
+    }
+    /// Bytes the last prepare uploaded.
+    pub fn upload_bytes(&self) -> u64 {
+        self.upload_bytes
     }
     pub fn prepare(
         &mut self,
@@ -329,7 +337,7 @@ impl Surface {
         if key == self.tree_key && self.size == [width, height] {
             return Ok(());
         }
-        self.raster.coming.clear();
+        self.raster.catalog_mut().forget_coming();
         let start = std::time::Instant::now();
         let side = width.max(height).next_power_of_two().clamp(1024, 4096.min(limit));
         self.ensure_atlas(device, side);
@@ -339,14 +347,14 @@ impl Surface {
         let mut wanted = Vec::new();
         let mut drawn = Vec::new();
         for item in &live {
-            if let Some(names) = pictures::assets(&self.raster, item.node) {
+            if let Some(names) = pictures::assets(self.raster.catalog(), item.node) {
                 wanted.extend(names);
-                drawn.push((item.index, pictures::instances(&self.raster, item.index, item.node, [width, height])?));
+                drawn.push((item.index, pictures::instances(self.raster.catalog(), item.index, item.node, [width, height])?));
             } else if let Some(shape) = shape(item.index, item.node, [width, height]) {
                 drawn.push((item.index, vec![(String::new(), shape)]));
             }
         }
-        self.upload_bytes += self.pictures.load(device, queue, &self.layout, &self.raster, &wanted)?;
+        self.upload_bytes += self.pictures.load(device, queue, &self.layout, self.raster.catalog(), &wanted)?;
         live.retain(|item| drawn.binary_search_by_key(&item.index, |(index, _)| *index).is_err());
         let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
         let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
@@ -386,7 +394,7 @@ impl Surface {
     }
     fn read_image(&mut self, package: &Package, id: &str) -> R<()> {
         let read = self.raster.ensure_image(package, id);
-        self.raster.left_out.take(read).map(|_| ())
+        self.raster.catalog().leave_out(read).map(|_| ())
     }
     /// Raster the stale leaves and upload each into its tile.
     fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2]) -> R<()> {
@@ -584,7 +592,7 @@ mod tests {
             // The label outgrows its window (2000 pixels wasted) while the
             // mover changes and still finds no atlas room (5000 pixels).
             surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), &Contents::new(), 1000, 500, &package).unwrap();
-            assert!(surface.upload_bytes < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes);
+            assert!(surface.upload_bytes() < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes());
             assert_eq!(surface.wasted, 2000);
         });
     }

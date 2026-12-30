@@ -52,13 +52,13 @@ fn required_gpu_luau_batches_match_cpu_through_fixed_tick_delivery(){
  let mut gpu=runtime("wgpu");
  let executor=SpatialGpuExecutor::new().expect("required real GPU compute adapter");
  eprintln!("Luau spatial GPU adapter: {}",executor.adapter_name());
- gpu.set_spatial_executor(Box::new(executor)).unwrap();
- assert_eq!(gpu.spatial_report()["backend"],"wgpu");
+ gpu.spatial().set_executor(Box::new(executor)).unwrap();
+ assert_eq!(gpu.spatial().report()["backend"],"wgpu");
  cpu.tick().unwrap();gpu.tick().unwrap();
  let cpu_before=observation_digest(&cpu.observe()).unwrap();let gpu_before=observation_digest(&gpu.observe()).unwrap();
- let cpu_profile=cpu.spatial_profile();let gpu_profile=gpu.spatial_profile();
+ let cpu_profile=cpu.spatial().profile();let gpu_profile=gpu.spatial().profile();
  assert_eq!(observation_digest(&cpu.observe()).unwrap(),cpu_before);assert_eq!(observation_digest(&gpu.observe()).unwrap(),gpu_before);
- assert_eq!(cpu.spatial_profile(),cpu_profile);assert_eq!(gpu.spatial_profile(),gpu_profile);
+ assert_eq!(cpu.spatial().profile(),cpu_profile);assert_eq!(gpu.spatial().profile(),gpu_profile);
  for profile in [&cpu_profile,&gpu_profile]{
   assert_eq!(profile["totals"]["completed_batches"],1);
   assert_eq!(profile["last"]["bodies"],2);

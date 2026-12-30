@@ -45,10 +45,10 @@ fn identity(table: &Table) -> usize {
 impl Walk<'_, '_, '_> {
     fn root(&mut self, root: &Table) -> Option<UiSource> {
         self.budget.consume().ok()?;
-        self.budget.ancestors.push(identity(root));
+        self.budget.enter(identity(root));
         let (fields, children) = self.fields(root, 0)?;
         let children = self.children(children?, 1, 1, false)?.0;
-        self.budget.ancestors.pop();
+        self.budget.leave();
         Some(UiSource { fields, children })
     }
 
@@ -76,7 +76,7 @@ impl Walk<'_, '_, '_> {
     /// stage or scroll content (`local`) coordinates; and whether it and every
     /// node in it are frozen all the way down.
     fn children(&mut self, list: Table, depth: usize, level: usize, local: bool) -> Option<(Vec<SourceNode>, bool)> {
-        if depth > MAX_OBSERVATION_DEPTH || self.budget.ancestors.contains(&identity(&list)) {
+        if depth > MAX_OBSERVATION_DEPTH || self.budget.is_inside(identity(&list)) {
             return None;
         }
         self.budget.consume().ok()?;
@@ -96,7 +96,7 @@ impl Walk<'_, '_, '_> {
         if count != len {
             return None;
         }
-        self.budget.ancestors.push(identity(&list));
+        self.budget.enter(identity(&list));
         let mut frozen = list.is_readonly();
         let mut nodes = Vec::with_capacity(len);
         for table in tables {
@@ -107,13 +107,13 @@ impl Walk<'_, '_, '_> {
             };
             nodes.push(node);
         }
-        self.budget.ancestors.pop();
+        self.budget.leave();
         Some((nodes, frozen))
     }
 
     fn node(&mut self, table: Table, depth: usize, level: usize, local: bool) -> Option<SourceNode> {
         let address = identity(&table);
-        if depth > MAX_OBSERVATION_DEPTH || self.budget.ancestors.contains(&address) {
+        if depth > MAX_OBSERVATION_DEPTH || self.budget.is_inside(address) {
             return None;
         }
         let frozen = table.is_readonly();
@@ -121,9 +121,9 @@ impl Walk<'_, '_, '_> {
             self.budget.consume_reused(checked.values()).ok()?;
             return Some(SourceNode::Reused(checked));
         }
-        let before = self.budget.remaining;
+        let before = self.budget.remaining();
         self.budget.consume().ok()?;
-        self.budget.ancestors.push(address);
+        self.budget.enter(address);
         self.frame.thawed = false;
         let (fields, children) = self.fields(&table, depth)?;
         let fields_frozen = !self.frame.thawed;
@@ -136,8 +136,8 @@ impl Walk<'_, '_, '_> {
             }
             None => (None, true),
         };
-        self.budget.ancestors.pop();
-        let values = before - self.budget.remaining;
+        self.budget.leave();
+        let values = before - self.budget.remaining();
         let table = (frozen && fields_frozen && children_frozen).then(|| (address, Box::new(table) as Box<dyn std::any::Any>));
         Some(SourceNode::Fresh(FreshNode { fields, children, values, table }))
     }

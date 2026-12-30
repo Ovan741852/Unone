@@ -7,7 +7,7 @@ use unone_engine::{Camera3DData, WorldSnapshot};
 use crate::{lod::View, particles::Particles};
 use super::{
     clock::GpuClock,
-    Gpu, R, Stats,
+    Gpu, R, Stats, stats::Phase,
     batches::{Batch, Batches, LodCache, RECORD_BYTES, entity_instance},
     meshes::Meshes,
     scene2d::Scene2d,
@@ -100,20 +100,20 @@ impl World3d {
         self.rows = serde_json::Value::Array(rows);
         self.lod_cache
             .retain(|id, _| s.instances3d.contains_key(id));
-        stats.lod_ms = lod_start.elapsed().as_secs_f64() * 1000.;
+        stats.batched(Some(lod_start));
         self.prepare_entities(gpu, s, stats)?;
         if self.last_particle != Some((s.frame, view)) {
             let particles = crate::particles::arrived(&s.particles, |id| textures.coming(id));
             self.particles
-                .prepare(&gpu.device, &gpu.queue, &particles, camera, textures.bind_groups(), textures.dims());
-            stats.uploaded += self.particles.uploaded as u64;
+                .prepare(gpu.device(), gpu.queue(), &particles, camera, textures.bind_groups(), textures.dims());
+            stats.upload(self.particles.uploaded());
             self.last_particle = Some((s.frame, view));
         }
         self.prepare_environment(gpu, s)?;
-        self.pass.lighting.update(&gpu.device, &gpu.queue, s.lighting.as_ref(), [camera.target.x as f32, camera.target.y as f32, camera.target.z as f32]);
+        self.pass.lighting.update(gpu.device(), gpu.queue(), s.lighting.as_ref(), [camera.target.x as f32, camera.target.y as f32, camera.target.z as f32]);
         let values = view.uniform();
         if self.last_view != Some(view) {
-            gpu.queue
+            gpu.queue()
                 .write_buffer(&self.pass.camera, 0, bytemuck::cast_slice(&values));
             self.last_view = Some(view);
         }
@@ -131,7 +131,7 @@ impl World3d {
     fn prepare_heightfields(&mut self, gpu: &Gpu, s: &WorldSnapshot, textures: &Textures, stats: &mut Stats, rows: &mut Vec<serde_json::Value>) -> R<()> {
         for (id, field) in &s.heightfields {
             if textures.coming(&field.definition().texture) { continue; }
-            let asset = self.meshes.sync_heightfield(&gpu.device, id, field, textures, stats)?;
+            let asset = self.meshes.sync_heightfield(gpu.device(), id, field, textures, stats)?;
             let definition = field.definition();
             let origin = definition.origin;
             let instance = [origin.x as f32, origin.y as f32, origin.z as f32,
@@ -162,19 +162,19 @@ impl World3d {
                 let classify_started = std::time::Instant::now();
                 let distances: Vec<_> = chain.iter().map(|l| l.0).collect();
                 cache.split(b.revision, &b.asset, &b.packed, view, radius, &distances);
-                stats.classify_ms += classify_started.elapsed().as_secs_f64() * 1000.;
+                stats.ran_again(Phase::Classify, classify_started);
             }
             // Out of the map while its levels upload: a failed upload drops it.
             let cache = self.lod_cache.remove(id).unwrap();
             let mut counts = Vec::new();
             let mut triangles = 0;
-            for (level, bytes) in cache.parts.iter().enumerate() {
+            for (level, bytes) in cache.levels().enumerate() {
                 if bytes.is_empty() {
                     counts.push(0);
                     continue;
                 }
                 let asset = if level == 0 { &b.asset } else { &chain[level - 1].1 };
-                self.upload_batch(gpu, &format!("batch:{id}:lod:{level}"), asset, bytes, cache.generation, stats)?.lod = level;
+                self.upload_batch(gpu, &format!("batch:{id}:lod:{level}"), asset, bytes, cache.generation(), stats)?.lod = level;
                 counts.push(bytes.len() / RECORD_BYTES);
                 triangles += self.meshes.mesh(asset).count as u64 / 3 * (bytes.len() / RECORD_BYTES) as u64;
             }
@@ -219,7 +219,7 @@ impl World3d {
             };
             self.upload_batch(gpu, &format!("entities:{key}"), asset, records, 0, stats)?.material = material;
         }
-        self.pass.materials.update(&gpu.device, &gpu.queue, &s.materials);
+        self.pass.materials.update(gpu.device(), gpu.queue(), &s.materials);
         self.entity_records = groups;
         self.batches.drop_empty();
         Ok(())
@@ -238,9 +238,9 @@ impl World3d {
                 })?;
                 let (width, height, rgb) = crate::environment::decode_hdr(bytes)?;
                 let map = crate::environment::prepare(width, height, rgb);
-                self.pass.lighting.set_environment(&gpu.device, &gpu.queue, Some((id, &map)));
+                self.pass.lighting.set_environment(gpu.device(), gpu.queue(), Some((id, &map)));
             }
-            None => self.pass.lighting.set_environment(&gpu.device, &gpu.queue, None),
+            None => self.pass.lighting.set_environment(gpu.device(), gpu.queue(), None),
         }
         Ok(())
     }
@@ -272,7 +272,7 @@ impl World3d {
         stats: &mut Stats,
     ) {
         let lighting = &self.pass.lighting;
-        if lighting.shadows && scene_visible {
+        if lighting.casts_shadows() && scene_visible {
             self.draw_shadows(encoder, clock);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -290,18 +290,18 @@ impl World3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if lighting.background && scene_visible {
+        if lighting.shows_sky() && scene_visible {
             pass.set_pipeline(&self.pass.sky_pipeline);
             pass.set_bind_group(0, &self.pass.camera_group, &[]);
             pass.set_bind_group(1, &*self.white_texture, &[]);
-            pass.set_bind_group(2, &lighting.group, &[]);
+            pass.set_bind_group(2, lighting.bind_group(), &[]);
             pass.set_bind_group(3, self.pass.materials.group(None), &[]);
             pass.draw(0..3, 0..1);
-            stats.draws += 1;
+            stats.draw_uncounted(1);
         }
         pass.set_pipeline(&self.pass.mesh_pipeline);
         pass.set_bind_group(0, &self.pass.camera_group, &[]);
-        pass.set_bind_group(2, &lighting.group, &[]);
+        pass.set_bind_group(2, lighting.bind_group(), &[]);
         if scene_visible {
             for b in self.batches.iter() {
                 let m = self.meshes.mesh(&b.asset);
@@ -313,15 +313,13 @@ impl World3d {
                 pass.set_vertex_buffer(1, b.instances().slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..m.count, 0, 0..b.count);
-                stats.submitted += b.count as u64;
-                stats.triangles += m.count as u64 / 3 * b.count as u64;
-                stats.lod_counts[b.lod] += b.count as u64;
-                stats.draws += 1;
+                stats.draw(b.count as u64, m.count as u64 / 3 * b.count as u64);
+                stats.at_level(b.lod, b.count as u64);
             }
             scene.draw_world(&mut pass, stats, |pass, stats| {
                 pass.set_bind_group(0, &self.pass.camera_group, &[]);
                 self.particles.draw(pass);
-                stats.draws += self.particles.draw_calls();
+                stats.draw_uncounted(self.particles.draw_calls());
             });
         }
     }

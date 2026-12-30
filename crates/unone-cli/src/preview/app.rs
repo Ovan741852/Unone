@@ -15,11 +15,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use super::{
-    clock::NativeClock,
-    renderer::{Renderer, normalize_window_pointer},
-    tools::NativeTools,
-};
+use super::{clock::NativeClock, renderer::Renderer, tools::NativeTools};
 
 pub(super) struct PreviewApp {
     clock: NativeClock,
@@ -46,7 +42,7 @@ impl PreviewApp {
         };
         let pointer = renderer.screen_to_world(x, y, &runtime.observe());
         runtime.set_pointer_position(pointer);
-        let normalized = normalize_window_pointer(renderer.window_size, x, y);
+        let normalized = renderer.normalize_pointer(x, y);
         runtime
             .set_screen_pointer_position(Vec2 { x: (normalized.x * 100.0).clamp(0.0, 100.0), y: (normalized.y * 100.0).clamp(0.0, 100.0) });
     }
@@ -73,11 +69,10 @@ impl PreviewApp {
         };
         let now = Instant::now();
         let elapsed = self.last_redraw.replace(now).map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
-        let steps = self.clock.advance(elapsed, self.tools.state.paused);
-        self.tools.state.dropped_steps = self.clock.dropped_steps;
+        let steps = self.clock.advance(elapsed, self.tools.state().paused());
         let mut snapshot = None;
         for _ in 0..steps {
-            match self.tools.state.tick(runtime) {
+            match self.tools.state().tick(runtime) {
                 Ok(value) => snapshot = Some(value),
                 Err(err) => {
                     eprintln!("unone preview: {}: {}", err.code, err.explanation);
@@ -94,7 +89,7 @@ impl PreviewApp {
             eprintln!("unone preview: render failed: {err}");
             event_loop.exit();
         }
-        self.tools.state.render_ms = Some(render_started.elapsed().as_secs_f64() * 1000.0);
+        self.tools.state().drew(render_started.elapsed(), self.clock.dropped_steps());
     }
 }
 

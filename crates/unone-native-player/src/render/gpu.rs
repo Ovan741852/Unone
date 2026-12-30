@@ -184,22 +184,22 @@ pub(super) fn samples(adapter: &wgpu::Adapter, scene_format: wgpu::TextureFormat
 /// The window's GPU context: created first, so the startup screen can draw
 /// while the package loads, then handed to the renderer.
 pub struct Gpu {
-    pub(super) surface: wgpu::Surface<'static>,
+    surface: wgpu::Surface<'static>,
     /// What the surface was made from, to make it again once it is lost.
     instance: wgpu::Instance,
     window: SharedWindow,
     adapter: wgpu::Adapter,
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
-    pub(super) programs: Arc<ProgramStore>,
-    pub(super) config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    programs: Arc<ProgramStore>,
+    config: wgpu::SurfaceConfiguration,
     /// What the world and the sprites draw into: the surface's own format, or BRIGHT_FORMAT with a post chain after them.
-    pub(super) scene_format: wgpu::TextureFormat,
+    scene_format: wgpu::TextureFormat,
     /// How large the scene is drawn, of the surface: with less than 1 a post chain brings it to the surface's size.
-    pub(super) scene_share: f64,
+    scene_share: f64,
     /// The adapter's description, for reports.
-    pub(super) name: String,
-    pub(super) memory_profile: WindowsGpuMemory,
+    name: String,
+    memory_profile: WindowsGpuMemory,
 }
 impl Gpu {
     pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
@@ -254,6 +254,58 @@ impl Gpu {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+    }
+    pub(super) fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+    pub(super) fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+    pub(super) fn programs(&self) -> &Arc<ProgramStore> {
+        &self.programs
+    }
+    /// The surface's format, which the last passes draw into.
+    pub(super) fn format(&self) -> wgpu::TextureFormat {
+        self.config.format
+    }
+    /// The surface's size.
+    pub(super) fn size(&self) -> [u32; 2] {
+        [self.config.width, self.config.height]
+    }
+    pub(super) fn scene_format(&self) -> wgpu::TextureFormat {
+        self.scene_format
+    }
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+    pub(super) fn memory_profile(&self) -> WindowsGpuMemory {
+        self.memory_profile
+    }
+    /// The surface texture to draw this frame; None to skip the frame.
+    pub(super) fn acquire(&mut self) -> R<Option<wgpu::SurfaceTexture>> {
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(Some(t)),
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.device, &self.config);
+                Ok(None)
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                self.recreate_surface()?;
+                Ok(None)
+            }
+            _ => Err("NATIVE_SURFACE_INVALID".into()),
+        }
+    }
+    /// Draws the scene at `share` of the surface from now on; true when that is another size.
+    pub(super) fn share_scene(&mut self, share: f64) -> bool {
+        let changes = share != self.scene_share;
+        self.scene_share = share;
+        changes
+    }
+    /// Whether what the world and the sprites draw into can be shown as it is.
+    pub(super) fn scene_is_surface(&self) -> bool {
+        self.scene_format == self.config.format && self.scene_share == 1.
     }
     /// Draws the scene in BRIGHT_FORMAT where the adapter can; call it before anything is built for the scene.
     pub(super) fn keep_bright_light(&mut self) {
@@ -318,7 +370,7 @@ pub(super) fn clear_color(format: wgpu::TextureFormat) -> wgpu::Color {
 pub(super) struct FrameTargets {
     /// Single-sample depth: AO, fog and projected geometry read it after the
     /// world pass (resolved from the multisampled depth with antialias).
-    pub(super) depth: wgpu::TextureView,
+    depth: wgpu::TextureView,
     /// Present when presentation "antialias": true selected 4x MSAA.
     msaa: Option<Msaa>,
 }
@@ -333,6 +385,10 @@ impl FrameTargets {
         if let Some(msaa) = &mut self.msaa {
             msaa.resize(device, size);
         }
+    }
+
+    pub(super) fn depth(&self) -> &wgpu::TextureView {
+        &self.depth
     }
 
     /// A colour attachment that ends in `view`. MSAA draws into its

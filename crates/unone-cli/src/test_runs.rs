@@ -343,7 +343,7 @@ impl Gate {
     /// `TEST_MEMORY_NOT_SHARED` when other runs could not be counted.
     fn diagnostics(&self, ledger: &Ledger) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
-        if let Some(problem) = &ledger.problem {
+        if let Some(problem) = ledger.problem() {
             diagnostics.push(Diagnostic::warning(
                 "TEST_MEMORY_NOT_SHARED",
                 "This run could not share the memory with other game test runs",

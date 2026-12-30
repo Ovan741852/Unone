@@ -11,7 +11,7 @@ use crate::{
 
 /// Which projection the camera uses now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CameraProjection {
+enum CameraProjection {
     Orthographic,
     Perspective,
 }
@@ -22,19 +22,18 @@ pub(super) enum CameraProjection {
 /// a second camera object. Projection-specific values live together so
 /// switching modes does not throw away FOV or orthographic framing, while the
 /// old `Camera2DData`/`Camera3DData` types remain boundary adapters for hosts.
-/// Fields are private to the world module: change them through the methods,
-/// which validate.
+/// Change it through the methods, which validate.
 #[derive(Debug, Clone)]
 pub(crate) struct CameraState {
-    pub(super) projection: CameraProjection,
-    pub(super) position: Vec3,
-    pub(super) target: Vec3,
-    pub(super) fov_degrees: f64,
-    pub(super) orthographic_size: f64,
-    pub(super) curvature: f64,
-    pub(super) rect: Option<CameraRect>,
-    pub(super) handedness: CameraHandedness,
-    pub(super) up: Vec3,
+    projection: CameraProjection,
+    position: Vec3,
+    target: Vec3,
+    fov_degrees: f64,
+    orthographic_size: f64,
+    curvature: f64,
+    rect: Option<CameraRect>,
+    handedness: CameraHandedness,
+    up: Vec3,
 }
 
 impl Default for CameraState {

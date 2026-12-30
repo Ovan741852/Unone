@@ -28,7 +28,7 @@ pub(super) fn watch(_lua: &mlua::Lua, _what: &'static str, _seconds: NonZeroU32)
     Guard
 }
 #[cfg(not(target_family = "wasm"))]
-pub(super) use watching::watch;
+pub(super) use watching::{Guard, watch};
 
 #[cfg(not(target_family = "wasm"))]
 mod watching {

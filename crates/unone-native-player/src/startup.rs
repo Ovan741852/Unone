@@ -14,10 +14,8 @@ use painter::{Painter, Shown};
 use screen::{Fonts, Look, Screen, read_presentation};
 use std::{path::PathBuf, time::{Duration, Instant}};
 use unone_engine::WindowsGpuMemory;
-#[cfg(target_os = "windows")]
-use winit::platform::windows::WindowAttributesExtWindows;
-use crate::host::{HostLoop, SharedWindow};
-use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::ActiveEventLoop, window::{Window, WindowId}};
+use crate::host::{HostLoop, SharedWindow, window_attributes};
+use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::ActiveEventLoop, window::WindowId};
 
 /// The error screen of a game that stopped after its first frame.
 pub(crate) struct Stopped {
@@ -111,7 +109,7 @@ impl Launcher {
             let look = Look::from_presentation(&presentation, |path| loader.file(path)?.ok_or_else(|| format!("NATIVE_FILE_MISSING: {path}")))?;
             Ok((loader, look, gpu_memory))
         })();
-        let size = [settings.width.unwrap_or(1280), settings.height.unwrap_or(720)];
+        let size = settings.window_size();
         let disable_lod = settings.disable_lod;
         let (loader, look, gpu_memory, stage, error) = match opened {
             Ok((loader, look, gpu_memory)) => (Some(loader), look, gpu_memory, Stage::Content, None),
@@ -122,11 +120,11 @@ impl Launcher {
     }
     /// The startup error, or the game's, once the event loop has ended.
     pub(crate) fn error(self) -> Option<String> {
-        self.error.or_else(|| self.app.and_then(|app| app.error))
+        self.current_error()
     }
     /// The same, while the player is still running (an embedded player keeps showing it).
     pub(crate) fn current_error(&self) -> Option<String> {
-        self.error.clone().or_else(|| self.app.as_ref().and_then(|app| app.error.clone()))
+        self.error.clone().or_else(|| self.app.as_ref().and_then(|app| app.error().map(str::to_owned)))
     }
     #[cfg(embedded)]
     pub(crate) fn game(&self) -> Option<&App> { self.app.as_ref() }
@@ -143,11 +141,7 @@ impl Launcher {
             }
             return true;
         }
-        let Some(app) = &mut self.app else { return false };
-        if app.input_replay.is_some() { return true; }
-        let [left, top, right, bottom] = safe_area;
-        app.runtime.set_viewport_size(size.width, size.height).is_ok()
-            && app.runtime.set_viewport_safe_area(left, top, right, bottom).is_ok()
+        self.app.as_mut().is_some_and(|app| app.set_host_viewport(size, safe_area))
     }
     fn draw(&mut self) {
         let Some(window) = &self.window else { return };
@@ -205,7 +199,7 @@ impl Launcher {
             }
             Stage::Renderer => {
                 let gpu = self.gpu.take().ok_or("NATIVE_STARTUP_STATE")?;
-                let mut renderer = Renderer::with_gpu(gpu, &self.app.as_ref().ok_or("NATIVE_STARTUP_STATE")?.package)?;
+                let mut renderer = Renderer::with_gpu(gpu, self.app.as_ref().ok_or("NATIVE_STARTUP_STATE")?.package())?;
                 renderer.set_lod_enabled(!self.disable_lod);
                 self.renderer = Some(renderer);
                 self.screen.complete("renderer");
@@ -238,16 +232,7 @@ impl Launcher {
         if self.window.is_none() {
             // Hidden until the startup screen's first frame, so the window never
             // shows blank while the GPU starts.
-            let mut attributes = Window::default_attributes()
-                .with_title("Unone Native Player")
-                .with_visible(false);
-            // A phone's window is its whole screen: on iOS a requested size shrinks it to a corner.
-            if !cfg!(target_os = "ios") {
-                attributes = attributes.with_inner_size(winit::dpi::PhysicalSize::new(self.size[0], self.size[1]));
-            }
-            #[cfg(target_os = "windows")]
-            { attributes = attributes.with_drag_and_drop(false); }
-            match event_loop.create_window(attributes) {
+            match event_loop.create_window(window_attributes(self.size).with_visible(false)) {
                 Ok(window) => self.window = Some(window),
                 Err(error) => { self.error = Some(error); event_loop.exit(); return; }
             }

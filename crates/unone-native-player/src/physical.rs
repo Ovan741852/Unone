@@ -21,6 +21,10 @@ pub(crate) struct View {
     pub scale: f64,
 }
 impl View {
+    pub(crate) fn of(window: &crate::host::SharedWindow) -> Self {
+        let size = window.inner_size();
+        Self { width: size.width, height: size.height, scale: window.scale_factor() }
+    }
     fn json(self, revision: u64) -> Value {
         json!({"revision":revision,"width":self.width,"height":self.height,"rect_left":0,"rect_top":0,
             "css_width":f64::from(self.width)/self.scale,"css_height":f64::from(self.height)/self.scale,"device_pixel_ratio":self.scale})

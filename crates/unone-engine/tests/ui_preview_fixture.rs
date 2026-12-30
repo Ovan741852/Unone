@@ -37,10 +37,10 @@ return Game
 #[test]
 fn ui_preview_fixture_restores_before_start_and_preserves_fresh_default() {
     let dir = fixture();
-    let loaded = EngineRuntime::load_ui_preview(dir.path(), 42, Some("fixtures/saved state.json")).unwrap();
+    let loaded = unone_engine::load_ui_preview(dir.path(), 42, Some("fixtures/saved state.json")).unwrap();
     assert_eq!(loaded.observe().observations["restoredInStart"], json!({"screen":"workshop","coins":17}));
     assert_eq!(loaded.observe().ui.unwrap().id, "workshop");
-    let fresh = EngineRuntime::load_ui_preview(dir.path(), 42, None).unwrap();
+    let fresh = unone_engine::load_ui_preview(dir.path(), 42, None).unwrap();
     let ordinary = EngineRuntime::load_with_seed(dir.path(), 42).unwrap();
     assert_eq!(fresh.observe().ui, ordinary.observe().ui);
     assert_eq!(fresh.observe().ui.unwrap().id, "fresh");
@@ -78,7 +78,7 @@ fn ui_preview_fixture_reports_invalid_json_missing_files_and_unsafe_paths() {
         ("fixtures\\saved state.json", "UI_SAVE_FIXTURE_PATH_INVALID"),
         ("fixtures/./saved state.json", "UI_SAVE_FIXTURE_PATH_INVALID"),
     ] {
-        let error = match EngineRuntime::load_ui_preview(dir.path(), 42, Some(path)) {
+        let error = match unone_engine::load_ui_preview(dir.path(), 42, Some(path)) {
             Ok(_) => panic!("accepted {path}"),
             Err(e) => e,
         };
@@ -100,7 +100,7 @@ fn ui_preview_fixture_supports_unicode_space_paths_without_modifying_inputs() {
     let bytes = fs::read(dir.path().join("fixtures/saved state.json")).unwrap();
     fs::write(dir.path().join(name), &bytes).unwrap();
     let before = fs::read(dir.path().join("project.unone.json")).unwrap();
-    let runtime = EngineRuntime::load_ui_preview(dir.path(), 17, Some(name)).unwrap();
+    let runtime = unone_engine::load_ui_preview(dir.path(), 17, Some(name)).unwrap();
     assert_eq!(runtime.observe().ui.unwrap().id, "workshop");
     assert_eq!(fs::read(dir.path().join(name)).unwrap(), bytes);
     assert_eq!(fs::read(dir.path().join("project.unone.json")).unwrap(), before);
@@ -124,12 +124,12 @@ fn ui_preview_fixture_cannot_follow_a_symlink_outside_the_project() {
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("save.json"), "{}").unwrap();
     std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
-    let error = match EngineRuntime::load_ui_preview(dir.path(), 42, Some("linked/save.json")) {
+    let error = match unone_engine::load_ui_preview(dir.path(), 42, Some("linked/save.json")) {
         Ok(_) => panic!("escaped root"),
         Err(e) => e,
     };
     assert_eq!(error.code, "UI_SAVE_FIXTURE_PATH_INVALID");
-    let error = match EngineRuntime::load_ui_preview(dir.path(), 42, Some("linked/missing/save.json")) {
+    let error = match unone_engine::load_ui_preview(dir.path(), 42, Some("linked/missing/save.json")) {
         Ok(_) => panic!("escaped parent"),
         Err(e) => e,
     };
@@ -150,7 +150,7 @@ fn ui_preview_fixture_cannot_follow_a_windows_symlink_outside_the_project() {
         assert!(output.status.success(), "could not create test junction: {}", String::from_utf8_lossy(&output.stderr));
     }
     for path in ["linked/save.json", "linked/missing/save.json"] {
-        let error = match EngineRuntime::load_ui_preview(dir.path(), 42, Some(path)) {
+        let error = match unone_engine::load_ui_preview(dir.path(), 42, Some(path)) {
             Ok(_) => panic!("escaped {path}"),
             Err(e) => e,
         };

@@ -377,7 +377,7 @@ pub extern "C" fn unone_web_tick() -> i32 {
             Ok(snapshot) => write_runtime_observation(runtime, &snapshot),
             Err(diagnostic) => {
                 #[cfg(any(feature = "dev-tools", feature = "preview-tools"))]
-                PUBLICATION_PROFILE.with(|p| p.borrow_mut().active = false);
+                PUBLICATION_PROFILE.with(|p| p.borrow_mut().stop());
                 write_diagnostic(&diagnostic);
                 -1
             }

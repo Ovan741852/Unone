@@ -4,9 +4,7 @@
 //! programs are built, and the player that opens the game takes them over (render::ahead).
 use std::time::{Duration, Instant};
 
-use unone_engine::InputFrame;
-
-use crate::{PackageLoader, R, Settings, app::Booted, render::ahead::{Ahead, Turn}, save};
+use crate::{PackageLoader, R, Settings, game::{Game, read_presentation}, render::ahead::{Ahead, Turn}, save};
 
 /// How far the game runs for what comes after its first picture, and for how long at most.
 const TICKS: usize = 60;
@@ -14,7 +12,7 @@ const RUNNING: Duration = Duration::from_millis(500);
 
 /// Needs what the game starts with: its metadata, its scripts and the data they read. A picture, a sound, a font or a
 /// model may be missing.
-pub(crate) fn prepare<F>(read: F, settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
+pub(crate) fn prepare<F>(read: F, mut settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
 where
     F: FnMut(&str) -> R<Vec<u8>> + 'static,
 {
@@ -22,16 +20,17 @@ where
     let turn = Turn::begin(package.digest());
     let package = package.finish()?;
     let Some(ahead) = Ahead::open(&package.0, turn)? else { return Ok(()) };
-    let Booted { mut runtime, mut snapshot, .. } = Booted::start(package, settings, store)?;
-    ahead.build_seen(&snapshot)?;
+    let presentation = read_presentation(&package.0)?;
+    let mut game = Game::start(package, &presentation, &mut settings, store)?;
+    ahead.build_seen(game.snapshot())?;
     let begun = Instant::now();
     for _ in 0..TICKS {
         if ahead.over() || begun.elapsed() > RUNNING {
             break;
         }
-        snapshot = runtime.tick_with_input(&InputFrame::default()).map_err(|error| error.explanation)?;
+        game.run_idle()?;
     }
-    ahead.build_rest(&snapshot)
+    ahead.build_rest(game.snapshot())
 }
 
 #[cfg(test)]

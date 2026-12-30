@@ -1,5 +1,5 @@
 //! Luau API assembly. Namespace bindings own marshaling; subsystems own behavior.
-use super::ApiState;
+use super::cells::ApiState;
 use crate::systems::SystemSettings;
 use mlua::{Lua, Table, Value};
 mod application;

@@ -74,7 +74,7 @@ pub(crate) struct Resources {
     plans: BTreeMap<String, SpriteResourcePlan>,
     receipts: BTreeMap<String, SpriteResourceReceipt>,
     submitted: BTreeMap<String, SpriteAppearanceReceipt>,
-    pub budget: Budget,
+    budget: Budget,
     resource_cursor:usize,
     appearance_cursor:usize,
 }
@@ -83,6 +83,10 @@ impl Resources {
         Self {epoch,plans:BTreeMap::new(),receipts:BTreeMap::new(),submitted:BTreeMap::new(),
             budget,resource_cursor:0,appearance_cursor:0}
     }
+    pub fn budget(&self) -> Budget {
+        self.budget
+    }
+
     pub fn reconcile(&mut self, plan: &[SpriteResourcePlan], mut upload: impl FnMut(&str,u64)->Result<Option<u64>,String>) {
         let live: BTreeSet<_> = plan.iter().map(|p|p.id.as_str()).collect();
         self.plans.retain(|id,_|live.contains(id.as_str()));
@@ -282,13 +286,13 @@ mod tests {
         let mut resources=Resources::new(1,Budget::default());
         resources.reconcile(&[shader.clone()],|_,_|panic!("no image upload for a broken shader"));
         let mut frame=crate::sprites::Frame::default();frame.prepare_selected(&s.entities,|e|resources.drawable(e));
-        assert!(frame.instances.is_empty());resources.submitted(&s,true);
+        assert!(frame.instances().is_empty());resources.submitted(&s,true);
         let feedback=resources.feedback(&s);assert_eq!(feedback.appearances[0].state,SpriteSubmissionState::Error);
         assert!(feedback.appearances[0].error.as_ref().unwrap().starts_with("SHADER_COMPILE_FAILED: custom"));
         shader.material=Some(material("return color;"));
         resources.reconcile(&[shader],|_,_|Ok(Some(16)));
         frame.prepare_selected(&s.entities,|e|resources.drawable(e));
-        assert_eq!((frame.runs[0].material.as_deref(),frame.runs[0].owner.as_deref()),(Some("custom"),Some("actor")));
+        assert_eq!((frame.runs()[0].material.as_deref(),frame.runs()[0].owner.as_deref()),(Some("custom"),Some("actor")));
     }
     #[test]
     fn feedback_batches_are_bounded_and_fair_and_new_renderer_epochs_have_no_old_ack() {

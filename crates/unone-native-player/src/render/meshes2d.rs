@@ -56,7 +56,7 @@ impl Placed {
 pub(super) struct Meshes2d {
     meshes: BTreeMap<String, Mesh>,
     /// Whether small copies are drawn simpler, for the meshes that have levels.
-    pub(super) levels: bool,
+    levels: bool,
 }
 
 impl Default for Meshes2d {
@@ -105,6 +105,10 @@ pub(super) fn wanted<'a>(meshes: impl Iterator<Item = &'a Geometry3D>, s: &'a Wo
 }
 
 impl Meshes2d {
+    pub(super) fn set_levels(&mut self, enabled: bool) {
+        self.levels = enabled;
+    }
+
     /// Forgets the meshes that are gone and has the programs of the others built, so that the first shot of a game does
     /// not wait for its own.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, drawn: &BTreeMap<String, Geometry3D>, frame: &mut Frame<'_>) -> R<()> {
@@ -152,10 +156,8 @@ impl Meshes2d {
         for (level, copies) in mesh.copies_by_level() {
             let triangles = mesh.index_ranges[level].clone();
             let count = copies.len() as u64;
-            stats.draws += 1;
-            stats.submitted += count;
-            stats.lod_counts[level] += count;
-            stats.triangles += triangles.len() as u64 / 3 * count;
+            stats.draw(count, triangles.len() as u64 / 3 * count);
+            stats.at_level(level, count);
             pass.draw_indexed(triangles, 0, copies);
         }
     }

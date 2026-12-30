@@ -291,7 +291,7 @@ fn a_replay_callback_that_hangs_fails_with_the_limit_in_its_explanation() {
     let script = "return {start=function(api) end, update=function(api) end, replay={id='x',version='1',restore=function()\nwhile true do end\nend}}";
     write_project(dir.path(), one_second(), script, OK_TEST);
     let runtime = EngineRuntime::load_with_seed(dir.path(), 1).unwrap();
-    let error = runtime.replay_adapter_call("restore", json!({})).unwrap_err();
+    let error = runtime.replay_adapter().call("restore", json!({})).unwrap_err();
     assert_eq!(error.code, "REPLAY_ADAPTER_FAILED");
     assert!(error.explanation.contains(TIME_LIMIT), "{}", error.explanation);
 }

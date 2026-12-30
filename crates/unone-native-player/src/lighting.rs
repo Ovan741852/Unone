@@ -153,7 +153,7 @@ pub const DEFAULT_MATERIAL: [f32; MATERIAL_FLOATS] = [1., 1., 1., 0., 0., 1., 0.
 
 /// Group 3 of the mesh pipeline: one uniform per scene material.
 pub struct MaterialsGpu {
-    pub layout: wgpu::BindGroupLayout,
+    layout: wgpu::BindGroupLayout,
     default_group: wgpu::BindGroup,
     entries: std::collections::BTreeMap<String, (wgpu::Buffer, wgpu::BindGroup, [f32; MATERIAL_FLOATS])>,
 }
@@ -187,6 +187,10 @@ impl MaterialsGpu {
         (buffer, group)
     }
 
+    pub fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
     /// Mirror the snapshot's materials; unchanged ones cost nothing.
     pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, materials: &std::collections::BTreeMap<String, unone_engine::Material>) {
         self.entries.retain(|name, _| materials.contains_key(name));
@@ -214,8 +218,8 @@ impl MaterialsGpu {
 /// GPU state for lighting: group 2 of the mesh pipeline and the shadow pass.
 pub struct LightingGpu {
     uniform: wgpu::Buffer,
-    pub layout: wgpu::BindGroupLayout,
-    pub group: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
+    group: wgpu::BindGroup,
     sampler: wgpu::Sampler,
     shadow_view: wgpu::TextureView,
     shadow_size: u32,
@@ -224,13 +228,13 @@ pub struct LightingGpu {
     shadow_pipeline: wgpu::RenderPipeline,
     values: Option<[f32; LIGHT_FLOATS]>,
     /// Whether this frame renders the shadow pass.
-    pub shadows: bool,
+    shadows: bool,
     environment_view: wgpu::TextureView,
     environment_sampler: wgpu::Sampler,
     /// The loaded panorama: its data asset id, top mip level and SH coefficients.
     environment: Option<(String, f32, [[f32; 3]; 9])>,
     /// Whether this frame draws the panorama as the sky.
-    pub background: bool,
+    background: bool,
 }
 
 fn shadow_texture(device: &wgpu::Device, size: u32) -> wgpu::TextureView {
@@ -423,6 +427,24 @@ impl LightingGpu {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(environment_sampler) },
             ],
         })
+    }
+
+    pub fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    pub fn bind_group(&self) -> &wgpu::BindGroup {
+        &self.group
+    }
+
+    /// Whether this frame renders the shadow pass.
+    pub fn casts_shadows(&self) -> bool {
+        self.shadows
+    }
+
+    /// Whether this frame draws the panorama as the sky.
+    pub fn shows_sky(&self) -> bool {
+        self.background
     }
 
     /// The data asset id of the loaded panorama.

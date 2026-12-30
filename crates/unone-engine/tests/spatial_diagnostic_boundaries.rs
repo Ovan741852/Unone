@@ -43,9 +43,9 @@ fn detailed_terminal_diagnostics_survive_runtime_tick_failure_and_are_readable_b
     ] {
         let mut runtime =
             runtime("local i return {start=function(api)i=api.spatial.create({})end,update=function(api)api.spatial.submit(i,{})end}");
-        runtime.set_spatial_executor(Box::new(InvalidExecutor(mode))).unwrap();
+        runtime.spatial().set_executor(Box::new(InvalidExecutor(mode))).unwrap();
         assert!(runtime.tick().is_err());
-        let d = runtime.spatial_diagnostic().unwrap();
+        let d = runtime.spatial().last_diagnostic().unwrap();
         assert_eq!(d.code, code);
         assert_eq!(d.path.as_deref(), path);
         assert_eq!(d.operation, "spatial.finish");
@@ -55,9 +55,9 @@ fn detailed_terminal_diagnostics_survive_runtime_tick_failure_and_are_readable_b
         let digest = observation_digest(&runtime.observe()).unwrap();
         let mut changed = d.clone();
         changed.code = "caller mutation".into();
-        assert_eq!(runtime.spatial_diagnostic().unwrap(), d);
+        assert_eq!(runtime.spatial().last_diagnostic().unwrap(), d);
         assert_eq!(observation_digest(&runtime.observe()).unwrap(), digest);
-        assert_eq!(runtime.spatial_report()["tickets"], 0);
+        assert_eq!(runtime.spatial().report()["tickets"], 0);
     }
 }
 

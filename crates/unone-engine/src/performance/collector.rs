@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct FrameSample {
+struct FrameSample {
     frame: u64,
     timing: FrameTiming,
 }
@@ -34,8 +34,8 @@ impl SlowFrame {
 /// grow its profiling allocation once the window is full.
 #[derive(Debug)]
 pub(crate) struct PerformanceCollector {
-    pub(super) samples: VecDeque<FrameSample>,
-    pub(super) frame_count: u64,
+    samples: VecDeque<FrameSample>,
+    frame_count: u64,
     total: Duration,
     script: Duration,
     physics: Duration,
@@ -111,6 +111,12 @@ impl PerformanceCollector {
             }
             self.samples.push_back(sample);
         }
+    }
+
+    /// Frames the bounded window holds.
+    #[cfg(test)]
+    pub(super) fn window_len(&self) -> usize {
+        self.samples.len()
     }
 
     pub(crate) fn report(&self, counts: FrameCounts, luau_memory_bytes: usize, frame_budget: Duration) -> PerformanceReport {

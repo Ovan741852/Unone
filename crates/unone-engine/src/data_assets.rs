@@ -39,9 +39,9 @@ fn is_false(value: &bool) -> bool {
 pub(crate) struct DataAssets {
     decls: BTreeMap<String, DataAssetDecl>,
     bytes: HashMap<String, Vec<u8>>,
-    pub(crate) deferred: deferred::DeferredAssets,
-    pub(crate) reader: deferred::DataReader,
-    pub(crate) last_receipts: Vec<DataAssetReceipt>,
+    deferred: deferred::DeferredAssets,
+    reader: deferred::DataReader,
+    last_receipts: Vec<DataAssetReceipt>,
 }
 
 impl DataAssets {
@@ -86,6 +86,25 @@ impl DataAssets {
             ));
         }
         Ok(assets)
+    }
+
+    /// The assets the game asks for while it runs.
+    pub(crate) fn on_demand(&self) -> &deferred::DeferredAssets {
+        &self.deferred
+    }
+
+    pub(crate) fn on_demand_mut(&mut self) -> &mut deferred::DeferredAssets {
+        &mut self.deferred
+    }
+
+    /// Where a native host reads an asset the game asked for, by its declared source.
+    pub(crate) fn set_reader(&mut self, read: impl FnMut(&str) -> Result<Vec<u8>, String> + 'static) {
+        self.reader = deferred::DataReader(Some(Box::new(read)));
+    }
+
+    /// What the last tick was given, when anything is read on demand.
+    pub(crate) fn last_receipts(&self) -> Option<&[DataAssetReceipt]> {
+        (!self.deferred.is_empty()).then_some(self.last_receipts.as_slice())
     }
 
     pub(crate) fn decl(&self, id: &str) -> Option<&DataAssetDecl> {

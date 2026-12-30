@@ -136,8 +136,8 @@ pub(super) fn effect_tables_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
 
 impl Programs {
     pub(super) fn new(gpu: &Gpu, texture_layout: &wgpu::BindGroupLayout, tables: &wgpu::BindGroupLayout, samples: u32) -> Self {
-        let device = &gpu.device;
-        let builder = Builder::new(device, gpu.programs.clone(), gpu.scene_format, texture_layout, tables, samples);
+        let device = gpu.device();
+        let builder = Builder::new(device, gpu.programs().clone(), gpu.scene_format(), texture_layout, tables, samples);
         let [frame_layout, draw_layout, _] = &builder.groups;
         let frames = std::array::from_fn(|_| {
             let frame = device.create_buffer(&wgpu::BufferDescriptor {
@@ -176,7 +176,7 @@ impl Programs {
             let Some(camera) = camera else { continue };
             let mut frame = camera.to_vec();
             frame.extend([0., 0., width, height, s.time_seconds as f32, s.frame as f32, 0., 0.]);
-            gpu.queue.write_buffer(buffer, 0, bytemuck::cast_slice(&frame));
+            gpu.queue().write_buffer(buffer, 0, bytemuck::cast_slice(&frame));
         }
     }
 
@@ -200,22 +200,22 @@ impl Programs {
         }
         let needed = self.blocks.len() as u64 + DRAW_WINDOW;
         if self.draws.as_ref().is_none_or(|(buffer, _)| buffer.size() < needed) {
-            let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some("native-shader-draws"),
                 size: needed.next_power_of_two(),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let window = wgpu::BufferBinding { buffer: &buffer, offset: 0, size: wgpu::BufferSize::new(DRAW_WINDOW) };
-            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("native-shader-draws"),
                 layout: &self.draw_layout,
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(window) }],
             });
             self.draws = Some((buffer, group));
         }
-        gpu.queue.write_buffer(&self.draws.as_ref().expect("made above").0, 0, &self.blocks);
-        stats.uploaded += self.blocks.len() as u64;
+        gpu.queue().write_buffer(&self.draws.as_ref().expect("made above").0, 0, &self.blocks);
+        stats.upload(self.blocks.len() as u64);
         self.uploaded.clone_from(&self.blocks);
     }
 
@@ -503,15 +503,15 @@ impl Retained {
             return;
         }
         if self.0.as_ref().is_none_or(|buffer| buffer.size() < bytes.len() as u64) {
-            self.0 = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            self.0 = Some(gpu.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some("native-shader-vertices"),
                 size: bytes.len().next_power_of_two() as u64,
                 usage: usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
         }
-        gpu.queue.write_buffer(self.0.as_ref().expect("made above"), 0, bytes);
-        stats.uploaded += bytes.len() as u64;
+        gpu.queue().write_buffer(self.0.as_ref().expect("made above"), 0, bytes);
+        stats.upload(bytes.len() as u64);
     }
 
     pub(super) fn get(&self) -> &wgpu::Buffer {

@@ -142,7 +142,7 @@ return Game
         runtime.semantic_observations()["surface"].as_array().unwrap().iter().map(|path| path.as_str().unwrap().to_string()).collect();
     let registered: BTreeMap<String, Kind> = runtime
         .script
-        .lua
+        .lua()
         .app_data_ref::<Registered>()
         .expect("build_api records registrations in tests")
         .0

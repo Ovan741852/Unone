@@ -16,19 +16,19 @@ pub(super) struct ParticleOverlay {
 
 impl ParticleOverlay {
     pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: std::sync::Arc<wgpu::BindGroup>) -> Self {
-        let camera = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let camera = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-particle-overlay-stage"),
             size: 64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let camera_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let camera_group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("native-particle-overlay-stage"),
             layout: camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera.as_entire_binding() }],
         });
         let target = PassTarget { samples: 1, depth: false, flat: false };
-        Self { particles: Particles::new(&gpu.device, gpu.config.format, camera_layout, texture_layout, white, target), camera, camera_group }
+        Self { particles: Particles::new(gpu.device(), gpu.format(), camera_layout, texture_layout, white, target), camera, camera_group }
     }
 
     /// Takes the frame's particles over the UI. Returns the bytes uploaded.
@@ -47,9 +47,9 @@ impl ParticleOverlay {
             .filter_map(|batch| batch.texture.as_deref())
             .filter_map(|id| Some((id.to_owned(), textures.sampled(gpu, Some(id), SMOOTH)?)))
             .collect();
-        self.particles.upload(&gpu.device, &gpu.queue, &data, batches, images);
-        gpu.queue.write_buffer(&self.camera, 0, bytemuck::cast_slice(&stage_camera(gpu.aspect())));
-        self.particles.uploaded as u64
+        self.particles.upload(gpu.device(), gpu.queue(), &data, batches, images);
+        gpu.queue().write_buffer(&self.camera, 0, bytemuck::cast_slice(&stage_camera(gpu.aspect())));
+        self.particles.uploaded()
     }
 
     /// Draws over what `view` holds. Returns the draw calls, 0 when there is nothing to draw.

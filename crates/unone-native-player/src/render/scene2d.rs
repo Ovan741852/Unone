@@ -70,7 +70,7 @@ pub(super) struct Scene2d {
 impl Scene2d {
     /// `samples` is the world pass's MSAA sample count.
     pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: std::sync::Arc<wgpu::BindGroup>, samples: u32) -> Self {
-        let tables = effect_tables_layout(&gpu.device);
+        let tables = effect_tables_layout(gpu.device());
         Self {
             sprites: Sprites2d::new(gpu, camera_layout, texture_layout, samples),
             meshes: Meshes2d::default(),
@@ -99,7 +99,7 @@ impl Scene2d {
 
     /// Whether small copies of meshes are drawn simpler.
     pub(super) fn set_levels(&mut self, enabled: bool) {
-        self.meshes.levels = enabled;
+        self.meshes.set_levels(enabled);
     }
 
     /// Lay out this frame's items and upload what changed.
@@ -229,7 +229,7 @@ fn sprite_draw(run: &Run, s: &WorldSnapshot, is_2d: bool, programs: &mut Program
             Some((pipeline, programs.block(draw, Some(definition), |name| own.and_then(|own| own.get(name)))))
         }
     };
-    Ok(SpriteDraw { asset: run.asset.clone(), sprites: run.start..run.start + run.count, material })
+    Ok(SpriteDraw::new(run.asset.clone(), run.start..run.start + run.count, material))
 }
 
 /// How sprites with a shader material are drawn.
@@ -255,7 +255,7 @@ mod tests {
     use super::*;
 
     fn sprites(asset: &str, sprites: std::ops::Range<u32>) -> Item {
-        Item::Sprites(SpriteDraw { asset: asset.into(), sprites, material: None })
+        Item::Sprites(SpriteDraw::new(asset.into(), sprites, None))
     }
 
     #[test]
@@ -263,7 +263,7 @@ mod tests {
         let mut items = vec![sprites("a", 0..2), sprites("a", 2..3), sprites("b", 3..4), sprites("a", 4..5)];
         join_sprites(&mut items);
         let ranges = items.iter().map(|item| match item {
-            Item::Sprites(draw) => draw.sprites.clone(),
+            Item::Sprites(draw) => draw.sprites(),
             _ => unreachable!(),
         });
         assert_eq!(ranges.collect::<Vec<_>>(), [0..3, 3..4, 4..5]);

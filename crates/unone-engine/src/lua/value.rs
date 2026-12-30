@@ -10,14 +10,33 @@ pub(crate) const MAX_OBSERVATION_DEPTH: usize = 64;
 // a full documented spatial result while bounding work at this shared boundary.
 const MAX_SERIALIZED_NODES: usize = 1_048_576;
 
+/// How much more one conversion may produce, and the tables it is inside of.
 pub(crate) struct ConversionBudget {
-    pub(crate) remaining: usize,
-    pub(crate) ancestors: Vec<usize>,
+    remaining: usize,
+    ancestors: Vec<usize>,
 }
 
 impl ConversionBudget {
     pub(crate) fn new() -> Self {
         Self { remaining: MAX_SERIALIZED_NODES, ancestors: Vec::new() }
+    }
+
+    /// Goes into a table; `leave` comes back out.
+    pub(crate) fn enter(&mut self, table: usize) {
+        self.ancestors.push(table);
+    }
+
+    pub(crate) fn leave(&mut self) {
+        self.ancestors.pop();
+    }
+
+    /// Whether the conversion is inside this table: meeting it again is a cycle.
+    pub(crate) fn is_inside(&self, table: usize) -> bool {
+        self.ancestors.contains(&table)
+    }
+
+    pub(crate) fn remaining(&self) -> usize {
+        self.remaining
     }
 
     pub(crate) fn consume_reused(&mut self, nodes: usize) -> Result<(), String> {
@@ -110,8 +129,6 @@ pub(crate) fn lua_value_to_json(value: Value) -> Result<serde_json::Value, Strin
 #[derive(Default)]
 pub(crate) struct UiConversionCache {
     entries: std::collections::HashMap<usize, CachedSubtree>,
-    pub(crate) reused: u64,
-    pub(crate) converted: u64,
 }
 struct CachedSubtree {
     _table: Table,
@@ -125,27 +142,26 @@ pub(crate) struct UiConversionFrame<'a> {
     next: std::collections::HashMap<usize, CachedSubtree>,
     // Set when a mutable table is met, so no ancestor of it is cached.
     pub(crate) thawed: bool,
-    reused: u64,
-    converted: u64,
+}
+
+impl UiConversionFrame<'_> {
+    /// What a frozen table converted to before, in this publication or the last.
+    fn known(&mut self, table: usize) -> Option<&CachedSubtree> {
+        if let Some(entry) = self.previous.remove(&table) {
+            self.next.insert(table, entry);
+        }
+        self.next.get(&table)
+    }
 }
 
 impl UiConversionCache {
     /// Runs `convert` over this cache; what it converted is kept only when it
     /// succeeds.
     pub(crate) fn convert<T, E>(&mut self, convert: impl FnOnce(&mut UiConversionFrame<'_>) -> Result<T, E>) -> Result<T, E> {
-        let mut frame = UiConversionFrame {
-            previous: &mut self.entries,
-            next: std::collections::HashMap::new(),
-            thawed: false,
-            reused: 0,
-            converted: 0,
-        };
+        let mut frame = UiConversionFrame { previous: &mut self.entries, next: std::collections::HashMap::new(), thawed: false };
         let result = convert(&mut frame);
         if result.is_ok() {
-            let UiConversionFrame { next, reused, converted, .. } = frame;
-            self.entries = next;
-            self.reused += reused;
-            self.converted += converted;
+            self.entries = frame.next;
         }
         result
     }
@@ -232,37 +248,28 @@ fn cached_table_to_json(
     mut ui: Option<&mut UiConversionFrame>,
 ) -> Result<serde_json::Value, String> {
     let identity = table.to_pointer() as usize;
-    if budget.ancestors.contains(&identity) {
+    if budget.is_inside(identity) {
         return Err("observation value contains a table cycle".into());
     }
     let frozen = table.is_readonly();
     if let Some(frame) = ui.as_deref_mut() {
         if !frozen {
             frame.thawed = true;
-        } else if let Some(entry) = frame.next.get(&identity) {
-            // The same frozen subtree reached twice in one publication.
+        } else if let Some(entry) = frame.known(identity) {
             budget.consume_reused(entry.nodes - 1)?;
-            frame.reused += 1;
             return Ok(entry.value.clone());
-        } else if let Some(entry) = frame.previous.remove(&identity) {
-            budget.consume_reused(entry.nodes - 1)?;
-            frame.reused += 1;
-            let value = entry.value.clone();
-            frame.next.insert(identity, entry);
-            return Ok(value);
         }
     }
     // This table's own node was consumed above; count its descendants.
     let before = budget.remaining;
     let outer_thawed = ui.as_deref_mut().map(|frame| std::mem::replace(&mut frame.thawed, false));
-    budget.ancestors.push(identity);
+    budget.enter(identity);
     let result = table_to_json(table.clone(), depth, observation, arrays, budget, ui.as_deref_mut());
-    budget.ancestors.pop();
+    budget.leave();
     if let (Some(frame), Some(outer)) = (ui, outer_thawed) {
         let subtree_thawed = frame.thawed;
         frame.thawed = outer || subtree_thawed;
         if let Ok(value) = &result {
-            frame.converted += 1;
             let nodes = before - budget.remaining + 1;
             if frozen && !subtree_thawed && nodes >= MIN_CACHED_NODES {
                 frame.next.insert(identity, CachedSubtree { _table: table, value: value.clone(), nodes });
@@ -511,11 +518,13 @@ mod tests {
         let mut cache = UiConversionCache::default();
         let first = ui_value_to_json(root(None), &mut cache).unwrap();
         assert_eq!(first, lua_value_to_json(root(None)).unwrap());
-        assert_eq!(cache.reused, 0);
         assert_eq!(cache.entries.len(), 1, "only the deeply frozen node is cached");
         live.raw_set("x", 9).unwrap();
-        let second = ui_value_to_json(root(None), &mut cache).unwrap();
-        assert_eq!(cache.reused, 1, "the frozen node is reused");
+        // Another value in the cache would show in the next conversion, so the frozen node is taken from it.
+        cache.entries.values_mut().for_each(|entry| entry.value["cached"] = true.into());
+        let mut second = ui_value_to_json(root(None), &mut cache).unwrap();
+        assert_eq!(second["children"][0].as_object_mut().unwrap().remove("cached"), Some(true.into()), "the frozen node is reused");
+        cache.entries.values_mut().for_each(|entry| drop(entry.value.as_object_mut().unwrap().remove("cached")));
         assert_eq!(second["children"][0], first["children"][0]);
         assert_eq!(second["children"][1]["rect"]["x"], serde_json::json!(9), "a mutable descendant is converted again");
         // A publication that no longer reaches a cached subtree drops it.

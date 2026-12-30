@@ -237,11 +237,12 @@ pub use project::{
 pub use project::{AspectMode, DisplayConfig, PixelUnit};
 pub use project::{HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, valid_host_data_channel};
 pub use runtime::{
-    CheckReport, Checkpoint, EngineRuntime, MAX_SCRIPT_MODULES, RunReport, ScriptModuleSources, SourceProject, SpatialTask, TestCaseReport,
-    TestFailure, TestSuiteReport, TypeCheckReport, encode_observation, observation_digest,
+    CheckReport, Checkpoint, DataHost, EngineRuntime, HostTimeReading, JobsHost, MAX_SCRIPT_MODULES, RunReport, ScriptModuleSources,
+    SourceProject, SpatialHost, SpatialTask, TestCaseReport, TestFailure, TestSuiteReport, TypeCheckReport, encode_observation,
+    observation_digest,
 };
 #[cfg(feature = "dev-tools")]
-pub use runtime::{SelectedTest, TestSelection, read_script_modules, test_suite_diagnostics};
+pub use runtime::{ReplayAdapter, SelectedTest, TestSelection, read_script_modules, test_suite_diagnostics};
 pub use scene::{
     AnimationData, Camera2DData, Camera3DData, CameraHandedness, CameraRect, Mesh3DData, PhysicsSettings, RigidBody2DData, RigidBodyType,
     SceneFile, SpriteAnimationData, SpriteData, SpriteSheet, parse_scene_fragment,
@@ -257,6 +258,8 @@ pub use ui::{
     UiSliderAxis, UiSliderDrag, UiStyle, UiTextAlign, UiTextOverflow, UiTextShadow, UiTextWrap, UiTree, UiUsage, UiVerticalAlign,
     ui_contract,
 };
+#[cfg(feature = "dev-tools")]
+pub use ui_preview_fixture::load_ui_preview;
 pub use values::{MAX_PRESENTATION_INTEGER, Transform2DData, Transform3DData, Vec2, Vec3};
 #[cfg(feature = "dev-tools")]
 pub use verify::{DEFAULT_VERIFY_STEPS, StepStatus, VERIFY_STEPS, VerifyReport, VerifyStep, check_layouts, verify};

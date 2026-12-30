@@ -46,6 +46,13 @@ pub(crate) struct Settings {
     pub(crate) host_safe_area: Option<[f64; 4]>,
 }
 
+impl Settings {
+    /// The first window's size: the one asked for, else 1280 x 720.
+    pub(crate) fn window_size(&self) -> [u32; 2] {
+        [self.width.unwrap_or(1280), self.height.unwrap_or(720)]
+    }
+}
+
 /// Replay, headless, frame- or time-limited measurement and capture runs. They
 /// keep a fixed seed and the strict error policy, and leave the save alone
 /// unless `--save` names one (save::SaveFile::open).

@@ -45,9 +45,9 @@ fn pending_frame() -> InputFrame {
 fn retryable_spatial_barrier_preserves_physical_and_ui_input_until_success() {
     for retry_same_frame in [false, true] {
         let mut runtime = runtime();
-        runtime.set_spatial_external_backend("test-host".into()).unwrap();
+        runtime.spatial().set_external_backend("test-host".into()).unwrap();
         runtime.tick().unwrap();
-        let task = runtime.drain_spatial_tasks().pop().unwrap();
+        let task = runtime.spatial().drain_tasks().pop().unwrap();
         let frame = pending_frame();
         assert!(runtime.tick_with_input(&frame).unwrap_err().explanation.contains("SPATIAL_PENDING"));
         assert_eq!(runtime.current_frame(), 1);
@@ -55,7 +55,7 @@ fn retryable_spatial_barrier_preserves_physical_and_ui_input_until_success() {
         assert!(runtime.physical_input_report()["last_attempt"].is_null());
         // An empty later host frame is not permission to discard the lease.
         assert!(runtime.tick_with_input(&InputFrame::default()).unwrap_err().explanation.contains("SPATIAL_PENDING"));
-        runtime.complete_spatial_task(task.id, unone_engine::spatial::execute_cpu(&task.batch).unwrap()).unwrap();
+        runtime.spatial().complete(task.id, unone_engine::spatial::execute_cpu(&task.batch).unwrap()).unwrap();
         let snapshot = if retry_same_frame { runtime.tick_with_input(&frame) } else { runtime.tick() }.unwrap();
         assert_eq!(snapshot.physical_input_receipt.unwrap().through_sequence, 1);
         assert_eq!(snapshot.observations["physical"]["epoch"], 3);
@@ -88,7 +88,7 @@ end}
     frame.physical = None;
     frame.actions.insert("Fail".into(), true);
     assert!(runtime.tick_with_input(&frame).unwrap_err().explanation.contains("retry this input"));
-    assert!(runtime.spatial_report()["fault"].is_null());
+    assert!(runtime.spatial().report()["fault"].is_null());
     let retried = runtime.tick_with_input(&InputFrame::default()).unwrap();
     assert_eq!(retried.observations["text"]["phase"], "submit");
     assert_eq!(retried.observations["slider"]["phase"], "end");
@@ -100,9 +100,9 @@ end}
 #[test]
 fn conflicting_pending_input_is_rejected_without_replacing_any_accepted_event() {
     let mut runtime = runtime();
-    runtime.set_spatial_external_backend("test-host".into()).unwrap();
+    runtime.spatial().set_external_backend("test-host".into()).unwrap();
     runtime.tick().unwrap();
-    let task = runtime.drain_spatial_tasks().pop().unwrap();
+    let task = runtime.spatial().drain_tasks().pop().unwrap();
     let frame = pending_frame();
     assert!(runtime.tick_with_input(&frame).is_err());
     let mut replacement = frame.clone();
@@ -111,7 +111,7 @@ fn conflicting_pending_input_is_rejected_without_replacing_any_accepted_event() 
     let mut replacement = InputFrame { physical: frame.physical.clone(), ..Default::default() };
     replacement.physical.as_mut().unwrap().epoch = 7;
     assert!(runtime.tick_with_input(&replacement).unwrap_err().explanation.contains("ALREADY_QUEUED"));
-    runtime.complete_spatial_task(task.id, unone_engine::spatial::execute_cpu(&task.batch).unwrap()).unwrap();
+    runtime.spatial().complete(task.id, unone_engine::spatial::execute_cpu(&task.batch).unwrap()).unwrap();
     let snapshot = runtime.tick().unwrap();
     assert_eq!(snapshot.observations["physical"]["epoch"], 3);
     assert_eq!(snapshot.observations["text"]["text"], "王重陽");

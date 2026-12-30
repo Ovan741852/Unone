@@ -2,7 +2,7 @@
 //! triple-buffered GPU rings, and the level-of-detail split behind them.
 use std::collections::BTreeMap;
 
-use super::{Gpu, Stats};
+use super::{Gpu, Stats, stats::Phase};
 
 /// Bytes of one instance record: position, rotation quaternion and scale,
 /// ten little-endian f32s.
@@ -42,7 +42,7 @@ impl Batches {
         let started = std::time::Instant::now();
         let create = |capacity: usize| {
             std::array::from_fn(|_| {
-                gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                gpu.device().create_buffer(&wgpu::BufferDescriptor {
                     label: Some("native-instance-ring"),
                     size: capacity as u64,
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
@@ -70,8 +70,8 @@ impl Batches {
         if (revision == 0 && b.last_zero != bytes) || (revision != 0 && b.revision != revision) {
             b.slot = (b.slot + 1) % 3;
             if !bytes.is_empty() {
-                gpu.queue.write_buffer(&b.buffers[b.slot], 0, bytes);
-                stats.uploaded += bytes.len() as u64;
+                gpu.queue().write_buffer(&b.buffers[b.slot], 0, bytes);
+                stats.upload(bytes.len() as u64);
             }
             if revision == 0 {
                 b.last_zero.clear();
@@ -81,7 +81,7 @@ impl Batches {
         }
         b.count = (bytes.len() / RECORD_BYTES) as u32;
         b.asset = asset.into();
-        stats.upload_ms += started.elapsed().as_secs_f64() * 1000.;
+        stats.ran_again(Phase::InstanceUpload, started);
         b
     }
 
@@ -109,14 +109,23 @@ pub(super) struct LodCache {
     asset: String,
     view: Option<crate::lod::View>,
     /// Records by level, nearest first.
-    pub(super) parts: Vec<Vec<u8>>,
+    parts: Vec<Vec<u8>>,
     /// Bumped by each split: the revision its batches upload with.
-    pub(super) generation: u64,
+    generation: u64,
 }
 
 impl LodCache {
     pub(super) fn new() -> Self {
         Self { revision: 0, asset: String::new(), view: None, parts: Vec::new(), generation: 1 }
+    }
+
+    /// Records by level, nearest first.
+    pub(super) fn levels(&self) -> impl Iterator<Item = &Vec<u8>> {
+        self.parts.iter()
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub(super) fn stale(&self, revision: u64, asset: &str, view: crate::lod::View) -> bool {

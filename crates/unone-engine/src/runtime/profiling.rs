@@ -1,6 +1,17 @@
 //! Development-only, bounded VM-safe-point sampling. Never exposes time to Lua.
-use super::*;
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use mlua::Lua;
+use serde::Serialize;
+
+#[cfg(feature = "phase-profile")]
+pub(super) mod phases;
+pub(super) mod vm_metrics;
 
 /// Distinct functions a window registers. A large game runs thousands; past
 /// this, samples and allocation that need a new function are dropped.
@@ -11,17 +22,17 @@ const DEPTH: usize = 32;
 
 #[derive(Default)]
 pub(super) struct Profile {
-    pub id: u64,
-    pub active: bool,
-    pub first_frame: u64,
-    pub last_frame: u64,
-    pub sampling: bool,
-    pub sampling_suspended: bool,
-    pub samples: u64,
-    pub dropped: u64,
-    pub truncated: u64,
-    pub functions: BTreeMap<String, FunctionSamples>,
-    pub stacks: BTreeMap<Vec<String>, u64>,
+    id: u64,
+    active: bool,
+    first_frame: u64,
+    last_frame: u64,
+    sampling: bool,
+    sampling_suspended: bool,
+    samples: u64,
+    dropped: u64,
+    truncated: u64,
+    functions: BTreeMap<String, FunctionSamples>,
+    stacks: BTreeMap<Vec<String>, u64>,
     /// Luau allocation growth credited to the stack that was running when it
     /// happened, leaf first; filled only while sampling.
     allocation_stacks: BTreeMap<Vec<String>, AllocationStack>,
@@ -31,11 +42,11 @@ pub(super) struct Profile {
     callbacks: usize,
     last_sample: Option<Instant>,
     hooks: u64,
-    vm_frames: std::collections::VecDeque<super::vm_metrics::Frame>,
-    vm_total: super::vm_metrics::Frame,
+    vm_frames: std::collections::VecDeque<vm_metrics::Frame>,
+    vm_total: vm_metrics::Frame,
     vm_ticks: u64,
     #[cfg(feature = "phase-profile")]
-    pub(super) phases: super::phase_profile::Profile,
+    phases: phases::Phases,
 }
 #[derive(Default, Serialize)]
 pub(super) struct FunctionSamples {
@@ -66,8 +77,21 @@ struct Allocation {
     unlisted_stack_bytes: u64,
 }
 impl Profile {
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// Whether `frame` counts: always before the first window, and inside the
+    /// one that is open.
+    pub fn includes(&mut self, frame: u64) -> bool {
+        if self.active {
+            self.last_frame = frame;
+        }
+        self.id == 0 || self.active
+    }
+
     #[cfg(not(feature = "phase-profile"))]
-    pub fn record_vm(&mut self, frame: super::vm_metrics::Frame) {
+    pub fn record_vm(&mut self, frame: vm_metrics::Frame) {
         self.vm_ticks += 1;
         self.vm_total.allocation_growth_bytes = self.vm_total.allocation_growth_bytes.saturating_add(frame.allocation_growth_bytes);
         self.vm_total.allocation_growth_events = self.vm_total.allocation_growth_events.saturating_add(frame.allocation_growth_events);
@@ -164,12 +188,45 @@ pub(super) fn start(lua: &Lua, frame: u64, sampling: bool) {
     }
     #[cfg(not(feature = "phase-profile"))]
     {
-        shared.borrow_mut().callbacks = super::vm_metrics::callbacks_of(lua);
+        shared.borrow_mut().callbacks = vm_metrics::callbacks_of(lua);
     }
     lua.set_interrupt(move |lua| {
         sample(lua, &mut shared.borrow_mut());
         Ok(mlua::VmState::Continue)
     });
+}
+
+/// Closes the window; what it measured stays readable.
+pub(super) fn stop(lua: &Lua) {
+    lua.remove_interrupt();
+    state(lua).borrow_mut().active = false;
+}
+
+/// Leaves what runs until the guard drops out of the function samples, without
+/// touching the VM interrupt slot that the profiler and GC hooks share.
+#[cfg(feature = "dev-tools")]
+pub(super) fn pause_sampling(lua: &Lua) -> SamplingPause {
+    let profile = state(lua);
+    let was_paused = std::mem::replace(&mut profile.borrow_mut().sampling_suspended, true);
+    SamplingPause { profile, was_paused }
+}
+
+#[cfg(feature = "dev-tools")]
+pub(super) struct SamplingPause {
+    profile: Rc<RefCell<Profile>>,
+    was_paused: bool,
+}
+
+#[cfg(feature = "dev-tools")]
+impl Drop for SamplingPause {
+    fn drop(&mut self) {
+        self.profile.borrow_mut().sampling_suspended = self.was_paused;
+    }
+}
+
+#[cfg(all(test, feature = "dev-tools", not(feature = "phase-profile")))]
+pub(super) fn sampling_is_paused(lua: &Lua) -> bool {
+    state(lua).borrow().sampling_suspended
 }
 
 /// One VM safe point: every 64th checks the clock, and at most one a
@@ -204,7 +261,7 @@ fn sample(lua: &Lua, p: &mut Profile) {
     }
     p.samples += 1;
     p.functions.get_mut(&stack[0]).unwrap().self_samples += 1;
-    for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
+    for key in stack.iter().collect::<BTreeSet<_>>() {
         p.functions.get_mut(key).unwrap().inclusive_samples += 1;
     }
     *p.stacks.entry(stack).or_default() += 1;
@@ -216,7 +273,7 @@ fn sample(lua: &Lua, p: &mut Profile) {
 /// engine calls it made returned to it (their tables, strings and buffers).
 #[cfg(not(feature = "phase-profile"))]
 fn attribute_allocation(lua: &Lua, p: &mut Profile) {
-    let (bytes, allocations) = super::vm_metrics::take_pending(p.callbacks);
+    let (bytes, allocations) = vm_metrics::take_pending(p.callbacks);
     if bytes == 0 {
         return;
     }
@@ -238,7 +295,7 @@ fn attribute_allocation(lua: &Lua, p: &mut Profile) {
     let leaf = p.functions.get_mut(&stack[0]).unwrap();
     leaf.allocated_bytes += bytes;
     leaf.allocations += allocations;
-    for key in stack.iter().collect::<std::collections::BTreeSet<_>>() {
+    for key in stack.iter().collect::<BTreeSet<_>>() {
         p.functions.get_mut(key).unwrap().inclusive_allocated_bytes += bytes;
     }
     if !p.allocation_stacks.contains_key(&stack) && p.allocation_stacks.len() >= ALLOCATION_STACKS {
@@ -279,7 +336,7 @@ fn running_stack(lua: &Lua, p: &mut Profile) -> Option<(Vec<String>, bool)> {
 
 #[cfg(all(test, not(feature = "phase-profile")))]
 mod tests {
-    use super::*;
+    use super::super::{EngineRuntime, PreviewRequest, observation_digest};
     fn runtime() -> EngineRuntime {
         EngineRuntime::load_source(
             "profile",

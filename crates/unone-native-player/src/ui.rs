@@ -1,5 +1,6 @@
 //! Host-owned UI raster surface and input routing; no game-specific actions.
-mod images;
+mod catalog;
+mod fonts;
 mod input;
 mod kept_batches;
 mod pictures;
@@ -79,7 +80,7 @@ mod tests {
     /// A rasterizer over the installed fonts, or none on a host without fonts.
     fn installed_font_raster() -> Option<Rasterizer> {
         let raster = Rasterizer::new(&empty_package(serde_json::json!({}))).unwrap();
-        let found = raster.options.fontdb.faces().next().is_some();
+        let found = !raster.fonts().is_empty();
         if !found {
             eprintln!("native text pixel fixture requires an installed font");
         }
@@ -180,11 +181,11 @@ mod tests {
         package.files.insert("content/fonts/body.ttf".into(), bytes);
         let raster = Rasterizer::new(&package).unwrap();
         assert_eq!(
-            raster.family, "FixtureFont",
+            raster.fonts().family(), "FixtureFont",
             "first catalog family is the shared default"
         );
         assert!(
-            raster.options.fontdb.faces().any(|f| f
+            raster.fonts().options().fontdb.faces().any(|f| f
                 .families
                 .iter()
                 .any(|(name, _)| name == "FixtureFont")
@@ -228,7 +229,7 @@ mod tests {
             top.1 < bottom.1,
             "vertical alignment changes position without resizing text"
         );
-        let measure = |text: &str| measure_text(&raster.options, text, "FixtureFont", 16., 600, 0.);
+        let measure = |text: &str| measure_text(raster.fonts().options(), text, "FixtureFont", 16., 600, 0.);
         assert!(measure("Wide text").unwrap() > measure("text").unwrap());
         let mut measure = measure;
         assert!(
@@ -406,7 +407,7 @@ mod tests {
         for x in [24, 40, 56] {
             assert!(pixel(x)[2] > 225 && pixel(x)[0] < 30 && pixel(x)[3] == 255, "{:?}", pixel(x));
         }
-        assert_eq!(raster.image_sizes["asset://photo"], (32., 16.));
+        assert_eq!(raster.catalog().size("asset://photo"), Some((32., 16.)));
         tree["children"][0]["asset"] = serde_json::json!("asset://broken");
         let error = raster.rasterize_tree(&UiTree::from_json(tree).unwrap(), 64, 16).unwrap_err();
         assert!(error.contains("asset://broken"), "{error}");
@@ -429,7 +430,7 @@ mod tests {
         let pixel = |x: usize| &surface[(8 * 64 + x) * 4..][..4];
         assert!(pixel(8)[0] > 240 && pixel(8)[2] < 10 && pixel(8)[3] == 255, "{:?}", pixel(8));
         assert_eq!(pixel(56)[3], 0);
-        assert_eq!(raster.image_sizes["asset://card"], (32., 16.));
+        assert_eq!(raster.catalog().size("asset://card"), Some((32., 16.)));
     }
 
     #[test]
@@ -472,7 +473,7 @@ mod tests {
             "<svg><image href='data:image/svg+xml;base64,AAA'/></svg>",
         ] {
             assert!(
-                validate_svg(source.as_bytes(), &raster.options).is_err(),
+                validate_svg(source.as_bytes(), raster.fonts().options()).is_err(),
                 "{source}"
             );
         }
@@ -511,7 +512,7 @@ mod tests {
             surface
                 .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
-            assert!(surface.upload_bytes > 0);
+            assert!(surface.upload_bytes() > 0);
             let size = wgpu::Extent3d {
                 width: 512,
                 height: 256,
@@ -606,7 +607,7 @@ mod tests {
             surface
                 .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
-            assert_eq!(surface.upload_bytes, 0);
+            assert_eq!(surface.upload_bytes(), 0);
         });
     }
 }

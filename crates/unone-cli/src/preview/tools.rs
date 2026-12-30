@@ -25,7 +25,7 @@ pub struct Pending {
 pub struct NativeTools {
     pending: mpsc::Receiver<Pending>,
     running: Arc<AtomicBool>,
-    pub state: State,
+    state: State,
 }
 impl Drop for NativeTools {
     fn drop(&mut self) {
@@ -54,6 +54,10 @@ impl NativeTools {
             }
         });
         Ok(Self { pending, running, state: State::default() })
+    }
+    /// What the panel asked of the game.
+    pub fn state(&mut self) -> &mut State {
+        &mut self.state
     }
     pub fn drain(
         &mut self,

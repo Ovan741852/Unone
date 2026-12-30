@@ -41,7 +41,7 @@ pub unsafe extern "C" fn unone_web_developer_request(pointer: *const u8, length:
                             *p = PublicationProfile::window(value["window"]["id"].as_u64().unwrap_or(0));
                         }
                         if stop_profile || value["window"]["active"] == false {
-                            p.active = false;
+                            p.stop();
                         }
                         value["publication"] = p.report();
                     });
@@ -71,9 +71,9 @@ pub unsafe extern "C" fn unone_web_jobs_binary(pointer: *const u8, length: usize
     }
     let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
     let result = if mode == 1 {
-        EngineRuntime::execute_job_binary(bytes)
+        unone_engine::JobsHost::execute_binary(bytes)
     } else {
-        RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs_binary_request(bytes))
+        RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs().binary_request(bytes))
     };
     match result {
         Ok(bytes) => {
@@ -101,9 +101,9 @@ pub unsafe extern "C" fn unone_web_jobs_request(pointer: *const u8, length: usiz
             serde_json::from_slice(unsafe { std::slice::from_raw_parts(pointer, length) }).map_err(|e| e.to_string())?;
         if value["kind"] == "execute" {
             value.as_object_mut().ok_or("JOB_HOST_PAYLOAD_INVALID")?.remove("kind");
-            EngineRuntime::execute_job_host(value)
+            unone_engine::JobsHost::execute(value)
         } else {
-            RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs_host_request(value))
+            RUNTIME.with(|r| r.borrow_mut().as_mut().ok_or_else(|| "RUNTIME_NOT_LOADED".to_string())?.jobs().request(value))
         }
     })();
     reply(result)
@@ -213,10 +213,10 @@ pub unsafe extern "C" fn unone_web_host_time_request(pointer: *const u8, length:
     let result = (|| -> Result<serde_json::Value, String> {
         let request: Request = owned_request(pointer, length, 1024).map_err(|error| invalid("HOST_TIME_REQUEST_INVALID", error))?;
         with_runtime(|runtime| match request {
-            Request::Report => Ok(runtime.host_time_report()),
-            Request::Tape => serde_json::to_value(runtime.host_time_tape()).map_err(|e| e.to_string()),
+            Request::Report => Ok(runtime.host_time().report()),
+            Request::Tape => serde_json::to_value(runtime.host_time().tape()).map_err(|e| e.to_string()),
             Request::Complete => {
-                runtime.host_time_replay_complete()?;
+                runtime.host_time().replay_complete()?;
                 Ok(serde_json::json!({"complete":true}))
             }
         })
@@ -260,19 +260,19 @@ pub unsafe extern "C" fn unone_web_spatial_request(pointer: *const u8, length: u
                     if backend != "webgpu" {
                         return Err("SPATIAL_BACKEND_INVALID".into());
                     }
-                    runtime.set_spatial_external_backend(backend)?;
-                    Ok(runtime.spatial_report())
+                    runtime.spatial().set_external_backend(backend)?;
+                    Ok(runtime.spatial().report())
                 }
-                Request::Drain => serde_json::to_value(runtime.drain_spatial_tasks()).map_err(|e| e.to_string()),
+                Request::Drain => serde_json::to_value(runtime.spatial().drain_tasks()).map_err(|e| e.to_string()),
                 Request::Complete { id, result, profile } => {
-                    runtime.complete_spatial_task_with_profile(id, result, profile.map(|profile| *profile))?;
+                    runtime.spatial().complete_with_profile(id, result, profile.map(|profile| *profile))?;
                     Ok(serde_json::Value::Null)
                 }
-                Request::Report => Ok(runtime.spatial_report()),
-                Request::Profile => Ok(runtime.spatial_profile()),
-                Request::Diagnostic => serde_json::to_value(runtime.spatial_diagnostic()).map_err(|e| e.to_string()),
+                Request::Report => Ok(runtime.spatial().report()),
+                Request::Profile => Ok(runtime.spatial().profile()),
+                Request::Diagnostic => serde_json::to_value(runtime.spatial().last_diagnostic()).map_err(|e| e.to_string()),
                 Request::Fault { message } => {
-                    runtime.fail_spatial(message);
+                    runtime.spatial().fail(message);
                     Ok(serde_json::Value::Null)
                 }
             }

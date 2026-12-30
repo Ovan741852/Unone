@@ -2,9 +2,14 @@
 #[derive(Default)]
 pub struct NativeClock {
     units: u128,
-    pub dropped_steps: u64,
+    dropped_steps: u64,
 }
 impl NativeClock {
+    /// Steps given up because the window fell too far behind.
+    pub fn dropped_steps(&self) -> u64 {
+        self.dropped_steps
+    }
+
     pub fn advance(&mut self, elapsed: std::time::Duration, paused: bool) -> u32 {
         if paused {
             self.units = 0;
@@ -33,7 +38,7 @@ mod tests {
                 before = now;
             }
             assert_eq!(ticks, 60);
-            assert_eq!(clock.dropped_steps, 0);
+            assert_eq!(clock.dropped_steps(), 0);
         }
     }
     #[test]
@@ -42,6 +47,6 @@ mod tests {
         assert_eq!(clock.advance(std::time::Duration::from_secs(2), true), 0);
         assert_eq!(clock.advance(std::time::Duration::ZERO, false), 0);
         assert_eq!(clock.advance(std::time::Duration::from_secs(1), false), 5);
-        assert_eq!(clock.dropped_steps, 55);
+        assert_eq!(clock.dropped_steps(), 55);
     }
 }

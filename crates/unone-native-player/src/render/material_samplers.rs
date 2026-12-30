@@ -45,7 +45,7 @@ fn gpu_format(format: DataTextureFormat) -> wgpu::TextureFormat {
 }
 
 fn create(gpu: &Gpu, (width, height, format): (u32, u32, DataTextureFormat)) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
+    gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("native-data-texture"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
@@ -82,13 +82,13 @@ impl MaterialSamplers {
             }
             held.revision = source.revision;
             let row = source.width * source.format.texel_bytes() as u32;
-            gpu.queue.write_texture(
+            gpu.queue().write_texture(
                 held.texture.as_image_copy(),
                 &source.bytes,
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(source.height) },
                 held.texture.size(),
             );
-            stats.uploaded += source.bytes.len() as u64;
+            stats.upload(source.bytes.len() as u64);
         }
     }
 
@@ -110,7 +110,7 @@ impl MaterialSamplers {
             return Ok(group.clone());
         }
         let bottom_first = self.bottom_first.get_or_insert_with(|| {
-            gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            gpu.device().create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("native-data-texture-rows"),
                 usage: wgpu::BufferUsages::COPY_SRC,
                 contents: bytemuck::cast_slice(&[1f32, 0., 0., 0.]),
@@ -173,7 +173,7 @@ pub(super) fn sampler_layout(device: &wgpu::Device, material: &ShaderMaterialDef
 
 /// Each picture's row order is copied out of the buffer made with it.
 fn bind(gpu: &Gpu, material: &ShaderMaterialDefinition, pictures: &[Picture<'_>]) -> Arc<wgpu::BindGroup> {
-    let device = &gpu.device;
+    let device = gpu.device();
     let rows = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("native-sampler-rows"),
         size: 32,
@@ -184,7 +184,7 @@ fn bind(gpu: &Gpu, material: &ShaderMaterialDefinition, pictures: &[Picture<'_>]
     for (i, (_, row)) in pictures.iter().enumerate() {
         encoder.copy_buffer_to_buffer(row, 0, &rows, 4 * i as u64, 4);
     }
-    gpu.queue.submit([encoder.finish()]);
+    gpu.queue().submit([encoder.finish()]);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
     let mut entries = Vec::new();
     for (i, (view, _)) in (0u32..).zip(pictures) {

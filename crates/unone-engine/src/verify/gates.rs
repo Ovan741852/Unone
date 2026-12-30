@@ -52,7 +52,7 @@ pub(super) fn layout_step(project_root: &Path, preview: Option<&UiPreviewSpec>, 
         Ok(sequence) => sequence,
         Err(diagnostic) => return failed("the declared input sequence could not be read", vec![*diagnostic]),
     };
-    let mut runtime = match EngineRuntime::load_ui_preview(project_root, seed, save_fixture) {
+    let mut runtime = match crate::load_ui_preview(project_root, seed, save_fixture) {
         Ok(runtime) => runtime,
         Err(diagnostic) => return failed("the project could not be loaded to draw its screen", vec![*diagnostic]),
     };

@@ -1,125 +1,88 @@
-//! Which executor runs the batches, and taking results back from an
-//! external host.
-use super::*;
+//! Who runs the batches: an executor in this process, or a host that fetches
+//! them and hands the results back.
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
-impl SpatialBatches {
-    pub fn set_executor(&mut self, executor: Box<dyn SpatialExecutor>) -> Result<(), String> {
-        self.can_switch_backend()?;
-        if executor.name().is_empty() || executor.name().len() > 64 {
-            return Err(self.reject(
-                "spatial.setBackend",
-                "SPATIAL_BACKEND_INVALID",
-                "SPATIAL_BACKEND_INVALID",
-                ("after_correction", "Supply a nonempty backend name of at most 64 bytes."),
-                None,
-                None,
-            ));
-        }
-        self.backend = Backend::Local(Rc::new(RefCell::new(executor)));
-        self.profile = Profile::default();
-        Ok(())
+use super::{
+    elapsed_ms,
+    refusal::{Refusal, Stop},
+};
+use crate::spatial::{
+    CpuSpatialExecutor, SpatialBatch, SpatialBatchResult, SpatialExecutionPhases, SpatialExecutionProfile, SpatialExecutor,
+    validate_result_detailed,
+};
+
+/// A hot-reload candidate shares the executor.
+#[derive(Clone)]
+pub(super) enum Backend {
+    Local(Rc<RefCell<Box<dyn SpatialExecutor>>>),
+    External(String),
+}
+
+/// What the local executor returned for one batch, checked against it.
+pub(super) struct Execution {
+    pub result: SpatialBatchResult,
+    pub profile: Option<SpatialExecutionProfile>,
+    pub executor_ms: f64,
+    pub validation_ms: f64,
+}
+
+impl Default for Backend {
+    fn default() -> Self {
+        Self::Local(Rc::new(RefCell::new(Box::new(CpuSpatialExecutor))))
+    }
+}
+
+impl Backend {
+    pub(super) fn local(executor: Box<dyn SpatialExecutor>) -> Result<Self, Refusal> {
+        require_name(executor.name())?;
+        Ok(Self::Local(Rc::new(RefCell::new(executor))))
     }
 
-    pub fn set_external_backend(&mut self, name: String) -> Result<(), String> {
-        self.can_switch_backend()?;
-        if name.is_empty() || name.len() > 64 {
-            return Err(self.reject(
-                "spatial.setBackend",
-                "SPATIAL_BACKEND_INVALID",
-                "SPATIAL_BACKEND_INVALID",
-                ("after_correction", "Supply a nonempty backend name of at most 64 bytes."),
-                None,
-                None,
-            ));
-        }
-        self.backend = Backend::External(name);
-        self.profile = Profile::default();
-        Ok(())
+    pub(super) fn external(name: String) -> Result<Self, Refusal> {
+        require_name(&name)?;
+        Ok(Self::External(name))
     }
 
-    pub(super) fn can_switch_backend(&self) -> Result<(), String> {
-        self.alive("spatial.setBackend", None, None)?;
-        if self.active || !self.tickets.is_empty() {
-            return Err(self.reject(
-                "spatial.setBackend",
-                "SPATIAL_BACKEND_BUSY",
-                "SPATIAL_BACKEND_BUSY",
-                ("after_release", "Take or cancel all tickets and finish the update before changing backends."),
-                None,
-                None,
-            ));
+    pub(super) fn name(&self) -> String {
+        match self {
+            Self::Local(executor) => executor.borrow().name().to_string(),
+            Self::External(name) => name.clone(),
         }
-        Ok(())
     }
 
-    pub fn drain_tasks(&mut self) -> Vec<SpatialTask> {
-        self.outbound
-            .drain(..)
-            .filter_map(|id| {
-                let entry = self.tickets.get_mut(&id)?;
-                entry.drained = true;
-                Some(SpatialTask { id, batch: entry.batch.clone() })
-            })
-            .collect()
+    pub(super) fn is_external(&self) -> bool {
+        matches!(self, Self::External(_))
     }
+}
 
-    pub fn complete(&mut self, id: u64, result: SpatialBatchResult) -> Result<(), String> {
-        self.complete_with_profile(id, result, None)
+fn require_name(name: &str) -> Result<(), Refusal> {
+    if name.is_empty() || name.len() > 64 { Err(Refusal::BackendInvalid) } else { Ok(()) }
+}
+
+/// Runs `batch` and checks the executor's profile and result.
+pub(super) fn execute(executor: &RefCell<Box<dyn SpatialExecutor>>, batch: &SpatialBatch) -> Result<Execution, Stop> {
+    let mut executor = executor.borrow_mut();
+    let started = Instant::now();
+    let returned = executor.execute(batch);
+    let executor_ms = elapsed_ms(started);
+    let measured = executor.take_profile();
+    let result = returned.map_err(Refusal::ExecutorFailed)?;
+    let profile = measured.or_else(|| (executor.name() == "cpu").then(|| cpu_profile(executor_ms)));
+    if let Some(profile) = &profile {
+        profile.validate_detailed().map_err(|issue| Stop::Execution { code: "SPATIAL_PROFILE_INVALID", issue })?;
     }
+    let started = Instant::now();
+    validate_result_detailed(batch, &result).map_err(|issue| Stop::Execution { code: "SPATIAL_RESULT_INVALID", issue })?;
+    Ok(Execution { result, profile, executor_ms, validation_ms: elapsed_ms(started) })
+}
 
-    pub fn complete_with_profile(
-        &mut self,
-        id: u64,
-        result: SpatialBatchResult,
-        profile: Option<SpatialExecutionProfile>,
-    ) -> Result<(), String> {
-        self.alive("spatial.complete", None, Some(id))?;
-        if !matches!(self.backend, Backend::External(_)) || self.active {
-            return Err(self.reject(
-                "spatial.complete",
-                "SPATIAL_COMPLETION_OUTSIDE_HOST_PHASE",
-                "SPATIAL_COMPLETION_OUTSIDE_HOST_PHASE",
-                ("after_correction", "Complete external work after finish and before the next begin."),
-                None,
-                Some(id),
-            ));
-        }
-        let entry = self.tickets.get(&id).ok_or_else(|| {
-            self.reject(
-                "spatial.complete",
-                "SPATIAL_TICKET_UNKNOWN",
-                "SPATIAL_TICKET_UNKNOWN",
-                ("after_correction", "Complete only a drained, live external ticket; discard stale host replies."),
-                None,
-                Some(id),
-            )
-        })?;
-        if !entry.dispatched || !entry.drained || entry.result.is_some() {
-            return Err(self.reject(
-                "spatial.complete",
-                "SPATIAL_COMPLETION_INVALID",
-                "SPATIAL_COMPLETION_INVALID",
-                ("after_correction", "Complete each drained external ticket exactly once."),
-                None,
-                Some(id),
-            ));
-        }
-        if let Some(profile) = &profile {
-            profile
-                .validate_detailed()
-                .map_err(|issue| self.validation_failure("spatial.complete", "SPATIAL_PROFILE_INVALID", issue, false, id))?;
-        }
-        let started = Instant::now();
-        validate_result_detailed(&entry.batch, &result)
-            .map_err(|issue| self.validation_failure("spatial.complete", "SPATIAL_RESULT_INVALID", issue, false, id))?;
-        let result_validation_ms = elapsed_ms(started);
-        let started = Instant::now();
-        let entry = self.tickets.get_mut(&id).expect("validated ticket remains live");
-        entry.result = Some(result);
-        entry.manager_ms.result_validation = result_validation_ms;
-        entry.manager_ms.result_apply = elapsed_ms(started);
-        let executor_ms = profile.as_ref().map_or(0.0, |profile| profile.total_ms);
-        self.record_completion(id, profile, executor_ms);
-        Ok(())
+fn cpu_profile(executor_ms: f64) -> SpatialExecutionProfile {
+    SpatialExecutionProfile {
+        clock: "host_monotonic".into(),
+        total_ms: executor_ms,
+        phases_ms: SpatialExecutionPhases { cpu_execute: Some(executor_ms), ..Default::default() },
+        gpu_kernel_unavailable_reason: Some("CPU backend does not dispatch GPU work".into()),
+        upload_bytes: 0,
+        readback_bytes: 0,
     }
 }

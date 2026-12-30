@@ -1,132 +1,205 @@
-//! Building a runtime: its shared cells, the checks a project's declarations
-//! must pass in this build, the VM with the Engine API, job modules, and the
-//! first load of the script.
+//! Building a runtime. A [`Blueprint`] holds everything one is built from,
+//! read from a project folder or handed over by a host; `build` then checks
+//! what the project declares against this build, makes the shared cells and the
+//! VM, registers the job modules and runs the script's `Game.start`.
 
 #[cfg(feature = "dev-tools")]
 use std::path::Path;
-use std::{cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc};
+use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
 
-#[cfg(feature = "jobs")]
-use super::jobs;
-#[cfg(feature = "preview-tools")]
-use super::preview;
-#[cfg(feature = "dev-tools")]
-use super::timed_startup;
 use super::{
-    ApiState, DeterministicRng, EngineRuntime, InputState, MAX_SCRIPT_MODULES, SaveState, Script, ScriptModules, SourceProject, build_api,
-    script_diagnostic, spatial, sprite_resources, ui_viewport::UiViewportState,
+    EngineRuntime, MAX_SCRIPT_MODULES, SourceProject,
+    cells::{ApiState, Contents},
+    measurements::Measurements,
+    script::Script,
+    script_diagnostic,
+    script_files::ScriptFiles,
+    script_load,
+    script_modules::ScriptModules,
 };
 #[cfg(feature = "dev-tools")]
-use crate::performance::StartupPhase;
+use crate::performance::{StartupPhase, timed};
 use crate::{
+    data_assets::DataAssets,
     diagnostics::Diagnostic,
-    performance::{FrameCounts, PerformanceCollector},
+    performance::StartupCost,
     project::{ProjectConfig, ProjectPaths},
     scene::SceneFile,
     systems::SystemSettings,
     world::World,
 };
 
-impl ApiState {
-    /// The cells of a new runtime, before any script runs. A file-backed
-    /// project (no host-provided source) reads on-demand data from disk.
-    #[allow(clippy::too_many_arguments)]
-    #[cfg_attr(not(feature = "dev-tools"), allow(unused_variables))]
-    fn new(
-        config: &ProjectConfig,
-        paths: &ProjectPaths,
-        world: &Rc<RefCell<World>>,
-        file_backed: bool,
-        seed: u64,
-        beginning: Beginning,
-        data_assets: crate::data_assets::DataAssets,
-        asset_catalog: Vec<crate::AssetCatalogEntry>,
-        error_policy: crate::ErrorPolicy,
-        (image_groups, image_group_host): (crate::ImagePreloadDeclarations, bool),
-    ) -> Result<Self, Box<Diagnostic>> {
-        let errors = Rc::new(RefCell::new(crate::error_policy::ErrorState::new(error_policy)));
-        let data_assets = Rc::new(RefCell::new(data_assets));
-        #[cfg(feature = "dev-tools")]
-        if file_backed && !data_assets.borrow().deferred.is_empty() {
-            read_deferred_data_from(&data_assets, paths.root.clone());
+/// Everything a runtime is built from, once its project was read.
+struct Blueprint {
+    config: ProjectConfig,
+    paths: ProjectPaths,
+    files: ScriptFiles,
+    /// The scene, before the declarations the world acts on.
+    world: World,
+    contents: Contents,
+    /// Sources of the declared job modules, when a host read them.
+    job_sources: Option<BTreeMap<String, String>>,
+    viewport_aspect: Option<f64>,
+    viewport_safe_area: Option<[f64; 4]>,
+    startup: StartupCost,
+}
+
+/// Where a tool begins a project of a folder.
+#[cfg(feature = "dev-tools")]
+#[derive(Default)]
+struct Beginning {
+    seed: u64,
+    save: Option<serde_json::Value>,
+    /// Replaces the project's host-time policy.
+    host_time: Option<crate::HostTimeConfig>,
+}
+
+#[cfg(feature = "dev-tools")]
+impl Blueprint {
+    fn of_folder(root: &Path, beginning: Beginning) -> Result<Self, Box<Diagnostic>> {
+        // Imported assets' files are brought up to date before anything reads them.
+        let mut startup = StartupCost::default();
+        let (imported, imports) = timed(|| crate::import::prepare_imports(root));
+        startup.set(StartupPhase::Imports, imports);
+        imported?;
+        let (blueprint, project) = timed(|| Self::read_folder(root, beginning));
+        startup.set(StartupPhase::Project, project);
+        Ok(Self { startup, ..blueprint? })
+    }
+
+    fn read_folder(root: &Path, beginning: Beginning) -> Result<Self, Box<Diagnostic>> {
+        let (mut config, paths) = ProjectPaths::discover(root)?;
+        if beginning.host_time.is_some() {
+            config.host_time = beginning.host_time;
         }
-        let sprite_resources =
-            Rc::new(RefCell::new(sprite_resources::Registry::new(asset_catalog).map_err(|e| Box::new(script_diagnostic(paths, e)))?));
-        let image_groups = Rc::new(RefCell::new(
-            crate::image_groups::Registry::new(image_groups, image_group_host, sprite_resources.borrow().textures())
-                .map_err(|e| Box::new(Diagnostic::error("IMAGE_PLAN_INVALID", "Invalid image preload declarations", e)))?,
-        ));
-        let host_time = Rc::new(RefCell::new(
-            crate::host_time::HostTime::new(config.host_time.clone()).map_err(|e| Box::new(script_diagnostic(paths, e)))?,
-        ));
-        // A game in design pixels reads the projected viewport, its physical points and scissors scaled.
-        world.borrow_mut().projection.set_design(config.display.and_then(|display| display.design_pixels()));
-        Ok(ApiState {
-            sprite_resources,
-            image_groups,
-            host_time,
-            spatial: Rc::new(RefCell::new(spatial::SpatialBatches::new())),
-            runtime_packages: config.runtime_packages.clone(),
-            #[cfg(feature = "jobs")]
-            jobs: Rc::new(RefCell::new(jobs::Jobs::default())),
-            #[cfg(feature = "preview-tools")]
-            debug_tools: Rc::new(RefCell::new(preview::DebugTools::default())),
-            world: Rc::clone(world),
-            // Read by Game.start alone: the first tick puts its own frame's data in the place of it.
-            input: Rc::new(RefCell::new(InputState { host_data: beginning.host_data, ..Default::default() })),
-            random: Rc::new(RefCell::new(DeterministicRng::new(seed))),
-            trace: Rc::new(RefCell::new(Vec::new())),
-            observations: Rc::new(RefCell::new(crate::ObservationFields::default())),
-            ui: Rc::new(RefCell::new(None)),
-            // The declared design shape until a host says what it draws into.
-            ui_viewport: Rc::new(RefCell::new(UiViewportState::new(
-                config.display.map_or(crate::ui::UI_REFERENCE_ASPECT, |display| display.aspect_ratio()),
-            ))),
-            // A restored save has to exist before Game.start runs: start is the only
-            // place a game can rebuild its state before the first frame, and an
-            // injection after start would both hide the payload and silently
-            // overwrite anything start saved.
-            save_payload: Rc::new(RefCell::new(SaveState::new(beginning.save))),
+        let mut world = World::default();
+        if let Some(scene) = &paths.main_scene {
+            world.load_scene(scene)?;
+        }
+        let (decls, data) = crate::asset::read_data_assets(&paths)?;
+        let mut data_assets = DataAssets::new(decls, data)?;
+        if !data_assets.on_demand().is_empty() {
+            let root = paths.root.clone();
+            data_assets.set_reader(move |source| {
+                let file = crate::project_files::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
+                std::fs::read(file).map_err(|e| e.to_string())
+            });
+        }
+        let contents = Contents {
+            seed: beginning.seed,
+            save: beginning.save,
             data_assets,
-            script_profile: Rc::new(RefCell::new(crate::performance::ScriptProfile::default())),
-            #[cfg(feature = "preview-tools")]
-            ui_churn: Rc::new(RefCell::new(super::ui_churn::UiChurn::default())),
-            pure_view: Rc::new(std::cell::Cell::new(0)),
-            errors,
+            asset_catalog: crate::asset::read_catalog(&paths)?,
+            error_policy: crate::ErrorPolicy::strict(),
+            image_groups: crate::image_preload_declarations(&paths.root)?,
+            // Tools validate requests against the plan, but no host holds the images.
+            image_group_host: false,
+            ..Contents::default()
+        };
+        Ok(Self {
+            config,
+            paths,
+            files: ScriptFiles::in_folder(),
+            world,
+            contents,
+            job_sources: None,
+            viewport_aspect: None,
+            viewport_safe_area: None,
+            startup: StartupCost::default(),
         })
     }
 }
 
-impl Script {
-    /// A new VM with the Engine API bound to `cells`, before any script loads.
-    fn new(cells: &ApiState, systems: &SystemSettings) -> Result<Self, Box<Diagnostic>> {
-        let lua = crate::lua::vm::new_vm()?;
-        let api = build_api(&lua, cells, systems).map_err(|err| {
-            Box::new(Diagnostic::error("ENGINE_API_BIND_FAILED", "Unable to create the Luau Engine API", err.to_string()))
-        })?;
-        let placeholder = lua
-            .create_function(|_, _: ()| Ok(()))
-            .map_err(|err| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to initialize the Luau runtime", err.to_string())))?;
-        Ok(Script { lua, api, update_fn: placeholder, state_hooks: None })
+impl Blueprint {
+    fn of_source(project: SourceProject) -> Result<Self, Box<Diagnostic>> {
+        let mut config = project.config;
+        let modules = source_modules(project.script_modules, project.script_module_bytecode)?;
+        let data_assets = DataAssets::new(project.data_assets, project.data)?;
+        let paths = memory_paths(&mut config);
+        let mut world = World::default();
+        if let Some(scene) = project.scene {
+            world.load_scene_data(scene)?;
+        }
+        let mut viewport_aspect = project.viewport_aspect;
+        if let Some([width, height]) = project.viewport_size {
+            world
+                .projection
+                .set_viewport(width, height)
+                .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
+            viewport_aspect = Some(width as f64 / height as f64);
+        }
+        Ok(Self {
+            config,
+            paths,
+            files: ScriptFiles::handed_over(project.source, project.script_bytecode, modules),
+            world,
+            contents: Contents {
+                seed: project.seed,
+                save: project.restored_save,
+                host_data: start_host_data(project.host_data)?,
+                data_assets,
+                asset_catalog: project.asset_catalog,
+                error_policy: project.error_policy,
+                image_groups: crate::ImagePreloadDeclarations { groups: project.image_groups, streams: project.image_streams },
+                image_group_host: project.image_group_host,
+            },
+            job_sources: Some(project.job_sources),
+            viewport_aspect,
+            viewport_safe_area: project.viewport_safe_area,
+            startup: StartupCost::default(),
+        })
+    }
+
+    fn build(self) -> Result<EngineRuntime, Box<Diagnostic>> {
+        let Self { config, paths, mut files, world, contents, job_sources, viewport_aspect, viewport_safe_area, mut startup } = self;
+        let cells = ApiState::new(&config, &paths, world, contents)?;
+        let systems = SystemSettings::from_config(&config)?;
+        systems.validate_compiled()?;
+        apply_project_config(&config, &systems, &mut cells.world.borrow_mut())?;
+        let mut script = Script::new(&cells, &systems, &config)?;
+        if let Some(aspect) = viewport_aspect {
+            cells.ui_viewport.borrow_mut().set_aspect(aspect)?;
+        }
+        if let Some(insets) = viewport_safe_area {
+            cells.ui_viewport.borrow_mut().set_insets(insets)?;
+        }
+        register_job_modules((&config, &paths), &systems, &cells, job_sources.as_ref())?;
+        let failed = |message: String| Box::new(script_diagnostic(&paths, message));
+        cells.host_time.borrow_mut().begin("start", 0).map_err(failed)?;
+        script_load::first_load(&mut script, &mut files, (&config, &paths), &mut startup)?;
+        cells.host_time.borrow_mut().finish().map_err(failed)?;
+        cells.loaded();
+        let mut runtime = EngineRuntime {
+            cells,
+            config,
+            paths,
+            systems,
+            script,
+            #[cfg(feature = "dev-tools")]
+            files,
+            measurements: Measurements::new(startup),
+        };
+        runtime.measurements.count(&runtime.observe());
+        Ok(runtime)
     }
 }
 
 /// Checks what the project declares against this build, and hands the world
 /// the declarations it acts on (render pipeline, particle limits, audio rules).
-fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world: &Rc<RefCell<World>>) -> Result<(), Box<Diagnostic>> {
+fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world: &mut World) -> Result<(), Box<Diagnostic>> {
     if let Some(pipeline) = &config.render_pipeline {
         pipeline.validate().map_err(|error| Box::new(Diagnostic::error("RENDER_PIPELINE_INVALID", "Invalid render pipeline", error)))?;
-        world.borrow_mut().render_pipeline = Some(pipeline.clone());
+        world.render_pipeline = Some(pipeline.clone());
     }
     if let Some(settings) = config.fx {
-        world.borrow_mut().fx.set_settings(settings);
+        world.fx.set_settings(settings);
     }
     if let Some(limits) = config.particles {
-        world.borrow_mut().particles.set_limits(limits);
+        world.particles.set_limits(limits);
     }
     crate::runtime_packages::validate_runtime_packages(&config.runtime_packages, systems)?;
     #[cfg(feature = "physics3d")]
-    if world.borrow().physics3d.is_some() && !systems.is_enabled("physics3d") {
+    if world.physics3d.is_some() && !systems.is_enabled("physics3d") {
         return Err(Box::new(Diagnostic::error(
             "SYSTEM_DISABLED",
             "3D physics is declared but disabled",
@@ -144,16 +217,57 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
                 explanation,
             ))
         })?;
-        world.borrow_mut().audio.set_config(audio.clone());
+        world.audio.set_config(audio.clone());
     }
     Ok(())
 }
 
-/// What a game may already read in `Game.start`: the save, and what the host knew before it.
-#[derive(Default)]
-pub(super) struct Beginning {
-    save: Option<serde_json::Value>,
-    host_data: BTreeMap<String, Rc<serde_json::Value>>,
+/// Job modules need the jobs system; host-provided sources must name
+/// exactly the declared modules. Without the jobs feature nothing registers.
+#[cfg_attr(not(feature = "jobs"), allow(unused_variables))]
+fn register_job_modules(
+    (config, paths): (&ProjectConfig, &ProjectPaths),
+    systems: &SystemSettings,
+    cells: &ApiState,
+    sources: Option<&BTreeMap<String, String>>,
+) -> Result<(), Box<Diagnostic>> {
+    let failed = |message: String| Box::new(script_diagnostic(paths, message));
+    if !config.job_scripts.is_empty() && !systems.is_enabled("jobs") {
+        return Err(failed("JOB_MODULES_REQUIRE_JOBS_SYSTEM".into()));
+    }
+    if sources.is_some_and(|sources| sources.keys().ne(config.job_scripts.keys())) {
+        return Err(failed("JOB_MODULE_SOURCE_MISMATCH".into()));
+    }
+    #[cfg(feature = "jobs")]
+    for (id, path) in &config.job_scripts {
+        let source = job_module_source(&paths.root, id, path, sources).map_err(failed)?;
+        cells.jobs.borrow_mut().register_file(id.clone(), source, path.clone()).map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// A job module's source: the host's copy, or the project file, which
+/// must be a `.luau` path inside the project root.
+#[cfg(feature = "jobs")]
+fn job_module_source(root: &std::path::Path, id: &str, path: &str, sources: Option<&BTreeMap<String, String>>) -> Result<String, String> {
+    let invalid = || format!("JOB_MODULE_PATH_INVALID: {path}");
+    if path.is_empty()
+        || !path.ends_with(".luau")
+        || path.contains('\\')
+        || path.contains(':')
+        || path.split('/').any(|s| s.is_empty() || s == ".." || s == ".")
+    {
+        return Err(invalid());
+    }
+    if let Some(sources) = sources {
+        return Ok(sources[id].clone());
+    }
+    let root = root.canonicalize().map_err(|_| invalid())?;
+    let file = root.join(path).canonicalize().map_err(|_| invalid())?;
+    if !file.starts_with(&root) {
+        return Err(invalid());
+    }
+    std::fs::read_to_string(file).map_err(|e| format!("JOB_MODULE_READ_FAILED: {path}: {e}"))
 }
 
 /// The same bounds as host data in an input frame.
@@ -169,338 +283,6 @@ fn start_host_data(given: BTreeMap<String, serde_json::Value>) -> Result<BTreeMa
         )));
     }
     Ok(given.into_iter().map(|(channel, value)| (channel, Rc::new(value))).collect())
-}
-
-impl EngineRuntime {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn with_world(
-        config: ProjectConfig,
-        paths: ProjectPaths,
-        world: Rc<RefCell<World>>,
-        script_source: Option<String>,
-        script_bytecode: Option<Vec<u8>>,
-        script_modules: Option<ScriptModules>,
-        seed: u64,
-        beginning: Beginning,
-        (initial_viewport_aspect, initial_safe_area): (Option<f64>, Option<[f64; 4]>),
-        job_sources: Option<BTreeMap<String, String>>,
-        data_assets: crate::data_assets::DataAssets,
-        asset_catalog: Vec<crate::AssetCatalogEntry>,
-        error_policy: crate::ErrorPolicy,
-        image_groups: (crate::ImagePreloadDeclarations, bool),
-    ) -> Result<Self, Box<Diagnostic>> {
-        let cells = ApiState::new(
-            &config,
-            &paths,
-            &world,
-            script_source.is_none(),
-            seed,
-            beginning,
-            data_assets,
-            asset_catalog,
-            error_policy,
-            image_groups,
-        )?;
-        let systems = SystemSettings::from_config(&config)?;
-        systems.validate_compiled()?;
-        apply_project_config(&config, &systems, &world)?;
-        let script = Script::new(&cells, &systems)?;
-        let mut runtime = Self {
-            cells,
-            config,
-            paths,
-            systems,
-            script,
-            #[cfg(feature = "dev-tools")]
-            generation: 0,
-            #[cfg(feature = "dev-tools")]
-            last_seen_script_stamp: None,
-            script_source,
-            script_modules,
-            script_bytecode,
-            performance: PerformanceCollector::default(),
-            performance_counts: FrameCounts::default(),
-            startup: crate::performance::StartupCost::default(),
-            measure_serialization: false,
-            #[cfg(feature = "dev-tools")]
-            loaded_script_digest: String::new(),
-        };
-        runtime.apply_initial_viewport(initial_viewport_aspect, initial_safe_area)?;
-        runtime.register_job_modules(job_sources.as_ref())?;
-        runtime.start()?;
-        Ok(runtime)
-    }
-
-    fn apply_initial_viewport(&mut self, aspect: Option<f64>, insets: Option<[f64; 4]>) -> Result<(), Box<Diagnostic>> {
-        if let Some(aspect) = aspect {
-            self.set_viewport_aspect(aspect)?;
-        }
-        if let Some(insets) = insets {
-            self.cells.ui_viewport.borrow_mut().set_insets(insets)?;
-        }
-        Ok(())
-    }
-
-    /// Job modules need the jobs system; host-provided sources must name
-    /// exactly the declared modules. Without the jobs feature nothing registers.
-    fn register_job_modules(&self, job_sources: Option<&BTreeMap<String, String>>) -> Result<(), Box<Diagnostic>> {
-        if !self.config.job_scripts.is_empty() && !self.systems.is_enabled("jobs") {
-            return Err(Box::new(script_diagnostic(&self.paths, "JOB_MODULES_REQUIRE_JOBS_SYSTEM".into())));
-        }
-        if let Some(sources) = job_sources
-            && sources.keys().ne(self.config.job_scripts.keys())
-        {
-            return Err(Box::new(script_diagnostic(&self.paths, "JOB_MODULE_SOURCE_MISMATCH".into())));
-        }
-        #[cfg(feature = "jobs")]
-        for (id, path) in &self.config.job_scripts {
-            let source = self.job_module_source(id, path, job_sources)?;
-            self.cells
-                .jobs
-                .borrow_mut()
-                .register_file(id.clone(), source, path.clone())
-                .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        }
-        Ok(())
-    }
-
-    /// A job module's source: the host's copy, or the project file, which
-    /// must be a `.luau` path inside the project root.
-    #[cfg(feature = "jobs")]
-    fn job_module_source(&self, id: &str, path: &str, job_sources: Option<&BTreeMap<String, String>>) -> Result<String, Box<Diagnostic>> {
-        let invalid = || Box::new(script_diagnostic(&self.paths, format!("JOB_MODULE_PATH_INVALID: {path}")));
-        if path.is_empty()
-            || !path.ends_with(".luau")
-            || path.contains('\\')
-            || path.contains(':')
-            || path.split('/').any(|s| s.is_empty() || s == ".." || s == ".")
-        {
-            return Err(invalid());
-        }
-        if let Some(sources) = job_sources {
-            return Ok(sources[id].clone());
-        }
-        let root = self.paths.root.canonicalize().map_err(|_| invalid())?;
-        let file = root.join(path).canonicalize().map_err(|_| invalid())?;
-        if !file.starts_with(&root) {
-            return Err(invalid());
-        }
-        std::fs::read_to_string(file).map_err(|e| Box::new(script_diagnostic(&self.paths, format!("JOB_MODULE_READ_FAILED: {path}: {e}"))))
-    }
-
-    /// Loads the script inside the "start" host-time phase, then opens
-    /// spatial work and jobs and takes the first observation.
-    fn start(&mut self) -> Result<(), Box<Diagnostic>> {
-        self.cells.host_time.borrow_mut().begin("start", 0).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        self.start_script()?;
-        self.cells.host_time.borrow_mut().finish().map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
-        self.cells.loaded();
-        self.cache_performance_counts(&self.observe());
-        Ok(())
-    }
-}
-
-impl EngineRuntime {
-    #[cfg(feature = "dev-tools")]
-    pub fn load(project_root: impl AsRef<Path>) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed(project_root, 42)
-    }
-
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed(project_root: impl AsRef<Path>, seed: u64) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed_and_save(project_root, seed, None)
-    }
-
-    /// Load a project with a host-provided save payload already restored.
-    ///
-    /// The payload is visible to `api.save.get()` inside `Game.start`, so a game
-    /// can rebuild its state before the first frame instead of detecting the
-    /// restore on its first update.
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed_and_save(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-        restored_save: Option<serde_json::Value>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed_save_and_host_time(project_root, seed, restored_save, None)
-    }
-
-    /// As `load_with_seed_and_save`, with `host_time` (when given) replacing
-    /// the project's host-time policy before `Game.start`.
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_seed_save_and_host_time(
-        project_root: impl AsRef<Path>,
-        seed: u64,
-        restored_save: Option<serde_json::Value>,
-        host_time: Option<crate::HostTimeConfig>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        // Imported assets' files are brought up to date before anything reads them.
-        let mut startup = crate::performance::StartupCost::default();
-        timed_startup(&mut startup, StartupPhase::Imports, || crate::import::prepare_imports(project_root.as_ref()))?;
-        let (config, paths, world, data_assets, catalog, image_groups) = timed_startup(&mut startup, StartupPhase::Project, || {
-            let (mut config, paths) = ProjectPaths::discover(project_root)?;
-            if host_time.is_some() {
-                config.host_time = host_time;
-            }
-            let world = Rc::new(RefCell::new(World::default()));
-            if let Some(scene) = &paths.main_scene {
-                world.borrow_mut().load_scene(scene)?;
-            }
-            let (decls, data) = crate::asset::read_data_assets(&paths)?;
-            let data_assets = crate::data_assets::DataAssets::new(decls, data)?;
-            let catalog = crate::asset::read_catalog(&paths)?;
-            let image_groups = crate::image_preload_declarations(&paths.root)?;
-            Ok::<_, Box<Diagnostic>>((config, paths, world, data_assets, catalog, image_groups))
-        })?;
-        // Tools validate requests against the plan, but no host holds the images.
-        let mut runtime = Self::with_world(
-            config,
-            paths,
-            world,
-            None,
-            None,
-            None,
-            seed,
-            Beginning { save: restored_save, ..Default::default() },
-            (None, None),
-            None,
-            data_assets,
-            catalog,
-            crate::ErrorPolicy::strict(),
-            (image_groups, false),
-        )?;
-        (runtime.startup.imports_ms, runtime.startup.project_ms) = (startup.imports_ms, startup.project_ms);
-        Ok(runtime)
-    }
-
-    /// Load with `policy` as the project's host time, overriding project.host_time
-    /// before Game.start, including file-backed scenes and jobs.
-    #[cfg(feature = "dev-tools")]
-    pub fn load_with_host_time(project_root: impl AsRef<Path>, seed: u64, policy: crate::HostTimeConfig) -> Result<Self, Box<Diagnostic>> {
-        Self::load_with_seed_save_and_host_time(project_root, seed, None, Some(policy))
-    }
-
-    /// Create a runtime from host-provided source instead of a native filesystem.
-    ///
-    /// Browser hosts fetch the manifest, scene and Luau source themselves, then
-    /// hand the bytes to this same engine runtime. This keeps storage, fetch and
-    /// hot-update policy in the platform host while preserving one simulation
-    /// contract across native and Web.
-    pub fn load_source(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_seed(project_name, script_name, source, scene, 42)
-    }
-
-    pub fn load_source_with_seed(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_systems(project_name, script_name, source, scene, seed, BTreeMap::new())
-    }
-
-    /// Load an in-memory project that declares its own engine systems.
-    ///
-    /// Web and mobile hosts receive a project payload instead of a directory,
-    /// so they need the same `systems` switches a file-backed project gets.
-    /// Unknown or impossible switches fail here, exactly as they do on disk.
-    pub fn load_source_with_systems(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-        systems: BTreeMap<String, bool>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_with_options(project_name, script_name, source, scene, seed, systems, None)
-    }
-
-    /// Load a host-provided project with its systems and a restored save.
-    #[allow(clippy::too_many_arguments, reason = "kept for existing callers; new declarations go on SourceProject")]
-    pub fn load_source_with_options(
-        project_name: impl Into<String>,
-        script_name: impl Into<String>,
-        source: impl Into<String>,
-        scene: Option<SceneFile>,
-        seed: u64,
-        systems: BTreeMap<String, bool>,
-        restored_save: Option<serde_json::Value>,
-    ) -> Result<Self, Box<Diagnostic>> {
-        Self::load_source_project(SourceProject {
-            config: ProjectConfig { name: project_name.into(), entry_script: script_name.into(), systems, ..ProjectConfig::default() },
-            source: source.into(),
-            scene,
-            seed,
-            restored_save,
-            ..SourceProject::default()
-        })
-    }
-
-    /// Load the canonical ProjectConfig and separately resolved source bytes.
-    /// Host and disk loading reach the same with_world configuration path.
-    pub fn load_source_project(project: SourceProject) -> Result<Self, Box<Diagnostic>> {
-        let SourceProject {
-            mut config,
-            source,
-            script_bytecode,
-            job_sources,
-            script_modules,
-            script_module_bytecode,
-            scene,
-            seed,
-            restored_save,
-            host_data,
-            viewport_aspect,
-            viewport_size,
-            viewport_safe_area,
-            data_assets,
-            data,
-            asset_catalog,
-            error_policy,
-            image_groups,
-            image_streams,
-            image_group_host,
-        } = project;
-        let modules = source_modules(script_modules, script_module_bytecode)?;
-        let data_assets = crate::data_assets::DataAssets::new(data_assets, data)?;
-        let paths = memory_paths(&mut config);
-        let world = Rc::new(RefCell::new(World::default()));
-        if let Some(scene) = scene {
-            world.borrow_mut().load_scene_data(scene)?;
-        }
-        let viewport_aspect = if let Some([width, height]) = viewport_size {
-            world
-                .borrow_mut()
-                .projection
-                .set_viewport(width, height)
-                .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
-            Some(width as f64 / height as f64)
-        } else {
-            viewport_aspect
-        };
-        Self::with_world(
-            config,
-            paths,
-            world,
-            Some(source),
-            script_bytecode,
-            Some(modules),
-            seed,
-            Beginning { save: restored_save, host_data: start_host_data(host_data)? },
-            (viewport_aspect, viewport_safe_area),
-            Some(job_sources),
-            data_assets,
-            asset_catalog,
-            error_policy,
-            (crate::ImagePreloadDeclarations { groups: image_groups, streams: image_streams }, image_group_host),
-        )
-    }
 }
 
 /// Script modules arrive as source or as bytecode, never both, and within
@@ -531,12 +313,13 @@ fn source_modules(
 /// The paths of a project that lives in memory; the entry script defaults to
 /// `main.luau`.
 fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
-    let script_name = if config.entry_script.is_empty() { "main.luau".to_string() } else { config.entry_script.clone() };
-    config.entry_script = script_name.clone();
+    if config.entry_script.is_empty() {
+        config.entry_script = "main.luau".to_string();
+    }
     ProjectPaths {
         root: PathBuf::from("<memory>"),
         config: PathBuf::from("<memory>/project.unone.json"),
-        entry_script: PathBuf::from(script_name),
+        entry_script: PathBuf::from(&config.entry_script),
         main_scene: None,
         test_files: Vec::new(),
         bundle_manifest: None,
@@ -544,11 +327,82 @@ fn memory_paths(config: &mut ProjectConfig) -> ProjectPaths {
     }
 }
 
-/// A file-backed project reads its on-demand data from the project folder.
 #[cfg(feature = "dev-tools")]
-fn read_deferred_data_from(data_assets: &RefCell<crate::data_assets::DataAssets>, root: PathBuf) {
-    data_assets.borrow_mut().reader.0 = Some(Box::new(move |source| {
-        let file = crate::project_files::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
-        std::fs::read(file).map_err(|e| e.to_string())
-    }));
+impl EngineRuntime {
+    pub fn load(project_root: impl AsRef<Path>) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed(project_root, 42)
+    }
+
+    pub fn load_with_seed(project_root: impl AsRef<Path>, seed: u64) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_and_save(project_root, seed, None)
+    }
+
+    /// Load a project with a host-provided save payload already restored.
+    ///
+    /// The payload is visible to `api.save.get()` inside `Game.start`, so a game
+    /// can rebuild its state before the first frame instead of detecting the
+    /// restore on its first update.
+    pub fn load_with_seed_and_save(
+        project_root: impl AsRef<Path>,
+        seed: u64,
+        restored_save: Option<serde_json::Value>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_save_and_host_time(project_root, seed, restored_save, None)
+    }
+
+    /// Load with `policy` as the project's host time, overriding project.host_time
+    /// before Game.start, including file-backed scenes and jobs.
+    pub fn load_with_host_time(project_root: impl AsRef<Path>, seed: u64, policy: crate::HostTimeConfig) -> Result<Self, Box<Diagnostic>> {
+        Self::load_with_seed_save_and_host_time(project_root, seed, None, Some(policy))
+    }
+
+    /// As `load_with_seed_and_save`, with `host_time` (when given) replacing
+    /// the project's host-time policy before `Game.start`.
+    pub fn load_with_seed_save_and_host_time(
+        project_root: impl AsRef<Path>,
+        seed: u64,
+        save: Option<serde_json::Value>,
+        host_time: Option<crate::HostTimeConfig>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Blueprint::of_folder(project_root.as_ref(), Beginning { seed, save, host_time })?.build()
+    }
+}
+
+impl EngineRuntime {
+    /// Create a runtime from host-provided source instead of a native filesystem.
+    ///
+    /// Browser hosts fetch the manifest, scene and Luau source themselves, then
+    /// hand the bytes to this same engine runtime. This keeps storage, fetch and
+    /// hot-update policy in the platform host while preserving one simulation
+    /// contract across native and Web.
+    pub fn load_source(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_with_seed(project_name, script_name, source, scene, 42)
+    }
+
+    pub fn load_source_with_seed(
+        project_name: impl Into<String>,
+        script_name: impl Into<String>,
+        source: impl Into<String>,
+        scene: Option<SceneFile>,
+        seed: u64,
+    ) -> Result<Self, Box<Diagnostic>> {
+        Self::load_source_project(SourceProject {
+            config: ProjectConfig { name: project_name.into(), entry_script: script_name.into(), ..ProjectConfig::default() },
+            source: source.into(),
+            scene,
+            seed,
+            ..SourceProject::default()
+        })
+    }
+
+    /// Load the canonical ProjectConfig and separately resolved source bytes.
+    /// Host and disk loading are built the same way from here on.
+    pub fn load_source_project(project: SourceProject) -> Result<Self, Box<Diagnostic>> {
+        Blueprint::of_source(project)?.build()
+    }
 }

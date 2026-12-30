@@ -30,12 +30,6 @@ pub(crate) fn validate_spatial_backend(replaying:bool,backend:&str)->Result<(),S
     }
 }
 
-/// The display surface can resize, but OS window events are not replay input.
-pub(crate) fn update_runtime_viewport(runtime:&mut unone_engine::EngineRuntime,replaying:bool,width:u32,height:u32)->Result<(),String> {
-    if !replaying && height>0 {runtime.set_viewport_size(width.max(1),height).map_err(|e|e.explanation)?;}
-    Ok(())
-}
-
 pub(crate) fn validate_options(
     fixed_tick: bool, warmup: u64, prewarm_ticks: u64, freeze: bool,
     frames: u64, seconds: f64,
@@ -81,8 +75,10 @@ pub(crate) struct InputSequence {
     sha256: String,
     applied_frames: usize,
     ticks: u64,
+    /// The last tick's frame has not reached the screen yet.
+    unseen: bool,
     /// Data and pictures come as in play, from this machine (`--live-resources`).
-    pub(crate) live_resources: bool,
+    live_resources: bool,
 }
 
 impl InputSequence {
@@ -100,7 +96,11 @@ impl InputSequence {
         }
         let Frames(frames) = serde_json::from_slice(bytes)
             .map_err(|error| format!("NATIVE_INPUT_SEQUENCE_INVALID: {error}"))?;
-        Ok(Self { frames, sha256: format!("{:x}", Sha256::digest(bytes)), applied_frames: 0, ticks: 0, live_resources: false })
+        Ok(Self { frames, sha256: format!("{:x}", Sha256::digest(bytes)), applied_frames: 0, ticks: 0, unseen: false, live_resources: false })
+    }
+
+    pub(crate) fn has_live_resources(&self) -> bool {
+        self.live_resources
     }
 
     /// Read without consuming. Commit only after the engine tick succeeds.
@@ -115,6 +115,16 @@ impl InputSequence {
     pub(crate) fn applied(&mut self) {
         self.applied_frames = (self.applied_frames + 1).min(self.frames.len());
         self.ticks += 1;
+        self.unseen = true;
+    }
+
+    /// The last tick's frame reached the screen.
+    pub(crate) fn presented(&mut self) {
+        self.unseen = false;
+    }
+
+    pub(crate) fn awaits_presentation(&self) -> bool {
+        self.unseen
     }
 
     pub(crate) fn report(&self) -> Value {
@@ -142,6 +152,9 @@ mod tests {
         assert!(sequence.frame().actions["Move"]);
         assert_eq!(sequence.report()["applied_frames"], 0);
         sequence.applied();
+        assert!(sequence.awaits_presentation());
+        sequence.presented();
+        assert!(!sequence.awaits_presentation());
         assert!(sequence.frame().actions.is_empty());
         sequence.applied();
         assert!(sequence.frame().actions.is_empty());
@@ -189,24 +202,6 @@ mod tests {
         assert!(validate_spatial_backend(true,"auto").unwrap_err().contains("NATIVE_INPUT_SEQUENCE_SPATIAL_BACKEND"));
         assert!(validate_spatial_backend(false,"auto").is_ok());
         assert!(validate_spatial_backend(false,"typo").unwrap_err().contains("SPATIAL_BACKEND_INVALID"));
-    }
-
-    #[test]
-    fn replay_window_events_cannot_change_simulation_viewport_or_digest() {
-        let project=json!({"config":{"name":"replay-viewport","entry_script":"main.luau",
-            "systems":{"physics2d":false,"physics3d":false}},"viewport_size":[1280,720],"scene":{"entities":[]},
-            "script":"return {start=function(api) end,update=function(api) api.observation.set('viewport',api.ui.getViewport()) end}"});
-        let make=||unone_engine::HostProject::parse(&serde_json::to_vec(&project).unwrap()).unwrap().into_runtime(42).unwrap();
-        let mut expected=make();let mut replay=make();
-        for [width,height] in [[800,600],[720,1280],[0,0],[2560,1440]] {
-            update_runtime_viewport(&mut replay,true,width,height).unwrap();
-            let a=expected.tick().unwrap();let b=replay.tick().unwrap();
-            assert_eq!(unone_engine::observation_digest(&a).unwrap(),unone_engine::observation_digest(&b).unwrap());
-        }
-        let before=unone_engine::observation_digest(&replay.observe()).unwrap();
-        let mut live=make();update_runtime_viewport(&mut live,false,720,1280).unwrap();
-        for _ in 0..4 {live.tick().unwrap();}
-        assert_ne!(before,unone_engine::observation_digest(&live.observe()).unwrap());
     }
 
     #[test]

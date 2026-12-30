@@ -48,28 +48,28 @@ fn wrong_order_extra_read_and_unread_sample_are_terminal_even_if_caught() {
     ] {
         let mut runtime = load(&changed, json!({"mode":"replay","tape":tape()}));
         assert!(runtime.tick().is_err());
-        let failed = runtime.host_time_report();
+        let failed = runtime.host_time().report();
         assert!(failed["fault"].is_string());
         assert_eq!(failed["committed_transactions"], 1);
         assert_eq!(failed["physical_source_calls"], 0);
         assert!(runtime.tick().is_err());
         assert!(runtime.reload_source(SOURCE).is_err());
-        assert_eq!(runtime.host_time_report(), failed);
+        assert_eq!(runtime.host_time().report(), failed);
     }
 }
 
 #[test]
 fn report_and_snapshot_do_not_consume_and_full_tape_requires_complete_replay() {
     let mut runtime = load(SOURCE, json!({"mode":"replay","tape":tape()}));
-    let before = runtime.host_time_report();
-    assert!(runtime.host_time_replay_complete().is_err());
+    let before = runtime.host_time().report();
+    assert!(runtime.host_time().replay_complete().is_err());
     for _ in 0..3 {
         let _ = runtime.observe();
-        let _ = runtime.host_time_tape();
+        let _ = runtime.host_time().tape();
     }
-    assert_eq!(runtime.host_time_report(), before);
+    assert_eq!(runtime.host_time().report(), before);
     runtime.tick().unwrap();
-    assert!(runtime.host_time_replay_complete().is_ok());
+    assert!(runtime.host_time().replay_complete().is_ok());
     assert!(runtime.tick().is_err());
 }
 
@@ -78,12 +78,12 @@ fn ordinary_luau_error_keeps_partial_samples_and_requires_full_new_load() {
     let changed = SOURCE.replace("api.observation.set('values',values)", "error('after samples')");
     let mut runtime = load(&changed, json!({"mode":"record"}));
     assert!(runtime.tick().is_err());
-    let report = runtime.host_time_report();
+    let report = runtime.host_time().report();
     assert_eq!(report["physical_source_calls"], 3);
     assert_eq!(report["failed_attempt"]["samples"].as_array().unwrap().len(), 2);
-    assert_eq!(runtime.host_time_tape().unwrap().transactions.len(), 1);
+    assert_eq!(runtime.host_time().tape().unwrap().transactions.len(), 1);
     assert!(runtime.tick().is_err());
-    assert_eq!(runtime.host_time_report(), report);
+    assert_eq!(runtime.host_time().report(), report);
 }
 
 #[test]
@@ -91,17 +91,17 @@ fn healthy_reload_is_private_but_actual_source_reads_cannot_be_unread() {
     let mut runtime = load(SOURCE, json!({"mode":"record"}));
     std::thread::sleep(std::time::Duration::from_millis(10));
     let rejected = "return {start=function()end,update=function()end,onReload=function(api) api.hostTime.sample('rejected'); error('reject candidate') end}";
-    let before = runtime.host_time_tape().unwrap();
+    let before = runtime.host_time().tape().unwrap();
     assert!(runtime.reload_source(rejected).is_err());
-    assert_eq!(runtime.host_time_tape().unwrap(), before);
-    assert_eq!(runtime.host_time_report()["physical_source_calls"], 2);
-    assert!(runtime.host_time_report()["fault"].is_null());
+    assert_eq!(runtime.host_time().tape().unwrap(), before);
+    assert_eq!(runtime.host_time().report()["physical_source_calls"], 2);
+    assert!(runtime.host_time().report()["fault"].is_null());
     runtime.tick().unwrap();
     let accepted = "return {start=function()end,update=function()end,onReload=function(api) api.observation.set('reload',api.hostTime.sample('accepted')) end}";
     runtime.reload_source(accepted).unwrap();
-    assert_eq!(runtime.host_time_tape().unwrap().transactions[2].phase, "reload");
-    assert_eq!(runtime.host_time_report()["physical_source_calls"], 5);
-    assert_eq!(runtime.host_time_report()["committed_samples"], 4);
+    assert_eq!(runtime.host_time().tape().unwrap().transactions[2].phase, "reload");
+    assert_eq!(runtime.host_time().report()["physical_source_calls"], 5);
+    assert_eq!(runtime.host_time().report()["committed_samples"], 4);
     assert!(
         runtime.observe().observations["reload"].as_f64().unwrap() >= 9.,
         "successful reload must retain the original monotonic origin"
@@ -114,10 +114,10 @@ fn live_is_explicit_and_does_not_retain_session_tape() {
     for _ in 0..120 {
         runtime.tick().unwrap();
     }
-    let report = runtime.host_time_report();
+    let report = runtime.host_time().report();
     assert_eq!(report["physical_source_calls"], 241);
     assert_eq!(report["retained_transactions"], 0);
-    assert!(runtime.host_time_tape().is_none());
+    assert!(runtime.host_time().tape().is_none());
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn deterministic_tests_and_ui_preview_require_replay_time_and_consume_the_tape()
         .unwrap();
         let tests = EngineRuntime::run_tests(dir.path());
         assert_eq!(tests.ok, replay, "{:?}", tests.diagnostics);
-        assert_eq!(EngineRuntime::load_ui_preview(dir.path(), 42, None).is_ok(), replay);
+        assert_eq!(unone_engine::load_ui_preview(dir.path(), 42, None).is_ok(), replay);
         if !replay {
             assert_eq!(tests.diagnostics[0].code, "HOST_TIME_REPLAY_TAPE_MISSING");
         }
@@ -224,8 +224,8 @@ fn a_test_case_may_carry_its_own_tape_for_a_live_clock_project() {
 fn record_capacity_fails_without_dropping_and_invalid_tapes_fail_before_start() {
     let mut runtime = load(SOURCE, json!({"mode":"record","max_samples":2,"max_transactions":4}));
     assert!(runtime.tick().is_err());
-    assert_eq!(runtime.host_time_report()["physical_source_calls"], 2);
-    assert_eq!(runtime.host_time_tape().unwrap().transactions.len(), 1);
+    assert_eq!(runtime.host_time().report()["physical_source_calls"], 2);
+    assert_eq!(runtime.host_time().tape().unwrap().transactions.len(), 1);
     for invalid in [
         json!({"schema_version":2,"transactions":[]}),
         json!({"schema_version":1,"transactions":[{"phase":"start","frame":0,"samples":[{"tag":"x","milliseconds":9007199254740992u64}]}]}),
@@ -268,7 +268,7 @@ fn invalid_argument_cannot_be_swallowed_into_successful_replay() {
         json!({"mode":"live"}),
     );
     assert!(runtime.tick().is_err());
-    assert_eq!(runtime.host_time_report()["physical_source_calls"], 0);
+    assert_eq!(runtime.host_time().report()["physical_source_calls"], 0);
 }
 
 #[test]

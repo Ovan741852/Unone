@@ -2,9 +2,9 @@
 //! enact, perf, diagnose and recording. `DeveloperSession::execute` selects them.
 use serde_json::{Value, json};
 
-use super::pointers::{differences, paths_overlap, selector_prefix};
-use super::session::DeveloperSession;
-use super::{EnactOperation, MAX_RECORDING_BYTES, Selector, error};
+use super::super::pointers::{differences, paths_overlap, selector_prefix};
+use super::super::{EnactOperation, MAX_RECORDING_BYTES, Selector, error};
+use super::DeveloperSession;
 use crate::{DataAssetReceipt, Diagnostic, InputFrame};
 
 /// What a step's ticks produced, for its recording entry and its report.
@@ -79,11 +79,11 @@ impl DeveloperSession {
             }
             input.validate()?;
         }
-        let data_budget = if input.data_assets.is_none() { self.runtime.data_receipt_recording_bound() } else { 0 };
+        let data_budget = if input.data_assets.is_none() { self.runtime.data().recording_bound() } else { 0 };
         if data_budget > 0 || input.data_assets.is_some() {
             input.validate()?;
         }
-        self.reserve_recording(input, frames, data_budget)?;
+        self.recording.reserve(input, frames, data_budget)?;
         if let Some(pointer) = &input.pointer {
             crate::values::validate_vec2(pointer.position, "Pointer position")?;
             if let Some(screen) = pointer.screen_position {
@@ -106,7 +106,7 @@ impl DeveloperSession {
             }
             tape.digests.push(crate::observation_digest(&self.runtime.observe()).expect("snapshot serializes"));
             if data_budget > 0 {
-                tape.data_assets.push(self.runtime.last_data_receipts().unwrap_or_default());
+                tape.data_assets.push(self.runtime.data().last_receipts().unwrap_or_default());
             }
             if tape.failure.is_some() {
                 break;
@@ -123,7 +123,7 @@ impl DeveloperSession {
         let (changes, omitted) = differences(before, &self.snapshot);
         let evidence = json!({"diagnostic":diagnostic,
             "attempted_frame":attempted_frame,"completed_frame":before["frame"],
-            "command_index":self.recording.len(),"tick_index":tick_index,
+            "command_index":self.recording.commands().len(),"tick_index":tick_index,
             "input":input,"partial_changes":changes,"omitted_changes":omitted,
             "after_digest":crate::observation_digest(&self.runtime.observe()).ok()});
         // Keep a separate bounded failure record even if journal traces rotate.
@@ -131,7 +131,7 @@ impl DeveloperSession {
             evidence
         } else {
             json!({"truncated":true,"code":diagnostic.code,"attempted_frame":attempted_frame,
-                "command_index":self.recording.len(),"tick_index":tick_index,
+                "command_index":self.recording.commands().len(),"tick_index":tick_index,
                 "reason":"Failure evidence exceeds 64 KiB; export recording and inspect snapshot separately"})
         });
     }
@@ -144,7 +144,7 @@ impl DeveloperSession {
         if data_budget > 0 {
             command["data_assets"] = json!(data_assets);
         }
-        self.record(command);
+        self.recording.add(command);
         let mut report = self.snapshot_report(None, &[])?;
         report["completed_frames"] = json!(digests.len() - usize::from(failure.is_some()));
         if let Some(mut diagnostic) = failure {
@@ -163,14 +163,14 @@ impl DeveloperSession {
         operations: Vec<EnactOperation>,
     ) -> Result<Value, Box<Diagnostic>> {
         self.check_revision(expected_revision)?;
-        self.reserve_recording(&operations, 0, 0)?;
+        self.recording.reserve(&operations, 0, 0)?;
         let before = self.snapshot.clone();
         let (candidate, results) = self.runtime.enact_developer(&operations, dry_run)?;
         let candidate = serde_json::to_value(candidate).expect("snapshot serializes");
         let (changes, omitted) = differences(&before, &candidate);
         if !dry_run {
             self.capture("enacted", &before, json!({"operations": operations, "results": results}));
-            self.record(json!({"command": "enact", "operations": operations,
+            self.recording.add(json!({"command": "enact", "operations": operations,
                 "digest": crate::observation_digest(&self.runtime.observe()).expect("snapshot serializes")}));
         }
         let mut report = self.metadata();
@@ -184,7 +184,7 @@ impl DeveloperSession {
     pub(super) fn perf(&self) -> Value {
         let mut report = self.metadata();
         report["performance"] = json!(self.runtime.developer_performance());
-        report["jobs"] = json!(self.runtime.jobs_report());
+        report["jobs"] = json!(self.runtime.jobs().report());
         report["measurement_scope"] = json!("runtime script/physics/observe; excludes rendering, transport and developer diff overhead");
         report
     }
@@ -197,8 +197,8 @@ impl DeveloperSession {
         let mut report = self.metadata();
         report["schema_version"] = json!(1);
         report["failure"] = json!(self.failure_evidence);
-        report["journal"] = self.journal_report(self.sequence.saturating_sub(limit as u64), limit)?;
-        report["recording"] = json!({"commands":self.recording.len(),"requested_ticks":self.recorded_ticks,
+        report["journal"] = self.journal_report(self.journal.cursor().saturating_sub(limit as u64), limit)?;
+        report["recording"] = json!({"commands":self.recording.commands().len(),"requested_ticks":self.recording.ticks(),
             "export_request":{"command":"recording","session":self.id},"automatic_replay":false,
             "limitation":"Recording is not a source/asset archive. Replay is an explicit independent runtime."});
         report["next_requests"] = json!([
@@ -214,20 +214,20 @@ impl DeveloperSession {
 
     /// The exported recording: inputs, edits and expected digests for an independent replay.
     pub(super) fn recording(&self) -> Result<Value, Box<Diagnostic>> {
-        if self.runtime.host_time_report()["fault"].is_string() {
+        if self.runtime.host_time().report()["fault"].is_string() {
             return Err(error(
                 "HOST_TIME_FAILED_RECORDING_UNSUPPORTED",
                 "A failed clock transaction is not a replayable committed tape; preserve diagnosis and open a fresh session",
             ));
         }
         let mut value = json!({"schema_version": 1, "seed": self.seed,
-        "initial_digest": self.initial_digest, "commands": self.recording,
+        "initial_digest": self.initial_digest, "commands": self.recording.commands(),
         "script_digest": self.runtime.developer_script_digest(), "engine_version": env!("CARGO_PKG_VERSION"),
         "scope": "runtime commands; replay against the same project sources and engine version"});
-        if self.recording.iter().any(|command| command["input"].get("physical").is_some()) {
+        if self.recording.commands().iter().any(|command| command["input"].get("physical").is_some()) {
             value["physical_input_profile"] = json!(crate::physical_input::PROFILE);
         }
-        if let Some(tape) = self.runtime.host_time_recorded_prefix() {
+        if let Some(tape) = self.runtime.host_time().recorded_prefix() {
             value["host_time"] = json!(tape);
         }
         if serde_json::to_vec(&value).expect("recording serializes").len() > MAX_RECORDING_BYTES {

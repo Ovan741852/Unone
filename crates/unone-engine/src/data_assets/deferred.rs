@@ -60,7 +60,7 @@ pub(crate) struct DeferredAssets {
     pending: Rc<BTreeMap<u32, String>>,
     staged: Rc<BTreeMap<u32, Rc<Vec<u8>>>>,
     next: u32,
-    pub(crate) revision: u32,
+    revision: u32,
 }
 impl Default for DeferredAssets {
     fn default() -> Self {
@@ -71,6 +71,10 @@ impl Default for DeferredAssets {
 impl DeferredAssets {
     pub(crate) fn declare(&mut self, id: &str) {
         Rc::make_mut(&mut self.rows).insert(id.to_owned(), State::Idle);
+    }
+    /// Goes up with every request, release and answer.
+    pub(crate) fn revision(&self) -> u32 {
+        self.revision
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
@@ -155,7 +159,7 @@ impl DeferredAssets {
 type Reader = Box<dyn FnMut(&str) -> Result<Vec<u8>, String>>;
 /// Host-owned read policy. The in-memory/WASM runtime has no implicit filesystem reader.
 #[derive(Default)]
-pub(crate) struct DataReader(pub(crate) Option<Reader>);
+pub(crate) struct DataReader(pub(super) Option<Reader>);
 impl std::fmt::Debug for DataReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("DataReader").field(&self.0.is_some()).finish()

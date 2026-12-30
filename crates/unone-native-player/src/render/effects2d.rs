@@ -35,7 +35,7 @@ impl Table {
         let grown = self.texture.as_ref().is_none_or(|texture| texture.height() < rows);
         let extent = |height| wgpu::Extent3d { width: FX_TABLE_WIDTH, height, depth_or_array_layers: 1 };
         if grown {
-            self.texture = Some(gpu.device.create_texture(&wgpu::TextureDescriptor {
+            self.texture = Some(gpu.device().create_texture(&wgpu::TextureDescriptor {
                 label: Some("native-fx-table"),
                 size: extent(rows.next_power_of_two()),
                 mip_level_count: 1,
@@ -48,13 +48,13 @@ impl Table {
         }
         let mut whole = bytes.to_vec();
         whole.resize(rows as usize * ROW_BYTES, 0);
-        gpu.queue.write_texture(
+        gpu.queue().write_texture(
             self.texture.as_ref().expect("made above").as_image_copy(),
             &whole,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(ROW_BYTES as u32), rows_per_image: Some(rows) },
             extent(rows),
         );
-        stats.uploaded += whole.len() as u64;
+        stats.upload(whole.len() as u64);
         grown
     }
 }
@@ -145,7 +145,7 @@ pub(super) fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
 
 impl Effects2d {
     pub(super) fn new(gpu: &Gpu, layout: wgpu::BindGroupLayout) -> Self {
-        let shared = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let shared = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-fx-shared"),
             size: FX_SHARED_BYTES as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -219,7 +219,7 @@ impl Effects2d {
             self.slots.write(frame.gpu, wgpu::BufferUsages::VERTEX, &bytes.members, frame.stats);
             self.members_revision = Some(bytes.revision);
         }
-        frame.gpu.queue.write_buffer(&self.shared, 0, &shared(wire));
+        frame.gpu.queue().write_buffer(&self.shared, 0, &shared(wire));
         Ok(())
     }
 
@@ -230,7 +230,7 @@ impl Effects2d {
             .map(|(binding, view)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) })
             .collect();
         entries.push(wgpu::BindGroupEntry { binding: 3, resource: self.shared.as_entire_binding() });
-        self.group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        self.group = Some(gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("native-fx-tables"),
             layout: &self.layout,
             entries: &entries,
@@ -272,9 +272,7 @@ impl Effects2d {
         pass.set_index_buffer(part.indices.get().slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..part.index_count, 0, draw.copies.clone());
         let count = draw.copies.len() as u64;
-        stats.draws += 1;
-        stats.submitted += count;
-        stats.triangles += u64::from(part.index_count / 3) * count;
+        stats.draw(count, u64::from(part.index_count / 3) * count);
     }
 }
 

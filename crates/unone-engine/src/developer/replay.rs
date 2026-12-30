@@ -8,7 +8,6 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::session::DeveloperSession;
 use super::{EnactOperation, MAX_RECORDING_BYTES, RECORDING_CAPACITY, error};
 use crate::{DataAssetReceipt, Diagnostic, EngineRuntime, InputFrame};
 
@@ -57,26 +56,27 @@ enum RecordedCommand {
 pub(super) fn replay(project: &Path, value: Value) -> Result<Value, Box<Diagnostic>> {
     let recording = parse_recording(value)?;
     validate_commands(&recording.commands)?;
-    let runtime = load_runtime(project, recording.seed, recording.host_time)?;
-    let mut session = DeveloperSession::new(runtime, recording.seed);
-    let source_changed = recording.script_digest != session.runtime.developer_script_digest();
+    let mut runtime = load_runtime(project, recording.seed, recording.host_time)?;
+    let source_changed = recording.script_digest != runtime.developer_script_digest();
     let engine_changed = recording.engine_version != env!("CARGO_PKG_VERSION");
-    if session.initial_digest != recording.initial_digest {
+    if digest_now(&runtime) != recording.initial_digest {
         return Err(error("REPLAY_DIVERGED", "Initial state differs; use the recorded project sources and engine version"));
     }
+    let mut failed = false;
     for (index, command) in recording.commands.into_iter().enumerate() {
         match command {
-            RecordedCommand::Enact { operations, digest } => replay_enact(&mut session, index, &operations, &digest)?,
+            RecordedCommand::Enact { operations, digest } => replay_enact(&mut runtime, index, &operations, &digest)?,
             RecordedCommand::Step { input, digests, failure, data_assets, .. } => {
-                replay_step(&mut session, index, *input, &digests, failure.as_ref(), data_assets.as_deref())?
+                replay_step(&mut runtime, index, *input, &digests, failure.as_ref(), data_assets.as_deref())?;
+                failed |= failure.is_some();
             }
         }
-        session.runtime.take_developer_trace();
+        runtime.take_developer_trace();
     }
-    session.runtime.host_time_replay_complete().map_err(|detail| error("HOST_TIME_REPLAY_MISMATCH", detail))?;
-    Ok(json!({"identical": true, "reproduced_failure": session.faulted,
+    runtime.host_time().replay_complete().map_err(|detail| error("HOST_TIME_REPLAY_MISMATCH", detail))?;
+    Ok(json!({"identical": true, "reproduced_failure": failed,
         "script_changed": source_changed, "engine_version_changed": engine_changed,
-        "world": session.runtime.observe(), "performance": session.runtime.developer_performance(),
+        "world": runtime.observe(), "performance": runtime.developer_performance(),
         "measurement_scope": "runtime only; timing is excluded from replay equality"}))
 }
 
@@ -166,13 +166,13 @@ fn load_runtime(project: &Path, seed: u64, host_time: Option<crate::HostTimeTape
     EngineRuntime::load_with_seed(project, seed)
 }
 
-fn replay_enact(session: &mut DeveloperSession, index: usize, operations: &[EnactOperation], digest: &str) -> Result<(), Box<Diagnostic>> {
-    if let Err(failure) = session.runtime.enact_developer(operations, false) {
+fn replay_enact(runtime: &mut EngineRuntime, index: usize, operations: &[EnactOperation], digest: &str) -> Result<(), Box<Diagnostic>> {
+    if let Err(failure) = runtime.enact_developer(operations, false) {
         let mut diagnostic = error("REPLAY_DIVERGED", "A recorded Enact batch is no longer accepted");
         diagnostic.facts = json!({"command_index": index, "actual_failure": failure});
         return Err(diagnostic);
     }
-    let actual = crate::observation_digest(&session.runtime.observe()).expect("snapshot serializes");
+    let actual = digest_now(runtime);
     if actual != digest {
         return Err(replay_divergence(index, None, digest, &actual));
     }
@@ -181,7 +181,7 @@ fn replay_enact(session: &mut DeveloperSession, index: usize, operations: &[Enac
 
 /// Replays one recorded step tick by tick; the recorded failure belongs to its last tick.
 fn replay_step(
-    session: &mut DeveloperSession,
+    runtime: &mut EngineRuntime,
     index: usize,
     mut input: InputFrame,
     digests: &[String],
@@ -192,11 +192,11 @@ fn replay_step(
         if let Some(tape) = data_assets {
             input.data_assets = Some(tape[tick].clone());
         }
-        if input.data_assets.is_none() && session.runtime.last_data_receipts().is_some() {
+        if input.data_assets.is_none() && runtime.data().last_receipts().is_some() {
             return Err(error("DEFERRED_DATA_TAPE_MISSING", "Replay needs recorded data receipts on each tick"));
         }
-        let result = session.runtime.tick_with_input(&input);
-        let actual = crate::observation_digest(&session.runtime.observe()).expect("snapshot serializes");
+        let result = runtime.tick_with_input(&input);
+        let actual = digest_now(runtime);
         let expected_failure = if tick + 1 == digests.len() { failure.map(|diagnostic| diagnostic.code.as_str()) } else { None };
         let actual_failure = result.as_ref().err().map(|diagnostic| diagnostic.code.as_str());
         if actual != *expected || expected_failure != actual_failure {
@@ -206,10 +206,11 @@ fn replay_step(
             return Err(diagnostic);
         }
     }
-    if failure.is_some() {
-        session.faulted = true;
-    }
     Ok(())
+}
+
+fn digest_now(runtime: &EngineRuntime) -> String {
+    crate::observation_digest(&runtime.observe()).expect("snapshot serializes")
 }
 
 fn replay_divergence(command: usize, tick: Option<usize>, expected: &str, actual: &str) -> Box<Diagnostic> {

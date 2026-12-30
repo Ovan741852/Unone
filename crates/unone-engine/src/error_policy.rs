@@ -139,17 +139,40 @@ pub(crate) fn bounded(message: &str) -> String {
 /// Runtime-owned error state shared with the Luau bindings.
 #[derive(Debug, Default)]
 pub(crate) struct ErrorState {
-    pub policy: ErrorPolicy,
+    policy: ErrorPolicy,
     /// Every refused publish, under any policy (`api.ui.inspect()`).
-    pub ui_rejections: u64,
-    pub last_ui_rejection: Option<crate::UiRejection>,
+    ui_rejections: u64,
+    last_ui_rejection: Option<crate::UiRejection>,
     /// What the lenient policy recovered from (snapshot `recovered_errors`).
-    pub recovered: RecoveredErrors,
+    recovered: RecoveredErrors,
 }
 
 impl ErrorState {
     pub fn new(policy: ErrorPolicy) -> Self {
         Self { policy, ..Self::default() }
+    }
+
+    pub fn policy(&self) -> ErrorPolicy {
+        self.policy
+    }
+
+    /// Counts already recovered stay, but the consecutive run starts over.
+    pub fn set_policy(&mut self, policy: ErrorPolicy) {
+        self.policy = policy;
+        self.update_returned();
+    }
+
+    pub fn ui_rejections(&self) -> u64 {
+        self.ui_rejections
+    }
+
+    pub fn last_ui_rejection(&self) -> Option<&crate::UiRejection> {
+        self.last_ui_rejection.as_ref()
+    }
+
+    /// `Game.update` returned, so failures no longer follow each other.
+    pub fn update_returned(&mut self) {
+        self.recovered.consecutive_script_errors = 0;
     }
 
     /// Record a refused publish. Returns whether the caller keeps the previous

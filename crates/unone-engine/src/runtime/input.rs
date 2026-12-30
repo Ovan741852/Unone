@@ -11,57 +11,146 @@ use std::{
 use super::EngineRuntime;
 use crate::{diagnostics::Diagnostic, project::InputFrame, values::Vec2, world::WorldSnapshot};
 
+/// Where the pointer is and whether it is down.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Pointer {
+    pub(super) position: Vec2,
+    pub(super) screen_position: Vec2,
+    pub(super) down: bool,
+}
+
+/// What a host reports once and a tick consumes.
+#[derive(Debug, Clone, Default)]
+struct Once {
+    sliders: BTreeMap<String, crate::project::SliderInteraction>,
+    text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
+    /// Parsed at admission (shared, so a tick and its retry do not copy it).
+    host_data: BTreeMap<String, Rc<serde_json::Value>>,
+}
+
+/// What only this tick reads: which actions changed, and what was reported once.
+#[derive(Debug, Clone, Default)]
+struct TickInput {
+    pressed: BTreeSet<String>,
+    released: BTreeSet<String>,
+    once: Once,
+}
+
+/// Everything hosts put in. Hosts write what is held and what waits for the
+/// next tick; games read what is held and what [`InputTick`] made of the rest.
 #[derive(Debug, Clone, Default)]
 pub(super) struct InputState {
-    pub(super) physical: crate::physical_input_session::PhysicalSession,
-    pub(super) down: BTreeMap<String, bool>,
-    pub(super) previous_down: BTreeMap<String, bool>,
-    pub(super) pressed: BTreeSet<String>,
-    pub(super) released: BTreeSet<String>,
-    pub(super) pointer: PointerState,
+    physical: crate::physical_input_session::PhysicalSession,
+    down: BTreeMap<String, bool>,
+    /// `down` as the last committed tick saw it.
+    previous_down: BTreeMap<String, bool>,
+    pointer: Pointer,
     /// Connected gamepads' sticks and triggers this tick (buttons are actions).
-    pub(super) gamepads: Vec<crate::project::GamepadInput>,
-    pub(super) ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    pub(super) pending_ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    pub(super) ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    pub(super) pending_ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    /// Host data parsed at admission (shared, so a tick and its retry do not copy it).
-    pub(super) host_data: BTreeMap<String, Rc<serde_json::Value>>,
-    pub(super) pending_host_data: BTreeMap<String, Rc<serde_json::Value>>,
-    pub(super) pending_presentation: crate::PresentationResourceInput,
-    pub(super) pending_data_assets: Option<Vec<crate::DataAssetReceipt>>,
+    gamepads: Vec<crate::project::GamepadInput>,
+    now: TickInput,
+    pending: Once,
+    pending_presentation: crate::PresentationResourceInput,
+    pending_data_assets: Option<Vec<crate::DataAssetReceipt>>,
     /// Every name scripts have asked about, for INPUT_ACTION_UNKNOWN. Shared, not
     /// copied, when a reload snapshots this state.
     #[cfg(feature = "dev-tools")]
-    pub(super) action_reads: Rc<RefCell<BTreeSet<String>>>,
+    action_reads: Rc<RefCell<BTreeSet<String>>>,
 }
 
-#[cfg(feature = "dev-tools")]
+/// What games and the runtime read.
 impl InputState {
-    pub(super) fn note_action_read(&self, action: &str) {
+    /// Before the first tick: the host data `Game.start` reads. The first tick
+    /// puts its own in its place.
+    pub(super) fn at_start(host_data: BTreeMap<String, Rc<serde_json::Value>>) -> Self {
+        Self { now: TickInput { once: Once { host_data, ..Default::default() }, ..Default::default() }, ..Default::default() }
+    }
+
+    pub(super) fn is_down(&self, action: &str) -> bool {
+        self.note_action_read(action);
+        self.down.get(action).copied().unwrap_or(false)
+    }
+
+    pub(super) fn was_pressed(&self, action: &str) -> bool {
+        self.note_action_read(action);
+        self.now.pressed.contains(action)
+    }
+
+    pub(super) fn was_released(&self, action: &str) -> bool {
+        self.note_action_read(action);
+        self.now.released.contains(action)
+    }
+
+    pub(super) fn any_pressed(&self) -> bool {
+        !self.now.pressed.is_empty()
+    }
+
+    pub(super) fn pointer(&self) -> &Pointer {
+        &self.pointer
+    }
+
+    pub(super) fn gamepads(&self) -> &[crate::project::GamepadInput] {
+        &self.gamepads
+    }
+
+    pub(super) fn slider(&self, id: &str) -> Option<&crate::project::SliderInteraction> {
+        self.now.once.sliders.get(id)
+    }
+
+    pub(super) fn text_input(&self, id: &str) -> Option<&crate::project::TextInputInteraction> {
+        self.now.once.text_inputs.get(id)
+    }
+
+    pub(super) fn host_data(&self, channel: &str) -> Option<&serde_json::Value> {
+        self.now.once.host_data.get(channel).map(Rc::as_ref)
+    }
+
+    pub(super) fn physical(&self) -> &crate::physical_input_session::PhysicalSession {
+        &self.physical
+    }
+
+    /// What the host says of its presentation resources, for the next tick.
+    pub(super) fn pending_presentation(&self) -> &crate::PresentationResourceInput {
+        &self.pending_presentation
+    }
+
+    #[cfg(feature = "dev-tools")]
+    fn note_action_read(&self, action: &str) {
         let mut reads = self.action_reads.borrow_mut();
         if !reads.contains(action) {
             reads.insert(action.to_string());
         }
     }
+
+    #[cfg(not(feature = "dev-tools"))]
+    fn note_action_read(&self, _action: &str) {}
+
+    /// Every action a script asked about, and every one a host has sent.
+    #[cfg(feature = "dev-tools")]
+    pub(super) fn action_reads(&self) -> BTreeSet<String> {
+        self.action_reads.borrow().clone()
+    }
+
+    #[cfg(feature = "dev-tools")]
+    pub(super) fn sent_actions(&self) -> impl Iterator<Item = &String> {
+        self.down.keys()
+    }
 }
 
+/// What hosts put in.
 impl InputState {
     /// Retryable host barriers must not discard an unconsumed semantic
     /// event. Repeated frames are idempotent; conflicting replacements
     /// are rejected before admitting any part of the new frame.
     pub(super) fn admit(&mut self, frame: &InputFrame, host_data: Vec<(String, Rc<serde_json::Value>)>) -> Result<(), Box<Diagnostic>> {
-        let conflicts = frame.ui_sliders.iter().any(|(id, event)| self.pending_ui_sliders.get(id).is_some_and(|old| old != event))
-            || frame.ui_text_inputs.iter().any(|(id, event)| self.pending_ui_text_inputs.get(id).is_some_and(|old| old != event));
+        let waiting = &self.pending;
+        let conflicts = frame.ui_sliders.iter().any(|(id, event)| waiting.sliders.get(id).is_some_and(|old| old != event))
+            || frame.ui_text_inputs.iter().any(|(id, event)| waiting.text_inputs.get(id).is_some_and(|old| old != event));
         let presentation_conflict = !self.pending_presentation.is_empty()
             && !frame.presentation_resources.is_empty()
             && self.pending_presentation != frame.presentation_resources;
-        let slider_count =
-            self.pending_ui_sliders.len() + frame.ui_sliders.keys().filter(|id| !self.pending_ui_sliders.contains_key(*id)).count();
-        let text_count = self.pending_ui_text_inputs.len()
-            + frame.ui_text_inputs.keys().filter(|id| !self.pending_ui_text_inputs.contains_key(*id)).count();
-        let host_count =
-            self.pending_host_data.len() + frame.host_data.keys().filter(|channel| !self.pending_host_data.contains_key(*channel)).count();
+        let slider_count = with_new(&waiting.sliders, &frame.ui_sliders);
+        let text_count = with_new(&waiting.text_inputs, &frame.ui_text_inputs);
+        let host_count = with_new(&waiting.host_data, &frame.host_data);
         if conflicts
             || presentation_conflict
             || slider_count > 256
@@ -82,14 +171,44 @@ impl InputState {
         }
         self.down = frame.actions.clone();
         self.gamepads = frame.gamepads.clone();
-        self.pending_ui_sliders.extend(frame.ui_sliders.clone());
-        self.pending_ui_text_inputs.extend(frame.ui_text_inputs.clone());
-        self.pending_host_data.extend(host_data);
+        self.pending.sliders.extend(frame.ui_sliders.clone());
+        self.pending.text_inputs.extend(frame.ui_text_inputs.clone());
+        self.pending.host_data.extend(host_data);
         if !frame.presentation_resources.is_empty() {
             self.pending_presentation = frame.presentation_resources.clone();
         }
+        match &frame.pointer {
+            Some(pointer) => {
+                self.pointer = Pointer {
+                    position: pointer.position,
+                    screen_position: pointer.screen_position.unwrap_or(pointer.position),
+                    down: pointer.down,
+                }
+            }
+            None => self.pointer.down = false,
+        }
         Ok(())
     }
+
+    /// What this tick reads of what waits, and of what changed since the last one.
+    fn next_tick(&self) -> TickInput {
+        TickInput {
+            pressed: newly_down(&self.down, &self.previous_down),
+            released: newly_down(&self.previous_down, &self.down),
+            once: self.pending.clone(),
+        }
+    }
+}
+
+/// How many entries `waiting` has once `more` joins it.
+fn with_new<A, B>(waiting: &BTreeMap<String, A>, more: &BTreeMap<String, B>) -> usize {
+    waiting.len() + more.keys().filter(|id| !waiting.contains_key(*id)).count()
+}
+
+/// The actions down in `these` and not in `those`.
+fn newly_down(these: &BTreeMap<String, bool>, those: &BTreeMap<String, bool>) -> BTreeSet<String> {
+    let up = |action: &String| !those.get(action).copied().unwrap_or(false);
+    these.iter().filter(|(action, down)| **down && up(action)).map(|(action, _)| action.clone()).collect()
 }
 
 // Host writes may arrive several times between ticks. Publish one read-only
@@ -98,11 +217,8 @@ impl InputState {
 pub(super) struct InputTick {
     input: Rc<RefCell<InputState>>,
     down: BTreeMap<String, bool>,
-    previous_pressed: BTreeSet<String>,
-    previous_released: BTreeSet<String>,
-    previous_ui_sliders: BTreeMap<String, crate::project::SliderInteraction>,
-    previous_ui_text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
-    previous_host_data: BTreeMap<String, Rc<serde_json::Value>>,
+    /// What the tick before read, put back if this one fails.
+    previous: TickInput,
     committed: bool,
 }
 
@@ -110,39 +226,14 @@ impl InputTick {
     pub(super) fn begin(input: &Rc<RefCell<InputState>>) -> Self {
         let mut state = input.borrow_mut();
         state.physical.begin();
-        let pressed = state
-            .down
-            .iter()
-            .filter(|(action, down)| **down && !state.previous_down.get(*action).copied().unwrap_or(false))
-            .map(|(action, _)| action.clone())
-            .collect();
-        let released = state
-            .previous_down
-            .iter()
-            .filter(|(action, down)| **down && !state.down.get(*action).copied().unwrap_or(false))
-            .map(|(action, _)| action.clone())
-            .collect();
-        let sliders = state.pending_ui_sliders.clone();
-        let text_inputs = state.pending_ui_text_inputs.clone();
-        let host_data = state.pending_host_data.clone();
-        Self {
-            input: Rc::clone(input),
-            down: state.down.clone(),
-            previous_pressed: std::mem::replace(&mut state.pressed, pressed),
-            previous_released: std::mem::replace(&mut state.released, released),
-            previous_ui_sliders: std::mem::replace(&mut state.ui_sliders, sliders),
-            previous_ui_text_inputs: std::mem::replace(&mut state.ui_text_inputs, text_inputs),
-            previous_host_data: std::mem::replace(&mut state.host_data, host_data),
-            committed: false,
-        }
+        let now = state.next_tick();
+        Self { input: Rc::clone(input), down: state.down.clone(), previous: std::mem::replace(&mut state.now, now), committed: false }
     }
 
     pub(super) fn commit(mut self) {
         let mut input = self.input.borrow_mut();
         input.previous_down = std::mem::take(&mut self.down);
-        input.pending_ui_sliders.clear();
-        input.pending_ui_text_inputs.clear();
-        input.pending_host_data.clear();
+        input.pending = Once::default();
         input.pending_presentation = Default::default();
         input.pending_data_assets = None;
         input.physical.commit();
@@ -155,20 +246,9 @@ impl Drop for InputTick {
         if !self.committed {
             let mut input = self.input.borrow_mut();
             input.physical.fail();
-            input.pressed = std::mem::take(&mut self.previous_pressed);
-            input.released = std::mem::take(&mut self.previous_released);
-            input.ui_sliders = std::mem::take(&mut self.previous_ui_sliders);
-            input.ui_text_inputs = std::mem::take(&mut self.previous_ui_text_inputs);
-            input.host_data = std::mem::take(&mut self.previous_host_data);
+            input.now = std::mem::take(&mut self.previous);
         }
     }
-}
-
-#[derive(Debug, Clone, Default)]
-pub(super) struct PointerState {
-    pub(super) position: Vec2,
-    pub(super) screen_position: Vec2,
-    pub(super) down: bool,
 }
 
 impl EngineRuntime {
@@ -203,14 +283,6 @@ impl EngineRuntime {
         let data_tick = self.admit_data_receipts(frame)?;
         let host_data = parse_host_data(frame)?;
         self.cells.input.borrow_mut().admit(frame, host_data)?;
-        if let Some(pointer) = &frame.pointer {
-            let mut input = self.cells.input.borrow_mut();
-            input.pointer.position = pointer.position;
-            input.pointer.screen_position = pointer.screen_position.unwrap_or(pointer.position);
-            input.pointer.down = pointer.down;
-        } else {
-            self.cells.input.borrow_mut().pointer.down = false;
-        }
         self.tick_admitted(data_tick).map_err(|mut diagnostic| {
             if frame.physical.is_some() {
                 diagnostic.facts["physical_input"] = self.physical_input_report();
@@ -232,7 +304,12 @@ impl EngineRuntime {
                 "Complete the pending tick before replacing its data receipts.",
             )));
         }
-        self.begin_data_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))
+        self.data().begin_tick(frame.data_assets.as_deref().or(input.pending_data_assets.as_deref()))
+    }
+
+    /// A tick without a frame of its own takes the receipts still pending.
+    pub(super) fn begin_pending_data(&self) -> Result<Option<crate::data_assets::deferred::Tick>, Box<Diagnostic>> {
+        self.data().begin_tick(self.cells.input.borrow().pending_data_assets.as_deref())
     }
 
     pub fn physical_input_report(&self) -> serde_json::Value {
@@ -268,16 +345,16 @@ mod text_input_tick_tests {
             crate::project::TextInputInteraction {
                 phase: crate::project::TextInputPhase::Change, text: "王重陽".into(), composing: false
             };
-        state.borrow_mut().pending_ui_text_inputs.insert("name".into(), edit.clone());
+        state.borrow_mut().pending.text_inputs.insert("name".into(), edit.clone());
         {
             let _tick = InputTick::begin(&state);
-            assert_eq!(state.borrow().ui_text_inputs["name"], edit);
+            assert_eq!(state.borrow().text_input("name"), Some(&edit));
         }
-        assert!(state.borrow().ui_text_inputs.is_empty());
-        assert_eq!(state.borrow().pending_ui_text_inputs["name"], edit);
+        assert!(state.borrow().text_input("name").is_none());
+        assert_eq!(state.borrow().pending.text_inputs["name"], edit);
         InputTick::begin(&state).commit();
-        assert!(state.borrow().pending_ui_text_inputs.is_empty());
+        assert!(state.borrow().pending.text_inputs.is_empty());
         InputTick::begin(&state).commit();
-        assert!(state.borrow().ui_text_inputs.is_empty());
+        assert!(state.borrow().text_input("name").is_none());
     }
 }
