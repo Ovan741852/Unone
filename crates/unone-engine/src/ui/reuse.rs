@@ -119,6 +119,12 @@ impl Counts {
         self.retained = self.retained.saturating_add(other.retained);
         self.retained_bytes = self.retained_bytes.saturating_add(other.retained_bytes);
     }
+
+    /// Whether a tree of these counts is within its node limit and the string limit.
+    fn fits(&self, limit: usize) -> bool {
+        let max_bytes = ui_contract().max_string_bytes;
+        self.capacity.saturating_add(self.retained) <= limit && self.bytes.saturating_add(self.retained_bytes) <= max_bytes
+    }
 }
 
 /// A published screen as the runtime's walk hands it over: the root's own
@@ -185,10 +191,7 @@ impl UiReuse {
         if children.is_empty() {
             return None;
         }
-        let root = Value::Object(fields);
-        refuse_null_fields(&root).ok()?;
-        let limit = requested_node_limit(&root).ok()?;
-        let (_, root_bytes) = node_capacity(&root, 0).ok()?;
+        let (mut raw, root_bytes, limit) = read_root(fields)?;
         let mut raws = Vec::with_capacity(children.len());
         let mut shapes = Vec::with_capacity(children.len());
         for child in children {
@@ -196,14 +199,6 @@ impl UiReuse {
             raws.push(raw);
             shapes.push(shape);
         }
-        let Value::Object(mut fields) = root else { unreachable!("the root is an object") };
-        fields.insert("children".into(), Value::Array(Vec::new()));
-        let mut raw: RawUiTree = serde_json::from_value(Value::Object(fields)).ok()?;
-        if raw.kind != "screen" {
-            return None;
-        }
-        ensure_non_empty("root id", &raw.id).ok()?;
-        ensure_non_empty("root node", &raw.node).ok()?;
         raw.children = raws;
         let children = Parser::reusing(aspect, resources).nodes(raw.children, Scope::TOP).ok()?;
 
@@ -224,15 +219,7 @@ impl UiReuse {
             total.add(&settled.counts);
             build.live.extend(settled.checked);
         }
-        let max_bytes = ui_contract().max_string_bytes;
-        if total.capacity > limit
-            || total.bytes > max_bytes
-            || total.capacity.saturating_add(total.retained) > limit
-            || total.bytes.saturating_add(total.retained_bytes) > max_bytes
-        {
-            return None;
-        }
-        if !self.ids_unique(&build) {
+        if !total.fits(limit) || !self.ids_unique(&build) {
             return None;
         }
         let Build { units, made, live, counts, ids, .. } = build;
@@ -309,6 +296,22 @@ enum Shape {
     Reused(Rc<Checked>),
 }
 
+/// Reads and checks a tree's root without its children: with its own string bytes and the tree's node limit.
+fn read_root(fields: serde_json::Map<String, Value>) -> Option<(RawUiTree, usize, usize)> {
+    let mut root = Value::Object(fields);
+    refuse_null_fields(&root).ok()?;
+    let limit = requested_node_limit(&root).ok()?;
+    let (_, bytes) = node_capacity(&root, 0).ok()?;
+    root["children"] = Value::Array(Vec::new());
+    let raw: RawUiTree = serde_json::from_value(root).ok()?;
+    if raw.kind != "screen" {
+        return None;
+    }
+    ensure_non_empty("root id", &raw.id).ok()?;
+    ensure_non_empty("root node", &raw.node).ok()?;
+    Some((raw, bytes, limit))
+}
+
 /// One source node as a raw node for the parser, with the checks the full
 /// path runs on its JSON before typed parsing: no null field, and its share of
 /// the capacity counts.
@@ -361,11 +364,88 @@ struct Settled {
     backgrounds: Vec<(String, UiRect)>,
 }
 
+/// A node and what is below it, while it is being settled.
+struct Below {
+    counts: Counts,
+    contents: Vec<(String, u64)>,
+    backgrounds: Vec<(String, UiRect)>,
+    /// The checked subtrees right below the node.
+    kept: Vec<Rc<Checked>>,
+    /// Whether those are all of its children.
+    whole: bool,
+}
+
+impl Below {
+    /// The node alone.
+    fn of(node: &UiNode, mut counts: Counts, resources: &Resources) -> Option<Self> {
+        let mut contents = Vec::new();
+        let mut backgrounds = Vec::new();
+        if let Some(UiBackgroundScope::Component { component }) = node.background_for() {
+            backgrounds.push((component.clone(), *node.rect()));
+        }
+        if let UiNode::ImageBatch { content: Some(id), .. } = node {
+            let resource = resources.get(id)?;
+            counts.retained = resource.quads().len();
+            counts.retained_bytes = resource.asset_string_bytes();
+            contents.push((id.clone(), resource.revision()));
+        }
+        Some(Self { counts, contents, backgrounds, kept: Vec::with_capacity(node.children().len()), whole: true })
+    }
+
+    /// Settles the node's children and adds what they hand up.
+    fn settle<'n>(
+        &mut self,
+        build: &mut Build<'n, '_>,
+        node: &'n UiNode,
+        shapes: Vec<Shape>,
+        scope: Scope,
+        ancestors: &mut Vec<(&'n str, UiRect)>,
+    ) -> Option<()> {
+        let nodes = node.children();
+        if nodes.len() != shapes.len() {
+            return None;
+        }
+        for (child, shape) in nodes.iter().zip(shapes) {
+            let settled = build.settle(child, shape, scope, ancestors)?;
+            self.counts.add(&settled.counts);
+            self.contents.extend(settled.contents);
+            self.backgrounds.extend(settled.backgrounds);
+            match settled.checked {
+                Some(checked) => self.kept.push(checked),
+                None => self.whole = false,
+            }
+        }
+        Some(())
+    }
+
+    /// The node as a subtree a later build can take as it is.
+    fn check(&mut self, node: &UiNode, scope: Scope, values: usize, table: Box<dyn Any>, build: &Build<'_, '_>) -> Rc<Checked> {
+        self.contents.sort_unstable();
+        self.contents.dedup();
+        build.alive.set(build.alive.get() + 1);
+        Rc::new(Checked {
+            node: node.clone(),
+            aspect: build.aspect,
+            depth: scope.depth,
+            local: scope.local,
+            contents: self.contents.clone().into(),
+            counts: self.counts,
+            values,
+            backgrounds: self.backgrounds.clone().into(),
+            children: std::mem::take(&mut self.kept).into(),
+            parent: RefCell::new(Weak::new()),
+            used: Cell::new(0),
+            alive: Rc::clone(&build.alive),
+            _table: table,
+        })
+    }
+}
+
 impl<'n> Build<'n, '_> {
     /// Checks what the full path checks after parsing, for one node and what
     /// is below it, and keeps it when its table is frozen all the way down.
     fn settle(&mut self, node: &'n UiNode, shape: Shape, scope: Scope, ancestors: &mut Vec<(&'n str, UiRect)>) -> Option<Settled> {
-        let (mut counts, values, table, shapes) = match shape {
+        let (counts, values, table, shapes) = match shape {
             Shape::Reused(checked) => return self.take(checked, ancestors),
             Shape::Fresh { counts, values, table, children } => (counts, values, table, children),
         };
@@ -374,78 +454,33 @@ impl<'n> Build<'n, '_> {
         }
         self.counts.parsed += 1;
         check_background(node, ancestors, scope.local).ok()?;
-        let mut contents = Vec::new();
-        let mut backgrounds = Vec::new();
-        if let Some(UiBackgroundScope::Component { component }) = node.background_for() {
-            backgrounds.push((component.clone(), *node.rect()));
-        }
-        if let UiNode::ImageBatch { content: Some(id), .. } = node {
-            let resource = self.resources.get(id)?;
-            counts.retained = resource.quads().len();
-            counts.retained_bytes = resource.asset_string_bytes();
-            contents.push((id.clone(), resource.revision()));
-        }
-        let nodes = node.children();
-        if nodes.len() != shapes.len() {
-            return None;
-        }
-        let mut kept = Vec::with_capacity(nodes.len());
-        let mut whole = true;
-        let settle_children = |build: &mut Self, scope: Scope, ancestors: &mut Vec<(&'n str, UiRect)>| -> Option<()> {
-            for (child, shape) in nodes.iter().zip(shapes) {
-                let settled = build.settle(child, shape, scope, ancestors)?;
-                counts.add(&settled.counts);
-                contents.extend(settled.contents);
-                backgrounds.extend(settled.backgrounds);
-                match settled.checked {
-                    Some(checked) => kept.push(checked),
-                    None => whole = false,
-                }
-            }
-            Some(())
-        };
+        let mut below = Below::of(node, counts, self.resources)?;
         match node {
             UiNode::Component { id, rect, .. } => {
                 ancestors.push((id, *rect));
-                let settled = settle_children(self, scope.child(), ancestors);
+                let settled = below.settle(self, node, shapes, scope.child(), ancestors);
                 ancestors.pop();
                 settled?;
                 // Scopes naming this component are resolved here.
-                backgrounds.retain(|(component, _)| component != id);
+                below.backgrounds.retain(|(component, _)| component != id);
             }
             // Scroll content starts a coordinate space of its own, where every
             // scope below was resolved or refused.
-            UiNode::ScrollView { .. } => settle_children(self, scope.scroll_content(), &mut Vec::new())?,
-            _ => settle_children(self, scope.child(), ancestors)?,
+            UiNode::ScrollView { .. } => below.settle(self, node, shapes, scope.scroll_content(), &mut Vec::new())?,
+            _ => below.settle(self, node, shapes, scope.child(), ancestors)?,
         }
         let checked = match table {
-            Some((address, table)) if whole => {
-                contents.sort_unstable();
-                contents.dedup();
-                let checked = Rc::new(Checked {
-                    node: node.clone(),
-                    aspect: self.aspect,
-                    depth: scope.depth,
-                    local: scope.local,
-                    contents: contents.clone().into(),
-                    counts,
-                    values,
-                    backgrounds: backgrounds.clone().into(),
-                    children: kept.into(),
-                    parent: RefCell::new(Weak::new()),
-                    used: Cell::new(0),
-                    alive: Rc::clone(&self.alive),
-                    _table: table,
-                });
-                self.alive.set(self.alive.get() + 1);
+            Some((address, table)) if below.whole => {
+                let checked = below.check(node, scope, values, table, self);
                 self.made.push((address, Rc::clone(&checked)));
                 Some(checked)
             }
             _ => {
-                self.live.append(&mut kept);
+                self.live.append(&mut below.kept);
                 None
             }
         };
+        let Below { counts, contents, backgrounds, .. } = below;
         Some(Settled { checked, counts, contents, backgrounds })
     }
 

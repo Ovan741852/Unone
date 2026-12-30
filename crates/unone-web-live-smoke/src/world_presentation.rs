@@ -125,53 +125,20 @@ struct FilterStruct<'a, S> {
     serializer: S,
     fields: Fields<'a>,
 }
-impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruct<'_, S> {
-    type Ok = S::Ok;
-    type Error = S::Error;
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
-        let change = self.fields.tables.and_then(|tables| tables.change(key));
-        if self.fields.skips(key) {
-            Ok(())
-        } else if key == "children"
-            && let Some(kept) = self.fields.children
-        {
-            self.serializer.serialize_field(key, &KeptChildren(kept))
-        } else if key == "ui"
-            && let (Some(kept), Some(capture)) = (self.fields.ui, self.fields.capture)
-        {
-            let screen = KeptScreen(kept.tree(), kept);
-            self.serializer.serialize_field(key, &CapturedValue { key, value: &screen, capture })
-        } else if key == "particles" && self.fields.packed_particles {
-            let none: &[(); 0] = &[];
-            if let Some(capture) = self.fields.capture {
-                self.serializer.serialize_field(key, &CapturedValue { key, value: none, capture })
-            } else {
-                self.serializer.serialize_field(key, none)
-            }
-        } else if self.fields.packed_tables && TABLES.contains(&key) {
-            // The canonical bytes are only there to cut leases from, and these tables have none.
-            self.serializer.serialize_field(key, &serde_json::Map::new())
-        } else if key == "entities"
-            && let Some(world) = self.fields.packed_entities
-        {
-            let remaining = super::entity_pose_transport::Remainder(&world.entities);
-            if let Some(capture) = self.fields.capture {
-                self.serializer.serialize_field(key, &CapturedValue { key, value: &remaining, capture })
-            } else {
-                self.serializer.serialize_field(key, &remaining)
-            }
-        } else if let Some(capture) = self.fields.capture {
-            if key == "observations" {
-                // The page may read only some keys; a digest (complete world) never filters.
-                let keys = unone_engine::host_observation_keys();
-                self.serializer
-                    .serialize_field(key, &CapturedValue { key, value: &capture.observations.compact_json_for(keys.as_deref()), capture })
-            } else {
-                self.serializer.serialize_field(key, &CapturedValue { key, value, capture })
-            }
+impl<S: serde::ser::SerializeStruct> FilterStruct<'_, S> {
+    /// A field as it is, noted by the capture if there is one.
+    fn write<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), S::Error> {
+        match self.fields.capture {
+            Some(capture) => self.serializer.serialize_field(key, &CapturedValue { key, value, capture }),
+            None => self.serializer.serialize_field(key, value),
         }
+    }
+
+    /// A field of the world the page draws, whose large tables go as leases.
+    fn present<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), S::Error> {
+        let change = self.fields.tables.and_then(|tables| tables.change(key));
         // Small observations stay inline in the presented world; they follow the same declared keys.
-        else if key == "observations"
+        if key == "observations"
             && let Some(world) = self.fields.instances
             && let Some(keys) = unone_engine::host_observation_keys()
         {
@@ -211,6 +178,44 @@ impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruc
             self.serializer.serialize_field("fx_draw", &FxTransport(draw))
         } else {
             self.serializer.serialize_field(key, value)
+        }
+    }
+}
+impl<S: serde::ser::SerializeStruct> serde::ser::SerializeStruct for FilterStruct<'_, S> {
+    type Ok = S::Ok;
+    type Error = S::Error;
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error> {
+        if self.fields.skips(key) {
+            Ok(())
+        } else if key == "children"
+            && let Some(kept) = self.fields.children
+        {
+            self.serializer.serialize_field(key, &KeptChildren(kept))
+        } else if key == "ui"
+            && let (Some(kept), Some(capture)) = (self.fields.ui, self.fields.capture)
+        {
+            let screen = KeptScreen(kept.tree(), kept);
+            self.serializer.serialize_field(key, &CapturedValue { key, value: &screen, capture })
+        } else if key == "particles" && self.fields.packed_particles {
+            let none: &[(); 0] = &[];
+            self.write(key, none)
+        } else if self.fields.packed_tables && TABLES.contains(&key) {
+            // The canonical bytes are only there to cut leases from, and these tables have none.
+            self.serializer.serialize_field(key, &serde_json::Map::new())
+        } else if key == "entities"
+            && let Some(world) = self.fields.packed_entities
+        {
+            self.write(key, &super::entity_pose_transport::Remainder(&world.entities))
+        } else if key == "observations"
+            && let Some(capture) = self.fields.capture
+        {
+            // The page may read only some keys; a digest (complete world) never filters.
+            let keys = unone_engine::host_observation_keys();
+            self.write(key, &capture.observations.compact_json_for(keys.as_deref()))
+        } else if self.fields.capture.is_some() {
+            self.write(key, value)
+        } else {
+            self.present(key, value)
         }
     }
     fn skip_field(&mut self, key: &'static str) -> Result<(), Self::Error> {

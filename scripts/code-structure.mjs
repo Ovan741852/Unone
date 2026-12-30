@@ -20,8 +20,12 @@ function quoted(text,from,quote){
   return at+1;
 }
 
-/** A regular expression can stand here: after an operator, an opening bracket or a keyword, not after a value. */
-const beforeRegex=code=>/(?:^|[=(,;:?!&|{}[\]+\-*%~^<>]|\b(?:return|typeof|case|in|of|delete|void|do|else|yield|await|new|throw|instanceof))\s*$/.test(code.slice(-24));
+/** Whether a regular expression can stand after `code`: after an operator, an opening bracket or a keyword, not after a value. */
+function beforeRegex(code){
+  let end=code.length;
+  while(end&&/\s/.test(code[end-1]))end--;
+  return !end||/(?:[=(,;:?!&|{}[+\-*%~^<>]|(?:^|[^\w$.])(?:return|typeof|case|in|of|delete|void|do|else|yield|await|new|throw|instanceof))$/.test(code.slice(Math.max(0,end-12),end));
+}
 
 function regexEnd(text,from){
   let at=from+1,inClass=false;
@@ -59,7 +63,7 @@ function rustSkip(text,at){
   if(two==='//')return (text.indexOf('\n',at)+1||text.length+1)-1;
   if(two==='/*')return (text.indexOf('*/',at+2)+1||text.length)+1;
   if(one==='"')return quoted(text,at+1,'"');
-  const raw=one==='r'&&!/\w/.test(text[at-1]??'')&&/^r(#*)"/.exec(text.slice(at,at+12));
+  const raw=(one==='r'||two==='br')&&!/\w/.test(text[at-1]??'')&&/^b?r(#*)"/.exec(text.slice(at,at+12));
   if(raw)return (text.indexOf('"'+raw[1],at+raw[0].length)+1||text.length)+raw[1].length;
   // 'a' and '\n' are characters; 'a without an end is a lifetime.
   return one==="'"?at+(/^'(?:\\(?:u\{[^}]*\}|x..|.)|[^\\'])'/su.exec(text.slice(at,at+12))?.[0].length??0):at;
@@ -71,7 +75,8 @@ export function bare(text,isRust){
   let code='',at=0;
   while(at<text.length){
     const end=isRust?rustSkip(text,at):jsSkip(text,at,code,templates);
-    if(end>at)code+=text.slice(at,end).replace(/[^\n]/g,' ').replace(/^ /,'\'');
+    // A text stays one `'`, the value it is; a comment leaves nothing.
+    if(end>at)code+=text.slice(at,end).replace(/[^\n]/g,' ').replace(/^ /,/^\/[/*]/.test(text.slice(at,at+2))?' ':'\'');
     else code+=text[at];
     at=Math.max(end,at+1);
   }
@@ -101,7 +106,8 @@ function withoutTests(code){
   return code;
 }
 
-const RUST_FUNCTION=/\bfn\s+(\w+)[^;{]*\{/g;
+/** A signature may hold array types, whose `;` does not end it. */
+const RUST_FUNCTION=/\bfn\s+(\w+)(?:\[(?:[^[\]]|\[[^[\]]*\])*\]|[^;{[])*\{/g;
 const JS_FUNCTION=/\bfunction\s*\*?\s*(\w+)\s*\([^;]*?\)\s*\{|(?:^|[,{;}])[ \t]*(?:(?:static|async|get|set)\s+|\*\s*)*(#?[\w$]+)\s*\((?:[^;{}()]|\{[^{};]*\}|\([^()]*\))*\)\s*\{|(?:\b(?:const|let|var)\s+|[,{]\s*)([\w$]+)\s*[=:]\s*(?:async\s*)?(?:function\s*\*?\s*\w*\s*)?(?:\((?:[^;()]|\([^()]*\))*\)|[\w$]+)\s*(?:=>\s*)?\{/gm;
 const NOT_A_NAME=new Set(['if','for','while','switch','catch','with','return','function']);
 
@@ -126,6 +132,8 @@ function rustTypes(code,file){
     // Lent for a call, or a document whose fields are its format: neither keeps state.
     keeps:!found[3]?.includes("'")&&!/\b(?:Serialize|Deserialize)\b/.test(found[1]),
     fields:[...code.slice(open+1,to).matchAll(/(?:^|[,\n])\s*(?:#\[[^\]]*\]\s*)*(pub(?:\([^)]*\))?\s+)?(\w+)\s*:(?!:)/g)].map(field=>({open:Boolean(field[1]),name:field[2]}))}));
+  // Enums and tuple structs hold no named fields, but an `impl` can be theirs.
+  for(const [,name] of code.matchAll(/\b(?:enum\s+(\w+)|struct\s+(\w+)[^{;(]*\()/g).map(([,one,other])=>[null,one??other]))types.push({file,name,keeps:false,fields:[]});
   const impls=blocks(code,/(?:^|\n)\s*(?:unsafe\s+)?impl(?:<[^{]*?>)?\s+(\w+)(?:<[^{]*?>)?\s*(?:where[^{]*)?\{/g).map(({found,from,open,to})=>({file,name:found[1],
     lines:lines(code,from,to),changes:/\bfn\s+\w+(?:<[^>]*>)?\s*\(\s*&(?:'\w+\s+)?mut\s+self\b/.test(code.slice(open,to))}));
   return {types,impls};

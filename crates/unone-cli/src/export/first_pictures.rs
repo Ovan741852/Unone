@@ -20,6 +20,53 @@ fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
+/// The record that counts from now on: the one just measured, saved in the project when it is new, or the previous one.
+fn remember(path: &Path, previous: Value, result: &mut Value) -> Option<Value> {
+    let Some(record) = result.as_object_mut()?.remove("record") else {
+        result["status"] = json!("skipped");
+        result["remembered"] = json!(previous["version"] == VERSION && previous["adopted"] == true);
+        return Some(previous);
+    };
+    let save = || -> Result<()> {
+        let file = tempfile::NamedTempFile::new_in(path.parent().context("the record has no folder")?)?;
+        fs::write(file.path(), format!("{}\n", serde_json::to_string_pretty(&record)?))?;
+        file.persist(path)?;
+        Ok(())
+    };
+    if record != previous
+        && let Err(error) = save()
+    {
+        result["save_error"] = json!(error.to_string());
+    }
+    Some(record)
+}
+
+/// Writes the record's pictures into the export's presentation and page: how many are early, and how many are next.
+fn adopt(record: &Value, pictures: &BTreeSet<String>, export: &mut WebExport, name: &str, index: &mut String) -> Result<[usize; 2]> {
+    let list = |name: &str, max| -> Option<Vec<String>> {
+        let mut seen = BTreeSet::new();
+        let ids: Vec<_> = record[name]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|id| pictures.contains(*id) && seen.insert(*id))
+            .map(str::to_owned)
+            .collect();
+        (!ids.is_empty() && ids.len() <= max).then_some(ids)
+    };
+    let (start, order) = (list("image_start", 512), list("image_order", 16384));
+    let counts = [start.as_ref().map_or(0, Vec::len), order.as_ref().map_or(0, Vec::len)];
+    if counts != [0, 0] {
+        let slot = export.files.iter().position(|(name, _)| name == "content/presentation.json").context("missing presentation")?;
+        let mut candidate: PresentationSettings = serde_json::from_slice(&export.files[slot].1)?;
+        (candidate.image_start, candidate.image_order) = (start, order);
+        let page = export.player_index(&candidate, name, None)?;
+        export.files[slot].1 = serde_json::to_vec(&candidate)?;
+        *index = page;
+    }
+    Ok(counts)
+}
+
 pub(super) fn choose(
     tools: &Path,
     export: &mut WebExport,
@@ -30,8 +77,8 @@ pub(super) fn choose(
     if presentation.image_start_auto == Some(false) || presentation.load_all_first {
         return None;
     }
-    let pictures: BTreeSet<_> =
-        game.assets["assets"].as_array()?.iter().filter(|a| a["kind"] == "texture2d").filter_map(|a| a["id"].as_str()).collect();
+    let textures = game.assets["assets"].as_array()?.iter().filter(|a| a["kind"] == "texture2d");
+    let pictures: BTreeSet<String> = textures.filter_map(|a| a["id"].as_str()).map(str::to_owned).collect();
     if pictures.is_empty() {
         return None;
     }
@@ -43,55 +90,15 @@ pub(super) fn choose(
         Ok(_) => json!({"reason":"invalid first pictures result"}),
         Err(error) => json!({"reason": format!("{error:#}")}),
     };
-    let record = if let Some(record) = result.as_object_mut()?.remove("record") {
-        let save = || -> Result<()> {
-            let file = tempfile::NamedTempFile::new_in(export.project)?;
-            fs::write(file.path(), format!("{}\n", serde_json::to_string_pretty(&record)?))?;
-            file.persist(&path)?;
-            Ok(())
-        };
-        if record != previous
-            && let Err(error) = save()
-        {
-            result["save_error"] = json!(error.to_string());
-        }
-        record
+    let record = remember(&path, previous, &mut result)?;
+    let counts = if record["version"] == VERSION && record["adopted"] == true {
+        adopt(&record, &pictures, export, &game.config.name, index).unwrap_or_else(|error| {
+            result["reason"] = json!(error.to_string());
+            [0, 0]
+        })
     } else {
-        result["status"] = json!("skipped");
-        result["remembered"] = json!(previous["version"] == VERSION && previous["adopted"] == true);
-        previous
+        [0, 0]
     };
-    let mut counts = [0, 0];
-    if record["version"] == VERSION && record["adopted"] == true {
-        let list = |name: &str, max| -> Option<Vec<String>> {
-            let mut seen = BTreeSet::new();
-            let ids: Vec<_> = record[name]
-                .as_array()?
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|id| pictures.contains(id) && seen.insert(*id))
-                .map(str::to_owned)
-                .collect();
-            (!ids.is_empty() && ids.len() <= max).then_some(ids)
-        };
-        let (start, order) = (list("image_start", 512), list("image_order", 16384));
-        counts = [start.as_ref().map_or(0, Vec::len), order.as_ref().map_or(0, Vec::len)];
-        if counts != [0, 0] {
-            let apply = || -> Result<()> {
-                let slot = export.files.iter().position(|(name, _)| name == "content/presentation.json").context("missing presentation")?;
-                let mut candidate: PresentationSettings = serde_json::from_slice(&export.files[slot].1)?;
-                (candidate.image_start, candidate.image_order) = (start, order);
-                let page = export.player_index(&candidate, &game.config.name, None)?;
-                export.files[slot].1 = serde_json::to_vec(&candidate)?;
-                *index = page;
-                Ok(())
-            };
-            if let Err(error) = apply() {
-                counts = [0, 0];
-                result["reason"] = json!(error.to_string());
-            }
-        }
-    }
     result["image_start"] = json!(counts[0]);
     result["image_order"] = json!(counts[1]);
     for key in ["before", "after", "adopted"] {

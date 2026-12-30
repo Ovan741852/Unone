@@ -192,6 +192,14 @@ pub struct ProjectPaths {
     pub asset_manifest: Option<PathBuf>,
 }
 
+#[cfg(feature = "dev-tools")]
+impl ProjectPaths {
+    /// The project in the folder `root`: its checked configuration and where its files are.
+    pub fn discover(root: impl AsRef<std::path::Path>) -> Result<(ProjectConfig, Self), Box<crate::Diagnostic>> {
+        crate::project_files::discover(root.as_ref())
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectFileStatus {
     pub path: String,

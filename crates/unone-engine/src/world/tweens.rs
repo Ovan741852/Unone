@@ -168,6 +168,51 @@ fn check_name(name: &str, what: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 128 { Err(invalid(format!("{what} is 1 to 128 bytes, not \"{name}\""))) } else { Ok(()) }
 }
 
+/// Checks every track and mark of a tween: how long it lasts, and the numbers it drives with their tracks.
+fn prepare(name: &str, spec: &mut Spec, stage: &mut Stage<'_>) -> Result<(f64, Vec<(Target, Track)>), String> {
+    let mut length: f64 = 0.0;
+    for (value, track) in &spec.values {
+        track.check(&format!("values.{value}"))?;
+        length = length.max(track.end());
+    }
+    let mut driven = Vec::new();
+    for (id, channels) in &spec.entities {
+        for (channel, track) in channels {
+            track.check(&format!("entities.{id}.{channel}"))?;
+            length = length.max(track.end());
+            stage.drive(id, channel, track, &mut driven)?;
+        }
+    }
+    for (material, uniforms) in std::mem::take(&mut spec.uniforms) {
+        let declared = stage.shaders.get(&material);
+        let declared = declared.ok_or_else(|| format!("TWEEN_TARGET_UNKNOWN: shader material \"{material}\" does not exist"))?;
+        for (uniform, track) in uniforms {
+            track.check(&format!("uniforms.{material}.{uniform}"))?;
+            length = length.max(track.end());
+            let Some(ShaderUniform::Float(now)) = declared.uniforms.get(&uniform) else {
+                return Err(format!("TWEEN_TARGET_UNKNOWN: \"{material}\" declares no uniform \"{uniform}\" that is one number"));
+            };
+            driven.push((Target::Uniform(material.clone(), uniform), track.starting_from(*now)));
+        }
+    }
+    for (mark, at) in &spec.marks {
+        length = length.max(seconds(*at, &format!("marks.{mark}"))?);
+    }
+    let parts = spec.values.len() + spec.marks.len() + driven.len();
+    if parts == 0 || parts > MAX_TWEEN_PARTS {
+        return Err(invalid(format!("\"{name}\" has {parts} values, driven numbers and marks; a tween has 1 to {MAX_TWEEN_PARTS}")));
+    }
+    for (at, (target, _)) in driven.iter().enumerate() {
+        if driven[..at].iter().any(|(other, _)| other == target) {
+            return Err(invalid(format!("\"{name}\" drives {} twice; \"scale\" is every axis", target.shown())));
+        }
+    }
+    if spec.looped.is_some() && length <= 0.0 {
+        return Err(invalid("a loop needs a key or a mark after second 0"));
+    }
+    Ok((length, driven))
+}
+
 impl Tweens {
     /// Value `track` of tween `name` now; `fallback` when no such tween is kept.
     pub fn value(&self, name: &str, track: &str, fallback: Option<f64>) -> Result<f64, String> {
@@ -339,53 +384,8 @@ impl Tweens {
         Ok(())
     }
 
-    /// Starts tween `name`, over again if it was playing; what it drives stands at its second 0 from now on.
-    pub(super) fn play(&mut self, name: &str, spec: Spec, stage: &mut Stage<'_>) -> Result<(), String> {
-        check_name(name, "a tween's name")?;
-        let clock = if spec.clock.is_empty() { ENGINE.to_string() } else { spec.clock };
-        let born = self.now(&clock, stage)? + seconds(spec.delay, "delay")?;
-        let mut length: f64 = 0.0;
-        for (value, track) in &spec.values {
-            track.check(&format!("values.{value}"))?;
-            length = length.max(track.end());
-        }
-        let mut driven = Vec::new();
-        for (id, channels) in &spec.entities {
-            for (channel, track) in channels {
-                track.check(&format!("entities.{id}.{channel}"))?;
-                length = length.max(track.end());
-                stage.drive(id, channel, track, &mut driven)?;
-            }
-        }
-        for (material, uniforms) in spec.uniforms {
-            let declared = stage.shaders.get(&material);
-            let declared = declared.ok_or_else(|| format!("TWEEN_TARGET_UNKNOWN: shader material \"{material}\" does not exist"))?;
-            for (uniform, track) in uniforms {
-                track.check(&format!("uniforms.{material}.{uniform}"))?;
-                length = length.max(track.end());
-                let Some(ShaderUniform::Float(now)) = declared.uniforms.get(&uniform) else {
-                    return Err(format!("TWEEN_TARGET_UNKNOWN: \"{material}\" declares no uniform \"{uniform}\" that is one number"));
-                };
-                driven.push((Target::Uniform(material.clone(), uniform), track.starting_from(*now)));
-            }
-        }
-        for (mark, at) in &spec.marks {
-            length = length.max(seconds(*at, &format!("marks.{mark}"))?);
-        }
-        let parts = spec.values.len() + spec.marks.len() + driven.len();
-        if parts == 0 || parts > MAX_TWEEN_PARTS {
-            return Err(invalid(format!("\"{name}\" has {parts} values, driven numbers and marks; a tween has 1 to {MAX_TWEEN_PARTS}")));
-        }
-        for (at, (target, _)) in driven.iter().enumerate() {
-            if driven[..at].iter().any(|(other, _)| other == target) {
-                return Err(invalid(format!("\"{name}\" drives {} twice; \"scale\" is every axis", target.shown())));
-            }
-        }
-        if spec.looped.is_some() && length <= 0.0 {
-            return Err(invalid("a loop needs a key or a mark after second 0"));
-        }
-        self.make_room(name)?;
-        self.tweens.remove(name);
+    /// What `driven` drives leaves every tween that drove it until now.
+    fn take_over(&mut self, driven: &[(Target, Track)]) {
         for tween in self.tweens.values_mut() {
             let before = tween.driven.len();
             tween.driven.retain(|(target, _)| !driven.iter().any(|(other, _)| other == target));
@@ -393,6 +393,17 @@ impl Tweens {
                 self.taken += (before - tween.driven.len()) as u64;
             }
         }
+    }
+
+    /// Starts tween `name`, over again if it was playing; what it drives stands at its second 0 from now on.
+    pub(super) fn play(&mut self, name: &str, mut spec: Spec, stage: &mut Stage<'_>) -> Result<(), String> {
+        check_name(name, "a tween's name")?;
+        let clock = if spec.clock.is_empty() { ENGINE.to_string() } else { std::mem::take(&mut spec.clock) };
+        let born = self.now(&clock, stage)? + seconds(spec.delay, "delay")?;
+        let (length, driven) = prepare(name, &mut spec, stage)?;
+        self.make_room(name)?;
+        self.tweens.remove(name);
+        self.take_over(&driven);
         self.started += 1;
         self.serial += 1;
         let tween = Tween {

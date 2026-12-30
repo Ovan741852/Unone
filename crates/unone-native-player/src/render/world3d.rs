@@ -258,6 +258,30 @@ impl World3d {
         }
     }
 
+    fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>, stats: &mut Stats) {
+        pass.set_pipeline(&self.pass.sky_pipeline);
+        pass.set_bind_group(0, &self.pass.camera_group, &[]);
+        pass.set_bind_group(1, &*self.white_texture, &[]);
+        pass.set_bind_group(2, self.pass.lighting.bind_group(), &[]);
+        pass.set_bind_group(3, self.pass.materials.group(None), &[]);
+        pass.draw(0..3, 0..1);
+        stats.draw_uncounted(1);
+    }
+    fn draw_meshes(&self, pass: &mut wgpu::RenderPass<'_>, stats: &mut Stats) {
+        for b in self.batches.iter() {
+            let m = self.meshes.mesh(&b.asset);
+            let primitive = b.asset.starts_with("mesh://primitive/");
+            let texture = if primitive && b.material.is_some() { &self.white_texture } else { &m.texture };
+            pass.set_bind_group(1, &**texture, &[]);
+            pass.set_bind_group(3, self.pass.materials.group(b.material.as_deref()), &[]);
+            pass.set_vertex_buffer(0, m.vertices.slice(..));
+            pass.set_vertex_buffer(1, b.instances().slice(..));
+            pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..m.count, 0, 0..b.count);
+            stats.draw(b.count as u64, m.count as u64 / 3 * b.count as u64);
+            stats.at_level(b.lod, b.count as u64);
+        }
+    }
     /// The sun's shadows, then the sky, the batches, the runtime meshes of
     /// `scene` and the particles into `color` over `depth`. With `scene_visible` off (the world hidden or the
     /// declared scene pass disabled) the pass only clears.
@@ -291,31 +315,13 @@ impl World3d {
             multiview_mask: None,
         });
         if lighting.shows_sky() && scene_visible {
-            pass.set_pipeline(&self.pass.sky_pipeline);
-            pass.set_bind_group(0, &self.pass.camera_group, &[]);
-            pass.set_bind_group(1, &*self.white_texture, &[]);
-            pass.set_bind_group(2, lighting.bind_group(), &[]);
-            pass.set_bind_group(3, self.pass.materials.group(None), &[]);
-            pass.draw(0..3, 0..1);
-            stats.draw_uncounted(1);
+            self.draw_sky(&mut pass, stats);
         }
         pass.set_pipeline(&self.pass.mesh_pipeline);
         pass.set_bind_group(0, &self.pass.camera_group, &[]);
         pass.set_bind_group(2, lighting.bind_group(), &[]);
         if scene_visible {
-            for b in self.batches.iter() {
-                let m = self.meshes.mesh(&b.asset);
-                let primitive = b.asset.starts_with("mesh://primitive/");
-                let texture = if primitive && b.material.is_some() { &self.white_texture } else { &m.texture };
-                pass.set_bind_group(1, &**texture, &[]);
-                pass.set_bind_group(3, self.pass.materials.group(b.material.as_deref()), &[]);
-                pass.set_vertex_buffer(0, m.vertices.slice(..));
-                pass.set_vertex_buffer(1, b.instances().slice(..));
-                pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.count, 0, 0..b.count);
-                stats.draw(b.count as u64, m.count as u64 / 3 * b.count as u64);
-                stats.at_level(b.lod, b.count as u64);
-            }
+            self.draw_meshes(&mut pass, stats);
             scene.draw_world(&mut pass, stats, |pass, stats| {
                 pass.set_bind_group(0, &self.pass.camera_group, &[]);
                 self.particles.draw(pass);

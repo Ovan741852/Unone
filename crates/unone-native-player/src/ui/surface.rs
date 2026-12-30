@@ -34,6 +34,8 @@ impl Tile {
         Self { own, at, capacity, fingerprint: Vec::new(), size: capacity, inset: [0.; 2] }
     }
 }
+/// A leaf by its place in the tree, and each quad of it with the picture it samples (none for a coloured box).
+type Drawn = (usize, Vec<(String, Instance)>);
 struct Live<'a> {
     slot: String,
     index: usize,
@@ -307,6 +309,27 @@ impl Surface {
     pub fn upload_bytes(&self) -> u64 {
         self.upload_bytes
     }
+    /// Leaves the GPU draws from their pictures or as a coloured box need no tile: what draws them, and the pictures.
+    fn drawn_whole<'a>(&self, live: &[Live<'a>], size: [u32; 2]) -> R<(Vec<Drawn>, Vec<&'a str>)> {
+        let mut wanted = Vec::new();
+        let mut drawn = Vec::new();
+        for item in live {
+            if let Some(names) = pictures::assets(self.raster.catalog(), item.node) {
+                wanted.extend(names);
+                drawn.push((item.index, pictures::instances(self.raster.catalog(), item.index, item.node, size)?));
+            } else if let Some(shape) = shape(item.index, item.node, size) {
+                drawn.push((item.index, vec![(String::new(), shape)]));
+            }
+        }
+        Ok((drawn, wanted))
+    }
+    /// Tiles of leaves that are not `live` any more are free.
+    fn release_others(&mut self, live: &[Live]) {
+        let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
+        let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
+        self.wasted += gone.map(|(_, tile)| area(tile.capacity)).sum::<u64>();
+        self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
+    }
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -343,23 +366,10 @@ impl Surface {
         self.ensure_atlas(device, side);
         let mut live = live_leaves(leaves, width, height)?;
         self.read_images(&live, package)?;
-        // Leaves the GPU draws from their pictures or as a coloured box need no tile.
-        let mut wanted = Vec::new();
-        let mut drawn = Vec::new();
-        for item in &live {
-            if let Some(names) = pictures::assets(self.raster.catalog(), item.node) {
-                wanted.extend(names);
-                drawn.push((item.index, pictures::instances(self.raster.catalog(), item.index, item.node, [width, height])?));
-            } else if let Some(shape) = shape(item.index, item.node, [width, height]) {
-                drawn.push((item.index, vec![(String::new(), shape)]));
-            }
-        }
+        let (drawn, wanted) = self.drawn_whole(&live, [width, height])?;
         self.upload_bytes += self.pictures.load(device, queue, &self.layout, self.raster.catalog(), &wanted)?;
         live.retain(|item| drawn.binary_search_by_key(&item.index, |(index, _)| *index).is_err());
-        let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
-        let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
-        self.wasted += gone.map(|(_, tile)| area(tile.capacity)).sum::<u64>();
-        self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
+        self.release_others(&live);
         let stale = self.place(device, &live);
         self.raster_tiles(queue, &live, &stale, [width, height])?;
         let data = self.instances_and_runs(&live, drawn, side, [width, height]);
@@ -422,7 +432,7 @@ impl Surface {
     }
     /// Instances in leaf order, and the draw runs rebuilt alongside:
     /// consecutive instances on one texture share a run.
-    fn instances_and_runs(&mut self, live: &[Live], drawn: Vec<(usize, Vec<(String, Instance)>)>, side: u32, size: [u32; 2]) -> Vec<Instance> {
+    fn instances_and_runs(&mut self, live: &[Live], drawn: Vec<Drawn>, side: u32, size: [u32; 2]) -> Vec<Instance> {
         let mut data: Vec<Instance> = Vec::with_capacity(live.len() + drawn.len());
         let mut runs: Vec<Run> = Vec::new();
         // A coloured box names no picture; it goes with the words around it.

@@ -47,6 +47,60 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    /// One argument with its value.
+    fn set(&mut self, key: &str, v: &str) -> R<()> {
+        match key {
+            "--spatial-backend" => self.spatial_backend = Some(v.to_owned()),
+            "--pixel-ratio" => {
+                let ratio: f64 = v.parse().map_err(|_| "INVALID_PIXEL_RATIO")?;
+                if !(0.5..=8.).contains(&ratio) { return Err("INVALID_PIXEL_RATIO: use 0.5..8".into()); }
+                self.pixel_ratio = Some(ratio);
+            }
+            "--error-policy" => self.error_policy = Some(v.to_owned()),
+            "--save" => self.save = Some(PathBuf::from(v)),
+            "--input-sequence" => self.input_sequence = Some(PathBuf::from(v)),
+            "--width" | "--height" => {
+                let pixels: u32 = v.parse().map_err(|_| "INVALID_WINDOW_SIZE")?;
+                if !(180..=7680).contains(&pixels) { return Err("INVALID_WINDOW_SIZE: use 180..7680 pixels".into()); }
+                if key == "--width" { self.width = Some(pixels); }
+                else { self.height = Some(pixels); }
+            }
+            "--seconds" => {
+                self.measure_seconds =
+                    v.parse().map_err(|_| "INVALID_MEASUREMENT_DURATION")?
+            }
+            "--capture-dir" => self.capture_dir = Some(PathBuf::from(v)),
+            "--capture-frame" => self.capture_frame = v.parse().map_err(|_| "INVALID_CAPTURE_FRAME")?,
+            "--prewarm-ticks" => {
+                self.prewarm_ticks = v.parse().map_err(|_| "INVALID_PREWARM")?
+            }
+            "--frames" => self.frames = v.parse().map_err(|_| "INVALID_FRAMES")?,
+            "--warmup" => self.warmup = v.parse().map_err(|_| "INVALID_WARMUP")?,
+            _ => self.seed = Some(v.parse().map_err(|_| "INVALID_SEED")?),
+        }
+        Ok(())
+    }
+
+    /// What cannot be asked for together.
+    fn check(&self) -> R<()> {
+        if self.headless && self.measure_seconds > 0. {
+            return Err("HEADLESS_REQUIRES_FRAME_LIMIT: use --frames instead of --seconds".into());
+        }
+        if self.live_resources && self.input_sequence.is_none() {
+            return Err("LIVE_RESOURCES_REQUIRE_INPUT_SEQUENCE: every other run has them already".into());
+        }
+        if self.pixel_ratio.is_some() && !self.offscreen {
+            return Err("PIXEL_RATIO_REQUIRES_OFFSCREEN: a window has its screen's".into());
+        }
+        if self.offscreen && self.frames == 0 && self.measure_seconds == 0. {
+            return Err("OFFSCREEN_REQUIRES_LIMIT: set --frames or --seconds".into());
+        }
+        if self.capture_dir.is_some() && self.frames == 0 && self.measure_seconds == 0. {
+            return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());
+        }
+        Ok(())
+    }
+
     /// The first window's size: the one asked for, else 1280 x 720.
     pub(crate) fn window_size(&self) -> [u32; 2] {
         [self.width.unwrap_or(1280), self.height.unwrap_or(720)]
@@ -114,6 +168,13 @@ pub(crate) fn windows_gpu_memory(presentation: &Value) -> R<WindowsGpuMemory> {
 }
 
 
+/// The arguments that take the one after them.
+const WITH_VALUE: &[&str] = &[
+    "--seconds", "--capture-dir", "--root", "--frames", "--warmup", "--seed", "--report", "--prewarm-ticks",
+    "--width", "--height", "--input-sequence", "--spatial-backend", "--save", "--error-policy",
+    "--pixel-ratio", "--capture-frame",
+];
+
 /// Parse the desktop command line. `root` is the package directory unless
 /// `--root` names another.
 pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Settings, Option<PathBuf>)> {
@@ -132,63 +193,20 @@ pub(crate) fn parse_args(mut root: PathBuf, args: &[String]) -> R<(PathBuf, Sett
             "--offscreen" => settings.offscreen = true,
             "--fixed-tick" => settings.fixed_tick = true,
             "--live-resources" => settings.live_resources = true,
-            "--seconds" | "--capture-dir" | "--root" | "--frames" | "--warmup" | "--seed"
-            | "--report" | "--prewarm-ticks" | "--width" | "--height" | "--input-sequence" | "--spatial-backend"
-            | "--save" | "--error-policy" | "--pixel-ratio" | "--capture-frame" => {
-                let key = &args[i];
+            key if WITH_VALUE.contains(&key) => {
                 i += 1;
                 let v = args.get(i).ok_or("NATIVE_ARGUMENT_VALUE_REQUIRED")?;
-                match key.as_str() {
-                    "--spatial-backend" => settings.spatial_backend = Some(v.clone()),
-                    "--pixel-ratio" => {
-                        let ratio: f64 = v.parse().map_err(|_| "INVALID_PIXEL_RATIO")?;
-                        if !(0.5..=8.).contains(&ratio) { return Err("INVALID_PIXEL_RATIO: use 0.5..8".into()); }
-                        settings.pixel_ratio = Some(ratio);
-                    }
-                    "--error-policy" => settings.error_policy = Some(v.clone()),
+                match key {
                     "--root" => root = v.into(),
                     "--report" => report = Some(PathBuf::from(v)),
-                    "--save" => settings.save = Some(PathBuf::from(v)),
-                    "--input-sequence" => settings.input_sequence = Some(PathBuf::from(v)),
-                    "--width" | "--height" => {
-                        let pixels: u32 = v.parse().map_err(|_| "INVALID_WINDOW_SIZE")?;
-                        if !(180..=7680).contains(&pixels) { return Err("INVALID_WINDOW_SIZE: use 180..7680 pixels".into()); }
-                        if key == "--width" { settings.width = Some(pixels); }
-                        else { settings.height = Some(pixels); }
-                    }
-                    "--seconds" => {
-                        settings.measure_seconds =
-                            v.parse().map_err(|_| "INVALID_MEASUREMENT_DURATION")?
-                    }
-                    "--capture-dir" => settings.capture_dir = Some(PathBuf::from(v)),
-                    "--capture-frame" => settings.capture_frame = v.parse().map_err(|_| "INVALID_CAPTURE_FRAME")?,
-                    "--prewarm-ticks" => {
-                        settings.prewarm_ticks = v.parse().map_err(|_| "INVALID_PREWARM")?
-                    }
-                    "--frames" => settings.frames = v.parse().map_err(|_| "INVALID_FRAMES")?,
-                    "--warmup" => settings.warmup = v.parse().map_err(|_| "INVALID_WARMUP")?,
-                    _ => settings.seed = Some(v.parse().map_err(|_| "INVALID_SEED")?),
+                    _ => settings.set(key, v)?,
                 }
             }
             _ => return Err(format!("NATIVE_ARGUMENT_UNKNOWN: {}", args[i])),
         }
         i += 1;
     }
-    if settings.headless && settings.measure_seconds > 0. {
-        return Err("HEADLESS_REQUIRES_FRAME_LIMIT: use --frames instead of --seconds".into());
-    }
-    if settings.live_resources && settings.input_sequence.is_none() {
-        return Err("LIVE_RESOURCES_REQUIRE_INPUT_SEQUENCE: every other run has them already".into());
-    }
-    if settings.pixel_ratio.is_some() && !settings.offscreen {
-        return Err("PIXEL_RATIO_REQUIRES_OFFSCREEN: a window has its screen's".into());
-    }
-    if settings.offscreen && settings.frames == 0 && settings.measure_seconds == 0. {
-        return Err("OFFSCREEN_REQUIRES_LIMIT: set --frames or --seconds".into());
-    }
-    if settings.capture_dir.is_some() && settings.frames == 0 && settings.measure_seconds == 0. {
-        return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());
-    }
+    settings.check()?;
     Ok((root, settings, report))
 }
 

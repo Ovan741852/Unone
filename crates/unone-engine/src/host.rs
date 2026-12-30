@@ -75,67 +75,79 @@ pub struct HostProject {
 /// The field a JSON error's position falls in, such as `asset_catalog[0].source`;
 /// serde reports only the line and column of a payload that is one long line.
 fn field_at(bytes: &[u8], line: usize, column: usize) -> String {
-    enum Level {
-        Object { key: Option<String>, names_key: bool },
-        Array { index: usize, started: bool },
-    }
     let line_start = bytes.split_inclusive(|byte| *byte == b'\n').take(line.saturating_sub(1)).map(<[u8]>::len).sum::<usize>();
     let end = (line_start + column).min(bytes.len());
-    let mut levels: Vec<Level> = Vec::new();
+    let mut levels = Levels::default();
     let mut at = 0;
     while at < end {
         let byte = bytes[at];
         at += 1;
+        levels.read(byte);
+        if byte == b'"' {
+            let start = at;
+            while at < bytes.len() && bytes[at] != b'"' {
+                at += if bytes[at] == b'\\' { 2 } else { 1 };
+            }
+            levels.text(&bytes[start..at.min(bytes.len())]);
+            at += 1;
+        }
+    }
+    levels.field()
+}
+
+enum Level {
+    Object { key: Option<String>, names_key: bool },
+    Array { index: usize, started: bool },
+}
+
+/// The objects and arrays of a JSON text that are open where it has been read to.
+#[derive(Default)]
+struct Levels(Vec<Level>);
+
+impl Levels {
+    /// A character outside every text, or the one that opens a text.
+    fn read(&mut self, byte: u8) {
         if !byte.is_ascii_whitespace()
             && byte != b']'
-            && let Some(Level::Array { started, .. }) = levels.last_mut()
+            && let Some(Level::Array { started, .. }) = self.0.last_mut()
         {
             *started = true;
         }
-        match byte {
-            b'"' => {
-                let start = at;
-                while at < bytes.len() && bytes[at] != b'"' {
-                    at += if bytes[at] == b'\\' { 2 } else { 1 };
-                }
-                let text = String::from_utf8_lossy(&bytes[start..at.min(bytes.len())]).into_owned();
-                at += 1;
-                if let Some(Level::Object { key, names_key: true }) = levels.last_mut() {
-                    *key = Some(text);
-                }
-            }
-            b'{' => levels.push(Level::Object { key: None, names_key: true }),
-            b'[' => levels.push(Level::Array { index: 0, started: false }),
-            b'}' | b']' => {
-                levels.pop();
-            }
-            b':' => {
-                if let Some(Level::Object { names_key, .. }) = levels.last_mut() {
-                    *names_key = false;
-                }
-            }
-            b',' => match levels.last_mut() {
-                Some(Level::Object { names_key, .. }) => *names_key = true,
-                Some(Level::Array { index, .. }) => *index += 1,
-                None => {}
-            },
+        match (byte, self.0.last_mut()) {
+            (b'{', _) => self.0.push(Level::Object { key: None, names_key: true }),
+            (b'[', _) => self.0.push(Level::Array { index: 0, started: false }),
+            (b'}' | b']', _) => drop(self.0.pop()),
+            (b':', Some(Level::Object { names_key, .. })) => *names_key = false,
+            (b',', Some(Level::Object { names_key, .. })) => *names_key = true,
+            (b',', Some(Level::Array { index, .. })) => *index += 1,
             _ => {}
         }
     }
-    let mut field = String::new();
-    for level in &levels {
-        match level {
-            Level::Object { key: Some(key), .. } => {
-                if !field.is_empty() {
-                    field.push('.');
-                }
-                field.push_str(key);
-            }
-            Level::Array { index, started: true } => field.push_str(&format!("[{index}]")),
-            _ => {}
+
+    /// A whole text: the name of the next value, where a name belongs.
+    fn text(&mut self, text: &[u8]) {
+        if let Some(Level::Object { key, names_key: true }) = self.0.last_mut() {
+            *key = Some(String::from_utf8_lossy(text).into_owned());
         }
     }
-    field
+
+    /// The path of the value being read, like `items[2].name`.
+    fn field(&self) -> String {
+        let mut field = String::new();
+        for level in &self.0 {
+            match level {
+                Level::Object { key: Some(key), .. } => {
+                    if !field.is_empty() {
+                        field.push('.');
+                    }
+                    field.push_str(key);
+                }
+                Level::Array { index, started: true } => field.push_str(&format!("[{index}]")),
+                _ => {}
+            }
+        }
+        field
+    }
 }
 
 /// The host payload is not a project this engine can start.

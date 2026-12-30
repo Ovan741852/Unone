@@ -111,6 +111,68 @@ impl Scenes {
     }
 }
 
+/// Puts the scene compiler and what it imports into `root`, and nothing of the project's.
+fn write_compiler(root: &Path) -> Result<()> {
+    fs::create_dir_all(root.join("web/shared"))?;
+    fs::create_dir(root.join("scripts"))?;
+    fs::write(root.join("package.json"), r#"{"type":"module"}"#)?;
+    fs::write(root.join("web/shared/asset-encoding.js"), include_bytes!("../../../../web/shared/asset-encoding.js"))?;
+    fs::write(root.join("web/shared/image-dimensions.mjs"), include_bytes!("../../../../web/shared/image-dimensions.mjs"))?;
+    fs::write(root.join("scripts/scene-bundles.mjs"), include_bytes!("../../../../scripts/scene-bundles.mjs"))?;
+    Ok(())
+}
+
+/// Writes the first bytes of every picture into `root/headers`: the size of each content file, and where its bytes are.
+fn write_headers(root: &Path, rows: &[Value], files: &[(String, Vec<u8>)]) -> Result<serde_json::Map<String, Value>> {
+    let pictures: BTreeSet<_> = rows.iter().filter(|a| a["kind"] == "texture2d").filter_map(|a| a["source"].as_str()).collect();
+    let mut headers = fs::File::create(root.join("headers"))?;
+    let mut index = serde_json::Map::new();
+    let mut offset = 0;
+    for (path, bytes) in files {
+        let Some(source) = path.strip_prefix("content/") else { continue };
+        let length = if pictures.contains(source) { bytes.len().min(64 * 1024) } else { 0 };
+        headers.write_all(&bytes[..length])?;
+        index.insert(source.into(), json!({"bytes":bytes.len(),"offset":offset,"length":length}));
+        offset += length;
+    }
+    Ok(index)
+}
+
+fn run_compiler(root: &Path, input: &Value) -> Result<Scenes> {
+    let file = fs::File::create(root.join("input.json"))?;
+    serde_json::to_writer(file, input)?;
+    let output = Command::new("node")
+        .current_dir(root)
+        .args([
+            "--input-type=module",
+            "-e",
+            "import {compile} from './scripts/scene-bundles.mjs'; try{compile()}catch(e){console.error(e.message);process.exitCode=1}",
+        ])
+        .output()
+        .context("player.scenes.json needs Node.js on PATH")?;
+    ensure!(output.status.success(), "SCENES_INVALID: {}", String::from_utf8_lossy(&output.stderr).trim());
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Data a scene waits for is fetched on demand; other data the scenes manage is not.
+fn mark_on_demand(rows: &mut [Value], decl: &Value) {
+    let deferred: BTreeSet<_> = decl["deferred"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let managed: BTreeSet<_> = decl["data"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    for asset in rows.iter_mut().filter(|a| a["kind"] == "data") {
+        let id = asset["id"].as_str().unwrap();
+        if deferred.contains(id) {
+            if asset["encoding"].is_null() {
+                asset["encoding"] = json!({"decoder":"bytes","format":"raw","mime":"application/octet-stream"});
+            }
+            asset["encoding"]["on_demand"] = json!(true);
+        } else if managed.contains(id)
+            && let Some(enc) = asset["encoding"].as_object_mut()
+        {
+            enc.remove("on_demand");
+        }
+    }
+}
+
 pub(super) fn compile(project: &Path, assets: &mut Value, files: &mut Vec<(String, Vec<u8>)>) -> Result<Option<Scenes>> {
     let rows = assets["assets"].as_array().unwrap();
     ensure!(!rows.iter().any(|a| a["id"] == ID), "{ID} is reserved for {FILE}");
@@ -125,24 +187,8 @@ pub(super) fn compile(project: &Path, assets: &mut Value, files: &mut Vec<(Strin
     // Never run project JavaScript or reopen assets by a path supplied to Node.
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    fs::create_dir_all(root.join("web/shared"))?;
-    fs::create_dir(root.join("scripts"))?;
-    fs::write(root.join("package.json"), r#"{"type":"module"}"#)?;
-    fs::write(root.join("web/shared/asset-encoding.js"), include_bytes!("../../../../web/shared/asset-encoding.js"))?;
-    fs::write(root.join("web/shared/image-dimensions.mjs"), include_bytes!("../../../../web/shared/image-dimensions.mjs"))?;
-    fs::write(root.join("scripts/scene-bundles.mjs"), include_bytes!("../../../../scripts/scene-bundles.mjs"))?;
-    let pictures: BTreeSet<_> = rows.iter().filter(|a| a["kind"] == "texture2d").filter_map(|a| a["source"].as_str()).collect();
-    let mut headers = fs::File::create(root.join("headers"))?;
-    let mut index = serde_json::Map::new();
-    let mut offset = 0;
-    for (path, bytes) in files.iter() {
-        let Some(source) = path.strip_prefix("content/") else { continue };
-        let length = if pictures.contains(source) { bytes.len().min(64 * 1024) } else { 0 };
-        headers.write_all(&bytes[..length])?;
-        index.insert(source.into(), json!({"bytes":bytes.len(),"offset":offset,"length":length}));
-        offset += length;
-    }
-    drop(headers);
+    write_compiler(root)?;
+    let mut index = write_headers(root, rows, files)?;
     if input["packs"] != false {
         let (mut data, _) = super::content::manifest_declarations(assets)?;
         super::content::share_data_sources(&mut data, files)?;
@@ -150,36 +196,10 @@ pub(super) fn compile(project: &Path, assets: &mut Value, files: &mut Vec<(Strin
             index[asset["source"].as_str().unwrap()]["shared"] = json!(shared.source);
         }
     }
-    let file = fs::File::create(root.join("input.json"))?;
-    serde_json::to_writer(file, &json!({"input":input,"manifest":assets,"files":index}))?;
-    let output = Command::new("node")
-        .current_dir(root)
-        .args([
-            "--input-type=module",
-            "-e",
-            "import {compile} from './scripts/scene-bundles.mjs'; try{compile()}catch(e){console.error(e.message);process.exitCode=1}",
-        ])
-        .output()
-        .context("player.scenes.json needs Node.js on PATH")?;
-    ensure!(output.status.success(), "SCENES_INVALID: {}", String::from_utf8_lossy(&output.stderr).trim());
-    let scenes: Scenes = serde_json::from_slice(&output.stdout)?;
+    let scenes = run_compiler(root, &json!({"input":input,"manifest":assets,"files":index}))?;
     let decl = &scenes.declaration;
-    let deferred: BTreeSet<_> = decl["deferred"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    let managed: BTreeSet<_> = decl["data"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     let rows = assets["assets"].as_array_mut().unwrap();
-    for asset in rows.iter_mut().filter(|a| a["kind"] == "data") {
-        let id = asset["id"].as_str().unwrap();
-        if deferred.contains(id) {
-            if asset["encoding"].is_null() {
-                asset["encoding"] = json!({"decoder":"bytes","format":"raw","mime":"application/octet-stream"});
-            }
-            asset["encoding"]["on_demand"] = json!(true);
-        } else if managed.contains(id)
-            && let Some(enc) = asset["encoding"].as_object_mut()
-        {
-            enc.remove("on_demand");
-        }
-    }
+    mark_on_demand(rows, decl);
     rows.push(json!({"id":ID,"source":"scenes.json","kind":"data","bundle":"content","files":[],
         "encoding":{"format":"json","mime":"application/json","decoder":"json"}}));
     push_unique_content_file(files, "content/scenes.json".into(), serde_json::to_vec(decl)?)?;

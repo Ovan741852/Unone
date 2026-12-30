@@ -36,45 +36,37 @@ impl UiFollow {
     }
 }
 
-impl UiTree {
-    /// The tree with every following component moved to where `point` projects its
-    /// followed point (stage units, y up), or left out when `point` returns None.
-    pub fn resolve_follow(&self, point: impl Fn(&UiFollow) -> Option<(f64, f64)>) -> Self {
-        fn walk(nodes: &[UiNode], point: &dyn Fn(&UiFollow) -> Option<(f64, f64)>) -> Vec<UiNode> {
-            let mut out = Vec::with_capacity(nodes.len());
-            for node in nodes {
-                match node {
-                    UiNode::Component { follow: Some(follow), .. } => {
-                        if let Some((x, y)) = point(follow) {
-                            let mut moved = node.clone();
-                            moved.translate(x - UI_DESIGN_WIDTH / 2.0, y - UI_DESIGN_HEIGHT / 2.0);
-                            out.push(moved);
-                        }
+/// The tree with every following component moved to where `point` projects its
+/// followed point (stage units, y up), or left out when `point` returns None.
+pub(super) fn resolve(tree: &UiTree, point: impl Fn(&UiFollow) -> Option<(f64, f64)>) -> UiTree {
+    fn walk(nodes: &[UiNode], point: &dyn Fn(&UiFollow) -> Option<(f64, f64)>) -> Vec<UiNode> {
+        let mut out = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            match node {
+                UiNode::Component { follow: Some(follow), .. } => {
+                    if let Some((x, y)) = point(follow) {
+                        let mut moved = node.clone();
+                        moved.translate(x - UI_DESIGN_WIDTH / 2.0, y - UI_DESIGN_HEIGHT / 2.0);
+                        out.push(moved);
                     }
-                    UiNode::Component { id, rect, component, children, follow: None } => out.push(UiNode::Component {
-                        id: id.clone(),
-                        rect: *rect,
-                        component: component.clone(),
-                        // A subtree with no following component is shared as it is.
-                        children: if any_follow(children) { Arc::new(walk(children, point)) } else { Arc::clone(children) },
-                        follow: None,
-                    }),
-                    other => out.push(other.clone()),
                 }
+                UiNode::Component { id, rect, component, children, follow: None } => out.push(UiNode::Component {
+                    id: id.clone(),
+                    rect: *rect,
+                    component: component.clone(),
+                    // A subtree with no following component is shared as it is.
+                    children: if any_follow(children) { Arc::new(walk(children, point)) } else { Arc::clone(children) },
+                    follow: None,
+                }),
+                other => out.push(other.clone()),
             }
-            out
         }
-        let mut tree = self.clone();
-        tree.children = walk(&self.children, &point);
-        tree
+        out
     }
-    /// Whether any component follows an entity.
-    pub fn has_follow(&self) -> bool {
-        any_follow(&self.children)
-    }
+    UiTree { children: walk(&tree.children, &point), ..tree.clone() }
 }
 
-fn any_follow(nodes: &[UiNode]) -> bool {
+pub(super) fn any_follow(nodes: &[UiNode]) -> bool {
     nodes.iter().any(|node| match node {
         UiNode::Component { follow: Some(_), .. } => true,
         UiNode::Component { children, .. } => any_follow(children),

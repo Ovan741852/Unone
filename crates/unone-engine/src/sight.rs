@@ -1,10 +1,7 @@
 //! What one picture draws of the runtime meshes (`api.geometry3d`): the copies its camera sees, and how detailed each
 //! is. The one answer every player draws from: the native player asks as it draws, and the web runtime asks for the
 //! page and publishes the result beside the world. Presentation only; the simulation never sees it.
-use crate::{
-    Camera3DData, GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBlend, Geometry3DBounds, Geometry3DLevel,
-    Transform3DData,
-};
+use crate::{Camera3DData, GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DBounds, Geometry3DLevel, Transform3DData};
 use std::borrow::Cow;
 
 /// A perspective camera and the shape of the picture it fills. A left-handed one sees the same copies: its host mirrors
@@ -164,14 +161,6 @@ pub struct Shown {
     pub copies: Vec<u16>,
     /// How many of them are in full detail, then in each level.
     pub counts: Vec<u32>,
-}
-
-impl Geometry3D {
-    /// The levels its copies are drawn in. Copies that blend over each other do it in the order they are given, so they
-    /// all stay in full detail.
-    pub fn drawn_levels(&self) -> &[Geometry3DLevel] {
-        if self.material.blend == Geometry3DBlend::Transparent { &[] } else { &self.levels }
-    }
 }
 
 /// Which of the packed `copies` of a mesh `view` sees, each at the level its size in the picture allows. None when that

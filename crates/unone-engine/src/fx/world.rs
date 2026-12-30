@@ -7,6 +7,10 @@ use crate::Vec3;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+mod rows;
+pub use rows::FxDrawBytes;
+use rows::{Observed, Rows};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Clock {
     pub time: f64,
@@ -32,12 +36,6 @@ struct Piece {
     record: Option<usize>,
 }
 
-/// Where a moved piece's point was, by age, oldest first.
-#[derive(Debug, Clone, Default)]
-struct Record {
-    places: VecDeque<(f64, Vec3)>,
-}
-
 /// What `api.fx.emit` and `update` take.
 #[derive(Debug, Clone, Default)]
 pub struct FxInputs {
@@ -59,9 +57,6 @@ pub struct FxSample {
     pub parts: BTreeMap<String, (Vec3, BTreeMap<&'static str, f64>, Option<Vec<Vec3>>)>,
 }
 
-/// Per kind: how many pieces live, and a hash of their inputs.
-type Observed = BTreeMap<String, (usize, String)>;
-
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FxWorld {
     kinds: crate::Shared<BTreeMap<String, FxKind>>,
@@ -75,23 +70,15 @@ pub(crate) struct FxWorld {
     seeds: Vec<u64>,
     dropped: Vec<u64>,
     serial: u64,
-    /// One row of `ROW_FLOATS` per slot.
-    rows: Vec<f32>,
-    records: Vec<Option<Record>>,
-    /// One block of `FX_RECORD * 4` floats per record.
-    record_rows: Vec<f32>,
-    /// Rises on every change to rows, records or the kinds' members.
-    revision: u64,
+    /// The pieces as hosts draw them.
+    rows: Rows,
     /// Rises when the kinds change.
     program_revision: u64,
     /// Kinds that overflowed since the last call to `take_warnings`.
     warnings: Vec<String>,
     warned: Vec<bool>,
-    /// `observed` as of `revision`, so an unchanged frame does not hash every row again.
-    observed_cache: std::cell::RefCell<Option<(u64, Observed)>>,
     /// The table as little-endian bytes, made once per set of kinds.
     texel_bytes: Arc<[u8]>,
-    draw_cache: std::cell::RefCell<Option<Arc<FxDrawBytes>>>,
 }
 
 /// What a host draws effects from (the official Web player): this frame's clocks and the bytes below.
@@ -103,34 +90,6 @@ pub struct FxDraw {
     pub bytes: Arc<FxDrawBytes>,
 }
 
-/// f32 little-endian arrays; each is shared until it changes, so a host copies it only when its revision moves.
-#[derive(Debug, Default)]
-pub struct FxDrawBytes {
-    pub program_revision: u64,
-    /// The compiled table: its directory, then every part's block (fx/layout.rs). Changes with `program_revision`.
-    pub texels: Arc<[u8]>,
-    /// Changes whenever a row, record or member list does.
-    pub revision: u64,
-    /// `layout::ROW_FLOATS` per slot; a free slot is zeros.
-    pub rows: Arc<[u8]>,
-    /// `layout::FX_RECORD` entries of (age, x, y, z) per record.
-    pub records: Arc<[u8]>,
-    /// Per kind (first, count) into the list that follows, then the slots of each kind's pieces.
-    pub members: Arc<[u8]>,
-    encoded: std::sync::OnceLock<[String; 4]>,
-}
-
-impl FxDrawBytes {
-    /// Base64 of texels, rows, records and members for hosts without memory views, encoded once per revision.
-    pub fn encoded(&self) -> &[String; 4] {
-        self.encoded.get_or_init(|| {
-            use base64::Engine as _;
-            let engine = &base64::engine::general_purpose::STANDARD;
-            [engine.encode(&self.texels), engine.encode(&self.rows), engine.encode(&self.records), engine.encode(&self.members)]
-        })
-    }
-}
-
 fn invalid(message: impl std::fmt::Display) -> String {
     format!("FX_INVALID: {message}")
 }
@@ -140,7 +99,6 @@ fn finite_vec(v: Vec3, what: &str) -> Result<Vec3, String> {
 }
 
 impl FxWorld {
-    /// Replaces the kinds; every live piece ends, as a new scene would end them. Kinds were checked when the scene was.
     /// The scene's effect kinds, as every observation shares them.
     pub fn kinds(&self) -> &crate::Shared<BTreeMap<String, FxKind>> {
         &self.kinds
@@ -156,6 +114,7 @@ impl FxWorld {
         self.settings = settings;
     }
 
+    /// Replaces the kinds; every live piece ends, as a new scene would end them. Kinds were checked when the scene was.
     pub fn set_kinds(&mut self, kinds: BTreeMap<String, FxKind>, shaders: &BTreeMap<String, crate::ShaderMaterialDefinition>) {
         let program = super::compile::compile(&kinds, shaders).unwrap_or_default();
         let count = program.kinds.len();
@@ -170,10 +129,7 @@ impl FxWorld {
         self.dropped = vec![0; count];
         self.warned = vec![false; count];
         self.rows.clear();
-        self.records.clear();
-        self.record_rows.clear();
         self.texel_bytes = self.program.texels.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-        self.revision += 1;
         self.program_revision += 1;
     }
 
@@ -243,9 +199,7 @@ impl FxWorld {
                 continue;
             }
             if let (Some(record), None) = (piece.record, piece.finished) {
-                let point = piece.point;
-                self.note(record, age, point);
-                self.write_record(slot);
+                self.rows.note(slot, record, age, piece.point);
             }
         }
         for (slot, then) in ended {
@@ -277,17 +231,6 @@ impl FxWorld {
             }
         }
         self.write_row(slot);
-    }
-
-    fn note(&mut self, record: usize, age: f64, point: Vec3) {
-        let Some(record) = self.records[record].as_mut() else { return };
-        match record.places.back_mut() {
-            Some((last, place)) if *last >= age => *place = point,
-            _ => record.places.push_back((age, point)),
-        }
-        while record.places.len() > FX_RECORD {
-            record.places.pop_front();
-        }
     }
 
     pub fn emit(&mut self, kind: &str, inputs: &FxInputs) -> Result<String, String> {
@@ -330,8 +273,7 @@ impl FxWorld {
             None => {
                 self.slots.push(None);
                 self.generations.push(0);
-                self.records.push(None);
-                self.rows.extend(std::iter::repeat_n(0.0, ROW_FLOATS));
+                self.rows.add_slot();
                 self.slots.len() - 1
             }
         };
@@ -430,13 +372,9 @@ impl FxWorld {
     fn release(&mut self, slot: usize) {
         let Some(piece) = self.slots[slot].take() else { return };
         self.alive[piece.kind].retain(|s| *s != slot);
-        if let Some(record) = piece.record {
-            self.records[record] = None;
-        }
         self.generations[slot] = self.generations[slot].wrapping_add(1);
         self.free.push(slot);
-        self.rows[slot * ROW_FLOATS..(slot + 1) * ROW_FLOATS].fill(0.0);
-        self.revision += 1;
+        self.rows.free(slot, piece.record);
     }
 
     pub fn update(&mut self, id: &str, inputs: &FxInputs) -> Result<bool, String> {
@@ -462,25 +400,7 @@ impl FxWorld {
             piece.facing = facing;
         }
         if start_record {
-            let record = match self.records.iter().position(Option::is_none) {
-                Some(free) => free,
-                None => {
-                    self.records.push(None);
-                    self.records.len() - 1
-                }
-            };
-            let mut places = VecDeque::new();
-            places.push_back((0.0, before));
-            if age > 0.0 {
-                places.push_back((age, before));
-            }
-            self.records[record] = Some(Record { places });
-            let needed = self.records.len() * FX_RECORD * 4;
-            if self.record_rows.len() < needed {
-                self.record_rows.resize(needed, 0.0);
-            }
-            self.slots[slot].as_mut().expect("live piece").record = Some(record);
-            self.write_record(slot);
+            piece.record = Some(self.rows.start_record(slot, age, before));
         }
         self.write_row(slot);
         Ok(true)
@@ -568,126 +488,19 @@ impl FxWorld {
         if self.program.kinds.is_empty() {
             return None;
         }
-        let current = self
-            .draw_cache
-            .borrow()
-            .as_ref()
-            .filter(|bytes| bytes.revision == self.revision && bytes.program_revision == self.program_revision)
-            .cloned();
-        let bytes = current.unwrap_or_else(|| {
-            let floats = |values: &[f32]| -> Arc<[u8]> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
-            // Per kind its first place in the list and its count, then the slots of its pieces, oldest first.
-            let kinds = self.alive.len();
-            let mut members = Vec::with_capacity(2 * kinds + self.alive());
-            let mut at = 0;
-            for alive in &self.alive {
-                members.extend([at as f32, alive.len() as f32]);
-                at += alive.len();
-            }
-            for alive in &self.alive {
-                members.extend(alive.iter().map(|slot| *slot as f32));
-            }
-            let bytes = Arc::new(FxDrawBytes {
-                program_revision: self.program_revision,
-                texels: self.texel_bytes.clone(),
-                revision: self.revision,
-                rows: floats(&self.rows),
-                records: floats(&self.record_rows),
-                members: floats(&members),
-                encoded: std::sync::OnceLock::new(),
-            });
-            *self.draw_cache.borrow_mut() = Some(bytes.clone());
-            bytes
-        });
+        let bytes = self.rows.bytes(self.program_revision, &self.texel_bytes, &self.alive);
         Some(FxDraw { z_up: self.z_up(), clocks: self.clocks.iter().map(|clock| clock.time).collect(), bytes })
     }
 
     fn write_row(&mut self, slot: usize) {
         let Some(piece) = &self.slots[slot] else { return };
-        let kind = &self.program.kinds[piece.kind];
-        let row = &mut self.rows[slot * ROW_FLOATS..(slot + 1) * ROW_FLOATS];
-        let (born_hi, born_lo) = split(piece.born);
-        let record_len = piece.record.and_then(|r| self.records[r].as_ref()).map_or(0, |r| r.places.len());
-        let values: [f64; 20] = [
-            f64::from(born_hi),
-            f64::from(born_lo),
-            piece.life.unwrap_or(-1.0),
-            f64::from(piece.seed),
-            piece.finished.unwrap_or(-1.0),
-            0.0,
-            kind.fade_in,
-            kind.fade_out,
-            piece.point.x,
-            piece.point.y,
-            piece.point.z,
-            piece.facing,
-            piece.birth_point.x,
-            piece.birth_point.y,
-            piece.birth_point.z,
-            piece.birth_facing,
-            kind.clock as f64,
-            piece.kind as f64,
-            piece.record.map_or(-1.0, |r| r as f64),
-            record_len as f64,
-        ];
-        for (out, value) in row.iter_mut().zip(values) {
-            *out = value as f32;
-        }
-        for (out, value) in row[20..].iter_mut().zip(piece.params.iter().chain(std::iter::repeat(&0.0))) {
-            *out = *value as f32;
-        }
-        self.revision += 1;
-    }
-
-    fn write_record(&mut self, slot: usize) {
-        let Some(piece) = &self.slots[slot] else { return };
-        let Some(index) = piece.record else { return };
-        let Some(record) = &self.records[index] else { return };
-        let block = &mut self.record_rows[index * FX_RECORD * 4..(index + 1) * FX_RECORD * 4];
-        for (k, (age, place)) in record.places.iter().enumerate() {
-            block[k * 4..k * 4 + 4].copy_from_slice(&[*age as f32, place.x as f32, place.y as f32, place.z as f32]);
-        }
-        let len = record.places.len() as f32;
-        self.rows[slot * ROW_FLOATS + 19] = len;
-        self.revision += 1;
+        self.rows.write(slot, piece, &self.program.kinds[piece.kind]);
     }
 
     /// Per kind: alive count and a hash of every live piece's row and record, so observation digests cover effects
     /// without listing pieces.
     pub fn observed(&self) -> Observed {
-        if let Some((revision, observed)) = &*self.observed_cache.borrow()
-            && *revision == self.revision
-        {
-            return observed.clone();
-        }
-        let out = self.hash_rows();
-        *self.observed_cache.borrow_mut() = Some((self.revision, out.clone()));
-        out
-    }
-
-    fn hash_rows(&self) -> Observed {
-        let mut out = BTreeMap::new();
-        for (index, kind) in self.program.kinds.iter().enumerate() {
-            let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-            let mut feed = |value: f32| {
-                for byte in value.to_bits().to_le_bytes() {
-                    hash ^= u64::from(byte);
-                    hash = hash.wrapping_mul(0x0100_0000_01b3);
-                }
-            };
-            for slot in &self.alive[index] {
-                for value in &self.rows[slot * ROW_FLOATS..(slot + 1) * ROW_FLOATS] {
-                    feed(*value);
-                }
-                if let Some(record) = self.slots[*slot].as_ref().and_then(|p| p.record) {
-                    for value in &self.record_rows[record * FX_RECORD * 4..(record + 1) * FX_RECORD * 4] {
-                        feed(*value);
-                    }
-                }
-            }
-            out.insert(kind.name.clone(), (self.alive[index].len(), format!("{hash:016x}")));
-        }
-        out
+        self.rows.observed(&self.program.kinds, &self.alive, |slot| self.slots[slot].as_ref().and_then(|piece| piece.record))
     }
 
     pub fn observation(&self) -> Option<FxObservation> {

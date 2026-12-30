@@ -1,5 +1,6 @@
 //! Validate the complete appearance before changing any entity field.
-use super::{Entities, ShaderMaterials, SpriteAnimationState};
+use super::super::ShaderMaterials;
+use super::{Entities, SpriteAnimationState};
 use crate::{
     ShaderUniform, SpriteAppearance, SpriteAppearanceMetadata, SpriteData,
     values::{Transform2DData, validate_transform2d},

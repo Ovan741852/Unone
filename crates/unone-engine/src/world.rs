@@ -42,8 +42,6 @@ mod physics3d;
 mod projection;
 mod shader;
 mod snapshot;
-mod sprite;
-mod sprite_appearance;
 mod tweens;
 mod ui_images;
 
@@ -52,6 +50,7 @@ use clock::Clock;
 use data_texture::DataTextures;
 pub use effects::EffectInstance;
 use effects::Effects;
+pub(crate) use entity::Look;
 use entity::{Entities, EntityState};
 use geometry3d::Meshes;
 use heightfield::Heightfields;
@@ -62,8 +61,6 @@ use physics2d::{Physics2D, RigidBodyState};
 use projection::Projection;
 use shader::ShaderMaterials;
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
-use sprite::SpriteAnimationState;
-pub(crate) use sprite_appearance::Look;
 use tweens::{Stage, Tweens};
 use ui_images::UiImages;
 

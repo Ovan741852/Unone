@@ -3,10 +3,12 @@
 //! content-addressed generation.
 mod content;
 mod first_pictures;
+mod generation;
 mod preload;
 mod presentation;
 mod scenes;
 mod templates;
+mod warnings;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -14,15 +16,16 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
-    rc::Rc,
 };
 
 pub(crate) use content::{content, native_shader_errors, native_shader_gate, precompile_scripts, safe_area_unread};
+use generation::{WebGeneration, seal_web_generation, write_web_export};
 use preload::add_startup_preloads;
 use presentation::apply_startup_screen;
 pub(crate) use presentation::{append_presentation, resolve_error_policy};
 pub(crate) use templates::{KTX2_FILES, WEB_FILES, join_scripts, joined_files};
 use templates::{minified_library, patch_player_template, patch_renderer_template, template_unused};
+pub(crate) use warnings::{image_plan_warning, native_shader_warnings, safe_area_warning, scene_advice, scene_warnings};
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -71,6 +74,31 @@ pub fn web_with_templates(project: &Path, output: &Path, runtime: Option<&Path>,
     web_export(project, output, runtime, development, repo, None, false)
 }
 
+/// What a player fetches of each pack, by when it does, and the packs themselves.
+fn report_packs(report: &mut Value, index: &Value) {
+    let mut totals = std::collections::BTreeMap::new();
+    for row in index["packs"].as_array().unwrap() {
+        for name in row["fetch"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let (files, bytes) = totals.entry(name).or_insert((0usize, 0u64));
+            *files += row["files"].as_array().unwrap().len();
+            *bytes += row["bytes"].as_u64().unwrap();
+        }
+    }
+    for (name, (files, bytes)) in totals {
+        report["fetch"][name] = json!({"files":files, "bytes":bytes, "kb":bytes as f64 / 1024.0});
+    }
+    report["packs"] = index["packs"].clone();
+}
+
+/// The command that publishes the project's image plan for an export.
+fn image_plan_command(project: &Path, output: &Path) -> String {
+    format!(
+        "node <sdk>/scripts/prepare-web-image-assets.mjs --project \"{}\" --input-export \"{}\" --output <new directory>",
+        project.display(),
+        output.display()
+    )
+}
+
 pub fn web_export(
     project: &Path,
     output: &Path,
@@ -82,13 +110,8 @@ pub fn web_export(
 ) -> Result<Value> {
     ensure!(!output.exists(), "output already exists: {}", output.display());
     let runtime = runtime.map(Path::to_path_buf).unwrap_or_else(|| default_runtime(project, development));
-    let manifest = read_runtime_manifest(project, &runtime, development)?;
-    // Select compatibility before reading/executing authored game content or
-    // creating output, just as portable SDK selection does. A source exporter
-    // must not pair a new package declaration with a stale cached runtime.
-    let (package_config, _) = unone_engine::ProjectPaths::discover(project)
-        .map_err(|error| unone_engine::CodedError::with_text(error.code, error.explanation))?;
-    validate_runtime_packages(&package_config.runtime_packages, &manifest)?;
+    // Before reading/executing authored game content or creating output.
+    let manifest = compatible_runtime(project, &runtime, development)?;
     let mut export = WebExport { project, repo, development, manifest: &manifest, files: Vec::new() };
     export.push_runtime_binaries(&runtime)?;
     let (game, game_text) = export.push_game_content()?;
@@ -122,19 +145,8 @@ pub fn web_export(
     };
     let generation = seal_web_generation(export.files, &index)?;
     let mut report = web_export_report(game, player, compiled, &generation, module_dependencies, development)?;
-    if let Some(index) = packs {
-        let mut totals = std::collections::BTreeMap::new();
-        for row in index["packs"].as_array().unwrap() {
-            for name in row["fetch"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                let (files, bytes) = totals.entry(name).or_insert((0usize, 0u64));
-                *files += row["files"].as_array().unwrap().len();
-                *bytes += row["bytes"].as_u64().unwrap();
-            }
-        }
-        for (name, (files, bytes)) in totals {
-            report["fetch"][name] = json!({"files":files, "bytes":bytes, "kb":bytes as f64 / 1024.0});
-        }
-        report["packs"] = index["packs"].clone();
+    if let Some(index) = &packs {
+        report_packs(&mut report, index);
     }
     // All validation and reads finish first. Remove only our newly created tree on write failure.
     write_web_export(output, &generation, &report)?;
@@ -143,13 +155,19 @@ pub fn web_export(
     }
     if project.join(unone_engine::IMAGE_PLAN_FILE).is_file() {
         // For this command's caller, not for export.json: publishing the plan would leave it untrue there.
-        report["unpublished_image_plan"] = json!(format!(
-            "node <sdk>/scripts/prepare-web-image-assets.mjs --project \"{}\" --input-export \"{}\" --output <new directory>",
-            project.display(),
-            output.display()
-        ));
+        report["unpublished_image_plan"] = json!(image_plan_command(project, output));
     }
     Ok(report)
+}
+
+/// The runtime's manifest, once it is known to fit the packages the project declares, just as portable SDK selection
+/// does. A source exporter must not pair a new package declaration with a stale cached runtime.
+fn compatible_runtime(project: &Path, runtime: &Path, development: bool) -> Result<Value> {
+    let manifest = read_runtime_manifest(project, runtime, development)?;
+    let (package_config, _) = unone_engine::ProjectPaths::discover(project)
+        .map_err(|error| unone_engine::CodedError::with_text(error.code, error.explanation))?;
+    validate_runtime_packages(&package_config.runtime_packages, &manifest)?;
+    Ok(manifest)
 }
 
 /// Reads the runtime descriptor and requires a release build of the requested variant.
@@ -414,7 +432,7 @@ fn web_export_report(
     development: bool,
 ) -> Result<Value> {
     let (config, settings, presentation) = (&game.config, &game.settings, &player.presentation);
-    let mut report = json!({"version":1,"project":config.name,"release_root":generation.root,"module_dependencies_checked":module_dependencies,"cache_policy":{"index.html":"no-cache, must-revalidate","releases/":"public, max-age=31536000, immutable","deployment":"publish complete generation before index; retain old generations for open clients","legacy_aliases":"unversioned files retained for existing CLI inspection tools; browser entry uses only release_root"},"enabled_systems":settings.enabled_ids(),"compiled_systems":compiled,"profile":"release","variant":if development {"development"} else {"production"},"dev_tools":false,"preview_tools":development,"renderer_mode":presentation.renderer_mode,"renderer_module":presentation.renderer_module,"renderer":if presentation.renderer_mode == crate::hosts::RendererMode::Official {"three-webgl"} else {"custom-module"},"total_bytes":generation.files.iter().map(|(_, content)| content.bytes.len()).sum::<usize>(),"files":generation.inventory()});
+    let mut report = json!({"version":1,"project":config.name,"release_root":generation.root(),"module_dependencies_checked":module_dependencies,"cache_policy":{"index.html":"no-cache, must-revalidate","releases/":"public, max-age=31536000, immutable","deployment":"publish complete generation before index; retain old generations for open clients","legacy_aliases":"unversioned files retained for existing CLI inspection tools; browser entry uses only release_root"},"enabled_systems":settings.enabled_ids(),"compiled_systems":compiled,"profile":"release","variant":if development {"development"} else {"production"},"dev_tools":false,"preview_tools":development,"renderer_mode":presentation.renderer_mode,"renderer_module":presentation.renderer_module,"renderer":if presentation.renderer_mode == crate::hosts::RendererMode::Official {"three-webgl"} else {"custom-module"},"total_bytes":generation.total_bytes(),"files":generation.inventory()});
     report["error_policy"] = serde_json::to_value(player.error_policy)?;
     if let Some(scenes) = game.scenes {
         scenes.report(&mut report);
@@ -432,82 +450,6 @@ fn web_export_report(
         report["font_subset"] = font_subset;
     }
     Ok(report)
-}
-
-pub(crate) fn scene_warnings(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
-    report["scenes"].as_object().into_iter().flat_map(|all| all.values()).filter_map(|scene| {
-        let warning = scene["warning"].as_str()?;
-        Some(unone_engine::Diagnostic::warning("SCENE_OVER_BUDGET", "Scene exceeds the picture budget", warning.to_owned()))
-    })
-}
-
-/// What the scene declaration alone suggests. Notes, not faults: the game decides.
-pub(crate) fn scene_advice(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
-    report["scene_advice"].as_array().into_iter().flatten().filter_map(|row| {
-        let text = row["text"].as_str()?;
-        let mut note = unone_engine::Diagnostic::warning("SCENE_ADVICE", "A suggestion for player.scenes.json", text.to_owned());
-        note.severity = unone_engine::DiagnosticSeverity::Info;
-        note.facts = row.clone();
-        Some(note)
-    })
-}
-
-/// A web export ignores the image plan until a separate step publishes it; say so, with the command.
-pub(crate) fn image_plan_warning(report: &Value) -> Option<unone_engine::Diagnostic> {
-    let command = report["unpublished_image_plan"].as_str()?;
-    let mut warning = unone_engine::Diagnostic::warning(
-        "IMAGE_PLAN_NOT_PUBLISHED",
-        "The image plan is not in this export yet",
-        format!(
-            "This export has no player.image-assets.json: its startup groups are not loaded first, api.assets.groups does nothing and its status is `unsupported`. Publish the plan as the last step, after any change to the exported files: {command}"
-        ),
-    );
-    warning.suggested_actions.push(unone_engine::ActionSuggestion {
-        action: "publish_image_plan".to_string(),
-        description: "Write a new export that contains the image plan.".to_string(),
-        command: Some(command.to_string()),
-    });
-    Some(warning)
-}
-
-/// Buttons under a notch are found on a phone, long after the export: say it here, with the way out.
-pub(crate) fn safe_area_warning(report: &Value) -> Option<unone_engine::Diagnostic> {
-    (report["safe_area_unread"] == true).then(|| {
-        unone_engine::Diagnostic::warning(
-            "SAFE_AREA_UNREAD",
-            "The UI never asks for the safe area",
-            "This game fills any screen, and no script reads which part of it a phone's notch, round corners and home bar leave free: buttons and numbers near the edges can be covered. Lay out controls and words inside api.ui.getViewport().safeBounds (or map a rect with api.ui.fitSafeArea) and rebuild them when its revision changes; backgrounds stay on the whole stage. See docs/ui-responsive.md, \"Keep controls inside the safe area\". A game that wants one fixed shape with bars around it declares display.aspect = \"keep\" in project.unone.json.",
-        )
-    })
-}
-
-/// An App may play this same content with the native player, where a browser's GLSL can still fail: one warning for
-/// each material, with the compiler's words.
-pub(crate) fn native_shader_warnings(report: &Value) -> impl Iterator<Item = unone_engine::Diagnostic> + '_ {
-    report["native_shader_errors"].as_array().into_iter().flatten().filter_map(|error| {
-        Some(unone_engine::Diagnostic::warning(
-            "HOST_SHADER_UNSUPPORTED",
-            "Native players cannot build a shader material of this game",
-            format!(
-                "{}\nThis Web export is not affected, but an App that plays its content natively stops here. See docs/shader-materials.md, Native players.",
-                error.as_str()?
-            ),
-        ))
-    })
-}
-
-/// Writes the sealed generation and its report, removing the output tree again if any write fails.
-fn write_web_export(output: &Path, generation: &WebGeneration, report: &Value) -> Result<()> {
-    fs::create_dir_all(output)?;
-    let write = (|| -> Result<()> {
-        generation.write_files(output)?;
-        fs::write(output.join("export.json"), serde_json::to_vec_pretty(report)?)?;
-        Ok(())
-    })();
-    if write.is_err() {
-        let _ = fs::remove_dir_all(output);
-    }
-    write
 }
 
 fn development_asset_usage_index(project: &Path, config: &unone_engine::ProjectConfig) -> Result<unone_engine::AssetUsageIndex> {
@@ -549,68 +491,9 @@ fn validate_runtime_packages(required: &std::collections::BTreeMap<String, Strin
     Ok(())
 }
 
-struct WebFileContent {
-    bytes: Vec<u8>,
-    sha256: String,
-}
-
-impl WebFileContent {
-    fn new(bytes: Vec<u8>) -> Self {
-        let sha256 = digest(&bytes);
-        Self { bytes, sha256 }
-    }
-}
-
-struct WebGeneration {
-    root: String,
-    files: Vec<(String, Rc<WebFileContent>)>,
-}
-
-impl WebGeneration {
-    fn inventory(&self) -> Vec<Value> {
-        self.files.iter().map(|(path, content)| json!({"path": path, "bytes": content.bytes.len(), "sha256": content.sha256})).collect()
-    }
-
-    fn write_files(&self, output: &Path) -> Result<()> {
-        for (path, content) in &self.files {
-            // A legacy alias is independently writable after export.
-            let destination = output.join(path);
-            fs::create_dir_all(destination.parent().unwrap())?;
-            fs::write(destination, &content.bytes)?;
-        }
-        Ok(())
-    }
-}
-
-/// The generation and each legacy destination share their in-memory bytes and digest.
-fn seal_web_generation(files: Vec<(String, Vec<u8>)>, index: &str) -> Result<WebGeneration> {
-    ensure!(!index.contains("<base"), coded!("PLAYER_BASE_CONFLICT", "template must not supply a base element"));
-    let mut files: Vec<_> = files.into_iter().map(|(path, bytes)| (path, Rc::new(WebFileContent::new(bytes)))).collect();
-    // Identity includes every supplied row, even when equivalent destinations coalesce below.
-    let mut inventory: Vec<_> = files.iter().map(|(path, content)| (path, &content.sha256)).collect();
-    inventory.sort_unstable();
-    let identity = serde_json::to_vec(&(index, inventory))?;
-    let root = format!("releases/{}/", digest(&identity));
-    let index = replace_required(index.to_owned(), "<head>", &format!("<head><base href=\"{root}\">"))?;
-
-    let count = files.len();
-    files.reserve(count + 1);
-    for i in 0..count {
-        let (path, content) = &files[i];
-        files.push((format!("{root}{path}"), Rc::clone(content)));
-    }
-    files.push(("index.html".to_owned(), Rc::new(WebFileContent::new(index.into_bytes()))));
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    files.dedup_by(|a, b| a.0 == b.0 && a.1.bytes == b.1.bytes);
-    let mut seen = std::collections::BTreeSet::new();
-    for (path, _) in &files {
-        ensure!(seen.insert(path.replace('\\', "/").to_lowercase()), "export destination collision: {path}");
-    }
-    Ok(WebGeneration { root, files })
-}
-
 #[cfg(test)]
 mod tests {
+    use super::generation::tests::{verify_written_inventory, write_test_generation};
     use super::*;
     use unone_engine::MeshAsset as StaticMesh;
 
@@ -1123,18 +1006,6 @@ mod tests {
         assert!(!actual["references"].as_array().unwrap().is_empty());
     }
 
-    fn verify_written_inventory(output: &Path, inventory: &[Value]) -> usize {
-        let mut total_bytes = 0;
-        for row in inventory {
-            let bytes = fs::read(output.join(row["path"].as_str().unwrap())).unwrap();
-            assert_eq!(row["bytes"], bytes.len());
-            assert_eq!(row["sha256"], digest(&bytes));
-            total_bytes += bytes.len();
-        }
-        assert!(inventory.windows(2).all(|w| w[0]["path"].as_str() < w[1]["path"].as_str()));
-        total_bytes
-    }
-
     fn export_and_verify(project: &Path, output: &Path, runtime: &Path, development: bool, repo: &Path) -> Value {
         let report = web_with_templates(project, output, Some(runtime), development, repo).unwrap();
         let written: Value = serde_json::from_slice(&fs::read(output.join("export.json")).unwrap()).unwrap();
@@ -1143,66 +1014,6 @@ mod tests {
         report
     }
 
-    fn write_test_generation(files: Vec<(String, Vec<u8>)>, html: &str) -> (WebGeneration, tempfile::TempDir) {
-        let generation = seal_web_generation(files, html).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        generation.write_files(dir.path()).unwrap();
-        verify_written_inventory(dir.path(), &generation.inventory());
-        (generation, dir)
-    }
-
-    #[test]
-    fn web_generation_pins_all_resources_and_changes_on_any_input() {
-        let input = vec![
-            ("runtime/core.js".into(), b"js".to_vec()),
-            ("runtime/core.wasm".into(), b"wasm".to_vec()),
-            ("web/player/main.js".into(), b"host".to_vec()),
-            ("content/project.json".into(), b"project".to_vec()),
-        ];
-        let html = "<html><head></head></html>";
-        let (generation, dir) = write_test_generation(input.clone(), html);
-        let root = &generation.root;
-        assert_eq!(root, "releases/7e36e54bd4ab262ffe93b1eb8a37bd56ef1e10f3ff3a6ec885ac10e161c0b6dd/");
-        assert!(fs::read_to_string(dir.path().join("index.html")).unwrap().contains(&format!("<base href=\"{root}\">")));
-        assert_eq!(generation.files.len(), 2 * input.len() + 1);
-        for (path, bytes) in &input {
-            let find = |name: &str| &generation.files.iter().find(|(p, _)| p == name).unwrap().1;
-            assert!(Rc::ptr_eq(find(path), find(&format!("{root}{path}"))));
-            let alias = dir.path().join(path);
-            let release = dir.path().join(root).join(path);
-            assert_eq!(&fs::read(&alias).unwrap(), bytes);
-            fs::write(alias, "mutable alias").unwrap();
-            assert_eq!(&fs::read(release).unwrap(), bytes);
-        }
-        let mut reversed = input.clone();
-        reversed.reverse();
-        assert_eq!(&write_test_generation(reversed, html).0.root, root);
-        for i in 0..input.len() {
-            let mut changed = input.clone();
-            changed[i].1.push(1);
-            let (next, output) = write_test_generation(changed.clone(), html);
-            assert_ne!(&next.root, root);
-            for (path, bytes) in changed {
-                assert_eq!(fs::read(output.path().join(&next.root).join(&path)).unwrap(), bytes);
-                assert_eq!(fs::read(output.path().join(path)).unwrap(), bytes);
-            }
-        }
-        assert_ne!(&write_test_generation(input.clone(), "<head>new</head>").0.root, root);
-        assert!(seal_web_generation(input, "<head><base href='x'></head>").is_err());
-    }
-
-    #[test]
-    fn web_generation_keeps_duplicate_identity_and_rejects_conflicting_destinations() {
-        let file = ("assets/a".to_owned(), vec![1, 2, 3]);
-        let html = "<head></head>";
-        let (single, _dir) = write_test_generation(vec![file.clone()], html);
-        let (duplicate, _dir) = write_test_generation(vec![file.clone(), file.clone()], html);
-        assert_ne!(single.root, duplicate.root);
-        assert_eq!(duplicate.inventory().len(), 3);
-        for (collision, bytes) in [("assets/a", vec![4]), ("Assets/A", file.1.clone()), ("assets\\a", file.1.clone())] {
-            assert!(seal_web_generation(vec![file.clone(), (collision.to_owned(), bytes)], html).is_err());
-        }
-    }
     #[test]
     fn scene_bundles_are_in_both_sealed_web_variants() {
         let dir = tempfile::tempdir().unwrap();
@@ -1524,14 +1335,14 @@ mod tests {
         assert!(first.iter().any(|(path, bytes)| path == "content/fonts/bold.otf" && bytes == b"bold-font"));
         let html = "<head><title>Font fixture</title></head>";
         let (first_generation, first_output) = write_test_generation(first, html);
-        assert_eq!(fs::read(first_output.path().join(&first_generation.root).join("content/fonts/bold.otf")).unwrap(), b"bold-font");
+        assert_eq!(fs::read(first_output.path().join(first_generation.root()).join("content/fonts/bold.otf")).unwrap(), b"bold-font");
         fs::write(dir.path().join("fonts/bold.otf"), b"updated-bold-font").unwrap();
         let mut second = vec![];
         append_presentation(dir.path(), &mut second).unwrap();
         let (second_generation, second_output) = write_test_generation(second, html);
-        assert_ne!(first_generation.root, second_generation.root);
+        assert_ne!(first_generation.root(), second_generation.root());
         assert_eq!(
-            fs::read(second_output.path().join(&second_generation.root).join("content/fonts/bold.otf")).unwrap(),
+            fs::read(second_output.path().join(second_generation.root()).join("content/fonts/bold.otf")).unwrap(),
             b"updated-bold-font"
         );
         for (ui, code) in [
@@ -1566,7 +1377,7 @@ mod tests {
         assert_eq!(presentation.renderer_mode, crate::hosts::RendererMode::Custom);
         assert!(files.iter().any(|(path, _)| path == "content/host/render.mjs"));
         let (generation, output) = write_test_generation(files, "<head></head>");
-        let release = output.path().join(&generation.root).join("content/host/render.mjs");
+        let release = output.path().join(generation.root()).join("content/host/render.mjs");
         assert_eq!(fs::read(release).unwrap(), b"export const createRenderer = () => ({})");
         for invalid in [
             "../secret", "C:/secret", "/secret", "host\\render.mjs", "host//render.mjs", "host/./render.mjs", "host/%2e%2e/render.mjs",

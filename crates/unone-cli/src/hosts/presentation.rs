@@ -225,6 +225,25 @@ fn declared_ui_text_atlas_size<'de, D: serde::Deserializer<'de>>(deserializer: D
 }
 
 impl PresentationSettings {
+    /// Which pictures come first and how many bytes are kept.
+    fn validate_images(&self) -> Result<()> {
+        ensure!(self.image_order.as_deref().unwrap_or_default().len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
+        ensure!(
+            matches!(self.image_ahead.as_deref(), None | Some("order" | "all")),
+            coded!("IMAGE_AHEAD_INVALID", "expected order or all")
+        );
+        let images = self.image_start.as_deref().unwrap_or_default();
+        let start: std::collections::BTreeSet<&String> = images.iter().collect();
+        ensure!(start.len() <= 512 && start.len() == images.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
+        ensure!(self.fetch_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("FETCH_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
+        ensure!(self.image_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
+        ensure!(
+            !self.load_all_first || !is_zero(&self.image_keep_bytes),
+            coded!("LOAD_ALL_FIRST_KEEPS_NOTHING", "load_all_first needs image_keep_bytes with room for every picture file")
+        );
+        Ok(())
+    }
+
     pub fn validate_renderer(&self) -> Result<()> {
         if let Some(size) = self.ui_text_atlas_size {
             ensure!(self.renderer_mode == RendererMode::Official, coded!("UI_TEXT_ATLAS_OFFICIAL_ONLY"));
@@ -258,20 +277,7 @@ impl PresentationSettings {
                 coded!("OBSERVATION_KEYS_INVALID", "at most 256 distinct non-empty observation keys")
             );
         }
-        ensure!(self.image_order.as_deref().unwrap_or_default().len() <= 16384, coded!("IMAGE_ORDER_INVALID", "at most 16384 images"));
-        ensure!(
-            matches!(self.image_ahead.as_deref(), None | Some("order" | "all")),
-            coded!("IMAGE_AHEAD_INVALID", "expected order or all")
-        );
-        let images = self.image_start.as_deref().unwrap_or_default();
-        let start: std::collections::BTreeSet<&String> = images.iter().collect();
-        ensure!(start.len() <= 512 && start.len() == images.len(), coded!("IMAGE_START_INVALID", "at most 512 distinct images"));
-        ensure!(self.fetch_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("FETCH_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
-        ensure!(self.image_keep_bytes.unwrap_or_default() <= 256 << 20, coded!("IMAGE_KEEP_BYTES_INVALID", "at most 268435456 (256 MiB)"));
-        ensure!(
-            !self.load_all_first || !is_zero(&self.image_keep_bytes),
-            coded!("LOAD_ALL_FIRST_KEEPS_NOTHING", "load_all_first needs image_keep_bytes with room for every picture file")
-        );
+        self.validate_images()?;
         projected_frame::validate(
             self.projected_material_profile,
             self.projected_raster,

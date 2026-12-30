@@ -1,5 +1,5 @@
 //! What the game gives `api.tween`, checked: keys, tracks and the numbers of an entity a track can drive.
-use super::ease::{EASES, Ease};
+use super::ease::Ease;
 use std::collections::BTreeMap;
 
 /// Keys of one track.
@@ -74,16 +74,6 @@ pub(crate) fn number(value: f64, what: &str) -> Result<f64, String> {
         Ok(value)
     } else {
         Err(invalid(format!("{what} is a finite number up to 1e9, not {value}")))
-    }
-}
-
-impl Ease {
-    /// The ease `name`; `what` says whose it is.
-    pub fn named(name: &str, what: &str) -> Result<Self, String> {
-        Self::parse(name).ok_or_else(|| {
-            let known: Vec<&str> = EASES.iter().map(|(name, _)| *name).collect();
-            invalid(format!("{what}: \"{name}\" is not an ease; use {}", known.join(", ")))
-        })
     }
 }
 

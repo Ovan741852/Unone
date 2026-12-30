@@ -1,7 +1,7 @@
 //! Painter-ordered sprite instances. Batch only adjacent textures: regrouping
 //! all sprites by texture would change alpha blending and equal-layer order.
 use std::collections::BTreeMap;
-use unone_engine::EntitySnapshot;
+use unone_engine::{EntitySnapshot, SpriteData};
 
 /// Center, size, rotation, layer, the sheet cell as u, v, du, dv (du is
 /// negative for a mirrored sprite), then opacity.
@@ -24,6 +24,25 @@ pub struct Frame {
     runs: Vec<Run>,
 }
 
+fn instance(entity: &EntitySnapshot, sprite: &SpriteData) -> Instance {
+    let [u, v, du, dv] = sprite.cell_rect();
+    // Mirror by sampling the cell right to left; size and scale stay positive.
+    let (u, du) = if sprite.flip_x { (u + du, -du) } else { (u, du) };
+    [
+        entity.transform.x as f32,
+        entity.transform.y as f32,
+        (sprite.size.x * entity.scale.x) as f32,
+        (sprite.size.y * entity.scale.y) as f32,
+        entity.rotation as f32,
+        sprite.layer as f32,
+        u,
+        v,
+        du,
+        dv,
+        sprite.opacity as f32,
+    ]
+}
+
 impl Frame {
     pub fn instances(&self) -> &[Instance] {
         &self.instances
@@ -34,6 +53,36 @@ impl Frame {
     #[cfg(test)]
     pub fn prepare(&mut self, entities: &BTreeMap<String, EntitySnapshot>) {
         self.prepare_selected(entities, |_|true);
+    }
+    /// The sprite at `start` joins the last of this frame's `run_count` runs, or starts one in the room of an old run.
+    fn extend_runs(&mut self, run_count: &mut usize, start: u32, sprite: &SpriteData, material: &Option<String>, owner: Option<&String>) {
+        if let Some(last) = self.runs[..*run_count].last_mut()
+            && last.asset == sprite.asset
+            && last.layer == sprite.layer
+            && last.material == *material
+            && last.owner.as_ref() == owner
+        {
+            last.count += 1;
+        } else {
+            if let Some(run) = self.runs.get_mut(*run_count) {
+                run.asset.clone_from(&sprite.asset);
+                run.layer = sprite.layer;
+                run.material.clone_from(material);
+                run.owner = owner.cloned();
+                run.start = start;
+                run.count = 1;
+            } else {
+                self.runs.push(Run {
+                    asset: sprite.asset.clone(),
+                    layer: sprite.layer,
+                    material: material.clone(),
+                    owner: owner.cloned(),
+                    start,
+                    count: 1,
+                });
+            }
+            *run_count += 1;
+        }
     }
     pub fn prepare_selected(&mut self, entities: &BTreeMap<String, EntitySnapshot>, drawable: impl Fn(&EntitySnapshot)->bool) {
         let mut ordered: Vec<_> = entities
@@ -54,51 +103,9 @@ impl Frame {
         let mut run_count = 0;
         for (id, entity, sprite) in ordered {
             let start = self.instances.len() as u32;
-            let [u, v, du, dv] = sprite.cell_rect();
-            // Mirror by sampling the cell right to left; size and scale stay positive.
-            let (u, du) = if sprite.flip_x { (u + du, -du) } else { (u, du) };
-            self.instances.push([
-                entity.transform.x as f32,
-                entity.transform.y as f32,
-                (sprite.size.x * entity.scale.x) as f32,
-                (sprite.size.y * entity.scale.y) as f32,
-                entity.rotation as f32,
-                sprite.layer as f32,
-                u,
-                v,
-                du,
-                dv,
-                sprite.opacity as f32,
-            ]);
-            let material = &entity.shader_material;
-            let owner = (material.is_some() && entity.sprite_appearance.is_some()).then_some(id);
-            if let Some(last) = self.runs[..run_count].last_mut()
-                && last.asset == sprite.asset
-                && last.layer == sprite.layer
-                && last.material == *material
-                && last.owner.as_ref() == owner
-            {
-                last.count += 1;
-            } else {
-                if let Some(run) = self.runs.get_mut(run_count) {
-                    run.asset.clone_from(&sprite.asset);
-                    run.layer = sprite.layer;
-                    run.material.clone_from(material);
-                    run.owner = owner.cloned();
-                    run.start = start;
-                    run.count = 1;
-                } else {
-                    self.runs.push(Run {
-                        asset: sprite.asset.clone(),
-                        layer: sprite.layer,
-                        material: material.clone(),
-                        owner: owner.cloned(),
-                        start,
-                        count: 1,
-                    });
-                }
-                run_count += 1;
-            }
+            self.instances.push(instance(entity, sprite));
+            let owner = (entity.shader_material.is_some() && entity.sprite_appearance.is_some()).then_some(id);
+            self.extend_runs(&mut run_count, start, sprite, &entity.shader_material, owner);
         }
         self.runs.truncate(run_count);
     }

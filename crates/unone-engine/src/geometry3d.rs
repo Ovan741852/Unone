@@ -422,6 +422,11 @@ impl Geometry3DContent {
 }
 
 impl Geometry3D {
+    /// The levels its copies are drawn in. Copies that blend over each other do it in the order they are given, so they
+    /// all stay in full detail.
+    pub fn drawn_levels(&self) -> &[Geometry3DLevel] {
+        if self.material.blend == Geometry3DBlend::Transparent { &[] } else { &self.levels }
+    }
     pub fn format(&self) -> &'static str {
         self.material.layout(self.attribute_floats).1
     }

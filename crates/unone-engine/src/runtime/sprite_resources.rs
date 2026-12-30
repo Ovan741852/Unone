@@ -203,6 +203,19 @@ impl Registry {
         SpriteResourcePlanUpdate { revision: self.plan_revision, resources: (after != Some(self.plan_revision)).then(|| self.plan()) }
     }
 
+    /// Which resource an entity shows; whether that is another than before.
+    fn own(&mut self, entity: &str, shown: Option<&Rc<Resource>>) -> bool {
+        if self.owners.get(entity).map(|owned| &owned.id) == shown.map(|resource| &resource.id) {
+            return false;
+        }
+        let owners = Rc::make_mut(&mut self.owners);
+        match shown {
+            Some(resource) => owners.insert(entity.into(), Rc::clone(resource)),
+            None => owners.remove(entity),
+        };
+        true
+    }
+
     pub fn commit(
         &mut self,
         world: &mut World,
@@ -238,16 +251,7 @@ impl Registry {
         }
         world.entities.apply_sprite_appearance(entity, prepared, SpriteAppearanceMetadata { resource: resource.id.clone(), revision });
         self.next_revision = revision;
-        let old_owner = self.owners.get(entity).map(|r| r.id.clone());
-        let new_owner = appearance.visible.then(|| resource.id.clone());
-        let ownership_changed = old_owner != new_owner;
-        if ownership_changed {
-            if appearance.visible {
-                Rc::make_mut(&mut self.owners).insert(entity.into(), Rc::clone(&resource));
-            } else {
-                Rc::make_mut(&mut self.owners).remove(entity);
-            }
-        }
+        let ownership_changed = self.own(entity, appearance.visible.then_some(&resource));
         Rc::make_mut(&mut self.commits).insert(
             entity.into(),
             Rc::new(Commit {

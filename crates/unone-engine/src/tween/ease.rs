@@ -49,6 +49,14 @@ fn cos_turns(turns: f64) -> f64 {
 }
 
 impl Ease {
+    /// The ease `name`; `what` says whose it is.
+    pub fn named(name: &str, what: &str) -> Result<Self, String> {
+        Self::parse(name).ok_or_else(|| {
+            let known: Vec<&str> = EASES.iter().map(|(name, _)| *name).collect();
+            super::def::invalid(format!("{what}: \"{name}\" is not an ease; use {}", known.join(", ")))
+        })
+    }
+
     pub fn parse(name: &str) -> Option<Self> {
         EASES.iter().find(|(known, _)| *known == name).map(|(_, ease)| *ease)
     }

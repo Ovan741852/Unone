@@ -211,6 +211,23 @@ fn unsupported_target(target: &str, choose: &str) -> Option<Diagnostic> {
     })
 }
 
+/// Adds the export and what it warns of to the report.
+fn note_export(result: &mut EngineResult<ProjectPrepareReport>, exported: &serde_json::Value) {
+    result.diagnostics.extend(crate::font_subset::diagnostics(exported));
+    result.diagnostics.extend(crate::export::scene_warnings(exported));
+    result.diagnostics.extend(crate::export::scene_advice(exported));
+    result.diagnostics.extend(crate::export::image_plan_warning(exported));
+    result.diagnostics.extend(crate::export::safe_area_warning(exported));
+    if let Some(report) = result.value.as_mut() {
+        report.export = Some(exported.clone());
+        // The exporter includes its own selection evidence. Keep the preflight
+        // descriptor unless a future exporter adds richer verified fields.
+        if let Some(selection_report) = exported.get("sdk_selection") {
+            report.runtime = Some(selection_report.clone());
+        }
+    }
+}
+
 /// Sync the project, export a complete generation into the new output, then
 /// verify what a host may launch from it.
 fn prepare_generation(
@@ -252,19 +269,7 @@ fn prepare_generation(
             return stopped(result, "export_failed", diagnostic);
         }
     };
-    result.diagnostics.extend(crate::font_subset::diagnostics(&exported));
-    result.diagnostics.extend(crate::export::scene_warnings(&exported));
-    result.diagnostics.extend(crate::export::scene_advice(&exported));
-    result.diagnostics.extend(crate::export::image_plan_warning(&exported));
-    result.diagnostics.extend(crate::export::safe_area_warning(&exported));
-    if let Some(report) = result.value.as_mut() {
-        report.export = Some(exported.clone());
-        // The exporter includes its own selection evidence. Keep the preflight
-        // descriptor unless a future exporter adds richer verified fields.
-        if let Some(selection_report) = exported.get("sdk_selection") {
-            report.runtime = Some(selection_report.clone());
-        }
-    }
+    note_export(&mut result, &exported);
 
     let launch = match launch_descriptor(selection, output, &exported, request.development) {
         Ok(launch) => launch,

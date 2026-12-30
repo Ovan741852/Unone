@@ -1,10 +1,10 @@
 //! Entities: what one holds (sprite, animation, transforms), and the store that
-//! spawns, changes and removes them. What a sprite does is in `sprite` and
-//! `sprite_appearance`, what a 2D body does in `physics2d`.
+//! spawns, changes and removes them. What it does to a sprite is in `sprite` and
+//! `sprite_appearance`, to a 2D body in `body`.
 
 use std::collections::BTreeMap;
 
-use super::{AnimationSnapshot, Clock, EntitySnapshot, RigidBodySnapshot, RigidBodyState, SpriteAnimationState};
+use super::{AnimationSnapshot, Clock, EntitySnapshot, RigidBodySnapshot, RigidBodyState};
 use crate::{
     scene::{Mesh3DData, SceneEntity, SpriteData},
     values::{
@@ -12,6 +12,13 @@ use crate::{
         validate_transform2d, validate_vec2, validate_vec3,
     },
 };
+
+mod body;
+mod sprite;
+mod sprite_appearance;
+
+pub(crate) use sprite::SpriteAnimationState;
+pub(crate) use sprite_appearance::Look;
 
 #[derive(Debug, Clone)]
 pub(crate) struct EntityState {

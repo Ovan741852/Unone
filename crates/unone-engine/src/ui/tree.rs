@@ -9,7 +9,8 @@ use super::background::validate_background_scopes;
 use super::capacity::{check_capacity, requested_node_limit};
 use super::parse::{Parser, Scope, ensure_non_empty};
 use super::raw::{RawUiTree, refuse_null_fields};
-use super::{UI_REFERENCE_ASPECT, UiBudget, UiImageBatchResource, UiNode, UiPublishError};
+use super::{UI_REFERENCE_ASPECT, UiBudget, UiFollow, UiImageBatchResource, UiNode, UiPublishError, UiUsage};
+use super::{follow, image_batch, usage};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UiTree {
@@ -49,6 +50,33 @@ impl UiTree {
     /// coordinates, while its viewport uses the containing space.
     pub fn from_json(value: serde_json::Value) -> Result<Self, String> {
         Self::from_json_for_viewport(value, UI_REFERENCE_ASPECT)
+    }
+
+    /// The tree with every following component moved to where `point` projects its
+    /// followed point (stage units, y up), or left out when `point` returns None.
+    pub fn resolve_follow(&self, point: impl Fn(&UiFollow) -> Option<(f64, f64)>) -> Self {
+        follow::resolve(self, point)
+    }
+
+    /// Whether any component follows an entity.
+    pub fn has_follow(&self) -> bool {
+        follow::any_follow(&self.children)
+    }
+
+    pub fn references_image_batch(&self, id: &str) -> bool {
+        image_batch::references(self, id)
+    }
+
+    pub(crate) fn validate_image_batch_resources(&self, resources: &image_batch::Resources) -> Result<(), UiPublishError> {
+        image_batch::validate_resources(self, resources)
+    }
+
+    pub(crate) fn refresh_image_batch_counts(&mut self, resources: &image_batch::Resources) {
+        image_batch::refresh_counts(self, resources);
+    }
+
+    pub fn usage(&self) -> UiUsage {
+        usage::of(self)
     }
 
     /// Validate a UI tree against the viewport the host actually has.

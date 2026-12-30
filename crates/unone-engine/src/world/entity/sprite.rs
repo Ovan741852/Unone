@@ -140,7 +140,7 @@ impl Entities {
     }
 
     /// Draws a sprite with a shader material, which must suit sprites.
-    pub(super) fn set_shader_material(&mut self, id: &str, material: &str) -> Result<(), String> {
+    pub(in crate::world) fn set_shader_material(&mut self, id: &str, material: &str) -> Result<(), String> {
         let target = self.get_mut(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
         if target.sprite.is_none() {
             return Err(format!("SHADER_TARGET_UNSUPPORTED: '{id}' must have a 2D sprite"));

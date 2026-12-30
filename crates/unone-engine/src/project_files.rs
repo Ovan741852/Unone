@@ -116,39 +116,33 @@ fn canonical_existing(candidate: &Path, relative: &str) -> Result<PathBuf, Box<D
     })
 }
 
-impl ProjectPaths {
-    pub fn discover(root: impl AsRef<Path>) -> Result<(ProjectConfig, Self), Box<Diagnostic>> {
-        let root = fs::canonicalize(root.as_ref()).map_err(|error| {
-            Box::new(Diagnostic::error(
-                "PROJECT_ROOT_NOT_FOUND",
-                "Unone project root was not found",
-                format!("{}: {}", root.as_ref().display(), error),
-            ))
-        })?;
-        let config_path = resolve_project_path(&root, "project.unone.json")?;
-        let text = fs::read_to_string(&config_path).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "PROJECT_CONFIG_NOT_FOUND",
-                "Unone project configuration was not found",
-                format!("Could not read {}: {}", config_path.display(), err),
-            ))
-        })?;
-        let config: ProjectConfig = serde_json::from_str(&text).map_err(|err| {
-            Box::new(Diagnostic::error(
-                "PROJECT_CONFIG_INVALID",
-                "Unone project configuration is not valid JSON",
-                format!("{}: {}", config_path.display(), err),
-            ))
-        })?;
-        crate::input_actions::validate_declared(&config)?;
-        crate::performance_targets::validate(config.performance.as_ref())?;
-        let entry_script = resolve_project_path(&root, &config.entry_script)?;
-        let main_scene = config.main_scene.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
-        let test_files = config.test_files.iter().map(|path| resolve_project_path(&root, path)).collect::<Result<Vec<_>, _>>()?;
-        let asset_manifest = config.asset_manifest.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
-        let bundle_manifest = config.bundle_manifest.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
-        Ok((config, Self { root, config: config_path, entry_script, main_scene, test_files, bundle_manifest, asset_manifest }))
-    }
+pub(crate) fn discover(root: &Path) -> Result<(ProjectConfig, ProjectPaths), Box<Diagnostic>> {
+    let root = fs::canonicalize(root).map_err(|error| {
+        Box::new(Diagnostic::error("PROJECT_ROOT_NOT_FOUND", "Unone project root was not found", format!("{}: {}", root.display(), error)))
+    })?;
+    let config_path = resolve_project_path(&root, "project.unone.json")?;
+    let text = fs::read_to_string(&config_path).map_err(|err| {
+        Box::new(Diagnostic::error(
+            "PROJECT_CONFIG_NOT_FOUND",
+            "Unone project configuration was not found",
+            format!("Could not read {}: {}", config_path.display(), err),
+        ))
+    })?;
+    let config: ProjectConfig = serde_json::from_str(&text).map_err(|err| {
+        Box::new(Diagnostic::error(
+            "PROJECT_CONFIG_INVALID",
+            "Unone project configuration is not valid JSON",
+            format!("{}: {}", config_path.display(), err),
+        ))
+    })?;
+    crate::input_actions::validate_declared(&config)?;
+    crate::performance_targets::validate(config.performance.as_ref())?;
+    let entry_script = resolve_project_path(&root, &config.entry_script)?;
+    let main_scene = config.main_scene.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
+    let test_files = config.test_files.iter().map(|path| resolve_project_path(&root, path)).collect::<Result<Vec<_>, _>>()?;
+    let asset_manifest = config.asset_manifest.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
+    let bundle_manifest = config.bundle_manifest.as_deref().map(|path| resolve_project_path(&root, path)).transpose()?;
+    Ok((config, ProjectPaths { root, config: config_path, entry_script, main_scene, test_files, bundle_manifest, asset_manifest }))
 }
 
 pub fn inspect(project_root: impl AsRef<Path>) -> EngineResult<ProjectInspectReport> {

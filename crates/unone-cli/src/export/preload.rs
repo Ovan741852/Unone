@@ -19,40 +19,25 @@ const ON_DEMAND: &str = "<meta name=\"asset-loading\" content=\"on-demand\">";
 /// `load_all_first`: the game needs every file before it starts. The startup screen reads it too.
 const EVERYTHING: &str = "<meta name=\"asset-loading\" content=\"everything\">";
 
-pub(super) fn add_startup_preloads(
-    index: String,
-    files: &[(String, Vec<u8>)],
-    presentation: &PresentationSettings,
-    runtime: (&str, &str),
-    packs: Option<&serde_json::Value>,
-) -> Result<String> {
-    let mut index = index;
+/// The page that asks for the first packs at once, and the files those packs bring.
+fn early_packs(index: String, packs: Option<&serde_json::Value>) -> Result<(String, std::collections::HashSet<String>)> {
     let mut packed = std::collections::HashSet::new();
-    if let Some(index_data) = packs {
-        let start = index_data["packs"].as_array().unwrap().iter().find(|p| p["path"] == "packs/start.bin");
-        let early = if let Some(start) = start {
-            for entry in start["files"].as_array().unwrap() {
-                packed.insert(format!("content/{}", href(entry[0].as_str().unwrap())));
-            }
-            "'content/packs.json','content/packs/start.bin',"
-        } else {
-            "'content/packs.json',"
-        };
-        index = replace_required(index, "/*UNONE_PACKS*/", early)?;
-    }
+    let Some(index_data) = packs else { return Ok((index, packed)) };
+    let start = index_data["packs"].as_array().unwrap().iter().find(|p| p["path"] == "packs/start.bin");
+    let early = if let Some(start) = start {
+        for entry in start["files"].as_array().unwrap() {
+            packed.insert(format!("content/{}", href(entry[0].as_str().unwrap())));
+        }
+        "'content/packs.json','content/packs/start.bin',"
+    } else {
+        "'content/packs.json',"
+    };
+    Ok((replace_required(index, "/*UNONE_PACKS*/", early)?, packed))
+}
+
+/// The modules the player imports before the first picture.
+fn modules(files: &[(String, Vec<u8>)], presentation: &PresentationSettings) -> Result<Vec<String>> {
     let ships = |path: &str| files.iter().any(|(name, _)| name == path);
-    let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
-    // A Worker fetches the engine by itself and cannot use what the page preloaded.
-    if presentation.runtime_backend == RuntimeBackend::Main {
-        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
-        links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
-    }
-    for path in SCRIPTS.into_iter().filter(|path| ships(path) && !packed.contains(*path)) {
-        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
-    }
-    for path in start_data(files)?.into_iter().filter(|path| !packed.contains(path)) {
-        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
-    }
     let mut modules = crate::web_dependencies::static_graph(files, PLAYER)?;
     // The player asks for the adapter once it has something to draw on (renderer/open-surface.js).
     if presentation.renderer_mode == RendererMode::Official && ships(ADAPTER) {
@@ -70,7 +55,31 @@ pub(super) fn add_startup_preloads(
         let own = presentation.renderer_files.iter().map(|path| format!("content/{path}"));
         modules.extend(own.filter(|path| (path.ends_with(".mjs") || path.ends_with(".js")) && ships(path)));
     }
-    for path in modules {
+    Ok(modules)
+}
+
+pub(super) fn add_startup_preloads(
+    index: String,
+    files: &[(String, Vec<u8>)],
+    presentation: &PresentationSettings,
+    runtime: (&str, &str),
+    packs: Option<&serde_json::Value>,
+) -> Result<String> {
+    let (index, packed) = early_packs(index, packs)?;
+    let ships = |path: &str| files.iter().any(|(name, _)| name == path);
+    let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
+    // A Worker fetches the engine by itself and cannot use what the page preloaded.
+    if presentation.runtime_backend == RuntimeBackend::Main {
+        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
+        links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
+    }
+    for path in SCRIPTS.into_iter().filter(|path| ships(path) && !packed.contains(*path)) {
+        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
+    }
+    for path in start_data(files)?.into_iter().filter(|path| !packed.contains(path)) {
+        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
+    }
+    for path in modules(files, presentation)? {
         links += &format!("<link rel=\"modulepreload\" href=\"{path}\">");
     }
     for path in start_images(files, presentation.image_start.as_deref().unwrap_or_default())? {

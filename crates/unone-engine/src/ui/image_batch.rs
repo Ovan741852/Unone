@@ -153,86 +153,84 @@ impl Serialize for UiImageBatchResource {
 
 pub(crate) type Resources = BTreeMap<String, UiImageBatchResource>;
 
-impl UiTree {
-    pub fn references_image_batch(&self, id: &str) -> bool {
-        fn visit(nodes: &[UiNode], id: &str) -> bool {
-            nodes.iter().any(|n| matches!(n,UiNode::ImageBatch {content:Some(content),..} if content==id) || visit(n.children(), id))
-        }
-        visit(&self.children, id)
+pub(super) fn references(tree: &UiTree, id: &str) -> bool {
+    fn visit(nodes: &[UiNode], id: &str) -> bool {
+        nodes.iter().any(|n| matches!(n,UiNode::ImageBatch {content:Some(content),..} if content==id) || visit(n.children(), id))
     }
+    visit(&tree.children, id)
+}
 
-    /// Counts saturate like the capacity guard's: every instance adds its
-    /// content's quads and bytes again, which can exceed `usize` on 32-bit hosts.
-    pub(crate) fn validate_image_batch_resources(&self, resources: &Resources) -> Result<(), UiPublishError> {
-        fn visit(nodes: &[UiNode], resources: &Resources, count: &mut usize, bytes: &mut usize) -> Result<(), String> {
-            for node in nodes {
-                *count = count.saturating_add(1);
-                if let UiNode::ImageBatch { quads, content, transform, .. } = node {
-                    if let Some(id) = content {
-                        let resource = resources.get(id).ok_or_else(|| format!("UI_IMAGE_BATCH_CONTENT: unknown content '{id}'"))?;
-                        transform.unwrap_or_default().validate(resource.bounds())?;
-                        *count = count.saturating_add(resource.quads().len());
-                        *bytes = bytes.saturating_add(resource.asset_string_bytes());
-                    } else {
-                        *count = count.saturating_add(quads.len());
-                    }
+/// Counts saturate like the capacity guard's: every instance adds its
+/// content's quads and bytes again, which can exceed `usize` on 32-bit hosts.
+pub(super) fn validate_resources(tree: &UiTree, resources: &Resources) -> Result<(), UiPublishError> {
+    fn visit(nodes: &[UiNode], resources: &Resources, count: &mut usize, bytes: &mut usize) -> Result<(), String> {
+        for node in nodes {
+            *count = count.saturating_add(1);
+            if let UiNode::ImageBatch { quads, content, transform, .. } = node {
+                if let Some(id) = content {
+                    let resource = resources.get(id).ok_or_else(|| format!("UI_IMAGE_BATCH_CONTENT: unknown content '{id}'"))?;
+                    transform.unwrap_or_default().validate(resource.bounds())?;
+                    *count = count.saturating_add(resource.quads().len());
+                    *bytes = bytes.saturating_add(resource.asset_string_bytes());
+                } else {
+                    *count = count.saturating_add(quads.len());
                 }
-                visit(node.children(), resources, count, bytes)?;
             }
-            Ok(())
-        }
-        let (mut count, mut bytes) = (0, self.string_bytes);
-        visit(&self.children, resources, &mut count, &mut bytes)?;
-        let limit = self.budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes);
-        let rejection = |code, used, limit, message| UiRejection {
-            code,
-            frame: None,
-            path: None,
-            node: None,
-            used: Some(used),
-            limit: Some(limit),
-            message,
-        };
-        if count > limit {
-            return Err(rejection(
-                "UI_NODE_LIMIT",
-                count,
-                limit,
-                format!("UI_NODE_LIMIT: used={count}, limit={limit}; retained image quads count for every instance"),
-            )
-            .into());
-        }
-        if bytes > ui_contract().max_string_bytes {
-            return Err(rejection(
-                "UI_STRING_LIMIT",
-                bytes,
-                ui_contract().max_string_bytes,
-                "UI_STRING_LIMIT: retained image instances exceed string budget".into(),
-            )
-            .into());
+            visit(node.children(), resources, count, bytes)?;
         }
         Ok(())
     }
+    let (mut count, mut bytes) = (0, tree.string_bytes);
+    visit(&tree.children, resources, &mut count, &mut bytes)?;
+    let limit = tree.budget.map_or(ui_contract().default_max_nodes, |b| b.max_nodes);
+    let rejection = |code, used, limit, message| UiRejection {
+        code,
+        frame: None,
+        path: None,
+        node: None,
+        used: Some(used),
+        limit: Some(limit),
+        message,
+    };
+    if count > limit {
+        return Err(rejection(
+            "UI_NODE_LIMIT",
+            count,
+            limit,
+            format!("UI_NODE_LIMIT: used={count}, limit={limit}; retained image quads count for every instance"),
+        )
+        .into());
+    }
+    if bytes > ui_contract().max_string_bytes {
+        return Err(rejection(
+            "UI_STRING_LIMIT",
+            bytes,
+            ui_contract().max_string_bytes,
+            "UI_STRING_LIMIT: retained image instances exceed string budget".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
 
-    /// Shared children are copied only on the way to a count that changes.
-    pub(crate) fn refresh_image_batch_counts(&mut self, resources: &Resources) {
-        fn stale(nodes: &[UiNode], resources: &Resources) -> bool {
-            nodes.iter().any(|node| match node {
-                UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count != resources[id].quads().len(),
-                _ => stale(node.children(), resources),
-            })
-        }
-        fn visit(nodes: &mut [UiNode], resources: &Resources) {
-            for node in nodes {
-                match node {
-                    UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count = resources[id].quads().len(),
-                    UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } if stale(children, resources) => {
-                        visit(Arc::<Vec<UiNode>>::make_mut(children), resources)
-                    }
-                    _ => {}
+/// Shared children are copied only on the way to a count that changes.
+pub(super) fn refresh_counts(tree: &mut UiTree, resources: &Resources) {
+    fn stale(nodes: &[UiNode], resources: &Resources) -> bool {
+        nodes.iter().any(|node| match node {
+            UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count != resources[id].quads().len(),
+            _ => stale(node.children(), resources),
+        })
+    }
+    fn visit(nodes: &mut [UiNode], resources: &Resources) {
+        for node in nodes {
+            match node {
+                UiNode::ImageBatch { content: Some(id), resource_quad_count, .. } => *resource_quad_count = resources[id].quads().len(),
+                UiNode::Component { children, .. } | UiNode::ScrollView { children, .. } if stale(children, resources) => {
+                    visit(Arc::<Vec<UiNode>>::make_mut(children), resources)
                 }
+                _ => {}
             }
         }
-        visit(&mut self.children, resources);
     }
+    visit(&mut tree.children, resources);
 }

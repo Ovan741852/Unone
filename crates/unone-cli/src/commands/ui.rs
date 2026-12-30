@@ -7,7 +7,7 @@ use clap::Subcommand;
 
 use super::{Globals, print_failure, print_result, read_input_frames};
 use anyhow::Context;
-use unone_engine::{EngineResult, EngineRuntime};
+use unone_engine::EngineResult;
 
 use crate::sdk;
 

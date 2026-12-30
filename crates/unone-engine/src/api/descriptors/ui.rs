@@ -377,8 +377,11 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
 /// catalogue order. The package itself is Luau, in packages/unone-ui.
 /// This is the descriptor table for the `ui.components` leaves; order is catalogue order.
 pub(super) fn components() -> Vec<ApiDescriptor> {
-    let mut result = Vec::new();
-    for (method, props, returns, purpose, example) in [
+    [leaf_components(), scroll_components()].concat()
+}
+
+fn leaf_components() -> Vec<ApiDescriptor> {
+    [
         (
             "inputRegion",
             "UiComponentInputRegionProps",
@@ -456,8 +459,10 @@ pub(super) fn components() -> Vec<ApiDescriptor> {
             "Construct a typed screen root; publish it explicitly with ui.setRoot. A screen is itself a node that holds the page: children needs at least one node, and ui.setRoot refuses an empty screen with UI_SCREEN_EMPTY.",
             "local title = api.ui.components.text({id=\"title\",text=\"Settings\",rect={x=10,y=75,width=80,height=12}}); api.ui.setRoot(api.ui.components.screen({id=\"settings\",node=\"settings\",children={title}}))",
         ),
-    ] {
-        result.push(descriptor(
+    ]
+    .into_iter()
+    .map(|(method, props, returns, purpose, example)| {
+        descriptor(
             &format!("ui.components.{method}"), "ui", purpose,
             "Official @unone/ui control entrypoint; declare runtime_packages={\"@unone/ui\":\"0.6.0\"}. The same method exists on the UiComponentKit returned by create(theme?). See docs/ui-components.md; use game api typings for canonical EngineApi, UiApi and UiComponentKit.",
             "No callbacks, implicit layout, inherited container styles or project behavior. For explicit authored responsive geometry use ui.components.createResponsiveLayout, then pass its rect results to leaves. api.ui.component does not exist. Constructors return canonical data; ui.setRoot publishes it.",
@@ -467,9 +472,13 @@ pub(super) fn components() -> Vec<ApiDescriptor> {
             vec!["UI_PACKAGE_NOT_DECLARED requires exact bundled UI 0.6. Unknown props such as onClick or nested placement are rejected. Replace ordinary constructor results rather than mutate them; use UiRectInput/UiStyleInput and mutable {UiNode} arrays while authoring. Read output children with generalized iteration. Runtime freeze enforces ownership even where analyzer builtins such as table.clear have gaps. Use input.wasPressed for one activation per press; input.isDown deliberately remains true while held."],
             example,
             vec!["ui.components.create", "ui.components.info", "ui.components.createResponsiveLayout", "ui.setRoot", "input.wasPressed", "input.isDown"],
-        ));
-    }
-    for (method, options, purpose, example) in [
+        )
+    })
+    .collect()
+}
+
+fn scroll_components() -> Vec<ApiDescriptor> {
+    [
         (
             "scrollView",
             "UiScrollOptions",
@@ -488,8 +497,10 @@ pub(super) fn components() -> Vec<ApiDescriptor> {
             "Construct a visible fixed-cell virtual grid through the official package's uniform entrypoint.",
             "local view = api.ui.components.virtualGrid({id=\"icons\",viewport={left=10,top=10,width=80,height=80},items=items,key=\"id\",columns=8,columnWidth=9,rowHeight=16,gapX=1,renderItem=renderIcon})",
         ),
-    ] {
-        result.push(descriptor(
+    ]
+    .into_iter()
+    .map(|(method, options, purpose, example)| {
+        descriptor(
             &format!("ui.components.{method}"), "ui", purpose,
             "Declare @unone/ui 0.6.0; the module and themed kit delegate to the same existing scroll helper. Read docs/ui-scroll.md and docs/ui-components.md for coordinates, lifecycle and current Web-only host support. Legacy api.ui.scrollView/virtualList/virtualGrid remain compatible.",
             "No theme style for scroll containers, automatic responsive layout, native scroll support or gameplay callback. Virtual renderItem is UI-pure and never advances Game.update or consumes RNG.",
@@ -499,7 +510,7 @@ pub(super) fn components() -> Vec<ApiDescriptor> {
             "Same lifecycle as the corresponding legacy helper; a wrapper does not duplicate a registration or run a simulation tick. Inertia is opt-in, uses host time and stops on new interaction, wheel, pause, geometry/config change, reset, disable, unmount or bounds.",
             vec!["Do not clone registered virtual handles, author contentHeight/maxScroll, use stage coordinates in content or mutate gameplay in renderItem. Unsupported hosts report their capability boundary explicitly."],
             example, vec!["ui.components.create", "ui.scrollView", "ui.virtualList", "ui.virtualGrid", "ui.setRoot"],
-        ));
-    }
-    result
+        )
+    })
+    .collect()
 }
