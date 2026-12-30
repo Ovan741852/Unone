@@ -8,9 +8,10 @@ export const COPY=16;
 
 /**
  * The camera of a picture of W x H pixels. A flat one puts a point at (x0+x*k, y0-y*k). One with depth has its eye e, the
- * directions f (ahead), r (right) and u (up), and `focal` pixels at depth 1.
+ * directions f (ahead), r (right) and u (up), and `focal` pixels at depth 1; its middle is at (cx, cy), and (x, y) is where
+ * the picture begins on what it is drawn on.
  */
-export function viewOf(world,W,H){
+export function viewOf(world,W,H,x=0,y=0){
   const c=world.camera3d;
   if(!c){
     const k=H/visibleHeightOf(world.camera),at=world.camera?.position;
@@ -20,7 +21,7 @@ export function viewOf(world,W,H){
   const side=cross(f,[up.x??0,up.y??1,up.z??0]),r=Math.hypot(...side)<1e-6?[1,0,0]:unit(...side),u=cross(r,f);
   // The host mirrors a left-handed world and its camera together: what was right is left, and the front stays the front.
   const facing=c.handedness==='left'?-1:1;
-  return {W,H,flat:false,ex:e.x,ey:e.y,ez:e.z,fx:f[0],fy:f[1],fz:f[2],rx:r[0]*facing,ry:r[1]*facing,rz:r[2]*facing,ux:u[0],uy:u[1],uz:u[2],
+  return {W,H,cx:x+W/2,cy:y+H/2,flat:false,ex:e.x,ey:e.y,ez:e.z,fx:f[0],fy:f[1],fz:f[2],rx:r[0]*facing,ry:r[1]*facing,rz:r[2]*facing,ux:u[0],uy:u[1],uz:u[2],
     focal:H*.5/Math.tan(c.fov_degrees*Math.PI/360),near:NEAR,facing};
 }
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -31,7 +32,7 @@ export function spot(view,x,y,z,out=[0,0,0]){
   if(view.flat){out[0]=view.x0+x*view.k;out[1]=view.y0-y*view.k;out[2]=view.k;return out;}
   x-=view.ex;y-=view.ey;z-=view.ez;
   const depth=x*view.fx+y*view.fy+z*view.fz,k=depth<view.near?0:view.focal/depth;
-  out[0]=view.W/2+k*(x*view.rx+y*view.ry+z*view.rz);out[1]=view.H/2-k*(x*view.ux+y*view.uy+z*view.uz);out[2]=k;
+  out[0]=view.cx+k*(x*view.rx+y*view.ry+z*view.rz);out[1]=view.cy-k*(x*view.ux+y*view.uy+z*view.uz);out[2]=k;
   return out;
 }
 
@@ -111,4 +112,15 @@ export function boxOf(entry,{vertices,stride,count}){
   for(let i=0;i<count;i++)for(let n=0;n<3;n++){const v=vertices[i*stride+n];if(v<low[n])low[n]=v;if(v>high[n])high[n]=v;}
   boxes.set(entry,box={revision:entry.revision,middle:low.map((v,n)=>(v+high[n])/2),half:low.map((v,n)=>(high[n]-v)/2)});
   return box;
+}
+
+/** How near a mesh is, by the middle of all its copies: the higher, the nearer. As the core tells it of blended ones. */
+export function nearness(entry,mesh,view){
+  const {middle:[x,y,z]}=boxOf(entry,mesh),{poses:M}=mesh,low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+  for(let b=0;b<M.length;b+=COPY)for(let n=0;n<3;n++){
+    const v=x*M[b+n]+y*M[b+3+n]+z*M[b+6+n]+M[b+9+n];
+    if(v<low[n])low[n]=v;if(v>high[n])high[n]=v;
+  }
+  const [X,Y,Z]=low.map((v,n)=>(v+high[n])/2);
+  return view.flat?Z:-((X-view.ex)*view.fx+(Y-view.ey)*view.fy+(Z-view.ez)*view.fz);
 }

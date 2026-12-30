@@ -53,14 +53,22 @@ const gamepadInput=createGamepadPolling();
 // only hosts the cursor overlay and the text-input/scroll DOM hosts.
 document.querySelector('#ui-layer').replaceChildren();
 const input=createHostInput(),uiInput=createPresentedInput({onAction:({action,phase})=>input.queueActionTransition(action,phase==='down'),onSlider:event=>input.queueSliderInteraction(event)});
-let trialPresenter=null;
+// What draws now: the renderer, or for a moment another one that is tried in its place.
+let onTrial=null;const stage=()=>onTrial??renderer;
+// The pixels the UI, the cursor and input rows count in. Those of the canvas, but where the processor draws the world it
+// has fewer, and the UI a canvas of its own.
+function screenSize(target=surfaceCanvas){
+ const shown=stage();if(!shown?.uiCanvas)return target;
+ const ratio=shown.pixelRatio(),side=length=>Math.max(1,Math.round(length*ratio));
+ return {width:side(canvas.clientWidth),height:side(canvas.clientHeight)};
+}
 // The canvas the game is on: #game, or the one that replaced it after a lost context. Input and layout stay with #game,
 // whose own buffer keeps the size it had.
 let surfaceCanvas=canvas;
 // UI hosts ask for a frame from inside a draw too (a field that closes while its tree is read), and a draw cannot hold
 // another: the clock draws again. Before the clock runs, startup does.
 const redraw=()=>scheduler?.invalidate?.();
-const uiRenderer=createCanvasUi(null,{getPresenter:()=>trialPresenter??renderer?.ui??null,getCanvas:()=>renderer?.uiCanvas,requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
+const uiRenderer=createCanvasUi(null,{getPresenter:()=>stage()?.ui??null,getCanvas:()=>{const own=stage();return own?own.uiCanvas??null:undefined;},requestRender:redraw,onLayout:uiInput.layout,acquireAsset:assetId=>imageAssets.acquire(assetId),resolveAsset:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI asset ${assetId} is not declared in the active asset manifest`);
  requireAssetEncoding(asset,'image');
@@ -72,9 +80,9 @@ const textInputs=createUiTextInputHost({canvas,onInteraction:event=>input.queueT
  releaseKeyboard:()=>input.releaseKeyboard(),requestRender:redraw,onDiagnostic:fail});
 // Components that follow an entity are moved to where it projects before anything draws or hit-tests them.
 const uiFollow=createUiFollow();
-const renderUi=(snapshot,options,target=surfaceCanvas)=>uiRenderer.draw(textInputs.draw(uiScroll.draw(uiPassHidden(snapshot)?{...snapshot,world:{...snapshot.world,ui:null}}:uiFollow.resolve(snapshot,target))),options);
+const renderUi=(snapshot,options,target=surfaceCanvas)=>uiRenderer.draw(textInputs.draw(uiScroll.draw(uiPassHidden(snapshot)?{...snapshot,world:{...snapshot.world,ui:null}}:uiFollow.resolve(snapshot,screenSize(target)))),options);
 const cursorCanvas=document.createElement('canvas');document.querySelector('#ui-layer').append(cursorCanvas);
-const cursorHost=createUiCursorHost({target:canvas,surface:()=>surfaceCanvas,layer:cursorCanvas,onError:fail,getImageAssets:()=>imageAssets,loadImage:assetId=>{
+const cursorHost=createUiCursorHost({target:canvas,surface:()=>screenSize(),layer:cursorCanvas,onError:fail,getImageAssets:()=>imageAssets,loadImage:assetId=>{
  const asset=uiAssetManifest?.assets?.find(candidate=>candidate.id===assetId);
  if(!asset)throw Error(`UI_CURSOR_ASSET_MISSING: ${assetId}`);requireAssetEncoding(asset,'image');
  return loadCursorImage(new URL(`content/${asset.source}`,document.baseURI).href);
@@ -134,7 +142,7 @@ function configurePhysical(){
  textInputs.setExternalInput(Boolean(physicalProfile));
  if(!physicalProfile)return;orderedRouter?.dispose();orderedQueue=createOrderedPhysicalQueue({epoch:++orderedEpoch});
  textInputs.suspend();input.releaseAll();uiInput.releaseAll();uiScroll.cancel();
- orderedRouter=createOrderedPhysicalRouter({canvas,surface:()=>surfaceCanvas,queue:orderedQueue,managePause:false,onError:fail,
+ orderedRouter=createOrderedPhysicalRouter({canvas,surface:()=>screenSize(),queue:orderedQueue,managePause:false,onError:fail,
   routePointer:(e,kind,owner)=>{if(owner==='engine_ui'){routeBrowserPointer(e,kind,{...browserPointer,ui:routeUi,primary(){},secondary(){},middle(){},cancel(){}});return owner;}if(owner==='host_ui')return owner;
    let owned=false;routeBrowserPointer(e,kind,{...browserPointer,ui:owner==='game'?()=>false:(event,phase)=>{owned=routeUi(event,phase);return owned;}});return owned?'engine_ui':'game';},
   routeKey:(e,state,owner)=>{if(owner==='host_ui')return owner;if(owner==='engine_ui'){if(!textInputs.routeKey(e,state==='down')&&state==='down')uiScroll.routeKey(e);return owner;}if(e.target?.dataset?.unoneTextInput===undefined&&e.target?.closest?.('input,textarea,select,[contenteditable=true],#unone-developer'))return 'host_ui';
@@ -379,7 +387,7 @@ async function finishStartup(presentation,kind){
  };
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
  try{
-  await completeStartupPresentation({draw:()=>draw(null,null,false,'startup'),waitForAssets:()=>Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),sample,subscribe,openIncomplete,
+  await completeStartupPresentation({draw:()=>draw(null,null,false,'startup'),waitForAssets:()=>Promise.all([renderer.ready(),uiRenderer.ready(),cursorHost.ready()]),onTheWay:()=>renderer.images?.().loading.length??0,sample,subscribe,openIncomplete,
    commit,signal:startupAbort.signal,onState:state=>{metrics.startup_presentation=state;metrics.raster=renderer.metrics().raster;
     document.body.dataset.playerMetrics=JSON.stringify(metrics);document.body.dataset.playerStartupPresentation=JSON.stringify(state);}});
  }finally{canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);listeners.clear();}
@@ -543,14 +551,13 @@ async function start(){
     else trial.resources.acceptSnapshot({world:snapshot.world,sprite_resource_plan:resourcePlan});
    },
    preview(frame,target,world){
-    if(!target.ui)return false;
-    trialPresenter=target.ui;
+    onTrial=target;
     try{
      uiRenderer.invalidatePresenter?.();
      // As after the background: a picture that failed, or is late for a second, must not cost the player the game.
      const holes=holesOf([world,renderUi(frame,{paced:false},trial.canvas)]);
      return holes!==null&&trial.wait.over(holes.some(reason=>mayFill(reason,target)));
-    }finally{trialPresenter=null;uiRenderer.invalidatePresenter?.();}
+    }finally{onTrial=null;uiRenderer.invalidatePresenter?.();}
    },
    show(canvas){
     surfaceCanvas=canvas;trial=null;

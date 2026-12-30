@@ -184,3 +184,22 @@ test('Canvas paints a tinted batch quad from its source pixels times the tint wi
  ui.draw(tinted,{width:100,height:100,dpr:2});assert.equal(surfaces.length,4);
  ui.dispose();assert.ok(surfaces.every(s=>s.width===1&&s.height===1));
 });
+
+test('a canvas the renderer brought draws the pixels of a compressed picture; one that was passed refuses it',async()=>{
+ const picture={width:4,height:4,ktx2:{format:'rgba',data:new Uint8Array(64)}},own={getContext:()=>({createImageData:()=>({data:new Uint8ClampedArray(64)}),putImageData(){}})},drawn=[];
+ const document=globalThis.document;globalThis.document={createElement:()=>own};
+ try{
+  const context={setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},rect(){},clip(){},measureText:()=>({width:1}),fillText(){},drawImage:image=>drawn.push(image)},canvas={width:100,height:100,getContext:()=>context};
+  const snapshot={ui:{children:[{kind:'image',id:'art',asset:'asset://a',rect:{x:0,y:0,width:50,height:50}}]}},options={acquireAsset:()=>({state:'ready',image:picture,promise:Promise.resolve(picture),release(){}})};
+  const ui=createCanvasUi(null,{...options,getCanvas:()=>canvas});assert.equal(ui.draw(snapshot,{width:100,height:100,dpr:1}).status,'completed');assert.deepEqual(drawn,[own]);
+  const errors=[],tool=createCanvasUi(canvas,{...options,onDiagnostic:({message})=>errors.push(message)});tool.draw(snapshot,{width:100,height:100,dpr:1});assert.match(errors[0],/KTX2/);
+ }finally{globalThis.document=document;}
+});
+test('what rounding adds to a tinted cell does not reach past its copy',()=>{
+ const parts=[],surface=()=>({getContext:()=>({drawImage(){},getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){}})});
+ const context={setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},rect(){},clip(){},measureText:()=>({width:1}),fillText(){},drawImage:(image,...at)=>parts.push([image.width,at])},canvas={width:100,height:100,getContext:()=>context};
+ const image={width:256,height:256},ui=createCanvasUi(canvas,{createSurface:surface,acquireAsset:()=>({state:'ready',image,promise:Promise.resolve(image),release(){}})});
+ const quads=[];for(let n=3;n<32;n++)for(let i=0;i<n;i++){const x=i*256/n;if(x+256/n<=256)quads.push({asset:'asset://a',rect:{x:0,y:0,width:50,height:50},source:{x,y:0,width:256/n,height:8},tint:[1,.5,.5]});}
+ ui.draw({ui:{children:[{kind:'image_batch',id:'art',rect:{x:0,y:0,width:100,height:100},quads}]}},{width:100,height:100,dpr:1});
+ assert.ok(parts.length>=quads.length);for(const [width,[x,,w]]of parts.filter(([,at])=>at.length===8))assert.ok(x+w<=width,`${x}+${w} of ${width}`);
+});

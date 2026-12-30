@@ -100,10 +100,10 @@ export function createSpritePresentation({THREE,root,geometry,records,recordFor,
    adopt(record,lease,entry,desired);stage(record.id,desired.meta);
   }catch(error){failure(record,metadata(entity),error);if(!entity.sprite_appearance)throw error;}
  }
- function draw(world,visible=true){
+ function draw(world){
   if(disposed)throw Error('SPRITE_PRESENTATION_DISPOSED');resources.beginFrame();pending=false;frameCandidates.length=0;alive.clear();usedMaterials.clear();legacyIds.clear();visibleEntities.length=0;
   const entities=world.entities??{};
-  for(const id in entities)if(Object.hasOwn(entities,id)){const e=entities[id];if(e.sprite&&visible&&e.sprite.visible!==false)visibleEntities.push(e);}
+  for(const id in entities)if(Object.hasOwn(entities,id)){const e=entities[id];if(e.sprite&&e.sprite.visible!==false)visibleEntities.push(e);}
   visibleEntities.sort(compareSpriteEntities);
   for(const entity of visibleEntities){const id=String(entity.id);alive.add(id);if(entity.shader_material)usedMaterials.add(entity.shader_material);update(entity,world);if(records.get(id)?.legacyAsset)legacyIds.add(id);}
   for(const [id,record]of records)if(!alive.has(id)){const entity=entities[id];detach(record,!entity?.sprite);if(entity?.sprite)stage(id,metadata(entity),entity.sprite.visible===false);}

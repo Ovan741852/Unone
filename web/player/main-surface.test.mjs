@@ -76,3 +76,21 @@ test('a picture that failed does not keep the game from another canvas',async t=
  ui=screen({kind:'image',id:'art',asset:'texture://broken',rect:{x:0,y:0,width:10,height:10}});await page.time.frames(4);
  const next=await replace(page);assert.ok(next&&next===page.renderers[1]);
 });
+
+/** A renderer without WebGL: the UI on a 2D canvas over a world of a third of its pixels (../renderer/software-surface.js). */
+const paper=(page,answer=DRAW_COMPLETED)=>{const uiCanvas=page.document.createElement('canvas'),written=[],context=uiCanvas.getContext();uiCanvas.getContext=()=>({...context,fillText:text=>written.push(text)});
+ return {ui:null,uiCanvas,written,draw:()=>answer};};
+const button={kind:'button',id:'play',action:'play',text:'Play',rect:{x:40,y:40,width:20,height:20}};
+
+test('a game whose WebGL never comes back goes on without it, with its UI',async t=>{
+ let sheet;const page=await play(t,{world:()=>({camera,ui:screen(button)}),renderer:(state,page)=>page.renderers.length?(sheet=paper(page)):{}});
+ const next=await replace(page);assert.ok(next&&next===page.renderers[1]);await page.time.frames(4);
+ assert.ok(sheet.written.includes('Play'));page.click(50,50);await page.time.frames(4);assert.ok(page.actions.includes('play'));assert.deepEqual(page.errors,[]);
+});
+
+test('a surface that was only tried leaves the UI with the renderer that comes back',async t=>{
+ const page=await play(t,{world:()=>({camera,ui:screen(button)}),renderer:(state,page)=>page.renderers.length?paper(page,DRAW_SKIPPED.raster_unavailable):{}});
+ page.renderers[0].lose(true);await page.time.frames(60*8);assert.equal(page.renderers.length,2,'another one was tried');assert.equal(page.host.playback.canPlay,false);
+ page.renderers[0].lose(false);await page.time.frames(60);assert.equal(page.host.playback.canPlay,true);
+ assert.equal(page.host.uiRenderer.report().backend,'three.js');
+});

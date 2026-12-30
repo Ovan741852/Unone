@@ -98,3 +98,11 @@ test('an asset that never comes: the host may open without it, else the start en
  await h.promise;assert.match(h.result.error.message,/PLAYER_STARTUP_ASSETS_TIMEOUT: frame_resources_pending/);assert.ok(!h.trace.includes('READY'));
  assert.equal(h.frames.size+h.timers.size+h.listeners.size,0);
 });
+test('a picture whose request hangs keeps nobody out: after twenty seconds in which nothing came the game opens without it',async()=>{
+ let left=3;const opened=[],h=fixture({waitForAssets:()=>new Promise(()=>{}),onTheWay:()=>left,openIncomplete:reason=>{opened.push(reason);return true;},
+  sample:()=>opened.length?{state:'presented',token:null}:{state:'needs_draw',reason:'world_assets_pending'}});
+ const seconds=async n=>{for(let i=0;i<n;i++)await h.advance(1000);};
+ await flush();await seconds(15);left=2;await seconds(20);assert.deepEqual(opened,[],'one came after fifteen seconds, so twenty more');
+ await seconds(1);assert.deepEqual(opened,['world_assets_pending']);await h.frame();await h.promise;
+ assert.equal(h.result.error,null);assert.equal(h.trace.at(-1),'scheduler');assert.equal(h.frames.size+h.timers.size+h.listeners.size,0);
+});

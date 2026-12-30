@@ -7,10 +7,10 @@ import {particleLayers} from '../shared/particle-rows.mjs';
 import {compareSpriteEntities} from '../shared/webgpu-snapshot.js';
 import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {setKtx2Targets} from '../shared/ktx2-images.mjs';
-import {boxOf,createMeshReader,eachCopy,viewOf} from './software-view.js';
+import {createMeshReader,nearness,viewOf} from './software-view.js';
 import {createCanvas,createPictures} from './software-pictures.js';
 import {createLooks,createTools,drawMarks,pixelOf,sunOf,toneOf} from './software-looks.js';
-import {ADD,OVER,createRaster} from './software-raster.js';
+import {ADD,OVER,createRaster,outlineOf} from './software-raster.js';
 import {createPainter} from './software-paint.js';
 import {drawOverlayParticles,drawParticles} from './software-particles.js';
 
@@ -147,17 +147,32 @@ export async function createSoftwareRenderer(canvas,options={}){
   // What the list has and this surface does not draw: timed effects, and the engine's own 3D bodies.
   function skip(name,world){
     if(name.startsWith('fx:'))left.add('fx');
-    else if(Object.keys(world.instances3d??{}).length||world.heightfields?.length||Object.values(world.entities??{}).some(({mesh3d})=>mesh3d))left.add(name);
+    else if(Object.keys(world.instances3d??{}).length||Object.keys(world.heightfields??{}).length||Object.values(world.entities??{}).some(({mesh3d})=>mesh3d))left.add(name);
+  }
+
+  // The scene pass of a declared pipeline may be off (docs/render-pipeline.md): the world is not drawn then.
+  const listOf=world=>!world.render_pipeline||world.render_pipeline.passes.some(({kind,enabled})=>kind==='scene'&&enabled)?itemsOf(world):[];
+  // On paper nothing has a depth: what is solid is painted from the farthest to the nearest, then the rest in its order.
+  function paintedOrder(world,view){
+    const items=listOf(world),solid=items.filter(item=>item.solid);
+    const near=new Map(solid.map(({name})=>[name,name.startsWith('mesh:')?nearness(world.geometry3d[name.slice(5)],meshes.read(name.slice(5),world),view):-Infinity]));
+    return [...solid.sort((a,b)=>near.get(a.name)-near.get(b.name)),...items.filter(item=>!item.solid)];
+  }
+  /** Draws with nothing outside of the picture's part of the canvas. */
+  function inside({x,y,view:{W,H}},draws){
+    const part=x||y||W!==canvas.width||H!==canvas.height;
+    if(part){context.save();context.setTransform(1,0,0,1,0,0);context.beginPath();context.rect(x,y,W,H);context.clip();}
+    try{draws();}finally{if(part)context.restore();}
   }
 
   function paintWorld(world,frame){
-    const {view,x,y}=frame;
+    const {page:view,x,y}=frame;
     context.setTransform(1,0,0,1,0,0);context.globalAlpha=1;context.globalCompositeOperation='source-over';
     if(hooks.alpha<1)context.clearRect(0,0,canvas.width,canvas.height);
     if(hooks.alpha>0){context.globalAlpha=hooks.alpha;context.fillStyle=hooks.background;context.fillRect(0,0,canvas.width,canvas.height);}
     if(module?.background){raster.resize(context,view.W,view.H);module.background(raster.pixels,view.W,view.H,world);raster.put(context,x,y);}
     painter.begin(context,view);
-    for(const {name,place} of itemsOf(world)){
+    inside(frame,()=>{for(const {name,place} of paintedOrder(world,view)){
       if(name.startsWith('mesh:')){
         const job=prepare(name.slice(5),world,frame);
         if(!job)continue;
@@ -166,13 +181,13 @@ export async function createSoftwareRenderer(canvas,options={}){
       }else if(name.startsWith('sprites:'))drawSprites(Number(name.slice(8)),world,frame);
       else if(name.startsWith('particles:')){painter.begin(context,view);count.particles+=drawParticles(particlesAt(place,world,frame),{view,pictures,painter,context});}
       else skip(name,world);
-    }
+    }});
   }
   function rasterWorld(world,frame){
     const {view}=frame,marks=[],layers=[];
     raster.resize(context,view.W,view.H);raster.begin(frame.color);
     module?.background?.(raster.pixels,view.W,view.H,world);
-    const items=itemsOf(world),floors=items.filter(({name})=>name.startsWith('mesh:')&&planeOf(name,world)!==undefined);
+    const items=listOf(world),floors=items.filter(({name})=>name.startsWith('mesh:')&&planeOf(name,world)!==undefined);
     // They are everywhere, so they come before what stands on them, the lowest first. What of the mesh is not in the floor
     // is drawn with the rest.
     for(const {name} of floors.sort((a,b)=>planeOf(a.name,world)-planeOf(b.name,world))){
@@ -185,7 +200,7 @@ export async function createSoftwareRenderer(canvas,options={}){
         if(!job)continue;
         if(job.mark){marks.push(job);continue;}
         if(job.texture)job.data=pictures.pixels(job.texture);
-        if(job.tone)silhouette(job);
+        if(job.tone&&job.data)job.data=outlineOf(job.data);
         raster.draw(job.mesh,job,view);
       }else if(name.startsWith('sprites:'))layers.push(Number(name.slice(8)));
       else if(name.startsWith('particles:'))count.particles+=drawParticles(particlesAt(place,world,frame),{view,pictures,raster});
@@ -193,8 +208,8 @@ export async function createSoftwareRenderer(canvas,options={}){
     }
     if(frame.x||frame.y||view.W!==canvas.width||view.H!==canvas.height){context.setTransform(1,0,0,1,0,0);context.globalAlpha=1;context.globalCompositeOperation='source-over';context.fillStyle=hooks.background;context.fillRect(0,0,canvas.width,canvas.height);}
     raster.put(context,frame.x,frame.y);
-    const seen=({x,y,scale})=>raster.clear(x,y,scale/view.focal);
-    for(const job of marks)count.marks+=drawMarks(context,job,view,{world,tools},seen);
+    const seen=({x,y,scale})=>raster.clear(x-frame.x,y-frame.y,scale/view.focal);
+    if(marks.length)inside(frame,()=>{for(const job of marks)count.marks+=drawMarks(context,job,frame.page,{world,tools},seen);});
     for(const layer of layers)drawSprites(layer,world,frame);
   }
 
@@ -204,7 +219,7 @@ export async function createSoftwareRenderer(canvas,options={}){
     if(world.projected_frame!==undefined||Object.keys(world.projected_geometry??{}).length)throw Error('PROJECTED_BACKEND_UNSUPPORTED: canvas2d requires the official Three WebGL or native projected adapter');
     hooks.run(snapshot,dt);pictures.begin();beginTools(world);left.clear();
     const mode=world.camera3d&&declared.draw!=='paint'?'raster':'paint',{x,y,W,H}=fit(mode,world);
-    const frame={x,y,view:viewOf(world,W,H),color:pixelOf(hooks.background,hooks.alpha),layers:null,particles:null,flat:null};
+    const frame={x,y,view:viewOf(world,W,H),page:viewOf(world,W,H,x,y),color:pixelOf(hooks.background,hooks.alpha),layers:null,particles:null,flat:null};
     frame.flat=frame.view.flat?frame.view:viewOf({camera:world.camera},canvas.width,canvas.height);
     count.frames++;count.draw=mode;count.sprites=count.particles=count.marks=0;
     if(mode==='raster')rasterWorld(world,frame);else paintWorld(world,frame);

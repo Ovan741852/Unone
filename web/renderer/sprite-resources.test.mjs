@@ -172,7 +172,7 @@ test('completed scene-disabled frames acknowledge authored hidden absence but ne
  const f=fixture();try{
   const shown=entity('a',{id:'shown',sprite_appearance:{resource:'1',revision:1}});
   const hidden=entity('b',{id:'hidden',sprite:{asset:'b',visible:false},sprite_appearance:{resource:'2',revision:2}});
-  assert(f.presenter.draw({entities:{shown,hidden}},false));assert.equal(f.loads.length,0);
+  f.presenter.draw({entities:{shown,hidden}});
   f.presenter.submitted(false);assert.deepEqual(f.pool.public.takeUpdates(),{resources:[],appearances:[{entity:'hidden',revision:2,state:'submitted',epoch:1}]});
   f.presenter.submitted(false);assert.deepEqual(f.pool.public.takeUpdates().appearances,[]);
  }finally{f.dispose();}

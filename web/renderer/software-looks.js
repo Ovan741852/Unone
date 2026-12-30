@@ -122,14 +122,15 @@ function round(c,look,place,copy,{middle:[x,y,z],half},{vertices,color}){
     const to=axis=>{const at=[x,y,z];at[axis]+=half[axis];const [px,py]=place.corner(...at);return [px-m[0],py-m[1]];};
     c.setTransform(...to(a),...to(b),m[0],m[1]);
   }else{const r=place.scale*Math.max(...half)*Math.hypot(copy[0],copy[1],copy[2]);c.setTransform(r,0,0,r,m[0],m[1]);}
-  circle(c,look,css(...[0,1,2].map(n=>(look.colors==='srgb'?Number:encode)(vertices[color+n]*copy[12+n]))),vertices[color+3]*copy[15]);
+  if(look.colors==='none')circle(c,look,'#fff',1);
+  else circle(c,look,css(...[0,1,2].map(n=>(look.colors==='srgb'?Number:encode)(vertices[color+n]*copy[12+n]))),vertices[color+3]*copy[15]);
 }
 /** A `disc` or a `ring` in the circle of radius 1 around the middle of what the canvas is set to. */
 export function circle(c,{look,color,edge,radius=1,width=.24},own,alpha){
-  const line=look==='ring'?color??own:edge;
-  c.globalAlpha=Math.min(1,Math.max(0,alpha));c.beginPath();c.arc(0,0,line?radius-width/2:radius,0,Math.PI*2);
+  const line=look==='ring'?color??own:edge,band=Math.min(width,radius); // a band wider than the circle fills it
+  c.globalAlpha=Math.min(1,Math.max(0,alpha));c.beginPath();c.arc(0,0,line?radius-band/2:radius,0,Math.PI*2);
   if(look==='disc'){c.fillStyle=color??own;c.fill();}
-  if(line){c.lineWidth=width;c.strokeStyle=line;c.stroke();}
+  if(line){c.lineWidth=band;c.strokeStyle=line;c.stroke();}
 }
 
 /** How bright a corner of a `lit` mesh is: `v[at]` is where its normal begins, `M[b]` where its copy does. */

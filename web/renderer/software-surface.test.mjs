@@ -19,10 +19,10 @@ async function surface(withoutGpu={},{size=[40,40],pictures={},...options}={}){
 // A particle comes after the last order below it, or before all.
 const placeOf=(items,{position:{z},additive})=>items.map(([name,place])=>[name.split(':'),place]).filter(([[kind,layer,light]])=>kind==='particles'&&light===(additive?'a':'n')&&(layer===''||Number(layer)<=z*1000+1e-6||layer==='-21')).at(-1)?.[1];
 
-test('the software surface draws the shared list in its order',async()=>{
+test('the software surface draws what is blended in the order of the shared list',async()=>{
  for(const {name,world,items} of scenes){
   // Every mesh is a square of a colour of its own, every layer a picture of its own; particles are told by their light.
-  const names=items.map(([item])=>item),drawable=names.filter(item=>/^(mesh|sprites|particles)/.test(item)),geometry3d={},colours={};
+  const names=items.map(([item])=>item),solid=items.filter(([,place])=>place===undefined).map(([item])=>item),drawable=names.filter(item=>/^(mesh|sprites|particles)/.test(item)&&!solid.includes(item)),geometry3d={},colours={};
   Object.entries(world.geometry3d??{}).forEach(([id,entry],i)=>{colours[`rgb(${i*9+99},0,0)`]='mesh:'+id;geometry3d[id]={...square(1,{colour:[((i*9+99)/255*.947867+.0521327)**2.4,0,0,1]}),...entry};});
   const entities=Object.fromEntries(Object.entries(world.entities??{}).map(([id,entity])=>[id,entity.sprite?{transform:{x:0,y:0},scale:{x:1,y:1},...entity,sprite:{...entity.sprite,asset:'layer'+entity.sprite.layer}}:entity]));
   const pictures=Object.fromEntries(Object.values(entities).filter(e=>e.sprite).map(({sprite})=>[sprite.asset,{...white,name:'sprites:'+sprite.layer}]));
@@ -30,7 +30,9 @@ test('the software surface draws the shared list in its order',async()=>{
   const picture=Object.fromEntries(items.map(([item,place])=>[item,place===undefined?{place:0,solid:true}:{place}])),{draw,log}=await surface({draw:'paint'},{pictures});
   draw({...world,picture,geometry3d,geometry3d_placements:posed(world.geometry3d_placements),entities,particles});
   const seen=log().flatMap(([kind,what])=>kind==='path'?[colours[what]]:kind==='image'?[what==='canvas'?'particles':what]:[]);
-  assert.deepEqual(seen.filter((item,i)=>item!==seen[i-1]),drawable.map(item=>item.replace(/^(particles).*/,'$1')).filter((item,i,all)=>item!==all[i-1]),name);
+  assert.deepEqual(new Set(seen.slice(0,solid.filter(item=>item.startsWith('mesh')).length)),new Set(solid.filter(item=>item.startsWith('mesh'))),name+': what is solid comes first');
+  const blended=seen.filter(item=>!solid.includes(item));
+  assert.deepEqual(blended.filter((item,i)=>item!==blended[i-1]),drawable.map(item=>item.replace(/^(particles).*/,'$1')).filter((item,i,all)=>item!==all[i-1]),name);
  }
 });
 
@@ -181,4 +183,53 @@ test('the official renderer draws without WebGL for a game that says how, and ne
 test('a game that does not ask for it starts as it always did: Three.js first, then the context',async()=>{
  let asked=0;const canvas=page(40,40),get=canvas.getContext;canvas.getContext=function(...args){asked++;return get.apply(this,args);};
  await assert.rejects(createThreeRenderer(canvas,{threeModuleUrl:'data:text/javascript,throw Error("three comes first")'}),/three comes first/);assert.equal(asked,0);
+});
+
+test('with a 3D camera a tint is the outline of its picture in one colour too',async()=>{
+ const half=picture('half',['w.'],{w:[255,255,255]}),{draw,canvas}=await surface({looks:{'mesh:t':{look:'tint',color:'#f00'},'mesh:b':'tint'}},{pictures:{half}});
+ draw({camera3d:eye,shader_materials:{ghost:{uniforms:{tone:[0,1,0]}}},geometry3d:{t:square(4,{texture:'half',colour:[.2,.3,.4,1]}),b:square(2,{material:{shader:'ghost'}})},geometry3d_placements:{b:{transforms:[at(0,4)]}}});
+ const {width:W}=canvas,pixel=(x,y)=>canvas.at(Math.round(W*(.5+x*.0866)),Math.round(W*(.5-y*.0866)));
+ assert.deepEqual([pixel(-1,0),pixel(1,0),pixel(0,4)],[[255,0,0,255],BACK,[0,255,0,255]]);
+});
+
+test('a ring wider than it is large is a disc; without the colours of a mesh it is white',async()=>{
+ const {draw,canvas}=await surface({looks:{'mesh:r':{look:'ring',color:'#0f0',radius:.1,width:.24},'mesh:w':{look:'disc',colors:'none'}}});
+ const arc=Object.getPrototypeOf(canvas.getContext('2d')).arc;let least=1;canvas.getContext('2d').arc=function(x,y,r,...rest){least=Math.min(least,r);return arc.call(this,x,y,r,...rest);};
+ draw({geometry3d:{r:square(4),w:square(4,{colour:[.1,0,0,.2]})},geometry3d_placements:{w:{transforms:[at(2.5,0)]},r:{transforms:[at(-2.5,0)]}}});
+ assert.ok(least>=0,'a circle of less than nothing ends the frame: '+least);assert.deepEqual(canvas.at(30,20),[255,255,255,255]);
+});
+
+test('the rectangle of a 3D camera holds everything that camera sees',async()=>{
+ const rect={x:.5,y:0,width:.5,height:.5},seen=[],module={materials:{sign:{mark(c,place){seen.push([place.x,place.y]);c.setTransform(1,0,0,1,0,0);c.fillStyle='#fff';c.fillRect(0,0,999,999);}}}};
+ for(const how of ['paint','raster']){
+  seen.length=0;const {draw,canvas}=await surface({draw:how,code:module},{size:[80,80]});
+  draw({camera3d:{...eye,rect},geometry3d:{m:square(1,{colour:[1,0,0,1]})}});const {width:W}=canvas;
+  assert.deepEqual([canvas.at(W*.75|0,W*.75|0).slice(0,3),canvas.at(W/2-3|0,W/2-3|0)],[[255,0,0],BACK],how);
+  draw({camera3d:{...eye,rect},geometry3d:{s:square(1,{material:{shader:'sign',blend:'transparent'}})}});
+  assert.deepEqual(seen,[[W*.75,W*.75]],how);assert.deepEqual([canvas.at(W*.75|0,W*.75|0).slice(0,3),canvas.at(W*.75|0,3)],[[255,255,255],BACK],how+': nothing outside of it');
+ }
+});
+
+test('a pipeline without its scene draws none of the world',async()=>{
+ const {draw,canvas}=await surface({},{pictures:{a:white}}),world={geometry3d:{m:square(4)},entities:{s:{transform:{x:0,y:0},scale:{x:1,y:1},sprite:{asset:'a'}}}};
+ const passes=enabled=>({passes:[{id:'scene',kind:'scene',enabled}]});
+ for(const more of [{},{camera3d:eye}]){
+  draw({...world,...more,render_pipeline:passes(false)});assert.deepEqual(canvas.at(canvas.width/2|0,canvas.height/2|0),BACK);
+  draw({...world,...more,render_pipeline:passes(true)});assert.deepEqual(canvas.at(canvas.width/2|0,canvas.height/2|0),[255,255,255,255]);
+ }
+});
+
+test('what the surface cannot draw is named: heightfields by their ids',async()=>{
+ const {draw,renderer}=await surface();draw({heightfields:{hill:{}}});assert.deepEqual(renderer.metrics().not_drawn,['world']);
+});
+
+test('without a depth buffer what is solid is painted from the farthest to the nearest',async()=>{
+ const colours={a:[1,0,0,1],b:[0,1,0,1],c:[0,0,1,1]},geometry3d=Object.fromEntries(Object.entries(colours).map(([id,colour])=>[id,square(4,{colour})]));
+ const places=(a,b,c)=>({a:{transforms:[at(0,0,a)]},b:{transforms:[at(0,0,b)]},c:{transforms:[at(0,0,c),at(.1,0,c)]}}),{draw,canvas}=await surface({draw:'paint'});
+ for(const camera3d of [undefined,eye]){
+  const middle=()=>canvas.at(canvas.width/2|0,canvas.height/2|0).slice(0,3),world={...(camera3d?{camera3d}:{}),geometry3d};
+  draw({...world,geometry3d_placements:places(2,1,0)});assert.deepEqual(middle(),[255,0,0]);
+  draw({...world,geometry3d_placements:places(0,1,2)});assert.deepEqual(middle(),[0,0,255]);
+  draw({...world,geometry3d_placements:places(0,3,2)});assert.deepEqual(middle(),[0,255,0]);
+ }
 });

@@ -159,8 +159,12 @@ export function createRaster(){
 
   // The colours of a triangle's corners on the screen, into `tone`; true when they are all the same.
   function colour(job,src,stride,at,M,b,ia,ib,ic){
-    const {colors,sun,normal,vertices,wide}=job,light=sun?255*lightAt(sun,vertices,ia*wide+normal,M,b):255;
-    if(colors==='none'){tone.fill(light);tone[3]=tone[7]=tone[11]=1;return true;}
+    const {colors,sun,normal,vertices,wide,tone:one}=job,light=sun?255*lightAt(sun,vertices,ia*wide+normal,M,b):255;
+    if(colors==='none'&&!one){tone.fill(light);tone[3]=tone[7]=tone[11]=1;return true;}
+    if(one){
+      for(let n=0,i=ia;n<12;n+=4,i=n===4?ib:ic){tone[n]=one[0]*255;tone[n+1]=one[1]*255;tone[n+2]=one[2]*255;tone[n+3]=colors==='none'?1:src[i*stride+at+3]*M[b+15];}
+      return tone[3]===tone[7]&&tone[3]===tone[11];
+    }
     const linear=colors!=='srgb',tr=M[b+12],tg=M[b+13],tb=M[b+14],ta=M[b+15];
     for(let n=0,i=ia;n<12;n+=4,i=n===4?ib:ic){
       const j=i*stride+at,red=src[j]*tr,green=src[j+1]*tg,blue=src[j+2]*tb;
@@ -204,7 +208,8 @@ export function createRaster(){
 
   /**
    * Draws the copies of a mesh (software-view.js `read`). `job` says how: `texture` and its `data`, `cut` (the alpha of a
-   * picture's pixel, 0 to 255, below which there is a hole), `wrap`, `blend`, `side`, `colors`, `sun`, `pixel`, `level`
+   * picture's pixel, 0 to 255, below which there is a hole), `wrap`, `blend`, `side`, `colors`, `sun`, `tone` (the one colour of
+   * a `tint`, whose picture comes as `outlineOf` it), `pixel`, `level`
    * (the height of the floor `plane` drew: triangles in it are left out), and `vertex(b)`, which gives the corners a game
    * made for the copy at b, as x, y, z, u, v, r, g, b, a, and the copy.
    */
@@ -264,6 +269,13 @@ export function createRaster(){
     clear(x,y,inv){const i=Math.floor(y)*W+Math.floor(x);return !(x>=0&&x<W&&y>=0&&y<H)||z[i]<=inv*1.002;},
     put(context,x,y){context.putImageData(image,x,y);},
     get pixels(){return pixels;},get triangles(){return triangles;}};
+}
+const outlines=new WeakMap();
+/** The pixels of a picture for a `tint`: white wherever it covers, as much as it covers there. */
+export function outlineOf(data){
+  let own=outlines.get(data);
+  if(!own)outlines.set(data,own=data.map(pixel=>pixel|0xffffff));
+  return own;
 }
 // Which of `count` pixels a place from 0 to 1 is in; the outermost for a place outside.
 function row(place,count){const n=(place*count)|0;return n<0?0:n<count?n:count-1;}

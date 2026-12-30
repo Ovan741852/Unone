@@ -21,7 +21,7 @@ function colour(style){
 }
 class FakeContext{
  constructor(canvas){this.canvas=canvas;this.log=[];this.reset();}
- reset(){this.m=IDENTITY;this.globalAlpha=1;this.globalCompositeOperation='source-over';this.fillStyle='#000';this.strokeStyle='#000';this.lineWidth=1;this.path=[];this.imageSmoothingEnabled=true;}
+ reset(){this.m=IDENTITY;this.globalAlpha=1;this.globalCompositeOperation='source-over';this.fillStyle='#000';this.strokeStyle='#000';this.lineWidth=1;this.path=[];this.box=null;this.imageSmoothingEnabled=true;}
  save(){(this.stack??=[]).push({...this,stack:undefined,log:undefined});}
  restore(){const {stack,log,...state}=this.stack.pop();Object.assign(this,state);}
  setTransform(...m){this.m=m;}
@@ -30,6 +30,7 @@ class FakeContext{
   const {w,h,data}=this.canvas,[a,b,c,d,e,f]=this.m,det=a*d-b*c,op=this.globalCompositeOperation;
   if(!det)return;
   for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
+   if(this.box&&(x<this.box[0]||y<this.box[1]||x>=this.box[2]||y>=this.box[3]))continue;
    const px=x+.5-e,py=y+.5-f,s=shade((d*px-c*py)/det,(a*py-b*px)/det);
    if(!s&&!whole)continue;
    const sa=s?s[3]/255*this.globalAlpha:0,da=data[i+3]/255;let out,oa;
@@ -56,6 +57,8 @@ class FakeContext{
  device(x,y){const [a,b,c,d,e,f]=this.m;return [a*x+c*y+e,b*x+d*y+f];}
  moveTo(x,y){this.path.push([this.device(x,y)]);}lineTo(x,y){this.path.at(-1).push(this.device(x,y));}
  arc(x,y,r){for(let i=0;i<48;i++){const t=i/24*Math.PI;this[i?'lineTo':'moveTo'](x+r*Math.cos(t),y+r*Math.sin(t));}}
+ rect(x,y,w,h){this.moveTo(x,y);this.lineTo(x+w,y);this.lineTo(x+w,y+h);this.lineTo(x,y+h);}
+ clip(){const [[a,b],,[c,d]]=this.path[0];this.box=[a,b,c,d];} // of one upright rectangle
  stroke(){this.log.push(['stroke',this.strokeStyle]);}
  createPattern(image){return {image};}
  fill(){

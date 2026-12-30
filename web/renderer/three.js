@@ -562,7 +562,8 @@ export async function createThreeRenderer(canvas, options = {}) {
     profile?.mark('resize_raster_validate');
     const specs = specsOf();
     if(profile)profile.attach(()=>({asset_index:specs instanceof Map?'legacy_rebuild':'catalog',asset_index_size:specs.size,...(options.getAssetCatalog?{asset_catalog_generation:options.getAssetCatalog().generation}:{})}));
-    if(spritePresentation){if(!spritePresentation.draw(world,worldVisible))assetRequestPending=true;shaderMaterials.retain(spritePresentation.legacyEntities());}
+    // Hiding the 3D world leaves its sprites (docs/projected-geometry.md).
+    if(spritePresentation){if(!spritePresentation.draw(world))assetRequestPending=true;shaderMaterials.retain(spritePresentation.legacyEntities());}
     else {
     const alive = new Set();
     for (const entity of visibleSprites(snapshot)) {
@@ -632,7 +633,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     const batches=spriteResources?.batches;
     if(worldVisible&&renderer.getDrawingBufferSize)imageFit.world(scene,activeCamera,bufferSize.x*(rect?rect.width:1),bufferSize.y*(rect?rect.height:1));
     try{
-    batches?.draw(worldVisible&&!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
+    batches?.draw(!world.camera3d&&presentationHooks.size===0&&(!pipeline||pipeline.scene),activeCamera);
     if(rect){
       if(bloom?.active(pipeline)||pipeline&&!pipeline.scene)throw Error('CAMERA_RECT_UNSUPPORTED: a camera rect cannot combine with bloom, tone mapping or render pipeline passes yet');
       drawInRect(rect,()=>{renderer.render(scene,activeCamera);overlay?.();});
@@ -649,7 +650,7 @@ export async function createThreeRenderer(canvas, options = {}) {
     else projected.draw(renderer,activeCamera,!worldVisible);profile?.mark('projected_pass_submit');}
     if(!rasterAvailable()){startupPresentation?.invalidate();profile?.outcome('skipped_raster_unavailable');return DRAW_SKIPPED.raster_unavailable;}
     if(assetRequestPending){profile?.outcome('pending_world_assets');return DRAW_SKIPPED.world_assets_pending;}
-    spritePresentation?.submitted(worldVisible&&(!pipeline||pipeline.scene));
+    spritePresentation?.submitted(!pipeline||pipeline.scene);
     startupPresentation?.drawn();
     profile?.outcome('completed');
     return DRAW_COMPLETED;

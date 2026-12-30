@@ -130,7 +130,7 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
  page.dispose=()=>{window.emit('pagehide',{persisted:false});console.error=logs;console.info=info;};
  onError(page);
  // What the assertions look at, out of the module's own scope.
- page.host=new Function('__modules',`"use strict";${code}\nreturn {get playback(){return playback;},get uiInput(){return uiInput;},get input(){return input;},get scheduler(){return scheduler;},get textInputs(){return textInputs;},get renderWorld(){return renderWorld;},get surface(){return surface;},get resourceHost(){return resourceHost;},get completion(){return playerCompletion;}};`)(modules);
+ page.host=new Function('__modules',`"use strict";${code}\nreturn {get playback(){return playback;},get uiInput(){return uiInput;},get input(){return input;},get scheduler(){return scheduler;},get textInputs(){return textInputs;},get renderWorld(){return renderWorld;},get surface(){return surface;},get resourceHost(){return resourceHost;},get uiRenderer(){return uiRenderer;},get completion(){return playerCompletion;}};`)(modules);
  await settle();
  page.opened=async(limit=2000)=>{for(let i=0;i<limit&&!page.host.scheduler&&!body.dataset.playerError;i++)await time.frames(1);if(body.dataset.playerError)throw Error(body.dataset.playerError);return page;};
  page.show=visible=>{document.hidden=!visible;document.emit('visibilitychange');};

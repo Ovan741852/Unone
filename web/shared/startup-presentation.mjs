@@ -44,14 +44,30 @@ const ARRIVING=new Set(['world_assets_pending','frame_resources_pending','ui_ass
 export async function completeStartupPresentation(options){
  const services={nextFrame:f=>requestAnimationFrame(f),cancelFrame:n=>cancelAnimationFrame(n),
   timer:(f,ms)=>setTimeout(f,ms),clearTimer:n=>clearTimeout(n),now:()=>performance.now(),...options};
- const {draw,waitForAssets,sample,commit,signal,now,onState=()=>{}}=services;
+ const {draw,waitForAssets,sample,commit,signal,now,timer,clearTimer,onState=()=>{}}=services;
  const maxAttempts=options.maxAttempts??32,budget={limit:options.maxLostWaitMs??60000,used:0};let attempts=0;
  // How long a frame may stay incomplete when nothing is left to wait for: an asset that will never come.
  const maxPending=options.maxPendingWaitMs??10000;let pending=0,late=false;
+ // How long nothing may arrive while pictures are on their way: a connection that hangs never ends a request by itself.
+ const maxSilent=options.maxSilentWaitMs??20000,SECOND=1000,onTheWay=options.onTheWay??(()=>0);
  const emit=phase=>onState({phase,attempts,max_attempts:maxAttempts,lost_wait_ms:budget.used,max_lost_wait_ms:budget.limit,pending_wait_ms:pending,max_pending_wait_ms:maxPending});
  function drawAttempt(){active(signal);if(attempts>=maxAttempts)throw Error('PLAYER_STARTUP_PRESENTATION_UNSTABLE');attempts++;emit('drawing');draw();}
  function drawArriving(){active(signal);emit('drawing');draw();}
- async function assets(){emit('assets');await abortable(waitForAssets(),signal);active(signal);}
+ async function assets(){
+  emit('assets');if(late||pending>=maxPending)return;
+  const all=abortable(waitForAssets(),signal).then(()=>true);let silent=0,left=onTheWay();
+  // Counted in seconds that ran, so that a page in the background, whose timers sleep, does not give up.
+  while(!await within(all,SECOND)){
+   const now=onTheWay();silent=now===left?silent+SECOND:0;left=now;
+   if(silent>=maxSilent){pending=maxPending;all.catch(()=>{});break;}
+  }
+  active(signal);
+ }
+ function within(work,ms){
+  return new Promise((resolve,reject)=>{
+   const id=timer(()=>resolve(false),ms);work.then(value=>{clearTimer(id);resolve(value);},error=>{clearTimer(id);reject(error);});
+  });
+ }
  try{
   drawAttempt();await assets();drawAttempt();
   for(;;){
