@@ -100,16 +100,16 @@ fn rigid3d_sensor_lifecycle_filter_and_removal() {
     add(&mut p, "sensor", s, Vec3::default());
     add(&mut p, "ball", ball(), vec(0.2, 0., 0.));
     step(&mut p, 1);
-    assert_eq!(p.contacts[0].phase, "enter");
-    assert!(p.contacts[0].sensor);
+    assert_eq!(p.contacts()[0].phase, "enter");
+    assert!(p.contacts()[0].sensor);
     step(&mut p, 1);
-    assert_eq!(p.contacts[0].phase, "stay");
+    assert_eq!(p.contacts()[0].phase, "stay");
     assert_eq!(p.snapshot().bodies["ball"].position.x, 0.2f32 as f64);
     p.remove("ball").unwrap();
     step(&mut p, 1);
-    assert_eq!(p.contacts[0].phase, "exit");
+    assert_eq!(p.contacts()[0].phase, "exit");
     step(&mut p, 1);
-    assert!(p.contacts.is_empty());
+    assert!(p.contacts().is_empty());
     let mut b = ball();
     b.membership = 1;
     b.filter = 1;
@@ -120,7 +120,7 @@ fn rigid3d_sensor_lifecycle_filter_and_removal() {
     add(&mut p, "b", b, Vec3::default());
     p.remove("sensor").unwrap();
     step(&mut p, 1);
-    assert!(!p.contacts.iter().any(|c| c.a == "a" && c.b == "b"));
+    assert!(!p.contacts().iter().any(|c| c.a == "a" && c.b == "b"));
 }
 #[test]
 fn rigid3d_queries_cover_rotated_box_capsule_convex_and_mesh() {
@@ -206,7 +206,7 @@ fn rigid3d_invalid_contracts_are_errors_before_mutation() {
     let mut b = ball();
     b.mass = f64::NAN;
     assert!(p.add("bad".into(), b, Default::default()).is_err());
-    assert!(p.ids.is_empty());
+    assert!(p.snapshot().bodies.is_empty());
     assert!(serde_json::from_value::<Body3D>(json!({"body_type":"dynamic","shape":{"kind":"sphere","radius":1},"restituton":1})).is_err());
     assert!(serde_json::from_value::<JointKind3D>(json!({"kind":"fixed","typo":1})).is_err());
     assert!(p.raycast(Ray3D { from: Vec3::default(), to: Vec3::default(), filter: Default::default() }).is_err());
@@ -277,19 +277,19 @@ fn rigid3d_sleeping_fast_path_preserves_removal_exit_and_static_teleport() {
     add(&mut p, "a", s.clone(), Vec3::default());
     add(&mut p, "b", s, Vec3::default());
     step(&mut p, 1);
-    assert_eq!(p.contacts[0].phase, "enter");
+    assert_eq!(p.contacts()[0].phase, "enter");
     step(&mut p, 2);
-    assert_eq!(p.contacts[0].phase, "stay");
+    assert_eq!(p.contacts()[0].phase, "stay");
     p.move_body("b", Pose3D { position: vec(10., 0., 0.), ..Default::default() }, false).unwrap();
     p.raycast(Ray3D { from: vec(-1., 0., 0.), to: vec(2., 0., 0.), filter: Default::default() }).unwrap(); // Query refresh must not consume pending solver changes.
     step(&mut p, 1);
-    assert_eq!(p.contacts[0].phase, "exit");
+    assert_eq!(p.contacts()[0].phase, "exit");
     step(&mut p, 1);
-    assert!(p.contacts.is_empty());
+    assert!(p.contacts().is_empty());
     p.remove("a").unwrap();
     p.remove("b").unwrap();
     step(&mut p, 2);
-    assert!(p.contacts.is_empty());
+    assert!(p.contacts().is_empty());
 }
 #[test]
 #[ignore = "manual optimized solver-only performance; not an end-to-end frame-rate claim"]
@@ -325,7 +325,7 @@ fn rigid3d_benchmark() {
             samples.sort_by(f64::total_cmp);
             println!(
                 "{}",
-                json!({"bodies":count,"layout":layout,"physics_median_ms":samples[60],"physics_p95_ms":samples[114],"sleeping":p.bodies.iter().filter(|(_,b)|b.is_sleeping()).count()})
+                json!({"bodies":count,"layout":layout,"physics_median_ms":samples[60],"physics_p95_ms":samples[114],"sleeping":p.snapshot().bodies.values().filter(|b| b.sleeping).count()})
             );
         }
     }

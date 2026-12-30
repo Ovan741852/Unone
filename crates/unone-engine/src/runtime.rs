@@ -417,7 +417,7 @@ impl EngineRuntime {
 
     /// Current simulation frame without constructing a world snapshot.
     pub fn current_frame(&self) -> u64 {
-        self.cells.world.borrow().frame
+        self.cells.world.borrow().clock.frame()
     }
 
     #[cfg(feature = "dev-tools")]

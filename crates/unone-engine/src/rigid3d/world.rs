@@ -13,7 +13,7 @@ pub(crate) struct PhysicsWorld3D {
     joint_ids: BTreeMap<String, (ImpulseJointHandle, Joint3D)>,
     definition_digests: BTreeMap<String, String>,
     gravity: Vec3,
-    pub(super) bodies: RigidBodySet,
+    bodies: RigidBodySet,
     colliders: ColliderSet,
     islands: IslandManager,
     broad: BroadPhaseMultiSap,
@@ -22,10 +22,10 @@ pub(crate) struct PhysicsWorld3D {
     multijoints: MultibodyJointSet,
     ccd: CCDSolver,
     query: QueryPipeline,
-    pub(super) ids: BTreeMap<String, (RigidBodyHandle, ColliderHandle, Body3D)>,
+    ids: BTreeMap<String, (RigidBodyHandle, ColliderHandle, Body3D)>,
     names: std::collections::HashMap<ColliderHandle, String>,
     previous: BTreeSet<(String, String, bool)>,
-    pub contacts: Vec<Collision3D>,
+    contacts: Vec<Collision3D>,
     dirty: bool,
     simulation_dirty: bool,
 }
@@ -93,6 +93,10 @@ impl PhysicsWorld3D {
         self.joints.remove(h, true);
         self.simulation_dirty = true;
         Ok(())
+    }
+    /// What the last step reports of touching pairs.
+    pub fn contacts(&self) -> &[Collision3D] {
+        &self.contacts
     }
     pub fn contains(&self, id: &str) -> bool {
         self.ids.contains_key(id)

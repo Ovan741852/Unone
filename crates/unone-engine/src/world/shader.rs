@@ -1,37 +1,70 @@
-//! Shader materials in the world: which one a sprite uses, and the uniforms
-//! and textures a game sets.
+//! Shader materials: their uniforms and the textures they sample.
 
-use super::World;
-use crate::shader::{ShaderSamplerType, ShaderTextureSource, ShaderUniform, sprite_material};
+use std::collections::BTreeMap;
 
-impl World {
-    pub(crate) fn set_shader_material(&mut self, entity: &str, material: &str) -> Result<(), String> {
-        sprite_material(&self.shader_materials, material)?;
-        let target = self.entities.get_mut(entity).ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
-        if target.sprite.is_none() {
-            return Err(format!("SHADER_TARGET_UNSUPPORTED: '{entity}' must have a 2D sprite"));
-        }
-        target.shader_material = Some(material.into());
-        target.sprite_uniforms.clear();
-        target.sprite_appearance = None;
-        Ok(())
+use super::DataTextures;
+use crate::{
+    ShaderMaterialDefinition, Shared,
+    geometry3d::Geometry3DMaterial,
+    shader::{ShaderAttribute, ShaderSamplerType, ShaderTextureSource, ShaderUniform, sprite_material},
+};
+
+/// What the scene declares, as the game last set it. Shared with every
+/// WorldSnapshot; a uniform or sampler change copies it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ShaderMaterials(Shared<BTreeMap<String, ShaderMaterialDefinition>>);
+
+impl ShaderMaterials {
+    /// The materials a checked scene declares.
+    pub(super) fn of_scene(materials: BTreeMap<String, ShaderMaterialDefinition>) -> Self {
+        Self(Shared::new(materials))
     }
 
-    pub(crate) fn clear_shader_material(&mut self, entity: &str) -> Result<(), String> {
-        let target = self.entities.get_mut(entity).ok_or_else(|| format!("ENTITY_UNKNOWN: '{entity}'"))?;
-        target.shader_material = None;
-        target.sprite_uniforms.clear();
-        target.sprite_appearance = None;
-        Ok(())
+    #[cfg(test)]
+    pub(crate) fn declare(&mut self, id: &str, material: ShaderMaterialDefinition) {
+        Shared::make_mut(&mut self.0).insert(id.into(), material);
     }
 
-    pub(crate) fn set_shader_uniform(&mut self, material: &str, name: &str, value: ShaderUniform) -> Result<(), String> {
+    pub(crate) fn shared(&self) -> Shared<BTreeMap<String, ShaderMaterialDefinition>> {
+        self.0.clone()
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<&ShaderMaterialDefinition> {
+        self.0.get(id)
+    }
+
+    /// The material `id`, when a sprite can use it.
+    pub(crate) fn for_sprite(&self, id: &str) -> Result<&ShaderMaterialDefinition, String> {
+        sprite_material(&self.0, id)
+    }
+
+    /// The attributes a mesh material's shader adds to each vertex (none without a shader).
+    pub(super) fn mesh_attributes(&self, material: &Geometry3DMaterial) -> Result<&[ShaderAttribute], String> {
+        let Some(shader) = &material.shader else { return Ok(&[]) };
+        let declared = self.0.get(shader);
+        Ok(&declared.ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?.attributes)
+    }
+
+    /// Bytes per vertex of a mesh drawn with `material`.
+    pub(crate) fn mesh_vertex_bytes(&self, material: &Geometry3DMaterial) -> Result<usize, String> {
+        let attributes = self.mesh_attributes(material)?;
+        Ok(material.layout(attributes.iter().map(|a| usize::from(a.size)).sum()).0)
+    }
+
+    /// The material and sampler that read data texture `id`, if one does.
+    pub(super) fn reader_of(&self, id: &str) -> Option<(&str, &str)> {
+        self.0.iter().find_map(|(material, declared)| {
+            let reads = |source: &Option<ShaderTextureSource>| matches!(source, Some(ShaderTextureSource::Data(bound)) if bound == id);
+            declared.samplers.iter().find(|(_, sampler)| reads(&sampler.source)).map(|(sampler, _)| (material.as_str(), sampler.as_str()))
+        })
+    }
+
+    pub(crate) fn set_uniform(&mut self, material: &str, name: &str, value: ShaderUniform) -> Result<(), String> {
         if !value.valid() {
             return Err("SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into());
         }
-        let definition = crate::Shared::make_mut(&mut self.shader_materials)
-            .get_mut(material)
-            .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
+        let definition =
+            crate::Shared::make_mut(&mut self.0).get_mut(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
         let current =
             definition.uniforms.get_mut(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
         if !current.same_type(&value) {
@@ -43,14 +76,20 @@ impl World {
 
     /// Binds (or with `None` unbinds) what a declared sampler reads. A data
     /// texture must exist and match the sampler's type.
-    pub(crate) fn set_shader_texture(&mut self, material: &str, sampler: &str, source: Option<ShaderTextureSource>) -> Result<(), String> {
-        let definition = self.shader_materials.get(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
+    pub(crate) fn bind(
+        &mut self,
+        material: &str,
+        sampler: &str,
+        source: Option<ShaderTextureSource>,
+        textures: &DataTextures,
+    ) -> Result<(), String> {
+        let definition = self.0.get(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
         let declared =
             definition.samplers.get(sampler).ok_or_else(|| format!("SHADER_SAMPLER_UNKNOWN: '{material}.{sampler}' is not declared"))?;
         match &source {
             None => {}
             Some(ShaderTextureSource::Data(id)) => {
-                let texture = self.data_textures.get(id).ok_or_else(|| format!("DATA_TEXTURE_MISSING: {id}"))?;
+                let texture = textures.all().get(id).ok_or_else(|| format!("DATA_TEXTURE_MISSING: {id}"))?;
                 if texture.format.integer() != (declared.kind == ShaderSamplerType::Int) {
                     return Err(format!(
                         "SHADER_TEXTURE_TYPE: '{material}.{sampler}' reads {:?} texels; '{id}' is {:?}",
@@ -67,7 +106,7 @@ impl World {
             }
             Some(ShaderTextureSource::Asset(_)) => {}
         }
-        crate::Shared::make_mut(&mut self.shader_materials)
+        crate::Shared::make_mut(&mut self.0)
             .get_mut(material)
             .expect("checked above")
             .samplers

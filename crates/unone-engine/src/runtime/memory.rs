@@ -41,7 +41,7 @@ impl EngineRuntime {
             h.sequence += 1;
             h.sampled_peak = h.sampled_peak.max(before).max(after);
             let sequence = h.sequence;
-            h.samples.push_back(json!({"sequence":sequence,"tick":self.cells.world.borrow().frame,
+            h.samples.push_back(json!({"sequence":sequence,"tick":self.cells.world.borrow().clock.frame(),
                 "label":label,"warmup":warmup,"collected":collect,
                 "lua_used_before_bytes":before,"lua_used_after_bytes":after,
                 "reclaimed_bytes":if collect {Some(before.saturating_sub(after))} else {None},

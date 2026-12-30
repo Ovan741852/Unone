@@ -48,6 +48,16 @@ fn channel(world: &FxWorld, id: &str, age: f64, name: &str) -> f64 {
     sample(world, id, age).parts["p"].1[name]
 }
 
+/// The numbers a host draws one slot from.
+fn row(world: &FxWorld, slot: usize) -> Vec<f32> {
+    let rows = &world.draw().unwrap().bytes.rows;
+    rows.chunks_exact(4)
+        .skip(slot * layout::ROW_FLOATS)
+        .take(layout::ROW_FLOATS)
+        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+        .collect()
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-4
 }
@@ -80,7 +90,7 @@ fn relative_points_turn_with_facing_about_the_projects_up() {
     // y up: a quarter turn anticlockwise seen from above takes +x to -z.
     assert!(near(point(&w, &id, 0.0), Vec3 { x: 1.0, y: 1.0, z: -2.0 }));
     let mut w = FxWorld::default();
-    w.settings.up = FxUp::Z;
+    w.set_settings(FxSettings { up: FxUp::Z, ..Default::default() });
     w.set_kinds(kinds(kind), &BTreeMap::new());
     let id = w.emit("k", &inputs).unwrap();
     assert!(near(point(&w, &id, 0.0), Vec3 { x: 1.0, y: 2.0, z: 1.0 }));
@@ -214,7 +224,7 @@ fn a_full_kind_stops_its_oldest_and_warns_once() {
 #[test]
 fn the_world_limit_stops_the_oldest_piece_of_any_kind() {
     let mut w = FxWorld::default();
-    w.settings.max_pieces = std::num::NonZeroU32::new(2).unwrap();
+    w.set_settings(FxSettings { max_pieces: std::num::NonZeroU32::new(2).unwrap(), ..Default::default() });
     w.set_kinds(
         kinds(json!({
             "a": {"clock": "engine", "max_alive": 8, "life": 1.0, "fade": {"in": 0, "out": 0}, "parts": {"p": {"shape": {"kind": "disc"}}}},
@@ -289,10 +299,10 @@ fn observations_change_with_inputs_not_with_age() {
     let mut w = world(one(json!({"shape": {"kind": "quad", "plane": "camera"}, "alpha": {"keys": [[0, 1], [1, 0]]}})));
     let id = w.emit("k", &at(0.0, 0.0, 0.0)).unwrap();
     let before = w.observed();
-    let revision = w.revision;
+    let revision = w.draw().unwrap().bytes.revision;
     step(&mut w, 0.25);
     assert_eq!(w.observed(), before);
-    assert_eq!(w.revision, revision, "a piece that is not moved writes nothing as it ages");
+    assert_eq!(w.draw().unwrap().bytes.revision, revision, "a piece that is not moved writes nothing as it ages");
     w.update(&id, &at(1.0, 0.0, 0.0)).unwrap();
     assert_ne!(w.observed()["k"].1, before["k"].1);
     let observation = w.observation().unwrap();
@@ -304,14 +314,14 @@ fn observations_change_with_inputs_not_with_age() {
 fn a_moved_trail_keeps_a_record_of_where_it_went() {
     let mut w = world(one(json!({"shape": {"kind": "ribbon", "stations": 8, "source": "trail"}, "length": 0.3})));
     let id = w.emit("k", &at(0.0, 0.0, 0.0)).unwrap();
-    assert!(w.record_rows.is_empty(), "an unmoved trail is computed from its path");
+    assert!(w.draw().unwrap().bytes.records.is_empty(), "an unmoved trail is computed from its path");
     step(&mut w, 0.1);
     w.update(&id, &at(1.0, 0.0, 0.0)).unwrap();
     step(&mut w, 0.1);
     let slot = 0;
-    let length = w.rows[slot * layout::ROW_FLOATS + 19];
+    let length = row(&w, slot)[19];
     assert!(length >= 3.0, "the birth place, the place when moved, then one per frame: {length}");
-    assert_eq!(w.rows[slot * layout::ROW_FLOATS + 18], 0.0);
+    assert_eq!(row(&w, slot)[18], 0.0);
 }
 
 #[test]
@@ -435,7 +445,7 @@ fn bolt(extra: Value) -> FxWorld {
     }
     let mut w = world(json!({"chain": {"clock": "engine", "max_alive": 4, "life": 1.0, "fade": {"in": 0, "out": 0},
         "params": {"to": [0, 0, 0]}, "parts": parts}}));
-    w.settings.up = FxUp::Z;
+    w.set_settings(FxSettings { up: FxUp::Z, ..Default::default() });
     w
 }
 

@@ -191,58 +191,56 @@ impl World {
     /// One frame's observation (rules at the top of this file). The order of
     /// the fields written here does not matter; the declaration's order does.
     pub(crate) fn snapshot(&self) -> WorldSnapshot {
+        let frame = self.clock.frame();
         let (camera, camera3d) = self.camera.observed();
+        let (contacts, ground_contacts) = self.physics2d.observed();
         #[cfg(feature = "particle")]
         let flat = camera3d.is_none();
         WorldSnapshot {
             render_pipeline: self.render_pipeline.clone(),
             lighting: self.lighting.clone(),
-            materials: self.materials.clone(),
+            materials: self.materials.all().clone(),
             physical_input_receipt: None,
-            projected_geometry: self.projected_geometry.clone(),
-            projected_frame: self.projected_frame.clone(),
-            projected_viewport: if self.projected_geometry.is_empty() && self.projected_frame.is_none() {
-                None
-            } else {
-                Some(self.projected_viewport.clone())
-            },
-            projected_world_visible: !self.projected_world_hidden,
+            projected_geometry: self.projection.batches().clone(),
+            projected_frame: self.projection.frame().cloned(),
+            projected_viewport: self.projection.viewport_in_use().cloned(),
+            projected_world_visible: self.projection.world_visible(),
             application: self.application.clone(),
-            ui_image_batches: self.ui_image_batches.clone(),
-            heightfields: self.heightfields.clone(),
-            geometry3d: self.geometry3d.clone(),
-            geometry3d_placements: self.geometry3d.iter().map(|(id, mesh)| (id.clone(), mesh.placement())).collect(),
-            geometry3d_instances: self.geometry3d.iter().filter_map(|(id, mesh)| Some((id.clone(), mesh.instances.clone()?))).collect(),
-            data_textures: self.data_textures.clone(),
-            shader_materials: self.shader_materials.clone(),
+            ui_image_batches: self.ui_images.all().clone(),
+            heightfields: self.heightfields.all().clone(),
+            geometry3d: self.meshes.all().clone(),
+            geometry3d_placements: self.meshes.all().iter().map(|(id, mesh)| (id.clone(), mesh.placement())).collect(),
+            geometry3d_instances: self.meshes.all().iter().filter_map(|(id, mesh)| Some((id.clone(), mesh.instances.clone()?))).collect(),
+            data_textures: self.data_textures.all().clone(),
+            shader_materials: self.shader_materials.shared(),
             jobs: None,
             spatial: None,
             recovered_errors: None,
-            instances3d: self.instances3d.clone(),
+            instances3d: self.instances3d.all().clone(),
             #[cfg(feature = "physics3d")]
             physics3d: self.physics3d.as_ref().map(|p| p.snapshot()),
             #[cfg(not(feature = "physics3d"))]
             physics3d: None,
-            frame: self.frame,
-            time_seconds: self.time_seconds,
+            frame,
+            time_seconds: self.clock.seconds(),
             camera,
             camera3d,
-            entities: self.entities.iter().map(|(id, entity)| (id.clone(), entity.observed(self.frame))).collect(),
+            entities: self.entities.all().iter().map(|(id, entity)| (id.clone(), entity.observed(frame))).collect(),
             observations: crate::ObservationFields::default(),
             ui: None,
             ui_cursor: self.ui_cursor.clone(),
-            particle_effects: self.particles.definitions.clone(),
+            particle_effects: self.particles.definitions().clone(),
             #[cfg(feature = "particle")]
-            particles: self.particles.snapshot(self.frame, flat),
+            particles: self.particles.snapshot(frame, flat),
             #[cfg(not(feature = "particle"))]
             particles: Vec::new(),
-            fx_kinds: self.fx.kinds.clone(),
+            fx_kinds: self.fx.kinds().clone(),
             fx: self.fx.observation(),
             fx_draw: self.fx.draw(),
-            effects: self.effects.iter().map(EffectInstance::observed).collect(),
-            contacts: self.physics2d.contacts.iter().map(Contact::observed).collect(),
-            ground_contacts: self.physics2d.ground_contacts.clone(),
-            network_commands: self.network.of_tick(self.frame.wrapping_sub(1)),
+            effects: self.effects.observed(),
+            contacts,
+            ground_contacts,
+            network_commands: self.network.of_tick(frame.wrapping_sub(1)),
             audio_events: self.audio.observed_events(),
             audio_loops: self.audio.observed_loops(),
             audio_mix: self.audio.observed_mix(),

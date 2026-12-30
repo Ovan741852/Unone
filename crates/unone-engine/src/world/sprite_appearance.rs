@@ -1,5 +1,5 @@
 //! Validate the complete appearance before changing any entity field.
-use super::World;
+use super::{Entities, ShaderMaterials, SpriteAnimationState};
 use crate::{
     ShaderUniform, SpriteAppearance, SpriteAppearanceMetadata, SpriteData,
     values::{Transform2DData, validate_transform2d},
@@ -13,13 +13,25 @@ pub(crate) struct AppliedAppearance {
     uniforms: BTreeMap<String, ShaderUniform>,
 }
 
-impl World {
+/// Everything an appearance replaces of an entity.
+#[derive(Debug, Clone)]
+pub(crate) struct Look {
+    place: Transform2DData,
+    sprite: Option<SpriteData>,
+    material: Option<String>,
+    uniforms: BTreeMap<String, ShaderUniform>,
+    metadata: Option<SpriteAppearanceMetadata>,
+    animation: Option<SpriteAnimationState>,
+}
+
+impl Entities {
     pub(crate) fn validate_sprite_appearance(
         &self,
         id: &str,
         asset: &str,
         material: Option<&str>,
         appearance: &SpriteAppearance,
+        shaders: &ShaderMaterials,
     ) -> Result<AppliedAppearance, String> {
         validate_transform2d(
             appearance.transform.position,
@@ -28,7 +40,7 @@ impl World {
             "Sprite appearance transform",
         )
         .map_err(|d| d.explanation.clone())?;
-        let entity = self.entities.get(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
+        let entity = self.get(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
         if entity.transform3d.is_some() {
             return Err(format!("ENTITY_DIMENSION_MISMATCH: '{id}' has Transform3D"));
         }
@@ -50,7 +62,7 @@ impl World {
             return Err(format!("SPRITE_APPEARANCE_INVALID: {error}"));
         }
         let mut uniforms = match material {
-            Some(id) => crate::shader::sprite_material(&self.shader_materials, id)?.uniforms.clone(),
+            Some(id) => shaders.for_sprite(id)?.uniforms.clone(),
             None => BTreeMap::new(),
         };
         if appearance.uniforms.len() > crate::shader::MAX_SHADER_UNIFORMS {
@@ -71,7 +83,7 @@ impl World {
     }
 
     pub(crate) fn matches_sprite_appearance(&self, id: &str, desired: &AppliedAppearance) -> bool {
-        let e = &self.entities[id];
+        let e = self.get(id).expect("validated appearance entity");
         e.transform == desired.transform.position
             && e.rotation == desired.transform.rotation
             && e.scale == desired.transform.scale
@@ -82,7 +94,7 @@ impl World {
     }
 
     pub(crate) fn apply_sprite_appearance(&mut self, id: &str, desired: AppliedAppearance, metadata: SpriteAppearanceMetadata) {
-        let e = self.entities.get_mut(id).expect("validated appearance entity");
+        let e = self.get_mut(id).expect("validated appearance entity");
         e.transform = desired.transform.position;
         e.rotation = desired.transform.rotation;
         e.scale = desired.transform.scale;
@@ -91,5 +103,30 @@ impl World {
         e.sprite_uniforms = desired.uniforms;
         e.sprite_appearance = Some(metadata);
         e.sprite_animation = None;
+    }
+
+    /// How an entity looks now, for [`Entities::restore_look`].
+    pub(crate) fn look(&self, id: &str) -> Option<Look> {
+        self.get(id).map(|e| Look {
+            place: Transform2DData { position: e.transform, rotation: e.rotation, scale: e.scale },
+            sprite: e.sprite.clone(),
+            material: e.shader_material.clone(),
+            uniforms: e.sprite_uniforms.clone(),
+            metadata: e.sprite_appearance.clone(),
+            animation: e.sprite_animation.clone(),
+        })
+    }
+
+    /// Takes back every appearance applied since `look`, if the entity is still there.
+    pub(crate) fn restore_look(&mut self, id: &str, look: Look) {
+        let Some(e) = self.get_mut(id) else { return };
+        e.transform = look.place.position;
+        e.rotation = look.place.rotation;
+        e.scale = look.place.scale;
+        e.sprite = look.sprite;
+        e.shader_material = look.material;
+        e.sprite_uniforms = look.uniforms;
+        e.sprite_appearance = look.metadata;
+        e.sprite_animation = look.animation;
     }
 }

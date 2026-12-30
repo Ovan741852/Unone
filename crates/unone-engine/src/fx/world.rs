@@ -64,9 +64,9 @@ type Observed = BTreeMap<String, (usize, String)>;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FxWorld {
-    pub kinds: crate::Shared<BTreeMap<String, FxKind>>,
-    pub program: Arc<FxProgram>,
-    pub settings: FxSettings,
+    kinds: crate::Shared<BTreeMap<String, FxKind>>,
+    program: Arc<FxProgram>,
+    settings: FxSettings,
     clocks: Vec<Clock>,
     slots: Vec<Option<Piece>>,
     generations: Vec<u32>,
@@ -76,14 +76,14 @@ pub(crate) struct FxWorld {
     dropped: Vec<u64>,
     serial: u64,
     /// One row of `ROW_FLOATS` per slot.
-    pub rows: Vec<f32>,
+    rows: Vec<f32>,
     records: Vec<Option<Record>>,
     /// One block of `FX_RECORD * 4` floats per record.
-    pub record_rows: Vec<f32>,
+    record_rows: Vec<f32>,
     /// Rises on every change to rows, records or the kinds' members.
-    pub revision: u64,
+    revision: u64,
     /// Rises when the kinds change.
-    pub program_revision: u64,
+    program_revision: u64,
     /// Kinds that overflowed since the last call to `take_warnings`.
     warnings: Vec<String>,
     warned: Vec<bool>,
@@ -141,6 +141,21 @@ fn finite_vec(v: Vec3, what: &str) -> Result<Vec3, String> {
 
 impl FxWorld {
     /// Replaces the kinds; every live piece ends, as a new scene would end them. Kinds were checked when the scene was.
+    /// The scene's effect kinds, as every observation shares them.
+    pub fn kinds(&self) -> &crate::Shared<BTreeMap<String, FxKind>> {
+        &self.kinds
+    }
+
+    /// The clocks the kinds name, "engine" first.
+    pub fn clock_names(&self) -> &[String] {
+        &self.program.clocks
+    }
+
+    /// What the project declares.
+    pub fn set_settings(&mut self, settings: FxSettings) {
+        self.settings = settings;
+    }
+
     pub fn set_kinds(&mut self, kinds: BTreeMap<String, FxKind>, shaders: &BTreeMap<String, crate::ShaderMaterialDefinition>) {
         let program = super::compile::compile(&kinds, shaders).unwrap_or_default();
         let count = program.kinds.len();

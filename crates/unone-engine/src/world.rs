@@ -1,37 +1,45 @@
 //! The simulation's state: one value that rollback checkpoints, hot reload and
-//! developer edits clone whole. The modules below hold the parts the world
-//! itself simulates (camera, entities, sprites, effects, 2D physics, scene
-//! loading, tweens, the observation) and what a game may change of data other
-//! modules define: meshes, heightfields, textures, shader materials, projected
-//! batches, UI images. Those modules own their types and know nothing of the
-//! world; whatever takes `&mut World` lives here. What a scene file says is
-//! `crate::scene`, plain vectors and transforms are `crate::values`.
+//! developer edits clone whole.
 //!
-//! Tests live in `mod tests` below: `world_with` builds a world directly (no
-//! scene validation); `World::default()` plus `load_scene_data` goes through it.
+//! It is made of parts. A part owns one kind of state: its fields are private,
+//! its methods keep its rules and budgets, and it knows nothing of the world or
+//! of other parts (what else a method needs is an argument). Callers go straight
+//! to the part (`world.meshes.set_visible(..)`). `World` itself has a method only
+//! where a rule spans parts: spawning checks materials, removing a texture asks
+//! the shader materials, tweens move entities. A new kind of thing a game may
+//! change is a new part here (docs/code-structure.md).
+//!
+//! The parts' data types belong to other modules (`crate::geometry3d`,
+//! `crate::shader`, ...), which know nothing of the world. What a scene file says
+//! is `crate::scene`, plain vectors and transforms are `crate::values`.
 #[cfg(feature = "dev-tools")]
 use crate::scene::parse_scene_file;
-use std::collections::BTreeMap;
 #[cfg(feature = "dev-tools")]
 use std::{fs, path::Path};
 
 use crate::{
     audio::AudioBus,
     diagnostics::Diagnostic,
-    scene::{SceneFile, validate_typed_scene},
+    geometry3d::Geometry3DContent,
+    scene::{SceneEntity, SceneFile, validate_typed_scene},
+    shader::ShaderTextureSource,
+    tween::{Goal, Spec},
+    values::Transform3DData,
 };
 
 mod camera;
+mod clock;
 mod data_texture;
 mod effects;
 mod entity;
 mod geometry3d;
 mod heightfield;
+mod instances3d;
+mod material;
 mod physics2d;
 #[cfg(feature = "physics3d")]
 mod physics3d;
-mod projected;
-mod projected_frame;
+mod projection;
 mod shader;
 mod snapshot;
 mod sprite;
@@ -40,67 +48,58 @@ mod tweens;
 mod ui_images;
 
 pub(crate) use camera::CameraState;
+use clock::Clock;
+use data_texture::DataTextures;
 pub use effects::EffectInstance;
-pub(crate) use entity::EntityState;
+use effects::Effects;
+use entity::{Entities, EntityState};
+use geometry3d::Meshes;
+use heightfield::Heightfields;
+use instances3d::InstanceBatches;
+use material::Materials;
 pub use physics2d::Contact;
-pub(crate) use physics2d::{Physics2D, RigidBodyState};
+use physics2d::{Physics2D, RigidBodyState};
+use projection::Projection;
+use shader::ShaderMaterials;
 pub use snapshot::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, WorldSnapshot};
-pub(crate) use sprite::SpriteAnimationState;
-use tweens::TweenWorld;
+use sprite::SpriteAnimationState;
+pub(crate) use sprite_appearance::Look;
+use tweens::{Stage, Tweens};
+use ui_images::UiImages;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct World {
-    pub ui_cursor: Option<crate::UiCursor>,
-    pub ui_image_batches: BTreeMap<String, crate::UiImageBatchResource>,
-    pub ui_image_batch_revision: u64,
-    pub application: crate::ApplicationState,
-    pub projected_geometry: BTreeMap<String, crate::ProjectedBatch>,
-    pub projected_frame: Option<crate::ProjectedFrame>,
-    pub projected_revision: u64,
-    pub projected_viewport: crate::ProjectedViewport,
-    /// The design size when the project works in design pixels (display.pixels): what the game
-    /// reads of the viewport and its scissors are converted (crate::projected::design_view).
-    pub projected_design: Option<[u32; 2]>,
-    pub projected_world_hidden: bool,
-    pub heightfields: BTreeMap<String, crate::Heightfield>,
-    /// Monotonic per runtime, including remove/recreate and scene transitions.
-    pub heightfield_revision: u64,
-    pub geometry3d: BTreeMap<String, crate::Geometry3D>,
-    /// Monotonic per runtime, like heightfield revisions.
-    pub geometry3d_revision: u64,
-    pub data_textures: BTreeMap<String, crate::DataTexture>,
-    /// Monotonic per runtime, including remove/recreate and scene transitions.
-    pub data_texture_revision: u64,
-    /// Shared with every WorldSnapshot like the particle registry; a uniform or sampler change copies it.
-    pub shader_materials: crate::Shared<BTreeMap<String, crate::ShaderMaterialDefinition>>,
-    pub instances3d: BTreeMap<String, crate::instances3d::InstanceBatch3D>,
-    #[cfg(feature = "physics3d")]
-    pub physics3d: Option<crate::rigid3d::PhysicsWorld3D>,
-    pub particles: crate::particle::ParticleWorld,
-    pub fx: crate::fx::FxWorld,
-    pub tweens: TweenWorld,
-    pub(crate) network: crate::network::NetworkState,
-    pub frame: u64,
-    /// True while a tick's script and physics run, before `frame` advances.
-    /// Clips started then first appear in the next observation, not this one.
-    pub ticking: bool,
-    pub time_seconds: f64,
-    pub entities: BTreeMap<String, EntityState>,
-    pub physics2d: Physics2D,
+    pub clock: Clock,
+    pub entities: Entities,
     /// One active camera. Legacy camera fields are derived only when crossing
     /// the scene/snapshot boundary; they are never independently mutable.
     pub camera: CameraState,
-    pub effects: Vec<EffectInstance>,
-    next_effect_handle: u64,
+    pub physics2d: Physics2D,
+    #[cfg(feature = "physics3d")]
+    pub physics3d: Option<crate::rigid3d::PhysicsWorld3D>,
+    pub meshes: Meshes,
+    pub instances3d: InstanceBatches,
+    pub heightfields: Heightfields,
+    pub data_textures: DataTextures,
+    pub materials: Materials,
+    pub shader_materials: ShaderMaterials,
+    pub projection: Projection,
+    pub particles: crate::particle::ParticleWorld,
+    pub fx: crate::fx::FxWorld,
+    pub effects: Effects,
+    pub tweens: Tweens,
     pub audio: AudioBus,
+    pub network: crate::network::NetworkState,
+    pub application: crate::ApplicationState,
+    pub ui_images: UiImages,
+    pub ui_cursor: Option<crate::UiCursor>,
     /// The declared render pipeline as api.render.setPass last left it.
     pub render_pipeline: Option<crate::RenderPipeline>,
     /// The scene's lighting as api.lighting.set last left it.
     pub lighting: Option<crate::Lighting>,
-    /// Named surface materials (scene declarations and api.material.set).
-    pub materials: BTreeMap<String, crate::Material>,
 }
 
+/// Scenes.
 impl World {
     #[cfg(feature = "dev-tools")]
     pub fn load_scene(&mut self, path: &Path) -> Result<(), Box<Diagnostic>> {
@@ -124,49 +123,117 @@ impl World {
     /// are. Everything assigned or cleared below is the scene's.
     fn apply_scene(&mut self, scene: SceneFile) {
         self.ui_cursor = None;
-        self.ui_image_batches.clear();
-        self.projected_geometry.clear();
-        self.projected_frame = None;
-        self.projected_world_hidden = false;
+        self.ui_images.clear();
+        self.projection.clear();
         self.heightfields.clear();
-        self.geometry3d.clear();
+        self.meshes.clear();
         self.data_textures.clear();
         self.instances3d.clear();
-        #[cfg(feature = "physics3d")]
-        let physics3d = scene.physics3d;
-        self.particles.definitions = crate::Shared::new(scene.particle_effects);
+        self.particles.set_definitions(scene.particle_effects);
         self.fx.set_kinds(scene.fx_kinds, &scene.shader_materials);
-        self.tweens = TweenWorld::default();
-        self.shader_materials = crate::Shared::new(scene.shader_materials);
-        self.physics2d.settings = scene.physics;
+        self.tweens = Tweens::default();
+        self.shader_materials = ShaderMaterials::of_scene(scene.shader_materials);
+        self.physics2d.set_scene(scene.physics);
         self.lighting = scene.lighting;
-        self.materials = scene.materials;
+        self.materials = Materials::of_scene(scene.materials);
         self.camera = match scene.camera3d {
             Some(camera) => CameraState::from_perspective(camera),
             None => CameraState::from_orthographic(scene.camera),
         };
         for entity in scene.entities {
-            self.entities.insert(entity.id.clone(), Self::entity_state(entity, self.frame, self.clip_start()));
+            self.entities.add(entity, &self.clock);
         }
         #[cfg(feature = "physics3d")]
         {
-            self.physics3d = physics3d.map(|scene| {
-                let mut physics = crate::rigid3d::PhysicsWorld3D::default();
-                physics.set_gravity(scene.gravity).expect("validated gravity");
-                for (id, body) in scene.bodies {
-                    let transform = self.entities[&id].transform3d.as_ref().expect("validated Transform3D");
-                    physics
-                        .add(id, body, crate::rigid3d::Pose3D { position: transform.position, rotation: transform.rotation })
-                        .expect("validated body");
-                }
-                physics
-            });
+            self.physics3d = scene.physics3d.map(|physics| physics3d::of_scene(physics, &self.entities));
         }
     }
+}
 
-    /// The first frame whose observation can show a clip started now.
-    fn clip_start(&self) -> u64 {
-        self.frame + u64::from(self.ticking)
+/// Entities, where another part has a say.
+impl World {
+    /// Create an entity from the same component fields a scene entity declares
+    /// (sprite, mesh3d, transform, transform3d, rigidbody, animation, ...).
+    /// spawn assigns `id` and `name`; unknown fields and invalid values fail
+    /// exactly as they would in scene JSON, and nothing is created on failure.
+    pub(crate) fn spawn_with(&mut self, name: &str, components: serde_json::Value) -> Result<String, String> {
+        let mut fields = match components {
+            serde_json::Value::Object(fields) => fields,
+            serde_json::Value::Array(values) if values.is_empty() => serde_json::Map::new(),
+            _ => return Err("ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields".into()),
+        };
+        for reserved in ["id", "name"] {
+            if fields.contains_key(reserved) {
+                return Err(format!(
+                    "ENTITY_COMPONENTS_INVALID: '{reserved}' is assigned by entity.spawn; pass the name as its first argument"
+                ));
+            }
+        }
+        let id = self.entities.free_id(name);
+        fields.insert("id".into(), serde_json::Value::String(id.clone()));
+        fields.insert("name".into(), serde_json::Value::String(name.to_string()));
+        let entity: SceneEntity =
+            serde_json::from_value(serde_json::Value::Object(fields)).map_err(|error| format!("ENTITY_COMPONENTS_INVALID: {error}"))?;
+        crate::scene::validate_runtime_entity(&entity).map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
+        if let Some(material) = entity.mesh3d.as_ref().and_then(|mesh| mesh.material.as_ref())
+            && self.materials.get(material).is_none()
+        {
+            return Err(format!(
+                "MATERIAL_UNKNOWN: Entity '{id}' mesh3d names material '{material}', which no scene declaration or api.material.set added"
+            ));
+        }
+        if let Some(material) = &entity.shader_material
+            && (entity.sprite.is_none() || self.shader_materials.get(material).is_none())
+        {
+            return Err(format!(
+                "SHADER_MATERIAL_REFERENCE_INVALID: Entity '{id}' needs a sprite and a declared shader material '{material}'"
+            ));
+        }
+        self.entities.add(entity, &self.clock);
+        Ok(id)
+    }
+
+    /// Remove an entity and everything attached to it.
+    ///
+    /// `entity.spawn` existed with no counterpart, so "defeated" had to mean
+    /// "moved somewhere off screen", which leaves a body still colliding and
+    /// still costing a physics step.
+    pub(crate) fn despawn(&mut self, id: &str) -> Result<(), String> {
+        if !self.entities.remove(id) {
+            return Err(format!("Entity '{id}' does not exist; cannot remove it."));
+        }
+        self.physics2d.forget(id);
+        #[cfg(feature = "physics3d")]
+        if let Some(p) = &mut self.physics3d
+            && p.contains(id)
+        {
+            p.remove(id)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_transform3d(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
+        if self.solves(id) {
+            return Err("PHYSICS3D_OWNERSHIP: use physics3d.teleport or moveKinematic for a physics-owned Transform3D".into());
+        }
+        self.entities.set_transform3d(id, transform)
+    }
+
+    /// Draws a sprite with a declared shader material.
+    pub(crate) fn set_shader_material(&mut self, entity: &str, material: &str) -> Result<(), String> {
+        self.shader_materials.for_sprite(material)?;
+        self.entities.set_shader_material(entity, material)
+    }
+
+    /// Whether the 3D solver decides where this entity stands.
+    fn solves(&self, id: &str) -> bool {
+        #[cfg(feature = "physics3d")]
+        return self.physics3d.as_ref().is_some_and(|physics| physics.contains(id));
+        #[cfg(not(feature = "physics3d"))]
+        {
+            let _ = id;
+            false
+        }
     }
 
     /// Keep entity-attached sounds on their entity for this frame.
@@ -175,282 +242,132 @@ impl World {
     /// to write it would re-read every position every frame and still get the
     /// despawn case wrong.
     pub(crate) fn follow_audio_entities(&mut self) {
-        if self.audio.loops.iter().all(|source| source.entity.is_none()) {
-            return;
-        }
-        let frame = self.frame;
         let entities = &self.entities;
-        self.audio.follow_entities(frame, |id| entities.get(id).map(|entity| entity.transform));
+        self.audio.follow_entities(self.clock.frame(), |id| entities.get(id).map(|entity| entity.transform));
+    }
+}
+
+/// Meshes and the shader materials that lay out and read their data.
+impl World {
+    pub(crate) fn set_mesh(&mut self, id: String, content: Geometry3DContent) -> Result<(), String> {
+        self.meshes.set(id, content, &self.shader_materials)
+    }
+
+    pub(crate) fn set_mesh_batch(&mut self, id: &str, batch: Option<String>) -> Result<(), String> {
+        self.meshes.set_batch(id, batch, &self.shader_materials)
+    }
+
+    pub(crate) fn set_shader_texture(&mut self, material: &str, sampler: &str, source: Option<ShaderTextureSource>) -> Result<(), String> {
+        self.shader_materials.bind(material, sampler, source, &self.data_textures)
+    }
+
+    pub(crate) fn remove_data_texture(&mut self, id: &str) -> Result<(), String> {
+        if let Some((material, sampler)) = self.shader_materials.reader_of(id) {
+            return Err(format!("DATA_TEXTURE_BOUND: '{id}' is bound to '{material}.{sampler}'; unbind it first"));
+        }
+        self.data_textures.remove(id)
+    }
+}
+
+/// Physics moves entities.
+impl World {
+    #[cfg(feature = "physics2d")]
+    pub(crate) fn step_physics(&mut self, dt: f64) {
+        self.physics2d.step(dt, &mut self.entities);
+    }
+
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn step_bodies(&mut self, dt: f64) -> Result<(), String> {
+        match &mut self.physics3d {
+            Some(physics) => physics.step(dt, physics3d::stand(&mut self.entities)),
+            None => Ok(()),
+        }
+    }
+
+    /// Gives an entity a body where it stands; the first body makes the solver.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn add_body(&mut self, id: String, config: crate::rigid3d::Body3D) -> Result<(), String> {
+        let transform = self.entities.transform3d(&id)?;
+        let pose = crate::rigid3d::Pose3D { position: transform.position, rotation: transform.rotation };
+        if let Some(physics) = &mut self.physics3d {
+            return physics.add(id, config, pose);
+        }
+        let mut physics = crate::rigid3d::PhysicsWorld3D::default();
+        physics.add(id, config, pose)?;
+        self.physics3d = Some(physics);
+        Ok(())
+    }
+
+    /// Puts every entity where its body is, without a step.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn place_bodies(&mut self) {
+        if let Some(physics) = &self.physics3d {
+            physics.sync(physics3d::stand(&mut self.entities));
+        }
+    }
+}
+
+/// Tweens move entities and uniforms, on the engine's clock, an effect clock or their own.
+impl World {
+    pub(crate) fn play_tween(&mut self, name: &str, spec: Spec) -> Result<(), String> {
+        let (tweens, mut stage) = self.tweens_on_stage();
+        tweens.play(name, spec, &mut stage)
+    }
+
+    pub(crate) fn tween_to(&mut self, id: &str, goal: Goal) -> Result<String, String> {
+        let (tweens, mut stage) = self.tweens_on_stage();
+        tweens.take_to(id, goal, &mut stage)
+    }
+
+    pub(crate) fn seek_tween(&mut self, name: &str, at: f64) -> Result<bool, String> {
+        let (tweens, mut stage) = self.tweens_on_stage();
+        tweens.seek(name, at, &mut stage)
+    }
+
+    pub(crate) fn finish_tween(&mut self, name: &str) -> Result<bool, String> {
+        let (tweens, mut stage) = self.tweens_on_stage();
+        tweens.finish(name, &mut stage)
+    }
+
+    pub(crate) fn step_tweens(&mut self) {
+        let (tweens, mut stage) = self.tweens_on_stage();
+        tweens.step(&mut stage);
+    }
+
+    pub(crate) fn set_tween_clock(&mut self, name: &str, rate: Option<f64>, time: Option<f64>) -> Result<(), String> {
+        self.tweens.set_clock(name, rate, time, &mut self.fx)
+    }
+
+    fn tweens_on_stage(&mut self) -> (&mut Tweens, Stage<'_>) {
+        let stage = Stage {
+            frame: self.clock.frame(),
+            fx: &self.fx,
+            entities: &mut self.entities,
+            shaders: &mut self.shader_materials,
+            #[cfg(feature = "physics3d")]
+            physics: self.physics3d.as_ref(),
+        };
+        (&mut self.tweens, stage)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "physics2d")]
-    use super::physics2d::resolve_circle_pair;
-    use super::{AudioBus, EntityState, RigidBodyState, SceneFile, TweenWorld, World};
+    use super::{
+        RigidBodyState, SceneFile, World,
+        physics2d::tests::{dynamic_body, entity, world_with},
+    };
     use crate::{
-        scene::{Camera3DData, PhysicsSettings, RigidBodyType},
+        scene::Camera3DData,
         values::{Transform2DData, Transform3DData, Vec2, Vec3, quantize_observation},
     };
     use std::collections::BTreeMap;
-
-    fn body(body_type: RigidBodyType, radius: f64) -> RigidBodyState {
-        RigidBodyState { body_type, mass: 1.0, radius, velocity: Vec2::default(), restitution: 0.0 }
-    }
-
-    fn dynamic_body(velocity: Vec2) -> RigidBodyState {
-        RigidBodyState { velocity, ..body(RigidBodyType::Dynamic, 0.5) }
-    }
-
-    fn entity(id: &str, x: f64, y: f64, rigidbody: RigidBodyState) -> EntityState {
-        EntityState {
-            id: id.to_string(),
-            name: id.to_string(),
-            transform: Vec2 { x, y },
-            rotation: 0.0,
-            scale: Vec2 { x: 1.0, y: 1.0 },
-            transform3d: None,
-            sprite: None,
-            shader_material: None,
-            sprite_uniforms: BTreeMap::new(),
-            sprite_appearance: None,
-            mesh3d: None,
-            rigidbody: Some(rigidbody),
-            animation: None,
-            sprite_animation: None,
-        }
-    }
-
-    fn world_with(entities: BTreeMap<String, EntityState>) -> World {
-        World {
-            ui_image_batches: BTreeMap::new(),
-            ui_image_batch_revision: 0,
-            ui_cursor: None,
-            projected_geometry: BTreeMap::new(),
-            projected_frame: None,
-            projected_revision: 0,
-            projected_viewport: Default::default(),
-            projected_design: None,
-            projected_world_hidden: false,
-            application: Default::default(),
-            network: Default::default(),
-            heightfields: BTreeMap::new(),
-            heightfield_revision: 0,
-            geometry3d: BTreeMap::new(),
-            geometry3d_revision: 0,
-            data_textures: BTreeMap::new(),
-            data_texture_revision: 0,
-            shader_materials: Default::default(),
-            instances3d: BTreeMap::new(),
-            #[cfg(feature = "physics3d")]
-            physics3d: None,
-            frame: 0,
-            ticking: false,
-            time_seconds: 0.0,
-            entities,
-            physics2d: super::Physics2D {
-                settings: PhysicsSettings {
-                    gravity: Vec2 { x: 0.0, y: -9.8 },
-                    ground_y: Some(0.0),
-                    linear_damping: 0.0,
-                    ground_friction: 0.0,
-                },
-                ..Default::default()
-            },
-            camera: super::CameraState::default(),
-            effects: Vec::new(),
-            next_effect_handle: 0,
-            audio: AudioBus::default(),
-            particles: crate::particle::ParticleWorld::default(),
-            fx: crate::fx::FxWorld::default(),
-            tweens: TweenWorld::default(),
-            render_pipeline: None,
-            lighting: None,
-            materials: BTreeMap::new(),
-        }
-    }
-
-    #[cfg(feature = "physics2d")]
-    fn brute_pairs(world: &mut World) {
-        world.physics2d.contacts.clear();
-        let mut bodies = world.entities.iter_mut().collect::<Vec<_>>();
-        for i in 0..bodies.len() {
-            for j in i + 1..bodies.len() {
-                let (left, right) = bodies.split_at_mut(j);
-                let (left_id, left) = &mut left[i];
-                let (right_id, right) = &mut right[0];
-                resolve_circle_pair(left_id, left, right_id, right, &mut world.physics2d.contacts);
-            }
-        }
-    }
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn broadphase_matches_brute_solver_even_after_correction_creates_contacts() {
-        for seed in 0..32 {
-            let mut entities = BTreeMap::new();
-            for i in 0..80 {
-                let id = format!("body{i:04}");
-                let mut body = dynamic_body(Vec2 { x: (i % 5) as f64 - 2.0, y: (i % 3) as f64 - 1.0 });
-                body.radius = if i == 3 { 8.0 } else { 0.1 + ((i * 13 + seed) % 11) as f64 * 0.12 };
-                if i % 7 == 0 {
-                    body.body_type = RigidBodyType::Static;
-                }
-                entities.insert(
-                    id.clone(),
-                    entity(&id, ((i * 31 + seed * 17) % 101) as f64 * 0.1 - 5.0, ((i * 43 + seed * 19) % 97) as f64 * 0.1 - 5.0, body),
-                );
-            }
-            let mut grid = world_with(entities);
-            grid.physics2d.settings.ground_y = None;
-            let mut brute = grid.clone();
-            for frame in 0..6 {
-                grid.step_physics(0.0);
-                brute_pairs(&mut brute);
-                for id in grid.entities.keys() {
-                    assert_eq!(grid.entities[id].transform, brute.entities[id].transform, "seed={seed} frame={frame} id={id}");
-                    assert_eq!(
-                        grid.entities[id].rigidbody.as_ref().unwrap().velocity,
-                        brute.entities[id].rigidbody.as_ref().unwrap().velocity
-                    );
-                }
-                assert_eq!(
-                    serde_json::to_value(&grid.physics2d.contacts).unwrap(),
-                    serde_json::to_value(&brute.physics2d.contacts).unwrap()
-                );
-            }
-        }
-    }
-    #[cfg(feature = "physics2d")]
-    #[test]
-    #[ignore = "manual release physics-only timing; not an end-to-end FPS claim"]
-    fn broadphase_benchmark() {
-        for count in [250, 1000, 4000] {
-            let mut entities = BTreeMap::new();
-            for i in 0..count {
-                let id = format!("body{i:05}");
-                entities.insert(id.clone(), entity(&id, (i % 100) as f64 * 3.0, (i / 100) as f64 * 3.0, dynamic_body(Vec2::default())));
-            }
-            let mut grid = world_with(entities);
-            grid.physics2d.settings.ground_y = None;
-            let mut brute = grid.clone();
-            let mut grid_times = Vec::new();
-            let mut brute_times = Vec::new();
-            for _ in 0..9 {
-                let start = std::time::Instant::now();
-                grid.step_physics(0.0);
-                grid_times.push(start.elapsed().as_secs_f64() * 1000.0);
-                let start = std::time::Instant::now();
-                brute_pairs(&mut brute);
-                brute_times.push(start.elapsed().as_secs_f64() * 1000.0);
-            }
-            grid_times.sort_by(f64::total_cmp);
-            brute_times.sort_by(f64::total_cmp);
-            println!(
-                "{}",
-                serde_json::json!({"bodies":count,"layout":"sparse 3-unit lattice, radius 0.5","samples":9,"broadphase_physics_median_ms":grid_times[4],"brute_collision_median_ms":brute_times[4],"brute_pairs":count*(count-1)/2})
-            );
-        }
-    }
-
-    /// The solver already knew every collision; a game just could not be told.
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn a_resolved_collision_is_published_as_a_contact() {
-        let mut entities = BTreeMap::new();
-        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
-        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
-        let mut world = world_with(entities);
-        world.physics2d.settings.ground_y = None;
-        world.step_physics(1.0 / 60.0);
-
-        let contact = world
-            .physics2d
-            .contacts
-            .iter()
-            .find(|contact| contact.a == "bird" && contact.b == "pig")
-            .expect("the pair the solver just separated is reported");
-        assert!(contact.penetration > 0.0, "{contact:?}");
-        assert!(contact.impulse > 0.0, "an approaching pair carries impulse");
-        assert!(contact.normal.x > 0.9, "normal points from a towards b");
-
-        // A separated pair stops being reported rather than lingering.
-        world.entities.get_mut("pig").unwrap().transform.x = 40.0;
-        world.step_physics(1.0 / 60.0);
-        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
-    }
-
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn ground_friction_stops_a_landed_body_sliding_forever() {
-        let mut entities = BTreeMap::new();
-        entities.insert("block".to_string(), entity("block", 0.0, 0.5, dynamic_body(Vec2 { x: 6.0, y: 0.0 })));
-        let mut frictionless = world_with(entities.clone());
-        let mut with_friction = world_with(entities);
-        with_friction.physics2d.settings.ground_friction = 8.0;
-        for _ in 0..120 {
-            frictionless.step_physics(1.0 / 60.0);
-            with_friction.step_physics(1.0 / 60.0);
-        }
-        let sliding = frictionless.entities["block"].transform.x;
-        let stopped = with_friction.entities["block"].transform.x;
-        assert!(sliding > 10.0, "without friction a body keeps its velocity");
-        assert!(stopped < sliding * 0.5, "friction took the horizontal speed");
-        assert!(with_friction.physics2d.ground_contacts.contains(&"block".to_string()), "a body resting on the ground is reported");
-    }
-
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn despawn_removes_the_entity_and_its_contacts() {
-        let mut entities = BTreeMap::new();
-        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
-        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
-        let mut world = world_with(entities);
-        world.physics2d.settings.ground_y = None;
-        world.step_physics(1.0 / 60.0);
-        assert!(!world.physics2d.contacts.is_empty());
-
-        world.despawn("pig").unwrap();
-        assert!(!world.entities.contains_key("pig"));
-        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
-        assert_eq!(world.despawn("pig").unwrap_err(), "Entity 'pig' does not exist; cannot remove it.");
-    }
-
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn dynamic_body_falls_and_stops_on_ground() {
-        let mut entities = BTreeMap::new();
-        entities.insert("ball".to_string(), entity("ball", 0.0, 3.0, body(RigidBodyType::Dynamic, 0.5)));
-        let mut world = world_with(entities);
-
-        for _ in 0..120 {
-            world.step_physics(1.0 / 60.0);
-        }
-
-        let ball = world.entities.get("ball").unwrap();
-        assert!((ball.transform.y - 0.5).abs() < 0.000_001);
-        assert_eq!(ball.rigidbody.as_ref().unwrap().velocity.y, 0.0);
-    }
-
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn dynamic_body_resolves_against_static_circle() {
-        let mut entities = BTreeMap::new();
-        entities.insert("a".to_string(), entity("a", 0.0, 0.0, body(RigidBodyType::Dynamic, 0.5)));
-        entities.insert("b".to_string(), entity("b", 0.75, 0.0, body(RigidBodyType::Static, 0.5)));
-        let mut world = world_with(entities);
-
-        world.step_physics(0.0);
-
-        let a = world.entities.get("a").unwrap();
-        assert!(a.transform.x < 0.0);
-    }
 
     #[test]
     fn sprite_size_defaults_to_unit_dimensions() {
         let scene: SceneFile = serde_json::from_str(r#"{"entities":[{"id":"player","sprite":{"asset":"asset://player"}}]}"#).unwrap();
 
-        let sprite = scene.entities[0].sprite.as_ref().unwrap();
+        let sprite = scene.entities.get(0).unwrap().sprite.as_ref().unwrap();
         assert_eq!(sprite.size, Vec2 { x: 1.0, y: 1.0 });
     }
 
@@ -460,10 +377,10 @@ mod tests {
             serde_json::from_str(r#"{"entities":[{"id":"player","transform":{"x":2.0,"y":3.0},"sprite":{"asset":"asset://player"}}]}"#)
                 .unwrap();
 
-        assert_eq!(scene.entities[0].transform, Vec2 { x: 2.0, y: 3.0 });
-        assert_eq!(scene.entities[0].rotation, 0.0);
-        assert_eq!(scene.entities[0].scale, Vec2 { x: 1.0, y: 1.0 });
-        assert_eq!(scene.entities[0].sprite.as_ref().unwrap().layer, 0);
+        assert_eq!(scene.entities.get(0).unwrap().transform, Vec2 { x: 2.0, y: 3.0 });
+        assert_eq!(scene.entities.get(0).unwrap().rotation, 0.0);
+        assert_eq!(scene.entities.get(0).unwrap().scale, Vec2 { x: 1.0, y: 1.0 });
+        assert_eq!(scene.entities.get(0).unwrap().sprite.as_ref().unwrap().layer, 0);
 
         let mut world = World::default();
         world.load_scene_data(scene).unwrap();
@@ -509,7 +426,7 @@ mod tests {
             }]
         }))
         .unwrap();
-        assert_eq!(max_layer_scene.entities[0].sprite.as_ref().unwrap().layer, i32::MAX);
+        assert_eq!(max_layer_scene.entities.get(0).unwrap().sprite.as_ref().unwrap().layer, i32::MAX);
         let out_of_range = serde_json::from_value::<SceneFile>(serde_json::json!({
             "entities": [{
                 "id": "invalid",
@@ -579,7 +496,7 @@ mod tests {
                 ..Camera3DData::default()
             })
             .unwrap();
-        world.spawn_effect("asset://spark", Vec2 { x: NOISE, y: NOISE }, Some(1.0 + NOISE), Some(NOISE)).unwrap();
+        world.effects.spawn("asset://spark", Vec2 { x: NOISE, y: NOISE }, Some(1.0 + NOISE), Some(NOISE), 0).unwrap();
         let sound = crate::audio::AudioOptions {
             volume: Some(0.5 + NOISE),
             speed: Some(1.0 + NOISE),
@@ -614,17 +531,17 @@ mod tests {
         entities.insert("player".to_string(), entity("player", 2.0, 3.0, dynamic_body(Vec2::default())));
         let mut world = world_with(entities);
         let original = Transform2DData { position: Vec2 { x: 2.0, y: 3.0 }, rotation: 0.25, scale: Vec2 { x: 1.5, y: 0.75 } };
-        world.set_transform2d("player", original.clone()).unwrap();
+        world.entities.set_transform2d("player", original.clone()).unwrap();
 
         let invalid = Transform2DData { scale: Vec2 { x: 0.0, y: 1.0 }, ..original.clone() };
-        let error = world.set_transform2d("player", invalid).unwrap_err();
+        let error = world.entities.set_transform2d("player", invalid).unwrap_err();
         assert!(error.contains("scale"), "{error}");
-        assert_eq!(world.get_transform2d("player").unwrap(), original);
+        assert_eq!(world.entities.transform2d("player").unwrap(), original);
 
         let invalid = Transform2DData { rotation: f64::NAN, ..original.clone() };
-        let error = world.set_transform2d("player", invalid).unwrap_err();
+        let error = world.entities.set_transform2d("player", invalid).unwrap_err();
         assert!(error.contains("rotation"), "{error}");
-        assert_eq!(world.get_transform2d("player").unwrap(), original);
+        assert_eq!(world.entities.transform2d("player").unwrap(), original);
     }
 
     #[test]
@@ -632,21 +549,21 @@ mod tests {
         let mut entities = BTreeMap::new();
         entities.insert("player".to_string(), entity("player", 2.0, 3.0, dynamic_body(Vec2 { x: 4.0, y: 5.0 })));
         let mut world = world_with(entities);
-        let original_position = world.get_transform2d("player").unwrap().position;
-        let original_velocity = world.get_velocity("player").unwrap();
+        let original_position = world.entities.transform2d("player").unwrap().position;
+        let original_velocity = world.entities.velocity("player").unwrap();
         let original_camera = world.camera.position2d();
 
-        let error = world.set_position("player", Vec2 { x: f64::NAN, y: 0.0 }).unwrap_err();
+        let error = world.entities.set_position("player", Vec2 { x: f64::NAN, y: 0.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
-        assert_eq!(world.get_transform2d("player").unwrap().position, original_position);
+        assert_eq!(world.entities.transform2d("player").unwrap().position, original_position);
 
-        let error = world.set_velocity("player", Vec2 { x: f64::INFINITY, y: 0.0 }).unwrap_err();
+        let error = world.entities.set_velocity("player", Vec2 { x: f64::INFINITY, y: 0.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
-        assert_eq!(world.get_velocity("player").unwrap(), original_velocity);
+        assert_eq!(world.entities.velocity("player").unwrap(), original_velocity);
 
-        let error = world.apply_impulse("player", Vec2 { x: 0.0, y: f64::NEG_INFINITY }).unwrap_err();
+        let error = world.entities.apply_impulse("player", Vec2 { x: 0.0, y: f64::NEG_INFINITY }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
-        assert_eq!(world.get_velocity("player").unwrap(), original_velocity);
+        assert_eq!(world.entities.velocity("player").unwrap(), original_velocity);
 
         let error = world.camera.set_position2d(Vec2 { x: f64::NAN, y: 1.0 }).unwrap_err();
         assert!(error.contains("RUNTIME_VEC2_INVALID"), "{error}");
@@ -690,10 +607,10 @@ mod tests {
 
         assert_eq!(error.code, "SCENE_TRANSFORM2D_INVALID");
         assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
-        assert_eq!(world.physics2d.settings.gravity, Vec2 { x: 0.0, y: -3.0 });
+        assert_eq!(world.physics2d.settings().gravity, Vec2 { x: 0.0, y: -3.0 });
         assert_eq!(world.camera.position2d(), Vec2 { x: 4.0, y: 5.0 });
-        assert!(world.entities.contains_key("player"));
-        assert!(!world.entities.contains_key("bad"));
+        assert!(world.entities.contains("player"));
+        assert!(!world.entities.contains("bad"));
     }
 
     #[test]
@@ -721,49 +638,6 @@ mod tests {
         assert_eq!(world.camera.projection_name(), "perspective");
         assert_eq!(world.camera.perspective().unwrap().fov_degrees, 48.0);
         assert_eq!(world.camera.perspective().unwrap().position.z, 12.0);
-    }
-
-    #[cfg(feature = "physics2d")]
-    #[test]
-    fn visual_transform_does_not_change_physics_position_velocity_or_contacts() {
-        let mut entities = BTreeMap::new();
-        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
-        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
-
-        let mut baseline = world_with(entities.clone());
-        baseline.physics2d.settings.ground_y = Some(0.0);
-        let mut visual_only = world_with(entities);
-        visual_only.physics2d.settings.ground_y = Some(0.0);
-        visual_only.entities.get_mut("bird").unwrap().rotation = 1.25;
-        visual_only.entities.get_mut("bird").unwrap().scale = Vec2 { x: 2.0, y: 0.5 };
-        visual_only.entities.get_mut("pig").unwrap().rotation = -0.75;
-        visual_only.entities.get_mut("pig").unwrap().scale = Vec2 { x: 0.75, y: 1.75 };
-
-        let mut saw_contact = false;
-        let mut saw_ground_contact = false;
-        for frame in 0..120 {
-            baseline.step_physics(1.0 / 60.0);
-            visual_only.step_physics(1.0 / 60.0);
-
-            saw_contact |= !baseline.physics2d.contacts.is_empty();
-            saw_ground_contact |= !baseline.physics2d.ground_contacts.is_empty();
-            assert_eq!(visual_only.physics2d.contacts, baseline.physics2d.contacts, "contacts at frame {frame}");
-            assert_eq!(visual_only.physics2d.ground_contacts, baseline.physics2d.ground_contacts, "ground contacts at frame {frame}");
-            for id in ["bird", "pig"] {
-                let expected = &baseline.entities[id];
-                let actual = &visual_only.entities[id];
-                assert_eq!(actual.transform, expected.transform, "position for {id} at frame {frame}");
-                assert_eq!(
-                    actual.rigidbody.as_ref().unwrap().velocity,
-                    expected.rigidbody.as_ref().unwrap().velocity,
-                    "velocity for {id} at frame {frame}"
-                );
-            }
-        }
-        assert!(saw_contact, "the regression must exercise an entity contact");
-        assert!(saw_ground_contact, "the regression must exercise a ground contact");
-        assert_ne!(visual_only.snapshot().entities["bird"].rotation, baseline.snapshot().entities["bird"].rotation);
-        assert_ne!(visual_only.snapshot().entities["bird"].scale, baseline.snapshot().entities["bird"].scale);
     }
 
     #[test]

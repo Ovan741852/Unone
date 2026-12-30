@@ -1,43 +1,50 @@
 //! Runtime meshes in the world: what a game sets of one, and the budget of all.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
-use super::World;
-use crate::{geometry3d::*, shader::ShaderAttribute, values::Transform3DData};
+use super::ShaderMaterials;
+use crate::{geometry3d::*, values::Transform3DData};
 
-impl World {
-    /// The attributes a material's shader adds to each vertex (none without a shader).
-    fn geometry3d_attributes(&self, material: &Geometry3DMaterial) -> Result<&[ShaderAttribute], String> {
-        Ok(match &material.shader {
-            None => &[][..],
-            Some(shader) => {
-                &self
-                    .shader_materials
-                    .get(shader)
-                    .ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{shader}' is not declared in scene.shader_materials"))?
-                    .attributes
-            }
-        })
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Meshes {
+    meshes: BTreeMap<String, Geometry3D>,
+    /// Contents and packed copies count up together, for the runtime's life.
+    revision: u64,
+}
+
+fn missing(id: &str) -> String {
+    format!("GEOMETRY3D_MISSING: {id}")
+}
+
+fn next(revision: u64) -> Result<u64, String> {
+    Ok(revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?)
+}
+
+impl Meshes {
+    pub(crate) fn all(&self) -> &BTreeMap<String, Geometry3D> {
+        &self.meshes
     }
 
-    /// Bytes per vertex of a mesh drawn with `material`.
-    pub(crate) fn geometry3d_vertex_bytes(&self, material: &Geometry3DMaterial) -> Result<usize, String> {
-        let attributes = self.geometry3d_attributes(material)?;
-        Ok(material.layout(attributes.iter().map(|a| usize::from(a.size)).sum()).0)
+    pub(super) fn clear(&mut self) {
+        self.meshes.clear();
     }
 
-    pub(crate) fn set_geometry3d(&mut self, id: String, content: Geometry3DContent) -> Result<(), String> {
+    /// Adds or replaces a mesh, with the vertex layout its material has in `shaders`.
+    pub(crate) fn set(&mut self, id: String, content: Geometry3DContent, shaders: &ShaderMaterials) -> Result<(), String> {
         validate_id(&id)?;
         // Scene materials are fixed until the next scene, which clears meshes,
         // so the layout resolved here stays valid for the mesh's lifetime.
-        let attributes = self.geometry3d_attributes(&content.material)?;
+        let attributes = shaders.mesh_attributes(&content.material)?;
         // The call is often one shared function, so its line does not say which mesh: the error does.
         content.validate(attributes).map_err(|error| match error.strip_prefix("GEOMETRY3D_INVALID: ") {
             Some(reason) => invalid(format!("mesh \"{id}\": {reason}")),
             None => error,
         })?;
         let attribute_floats = attributes.iter().map(|a| usize::from(a.size)).sum();
-        if let Some(current) = self.geometry3d.get_mut(&id)
+        if let Some(current) = self.meshes.get_mut(&id)
             && content.same_mesh(current)
         {
             // Placement-only change: keep the mesh generation, its levels and its encoding.
@@ -49,17 +56,17 @@ impl World {
             current.batch = None;
             return Ok(());
         }
-        if !self.geometry3d.contains_key(&id) && self.geometry3d.len() >= MAX_GEOMETRY3D_MESHES {
+        if !self.meshes.contains_key(&id) && self.meshes.len() >= MAX_GEOMETRY3D_MESHES {
             return Err("GEOMETRY3D_LIMIT: at most 1024 meshes per world".into());
         }
         let stride = content.material.layout(attribute_floats).0;
-        let others: usize = self.geometry3d.iter().filter(|(key, _)| **key != id).map(|(_, mesh)| mesh.vertex_count()).sum();
+        let others: usize = self.meshes.iter().filter(|(key, _)| **key != id).map(|(_, mesh)| mesh.vertex_count()).sum();
         if others + content.vertices.len() / stride > MAX_WORLD_GEOMETRY3D_VERTICES {
             return Err("GEOMETRY3D_LIMIT: at most 2097152 vertices per world".into());
         }
-        let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
-        self.geometry3d_revision = revision;
-        self.geometry3d.insert(
+        let revision = next(self.revision)?;
+        self.revision = revision;
+        self.meshes.insert(
             id,
             Geometry3D {
                 texture: content.texture,
@@ -81,18 +88,13 @@ impl World {
         Ok(())
     }
 
-    pub(crate) fn set_geometry3d_transform(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
-        self.set_geometry3d_transforms(id, vec![transform], Vec::new())
+    pub(crate) fn set_transform(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
+        self.set_transforms(id, vec![transform], Vec::new())
     }
 
     /// Draws one mesh at every transform, as GPU instances. `colors` is empty (every instance white and opaque) or
     /// holds one tint r, g, b and opacity per transform, each in 0..1.
-    pub(crate) fn set_geometry3d_transforms(
-        &mut self,
-        id: &str,
-        transforms: Vec<Transform3DData>,
-        mut colors: Vec<[f32; 4]>,
-    ) -> Result<(), String> {
+    pub(crate) fn set_transforms(&mut self, id: &str, transforms: Vec<Transform3DData>, mut colors: Vec<[f32; 4]>) -> Result<(), String> {
         if transforms.len() > MAX_GEOMETRY3D_INSTANCES {
             return Err("GEOMETRY3D_LIMIT: at most 4096 transforms per mesh".into());
         }
@@ -108,7 +110,7 @@ impl World {
         if colors.iter().all(|c| *c == [1.0; 4]) {
             colors.clear();
         }
-        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        let mesh = self.meshes.get_mut(id).ok_or_else(|| missing(id))?;
         mesh.transforms = transforms;
         mesh.colors = colors;
         mesh.instances = None;
@@ -117,7 +119,7 @@ impl World {
 
     /// Draws one mesh once per packed record of `GEOMETRY3D_INSTANCE_BYTES`, as GPU instances, in place of its
     /// transforms. Identical bytes keep the revision, so hosts reread nothing.
-    pub(crate) fn set_geometry3d_instances(&mut self, id: &str, bytes: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn set_instances(&mut self, id: &str, bytes: Vec<u8>) -> Result<(), String> {
         if !bytes.len().is_multiple_of(GEOMETRY3D_INSTANCE_BYTES) {
             return Err(invalid(format!("instances need whole {GEOMETRY3D_INSTANCE_BYTES}-byte records, got {} bytes", bytes.len())));
         }
@@ -125,7 +127,7 @@ impl World {
         if count > MAX_GEOMETRY3D_INSTANCES {
             return Err("GEOMETRY3D_LIMIT: at most 4096 instances per mesh".into());
         }
-        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        let mesh = self.meshes.get_mut(id).ok_or_else(|| missing(id))?;
         validate_instances(&bytes).map_err(|error| match error.strip_prefix("GEOMETRY3D_INVALID: ") {
             Some(reason) => invalid(format!("mesh \"{id}\": {reason}")),
             None => error,
@@ -135,32 +137,32 @@ impl World {
         if mesh.instances.as_ref().is_some_and(|current| *current.bytes == *bytes) {
             return Ok(());
         }
-        let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
-        self.geometry3d_revision = revision;
+        let revision = next(self.revision)?;
+        self.revision = revision;
         mesh.instances = Some(Geometry3DInstances { count, bytes: bytes.into(), revision, encoded: Arc::new(OnceLock::new()) });
         Ok(())
     }
 
-    pub(crate) fn set_geometry3d_visible(&mut self, id: &str, visible: bool) -> Result<(), String> {
-        self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.visible = visible;
+    pub(crate) fn set_visible(&mut self, id: &str, visible: bool) -> Result<(), String> {
+        self.meshes.get_mut(id).ok_or_else(|| missing(id))?.visible = visible;
         Ok(())
     }
 
     /// Says where the mesh's copies stay, so that hosts need not draw those out of sight; `None` takes it back.
-    pub(crate) fn set_geometry3d_bounds(&mut self, id: &str, bounds: Option<Geometry3DBounds>) -> Result<(), String> {
+    pub(crate) fn set_bounds(&mut self, id: &str, bounds: Option<Geometry3DBounds>) -> Result<(), String> {
         if let Some(Geometry3DBounds::Ball { center, radius }) = bounds {
             let far = |v: f32| !(-MAX_COORDINATE..=MAX_COORDINATE).contains(&v);
             if center.into_iter().any(far) || far(radius) || radius < 0. {
                 return Err(invalid("bounds need a center within +/-1000000 and a radius in 0..1000000"));
             }
         }
-        self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?.bounds = bounds;
+        self.meshes.get_mut(id).ok_or_else(|| missing(id))?.bounds = bounds;
         Ok(())
     }
 
     /// Draws the mesh with the others of `batch` that look as it does, as one mesh; `None` draws it by itself again.
-    pub(crate) fn set_geometry3d_batch(&mut self, id: &str, batch: Option<String>) -> Result<(), String> {
-        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+    pub(crate) fn set_batch(&mut self, id: &str, batch: Option<String>, shaders: &ShaderMaterials) -> Result<(), String> {
+        let mesh = self.meshes.get_mut(id).ok_or_else(|| missing(id))?;
         if let Some(batch) = &batch {
             validate_id(batch).map_err(|_| invalid("a batch's name must contain 1..128 UTF-8 bytes"))?;
             // What a joined mesh has not: a mesh of its own around each anchor, and numbered copies.
@@ -168,7 +170,7 @@ impl World {
             if mesh.material.billboard == Geometry3DBillboard::Screen {
                 return refused("it is a screen billboard");
             }
-            let shader = mesh.material.shader.as_ref().and_then(|shader| self.shader_materials.get(shader));
+            let shader = mesh.material.shader.as_ref().and_then(|shader| shaders.get(shader));
             if shader.and_then(|shader| shader.vertex.as_ref()).is_some_and(|vertex| vertex.contains("unone_copy")) {
                 return refused("its material's vertex stage reads unone_copy, the number of a copy");
             }
@@ -179,11 +181,11 @@ impl World {
 
     /// Gives a mesh simpler versions of itself, as indices into its own vertices, each with fewer triangles and for
     /// smaller copies than the one before; none takes them back.
-    pub(crate) fn set_geometry3d_levels(&mut self, id: &str, levels: Vec<(Vec<u8>, f32)>) -> Result<(), String> {
+    pub(crate) fn set_levels(&mut self, id: &str, levels: Vec<(Vec<u8>, f32)>) -> Result<(), String> {
         if levels.len() > MAX_GEOMETRY3D_LEVELS {
             return Err(format!("GEOMETRY3D_LIMIT: at most {MAX_GEOMETRY3D_LEVELS} levels per mesh"));
         }
-        let mesh = self.geometry3d.get_mut(id).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))?;
+        let mesh = self.meshes.get_mut(id).ok_or_else(|| missing(id))?;
         let (vertex_count, full) = (mesh.vertex_count(), mesh.index_count());
         let (mut finer, mut larger) = (full, f32::INFINITY);
         for (at, (indices, size)) in levels.iter().enumerate() {
@@ -214,14 +216,14 @@ impl World {
         if mesh.levels == levels && *mesh.indices == *indices {
             return Ok(());
         }
-        let revision = self.geometry3d_revision.checked_add(1).ok_or("GEOMETRY3D_REVISION_LIMIT")?;
-        self.geometry3d_revision = revision;
+        let revision = next(self.revision)?;
+        self.revision = revision;
         (mesh.indices, mesh.levels, mesh.revision, mesh.encoded) = (indices.into(), levels, revision, Arc::new(OnceLock::new()));
         Ok(())
     }
 
-    pub(crate) fn remove_geometry3d(&mut self, id: &str) -> Result<(), String> {
-        self.geometry3d.remove(id).map(|_| ()).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))
+    pub(crate) fn remove(&mut self, id: &str) -> Result<(), String> {
+        self.meshes.remove(id).map(|_| ()).ok_or_else(|| format!("GEOMETRY3D_MISSING: {id}"))
     }
 }
 
@@ -254,15 +256,15 @@ mod tests {
     }
     #[test]
     fn packed_instances_replace_transforms_keep_their_revision_while_unchanged_and_refuse_bad_values() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let (vertices, indices) = quad();
-        world.set_geometry3d("blade".into(), content(vertices, indices)).unwrap();
-        let mesh_revision = world.geometry3d["blade"].revision;
+        world.set_mesh("blade".into(), content(vertices, indices)).unwrap();
+        let mesh_revision = world.meshes.meshes["blade"].revision;
         // A sheared, mirrored copy and a faded one.
         let sheared = [2., 0., 0., 0.5, -1., 0., 0., 0., 1., 3., 0., 0., 1., 1., 1., 1.];
         let faded = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0.8, 0.3, 0.5];
-        world.set_geometry3d_instances("blade", records(&[sheared, faded])).unwrap();
-        let mesh = &world.geometry3d["blade"];
+        world.meshes.set_instances("blade", records(&[sheared, faded])).unwrap();
+        let mesh = &world.meshes.meshes["blade"];
         let first = mesh.instances.clone().unwrap();
         assert_eq!((first.count, mesh.revision, mesh.transforms.len()), (2, mesh_revision, 0));
         let snapshot = world.snapshot();
@@ -272,73 +274,73 @@ mod tests {
             "format": GEOMETRY3D_INSTANCE_FORMAT, "count": 2, "revision": first.revision})
         );
         assert_eq!(serde_json::to_value(&snapshot.geometry3d_placements["blade"]).unwrap()["transforms"], serde_json::json!([]));
-        world.set_geometry3d_instances("blade", records(&[sheared, faded])).unwrap();
-        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().revision, first.revision, "same bytes, same revision");
-        world.set_geometry3d_instances("blade", records(&[faded])).unwrap();
-        assert!(world.geometry3d["blade"].instances.as_ref().unwrap().revision > first.revision);
-        world.set_geometry3d_instances("blade", Vec::new()).unwrap();
-        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().count, 0, "zero copies draw nothing");
+        world.meshes.set_instances("blade", records(&[sheared, faded])).unwrap();
+        assert_eq!(world.meshes.meshes["blade"].instances.as_ref().unwrap().revision, first.revision, "same bytes, same revision");
+        world.meshes.set_instances("blade", records(&[faded])).unwrap();
+        assert!(world.meshes.meshes["blade"].instances.as_ref().unwrap().revision > first.revision);
+        world.meshes.set_instances("blade", Vec::new()).unwrap();
+        assert_eq!(world.meshes.meshes["blade"].instances.as_ref().unwrap().count, 0, "zero copies draw nothing");
         // Each refusal names the mesh, the copy and the field, and leaves the copies as they were.
         let mut bad = faded;
         bad[4] = f32::NAN;
-        let error = world.set_geometry3d_instances("blade", records(&[sheared, bad])).unwrap_err();
+        let error = world.meshes.set_instances("blade", records(&[sheared, bad])).unwrap_err();
         assert!(error.contains("mesh \"blade\": instance 1 (bytes 64..128): y axis.y is NaN"), "{error}");
         bad = faded;
         bad[15] = 1.5;
-        let error = world.set_geometry3d_instances("blade", records(&[bad])).unwrap_err();
+        let error = world.meshes.set_instances("blade", records(&[bad])).unwrap_err();
         assert!(error.contains("color.a is 1.5; it must be in 0..1"), "{error}");
-        assert!(world.set_geometry3d_instances("blade", vec![0; 63]).unwrap_err().contains("whole 64-byte records"));
-        assert!(world.set_geometry3d_instances("blade", vec![0; 64 * 4097]).unwrap_err().starts_with("GEOMETRY3D_LIMIT"));
-        assert!(world.set_geometry3d_instances("missing", records(&[faded])).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
-        assert_eq!(world.geometry3d["blade"].instances.as_ref().unwrap().count, 0);
+        assert!(world.meshes.set_instances("blade", vec![0; 63]).unwrap_err().contains("whole 64-byte records"));
+        assert!(world.meshes.set_instances("blade", vec![0; 64 * 4097]).unwrap_err().starts_with("GEOMETRY3D_LIMIT"));
+        assert!(world.meshes.set_instances("missing", records(&[faded])).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        assert_eq!(world.meshes.meshes["blade"].instances.as_ref().unwrap().count, 0);
         // Transforms replace the copies, and the copies replace transforms.
-        world.set_geometry3d_transforms("blade", vec![Transform3DData::default()], Vec::new()).unwrap();
-        assert!(world.geometry3d["blade"].instances.is_none());
+        world.meshes.set_transforms("blade", vec![Transform3DData::default()], Vec::new()).unwrap();
+        assert!(world.meshes.meshes["blade"].instances.is_none());
         assert!(world.snapshot().geometry3d_instances.is_empty());
-        world.set_geometry3d_instances("blade", records(&[sheared])).unwrap();
-        assert!(world.geometry3d["blade"].transforms.is_empty());
+        world.meshes.set_instances("blade", records(&[sheared])).unwrap();
+        assert!(world.meshes.meshes["blade"].transforms.is_empty());
     }
     #[test]
     fn bounds_travel_with_the_placement_and_go_with_the_next_set() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let (vertices, indices) = quad();
-        world.set_geometry3d("tree".into(), content(vertices.clone(), indices.clone())).unwrap();
-        let revision = world.geometry3d["tree"].revision;
-        let published = |world: &World| serde_json::to_value(&world.snapshot().geometry3d_placements["tree"]).unwrap();
+        world.set_mesh("tree".into(), content(vertices.clone(), indices.clone())).unwrap();
+        let revision = world.meshes.meshes["tree"].revision;
+        let published = |world: &crate::world::World| serde_json::to_value(&world.snapshot().geometry3d_placements["tree"]).unwrap();
         assert_eq!(published(&world).get("bounds"), None, "a mesh without bounds publishes what it did before");
-        world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Vertices)).unwrap();
+        world.meshes.set_bounds("tree", Some(Geometry3DBounds::Vertices)).unwrap();
         assert_eq!(published(&world)["bounds"], "vertices");
-        world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Ball { center: [0., 1., 0.], radius: 2.5 })).unwrap();
+        world.meshes.set_bounds("tree", Some(Geometry3DBounds::Ball { center: [0., 1., 0.], radius: 2.5 })).unwrap();
         assert_eq!(published(&world)["bounds"], serde_json::json!({"ball": {"center": [0., 1., 0.], "radius": 2.5}}));
-        assert_eq!(world.geometry3d["tree"].revision, revision);
+        assert_eq!(world.meshes.meshes["tree"].revision, revision);
         for (center, radius) in [([0.; 3], -1.), ([0.; 3], f32::NAN), ([f32::INFINITY, 0., 0.], 1.)] {
-            assert!(world.set_geometry3d_bounds("tree", Some(Geometry3DBounds::Ball { center, radius })).unwrap_err().contains("bounds"));
+            assert!(world.meshes.set_bounds("tree", Some(Geometry3DBounds::Ball { center, radius })).unwrap_err().contains("bounds"));
         }
-        assert!(world.set_geometry3d_bounds("missing", None).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
-        world.set_geometry3d("tree".into(), content(vertices, indices)).unwrap();
-        assert_eq!(world.geometry3d["tree"].bounds, None, "new content may reach elsewhere");
+        assert!(world.meshes.set_bounds("missing", None).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.set_mesh("tree".into(), content(vertices, indices)).unwrap();
+        assert_eq!(world.meshes.meshes["tree"].bounds, None, "new content may reach elsewhere");
     }
     #[test]
     fn levels_belong_to_the_content_and_follow_its_indices() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let (vertices, indices) = quad();
         let bytes = |indices: &[u32]| -> Vec<u8> { indices.iter().flat_map(|i| i.to_le_bytes()).collect() };
-        world.set_geometry3d("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
-        let published = |world: &World| serde_json::to_value(&world.snapshot().geometry3d["rock"]).unwrap();
+        world.set_mesh("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
+        let published = |world: &crate::world::World| serde_json::to_value(&world.snapshot().geometry3d["rock"]).unwrap();
         assert_eq!(published(&world).get("levels"), None, "a mesh without levels publishes what it did before");
-        let first = world.geometry3d["rock"].revision;
-        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
-        let mesh = world.geometry3d["rock"].clone();
+        let first = world.meshes.meshes["rock"].revision;
+        world.meshes.set_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        let mesh = world.meshes.meshes["rock"].clone();
         assert!(mesh.revision > first);
         assert_eq!((mesh.index_count(), mesh.index_ranges().collect::<Vec<_>>()), (6, vec![0..6, 6..9]));
         assert_eq!(*mesh.indices, bytes(&[0, 2, 1, 1, 2, 3, 0, 2, 3])[..]);
         assert_eq!(published(&world)["index_count"], 6);
         assert_eq!(published(&world)["levels"], serde_json::json!([{"index_count": 3, "size": 0.25}]));
         // The same again changes nothing, and neither does the same content.
-        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
-        world.set_geometry3d("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
-        assert_eq!((world.geometry3d["rock"].revision, world.geometry3d["rock"].levels.len()), (mesh.revision, 1));
-        let refused = |world: &mut World, levels| world.set_geometry3d_levels("rock", levels).unwrap_err();
+        world.meshes.set_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        world.set_mesh("rock".into(), content(vertices.clone(), indices.clone())).unwrap();
+        assert_eq!((world.meshes.meshes["rock"].revision, world.meshes.meshes["rock"].levels.len()), (mesh.revision, 1));
+        let refused = |world: &mut crate::world::World, levels| world.meshes.set_levels("rock", levels).unwrap_err();
         assert!(refused(&mut world, vec![(bytes(&[0, 2, 4]), 0.25)]).contains("mesh \"rock\": level 1 names vertex 4"));
         assert!(refused(&mut world, vec![(indices.clone(), 0.25)]).contains("fewer than the 2 before it"));
         assert!(refused(&mut world, vec![(bytes(&[0, 2]), 0.25)]).contains("8 index bytes"));
@@ -346,26 +348,26 @@ mod tests {
             assert!(refused(&mut world, vec![(bytes(&[0, 2, 3]), size)]).contains("above 0"));
         }
         assert!(refused(&mut world, vec![(bytes(&[0, 2, 3]), 0.25); 4]).starts_with("GEOMETRY3D_LIMIT"));
-        assert_eq!(world.geometry3d["rock"].revision, mesh.revision, "a refusal leaves the mesh as it was");
-        assert!(world.set_geometry3d_levels("missing", Vec::new()).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
-        world.set_geometry3d_levels("rock", Vec::new()).unwrap();
-        assert_eq!((&*world.geometry3d["rock"].indices, world.geometry3d["rock"].levels.len()), (&indices[..], 0));
-        world.set_geometry3d_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
-        world.set_geometry3d("rock".into(), content(vertices, bytes(&[0, 2, 1]))).unwrap();
-        assert!(world.geometry3d["rock"].levels.is_empty(), "other content has no levels yet");
+        assert_eq!(world.meshes.meshes["rock"].revision, mesh.revision, "a refusal leaves the mesh as it was");
+        assert!(world.meshes.set_levels("missing", Vec::new()).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.meshes.set_levels("rock", Vec::new()).unwrap();
+        assert_eq!((&*world.meshes.meshes["rock"].indices, world.meshes.meshes["rock"].levels.len()), (&indices[..], 0));
+        world.meshes.set_levels("rock", vec![(bytes(&[0, 2, 3]), 0.25)]).unwrap();
+        world.set_mesh("rock".into(), content(vertices, bytes(&[0, 2, 1]))).unwrap();
+        assert!(world.meshes.meshes["rock"].levels.is_empty(), "other content has no levels yet");
     }
     #[test]
     fn placement_changes_keep_the_mesh_generation_and_content_changes_advance_it() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let (vertices, indices) = quad();
-        world.set_geometry3d("ground".into(), content(vertices.clone(), indices.clone())).unwrap();
-        let first = world.geometry3d["ground"].clone();
+        world.set_mesh("ground".into(), content(vertices.clone(), indices.clone())).unwrap();
+        let first = world.meshes.meshes["ground"].clone();
         let mut moved = content(vertices.clone(), indices.clone());
         moved.transform.position.x = 5.;
-        world.set_geometry3d("ground".into(), moved).unwrap();
-        assert_eq!(world.geometry3d["ground"].revision, first.revision);
-        assert!(Arc::ptr_eq(&world.geometry3d["ground"].vertices, &first.vertices));
-        assert_eq!(world.geometry3d["ground"].transforms[0].position.x, 5.);
+        world.set_mesh("ground".into(), moved).unwrap();
+        assert_eq!(world.meshes.meshes["ground"].revision, first.revision);
+        assert!(Arc::ptr_eq(&world.meshes.meshes["ground"].vertices, &first.vertices));
+        assert_eq!(world.meshes.meshes["ground"].transforms[0].position.x, 5.);
         let tiles: Vec<_> = (0..9)
             .map(|i| {
                 let mut t = Transform3DData::default();
@@ -373,25 +375,23 @@ mod tests {
                 t
             })
             .collect();
-        world.set_geometry3d_transforms("ground", tiles, Vec::new()).unwrap();
-        assert_eq!((world.geometry3d["ground"].transforms.len(), world.geometry3d["ground"].revision), (9, first.revision));
-        assert!(
-            world.set_geometry3d_transforms("ground", vec![Transform3DData::default(); MAX_GEOMETRY3D_INSTANCES + 1], Vec::new()).is_err()
-        );
+        world.meshes.set_transforms("ground", tiles, Vec::new()).unwrap();
+        assert_eq!((world.meshes.meshes["ground"].transforms.len(), world.meshes.meshes["ground"].revision), (9, first.revision));
+        assert!(world.meshes.set_transforms("ground", vec![Transform3DData::default(); MAX_GEOMETRY3D_INSTANCES + 1], Vec::new()).is_err());
         let mut changed = vertices.clone();
         changed[0..4].copy_from_slice(&2f32.to_le_bytes());
-        world.set_geometry3d("ground".into(), content(changed, indices)).unwrap();
-        assert_eq!(world.geometry3d["ground"].revision, first.revision + 1);
-        let json = serde_json::to_value(&world.geometry3d["ground"]).unwrap();
+        world.set_mesh("ground".into(), content(changed, indices)).unwrap();
+        assert_eq!(world.meshes.meshes["ground"].revision, first.revision + 1);
+        let json = serde_json::to_value(&world.meshes.meshes["ground"]).unwrap();
         assert_eq!(json["vertex_count"], 4);
         assert_eq!(json["revision"], first.revision + 1);
         assert!(json.get("vertices").is_none() && json.get("indices").is_none(), "canonical meshes carry no bytes");
-        let [encoded, _] = world.geometry3d["ground"].encoded();
+        let [encoded, _] = world.meshes.meshes["ground"].encoded();
         assert_eq!(base64::engine::general_purpose::STANDARD.decode(encoded).unwrap().len(), 4 * GEOMETRY3D_VERTEX_BYTES);
     }
     #[test]
     fn screen_billboards_use_their_own_vertex_layout() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let mut vertices = Vec::new();
         for (ox, oy) in [(-8f32, -16f32), (8., -16.), (-8., 0.), (8., 0.)] {
             for n in [1f32, 2., 3., ox, oy, 0., 0., 1., 1., 1., 1.] {
@@ -402,20 +402,20 @@ mod tests {
         let mut sprite = content(vertices.clone(), indices.clone());
         sprite.material.billboard = Geometry3DBillboard::Screen;
         sprite.material.depth_bias = 0.5;
-        world.set_geometry3d("person".into(), sprite.clone()).unwrap();
-        let json = serde_json::to_value(&world.geometry3d["person"]).unwrap();
+        world.set_mesh("person".into(), sprite.clone()).unwrap();
+        let json = serde_json::to_value(&world.meshes.meshes["person"]).unwrap();
         assert_eq!((json["format"].as_str().unwrap(), json["vertex_count"].as_u64().unwrap()), (GEOMETRY3D_BILLBOARD_FORMAT, 4));
         // The same bytes are not a whole number of plain 36-byte vertices.
-        assert!(world.set_geometry3d("plain".into(), content(vertices.clone(), indices.clone())).is_err());
+        assert!(world.set_mesh("plain".into(), content(vertices.clone(), indices.clone())).is_err());
         let mut far = vertices.clone();
         far[12..16].copy_from_slice(&1e6f32.to_le_bytes());
         sprite.vertices = far;
-        assert!(world.set_geometry3d("person".into(), sprite).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
+        assert!(world.set_mesh("person".into(), sprite).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
     }
     #[test]
     fn shader_meshes_take_the_vertex_layout_their_material_declares() {
         use crate::shader::{ShaderAttribute, ShaderMaterialDefinition};
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         // Two declared attributes, cell (3 floats) and corner (1), follow the color.
         let mut vertices = Vec::new();
         for (x, z) in [(0f32, 0f32), (1., 0.), (0., 1.)] {
@@ -426,7 +426,7 @@ mod tests {
         let indices: Vec<u8> = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
         let mut mesh = content(vertices.clone(), indices.clone());
         mesh.material.shader = Some("exact".into());
-        assert!(world.set_geometry3d("land".into(), mesh.clone()).unwrap_err().starts_with("SHADER_MATERIAL_UNKNOWN"));
+        assert!(world.set_mesh("land".into(), mesh.clone()).unwrap_err().starts_with("SHADER_MATERIAL_UNKNOWN"));
         let exact = ShaderMaterialDefinition {
             fragment: "vec4 unoneShade(vec2 uv, vec4 color) { return color; }".into(),
             vertex: Some("vec4 unoneVertex(vec3 position, mat4 model) { return vec4(cell.xy, corner, 1.0); }".into()),
@@ -436,9 +436,9 @@ mod tests {
             samplers: Default::default(),
         };
         exact.validate().unwrap();
-        crate::Shared::make_mut(&mut world.shader_materials).insert("exact".into(), exact.clone());
-        world.set_geometry3d("land".into(), mesh.clone()).unwrap();
-        let json = serde_json::to_value(&world.geometry3d["land"]).unwrap();
+        world.shader_materials.declare("exact", exact.clone());
+        world.set_mesh("land".into(), mesh.clone()).unwrap();
+        let json = serde_json::to_value(&world.meshes.meshes["land"]).unwrap();
         assert_eq!((json["format"].as_str().unwrap(), json["vertex_count"].as_u64().unwrap()), (GEOMETRY3D_ATTRIBUTE_FORMAT, 3));
         assert_eq!(json["material"]["shader"].as_str(), Some("exact"));
         assert!(
@@ -449,16 +449,15 @@ mod tests {
         nan[48..52].copy_from_slice(&f32::NAN.to_le_bytes());
         let mut bad = mesh.clone();
         bad.vertices = nan;
-        assert!(world.set_geometry3d("land".into(), bad).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
+        assert!(world.set_mesh("land".into(), bad).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         // A material without attributes reads plain 36-byte vertices, so these do not fit.
-        crate::Shared::make_mut(&mut world.shader_materials)
-            .insert("plain".into(), ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
+        world.shader_materials.declare("plain", ShaderMaterialDefinition { attributes: vec![], ..exact.clone() });
         let mut plain = mesh.clone();
         plain.material.shader = Some("plain".into());
-        assert!(world.set_geometry3d("other".into(), plain).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
+        assert!(world.set_mesh("other".into(), plain).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         let mut billboard = mesh;
         billboard.material.billboard = Geometry3DBillboard::Screen;
-        assert!(world.set_geometry3d("other".into(), billboard).unwrap_err().contains("billboards"));
+        assert!(world.set_mesh("other".into(), billboard).unwrap_err().contains("billboards"));
         // Two attribute floats make 44-byte vertices, the billboard size: the
         // material, not the size, decides that field 3 is an attribute.
         let mut wide = Vec::new();
@@ -467,14 +466,13 @@ mod tests {
                 wide.extend_from_slice(&n.to_le_bytes());
             }
         }
-        crate::Shared::make_mut(&mut world.shader_materials).insert(
-            "pair".into(),
-            ShaderMaterialDefinition { attributes: vec![ShaderAttribute { name: "cell".into(), size: 2 }], ..exact },
-        );
+        world
+            .shader_materials
+            .declare("pair", ShaderMaterialDefinition { attributes: vec![ShaderAttribute { name: "cell".into(), size: 2 }], ..exact });
         let mut pair = content(wide, indices);
         pair.material.shader = Some("pair".into());
-        world.set_geometry3d("pair".into(), pair).unwrap();
-        assert_eq!(world.geometry3d["pair"].vertex_count(), 3);
+        world.set_mesh("pair".into(), pair).unwrap();
+        assert_eq!(world.meshes.meshes["pair"].vertex_count(), 3);
     }
     #[test]
     fn an_invalid_mesh_names_the_vertex_field_and_value() {
@@ -509,7 +507,7 @@ mod tests {
         let (vertices, indices) = quad();
         let mut mesh = content(vertices, indices);
         put(&mut mesh, 5, -1.);
-        let named = World::default().set_geometry3d("ring".into(), mesh).unwrap_err();
+        let named = crate::world::World::default().set_mesh("ring".into(), mesh).unwrap_err();
         assert_eq!(named, "GEOMETRY3D_INVALID: mesh \"ring\": vertex 0 color.r is -1; it must be within 0..1. Vertices count from 0");
         assert!(
             error(&|mesh| put(mesh, 18 + 2, f32::NAN), &[]).contains("vertex 2 position.z is NaN; it must be within -1000000..1000000.")
@@ -560,9 +558,9 @@ mod tests {
     }
     #[test]
     fn invalid_content_never_replaces_the_current_mesh() {
-        let mut world = World::default();
+        let mut world = crate::world::World::default();
         let (vertices, indices) = quad();
-        world.set_geometry3d("ground".into(), content(vertices.clone(), indices.clone())).unwrap();
+        world.set_mesh("ground".into(), content(vertices.clone(), indices.clone())).unwrap();
         let mut nan = vertices.clone();
         nan[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
         let mut color = vertices.clone();
@@ -576,15 +574,15 @@ mod tests {
             (vertices[..35].to_vec(), indices.clone()),
             (vertices.clone(), indices[..8].to_vec()),
         ] {
-            assert!(world.set_geometry3d("ground".into(), content(v, i)).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
+            assert!(world.set_mesh("ground".into(), content(v, i)).unwrap_err().starts_with("GEOMETRY3D_INVALID"));
         }
-        assert_eq!(world.geometry3d["ground"].revision, 1);
+        assert_eq!(world.meshes.meshes["ground"].revision, 1);
         let mut bad = Transform3DData::default();
         bad.scale.x = -1.;
-        assert!(world.set_geometry3d_transform("ground", bad).is_err());
-        assert!(world.set_geometry3d_visible("missing", false).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
-        world.remove_geometry3d("ground").unwrap();
-        world.set_geometry3d("ground".into(), content(vertices, indices)).unwrap();
-        assert_eq!(world.geometry3d["ground"].revision, 2, "a recreated mesh never reuses a revision");
+        assert!(world.meshes.set_transform("ground", bad).is_err());
+        assert!(world.meshes.set_visible("missing", false).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.meshes.remove("ground").unwrap();
+        world.set_mesh("ground".into(), content(vertices, indices)).unwrap();
+        assert_eq!(world.meshes.meshes["ground"].revision, 2, "a recreated mesh never reuses a revision");
     }
 }

@@ -76,15 +76,38 @@ impl Instance {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ParticleWorld {
     /// Shared with every WorldSnapshot rather than copied into it: it changes only when a scene loads or a developer
-    /// patch edits it (through Shared::make_mut), so its kept JSON is written again while nothing changes it.
-    pub definitions: crate::Shared<BTreeMap<String, ParticleDefinition>>,
+    /// patch edits it (`define`), so its kept JSON is written again while nothing changes it.
+    definitions: crate::Shared<BTreeMap<String, ParticleDefinition>>,
     /// What the project declares, or the engine's defaults.
-    pub limits: ParticleLimits,
+    limits: ParticleLimits,
     pub(super) live: BTreeMap<String, Instance>,
     next: u64,
 }
 
 impl ParticleWorld {
+    pub fn definitions(&self) -> &crate::Shared<BTreeMap<String, ParticleDefinition>> {
+        &self.definitions
+    }
+
+    /// A scene's effects; what plays goes on with the definition it started with.
+    pub fn set_definitions(&mut self, definitions: BTreeMap<String, ParticleDefinition>) {
+        self.definitions = crate::Shared::new(definitions);
+    }
+
+    /// Adds or replaces one effect, checked like a scene's.
+    pub fn define(&mut self, effect: &str, definition: &ParticleDefinition) -> Result<(), String> {
+        definition.validate()?;
+        if effect.trim().is_empty() {
+            return Err("Particle ID must not be blank".into());
+        }
+        crate::Shared::make_mut(&mut self.definitions).insert(effect.to_string(), definition.clone());
+        Ok(())
+    }
+
+    pub fn set_limits(&mut self, limits: ParticleLimits) {
+        self.limits = limits;
+    }
+
     fn reserved_particles(&self) -> u64 {
         self.live.values().map(Instance::reserved_particles).sum()
     }

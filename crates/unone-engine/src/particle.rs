@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn batch_origins_are_bounded_atomic_and_share_a_handle() {
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
+        world.define("spark", &definition()).unwrap();
         let h = world.play_batch("spark", vec![Vec3::default(), Vec3 { x: 10., y: 0., z: 0. }], 42, 0, ParticlePlay::default()).unwrap();
         let a = world.snapshot(1, false);
         let b = world.snapshot(1, false);
@@ -754,7 +754,7 @@ mod tests {
             e.color_start = [1.0, 0.8, 0.5, 0.6];
             e.color_end = e.color_start;
         });
-        crate::Shared::make_mut(&mut world.definitions).insert("gem".into(), colored);
+        world.define("gem", &colored).unwrap();
         let tint = |tint| ParticlePlay { tint, ..ParticlePlay::default() };
         let plain = world.play("gem", Vec3::default(), 1, 0, 1.0).unwrap();
         let red = world.play_with("gem", Vec3::default(), 1, 0, tint([1.0, 0.25, 0.0])).unwrap();
@@ -780,11 +780,10 @@ mod tests {
         let glow = ParticleEmitter { id: "glow".into(), count: 1, ..d.emitters[0].clone() };
         d.emitters.push(glow);
         let mut world = ParticleWorld::default();
-        let defs = crate::Shared::make_mut(&mut world.definitions);
-        defs.insert("world".into(), d.clone());
+        world.define("world", &d.clone()).unwrap();
         d.layer = ParticleLayer::Overlay;
         assert_eq!(serde_json::to_value(&d).unwrap()["layer"], "overlay");
-        defs.insert("over".into(), d);
+        world.define("over", &d).unwrap();
         let origins = vec![Vec3::default(), Vec3 { x: 5.0, y: 0.0, z: 0.0 }];
         world.play_batch("over", origins, 1, 0, ParticlePlay::default()).unwrap();
         for _ in 0..9 {
@@ -897,7 +896,7 @@ mod tests {
         e.velocity_max = Vec3::default();
         e.gravity = Vec3::default();
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("trail".into(), d);
+        world.define("trail", &d).unwrap();
         let h = world.play("trail", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
         let samples = world.snapshot(1, false);
@@ -929,7 +928,7 @@ mod tests {
         e.space = ParticleSpace::Local;
         assert_eq!(serde_json::to_value(&*e).unwrap()["space"], "local");
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("glow".into(), d);
+        world.define("glow", &d).unwrap();
         let h = world.play("glow", Vec3::default(), 42, 0, 1.0).unwrap();
         assert!(world.move_to(&h, Vec3 { x: 5., y: 0., z: 0. }, 1).unwrap());
         let samples = world.snapshot(1, false);
@@ -954,10 +953,9 @@ mod tests {
         let mut aligned = d.clone();
         aligned.emitters[0].align_to_velocity = true;
         let mut world = ParticleWorld::default();
-        let defs = crate::Shared::make_mut(&mut world.definitions);
-        defs.insert("dart".into(), d);
-        defs.insert("drop".into(), dropping);
-        defs.insert("aligned".into(), aligned);
+        world.define("dart", &d).unwrap();
+        world.define("drop", &dropping).unwrap();
+        world.define("aligned", &aligned).unwrap();
         let quarter = std::f64::consts::FRAC_PI_2;
         let straight = world.play("dart", Vec3::default(), 3, 0, 1.0).unwrap();
         let up = world.play_with("dart", Vec3::default(), 3, 0, turned(quarter)).unwrap();
@@ -988,7 +986,7 @@ mod tests {
     #[test]
     fn stop_and_expiry_release_world_budget() {
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), definition());
+        world.define("spark", &definition()).unwrap();
         let id = world.play("spark", Vec3::default(), 1, 0, 1.0).unwrap();
         assert!(!world.snapshot(0, false).is_empty());
         assert!(world.stop(&id));
@@ -1005,8 +1003,8 @@ mod tests {
         let spark = definition();
         let size = spark.capacity() as u32;
         let mut world = ParticleWorld::default();
-        world.limits = limits(2, size * 8);
-        crate::Shared::make_mut(&mut world.definitions).insert("spark".into(), spark);
+        world.set_limits(limits(2, size * 8));
+        world.define("spark", &spark).unwrap();
         let origins = |count: u32| vec![Vec3::default(); count as usize];
         let error = world.play_batch("spark", origins(9), 1, 0, ParticlePlay::default()).unwrap_err();
         assert!(error.contains("PARTICLE_CAPACITY") && error.contains("particles.max_particles"), "{error}");
@@ -1037,7 +1035,8 @@ mod tests {
         let mut looping = ParticleDefinition { looping: true, ..uneven.clone() };
         looping.emitters[0].count = 2;
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).extend([("uneven".to_string(), uneven), ("looping".to_string(), looping)]);
+        world.define("uneven", &uneven).unwrap();
+        world.define("looping", &looping).unwrap();
         let finished = world.play("uneven", Vec3::default(), 7, 0, 1.0).unwrap();
         let aura = world.play("looping", Vec3::default(), 11, 3, 1.0).unwrap();
         world.play_batch("uneven", vec![Vec3::default(); 5], u64::MAX - 1, 2, turned(0.5)).unwrap();
@@ -1095,7 +1094,7 @@ mod tests {
             e.size_end = 3.0;
         });
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("puff".into(), d);
+        world.define("puff", &d).unwrap();
         let origin = Vec3 { x: 10.0, y: 0.0, z: 0.0 };
         let a = world.play("puff", origin, 4, 0, 1.0).unwrap();
         let b = world.play("puff", origin, 4, 0, 2.5).unwrap();
@@ -1153,7 +1152,7 @@ mod tests {
         assert_eq!(d.capacity(), 20, "two every five frames for fifty frames");
         assert_eq!(serde_json::to_value(&d).unwrap()["loop"], true);
         let mut world = ParticleWorld::default();
-        crate::Shared::make_mut(&mut world.definitions).insert("aura".into(), d.clone());
+        world.define("aura", &d).unwrap();
         let h = world.play("aura", Vec3::default(), 1, 0, 1.0).unwrap();
         assert_eq!(world.stats(0)["reserved_particles"], 20);
         world.advance(5000);

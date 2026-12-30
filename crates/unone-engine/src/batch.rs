@@ -259,13 +259,13 @@ mod tests {
     fn world(ids: &[&str]) -> World {
         let mut world = World::default();
         for (n, id) in ids.iter().enumerate() {
-            world.set_geometry3d((*id).into(), triangle(n as f32)).unwrap();
-            world.set_geometry3d_batch(id, Some("town".into())).unwrap();
+            world.set_mesh((*id).into(), triangle(n as f32)).unwrap();
+            world.set_mesh_batch(id, Some("town".into())).unwrap();
         }
         world
     }
     fn drawn(batches: &mut Batches, world: &World) -> Meshes {
-        batches.drawn(&world.geometry3d, &world.shader_materials).into_owned()
+        batches.drawn(world.meshes.all(), &world.shader_materials.shared()).into_owned()
     }
     fn floats(mesh: &Geometry3D) -> Vec<[f32; 9]> {
         mesh.vertices.chunks_exact(36).map(|vertex| std::array::from_fn(|at| float(vertex, at))).collect()
@@ -277,15 +277,15 @@ mod tests {
     #[test]
     fn members_of_one_look_become_one_mesh_with_every_copy_where_it_was() {
         let mut world = world(&["a", "b", "c", "other"]);
-        world.set_geometry3d_batch("other", None).unwrap();
-        world.set_geometry3d_transforms("a", vec![at(10.), at(20.)], vec![[1.; 4], [0.5, 1., 1., 0.25]]).unwrap();
+        world.set_mesh_batch("other", None).unwrap();
+        world.meshes.set_transforms("a", vec![at(10.), at(20.)], vec![[1.; 4], [0.5, 1., 1., 0.25]]).unwrap();
         // x lands on -y twice as long, y on x: a turned, mirrored copy.
         let record = [0., -2., 0., 1., 0., 0., 0., 0., 1., 5., 6., 7., 1., 1., 1., 1f32];
-        world.set_geometry3d_instances("b", record.iter().flat_map(|n| n.to_le_bytes()).collect()).unwrap();
+        world.meshes.set_instances("b", record.iter().flat_map(|n| n.to_le_bytes()).collect()).unwrap();
         let mut leaf = triangle(9.);
         leaf.texture = Some("texture://leaf".into());
-        world.set_geometry3d("c".into(), leaf).unwrap();
-        world.set_geometry3d_batch("c", Some("town".into())).unwrap();
+        world.set_mesh("c".into(), leaf).unwrap();
+        world.set_mesh_batch("c", Some("town".into())).unwrap();
 
         let mut batches = Batches::default();
         let meshes = drawn(&mut batches, &world);
@@ -301,18 +301,18 @@ mod tests {
         let indices: Vec<u32> = joined.indices.chunks_exact(4).map(|n| u32::from_le_bytes(n.try_into().unwrap())).collect();
         assert_eq!(indices, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
         // The world is as it was.
-        assert_eq!((world.geometry3d.len(), world.geometry3d["a"].vertex_count()), (4, 3));
+        assert_eq!((world.meshes.all().len(), world.meshes.all()["a"].vertex_count()), (4, 3));
     }
 
     #[test]
     fn without_a_batch_the_meshes_are_the_worlds_own() {
         let mut world = world(&["a", "b"]);
         let mut batches = Batches::default();
-        assert!(matches!(batches.drawn(&world.geometry3d, &world.shader_materials), Cow::Owned(_)));
-        world.set_geometry3d_batch("a", None).unwrap();
+        assert!(matches!(batches.drawn(world.meshes.all(), &world.shader_materials.shared()), Cow::Owned(_)));
+        world.set_mesh_batch("a", None).unwrap();
         assert_eq!(ids(&drawn(&mut batches, &world)), ["a", "b"], "one alone is drawn as it is");
-        world.set_geometry3d("b".into(), triangle(1.)).unwrap();
-        assert!(matches!(batches.drawn(&world.geometry3d, &world.shader_materials), Cow::Borrowed(_)), "set takes it out");
+        world.set_mesh("b".into(), triangle(1.)).unwrap();
+        assert!(matches!(batches.drawn(world.meshes.all(), &world.shader_materials.shared()), Cow::Borrowed(_)), "set takes it out");
         assert!(batches.joined.is_empty());
     }
 
@@ -322,11 +322,11 @@ mod tests {
         let mut batches = Batches::default();
         let first = drawn(&mut batches, &world);
         let again = drawn(&mut batches, &world);
-        assert!(first["a"].revision > world.geometry3d["c"].revision);
+        assert!(first["a"].revision > world.meshes.all()["c"].revision);
         assert_eq!(first["a"].revision, again["a"].revision);
         assert!(Arc::ptr_eq(&first["a"].vertices, &again["a"].vertices));
 
-        world.set_geometry3d_transform("b", at(4.)).unwrap();
+        world.meshes.set_transform("b", at(4.)).unwrap();
         let moved = drawn(&mut batches, &world);
         assert!(moved["a"].revision > first["a"].revision);
         assert!(Arc::ptr_eq(&moved["a"].indices, &first["a"].indices), "the triangles are the same");
@@ -336,16 +336,16 @@ mod tests {
         assert_eq!(floats(&first["a"])[4][0], 1., "a page may still be reading the bytes before");
 
         // Hidden, removed, given other vertices, drawn more often: another mesh each time.
-        world.set_geometry3d_visible("b", false).unwrap();
+        world.meshes.set_visible("b", false).unwrap();
         assert_eq!(drawn(&mut batches, &world)["a"].vertex_count(), 6);
         assert_eq!(ids(&drawn(&mut batches, &world)), ["a"], "a hidden member is not drawn beside it");
-        world.set_geometry3d_transforms("c", vec![at(0.), at(1.)], Vec::new()).unwrap();
+        world.meshes.set_transforms("c", vec![at(0.), at(1.)], Vec::new()).unwrap();
         assert_eq!(drawn(&mut batches, &world)["a"].vertex_count(), 9);
-        world.remove_geometry3d("a").unwrap();
-        world.set_geometry3d_visible("b", true).unwrap();
+        world.meshes.remove("a").unwrap();
+        world.meshes.set_visible("b", true).unwrap();
         assert_eq!(ids(&drawn(&mut batches, &world)), ["b"]);
         for id in ["b", "c"] {
-            world.set_geometry3d_visible(id, false).unwrap();
+            world.meshes.set_visible(id, false).unwrap();
         }
         assert_eq!(ids(&drawn(&mut batches, &world)), ["b", "c"], "hidden meshes bring their pictures while none shows");
     }
@@ -359,14 +359,14 @@ mod tests {
         let mut dense = triangle(0.);
         dense.vertices = dense.vertices.repeat(8);
         for id in ["a", "b", "c", "d"] {
-            world.set_geometry3d(id.into(), dense.clone()).unwrap();
-            world.set_geometry3d_batch(id, Some("town".into())).unwrap();
-            world.set_geometry3d_instances(id, copies(4096)).unwrap();
+            world.set_mesh(id.into(), dense.clone()).unwrap();
+            world.set_mesh_batch(id, Some("town".into())).unwrap();
+            world.meshes.set_instances(id, copies(4096)).unwrap();
         }
         dense.vertices = dense.vertices.repeat(4);
-        world.set_geometry3d("e".into(), dense).unwrap();
-        world.set_geometry3d_batch("e", Some("town".into())).unwrap();
-        world.set_geometry3d_instances("e", copies(4096)).unwrap();
+        world.set_mesh("e".into(), dense).unwrap();
+        world.set_mesh_batch("e", Some("town".into())).unwrap();
+        world.meshes.set_instances("e", copies(4096)).unwrap();
         let meshes = drawn(&mut Batches::default(), &world);
         assert_eq!(ids(&meshes), ["a", "c", "e"]);
         assert_eq!((meshes["a"].vertex_count(), meshes["e"].copy_count()), (2 * 98304, 4096));
@@ -378,28 +378,29 @@ mod tests {
         let shader = serde_json::json!({"fragment": "", "vertex": "vec4 unoneVertex(vec3 position, mat4 model) { return unone_copy; }"});
         let counted: ShaderMaterialDefinition = serde_json::from_value(shader).unwrap();
         let wind = ShaderMaterialDefinition { vertex: Some("moves".into()), ..counted.clone() };
-        world.shader_materials = BTreeMap::from([("counted".to_owned(), counted), ("wind".to_owned(), wind)]).into();
+        world.shader_materials.declare("counted", counted);
+        world.shader_materials.declare("wind", wind);
         for (id, x) in [("a", -5.), ("b", 5.)] {
             let mut content = triangle(0.);
             (content.material.shader, content.transform) = (Some("wind".into()), at(x));
-            world.set_geometry3d(id.into(), content).unwrap();
-            world.set_geometry3d_batch(id, Some("grove".into())).unwrap();
+            world.set_mesh(id.into(), content).unwrap();
+            world.set_mesh_batch(id, Some("grove".into())).unwrap();
         }
         let ball = |radius| Some(Geometry3DBounds::Ball { center: [0.; 3], radius });
         let mut batches = Batches::default();
-        world.set_geometry3d_bounds("a", ball(1.)).unwrap();
+        world.meshes.set_bounds("a", ball(1.)).unwrap();
         assert_eq!(drawn(&mut batches, &world)["a"].bounds, None, "b may be anywhere");
-        world.set_geometry3d_bounds("b", ball(1.)).unwrap();
+        world.meshes.set_bounds("b", ball(1.)).unwrap();
         let Some(Geometry3DBounds::Ball { center, radius }) = drawn(&mut batches, &world)["a"].bounds else { panic!("a ball") };
         assert_eq!(center, [0.; 3]);
         assert!((radius - (36f32 + 1. + 1.).sqrt()).abs() < 1e-5, "{radius}");
 
         let mut content = triangle(0.);
         content.material.shader = Some("counted".into());
-        world.set_geometry3d("a".into(), content).unwrap();
-        assert!(world.set_geometry3d_batch("a", Some("grove".into())).unwrap_err().contains("mesh \"a\" cannot be batched"));
-        assert!(world.set_geometry3d_batch("a", None).is_ok());
-        assert!(world.set_geometry3d_batch("b", Some(String::new())).unwrap_err().contains("name"));
-        assert!(world.set_geometry3d_batch("gone", None).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
+        world.set_mesh("a".into(), content).unwrap();
+        assert!(world.set_mesh_batch("a", Some("grove".into())).unwrap_err().contains("mesh \"a\" cannot be batched"));
+        assert!(world.set_mesh_batch("a", None).is_ok());
+        assert!(world.set_mesh_batch("b", Some(String::new())).unwrap_err().contains("name"));
+        assert!(world.set_mesh_batch("gone", None).unwrap_err().starts_with("GEOMETRY3D_MISSING"));
     }
 }

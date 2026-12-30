@@ -37,7 +37,7 @@ fn interactions(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
         // A game in design pixels (display.pixels) gets its points and viewports in them.
         let Some(batch) = &input.physical.active else { return Ok(None) };
         let mut value = serde_json::to_value(batch).map_err(mlua::Error::external)?;
-        if let Some(design) = sim.world().projected_design {
+        if let Some(design) = sim.world().projection.design() {
             crate::projected::design_physical_batch(&mut value, design);
         }
         Ok(Some(ObservationJson(value)))

@@ -99,9 +99,9 @@ pub(super) fn install(lua: &Lua, state: &ApiState, api: &Table) -> mlua::Result<
         "setFrame",
         lua.create_function(move |_, t: Table| {
             super::ensure_not_view(&view, "projected.setFrame")?;
-            let view = world.borrow().projected_design_view();
+            let view = world.borrow().projection.design_view();
             let frame = decode(t, view)?;
-            world.borrow_mut().set_projected_frame(frame).map_err(error)
+            world.borrow_mut().projection.set_frame(frame).map_err(error)
         })?,
     )
 }

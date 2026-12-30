@@ -15,7 +15,7 @@ pub(super) fn log(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
             trace.remove(0);
         }
         trace.push(TraceEvent {
-            frame: host.world().frame,
+            frame: host.world().clock.frame(),
             event: "script_log".to_string(),
             details: serde_json::json!({"message": message}),
         });

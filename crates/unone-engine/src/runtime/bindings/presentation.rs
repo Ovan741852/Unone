@@ -24,9 +24,11 @@ use mlua::IntoLua;
 pub(super) fn animation(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("play", |sim, (id, name, options): (String, String, Option<Clip>)| {
         let Clip { asset, looping, speed } = options.unwrap_or(Clip { asset: None, looping: None, speed: None });
-        sim.world_mut().play_animation(&id, &name, asset, looping, speed).map_err(mlua::Error::RuntimeError)
+        let mut world = sim.world_mut();
+        let frame = world.clock.frame();
+        world.entities.play_animation(&id, &name, asset, looping, speed, frame).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("stop", |sim, id: String| sim.world_mut().stop_animation(&id).map_err(mlua::Error::RuntimeError))
+    ns.change("stop", |sim, id: String| sim.world_mut().entities.stop_animation(&id).map_err(mlua::Error::RuntimeError))
 }
 
 /// The options of `animation.play`: asset, loop, then speed.
@@ -53,29 +55,29 @@ impl Arg for Clip {
 pub(super) fn particle(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("play", |sim, (effect, Xyz(position), seed, play): (String, Xyz, Option<u64>, Option<ParticlePlay>)| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         world.particles.play_with(&effect, position, seed.unwrap_or(0), frame, play.unwrap_or_default()).map_err(mlua::Error::external)
     })?;
     ns.change("move", |sim, (handle, Xyz(position)): (String, Xyz)| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         world.particles.move_to(&handle, position, frame).map_err(mlua::Error::external)
     })?;
     ns.change("finish", |sim, handle: String| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         Ok(world.particles.finish(&handle, frame))
     })?;
     ns.change("stop", |sim, handle: String| Ok(sim.world_mut().particles.stop(&handle)))?;
     ns.change("play_batch", |sim, Batch { effect, positions, seed, play }: Batch| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         world.particles.check_batch(positions.len() / 12).map_err(mlua::Error::external)?;
         world.particles.play_batch(&effect, unpack(&positions), seed.unwrap_or(0), frame, play).map_err(mlua::Error::external)
     })?;
     ns.read("stats", |sim, (): ()| {
         let world = sim.world();
-        let stats = world.particles.stats(world.frame);
+        let stats = world.particles.stats(world.clock.frame());
         let counts = stats.as_object().unwrap().iter().map(|(key, value)| (key.clone(), value.as_u64().unwrap())).collect();
         Ok(Stats(counts))
     })
@@ -157,9 +159,11 @@ pub(super) fn effect(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("spawn", |sim, (asset, placement): (String, Option<Placement>)| {
         let Placement { position, scale, rotation } =
             placement.unwrap_or(Placement { position: Vec2::default(), scale: None, rotation: None });
-        sim.world_mut().spawn_effect(&asset, position, scale, rotation).map_err(mlua::Error::RuntimeError)
+        let mut world = sim.world_mut();
+        let frame = world.clock.frame();
+        world.effects.spawn(&asset, position, scale, rotation, frame).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("stop", |sim, handle: String| sim.world_mut().stop_effect(&handle).map_err(mlua::Error::RuntimeError))
+    ns.change("stop", |sim, handle: String| Ok(sim.world_mut().effects.stop(&handle)))
 }
 
 /// The options of `effect.spawn`: x, y, scale, then rotation.
@@ -185,22 +189,9 @@ impl Arg for Placement {
 
 pub(super) fn instances3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("set", |sim, Instances { id, asset, bytes }: Instances| {
-        if sim.world().instances3d.get(&id).is_some_and(|batch| batch.same_payload(&asset, &bytes)) {
-            return Ok(());
-        }
-        let batch = crate::instances3d::InstanceBatch3D::from_vec(asset, bytes).map_err(mlua::Error::RuntimeError)?;
-        let mut w = sim.world_mut();
-        let total: usize = w.instances3d.iter().filter(|(key, _)| **key != id).map(|(_, b)| b.count).sum();
-        if total + batch.count > 262_144 || (!w.instances3d.contains_key(&id) && w.instances3d.len() >= 256) {
-            return Err(mlua::Error::RuntimeError("INSTANCE_LIMIT: 262144 instances / 256 batches per world".into()));
-        }
-        w.instances3d.insert(id, batch);
-        Ok(())
+        sim.world_mut().instances3d.set(id, asset, bytes).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("remove", |sim, id: String| {
-        sim.world_mut().instances3d.remove(&id).ok_or_else(|| mlua::Error::RuntimeError(format!("INSTANCE_MISSING: {id}")))?;
-        Ok(())
-    })
+    ns.change("remove", |sim, id: String| sim.world_mut().instances3d.remove(&id).map_err(mlua::Error::RuntimeError))
 }
 
 /// The arguments of `instances3d.set`: the id is checked before the

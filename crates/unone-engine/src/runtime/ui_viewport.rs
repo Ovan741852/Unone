@@ -85,7 +85,8 @@ impl EngineRuntime {
         self.cells
             .world
             .borrow_mut()
-            .set_projected_viewport(width, height)
+            .projection
+            .set_viewport(width, height)
             .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
         self.set_viewport_aspect(width as f64 / height as f64)
     }

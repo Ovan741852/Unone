@@ -23,33 +23,34 @@ fn transform(value: Value) -> mlua::Result<crate::Transform3DData> {
 pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("set", |sim, (id, Content(mut content, vertices)): (String, Content)| {
         let mut world = sim.world_mut();
-        content.vertices = vertices.exact(world.geometry3d_vertex_bytes(&content.material).map_err(mlua::Error::RuntimeError)?)?;
-        world.set_geometry3d(id, content).map_err(mlua::Error::RuntimeError)
+        content.vertices =
+            vertices.exact(world.shader_materials.mesh_vertex_bytes(&content.material).map_err(mlua::Error::RuntimeError)?)?;
+        world.set_mesh(id, content).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setTransform", |sim, (id, Transform(transform)): (String, Transform)| {
-        sim.world_mut().set_geometry3d_transform(&id, transform).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_transform(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setTransforms", |sim, (id, Transforms(transforms), colors): (String, Transforms, Option<Colors>)| {
         let colors = colors.map(|Colors(colors)| colors).unwrap_or_default();
-        sim.world_mut().set_geometry3d_transforms(&id, transforms, colors).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_transforms(&id, transforms, colors).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setInstances", |sim, Packed { id, bytes }: Packed| {
-        sim.world_mut().set_geometry3d_instances(&id, bytes).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_instances(&id, bytes).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setVisible", |sim, (id, visible): (String, bool)| {
-        sim.world_mut().set_geometry3d_visible(&id, visible).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_visible(&id, visible).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setBounds", |sim, (id, bounds): (String, Option<Bounds>)| {
-        sim.world_mut().set_geometry3d_bounds(&id, bounds.map(|Bounds(bounds)| bounds)).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_bounds(&id, bounds.map(|Bounds(bounds)| bounds)).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setBatch", |sim, (id, batch): (String, Option<String>)| {
-        sim.world_mut().set_geometry3d_batch(&id, batch).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().set_mesh_batch(&id, batch).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setLevels", |sim, (id, levels): (String, Option<Levels>)| {
         let levels = levels.map(|Levels(levels)| levels).unwrap_or_default();
-        sim.world_mut().set_geometry3d_levels(&id, levels).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().meshes.set_levels(&id, levels).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("remove", |sim, id: String| sim.world_mut().remove_geometry3d(&id).map_err(mlua::Error::RuntimeError))
+    ns.change("remove", |sim, id: String| sim.world_mut().meshes.remove(&id).map_err(mlua::Error::RuntimeError))
 }
 
 /// The mesh of `set`, read after its keys are checked, and its vertices.

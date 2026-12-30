@@ -26,10 +26,10 @@ fn data(t: &Table) -> mlua::Result<Vec<u8>> {
 
 pub(super) fn texture(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("set", |sim, (id, Image { width, height, format, data }): (String, Image)| {
-        sim.world_mut().set_data_texture(id, width, height, format, data).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().data_textures.set(id, width, height, format, data).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("update", |sim, (id, Patch { region, data }): (String, Patch)| {
-        sim.world_mut().update_data_texture(&id, region, &data).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().data_textures.update(&id, region, &data).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("remove", |sim, id: String| sim.world_mut().remove_data_texture(&id).map_err(mlua::Error::RuntimeError))
 }

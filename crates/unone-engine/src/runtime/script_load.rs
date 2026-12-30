@@ -134,7 +134,7 @@ impl EngineRuntime {
                 return Err(Box::new(Diagnostic::error("ENGINE_API_BIND_FAILED", "Unable to create the Luau Engine API", err.to_string())));
             }
         };
-        let candidate_time = host_time::TimeScope::begin(&cells.host_time, "reload", self.cells.world.borrow().frame)
+        let candidate_time = host_time::TimeScope::begin(&cells.host_time, "reload", self.cells.world.borrow().clock.frame())
             .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         let watch = script_watchdog::watch(&candidate.lua, "Game.onReload", limit);
         let reloaded = candidate.on_reload.as_ref().map_or(Ok(()), |on_reload| on_reload.call::<()>(api.clone()));
@@ -219,7 +219,7 @@ impl EngineRuntime {
         self.cells.loaded();
         self.generation += 1;
         self.cells.trace.borrow_mut().push(TraceEvent {
-            frame: self.cells.world.borrow().frame,
+            frame: self.cells.world.borrow().clock.frame(),
             event: "script_reloaded".to_string(),
             details: serde_json::json!({"generation": self.generation, "state_policy": "rust_owned_state_preserved"}),
         });

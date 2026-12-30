@@ -60,7 +60,7 @@ impl ApiState {
             crate::host_time::HostTime::new(config.host_time.clone()).map_err(|e| Box::new(script_diagnostic(paths, e)))?,
         ));
         // A game in design pixels reads the projected viewport, its physical points and scissors scaled.
-        world.borrow_mut().projected_design = config.display.and_then(|display| display.design_pixels());
+        world.borrow_mut().projection.set_design(config.display.and_then(|display| display.design_pixels()));
         Ok(ApiState {
             sprite_resources,
             image_groups,
@@ -119,10 +119,10 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
         world.borrow_mut().render_pipeline = Some(pipeline.clone());
     }
     if let Some(settings) = config.fx {
-        world.borrow_mut().fx.settings = settings;
+        world.borrow_mut().fx.set_settings(settings);
     }
     if let Some(limits) = config.particles {
-        world.borrow_mut().particles.limits = limits;
+        world.borrow_mut().particles.set_limits(limits);
     }
     crate::runtime_packages::validate_runtime_packages(&config.runtime_packages, systems)?;
     #[cfg(feature = "physics3d")]
@@ -144,7 +144,7 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
                 explanation,
             ))
         })?;
-        world.borrow_mut().audio.config = audio.clone();
+        world.borrow_mut().audio.set_config(audio.clone());
     }
     Ok(())
 }
@@ -477,7 +477,8 @@ impl EngineRuntime {
         let viewport_aspect = if let Some([width, height]) = viewport_size {
             world
                 .borrow_mut()
-                .set_projected_viewport(width, height)
+                .projection
+                .set_viewport(width, height)
                 .map_err(|e| Box::new(Diagnostic::error("PROJECTED_VIEWPORT_INVALID", "Invalid physical viewport", e)))?;
             Some(width as f64 / height as f64)
         } else {

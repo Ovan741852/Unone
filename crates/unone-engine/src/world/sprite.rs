@@ -1,7 +1,7 @@
 //! Sprites of entities: which cell of a sheet is drawn, and the clips that step
 //! through them.
 
-use super::World;
+use super::Entities;
 use crate::scene::{SpriteAnimationData, SpriteData};
 
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ impl SpriteAnimationState {
 /// The fixed simulation rate; `World::frame` advances once per tick.
 const TICKS_PER_SECOND: f64 = 60.0;
 
-impl World {
+impl Entities {
     /// Replace (or with None remove) an entity's sprite, e.g. to swap its asset.
     ///
     /// A playing sprite animation keeps its timing across the swap when its
@@ -49,7 +49,7 @@ impl World {
                 return Err(format!("SCENE_SPRITE_INVALID: Entity '{id}' {problem}"));
             }
         }
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         if sprite.is_none() && entity.shader_material.is_some() {
             return Err(format!("SHADER_MATERIAL_REFERENCE_INVALID: Entity '{id}' has a shader material, which needs a sprite"));
         }
@@ -72,7 +72,7 @@ impl World {
 
     /// Draw one sheet cell and stop any sprite animation.
     pub(crate) fn set_sprite_frame(&mut self, id: &str, frame: u32) -> Result<(), String> {
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         let Some(sprite) = &mut entity.sprite else {
             return Err(format!("SPRITE_FRAME_INVALID: Entity '{id}' has no Sprite; give it one with a sheet first."));
         };
@@ -98,9 +98,9 @@ impl World {
     /// Start a fixed-tick sprite animation. Playing the clip that is already
     /// playing (even one that finished) changes nothing, so a game may call
     /// this every update for the state it is in.
-    pub(crate) fn play_sprite_animation(&mut self, id: &str, clip: SpriteAnimationData) -> Result<(), String> {
-        let started_frame = self.clip_start();
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+    pub(crate) fn play_sprite_animation(&mut self, id: &str, clip: SpriteAnimationData, first_shown: u64) -> Result<(), String> {
+        let started_frame = first_shown;
+        let entity = self.known_mut(id)?;
         if let Some(problem) = crate::scene::sprite_animation_problem(entity.sprite.as_ref(), &clip) {
             return Err(format!("SPRITE_ANIMATION_INVALID: Entity '{id}' {problem}"));
         }
@@ -113,20 +113,20 @@ impl World {
     }
 
     /// The cell currently drawn and whether a non-looping clip has completed.
-    pub(crate) fn sprite_frame(&self, id: &str) -> Result<(u32, bool), String> {
-        let entity = self.entities.get(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+    pub(crate) fn sprite_frame(&self, id: &str, frame: u64) -> Result<(u32, bool), String> {
+        let entity = self.known(id)?;
         let Some(sprite) = &entity.sprite else {
             return Err(format!("Entity '{id}' has no Sprite."));
         };
         Ok(match &entity.sprite_animation {
-            Some(playing) => playing.at(self.frame),
+            Some(playing) => playing.at(frame),
             None => (sprite.frame, false),
         })
     }
 
     /// Show or hide an entity's sprite without removing the entity.
     pub(crate) fn set_sprite_visible(&mut self, id: &str, visible: bool) -> Result<(), String> {
-        let Some(entity) = self.entities.get_mut(id) else {
+        let Some(entity) = self.get_mut(id) else {
             return Err(format!("Entity '{id}' does not exist; cannot set sprite visibility."));
         };
         let Some(sprite) = &mut entity.sprite else {
@@ -136,6 +136,26 @@ impl World {
             entity.sprite_appearance = None;
         }
         sprite.visible = visible;
+        Ok(())
+    }
+
+    /// Draws a sprite with a shader material, which must suit sprites.
+    pub(super) fn set_shader_material(&mut self, id: &str, material: &str) -> Result<(), String> {
+        let target = self.get_mut(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
+        if target.sprite.is_none() {
+            return Err(format!("SHADER_TARGET_UNSUPPORTED: '{id}' must have a 2D sprite"));
+        }
+        target.shader_material = Some(material.into());
+        target.sprite_uniforms.clear();
+        target.sprite_appearance = None;
+        Ok(())
+    }
+
+    pub(crate) fn clear_shader_material(&mut self, id: &str) -> Result<(), String> {
+        let target = self.get_mut(id).ok_or_else(|| format!("ENTITY_UNKNOWN: '{id}'"))?;
+        target.shader_material = None;
+        target.sprite_uniforms.clear();
+        target.sprite_appearance = None;
         Ok(())
     }
 }

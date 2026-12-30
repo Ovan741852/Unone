@@ -164,7 +164,7 @@ pub(super) fn tween(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     })?;
     ns.change("stop", |sim, name: String| Ok(sim.world_mut().tweens.stop(&name)))?;
     ns.change("finish", |sim, name: String| sim.world_mut().finish_tween(&name).map_err(error))?;
-    ns.change("seek", |sim, (name, seconds): (String, f64)| sim.world_mut().seek_tween(&name, Some(seconds)).map_err(error))?;
+    ns.change("seek", |sim, (name, seconds): (String, f64)| sim.world_mut().seek_tween(&name, seconds).map_err(error))?;
     ns.change("clock", |sim, (name, ClockChange(rate, time)): (String, ClockChange)| {
         sim.world_mut().set_tween_clock(&name, rate, time).map_err(error)
     })?;

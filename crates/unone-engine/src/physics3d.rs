@@ -144,13 +144,13 @@ mod tests {
         let target = |id: &str| Target { id: id.into(), radius: 0.5, previous_position: Vec3::default() };
         let request =
             |targets| SphereSweep { from: Vec3 { x: -10.0, y: 0.0, z: 0.0 }, to: Vec3 { x: 10.0, y: 0.0, z: 0.0 }, radius: 0.5, targets };
-        let hit = sweep_sphere(|id| world.standing(id), request(vec![target("b"), target("a")])).unwrap().unwrap();
+        let hit = sweep_sphere(|id| world.entities.standing(id), request(vec![target("b"), target("a")])).unwrap().unwrap();
         assert_eq!(hit.id, "a");
         assert_eq!(hit.fraction, 0.45);
-        assert_eq!(world.entities["a"].transform3d.as_ref().unwrap().position, Vec3::default());
-        assert!(sweep_sphere(|id| world.standing(id), request(vec![target("missing")])).is_err());
-        assert!(sweep_sphere(|id| world.standing(id), request(vec![target("a"), target("a")])).is_err());
-        assert!(sweep_sphere(|id| world.standing(id), request(vec![])).unwrap().is_none());
+        assert_eq!(world.entities.standing("a").unwrap(), Vec3::default());
+        assert!(sweep_sphere(|id| world.entities.standing(id), request(vec![target("missing")])).is_err());
+        assert!(sweep_sphere(|id| world.entities.standing(id), request(vec![target("a"), target("a")])).is_err());
+        assert!(sweep_sphere(|id| world.entities.standing(id), request(vec![])).unwrap().is_none());
         assert!(
             serde_json::from_value::<SphereSweep>(
                 serde_json::json!({"from":{"x":0,"y":0,"z":0},"to":{"x":1,"y":0,"z":0},"radius":1,"targets":[],"speed":10})

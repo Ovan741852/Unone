@@ -309,12 +309,12 @@ mod tests {
             let (vertices, indices) = (vertices.clone(), indices.clone());
             let content =
                 Geometry3DContent { texture: None, material, transform: Transform3DData::default(), visible: true, vertices, indices };
-            world.set_geometry3d(id.clone(), content).unwrap();
+            world.set_mesh(id.clone(), content).unwrap();
             let placement = &told["geometry3d_placements"][&id];
             if let Some(transforms) = placement.get("transforms") {
-                world.set_geometry3d_transforms(&id, serde_json::from_value(transforms.clone()).unwrap(), Vec::new()).unwrap();
+                world.meshes.set_transforms(&id, serde_json::from_value(transforms.clone()).unwrap(), Vec::new()).unwrap();
             }
-            world.set_geometry3d_visible(&id, placement["visible"] != json!(false)).unwrap();
+            world.meshes.set_visible(&id, placement["visible"] != json!(false)).unwrap();
         }
         let mut snapshot = world.snapshot();
         snapshot.projected_world_visible = told["projected_world_visible"] != json!(false);

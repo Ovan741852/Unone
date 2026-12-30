@@ -4,12 +4,12 @@ use super::namespace::{Arg, Namespace, Ungated};
 
 pub(super) fn heightfield(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("set", |sim, (id, Shape(definition)): (String, Shape<crate::HeightfieldDefinition>)| {
-        sim.world_mut().set_heightfield(id, definition).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().heightfields.set(id, definition).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("update", |sim, (id, Shape(patch)): (String, Shape<crate::HeightfieldPatch>)| {
-        sim.world_mut().update_heightfield(&id, patch).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().heightfields.update(&id, patch).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("remove", |sim, id: String| sim.world_mut().remove_heightfield(&id).map_err(mlua::Error::RuntimeError))
+    ns.change("remove", |sim, id: String| sim.world_mut().heightfields.remove(&id).map_err(mlua::Error::RuntimeError))
 }
 
 /// A definition or patch, read as JSON and then as `T`; a value that is not

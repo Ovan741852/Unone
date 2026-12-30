@@ -299,9 +299,9 @@ impl AudioOptions {
 /// Everything the engine knows about sound.
 #[derive(Debug, Clone, Default)]
 pub struct AudioBus {
-    pub config: AudioConfig,
-    pub events: Vec<AudioEvent>,
-    pub loops: Vec<AudioLoop>,
+    config: AudioConfig,
+    events: Vec<AudioEvent>,
+    loops: Vec<AudioLoop>,
     master_volume: Option<f64>,
     category_volumes: BTreeMap<String, f64>,
     next_handle: u64,

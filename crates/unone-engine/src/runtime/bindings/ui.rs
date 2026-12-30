@@ -49,7 +49,8 @@ fn image_batch(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                     .map_err(|e| mlua::Error::RuntimeError(format!("UI_IMAGE_BATCH_DEFINITION: {e}")))?;
                 define_world
                     .borrow_mut()
-                    .define_ui_image_batch(id, definition, define_ui.borrow_mut().as_mut())
+                    .ui_images
+                    .define(id, definition, define_ui.borrow_mut().as_mut())
                     .map_err(mlua::Error::RuntimeError)
             };
             #[cfg(feature = "phase-profile")]
@@ -72,7 +73,7 @@ fn image_batch(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
                 return Err(mlua::Error::RuntimeError("UI_PURE_VIEW: image batch resources cannot be removed inside renderItem".into()));
             }
             let remove =
-                || remove_world.borrow_mut().remove_ui_image_batch(&id, remove_ui.borrow().as_deref()).map_err(mlua::Error::RuntimeError);
+                || remove_world.borrow_mut().ui_images.remove(&id, remove_ui.borrow().as_deref()).map_err(mlua::Error::RuntimeError);
             #[cfg(feature = "phase-profile")]
             {
                 phase_profile::measure(_lua, Phase::ImageBatchRemove, remove)
@@ -252,7 +253,7 @@ impl Publisher {
         let Value::Table(root) = value else { return None };
         let aspect = self.viewport.borrow().aspect;
         let world = self.world.borrow();
-        let resources = &world.ui_image_batches;
+        let resources = world.ui_images.all();
         let walk = || super::ui_source::ui_source(root, &self.reuse.borrow(), &mut self.conversion.borrow_mut(), aspect, resources);
         #[cfg(feature = "phase-profile")]
         let source = phase_profile::measure(_lua, Phase::UiConvert, walk)?;
@@ -279,9 +280,8 @@ impl Publisher {
     // Anchored nodes resolve against the host's real viewport, so the
     // same declaration lands in the same corner on any screen shape.
     fn validate(&self, _lua: &Lua, value: serde_json::Value) -> Result<UiTree, UiPublishError> {
-        let parse = || {
-            UiTree::try_from_json_for_viewport_with_resources(value, self.viewport.borrow().aspect, &self.world.borrow().ui_image_batches)
-        };
+        let parse =
+            || UiTree::try_from_json_for_viewport_with_resources(value, self.viewport.borrow().aspect, self.world.borrow().ui_images.all());
         #[cfg(feature = "phase-profile")]
         {
             phase_profile::measure(_lua, Phase::UiValidate, parse)
@@ -296,10 +296,7 @@ impl Publisher {
         match error {
             UiPublishError::Rejected(mut rejection) => {
                 // The frame whose snapshot would have carried this tree.
-                rejection.frame = Some({
-                    let world = self.world.borrow();
-                    world.frame + u64::from(world.ticking)
-                });
+                rejection.frame = Some({ self.world.borrow().clock.first_shown() });
                 let message = rejection.message.clone();
                 if self.errors.borrow_mut().reject_ui(*rejection) {
                     return Ok(false);

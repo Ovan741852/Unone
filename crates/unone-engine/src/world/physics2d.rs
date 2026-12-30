@@ -5,9 +5,9 @@ use serde::Serialize;
 #[cfg(feature = "physics2d")]
 use std::collections::BTreeMap;
 
+use super::Entities;
 #[cfg(feature = "physics2d")]
 use super::EntityState;
-use super::World;
 use crate::{
     scene::{PhysicsSettings, RigidBodyType},
     values::{Vec2, quantize_observation, quantize_vec2, validate_vec2},
@@ -42,7 +42,7 @@ pub(crate) struct RigidBodyState {
 
 impl Contact {
     /// This contact as an observation shows it, its numbers quantized.
-    pub(super) fn observed(&self) -> Self {
+    fn observed(&self) -> Self {
         Contact {
             a: self.a.clone(),
             b: self.b.clone(),
@@ -56,13 +56,28 @@ impl Contact {
 /// The 2D simulation's own state. Bodies live on their entities.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Physics2D {
-    pub(super) settings: PhysicsSettings,
+    settings: PhysicsSettings,
     /// Contacts from the most recent step, rebuilt every frame.
-    pub(super) contacts: Vec<Contact>,
-    pub(super) ground_contacts: Vec<String>,
+    contacts: Vec<Contact>,
+    ground_contacts: Vec<String>,
 }
 
 impl Physics2D {
+    /// A scene's settings; the last contacts stay until the next step.
+    pub(super) fn set_scene(&mut self, settings: PhysicsSettings) {
+        self.settings = settings;
+    }
+
+    #[cfg(test)]
+    pub(super) fn settings(&self) -> &PhysicsSettings {
+        &self.settings
+    }
+
+    /// The last step's contacts, and the entities on the ground, as an observation shows them.
+    pub(super) fn observed(&self) -> (Vec<Contact>, Vec<String>) {
+        (self.contacts.iter().map(Contact::observed).collect(), self.ground_contacts.clone())
+    }
+
     /// Drops a removed entity from this frame's contacts.
     pub(super) fn forget(&mut self, id: &str) {
         self.contacts.retain(|contact| contact.a != id && contact.b != id);
@@ -72,7 +87,8 @@ impl Physics2D {
     /// One fixed step: gravity and damping, then the ground, then overlaps.
     /// The contacts describe this step only.
     #[cfg(feature = "physics2d")]
-    pub(super) fn step(&mut self, dt: f64, entities: &mut BTreeMap<String, EntityState>) {
+    pub(super) fn step(&mut self, dt: f64, entities: &mut Entities) {
+        let entities = entities.all_mut();
         self.contacts.clear();
         self.ground_contacts.clear();
         self.integrate(dt, entities);
@@ -176,7 +192,7 @@ struct Overlap {
 }
 
 #[cfg(feature = "physics2d")]
-pub(super) fn resolve_circle_pair(
+fn resolve_circle_pair(
     left_id: &str,
     left: &mut EntityState,
     right_id: &str,
@@ -282,15 +298,15 @@ fn push_apart(left: &mut EntityState, right: &mut EntityState, overlap: &Overlap
     }
 }
 
-impl World {
-    pub(crate) fn get_velocity(&self, id: &str) -> Result<Vec2, String> {
-        let entity = self.entities.get(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+impl Entities {
+    pub(crate) fn velocity(&self, id: &str) -> Result<Vec2, String> {
+        let entity = self.known(id)?;
         entity.rigidbody.as_ref().map(|body| body.velocity).ok_or_else(|| format!("Entity '{id}' has no RigidBody2D."))
     }
 
     pub(crate) fn set_velocity(&mut self, id: &str, velocity: Vec2) -> Result<(), String> {
         validate_vec2(velocity, "RigidBody2D velocity").map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         let body = entity.rigidbody.as_mut().ok_or_else(|| format!("Entity '{id}' has no RigidBody2D."))?;
         body.velocity = velocity;
         Ok(())
@@ -298,7 +314,7 @@ impl World {
 
     pub(crate) fn apply_impulse(&mut self, id: &str, impulse: Vec2) -> Result<(), String> {
         validate_vec2(impulse, "RigidBody2D impulse").map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         let body = entity.rigidbody.as_mut().ok_or_else(|| format!("Entity '{id}' has no RigidBody2D."))?;
         if body.body_type == RigidBodyType::Static {
             return Err(format!("Entity '{id}' is static and cannot receive an impulse."));
@@ -307,9 +323,280 @@ impl World {
         body.velocity.y += impulse.y / body.mass;
         Ok(())
     }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    #[cfg(feature = "physics2d")]
+    use super::resolve_circle_pair;
+    use super::{Entities, Physics2D, RigidBodyState};
+    use crate::{
+        scene::{PhysicsSettings, RigidBodyType},
+        values::Vec2,
+        world::{EntityState, World},
+    };
+    use std::collections::BTreeMap;
+
+    pub fn body(body_type: RigidBodyType, radius: f64) -> RigidBodyState {
+        RigidBodyState { body_type, mass: 1.0, radius, velocity: Vec2::default(), restitution: 0.0 }
+    }
+
+    pub fn dynamic_body(velocity: Vec2) -> RigidBodyState {
+        RigidBodyState { velocity, ..body(RigidBodyType::Dynamic, 0.5) }
+    }
+
+    pub fn entity(id: &str, x: f64, y: f64, rigidbody: RigidBodyState) -> EntityState {
+        EntityState {
+            id: id.to_string(),
+            name: id.to_string(),
+            transform: Vec2 { x, y },
+            rotation: 0.0,
+            scale: Vec2 { x: 1.0, y: 1.0 },
+            transform3d: None,
+            sprite: None,
+            shader_material: None,
+            sprite_uniforms: BTreeMap::new(),
+            sprite_appearance: None,
+            mesh3d: None,
+            rigidbody: Some(rigidbody),
+            animation: None,
+            sprite_animation: None,
+        }
+    }
+
+    /// A world of these entities, on ground at 0.
+    pub fn world_with(entities: BTreeMap<String, EntityState>) -> World {
+        let mut physics2d = Physics2D::default();
+        physics2d.set_scene(PhysicsSettings {
+            gravity: Vec2 { x: 0.0, y: -9.8 },
+            ground_y: Some(0.0),
+            linear_damping: 0.0,
+            ground_friction: 0.0,
+        });
+        World { entities: Entities::of(entities), physics2d, ..Default::default() }
+    }
 
     #[cfg(feature = "physics2d")]
-    pub(crate) fn step_physics(&mut self, dt: f64) {
-        self.physics2d.step(dt, &mut self.entities);
+    fn brute_pairs(world: &mut World) {
+        world.physics2d.contacts.clear();
+        let mut bodies = world.entities.all_mut().iter_mut().collect::<Vec<_>>();
+        for i in 0..bodies.len() {
+            for j in i + 1..bodies.len() {
+                let (left, right) = bodies.split_at_mut(j);
+                let (left_id, left) = &mut left[i];
+                let (right_id, right) = &mut right[0];
+                resolve_circle_pair(left_id, left, right_id, right, &mut world.physics2d.contacts);
+            }
+        }
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn broadphase_matches_brute_solver_even_after_correction_creates_contacts() {
+        for seed in 0..32 {
+            let mut entities = BTreeMap::new();
+            for i in 0..80 {
+                let id = format!("body{i:04}");
+                let mut body = dynamic_body(Vec2 { x: (i % 5) as f64 - 2.0, y: (i % 3) as f64 - 1.0 });
+                body.radius = if i == 3 { 8.0 } else { 0.1 + ((i * 13 + seed) % 11) as f64 * 0.12 };
+                if i % 7 == 0 {
+                    body.body_type = RigidBodyType::Static;
+                }
+                entities.insert(
+                    id.clone(),
+                    entity(&id, ((i * 31 + seed * 17) % 101) as f64 * 0.1 - 5.0, ((i * 43 + seed * 19) % 97) as f64 * 0.1 - 5.0, body),
+                );
+            }
+            let mut grid = world_with(entities);
+            grid.physics2d.settings.ground_y = None;
+            let mut brute = grid.clone();
+            for frame in 0..6 {
+                grid.step_physics(0.0);
+                brute_pairs(&mut brute);
+                for id in grid.entities.all().keys() {
+                    assert_eq!(
+                        grid.entities.get(id).unwrap().transform,
+                        brute.entities.get(id).unwrap().transform,
+                        "seed={seed} frame={frame} id={id}"
+                    );
+                    assert_eq!(
+                        grid.entities.get(id).unwrap().rigidbody.as_ref().unwrap().velocity,
+                        brute.entities.get(id).unwrap().rigidbody.as_ref().unwrap().velocity
+                    );
+                }
+                assert_eq!(
+                    serde_json::to_value(&grid.physics2d.contacts).unwrap(),
+                    serde_json::to_value(&brute.physics2d.contacts).unwrap()
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    #[ignore = "manual release physics-only timing; not an end-to-end FPS claim"]
+    fn broadphase_benchmark() {
+        for count in [250, 1000, 4000] {
+            let mut entities = BTreeMap::new();
+            for i in 0..count {
+                let id = format!("body{i:05}");
+                entities.insert(id.clone(), entity(&id, (i % 100) as f64 * 3.0, (i / 100) as f64 * 3.0, dynamic_body(Vec2::default())));
+            }
+            let mut grid = world_with(entities);
+            grid.physics2d.settings.ground_y = None;
+            let mut brute = grid.clone();
+            let mut grid_times = Vec::new();
+            let mut brute_times = Vec::new();
+            for _ in 0..9 {
+                let start = std::time::Instant::now();
+                grid.step_physics(0.0);
+                grid_times.push(start.elapsed().as_secs_f64() * 1000.0);
+                let start = std::time::Instant::now();
+                brute_pairs(&mut brute);
+                brute_times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            grid_times.sort_by(f64::total_cmp);
+            brute_times.sort_by(f64::total_cmp);
+            println!(
+                "{}",
+                serde_json::json!({"bodies":count,"layout":"sparse 3-unit lattice, radius 0.5","samples":9,"broadphase_physics_median_ms":grid_times[4],"brute_collision_median_ms":brute_times[4],"brute_pairs":count*(count-1)/2})
+            );
+        }
+    }
+
+    /// The solver already knew every collision; a game just could not be told.
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn a_resolved_collision_is_published_as_a_contact() {
+        let mut entities = BTreeMap::new();
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
+        let mut world = world_with(entities);
+        world.physics2d.settings.ground_y = None;
+        world.step_physics(1.0 / 60.0);
+
+        let contact = world
+            .physics2d
+            .contacts
+            .iter()
+            .find(|contact| contact.a == "bird" && contact.b == "pig")
+            .expect("the pair the solver just separated is reported");
+        assert!(contact.penetration > 0.0, "{contact:?}");
+        assert!(contact.impulse > 0.0, "an approaching pair carries impulse");
+        assert!(contact.normal.x > 0.9, "normal points from a towards b");
+
+        // A separated pair stops being reported rather than lingering.
+        world.entities.get_mut("pig").unwrap().transform.x = 40.0;
+        world.step_physics(1.0 / 60.0);
+        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn ground_friction_stops_a_landed_body_sliding_forever() {
+        let mut entities = BTreeMap::new();
+        entities.insert("block".to_string(), entity("block", 0.0, 0.5, dynamic_body(Vec2 { x: 6.0, y: 0.0 })));
+        let mut frictionless = world_with(entities.clone());
+        let mut with_friction = world_with(entities);
+        with_friction.physics2d.settings.ground_friction = 8.0;
+        for _ in 0..120 {
+            frictionless.step_physics(1.0 / 60.0);
+            with_friction.step_physics(1.0 / 60.0);
+        }
+        let sliding = frictionless.entities.get("block").unwrap().transform.x;
+        let stopped = with_friction.entities.get("block").unwrap().transform.x;
+        assert!(sliding > 10.0, "without friction a body keeps its velocity");
+        assert!(stopped < sliding * 0.5, "friction took the horizontal speed");
+        assert!(with_friction.physics2d.ground_contacts.contains(&"block".to_string()), "a body resting on the ground is reported");
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn despawn_removes_the_entity_and_its_contacts() {
+        let mut entities = BTreeMap::new();
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
+        let mut world = world_with(entities);
+        world.physics2d.settings.ground_y = None;
+        world.step_physics(1.0 / 60.0);
+        assert!(!world.physics2d.contacts.is_empty());
+
+        world.despawn("pig").unwrap();
+        assert!(!world.entities.contains("pig"));
+        assert!(world.physics2d.contacts.is_empty(), "{:?}", world.physics2d.contacts);
+        assert_eq!(world.despawn("pig").unwrap_err(), "Entity 'pig' does not exist; cannot remove it.");
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn dynamic_body_falls_and_stops_on_ground() {
+        let mut entities = BTreeMap::new();
+        entities.insert("ball".to_string(), entity("ball", 0.0, 3.0, body(RigidBodyType::Dynamic, 0.5)));
+        let mut world = world_with(entities);
+
+        for _ in 0..120 {
+            world.step_physics(1.0 / 60.0);
+        }
+
+        let ball = world.entities.get("ball").unwrap();
+        assert!((ball.transform.y - 0.5).abs() < 0.000_001);
+        assert_eq!(ball.rigidbody.as_ref().unwrap().velocity.y, 0.0);
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn dynamic_body_resolves_against_static_circle() {
+        let mut entities = BTreeMap::new();
+        entities.insert("a".to_string(), entity("a", 0.0, 0.0, body(RigidBodyType::Dynamic, 0.5)));
+        entities.insert("b".to_string(), entity("b", 0.75, 0.0, body(RigidBodyType::Static, 0.5)));
+        let mut world = world_with(entities);
+
+        world.step_physics(0.0);
+
+        let a = world.entities.get("a").unwrap();
+        assert!(a.transform.x < 0.0);
+    }
+
+    #[cfg(feature = "physics2d")]
+    #[test]
+    fn visual_transform_does_not_change_physics_position_velocity_or_contacts() {
+        let mut entities = BTreeMap::new();
+        entities.insert("bird".to_string(), entity("bird", 0.0, 1.0, dynamic_body(Vec2 { x: 4.0, y: 0.0 })));
+        entities.insert("pig".to_string(), entity("pig", 0.8, 1.0, dynamic_body(Vec2::default())));
+
+        let mut baseline = world_with(entities.clone());
+        baseline.physics2d.settings.ground_y = Some(0.0);
+        let mut visual_only = world_with(entities);
+        visual_only.physics2d.settings.ground_y = Some(0.0);
+        visual_only.entities.get_mut("bird").unwrap().rotation = 1.25;
+        visual_only.entities.get_mut("bird").unwrap().scale = Vec2 { x: 2.0, y: 0.5 };
+        visual_only.entities.get_mut("pig").unwrap().rotation = -0.75;
+        visual_only.entities.get_mut("pig").unwrap().scale = Vec2 { x: 0.75, y: 1.75 };
+
+        let mut saw_contact = false;
+        let mut saw_ground_contact = false;
+        for frame in 0..120 {
+            baseline.step_physics(1.0 / 60.0);
+            visual_only.step_physics(1.0 / 60.0);
+
+            saw_contact |= !baseline.physics2d.contacts.is_empty();
+            saw_ground_contact |= !baseline.physics2d.ground_contacts.is_empty();
+            assert_eq!(visual_only.physics2d.contacts, baseline.physics2d.contacts, "contacts at frame {frame}");
+            assert_eq!(visual_only.physics2d.ground_contacts, baseline.physics2d.ground_contacts, "ground contacts at frame {frame}");
+            for id in ["bird", "pig"] {
+                let expected = &baseline.entities.get(id).unwrap();
+                let actual = &visual_only.entities.get(id).unwrap();
+                assert_eq!(actual.transform, expected.transform, "position for {id} at frame {frame}");
+                assert_eq!(
+                    actual.rigidbody.as_ref().unwrap().velocity,
+                    expected.rigidbody.as_ref().unwrap().velocity,
+                    "velocity for {id} at frame {frame}"
+                );
+            }
+        }
+        assert!(saw_contact, "the regression must exercise an entity contact");
+        assert!(saw_ground_contact, "the regression must exercise a ground contact");
+        assert_ne!(visual_only.snapshot().entities["bird"].rotation, baseline.snapshot().entities["bird"].rotation);
+        assert_ne!(visual_only.snapshot().entities["bird"].scale, baseline.snapshot().entities["bird"].scale);
     }
 }

@@ -10,15 +10,7 @@ fn invalid(error: String) -> mlua::Error {
 }
 
 pub(super) fn material(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.change("set", |sim, (name, Surface(material)): (String, Surface)| {
-        material.validate(&name).map_err(invalid)?;
-        let mut world = sim.world_mut();
-        if !world.materials.contains_key(&name) && world.materials.len() >= crate::material::MAX_MATERIALS {
-            return Err(invalid(format!("at most {} materials", crate::material::MAX_MATERIALS)));
-        }
-        world.materials.insert(name, material);
-        Ok(())
-    })?;
+    ns.change("set", |sim, (name, Surface(material)): (String, Surface)| sim.world_mut().materials.set(name, material).map_err(invalid))?;
     ns.read("get", |sim, name: String| match sim.world().materials.get(&name) {
         None => Ok(None),
         Some(material) => Ok(Some(ObservationJson(serde_json::to_value(material).map_err(mlua::Error::external)?))),

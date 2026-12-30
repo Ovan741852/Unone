@@ -562,7 +562,7 @@ mod tests {
             ],
         };
         let mut world = crate::world::World::default();
-        world.define_ui_image_batch("shared-art".into(), definition.clone(), None).unwrap();
+        world.ui_images.define("shared-art".into(), definition.clone(), None).unwrap();
         let screen = |node| {
             serde_json::json!({"kind":"screen","id":"same","node":"same","children":[node,
             {"kind":"button","id":"one","action":"One","text":"One","rect":{"x":10,"y":10,"width":20,"height":10}},
@@ -575,7 +575,7 @@ mod tests {
             screen(serde_json::json!({"kind":"image_batch","id":"art","rect":bounds,
             "background_for":{"screen":true},"content":"shared-art"})),
             16. / 9.,
-            &world.ui_image_batches,
+            world.ui_images.all(),
         )
         .unwrap();
         let a = inspect(&inline, 16, 8);

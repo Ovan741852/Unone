@@ -34,7 +34,7 @@ pub struct Checkpoint {
 impl Checkpoint {
     /// The simulation frame this checkpoint continues from.
     pub fn frame(&self) -> u64 {
-        self.world.frame
+        self.world.clock.frame()
     }
 
     /// The game's own state from Game.saveState, if the game has the hooks.

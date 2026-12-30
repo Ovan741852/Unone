@@ -52,7 +52,7 @@ pub(super) struct Registry {
     next_revision: u64,
     owners: Rc<BTreeMap<String, Rc<Resource>>>,
     plan_revision: u64,
-    undo: Option<BTreeMap<String, crate::world::EntityState>>,
+    undo: Option<BTreeMap<String, crate::world::Look>>,
 }
 
 impl Registry {
@@ -120,7 +120,7 @@ impl Registry {
         if !self.catalog.contains(&asset) {
             return Err(format!("SPRITE_ASSET_INVALID: '{asset}' must be a declared texture2d asset"));
         }
-        let material = material_id.as_ref().map(|id| crate::shader::sprite_material(&world.shader_materials, id).cloned()).transpose()?;
+        let material = material_id.as_ref().map(|id| world.shader_materials.for_sprite(id).cloned()).transpose()?;
         if self.records.len() >= MAX_SPRITE_RESOURCES {
             return Err("SPRITE_RESOURCE_LIMIT: at most 4096 live resources".into());
         }
@@ -201,7 +201,13 @@ impl Registry {
         resource: Rc<Resource>,
         appearance: SpriteAppearance,
     ) -> Result<Option<u64>, String> {
-        let prepared = world.validate_sprite_appearance(entity, &resource.asset, resource.material_id.as_deref(), &appearance)?;
+        let prepared = world.entities.validate_sprite_appearance(
+            entity,
+            &resource.asset,
+            resource.material_id.as_deref(),
+            &appearance,
+            &world.shader_materials,
+        )?;
         let record = self.record(&resource)?;
         if record.released {
             return Err("SPRITE_RESOURCE_RELEASED: cannot commit a released handle".into());
@@ -213,15 +219,15 @@ impl Registry {
         if let Some(c) = self.commits.get(entity)
             && c.resource.upgrade().is_some_and(|r| Rc::ptr_eq(&r, &resource))
             && c.appearance == appearance
-            && world.matches_sprite_appearance(entity, &prepared)
+            && world.entities.matches_sprite_appearance(entity, &prepared)
         {
             return Ok(Some(c.status.requested_revision));
         }
         let revision = next(self.next_revision)?;
         if let Some(undo) = &mut self.undo {
-            undo.entry(entity.into()).or_insert_with(|| world.entities[entity].clone());
+            undo.entry(entity.into()).or_insert_with(|| world.entities.look(entity).expect("validated appearance entity"));
         }
-        world.apply_sprite_appearance(entity, prepared, SpriteAppearanceMetadata { resource: resource.id.clone(), revision });
+        world.entities.apply_sprite_appearance(entity, prepared, SpriteAppearanceMetadata { resource: resource.id.clone(), revision });
         self.next_revision = revision;
         let old_owner = self.owners.get(entity).map(|r| r.id.clone());
         let new_owner = appearance.visible.then(|| resource.id.clone());
@@ -255,14 +261,12 @@ impl Registry {
     }
 
     pub fn get_commit(&self, world: &World, entity: &str) -> Result<CommitStatus, String> {
-        if !world.entities.contains_key(entity) {
+        if !world.entities.contains(entity) {
             return Err(format!("ENTITY_UNKNOWN: '{entity}'"));
         }
         let current = self.commits.get(entity).filter(|c| {
-            world.entities[entity]
-                .sprite_appearance
-                .as_ref()
-                .is_some_and(|m| m.resource == c.resource_id && m.revision == c.status.requested_revision)
+            let look = world.entities.get(entity).and_then(|e| e.sprite_appearance.as_ref());
+            look.is_some_and(|m| m.resource == c.resource_id && m.revision == c.status.requested_revision)
         });
         Ok(current.map(|c| c.status.clone()).unwrap_or(CommitStatus {
             requested_revision: 0,
@@ -399,16 +403,7 @@ impl Drop for Tick {
         if let Some(undo) = registry.undo.take() {
             let mut world = self.world.borrow_mut();
             for (id, previous) in undo {
-                if let Some(entity) = world.entities.get_mut(&id) {
-                    entity.transform = previous.transform;
-                    entity.rotation = previous.rotation;
-                    entity.scale = previous.scale;
-                    entity.sprite = previous.sprite;
-                    entity.shader_material = previous.shader_material;
-                    entity.sprite_uniforms = previous.sprite_uniforms;
-                    entity.sprite_appearance = previous.sprite_appearance;
-                    entity.sprite_animation = previous.sprite_animation;
-                }
+                world.entities.restore_look(&id, previous);
             }
         }
         checkpoint.next_id = checkpoint.next_id.max(registry.next_id);
@@ -473,8 +468,8 @@ mod tests {
     fn shared_commits_pin_once_until_last_visible_entity_retires() {
         let mut world = World::default();
         let mut registry = registry();
-        let a = world.spawn("a");
-        let b = world.spawn("b");
+        let a = world.entities.spawn("a");
+        let b = world.entities.spawn("b");
         let (resource, caller) = registry.prepare(&world, "texture://one".into(), None).unwrap();
         ready(&mut registry, &resource.id);
         registry.commit(&mut world, &a, Rc::clone(&resource), appearance()).unwrap();
@@ -483,10 +478,10 @@ mod tests {
         let weak = Rc::downgrade(&resource);
         drop(resource);
         drop(caller);
-        world.entities.get_mut(&a).unwrap().sprite.as_mut().unwrap().visible = false;
+        world.entities.alter(&a, |e| e.sprite.as_mut().unwrap().visible = false);
         registry.reconcile(&world);
         assert_eq!(registry.plan().len(), 1);
-        world.entities.get_mut(&b).unwrap().sprite.as_mut().unwrap().visible = false;
+        world.entities.alter(&b, |e| e.sprite.as_mut().unwrap().visible = false);
         registry.reconcile(&world);
         assert!(registry.plan().is_empty());
         assert!(weak.upgrade().is_none());
@@ -507,7 +502,7 @@ mod tests {
     fn hidden_absence_can_be_submitted_after_its_resource_and_old_renderer_retire() {
         let mut world = World::default();
         let mut registry = registry();
-        let entity = world.spawn("a");
+        let entity = world.entities.spawn("a");
         let (resource, caller) = registry.prepare(&world, "texture://one".into(), None).unwrap();
         ready(&mut registry, &resource.id);
         let mut hidden = appearance();
@@ -537,7 +532,7 @@ mod tests {
     fn duplicate_feedback_does_not_clone_shared_checkpoint_maps() {
         let mut world = World::default();
         let mut registry = registry();
-        let entity = world.spawn("a");
+        let entity = world.entities.spawn("a");
         let (resource, _caller) = registry.prepare(&world, "texture://one".into(), None).unwrap();
         ready(&mut registry, &resource.id);
         let revision = registry.commit(&mut world, &entity, resource.clone(), appearance()).unwrap().unwrap();

@@ -134,11 +134,19 @@ impl EngineRuntime {
         // before activating the spatial update phase.
         #[cfg(feature = "jobs")]
         if self.systems.is_enabled("jobs") {
-            self.cells.jobs.borrow_mut().begin(self.cells.world.borrow().frame).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+            self.cells
+                .jobs
+                .borrow_mut()
+                .begin(self.cells.world.borrow().clock.frame())
+                .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         }
-        self.cells.spatial.borrow_mut().begin(self.cells.world.borrow().frame).map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
+        self.cells
+            .spatial
+            .borrow_mut()
+            .begin(self.cells.world.borrow().clock.frame())
+            .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?;
         scopes.host_time = Some(
-            host_time::TimeScope::begin(&self.cells.host_time, "tick", self.cells.world.borrow().frame)
+            host_time::TimeScope::begin(&self.cells.host_time, "tick", self.cells.world.borrow().clock.frame())
                 .map_err(|e| Box::new(script_diagnostic(&self.paths, e)))?,
         );
         // Input becomes accepted execution only after every retryable host
@@ -153,7 +161,7 @@ impl EngineRuntime {
             Some(crate::image_groups::Tick::begin(&self.cells.image_groups, &self.cells.input.borrow().pending_presentation.image_groups));
         #[cfg(feature = "phase-profile")]
         {
-            scopes.phase = phase_profile::TickScope::begin(&self.script.lua, self.cells.world.borrow().frame + 1);
+            scopes.phase = phase_profile::TickScope::begin(&self.script.lua, self.cells.world.borrow().clock.frame() + 1);
         }
         Ok(scopes)
     }
@@ -163,8 +171,8 @@ impl EngineRuntime {
     fn run_update(&self, scopes: &FrameScopes) -> Result<Duration, Box<Diagnostic>> {
         {
             let mut world = self.cells.world.borrow_mut();
-            world.ticking = true;
-            let frame = world.frame;
+            world.clock.begin_tick();
+            let frame = world.clock.frame();
             self.cells.script_profile.borrow_mut().begin_update(frame + 1);
             #[cfg(feature = "audio")]
             if self.systems.is_enabled("audio") {
@@ -201,7 +209,7 @@ impl EngineRuntime {
         scopes.record(phase_profile::Phase::Script, script_time);
         #[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
         if let Some(probe) = vm_probe {
-            let frame = probe.finish(self.cells.world.borrow().frame + 1, update_returned);
+            let frame = probe.finish(self.cells.world.borrow().clock.frame() + 1, update_returned);
             profiling::state(&self.script.lua).borrow_mut().record_vm(frame);
         }
         #[cfg(feature = "preview-tools")]
@@ -229,7 +237,7 @@ impl EngineRuntime {
         self.cells.script_profile.borrow_mut().enter(SPAN);
         let ((), elapsed) = timed(|| world.step_tweens());
         self.cells.script_profile.borrow_mut().span(SPAN, elapsed, 0);
-        let frame = world.frame + 1;
+        let frame = world.clock.frame() + 1;
         for message in world.tweens.take_warnings() {
             self.cells.trace.borrow_mut().push(super::TraceEvent {
                 frame,
@@ -252,7 +260,7 @@ impl EngineRuntime {
             Ok(Err(error)) => {
                 let diagnostic = Box::new(script_diagnostic(&self.paths, error.to_string()));
                 let recoverable = recoverable_update_error(&error, &diagnostic);
-                let frame = self.cells.world.borrow().frame + 1;
+                let frame = self.cells.world.borrow().clock.frame() + 1;
                 self.cells.errors.borrow_mut().recover_script_error(frame, diagnostic, recoverable)
             }
         }
@@ -323,14 +331,12 @@ impl EngineRuntime {
             if self.systems.is_enabled("audio") {
                 world.follow_audio_entities();
             }
-            world.frame += 1;
-            world.ticking = false;
-            world.time_seconds = world.frame as f64 / 60.0;
+            world.clock.advance();
             world.fx.advance(FIXED_DT);
             world.tweens.advance_clocks(FIXED_DT);
             let dropped = world.fx.take_warnings();
             if !dropped.is_empty() {
-                let frame = world.frame;
+                let frame = world.clock.frame();
                 drop(world);
                 let mut trace = self.cells.trace.borrow_mut();
                 for message in dropped {
@@ -340,7 +346,7 @@ impl EngineRuntime {
         }
         {
             let mut world = self.cells.world.borrow_mut();
-            let frame = world.frame;
+            let frame = world.clock.frame();
             #[cfg(feature = "audio")]
             if self.systems.is_enabled("audio") {
                 world.audio.end_frame(frame);

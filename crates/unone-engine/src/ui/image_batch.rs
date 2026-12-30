@@ -99,6 +99,12 @@ struct Generation {
 pub struct UiImageBatchResource(Arc<Generation>);
 
 impl UiImageBatchResource {
+    /// To see in a test when the last holder of this generation lets go of it.
+    #[cfg(test)]
+    pub(crate) fn downgrade(&self) -> std::sync::Weak<impl Sized + use<>> {
+        Arc::downgrade(&self.0)
+    }
+
     /// Generation `revision` of a validated definition.
     pub(crate) fn new(revision: u64, definition: UiImageBatchDefinition) -> Self {
         let asset_string_bytes = definition.quads.iter().map(|q| q.asset.len()).sum();
@@ -228,103 +234,5 @@ impl UiTree {
             }
         }
         visit(&mut self.children, resources);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn definition(count: usize) -> UiImageBatchDefinition {
-        let bounds = UiRect { x: -5., y: -5., width: 10., height: 10. };
-        UiImageBatchDefinition {
-            bounds,
-            quads: vec![
-                UiImageQuad {
-                    asset: "texture://tile".into(),
-                    rect: bounds,
-                    source: None,
-                    opacity: None,
-                    tint: None,
-                    transform: None
-                };
-                count
-            ],
-        }
-    }
-
-    #[test]
-    fn retired_generation_is_released_after_last_snapshot_and_scene_reset_keeps_revision_monotonic() {
-        let mut world = crate::world::World::default();
-        world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
-        let snapshot = world.snapshot();
-        let weak = Arc::downgrade(&snapshot.ui_image_batches["art"].0);
-        let revision = snapshot.ui_image_batches["art"].revision();
-        world.remove_ui_image_batch("art", None).unwrap();
-        assert!(weak.upgrade().is_some());
-        drop(snapshot);
-        assert!(weak.upgrade().is_none(), "Core retains no retired generation history");
-        world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
-        world.load_scene_data(crate::SceneFile::default()).unwrap();
-        assert!(world.ui_image_batches.is_empty());
-        world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
-        assert_eq!(world.ui_image_batches["art"].revision(), revision + 2);
-    }
-
-    #[test]
-    fn aggregate_retained_quad_budget_rejects_the_whole_new_generation() {
-        let mut world = crate::world::World::default();
-        let half = ui_contract().host_max_nodes / 2;
-        world.define_ui_image_batch("a".into(), definition(half), None).unwrap();
-        world.define_ui_image_batch("b".into(), definition(half), None).unwrap();
-        let revision = world.ui_image_batch_revision;
-        assert!(world.define_ui_image_batch("c".into(), definition(1), None).unwrap_err().contains("UI_IMAGE_BATCH_RESOURCE_LIMIT"));
-        assert_eq!(world.ui_image_batch_revision, revision);
-        assert_eq!(world.ui_image_batches.len(), 2);
-    }
-
-    #[test]
-    fn encoded_escaping_budget_rejects_replacement_atomically_and_admits_the_exact_boundary() {
-        let mut world = crate::world::World::default();
-        world.define_ui_image_batch("art".into(), definition(1), None).unwrap();
-        let before = world.ui_image_batches["art"].clone();
-        // Each NUL is one raw UTF-8 byte but six JSON bytes. The existing raw
-        // string budget alone therefore cannot establish a player wire bound.
-        let mut oversized = definition(1);
-        oversized.quads[0].asset = "texture://".to_owned() + &"\0".repeat(3 * 1024 * 1024);
-        assert!(world.define_ui_image_batch("art".into(), oversized, None).unwrap_err().contains("UI_IMAGE_BATCH_ENCODED_LIMIT"));
-        assert_eq!(world.ui_image_batches["art"], before);
-        assert_eq!(world.ui_image_batch_revision, before.revision());
-
-        let mut exact = definition(1);
-        let empty_bytes = before.encoded_json().get().len();
-        let padding = MAX_ENCODED_RESOURCE_BYTES - empty_bytes;
-        exact.quads[0].asset.push_str(&"\0".repeat(padding / 6));
-        exact.quads[0].asset.push_str(&"x".repeat(padding % 6));
-        world.define_ui_image_batch("art".into(), exact.clone(), None).unwrap();
-        assert_eq!(world.ui_image_batches["art"].encoded_json().get().len(), MAX_ENCODED_RESOURCE_BYTES);
-        let accepted = world.ui_image_batches["art"].clone();
-        exact.quads[0].asset.push('x');
-        assert!(world.define_ui_image_batch("art".into(), exact, None).unwrap_err().contains("UI_IMAGE_BATCH_ENCODED_LIMIT"));
-        assert_eq!(world.ui_image_batches["art"], accepted);
-    }
-
-    #[test]
-    fn aggregate_encoded_budget_counts_cached_definitions_before_committing_a_new_resource() {
-        let mut world = crate::world::World::default();
-        world.define_ui_image_batch("seed".into(), definition(1), None).unwrap();
-        let base = world.ui_image_batches["seed"].encoded_json().get().len();
-        world.remove_ui_image_batch("seed", None).unwrap();
-        let padding = MAX_ENCODED_RESOURCE_BYTES - base;
-        let mut exact = definition(1);
-        exact.quads[0].asset.push_str(&"\0".repeat(padding / 6));
-        exact.quads[0].asset.push_str(&"x".repeat(padding % 6));
-        world.define_ui_image_batch("a".into(), exact.clone(), None).unwrap();
-        world.define_ui_image_batch("b".into(), exact, None).unwrap();
-        assert_eq!(world.ui_image_batches.values().map(|r| r.encoded_json().get().len()).sum::<usize>(), MAX_ENCODED_REGISTRY_BYTES);
-        let revision = world.ui_image_batch_revision;
-        assert!(world.define_ui_image_batch("c".into(), definition(1), None).unwrap_err().contains("UI_IMAGE_BATCH_ENCODED_LIMIT"));
-        assert_eq!(world.ui_image_batch_revision, revision);
-        assert_eq!(world.ui_image_batches.len(), 2);
     }
 }

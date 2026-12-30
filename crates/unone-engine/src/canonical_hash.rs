@@ -67,7 +67,8 @@ mod tests {
         let mut world = crate::world::World::default();
         let rect = crate::UiRect { x: 0., y: 0., width: 100., height: 100. };
         world
-            .define_ui_image_batch(
+            .ui_images
+            .define(
                 "art".into(),
                 crate::UiImageBatchDefinition {
                     bounds: rect,

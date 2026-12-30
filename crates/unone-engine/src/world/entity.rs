@@ -1,9 +1,10 @@
-//! Entities: what one holds (sprite, animation, transforms) and the World
-//! operations that spawn, change and remove them.
+//! Entities: what one holds (sprite, animation, transforms), and the store that
+//! spawns, changes and removes them. What a sprite does is in `sprite` and
+//! `sprite_appearance`, what a 2D body does in `physics2d`.
 
 use std::collections::BTreeMap;
 
-use super::{AnimationSnapshot, EntitySnapshot, RigidBodySnapshot, RigidBodyState, SpriteAnimationState, World};
+use super::{AnimationSnapshot, Clock, EntitySnapshot, RigidBodySnapshot, RigidBodyState, SpriteAnimationState};
 use crate::{
     scene::{Mesh3DData, SceneEntity, SpriteData},
     values::{
@@ -39,94 +40,77 @@ pub(crate) struct AnimationState {
     pub started_frame: u64,
 }
 
-impl World {
-    pub(super) fn entity_state(entity: SceneEntity, frame: u64, clip_start: u64) -> EntityState {
-        EntityState {
-            rigidbody: entity.rigidbody.map(|body| RigidBodyState {
-                body_type: body.body_type,
-                mass: body.mass,
-                radius: body.radius,
-                velocity: body.velocity,
-                restitution: body.restitution,
-            }),
-            id: entity.id,
-            name: entity.name,
-            transform: entity.transform,
-            rotation: entity.rotation,
-            scale: entity.scale,
-            transform3d: entity.transform3d,
-            sprite: entity.sprite,
-            shader_material: entity.shader_material,
-            sprite_uniforms: BTreeMap::new(),
-            sprite_appearance: None,
-            mesh3d: entity.mesh3d,
-            animation: entity.animation.map(|animation| AnimationState {
-                asset: animation.asset,
-                animation: animation.animation,
-                looping: animation.looping,
-                speed: animation.speed,
-                started_frame: frame,
-            }),
-            sprite_animation: entity.sprite_animation.map(|clip| SpriteAnimationState { clip, started_frame: clip_start }),
-        }
+/// Every entity by id. The rest of the engine asks here; only the world's own
+/// parts (physics, tweens) reach into one to move it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Entities(BTreeMap<String, EntityState>);
+
+impl Entities {
+    pub(crate) fn get(&self, id: &str) -> Option<&EntityState> {
+        self.0.get(id)
     }
 
-    fn unique_entity_id(&self, name: &str) -> String {
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
+    pub(super) fn get_mut(&mut self, id: &str) -> Option<&mut EntityState> {
+        self.0.get_mut(id)
+    }
+
+    pub(super) fn known(&self, id: &str) -> Result<&EntityState, String> {
+        self.0.get(id).ok_or_else(|| format!("Entity '{id}' does not exist."))
+    }
+
+    pub(super) fn known_mut(&mut self, id: &str) -> Result<&mut EntityState, String> {
+        self.0.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))
+    }
+
+    #[cfg(test)]
+    pub(super) fn of(entities: BTreeMap<String, EntityState>) -> Self {
+        Self(entities)
+    }
+
+    /// Changes one in a way no caller can, to test what then follows.
+    #[cfg(test)]
+    pub(crate) fn alter(&mut self, id: &str, change: impl FnOnce(&mut EntityState)) {
+        change(self.0.get_mut(id).unwrap());
+    }
+
+    pub(super) fn all(&self) -> &BTreeMap<String, EntityState> {
+        &self.0
+    }
+
+    pub(super) fn all_mut(&mut self) -> &mut BTreeMap<String, EntityState> {
+        &mut self.0
+    }
+
+    /// Adds a checked scene entity, or replaces the one with its id.
+    pub(super) fn add(&mut self, entity: SceneEntity, clock: &Clock) {
+        self.0.insert(entity.id.clone(), EntityState::of_scene(entity, clock));
+    }
+
+    /// Whether there was such an entity.
+    pub(super) fn remove(&mut self, id: &str) -> bool {
+        self.0.remove(id).is_some()
+    }
+
+    /// `name`, numbered from 2 when an entity has it.
+    pub(super) fn free_id(&self, name: &str) -> String {
         let base = if name.is_empty() { "entity" } else { name };
         let mut id = base.to_string();
         let mut index = 2;
-        while self.entities.contains_key(&id) {
+        while self.0.contains_key(&id) {
             id = format!("{base}_{index}");
             index += 1;
         }
         id
     }
 
-    /// Create an entity from the same component fields a scene entity declares
-    /// (sprite, mesh3d, transform, transform3d, rigidbody, animation, ...).
-    /// spawn assigns `id` and `name`; unknown fields and invalid values fail
-    /// exactly as they would in scene JSON, and nothing is created on failure.
-    pub(crate) fn spawn_with(&mut self, name: &str, components: serde_json::Value) -> Result<String, String> {
-        let mut fields = match components {
-            serde_json::Value::Object(fields) => fields,
-            serde_json::Value::Array(values) if values.is_empty() => serde_json::Map::new(),
-            _ => return Err("ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields".into()),
-        };
-        for reserved in ["id", "name"] {
-            if fields.contains_key(reserved) {
-                return Err(format!(
-                    "ENTITY_COMPONENTS_INVALID: '{reserved}' is assigned by entity.spawn; pass the name as its first argument"
-                ));
-            }
-        }
-        let id = self.unique_entity_id(name);
-        fields.insert("id".into(), serde_json::Value::String(id.clone()));
-        fields.insert("name".into(), serde_json::Value::String(name.to_string()));
-        let entity: SceneEntity =
-            serde_json::from_value(serde_json::Value::Object(fields)).map_err(|error| format!("ENTITY_COMPONENTS_INVALID: {error}"))?;
-        crate::scene::validate_runtime_entity(&entity).map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
-        if let Some(material) = entity.mesh3d.as_ref().and_then(|mesh| mesh.material.as_ref())
-            && !self.materials.contains_key(material)
-        {
-            return Err(format!(
-                "MATERIAL_UNKNOWN: Entity '{id}' mesh3d names material '{material}', which no scene declaration or api.material.set added"
-            ));
-        }
-        if let Some(material) = &entity.shader_material
-            && (entity.sprite.is_none() || !self.shader_materials.contains_key(material))
-        {
-            return Err(format!(
-                "SHADER_MATERIAL_REFERENCE_INVALID: Entity '{id}' needs a sprite and a declared shader material '{material}'"
-            ));
-        }
-        let state = Self::entity_state(entity, self.frame, self.clip_start());
-        self.entities.insert(id.clone(), state);
-        Ok(id)
-    }
-
+    /// An entity with a 2D place and nothing else; its id.
     pub(crate) fn spawn(&mut self, name: &str) -> String {
-        let id = self.unique_entity_id(name);
-        self.entities.insert(
+        let id = self.free_id(name);
+        self.0.insert(
             id.clone(),
             EntityState {
                 id: id.clone(),
@@ -148,23 +132,9 @@ impl World {
         id
     }
 
-    /// Remove an entity and everything attached to it.
-    ///
-    /// `entity.spawn` existed with no counterpart, so "defeated" had to mean
-    /// "moved somewhere off screen", which leaves a body still colliding and
-    /// still costing a physics step.
-    pub(crate) fn despawn(&mut self, id: &str) -> Result<(), String> {
-        if self.entities.remove(id).is_none() {
-            return Err(format!("Entity '{id}' does not exist; cannot remove it."));
-        }
-        self.physics2d.forget(id);
-        #[cfg(feature = "physics3d")]
-        if let Some(p) = &mut self.physics3d
-            && p.contains(id)
-        {
-            p.remove(id)?;
-        }
-        Ok(())
+    /// Where a Transform3D entity stands.
+    pub(crate) fn standing(&self, id: &str) -> Option<crate::values::Vec3> {
+        Some(self.get(id)?.transform3d.as_ref()?.position)
     }
 
     /// Select the animation clip an entity publishes to the host.
@@ -175,9 +145,9 @@ impl World {
         asset: Option<String>,
         looping: Option<bool>,
         speed: Option<f64>,
+        frame: u64,
     ) -> Result<(), String> {
-        let frame = self.frame;
-        let Some(entity) = self.entities.get_mut(id) else {
+        let Some(entity) = self.0.get_mut(id) else {
             return Err(format!("Entity '{id}' does not exist; cannot play animation."));
         };
         if animation.trim().is_empty() {
@@ -212,20 +182,20 @@ impl World {
     }
 
     pub(crate) fn stop_animation(&mut self, id: &str) -> Result<(), String> {
-        let Some(entity) = self.entities.get_mut(id) else {
+        let Some(entity) = self.0.get_mut(id) else {
             return Err(format!("Entity '{id}' does not exist; cannot stop animation."));
         };
         entity.animation = None;
         Ok(())
     }
 
-    pub(crate) fn get_transform3d(&self, id: &str) -> Result<Transform3DData, String> {
-        let entity = self.entities.get(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+    pub(crate) fn transform3d(&self, id: &str) -> Result<Transform3DData, String> {
+        let entity = self.known(id)?;
         entity.transform3d.clone().ok_or_else(|| format!("Entity '{id}' has no Transform3D."))
     }
 
-    pub(crate) fn get_transform2d(&self, id: &str) -> Result<Transform2DData, String> {
-        let entity = self.entities.get(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+    pub(crate) fn transform2d(&self, id: &str) -> Result<Transform2DData, String> {
+        let entity = self.known(id)?;
         if entity.transform3d.is_some() {
             return Err(format!("ENTITY_DIMENSION_MISMATCH: '{id}' has Transform3D; use getTransform3D"));
         }
@@ -234,7 +204,7 @@ impl World {
 
     pub(crate) fn set_position(&mut self, id: &str, position: Vec2) -> Result<(), String> {
         validate_vec2(position, "Entity position").map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.explanation))?;
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         if entity.transform3d.is_some() {
             return Err(format!("ENTITY_DIMENSION_MISMATCH: '{id}' has Transform3D; use setTransform3D or physics3d movement APIs"));
         }
@@ -245,7 +215,7 @@ impl World {
     pub(crate) fn set_transform2d(&mut self, id: &str, transform: Transform2DData) -> Result<(), String> {
         validate_transform2d(transform.position, transform.rotation, transform.scale, "Transform2D")
             .map_err(|diagnostic| diagnostic.explanation.clone())?;
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         if entity.transform3d.is_some() {
             return Err(format!("ENTITY_DIMENSION_MISMATCH: '{id}' has Transform3D; use setTransform3D or physics3d movement APIs"));
         }
@@ -255,15 +225,12 @@ impl World {
         Ok(())
     }
 
-    pub(crate) fn set_transform3d(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
-        #[cfg(feature = "physics3d")]
-        if self.physics3d.as_ref().is_some_and(|p| p.contains(id)) {
-            return Err("PHYSICS3D_OWNERSHIP: use physics3d.teleport or moveKinematic for a physics-owned Transform3D".into());
-        }
+    /// `World::set_transform3d` first makes sure that physics does not own it.
+    pub(super) fn set_transform3d(&mut self, id: &str, transform: Transform3DData) -> Result<(), String> {
         validate_vec3(transform.position, "Transform3D position").map_err(|diagnostic| diagnostic.explanation.clone())?;
         validate_vec3(transform.rotation, "Transform3D rotation").map_err(|diagnostic| diagnostic.explanation.clone())?;
         validate_scale3d(transform.scale).map_err(|diagnostic| diagnostic.explanation.clone())?;
-        let entity = self.entities.get_mut(id).ok_or_else(|| format!("Entity '{id}' does not exist."))?;
+        let entity = self.known_mut(id)?;
         if entity.transform3d.is_none() {
             return Err(format!("Entity '{id}' has no Transform3D."));
         }
@@ -273,6 +240,39 @@ impl World {
 }
 
 impl EntityState {
+    /// What a checked scene entity starts as. A Spine clip starts on the present frame, a sprite's on the first
+    /// that can show it.
+    fn of_scene(entity: SceneEntity, clock: &Clock) -> Self {
+        EntityState {
+            rigidbody: entity.rigidbody.map(|body| RigidBodyState {
+                body_type: body.body_type,
+                mass: body.mass,
+                radius: body.radius,
+                velocity: body.velocity,
+                restitution: body.restitution,
+            }),
+            id: entity.id,
+            name: entity.name,
+            transform: entity.transform,
+            rotation: entity.rotation,
+            scale: entity.scale,
+            transform3d: entity.transform3d,
+            sprite: entity.sprite,
+            shader_material: entity.shader_material,
+            sprite_uniforms: BTreeMap::new(),
+            sprite_appearance: None,
+            mesh3d: entity.mesh3d,
+            animation: entity.animation.map(|animation| AnimationState {
+                asset: animation.asset,
+                animation: animation.animation,
+                looping: animation.looping,
+                speed: animation.speed,
+                started_frame: clock.frame(),
+            }),
+            sprite_animation: entity.sprite_animation.map(|clip| SpriteAnimationState { clip, started_frame: clock.first_shown() }),
+        }
+    }
+
     /// What an observation shows of this entity at `frame`: transforms and
     /// body numbers quantized, a sprite as it is with its playing frame.
     pub(super) fn observed(&self, frame: u64) -> EntitySnapshot {

@@ -2,6 +2,11 @@
 use super::*;
 
 impl AudioBus {
+    /// The project's categories and volumes.
+    pub fn set_config(&mut self, config: super::AudioConfig) {
+        self.config = config;
+    }
+
     /// The mix, only when it differs from the configured default.
     pub(crate) fn observed_mix(&self) -> Option<AudioMix> {
         let mix = self.mix();

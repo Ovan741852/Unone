@@ -100,7 +100,7 @@ impl Harness {
     fn full_check(&self, root: &Table) -> Result<UiTree, String> {
         let value = lua_value_to_json(Value::Table(root.clone()))?;
         let world = self.runtime.cells.world.borrow();
-        UiTree::try_from_json_for_viewport_with_resources(value, self.runtime.viewport_aspect(), &world.ui_image_batches)
+        UiTree::try_from_json_for_viewport_with_resources(value, self.runtime.viewport_aspect(), world.ui_images.all())
             .map_err(String::from)
     }
 
@@ -343,7 +343,7 @@ fn committed_rows(runtime: &EngineRuntime, root: &Table) -> (serde_json::Value, 
     let value = lua_value_to_json(Value::Table(root.clone())).unwrap();
     let expected = {
         let world = runtime.cells.world.borrow();
-        UiTree::try_from_json_for_viewport_with_resources(value, runtime.viewport_aspect(), &world.ui_image_batches).unwrap()
+        UiTree::try_from_json_for_viewport_with_resources(value, runtime.viewport_aspect(), world.ui_images.all()).unwrap()
     };
     let committed = runtime.cells.ui.borrow().clone().unwrap();
     assert_eq!(*committed, expected);

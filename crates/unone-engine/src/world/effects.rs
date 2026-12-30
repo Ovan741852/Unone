@@ -2,7 +2,6 @@
 
 use serde::Serialize;
 
-use super::World;
 use crate::values::{Vec2, quantize_observation, quantize_vec2};
 
 /// A game that leaks effect handles should fail loudly, not grow forever.
@@ -21,14 +20,21 @@ pub struct EffectInstance {
     pub started_frame: u64,
 }
 
-impl World {
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Effects {
+    live: Vec<EffectInstance>,
+    next_handle: u64,
+}
+
+impl Effects {
     /// Register one live effect instance for the host to play.
-    pub(crate) fn spawn_effect(
+    pub(crate) fn spawn(
         &mut self,
         asset: &str,
         position: Vec2,
         scale: Option<f64>,
         rotation: Option<f64>,
+        frame: u64,
     ) -> Result<String, String> {
         if asset.trim().is_empty() {
             return Err("Effect asset must not be empty.".to_string());
@@ -44,34 +50,40 @@ impl World {
         if !position.x.is_finite() || !position.y.is_finite() {
             return Err("Effect position must be finite.".to_string());
         }
-        if self.effects.len() >= MAX_LIVE_EFFECTS {
+        if self.live.len() >= MAX_LIVE_EFFECTS {
             return Err(format!(
                 "No more than {MAX_LIVE_EFFECTS} effects may exist at once; stop effects that are no longer needed first."
             ));
         }
-        self.next_effect_handle += 1;
-        let handle = format!("effect-{}", self.next_effect_handle);
-        self.effects.push(EffectInstance {
+        self.next_handle += 1;
+        let handle = format!("effect-{}", self.next_handle);
+        self.live.push(EffectInstance {
             handle: handle.clone(),
             asset: asset.to_string(),
             position,
             scale,
             rotation,
-            started_frame: self.frame,
+            started_frame: frame,
         });
         Ok(handle)
     }
 
-    pub(crate) fn stop_effect(&mut self, handle: &str) -> Result<bool, String> {
-        let before = self.effects.len();
-        self.effects.retain(|effect| effect.handle != handle);
-        Ok(self.effects.len() != before)
+    /// Whether there was such an effect.
+    pub(crate) fn stop(&mut self, handle: &str) -> bool {
+        let before = self.live.len();
+        self.live.retain(|effect| effect.handle != handle);
+        self.live.len() != before
+    }
+
+    /// Every live effect as an observation shows it.
+    pub(super) fn observed(&self) -> Vec<EffectInstance> {
+        self.live.iter().map(EffectInstance::observed).collect()
     }
 }
 
 impl EffectInstance {
     /// This effect as an observation shows it, its numbers quantized.
-    pub(super) fn observed(&self) -> Self {
+    fn observed(&self) -> Self {
         EffectInstance {
             handle: self.handle.clone(),
             asset: self.asset.clone(),

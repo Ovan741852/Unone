@@ -8,34 +8,34 @@ use mlua::IntoLua;
 
 pub(super) fn entity(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("spawn", |sim, (name, components): (String, Option<Components>)| match components {
-        None => Ok(sim.world_mut().spawn(&name)),
+        None => Ok(sim.world_mut().entities.spawn(&name)),
         Some(Components(components)) => sim.world_mut().spawn_with(&name, components).map_err(mlua::Error::RuntimeError),
     })?;
     ns.read("getPosition", |sim, id: String| {
-        let transform = sim.world().get_transform2d(&id).map_err(mlua::Error::RuntimeError)?;
+        let transform = sim.world().entities.transform2d(&id).map_err(mlua::Error::RuntimeError)?;
         Ok(Xy(transform.position))
     })?;
     ns.change("setPosition", |sim, (id, Xy(position)): (String, Xy)| {
-        sim.world_mut().set_position(&id, position).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_position(&id, position).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getTransform2D", |sim, id: String| sim.world().get_transform2d(&id).map(Transform2d).map_err(mlua::Error::RuntimeError))?;
+    ns.read("getTransform2D", |sim, id: String| sim.world().entities.transform2d(&id).map(Transform2d).map_err(mlua::Error::RuntimeError))?;
     ns.change("setTransform2D", |sim, (id, Transform2d(transform)): (String, Transform2d)| {
-        sim.world_mut().set_transform2d(&id, transform).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_transform2d(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getTransform3D", |sim, id: String| sim.world().get_transform3d(&id).map(Transform3d).map_err(mlua::Error::RuntimeError))?;
+    ns.read("getTransform3D", |sim, id: String| sim.world().entities.transform3d(&id).map(Transform3d).map_err(mlua::Error::RuntimeError))?;
     ns.change("setTransform3D", |sim, (id, Transform3d(transform)): (String, Transform3d)| {
         sim.world_mut().set_transform3d(&id, transform).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getVelocity", |sim, id: String| sim.world().get_velocity(&id).map(Xy).map_err(mlua::Error::RuntimeError))?;
+    ns.read("getVelocity", |sim, id: String| sim.world().entities.velocity(&id).map(Xy).map_err(mlua::Error::RuntimeError))?;
     ns.change("setVelocity", |sim, (id, Xy(velocity)): (String, Xy)| {
-        sim.world_mut().set_velocity(&id, velocity).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_velocity(&id, velocity).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("despawn", |sim, id: String| sim.world_mut().despawn(&id).map_err(mlua::Error::RuntimeError))?;
     ns.change("setSpriteVisible", |sim, (id, visible): (String, bool)| {
-        sim.world_mut().set_sprite_visible(&id, visible).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_sprite_visible(&id, visible).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setSprite", |sim, (id, sprite): (String, Option<Sprite>)| {
-        sim.world_mut().set_sprite(&id, sprite.map(|Sprite(sprite)| sprite)).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_sprite(&id, sprite.map(|Sprite(sprite)| sprite)).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setSpriteFrame", |sim, (id, frame): (String, f64)| {
         if frame.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&frame) {
@@ -43,12 +43,17 @@ pub(super) fn entity(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
                 "SPRITE_FRAME_INVALID: frame must be a whole sheet cell number from 0, got {frame}"
             )));
         }
-        sim.world_mut().set_sprite_frame(&id, frame as u32).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.set_sprite_frame(&id, frame as u32).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("playSpriteAnimation", |sim, (id, Clip(clip)): (String, Clip)| {
-        sim.world_mut().play_sprite_animation(&id, clip).map_err(mlua::Error::RuntimeError)
+        let mut world = sim.world_mut();
+        let shown = world.clock.first_shown();
+        world.entities.play_sprite_animation(&id, clip, shown).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.read("getSpriteFrame", |sim, id: String| sim.world().sprite_frame(&id).map_err(mlua::Error::RuntimeError))
+    ns.read("getSpriteFrame", |sim, id: String| {
+        let world = sim.world();
+        world.entities.sprite_frame(&id, world.clock.frame()).map_err(mlua::Error::RuntimeError)
+    })
 }
 
 /// The components `spawn` starts an entity with, as JSON.

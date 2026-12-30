@@ -124,17 +124,17 @@ fn apply_operation(world: &mut World, ui: &mut Option<Arc<UiTree>>, operation: &
 fn edit_scene(world: &mut World, change: &Change) -> Result<Value, String> {
     match change {
         Change::SpawnParticle { effect, position, seed } => {
-            return world.particles.play(effect, *position, *seed, world.frame, 1.0).map(|handle| json!({"handle":handle}));
+            return world.particles.play(effect, *position, *seed, world.clock.frame(), 1.0).map(|handle| json!({"handle":handle}));
         }
         Change::StopParticle { handle } => stop_particle(world, handle)?,
-        Change::SetParticleDefinition { effect, definition } => set_particle_definition(world, effect, definition)?,
+        Change::SetParticleDefinition { effect, definition } => world.particles.define(effect, definition)?,
         Change::SetCamera3d { camera } => set_camera3d(&mut world.camera, camera.clone())?,
         Change::SetCamera { position, zoom } => {
             world.camera.set_position2d(*position)?;
             world.camera.set_zoom(*zoom)?;
         }
         Change::SpawnEffect { asset, position, scale, rotation } => {
-            return world.spawn_effect(asset, *position, *scale, *rotation).map(|handle| json!({"handle": handle}));
+            return world.effects.spawn(asset, *position, *scale, *rotation, world.clock.frame()).map(|handle| json!({"handle": handle}));
         }
         _ => return Err(UNSUPPORTED.into()),
     }
@@ -144,14 +144,14 @@ fn edit_scene(world: &mut World, change: &Change) -> Result<Value, String> {
 fn edit_entity(world: &mut World, id: &str, change: &Change) -> Result<(), String> {
     match change {
         Change::SetTransform3d { transform } => world.set_transform3d(id, transform.clone())?,
-        Change::SetPosition { position } => world.set_position(id, *position)?,
-        Change::SetTransform2d { transform } => world.set_transform2d(id, transform.clone())?,
-        Change::SetVelocity { velocity } => world.set_velocity(id, *velocity)?,
-        Change::SetVisible { visible } => world.set_sprite_visible(id, *visible)?,
+        Change::SetPosition { position } => world.entities.set_position(id, *position)?,
+        Change::SetTransform2d { transform } => world.entities.set_transform2d(id, transform.clone())?,
+        Change::SetVelocity { velocity } => world.entities.set_velocity(id, *velocity)?,
+        Change::SetVisible { visible } => world.entities.set_sprite_visible(id, *visible)?,
         Change::PlayAnimation { animation, asset, looping, speed } => {
-            world.play_animation(id, animation, asset.clone(), *looping, *speed)?
+            world.entities.play_animation(id, animation, asset.clone(), *looping, *speed, world.clock.frame())?
         }
-        Change::StopAnimation => world.stop_animation(id)?,
+        Change::StopAnimation => world.entities.stop_animation(id)?,
         _ => return Err(UNSUPPORTED.into()),
     }
     Ok(())
@@ -164,17 +164,8 @@ fn stop_particle(world: &mut World, handle: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn set_particle_definition(world: &mut World, effect: &str, definition: &crate::ParticleDefinition) -> Result<(), String> {
-    definition.validate()?;
-    if effect.trim().is_empty() {
-        return Err("Particle ID must not be blank".into());
-    }
-    crate::Shared::make_mut(&mut world.particles.definitions).insert(effect.to_string(), definition.clone());
-    Ok(())
-}
-
 fn stop_effect(world: &mut World, handle: &str) -> Result<(), String> {
-    if !world.stop_effect(handle)? {
+    if !world.effects.stop(handle) {
         return Err(format!("Effect '{handle}' does not exist"));
     }
     Ok(())

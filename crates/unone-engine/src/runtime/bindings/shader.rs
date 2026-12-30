@@ -8,9 +8,11 @@ pub(super) fn shader(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("setMaterial", |sim, (entity, material): (String, String)| {
         sim.world_mut().set_shader_material(&entity, &material).map_err(mlua::Error::RuntimeError)
     })?;
-    ns.change("clearMaterial", |sim, entity: String| sim.world_mut().clear_shader_material(&entity).map_err(mlua::Error::RuntimeError))?;
+    ns.change("clearMaterial", |sim, entity: String| {
+        sim.world_mut().entities.clear_shader_material(&entity).map_err(mlua::Error::RuntimeError)
+    })?;
     ns.change("setUniform", |sim, (material, name, Uniform(value)): (String, String, Uniform)| {
-        sim.world_mut().set_shader_uniform(&material, &name, value).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().shader_materials.set_uniform(&material, &name, value).map_err(mlua::Error::RuntimeError)
     })?;
     ns.change("setTexture", |sim, (material, sampler, Source(source)): (String, String, Source)| {
         sim.world_mut().set_shader_texture(&material, &sampler, source).map_err(mlua::Error::RuntimeError)

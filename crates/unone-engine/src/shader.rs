@@ -371,9 +371,9 @@ mod tests {
         assert!(fragment_only.mesh_only(), "samplers are a mesh input");
 
         let mut world = crate::world::World::default();
-        crate::Shared::make_mut(&mut world.shader_materials).insert("land".into(), definition);
-        world.set_data_texture("heights".into(), 1, 1, crate::DataTextureFormat::R32i, vec![0; 4]).unwrap();
-        world.set_data_texture("palette".into(), 1, 1, crate::DataTextureFormat::Rgba8, vec![0; 4]).unwrap();
+        world.shader_materials.declare("land", definition);
+        world.data_textures.set("heights".into(), 1, 1, crate::DataTextureFormat::R32i, vec![0; 4]).unwrap();
+        world.data_textures.set("palette".into(), 1, 1, crate::DataTextureFormat::Rgba8, vec![0; 4]).unwrap();
         let data = |id: &str| Some(ShaderTextureSource::Data(id.into()));
         world.set_shader_texture("land", "heights", data("heights")).unwrap();
         assert!(world.set_shader_texture("land", "heights", data("palette")).unwrap_err().starts_with("SHADER_TEXTURE_TYPE"));

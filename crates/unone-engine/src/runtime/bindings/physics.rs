@@ -16,7 +16,7 @@ use {
 #[cfg(feature = "physics2d")]
 pub(super) fn physics(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.change("applyImpulse", |sim, (id, Xy(impulse)): (String, Xy)| {
-        sim.world_mut().apply_impulse(&id, impulse).map_err(mlua::Error::RuntimeError)
+        sim.world_mut().entities.apply_impulse(&id, impulse).map_err(mlua::Error::RuntimeError)
     })
 }
 
@@ -24,7 +24,7 @@ pub(super) fn physics(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
 pub(super) fn physics3d(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.read("sweepSphere", |sim, SweepRequest(request): SweepRequest| {
         let world = sim.world();
-        let result = crate::physics3d::sweep_sphere(|id| world.standing(id), request).map_err(mlua::Error::RuntimeError)?;
+        let result = crate::physics3d::sweep_sphere(|id| world.entities.standing(id), request).map_err(mlua::Error::RuntimeError)?;
         json(result)
     })?;
     bodies(ns)?;
@@ -101,17 +101,7 @@ fn bodies(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     })?;
     ns.change("removeJoint", |sim, id: String| physics_mut(&mut sim.world_mut())?.remove_joint(&id).map_err(mlua::Error::RuntimeError))?;
     ns.change("addBody", |sim, (id, Decoded(config)): (String, Decoded<Body3D>)| {
-        let mut world = sim.world_mut();
-        let transform = world.get_transform3d(&id).map_err(mlua::Error::RuntimeError)?;
-        let pose = Pose3D { position: transform.position, rotation: transform.rotation };
-        if let Some(p) = &mut world.physics3d {
-            p.add(id, config, pose).map_err(mlua::Error::RuntimeError)?;
-        } else {
-            let mut p = PhysicsWorld3D::default();
-            p.add(id, config, pose).map_err(mlua::Error::RuntimeError)?;
-            world.physics3d = Some(p);
-        }
-        Ok(())
+        sim.world_mut().add_body(id, config).map_err(mlua::Error::RuntimeError)
     })?;
     for method in ["removeBody", "clearForces"] {
         ns.change(method, move |sim, id: String| {
@@ -152,7 +142,7 @@ fn commands(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
 #[cfg(feature = "physics3d")]
 fn queries(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     ns.read("snapshot", |sim, (): ()| json(sim.world().physics3d.as_ref().map(|p| p.snapshot())))?;
-    ns.read("contacts", |sim, (): ()| json(sim.world().physics3d.as_ref().map(|p| p.contacts.clone()).unwrap_or_default()))?;
+    ns.read("contacts", |sim, (): ()| json(sim.world().physics3d.as_ref().map(|p| p.contacts().to_vec()).unwrap_or_default()))?;
     ns.change("raycast", |sim, Decoded(request): Decoded<Ray3D>| {
         json(physics_mut(&mut sim.world_mut())?.raycast(request).map_err(mlua::Error::RuntimeError)?)
     })?;

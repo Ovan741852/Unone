@@ -14,7 +14,7 @@ pub(super) fn bind(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
         ns.change(name, move |sim, (asset, options): (String, Option<Options>)| {
             let options = options.map(|options| options.0).unwrap_or_default();
             let mut world = sim.world_mut();
-            let frame = world.frame;
+            let frame = world.clock.frame();
             start(&mut world.audio, &asset, &options, frame).map_err(mlua::Error::RuntimeError)
         })?;
     }
@@ -23,12 +23,12 @@ pub(super) fn bind(ns: &Namespace<'_, Whole>) -> mlua::Result<()> {
     })?;
     ns.change("stop", |sim, handle: String| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         Ok(world.audio.stop(&handle, frame))
     })?;
     ns.change("stopAll", |sim, (): ()| {
         let mut world = sim.world_mut();
-        let frame = world.frame;
+        let frame = world.clock.frame();
         Ok(world.audio.stop_all(frame) as i64)
     })?;
     ns.change("pause", |sim, handle: String| Ok(sim.world_mut().audio.set_paused(&handle, true)))?;

@@ -178,7 +178,7 @@ impl EngineRuntime {
         self.cells.ui_churn.borrow_mut().start_window();
         #[cfg(feature = "jobs")]
         self.cells.jobs.borrow_mut().profile_start();
-        profiling::start(&self.script.lua, self.cells.world.borrow().frame, sampling);
+        profiling::start(&self.script.lua, self.cells.world.borrow().clock.frame(), sampling);
         Ok(())
     }
 
@@ -193,7 +193,7 @@ impl EngineRuntime {
     /// The measurement window, the frame costs and what build measured them.
     fn profile_window(&self) -> serde_json::Value {
         serde_json::json!({"performance":self.performance_report(),"window":profiling::state(&self.script.lua).borrow().report(),
-        "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.cells.world.borrow().frame,"jobs":self.jobs_report()})
+        "build":{"debug_assertions":cfg!(debug_assertions),"preview_tools":true,"luau_execution":"interpreter","native_codegen_disabled_for_profiling":cfg!(feature="native-codegen")},"execution":crate::execution_mode(),"counts_frame":self.cells.world.borrow().clock.frame(),"jobs":self.jobs_report()})
     }
 
     /// Runs a developer tool's callback: a button press, or a checkbox set to

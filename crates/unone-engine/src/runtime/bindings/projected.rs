@@ -137,9 +137,9 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         "set",
         lua.create_function(move |_, (id, t): (Value, Table)| {
             super::ensure_not_view(&view, "projected.set")?;
-            let view = world.borrow().projected_design_view();
+            let view = world.borrow().projection.design_view();
             let batch = decode(t, view)?;
-            world.borrow_mut().set_projected(text(id)?, batch).map_err(mlua::Error::RuntimeError)
+            world.borrow_mut().projection.set_batch(text(id)?, batch).map_err(mlua::Error::RuntimeError)
         })?,
     )?;
     let (world, view) = (Rc::clone(&state.world), Rc::clone(&state.pure_view));
@@ -147,7 +147,7 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         "remove",
         lua.create_function(move |_, id: Value| {
             super::ensure_not_view(&view, "projected.remove")?;
-            world.borrow_mut().remove_projected(&text(id)?).map_err(mlua::Error::RuntimeError)
+            world.borrow_mut().projection.remove_batch(&text(id)?).map_err(mlua::Error::RuntimeError)
         })?,
     )?;
     let world = Rc::clone(&state.world);
@@ -156,13 +156,13 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
         lua.create_function(move |lua, ()| {
             // In design pixels (display.pixels "design") the design size scaled to fit; scale: physical pixels per pixel.
             let world = world.borrow();
-            let v = world.projected_design_view();
+            let v = world.projection.design_view();
             let t = lua.create_table()?;
             t.set("width", v.width)?;
             t.set("height", v.height)?;
             t.set("aspect", f64::from(v.width) / f64::from(v.height))?;
             t.set("scale", v.scale)?;
-            t.set("revision", world.projected_viewport.revision)?;
+            t.set("revision", world.projection.viewport_revision())?;
             Ok(t)
         })?,
     )?;
@@ -174,7 +174,7 @@ pub(super) fn bind(lua: &Lua, state: &ApiState) -> mlua::Result<Table> {
             let Value::Boolean(b) = value else {
                 return Err(error("boolean required"));
             };
-            world.borrow_mut().projected_world_hidden = !b;
+            world.borrow_mut().projection.show_world(b);
             Ok(())
         })?,
     )?;
