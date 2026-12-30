@@ -22,25 +22,5 @@
   },
   "open crates/unone-native-player/src/settings.rs Settings": {
     "why": "A document: its fields are its format, which others read. The player's options; its own reader fills it in from the command line, and every part reads it."
-  },
-  "file web/frame-atelier/main.js": {
-    "size": 2159,
-    "why": "A page for drawing interface drafts that no game, export or SDK contains, and that has no tests to move it safely against. Its state is top-level variables: give the project, the undo history, the pointer and the Codex connection owners before adding to it."
-  },
-  "function web/frame-atelier/main.js decomposePanel": {
-    "size": 199,
-    "why": "See the file."
-  },
-  "function web/frame-atelier/main.js renderInspector": {
-    "size": 87,
-    "why": "See the file."
-  },
-  "function web/frame-atelier/main.js planPanels": {
-    "size": 78,
-    "why": "See the file."
-  },
-  "function web/frame-atelier/main.js importProjectFile": {
-    "size": 61,
-    "why": "See the file."
   }
 }

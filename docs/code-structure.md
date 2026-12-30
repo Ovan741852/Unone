@@ -72,8 +72,9 @@ They are against the rules all the same.
 Look for the missing owner first. The usual finds: two or three fields that always change together, a group of
 functions that take the same four arguments, a `match` that decides the same thing in several places.
 
-`scripts/code-structure.json` lists what may stay over a limit, with its present size and the reason. One without a
-size may grow, for a root that gains parts or a document that gains fields. The other sizes only fall:
+`scripts/code-structure.json` lists what may break a rule, and the reason. Today that is one root and seven documents
+with open fields; no file, type or function is over its limit. An exception to a limit carries its present size, and
+one without a size may grow, for a root that gains parts or a document that gains fields. The sizes only fall:
 `node scripts/code-structure.mjs --lower` writes the present ones, drops what is no longer over and never raises
 one. A new line there is a decision for whoever reviews the change, so say in the reason why there is nothing to
 own, not that the split would be work.
