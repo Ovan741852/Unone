@@ -211,7 +211,7 @@ pub(crate) fn llms_txt() -> String {
          - `game ui import-html --help`: import an HTML/CSS view as native Unone layout, textures and input actions.\n\
          - `game export bundles --help`: create content-addressed, uncompressed archives for installing a native player. The Web player does not read them; to shrink a Web download see docs/web-download-size.md.\n\
          - `game export diff --help`: compare two export.json inventories by SHA-256 and size.\n\
-         - `game project modules scenes words sound canvas`: put shared Luau modules beside the entry script and keep them up to date. docs/shared-modules.md lists them.\n\
+         - `game project modules scenes words sounds canvas`: put shared Luau modules beside the entry script and keep them up to date. docs/shared-modules.md lists them.\n\
          - For embedded iOS startup, see the `unone_player_start_installed` contract in docs/player-export.md.\n\
          - `node scripts/audit-web-bundle.mjs --export <export>`: inspect bundle sizes, overlapping groups and duplicate content.\n\
          - `node scripts/measure-web-export.mjs --export <export> --scenario <scenario.json> --output <report.json>`: trace loaded and released groups across real player transitions with bundle_trace.\n\n## Guides\n\n",
@@ -236,7 +236,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 83] {
+fn authoring_files() -> [(&'static str, &'static str); 86] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -284,6 +284,9 @@ fn authoring_files() -> [(&'static str, &'static str); 83] {
         ("modules/pulse.luau", include_str!("../../../../modules/pulse.luau")),
         ("modules/scenes.luau", include_str!("../../../../modules/scenes.luau")),
         ("modules/sound.luau", include_str!("../../../../modules/sound.luau")),
+        ("modules/sound-rules.luau", include_str!("../../../../modules/sound-rules.luau")),
+        ("modules/sounds.luau", include_str!("../../../../modules/sounds.luau")),
+        ("docs/sounds.md", include_str!("../../../../docs/sounds.md")),
         ("modules/words.luau", include_str!("../../../../modules/words.luau")),
         ("modules/world.luau", include_str!("../../../../modules/world.luau")),
         ("docs/web-image-assets.md", include_str!("../../../../docs/web-image-assets.md")),

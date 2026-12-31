@@ -4,7 +4,7 @@ Luau files the SDK carries for games: what several games needed in the same form
 uses in `unone/` beside its entry script and requires them like its own modules.
 
 ```
-game --project . project modules words sound canvas
+game --project . project modules words sounds canvas
 ```
 
 ```luau
@@ -20,7 +20,8 @@ hot reload, exports and a plain `luau` test see ordinary files, and an export ru
 |---|---|
 | `scenes` | Loading what a scene needs, and the curtain between scenes. See [Scenes and bundles](scenes.md) |
 | `words` | The words of a game in every language it speaks; fetches only the language that is spoken |
-| `sound` | Sounds with a gap and a budget, sounds that go on, one song that steps back when something else is heard, and a wilder one on top of it for a while (`Sound.over`) |
+| `sounds`, `sound-rules` | Every sound of a game: a small core, and gaps, limits, songs, ducking, pausing and distance as rules that come and go. See [Sounds](sounds.md) |
+| `sound` | The older and smaller one, for the games that have it: a gap and a budget, sounds that go on, one song that steps back when something else is heard, and a wilder one on top of it for a while (`Sound.over`). A new game takes `sounds` |
 | `canvas` | Menus on one canvas: atlas pictures, text that fits, buttons, bubbles, lessons, and what a finger presses |
 | `bursts` | Particle effects over such a canvas, and pictures that fly along a bow to a counter |
 | `page` | What the page or App around the game knows: language, device, clock, what the site can do. See [Host data](host-data.md) |

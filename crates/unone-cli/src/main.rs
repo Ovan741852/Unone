@@ -32,6 +32,7 @@ mod prepare;
 mod preview;
 mod sdk;
 mod session;
+mod sound_length;
 mod sync;
 mod test_memory;
 mod test_runs;

@@ -26,6 +26,23 @@ fn the_world_module_passes_its_own_test() -> mlua::Result<()> {
 }
 
 #[test]
+fn the_sounds_module_and_its_rules_pass_their_own_test() -> mlua::Result<()> {
+    let lua = Lua::new();
+    let modules = lua.create_table()?;
+    // Every project has its own lengths, written by `game project modules`.
+    modules.set("./sound-lengths", lua.load(r#"return {["audio://tap"] = .2, ["sfx://horn"] = .2}"#).eval::<Table>()?)?;
+    let require = modules.clone();
+    lua.globals().set("require", lua.create_function(move |_, path: String| require.get::<Table>(path))?)?;
+    for (name, source) in [
+        ("sounds", include_str!("../../../modules/sounds.luau")),
+        ("sound-rules", include_str!("../../../modules/sound-rules.luau")),
+    ] {
+        modules.set(format!("./unone/{name}"), lua.load(source).set_name(format!("@modules/{name}")).call::<Table>(())?)?;
+    }
+    lua.load(include_str!("../../../tests/sounds.test.luau")).set_name("@tests/sounds.test").exec()
+}
+
+#[test]
 fn the_shared_modules_pass_their_own_test() -> mlua::Result<()> {
     let lua = Lua::new();
     let mut modules = HashMap::new();

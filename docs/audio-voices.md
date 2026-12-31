@@ -21,6 +21,8 @@ api.audio.stop(voice)
 - `pan` is left (-1) to right (1) on `audio.play`, `audio.loop` and `audio.voice`.
   Centre is left out of the observation, so a game that never pans keeps its digests.
 - Volume, category and fade rules are the same as for a loop.
+- The shared module `sounds` keeps the handles, knows the lengths and has limits, ducking and pausing as rules: see
+  [Sounds](sounds.md).
 
 ## Decoding on demand
 
