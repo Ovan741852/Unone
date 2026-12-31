@@ -1,15 +1,14 @@
 //! The native UI surface: image leaves draw straight from their pictures (see
 //! `pictures`); every other leaf rasterizes into its own tile of a GPU atlas.
 //! Leaves draw in order, one instanced call per run on the same texture. A
-//! leaf rasters again only when its fingerprint (the leaf without its place
-//! and opacity, and the surface size) changes or its tile moves: the atlas
-//! side changed, or the atlas was packed again. A changing label
-//! re-rasterizes and uploads its own small tile, not the whole screen.
+//! leaf rasters again only when its look (see `looks`) changes or its tile
+//! moves: the atlas side changed, or the atlas was packed again. A changing
+//! label re-rasterizes and uploads its own small tile, not the whole screen.
 use std::collections::BTreeMap;
 
 use unone_engine::{UiNode, UiTree};
 
-use super::{ensure_images_supported, kept_batches::{written_out, Contents}, leaves, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
+use super::{ensure_images_supported, kept_batches::{written_out, Contents}, leaves, looks::{live_leaves, Live, Look}, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
 use crate::{Package, R};
 
 struct Texture {
@@ -23,30 +22,36 @@ struct Tile {
     own: Option<Texture>,
     at: [u32; 2],
     capacity: [u32; 2],
-    /// The fingerprint of the leaf last rastered here.
-    fingerprint: Vec<u8>,
+    /// The look last rastered here.
+    look: Option<Look>,
     /// The window rastered here: its size, and where the leaf's corner lay in it.
     size: [u32; 2],
     inset: [f64; 2],
 }
 impl Tile {
     fn new(own: Option<Texture>, at: [u32; 2], capacity: [u32; 2]) -> Self {
-        Self { own, at, capacity, fingerprint: Vec::new(), size: capacity, inset: [0.; 2] }
+        Self { own, at, capacity, look: None, size: capacity, inset: [0.; 2] }
     }
 }
 /// A leaf by its place in the tree, and each quad of it with the picture it samples (none for a coloured box).
 type Drawn = (usize, Vec<(String, Instance)>);
-struct Live<'a> {
-    slot: String,
-    index: usize,
-    node: &'a UiNode,
-    origin: [u32; 2],
+/// A leaf that needs a tile, how it looks, and how strongly it shows.
+struct Tiled<'a> {
+    leaf: Live<'a>,
+    look: Look,
+    strength: f64,
+}
+/// The page as it was last prepared.
+struct Page {
+    children: Vec<UiNode>,
+    contents: Contents,
     size: [u32; 2],
-    /// The leaf's corner in surface pixels, and its opacity.
-    corner: [f64; 2],
-    opacity: f64,
-    /// What its pixels depend on: the leaf's JSON and the surface size.
-    fingerprint: Vec<u8>,
+}
+impl Page {
+    fn is(&self, tree: &UiTree, contents: &Contents, size: [u32; 2]) -> bool {
+        self.size == size && self.children == tree.children && self.contents.len() == contents.len()
+            && self.contents.iter().zip(contents).all(|((id, was), (now_id, now))| id == now_id && was.revision() == now.revision())
+    }
 }
 pub struct Surface {
     raster: Rasterizer,
@@ -65,9 +70,7 @@ pub struct Surface {
     instances: Option<wgpu::Buffer>,
     instance_bytes: u64,
     runs: Vec<Run>,
-    /// The whole tree's JSON when last prepared.
-    tree_key: Vec<u8>,
-    size: [u32; 2],
+    page: Option<Page>,
     visible: bool,
     raster_ms: f64,
     upload_bytes: u64,
@@ -97,11 +100,10 @@ struct Run {
 /// The pixels of the stale leaves, in their order. A new page brings dozens of
 /// leaves, each with its own picture to decode and scale, so the processor's
 /// cores share them: a leaf depends on nothing but the read-only rasterizer.
-fn raster_leaves(raster: &Rasterizer, live: &[Live], stale: &[usize], [width, height]: [u32; 2]) -> Vec<R<Vec<u8>>> {
+fn raster_leaves(raster: &Rasterizer, live: &[Tiled], stale: &[usize], [width, height]: [u32; 2]) -> Vec<R<Vec<u8>>> {
     let one = |i: usize| {
-        let item = &live[i];
-        let markup = raster.node_markup_opaque(item.index, item.node, width, height)?;
-        raster.rasterize(&markup, item.origin, item.size)
+        let item = &live[i].leaf;
+        raster.leaf(item.index, item.node, [width, height], item.origin, item.size)
     };
     share(stale, |&i| one(i))
 }
@@ -149,8 +151,7 @@ impl Surface {
             instances: None,
             instance_bytes: 0,
             runs: Vec::new(),
-            tree_key: Vec::new(),
-            size: [0, 0],
+            page: None,
             visible: false,
             raster_ms: 0.,
             upload_bytes: 0,
@@ -204,7 +205,7 @@ impl Surface {
     }
     /// Give every live leaf a tile; return the leaves whose tile is stale
     /// (new, moved, or rastered from another fingerprint).
-    fn place(&mut self, device: &wgpu::Device, live: &[Live]) -> Vec<usize> {
+    fn place(&mut self, device: &wgpu::Device, live: &[Tiled]) -> Vec<usize> {
         // Packing again rasters every atlas leaf anew, so it waits until the
         // space it frees could hold what found no room; a full atlas would
         // otherwise pack again on every change.
@@ -215,7 +216,7 @@ impl Surface {
         self.place_misfits(device, live);
         live.iter()
             .enumerate()
-            .filter(|(_, item)| self.tiles[&item.slot].fingerprint != item.fingerprint)
+            .filter(|(_, item)| self.tiles[&item.leaf.slot].look.as_ref() != Some(&item.look))
             .map(|(i, _)| i)
             .collect()
     }
@@ -223,13 +224,13 @@ impl Surface {
     /// window while it fits; the rest get a new atlas window. A changed leaf
     /// leaving the atlas window it had wastes that window. Returns the pixels
     /// of the leaves that found no room but would fit an empty atlas.
-    fn reuse_or_allocate(&mut self, live: &[Live]) -> u64 {
+    fn reuse_or_allocate(&mut self, live: &[Tiled]) -> u64 {
         let side = self.atlas.as_ref().map_or(0, |atlas| atlas.side);
         let mut overflow = 0;
-        for item in live {
+        for Tiled { leaf: item, look, .. } in live {
             if let Some(tile) = self.tiles.get(&item.slot) {
                 let fits = tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1];
-                if tile.fingerprint == item.fingerprint || (tile.own.is_none() && fits) {
+                if tile.look.as_ref() == Some(look) || (tile.own.is_none() && fits) {
                     continue;
                 }
                 if tile.own.is_none() { self.wasted += area(tile.capacity); }
@@ -246,12 +247,12 @@ impl Surface {
     }
     /// Pack the atlas again from empty with only the live leaves; tiles with
     /// a texture of their own stay.
-    fn repack(&mut self, live: &[Live]) {
+    fn repack(&mut self, live: &[Tiled]) {
         self.shelves.clear();
         self.top = 0;
         self.wasted = 0;
         self.tiles.retain(|_, tile| tile.own.is_some());
-        for item in live {
+        for Tiled { leaf: item, .. } in live {
             if !self.tiles.contains_key(&item.slot) {
                 if let Some(at) = self.allocate(item.size) {
                     self.tiles.insert(item.slot.clone(), Tile::new(None, at, item.size));
@@ -261,9 +262,9 @@ impl Surface {
     }
     /// A leaf with no usable tile (larger than the atlas, or no room even
     /// after packing again) gets a texture of its own, sized to it.
-    fn place_misfits(&mut self, device: &wgpu::Device, live: &[Live]) {
-        for item in live {
-            let usable = self.tiles.get(&item.slot).is_some_and(|tile| tile.fingerprint == item.fingerprint || match tile.own {
+    fn place_misfits(&mut self, device: &wgpu::Device, live: &[Tiled]) {
+        for Tiled { leaf: item, look, .. } in live {
+            let usable = self.tiles.get(&item.slot).is_some_and(|tile| tile.look.as_ref() == Some(look) || match tile.own {
                 Some(_) => tile.capacity == item.size,
                 None => tile.capacity[0] >= item.size[0] && tile.capacity[1] >= item.size[1],
             });
@@ -287,12 +288,11 @@ impl Surface {
     }
     /// Raster the leaves with this picture again, and the page with them.
     fn show_again(&mut self, id: &str) {
-        let name = serde_json::to_vec(id).expect("a string is JSON");
         for tile in self.tiles.values_mut() {
-            if tile.fingerprint.windows(name.len()).any(|part| part == name) { tile.fingerprint.clear(); }
+            tile.look.take_if(|look| look.shows(id));
         }
         self.pictures.forget(id);
-        self.tree_key.clear();
+        self.page = None;
     }
     /// Interactive play of a released game goes on without a picture that cannot be drawn.
     pub(crate) fn leave_out_bad_pictures(&mut self, lenient: bool) {
@@ -324,8 +324,8 @@ impl Surface {
         Ok((drawn, wanted))
     }
     /// Tiles of leaves that are not `live` any more are free.
-    fn release_others(&mut self, live: &[Live]) {
-        let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.slot.as_str()).collect();
+    fn release_others(&mut self, live: &[Tiled]) {
+        let slots: std::collections::BTreeSet<&str> = live.iter().map(|item| item.leaf.slot.as_str()).collect();
         let gone = self.tiles.iter().filter(|(slot, tile)| tile.own.is_none() && !slots.contains(slot.as_str()));
         self.wasted += gone.map(|(_, tile)| area(tile.capacity)).sum::<u64>();
         self.tiles.retain(|slot, _| slots.contains(slot.as_str()));
@@ -346,37 +346,43 @@ impl Surface {
         let Some(tree) = tree else {
             return Ok(());
         };
-        let tree = &*written_out(tree, contents);
+        let limit = 8192.min(device.limits().max_texture_dimension_2d);
+        let size = [width.clamp(1, limit), height.clamp(1, limit)];
+        for id in self.raster.arrived(package)? { self.show_again(&id); }
+        if self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
+            return Ok(());
+        }
+        let start = std::time::Instant::now();
+        self.page = None;
+        self.lay_out(device, queue, &written_out(tree, contents), size, package)?;
+        self.page = Some(Page { children: tree.children.clone(), contents: contents.clone(), size });
+        self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
+        Ok(())
+    }
+    /// Raster what looks different from before, and place every leaf.
+    fn lay_out(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tree: &UiTree, size: [u32; 2], package: &Package) -> R<()> {
         ensure_images_supported(tree)?;
         let leaves = leaves(tree);
         if leaves.iter().any(|n| matches!(n, UiNode::ScrollView { .. })) {
             return Err("UI_HOST_CAPABILITY_UNSUPPORTED: scroll_view currently requires the Web scroll host; native scrolling is not implemented".into());
         }
-        let limit = 8192.min(device.limits().max_texture_dimension_2d);
-        let width = width.clamp(1, limit);
-        let height = height.clamp(1, limit);
-        for id in self.raster.arrived(package)? { self.show_again(&id); }
-        let key = serde_json::to_vec(tree).map_err(|e| e.to_string())?;
-        if key == self.tree_key && self.size == [width, height] {
-            return Ok(());
-        }
         self.raster.catalog_mut().forget_coming();
-        let start = std::time::Instant::now();
-        let side = width.max(height).next_power_of_two().clamp(1024, 4096.min(limit));
+        let side = size[0].max(size[1]).next_power_of_two().clamp(1024, 4096.min(device.limits().max_texture_dimension_2d));
         self.ensure_atlas(device, side);
-        let mut live = live_leaves(leaves, width, height)?;
+        let mut live = live_leaves(leaves, size);
         self.read_images(&live, package)?;
-        let (drawn, wanted) = self.drawn_whole(&live, [width, height])?;
+        let (drawn, wanted) = self.drawn_whole(&live, size)?;
         self.upload_bytes += self.pictures.load(device, queue, &self.layout, self.raster.catalog(), &wanted)?;
         live.retain(|item| drawn.binary_search_by_key(&item.index, |(index, _)| *index).is_err());
+        let live: Vec<_> = live.into_iter().map(|leaf| {
+            let (look, strength) = Look::of(&leaf, size);
+            Tiled { leaf, look, strength }
+        }).collect();
         self.release_others(&live);
         let stale = self.place(device, &live);
-        self.raster_tiles(queue, &live, &stale, [width, height])?;
-        let data = self.instances_and_runs(&live, drawn, side, [width, height]);
+        self.raster_tiles(queue, &live, &stale, size)?;
+        let data = self.instances_and_runs(live, drawn, side, size);
         self.upload_instances(device, queue, &data);
-        self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
-        self.tree_key = key;
-        self.size = [width, height];
         Ok(())
     }
     /// A new atlas side starts the atlas and every tile over.
@@ -407,9 +413,9 @@ impl Surface {
         self.raster.catalog().leave_out(read).map(|_| ())
     }
     /// Raster the stale leaves and upload each into its tile.
-    fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Live], stale: &[usize], size: [u32; 2]) -> R<()> {
+    fn raster_tiles(&mut self, queue: &wgpu::Queue, live: &[Tiled], stale: &[usize], size: [u32; 2]) -> R<()> {
         for (&i, pixels) in stale.iter().zip(raster_leaves(&self.raster, live, stale, size)) {
-            let (item, pixels) = (&live[i], pixels?);
+            let (item, pixels) = (&live[i].leaf, pixels?);
             let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
             let target = tile.own.as_ref().map_or(&self.atlas.as_ref().expect("atlas").texture.texture, |own| &own.texture);
             queue.write_texture(
@@ -424,7 +430,7 @@ impl Surface {
                 wgpu::Extent3d { width: item.size[0], height: item.size[1], depth_or_array_layers: 1 },
             );
             self.upload_bytes += pixels.len() as u64;
-            tile.fingerprint = item.fingerprint.clone();
+            tile.look = None;
             tile.size = item.size;
             tile.inset = [item.corner[0] - f64::from(item.origin[0]), item.corner[1] - f64::from(item.origin[1])];
         }
@@ -432,7 +438,7 @@ impl Surface {
     }
     /// Instances in leaf order, and the draw runs rebuilt alongside:
     /// consecutive instances on one texture share a run.
-    fn instances_and_runs(&mut self, live: &[Live], drawn: Vec<Drawn>, side: u32, size: [u32; 2]) -> Vec<Instance> {
+    fn instances_and_runs(&mut self, live: Vec<Tiled>, drawn: Vec<Drawn>, side: u32, size: [u32; 2]) -> Vec<Instance> {
         let mut data: Vec<Instance> = Vec::with_capacity(live.len() + drawn.len());
         let mut runs: Vec<Run> = Vec::new();
         // A coloured box names no picture; it goes with the words around it.
@@ -445,11 +451,12 @@ impl Surface {
             data.push(instance);
         };
         let mut pictures = drawn.into_iter().peekable();
-        for item in live {
+        for Tiled { leaf: item, look, strength } in live {
             while let Some((_, list)) = pictures.next_if(|(index, _)| *index < item.index) {
                 for (asset, instance) in list { push(source_of(asset), instance); }
             }
-            let tile = &self.tiles[&item.slot];
+            let tile = self.tiles.get_mut(&item.slot).expect("placed tile");
+            tile.look = Some(look);
             let (texture, source) = match &tile.own {
                 Some(_) => (tile.capacity, Source::Own(item.slot.clone())),
                 None => ([side, side], Source::Atlas),
@@ -460,7 +467,7 @@ impl Surface {
             let [u, v] = at.map(f64::from);
             // A moved leaf shows the pixels it has, on whole pixels, so words stay sharp.
             let (x, y) = ((item.corner[0] - tile.inset[0]).round(), (item.corner[1] - tile.inset[1]).round());
-            push(source, Instance::tile(size, [x, y, w, h], [u / tw, v / th, (u + w) / tw, (v + h) / th], item.opacity));
+            push(source, Instance::tile(size, [x, y, w, h], [u / tw, v / th, (u + w) / tw, (v + h) / th], strength));
         }
         for (_, list) in pictures {
             for (asset, instance) in list { push(source_of(asset), instance); }
@@ -521,54 +528,6 @@ impl Surface {
             pass.draw(0..6, run.first..run.first + run.count);
         }
     }
-}
-
-/// The leaves that cover pixels, in leaf order, with their windows in the
-/// surface. A slot names a leaf's tile: its id, counted when ids repeat.
-fn live_leaves(leaves: Vec<&UiNode>, width: u32, height: u32) -> R<Vec<Live<'_>>> {
-    let (fw, fh) = (f64::from(width), f64::from(height));
-    let mut live = Vec::with_capacity(leaves.len());
-    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
-    for (index, node) in leaves.into_iter().enumerate() {
-        if matches!(node, UiNode::InputRegion { .. }) {
-            continue;
-        }
-        let r = node.rect();
-        let x0 = (r.x * fw / 100.).floor().clamp(0., fw) as u32;
-        let y0 = ((100. - r.y - r.height) * fh / 100.).floor().clamp(0., fh) as u32;
-        let x1 = ((r.x + r.width) * fw / 100.).ceil().clamp(0., fw) as u32;
-        let y1 = ((100. - r.y) * fh / 100.).ceil().clamp(0., fh) as u32;
-        if x1 <= x0 || y1 <= y0 {
-            continue;
-        }
-        let n = seen.entry(node.id()).or_insert(0);
-        *n += 1;
-        let slot = if *n == 1 { node.id().to_string() } else { format!("{}\u{0}{n}", node.id()) };
-        let corner = [r.x * fw / 100., (100. - r.y - r.height) * fh / 100.];
-        // Cut off by the surface's edge, a leaf's pixels depend on where it lies.
-        let whole = corner[0] >= 0. && corner[1] >= 0. && corner[0] + r.width * fw / 100. <= fw && corner[1] + r.height * fh / 100. <= fh;
-        let (fingerprint, opacity) = fingerprint(node, whole, width, height)?;
-        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], corner, opacity, fingerprint });
-    }
-    Ok(live)
-}
-
-/// What a leaf's pixels depend on, without its opacity (returned beside it)
-/// and, for a leaf wholly on the surface, without its place.
-fn fingerprint(node: &UiNode, whole: bool, width: u32, height: u32) -> R<(Vec<u8>, f64)> {
-    let mut value = serde_json::to_value(node).map_err(|e| e.to_string())?;
-    let opacity = value["style"]["opacity"].as_f64();
-    if opacity.is_some() { value["style"]["opacity"] = 1.into(); }
-    // A batch places its quads on the surface, not in its own box.
-    if whole && !matches!(node, UiNode::ImageBatch { .. }) {
-        let r = node.rect();
-        // Moving a box leaves rounding dust in its size.
-        value["rect"] = serde_json::json!([(r.width * 1e6).round(), (r.height * 1e6).round()]);
-    }
-    let mut key = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
-    key.extend_from_slice(&width.to_le_bytes());
-    key.extend_from_slice(&height.to_le_bytes());
-    Ok((key, opacity.unwrap_or(1.)))
 }
 
 /// The pixels of a window.

@@ -3,6 +3,7 @@ mod catalog;
 mod fonts;
 mod input;
 mod kept_batches;
+mod looks;
 mod pictures;
 mod quads;
 mod raster;
@@ -109,6 +110,24 @@ mod tests {
         assert!(leading.0 > bare.0 + 4, "leading spaces move centred text right: {bare:?} {leading:?}");
     }
 
+    #[test]
+    fn words_look_the_same_whether_or_not_they_need_cutting() {
+        let Some(raster) = installed_font_raster() else { return };
+        let mut cut = 0;
+        for (size, padding) in [(20, 0), (20, 4), (70, 0), (20, 13)] {
+            let tree = UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
+                {"kind": "text", "id": "w", "text": "gH 12", "rect": {"x": 10.3, "y": 30.2, "width": 80, "height": 40},
+                    "style": {"font_size": size, "color": [1, 0.8, 0.3, 0.4], "padding": {"left": padding, "right": padding, "top": padding, "bottom": padding}}}]})).unwrap();
+            let node = &tree.children[0];
+            let (whole, _) = looks::at_full_strength(node);
+            let expected = raster.rasterize(&raster.node_markup(0, &whole, 300, 150).unwrap(), [30, 44], [241, 61]).unwrap();
+            let pixels = raster.leaf(0, node, [300, 150], [30, 44], [241, 61]).unwrap();
+            assert!(pixels.iter().zip(&expected).all(|(a, b)| a.abs_diff(*b) <= 1), "{size} {padding}");
+            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] == 255));
+            cut += usize::from(pixels.chunks_exact(4).take(241).any(|pixel| pixel[3] > 0));
+        }
+        assert_eq!(cut, 1, "the largest reach their edge");
+    }
     #[test]
     fn empty_text_input_draws_its_placeholder_at_half_opacity() {
         let Some(raster) = installed_font_raster() else { return };
@@ -513,79 +532,7 @@ mod tests {
                 .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
             assert!(surface.upload_bytes() > 0);
-            let size = wgpu::Extent3d {
-                width: 512,
-                height: 256,
-                depth_or_array_layers: 1,
-            };
-            let target = device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: 512 * 256 * 4,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let view = target.create_view(&Default::default());
-            let mut encoder = device.create_command_encoder(&Default::default());
-            {
-                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: None,
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.,
-                                g: 0.,
-                                b: 1.,
-                                a: 1.,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-            }
-            assert!(surface.shows());
-            surface.draw(&mut Surface::over(&mut encoder, &view, None));
-            encoder.copy_texture_to_buffer(
-                target.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(2048),
-                        rows_per_image: Some(256),
-                    },
-                },
-                size,
-            );
-            let submission = queue.submit([encoder.finish()]);
-            let (tx, rx) = std::sync::mpsc::channel();
-            buffer
-                .slice(..)
-                .map_async(wgpu::MapMode::Read, move |v| tx.send(v).unwrap());
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
-                    timeout: Some(std::time::Duration::from_secs(10)),
-                })
-                .unwrap();
-            rx.recv().unwrap().unwrap();
-            let data = buffer.slice(..).get_mapped_range().unwrap();
+            let data = drawn_over_blue(&device, &queue, &surface).await;
             let pixel = &data[(200 * 512 + 50) * 4..][..4];
             assert!(
                 pixel[0] > 170 && pixel[0] < 205 && pixel[2] > 170 && pixel[2] < 205,
@@ -602,12 +549,89 @@ mod tests {
             if let Some(path) = std::env::var_os("UNONE_UI_SMOKE_OUTPUT") {
                 std::fs::write(path, png_bytes(&data, 512, 256)).unwrap();
             }
-            drop(data);
-            buffer.unmap();
             surface
                 .prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 512, 256, &package)
                 .unwrap();
             assert_eq!(surface.upload_bytes(), 0);
+        });
+    }
+
+    /// What `surface` draws over blue, 512 x 256.
+    async fn drawn_over_blue(device: &wgpu::Device, queue: &wgpu::Queue, surface: &Surface) -> Vec<u8> {
+        let size = wgpu::Extent3d { width: 512, height: 256, depth_or_array_layers: 1 };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 512 * 256 * 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let view = target.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLUE), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        assert!(surface.shows());
+        surface.draw(&mut Surface::over(&mut encoder, &view, None));
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2048), rows_per_image: Some(256) },
+            },
+            size,
+        );
+        let submission = queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |v| tx.send(v).unwrap());
+        device
+            .poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(std::time::Duration::from_secs(10)) })
+            .unwrap();
+        rx.recv().unwrap().unwrap();
+        buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_words_fade_as_if_they_were_rastered_faint_and_keep_their_tile() {
+        pollster::block_on(async {
+            let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+                ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
+            let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
+            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            // Something behind the words, however faint, has their colour rastered with its own strength.
+            let tree = |strength: f64, behind: f64| UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
+                {"kind": "text", "id": "hit", "text": "1284!", "rect": {"x": 0, "y": 20, "width": 100, "height": 60},
+                    "style": {"font_size": 40, "color": [1, 0.8, 0.3, strength], "background": [0, 0, 0, behind]}}]})).unwrap();
+            surface.prepare(&device, &queue, Some(&tree(1., 0.)), &BTreeMap::new(), 512, 256, &package).unwrap();
+            // Rastered faint, a colour keeps fewer shades.
+            for (strength, apart) in [(0.7, 3), (0.2, 6)] {
+                surface.prepare(&device, &queue, Some(&tree(strength, 0.)), &BTreeMap::new(), 512, 256, &package).unwrap();
+                assert!(surface.upload_bytes() < 1000, "only where it is: {}", surface.upload_bytes());
+                let faded = drawn_over_blue(&device, &queue, &surface).await;
+                let mut other = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+                other.prepare(&device, &queue, Some(&tree(strength, 1e-6)), &BTreeMap::new(), 512, 256, &package).unwrap();
+                let rastered = drawn_over_blue(&device, &queue, &other).await;
+                let differs = faded.iter().zip(&rastered).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(differs <= apart, "{strength}: {differs}");
+                assert!(faded.chunks_exact(4).filter(|p| p[0] > 60).count() > 1000, "the words are there");
+            }
         });
     }
 }

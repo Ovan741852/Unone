@@ -240,6 +240,19 @@ impl UiNode {
         }
     }
 
+    pub fn style_mut(&mut self) -> Option<&mut UiStyle> {
+        match self {
+            Self::TextInput { style, .. }
+            | Self::Text { style, .. }
+            | Self::Button { style, .. }
+            | Self::Image { style, .. }
+            | Self::Slider { style, .. }
+            | Self::ComboBox { style, .. }
+            | Self::Panel { style, .. } => style.as_mut(),
+            Self::InputRegion { .. } | Self::ImageBatch { .. } | Self::Component { .. } | Self::ScrollView { .. } => None,
+        }
+    }
+
     pub fn decorative_overlay(&self) -> bool {
         matches!(self, Self::ImageBatch { decorative_overlay: true, .. })
     }

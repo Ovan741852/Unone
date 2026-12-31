@@ -3,9 +3,10 @@
 mod images;
 mod text;
 
+use resvg::{tiny_skia, usvg};
 use unone_engine::{UiNode, UiStyle};
 
-use super::{catalog::Catalog, fonts::Fonts};
+use super::{catalog::Catalog, fonts::Fonts, looks::{at_full_strength, stands_alone}};
 use crate::{Package, R};
 
 /// The fonts and pictures UI leaves draw with, and the markup and raster of
@@ -64,9 +65,25 @@ impl Rasterizer {
         let opacity = node.style().and_then(|s| s.opacity).unwrap_or(1.);
         self.markup(index, node, width, height, opacity)
     }
-    /// The same without the leaf's opacity, which the GPU applies to its tile.
-    pub(super) fn node_markup_opaque(&self, index: usize, node: &UiNode, width: u32, height: u32) -> R<String> {
-        self.markup(index, node, width, height, 1.)
+    /// The pixels of a leaf over the window [origin, origin + size), at full strength; the GPU makes them as strong as
+    /// the leaf shows.
+    pub(super) fn leaf(&self, index: usize, node: &UiNode, [width, height]: [u32; 2], origin: [u32; 2], size: [u32; 2]) -> R<Vec<u8>> {
+        let (node, _) = at_full_strength(node);
+        let place = LeafBox::new(index, &node, width, height);
+        if stands_alone(&node) && place.radius == 0. {
+            let mut words = String::new();
+            self.content_markup(&mut words, index, &node, &place, width, height)?;
+            let tree = self.read(&words, origin, size)?;
+            // Cutting costs more than the words do, and most lie well inside their box.
+            let [x, y, w, h] = place.content;
+            let [x, y] = [x - f64::from(origin[0]), y - f64::from(origin[1])];
+            if ink(tree.root()).iter().all(|ink| f64::from(ink.left()) >= x + 1. && f64::from(ink.top()) >= y + 1.
+                && f64::from(ink.right()) <= x + w - 1. && f64::from(ink.bottom()) <= y + h - 1.)
+            {
+                return paint(&tree, size);
+            }
+        }
+        self.rasterize(&self.markup(index, &node, width, height, 1.)?, origin, size)
     }
     fn markup(&self, index: usize, node: &UiNode, width: u32, height: u32, opacity: f64) -> R<String> {
         let leaf = LeafBox::new(index, node, width, height);
@@ -134,30 +151,41 @@ impl Rasterizer {
     /// Rasterizes surface-pixel markup over the window [origin, origin + size)
     /// into straight-alpha RGBA rows.
     pub(super) fn rasterize(&self, markup: &str, origin: [u32; 2], size: [u32; 2]) -> R<Vec<u8>> {
+        paint(&self.read(markup, origin, size)?, size)
+    }
+    /// Surface-pixel markup as it lies in the window [origin, origin + size).
+    fn read(&self, markup: &str, origin: [u32; 2], size: [u32; 2]) -> R<usvg::Tree> {
         let svg = format!(
             "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='{}' height='{}'><g transform='translate({} {})'>{markup}</g></svg>",
             size[0], size[1], -f64::from(origin[0]), -f64::from(origin[1])
         );
-        let tree = resvg::usvg::Tree::from_str(&svg, self.fonts.options())
-            .map_err(|e| format!("UI_RASTER_FAILED: {e}"))?;
-        let mut pixmap =
-            resvg::tiny_skia::Pixmap::new(size[0], size[1]).ok_or("UI_SURFACE_SIZE_INVALID")?;
-        resvg::render(
-            &tree,
-            resvg::tiny_skia::Transform::identity(),
-            &mut pixmap.as_mut(),
-        );
-        let mut pixels = pixmap.take();
-        for p in pixels.chunks_exact_mut(4) {
-            let a = p[3] as u16;
-            for c in &mut p[..3] {
-                if let Some(value) = (*c as u16 * 255 + a / 2).checked_div(a) {
-                    *c = value.min(255) as u8;
-                }
+        usvg::Tree::from_str(&svg, self.fonts.options()).map_err(|e| format!("UI_RASTER_FAILED: {e}"))
+    }
+}
+
+/// Straight-alpha RGBA rows.
+fn paint(tree: &usvg::Tree, size: [u32; 2]) -> R<Vec<u8>> {
+    let mut pixmap = tiny_skia::Pixmap::new(size[0], size[1]).ok_or("UI_SURFACE_SIZE_INVALID")?;
+    resvg::render(tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    let mut pixels = pixmap.take();
+    for p in pixels.chunks_exact_mut(4) {
+        let a = p[3] as u16;
+        for c in &mut p[..3] {
+            if let Some(value) = (*c as u16 * 255 + a / 2).checked_div(a) {
+                *c = value.min(255) as u8;
             }
         }
-        Ok(pixels)
     }
+    Ok(pixels)
+}
+
+/// What the letters of each text cover, in pixels.
+fn ink(group: &usvg::Group) -> Vec<usvg::Rect> {
+    group.children().iter().flat_map(|node| match node {
+        usvg::Node::Group(group) => ink(group),
+        usvg::Node::Text(text) => vec![text.flattened().abs_bounding_box()],
+        node => vec![node.abs_bounding_box()],
+    }).collect()
 }
 
 /// The colour's RGB channels (0..1) as SVG rgb(); callers write the alpha as
