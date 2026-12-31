@@ -71,7 +71,7 @@ impl ProgramStore {
 
     #[cfg(test)]
     pub(super) fn count(&self) -> usize {
-        lock(&self.materials).values().flatten().filter(|(_, slot)| slot.get().is_some()).count()
+        lock(&self.materials).values().flatten().filter(|(_, slot)| slot.get().is_some_and(Result::is_ok)).count()
     }
 }
 

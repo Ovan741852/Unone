@@ -376,11 +376,14 @@ that opens with a dozen would hold one frame for 100 ms. A mesh whose picture
 waits its turn is not drawn yet, as while the picture loads.
 
 The native player builds programs on threads beside the frames as well, two at a
-time and in the same order; there the blend is part of the program. A material
-that does not say how it is drawn is tried as `transparent` and two-sided. Once a
-game runs, an additive or transparent mesh is left out until its program is
-ready, some frames later the first time; ground, people and sprites, whose place
-would be a hole, are waited for. Tool runs wait for every one.
+time and in the same order, from the first picture on; there the blend is part
+of the program. Once a game runs, an additive or transparent mesh is left out
+until its program is ready, some frames later the first time; ground, people and
+sprites, whose place would be a hole, are waited for. So a material that does not
+say how it is drawn is tried as `opaque` first, for both sides and for one, and
+then as `transparent` and two-sided; `cutout` and `additive` are never guessed.
+One with a vertex stage or samplers is tried at once, the others when the game
+has its first shader mesh. Tool runs wait for every program and guess none.
 
 In the Web player a mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile

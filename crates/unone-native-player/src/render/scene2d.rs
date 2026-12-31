@@ -103,6 +103,11 @@ impl Scene2d {
         (waited.ms(), waited.materials())
     }
 
+    /// Somebody plays: what the scene will need is built beside the frames.
+    pub(super) fn build_programs_beside(&mut self) {
+        self.programs.build_beside();
+    }
+
     /// See `Programs::wait_for_all`.
     pub(super) fn wait_for_programs(&mut self, wait: bool) {
         self.programs.wait_for_all(wait);

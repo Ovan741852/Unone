@@ -6,14 +6,16 @@ use super::gpu::Device;
 
 /// The package that is made ready, or was made ready last.
 struct Ready {
-    /// Counts the packages made ready and those opened, so that who works on one sees that nobody waits for more.
+    /// Counts the packages made ready, so that who works on one sees that it is another's turn.
     turn: u64,
-    /// The package's digest; empty once a player took it.
+    /// The package's digest.
     package: String,
+    /// Whether a player opened it.
+    opened: bool,
     device: Option<Device>,
 }
 
-static READY: Mutex<Ready> = Mutex::new(Ready { turn: 0, package: String::new(), device: None });
+static READY: Mutex<Ready> = Mutex::new(Ready { turn: 0, package: String::new(), opened: false, device: None });
 
 fn ready() -> MutexGuard<'static, Ready> {
     READY.lock().unwrap_or_else(PoisonError::into_inner)
@@ -25,8 +27,8 @@ pub(crate) fn take(package: &str) -> Option<Device> {
     if ready.package != package {
         return None;
     }
-    let turn = ready.turn + 1;
-    std::mem::replace(&mut *ready, Ready { turn, package: String::new(), device: None }).device
+    ready.opened = true;
+    ready.device.take()
 }
 
 /// How many programs a device comes with.
@@ -48,29 +50,30 @@ mod building {
     use crate::{
         Package,
         render::{
-            R, declared::declared, effects2d,
+            R, declared::Foreseen, effects2d,
             gpu::{Device, bright_format, samples},
             keeps_bright_light, meshes2d, presentation_flag,
             program_store::in_parallel,
             program_builder::{Builder, effect_tables_layout},
-            programs::{BESIDE, Wanted},
+            programs::{Shape, Wanted},
             scene2d::sprite_look,
             textures::Textures,
         },
     };
 
+    /// How many programs are built at once for a game that is not open: no frame of it waits for a core.
+    const AT_ONCE: usize = 4;
+
     /// The format an iOS view is drawn in (Gpu::on takes the first sRGB one it offers).
     const VIEW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
-    /// The programs `s` is drawn with, also those of what nobody sees yet or whose picture is not there, and then those it
-    /// says it will need.
+    /// The programs `s` is drawn with, also those of what nobody sees yet or whose picture is not there.
     fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
         let mut wanted = effects2d::wanted(s)?;
         wanted.extend(meshes2d::wanted(s.geometry3d.values(), s));
         let materials: BTreeSet<&str> = s.entities.values().filter_map(|entity| entity.shader_material.as_deref()).collect();
         let is_2d = s.camera3d.is_none();
         wanted.extend(materials.into_iter().map(|id| Wanted { look: sprite_look(id, is_2d), material: s.shader_materials.get(id), seen: true }));
-        wanted.extend(declared(s));
         Ok(wanted)
     }
 
@@ -81,12 +84,18 @@ mod building {
         /// Begins with a package, by its digest, and ends the turn of another.
         pub(crate) fn begin(package: &str) -> Self {
             let mut ready = ready();
-            *ready = Ready { turn: ready.turn + 1, package: package.into(), device: None };
+            *ready = Ready { turn: ready.turn + 1, package: package.into(), opened: false, device: None };
             Self(ready.turn)
         }
 
         /// Whether a player opened the game, or another is made ready.
         pub(crate) fn over(&self) -> bool {
+            let ready = ready();
+            ready.opened || ready.turn != self.0
+        }
+
+        /// Whether another game is made ready.
+        fn passed(&self) -> bool {
             ready().turn != self.0
         }
     }
@@ -107,7 +116,7 @@ mod building {
             let (pictures, tables) = (Textures::create_layout(&device.device), effect_tables_layout(&device.device));
             let builder = Builder::new(&device.device, device.programs.clone(), format, &pictures, &tables, samples);
             let mut ready = ready();
-            if ready.turn != turn.0 {
+            if ready.opened || ready.turn != turn.0 {
                 return Ok(None);
             }
             ready.device = Some(device.clone());
@@ -121,43 +130,62 @@ mod building {
             Ok(Some(Self { builder, turn }))
         }
 
-        /// Whether nobody waits for more: the player builds the rest itself.
+        /// Whether the game need not run on: a player opened it, or another is made ready.
         pub(crate) fn over(&self) -> bool {
             self.turn.over()
         }
 
         /// Builds what `s` shows, on every core.
         pub(crate) fn build_seen(&self, s: &WorldSnapshot) -> R<()> {
-            let seen: Vec<_> = self.missing(s)?.into_iter().filter(|wanted| wanted.seen).collect();
+            let seen: Vec<_> = self.missing(wanted(s)?).into_iter().filter(|wanted| wanted.seen).collect();
             self.build(&seen, usize::MAX)
         }
 
-        /// Builds the rest of what `s` has, a few at a time and only until the turn is over.
+        /// Builds the rest of what `s` has.
         pub(crate) fn build_rest(&self, s: &WorldSnapshot) -> R<()> {
-            for few in self.missing(s)?.chunks(BESIDE) {
-                if self.over() {
+            self.build_slowly(wanted(s)?)
+        }
+
+        /// What the scene of `s` will need, for `build_foreseen`.
+        pub(crate) fn foresee(&self, s: &WorldSnapshot) -> R<Foreseen> {
+            let shaded = wanted(s)?.iter().any(|wanted| wanted.look.shape == Shape::Mesh && wanted.material.is_some());
+            Ok(Foreseen::of(s, shaded))
+        }
+
+        /// Builds what a scene says it will need or is guessed to.
+        pub(crate) fn build_foreseen(&self, foreseen: &Foreseen) -> R<()> {
+            self.build_slowly(foreseen.wanted())
+        }
+
+        /// A few at a time, also while a player starts the game: it takes them from the same store. Only another game made
+        /// ready ends it.
+        fn build_slowly(&self, wanted: Vec<Wanted<'_>>) -> R<()> {
+            for few in self.missing(wanted).chunks(AT_ONCE) {
+                if self.turn.passed() {
                     break;
                 }
-                self.build(few, BESIDE)?;
+                self.build(few, AT_ONCE)?;
             }
             Ok(())
         }
 
-        /// What `s` is drawn with and is not built, each once.
-        fn missing<'a>(&self, s: &'a WorldSnapshot) -> R<Vec<Wanted<'a>>> {
+        /// What of `all` is not built, each once.
+        fn missing<'a>(&self, all: Vec<Wanted<'a>>) -> Vec<Wanted<'a>> {
             let mut missing: Vec<Wanted<'a>> = Vec::new();
-            for wanted in wanted(s)? {
+            for wanted in all {
                 match missing.iter_mut().find(|known| known.look == wanted.look) {
                     Some(known) => known.seen |= wanted.seen,
                     None if self.builder.has(&wanted.look, wanted.material) => {}
                     None => missing.push(wanted),
                 }
             }
-            Ok(missing)
+            missing
         }
 
+        /// What nobody sees yet may fail: what draws it first says what is wrong.
         fn build(&self, wanted: &[Wanted<'_>], workers: usize) -> R<()> {
-            in_parallel(wanted.len(), workers, |i| self.builder.build(&wanted[i].look, wanted[i].material).map(drop)).into_iter().collect()
+            let built = in_parallel(wanted.len(), workers, |i| self.builder.build(&wanted[i].look, wanted[i].material).map(drop));
+            wanted.iter().zip(built).filter(|(wanted, _)| wanted.seen).map(|(_, built)| built).collect()
         }
     }
 }

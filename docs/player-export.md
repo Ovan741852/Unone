@@ -334,6 +334,9 @@ before the game is opened, on a thread of the host's own: while the player looks
 at the game's page, or during the download as soon as everything but the fonts,
 pictures and sounds is there. The game runs for a moment without a view, a sound
 or a save written, so a script's `start` runs once more than the game is played.
+It builds what the game shows, and what its materials say they will need or are
+[guessed to](geometry3d.md#shader-programs); a player that opens the game before
+that is done takes over the programs as they come.
 
 ## Screen shape
 

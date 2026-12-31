@@ -23,6 +23,17 @@ where
     let presentation = read_presentation(&package.0)?;
     let mut game = Game::start(package, &presentation, &mut settings, store)?;
     ahead.build_seen(game.snapshot())?;
+    let foreseen = ahead.foresee(game.snapshot())?;
+    std::thread::scope(|scope| {
+        let building = scope.spawn(|| ahead.build_foreseen(&foreseen));
+        run_on(&mut game, &ahead)?;
+        building.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })?;
+    ahead.build_rest(game.snapshot())
+}
+
+/// Runs the game for what comes after its first picture.
+fn run_on(game: &mut Game, ahead: &Ahead) -> R<()> {
     let begun = Instant::now();
     for _ in 0..TICKS {
         if ahead.over() || begun.elapsed() > RUNNING {
@@ -30,7 +41,7 @@ where
         }
         game.run_idle()?;
     }
-    ahead.build_rest(game.snapshot())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -58,9 +69,11 @@ mod tests {
         let material = json!({"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color; }"});
         let mut rain = material.clone();
         rain["blend"] = json!("additive");
+        // Only a timed effect has an age: guessed as a mesh, it cannot be built.
+        let smoke = json!({"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color * fx_age; }"});
         let project = json!({
             "config": {"name": "ready", "entry_script": "main.luau"},
-            "scene": {"shader_materials": {"shield": material, "storm": material, "rain": rain}},
+            "scene": {"shader_materials": {"shield": material, "storm": material, "rain": rain, "smoke": smoke}},
             "script": SCRIPT,
         })
         .to_string()
@@ -76,7 +89,9 @@ mod tests {
         let nowhere = || save::Store::ReadOnly(std::env::temp_dir().join("unone-nothing-is-saved-here"));
         prepare(read, Settings::default(), nowhere(), Some(Vec::new())).unwrap();
         assert!(take("another package").is_none());
-        assert_eq!(take(&digest).map(|device| built(&device)), Some(11), "the shield, the storm, the rain, and meshes without a shader");
+        // The rain says how it is drawn, and so meshes without a shader are built in all eight ways; the shield and the storm
+        // say nothing, and are guessed in three.
+        assert_eq!(take(&digest).map(|device| built(&device)), Some(1 + 8 + 3 + 4), "a way the storm is drawn is none of the guesses");
         assert!(take(&digest).is_none(), "one player takes it");
         let early = Turn::begin(&digest);
         assert!(take(&digest).is_none() && early.over(), "a player that opens first does everything itself");

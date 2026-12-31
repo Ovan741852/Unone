@@ -396,6 +396,7 @@ impl Renderer {
     /// Says that a player looks on: what is not ready once the game has begun comes a moment later instead of halting it.
     pub(crate) fn play_live(&mut self) {
         self.live = true;
+        self.scene.build_programs_beside();
     }
 
     fn go_on_beside(&mut self) {

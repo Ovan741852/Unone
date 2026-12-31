@@ -119,7 +119,8 @@ impl Meshes2d {
         self.meshes.retain(|id, _| drawn.contains_key(id));
         let wanted = wanted(drawn.values(), s);
         frame.programs.build_ahead(&wanted)?;
-        frame.programs.build_planned(s, wanted.iter().any(|wanted| wanted.material.is_some()))
+        frame.programs.build_planned(s, wanted.iter().any(|wanted| wanted.material.is_some()));
+        Ok(())
     }
 
     /// Uploads what changed of a mesh. None while a picture of it is still being downloaded, and when no copy is in sight.

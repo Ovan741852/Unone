@@ -90,6 +90,8 @@ pub(super) struct Programs {
     coming: HashMap<Look, JoinHandle<R<wgpu::RenderPipeline>>>,
     /// What the scene will need and no mesh asked for yet.
     plan: Plan,
+    /// Whether somebody plays, so that what comes later is built beside the frames, from the first one on.
+    live: bool,
     /// Whether the game goes on without what can be seen through while its program is built.
     patient: bool,
     waited: Waited,
@@ -125,7 +127,7 @@ impl Waited {
 }
 
 /// How many programs are built beside the frames at once: a phone has two fast cores, and the game needs one.
-pub(super) const BESIDE: usize = 2;
+const BESIDE: usize = 2;
 
 impl Programs {
     pub(super) fn new(gpu: &Gpu, texture_layout: &wgpu::BindGroupLayout, tables: &wgpu::BindGroupLayout, samples: u32) -> Self {
@@ -160,6 +162,7 @@ impl Programs {
             pipelines: HashMap::new(),
             coming: HashMap::new(),
             plan: Plan::default(),
+            live: false,
             patient: false,
             waited: Waited::default(),
         }
@@ -170,6 +173,11 @@ impl Programs {
     /// are always waited for: where they should be there would be a hole.
     pub(super) fn wait_for_all(&mut self, wait: bool) {
         self.patient = !wait;
+    }
+
+    /// See `live`.
+    pub(super) fn build_beside(&mut self) {
+        self.live = true;
     }
 
     pub(super) fn waited(&self) -> &Waited {
@@ -332,8 +340,7 @@ impl Programs {
             if self.pipelines.contains_key(look) || self.coming.contains_key(look) {
                 continue;
             }
-            if self.builder.has(look, *material) {
-                self.pipelines.insert(look.clone(), Arc::new(self.builder.build(look, *material)?));
+            if self.take_built(look, *material) {
                 continue;
             }
             if self.coming.len() >= BESIDE {
@@ -346,28 +353,33 @@ impl Programs {
 }
 
 impl Programs {
-    /// Builds what the scene will need, beside the frames of a game that runs and after what its meshes ask for.
+    /// Builds what the scene will need, beside the frames of a game somebody plays and after what its meshes ask for.
     /// `shaded`: whether one of them has a shader. What fails to build is reported when something is drawn with it.
-    pub(super) fn build_planned(&mut self, s: &WorldSnapshot, shaded: bool) -> R<()> {
-        if !self.patient {
-            return Ok(());
+    pub(super) fn build_planned(&mut self, s: &WorldSnapshot, shaded: bool) {
+        if !self.live {
+            return;
         }
         self.plan.follow(s, shaded);
         while self.coming.len() < BESIDE {
-            let Some(look) = self.plan.next(|id| self.built.contains_key(id)) else { break };
+            let Some(look) = self.plan.next() else { break };
             if self.pipelines.contains_key(&look) || self.coming.contains_key(&look) {
                 continue;
             }
             let material = look.material.as_deref().and_then(|id| s.shader_materials.get(id));
             self.forget_changed(&look, material);
-            if self.builder.has(&look, material) {
-                let built = self.builder.build(&look, material)?;
-                self.pipelines.insert(look, Arc::new(built));
-            } else {
+            if !self.take_built(&look, material) {
                 self.begin_beside(&look, material);
             }
         }
-        Ok(())
+    }
+
+    /// Whether the program nobody sees yet was built before, or could not be: then what draws it first says what is wrong.
+    fn take_built(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> bool {
+        let there = self.builder.has(look, material);
+        if there && let Ok(pipeline) = self.builder.build(look, material) {
+            self.pipelines.insert(look.clone(), Arc::new(pipeline));
+        }
+        there
     }
 }
 
@@ -454,14 +466,47 @@ mod tests {
         }
     }
 
+    fn device() -> crate::render::gpu::Device {
+        use crate::render::gpu::Device;
+        pollster::block_on(Device::open(wgpu::Instance::default(), None, unone_engine::WindowsGpuMemory::default())).unwrap()
+    }
+    fn programs(gpu: &crate::render::gpu::Device) -> Programs {
+        use crate::render::{program_builder::effect_tables_layout, textures::Textures};
+        let (device, format) = (&gpu.device, wgpu::TextureFormat::Bgra8UnormSrgb);
+        Programs::of(device, Builder::new(device, gpu.programs.clone(), format, &Textures::create_layout(device), &effect_tables_layout(device), 1))
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn a_guess_that_cannot_be_built_ends_nothing() {
+        let gpu = device();
+        let s = crate::render::declared::tests::scene(serde_json::json!({
+            "ground": {"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color; }"},
+            "smoke": {"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color * fx_age; }"},
+        }));
+        let built = |mut programs: Programs| {
+            programs.build_beside();
+            programs.build_planned(&s, true);
+            while !programs.coming.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                programs.build_ahead(&[]).unwrap();
+                programs.build_planned(&s, true);
+            }
+            let mut looks: Vec<_> = programs.pipelines.keys().map(|look| (look.material.clone().unwrap(), look.blend.solid())).collect();
+            looks.sort();
+            looks
+        };
+        let ground = |solid| ("ground".to_owned(), solid);
+        for player in ["the first", "one that finds in the store what could not be built"] {
+            assert_eq!(built(programs(&gpu)), [ground(false), ground(true), ground(true)], "{player}");
+        }
+    }
+
     #[test]
     #[ignore = "requires a native GPU; run explicitly on a verified host"]
     fn a_running_game_goes_on_without_what_can_be_seen_through_until_its_program_is_there() {
-        use crate::render::{gpu::Device, program_builder::effect_tables_layout, textures::Textures};
-        let gpu = pollster::block_on(Device::open(wgpu::Instance::default(), None, unone_engine::WindowsGpuMemory::default())).unwrap();
-        let (device, format) = (&gpu.device, wgpu::TextureFormat::Bgra8UnormSrgb);
-        let builder = Builder::new(device, gpu.programs.clone(), format, &Textures::create_layout(device), &effect_tables_layout(device), 1);
-        let mut programs = Programs::of(device, builder);
+        let gpu = device();
+        let mut programs = programs(&gpu);
         let material: ShaderMaterialDefinition =
             serde_json::from_value(serde_json::json!({"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color; }"})).unwrap();
         let look = |blend| Look { shape: Shape::Mesh, material: Some("storm".into()), blend, double_sided: true, depth: true };

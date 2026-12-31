@@ -54,6 +54,10 @@ no material has `blend` or `on_sprites`, nothing is.
 
 **Both players build what is declared, beside the frames, from the first picture on.** Nobody has to make a mesh first,
 and what a frame needs now goes first. Materials that declare nothing are guessed as before, after the others.
+(Since 2027-01-01 the native guess is `opaque` first, and it is made where a game's page is open too. A game goes on
+without what can be seen through, so the guess `transparent` built what nobody would have waited for. Of six live games
+whose materials say nothing, five stood still for 140 to 660 ms in all in their first seconds, on an M4 that had never
+drawn them; after 0.7 s on the game's page none does.)
 
 - Native: two at a time, those with `prepare_first` first. While a game's page is open in the App and the game is not,
   the same list is built there. Meshes without a shader have eight looks (blend × sides); a scene that declares any
