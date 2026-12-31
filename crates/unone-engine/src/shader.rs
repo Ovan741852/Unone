@@ -2,7 +2,7 @@
 //! transports author data and the interface between stages; the
 //! official renderer owns GPU compilation and resource lifetime.
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub const MAX_SHADER_MATERIALS: usize = 64;
 pub const MAX_SHADER_UNIFORMS: usize = 32;
@@ -111,12 +111,12 @@ pub struct ShaderSampler {
 #[serde(deny_unknown_fields)]
 pub struct ShaderMaterialDefinition {
     /// GLSL ES 1.00 function: vec4 unoneShade(vec2 uv, vec4 color).
-    pub fragment: String,
+    pub fragment: Arc<str>,
     /// GLSL ES 3.00 function `vec4 unoneVertex(vec3 position, mat4 model)`
     /// returning the clip-space position. Only geometry3d meshes have a vertex
     /// stage, so a material declaring one cannot shade sprites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vertex: Option<String>,
+    pub vertex: Option<Arc<str>>,
     #[serde(default)]
     pub uniforms: BTreeMap<String, ShaderUniform>,
     /// Extra floats each vertex of a mesh using this material carries after
@@ -197,6 +197,19 @@ fn validate_stage(stage: &str, source: &str, entry: &str) -> Result<(), String> 
 }
 
 impl ShaderMaterialDefinition {
+    /// Whether `other` is this material with other uniform values: everything a program is built from, and what its
+    /// samplers read, is the same.
+    pub fn differs_only_in_values(&self, other: &Self) -> bool {
+        let Self { fragment, vertex, uniforms, attributes, varyings, samplers } = self;
+        *fragment == other.fragment
+            && *vertex == other.vertex
+            && *attributes == other.attributes
+            && *varyings == other.varyings
+            && *samplers == other.samplers
+            && uniforms.len() == other.uniforms.len()
+            && uniforms.iter().zip(&other.uniforms).all(|((name, value), (known, old))| name == known && value.same_type(old))
+    }
+
     /// Extra floats per vertex for meshes using this material.
     pub fn attribute_floats(&self) -> usize {
         self.attributes.iter().map(|a| usize::from(a.size)).sum()
@@ -311,14 +324,14 @@ mod tests {
             definition.validate().unwrap_err()
         };
         // Each source fault is named alone, with how far over the limit it is.
-        let long = reject(&|d| d.fragment.push_str(&" ".repeat(MAX_SHADER_SOURCE_BYTES)));
+        let long = reject(&|d| d.fragment = format!("{}{}", d.fragment, " ".repeat(MAX_SHADER_SOURCE_BYTES)).into());
         assert!(
             long.contains(&format!("the fragment source is {} UTF-8 bytes; at most 16384", definition.fragment.len() + 16384)),
             "{long}"
         );
         let missing = reject(&|d| d.vertex = Some("void main() {}".into()));
         assert!(missing.contains("the vertex source does not define `vec4 unoneVertex(vec3 position, mat4 model)`;"), "{missing}");
-        assert!(reject(&|d| d.fragment.insert_str(0, "#version 300 es\n")).contains("the fragment source contains #version"));
+        assert!(reject(&|d| d.fragment = format!("#version 300 es\n{}", d.fragment).into()).contains("the fragment source contains #version"));
         assert!(reject(&|d| d.vertex = None).contains("need a vertex stage"));
         assert!(reject(&|d| d.attributes[0].name = "zoom".into()).starts_with("SHADER_INPUT_INVALID"), "inputs never shadow uniforms");
         assert!(reject(&|d| d.varyings[0].name = "cell".into()).starts_with("SHADER_INPUT_INVALID"));

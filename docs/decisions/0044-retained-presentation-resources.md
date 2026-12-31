@@ -251,6 +251,11 @@ the entries of its last step (`web/shared/world-tables.mjs`). Hosts read it and 
 write it, and a world read earlier shows the table as it is now. A fight with 480 meshes, a quarter of them changing
 in a tick, spent a third of its worker's time describing the rest.
 
+A shader material crosses in two of these tables: `shader_materials` has what its program is built from, and
+`shader_uniforms` its values. A game may set a value in every tick, and its materials' shader text (330 KB in
+one game) then came again each time. `web/shared/shader-definitions.mjs` joins the two; what works on the program
+alone asks it for the declaration, which stays the same object while only values change.
+
 The current Web decoder and GPU changes avoid repeated decoding and GPU object
 recreation in the tested paths. Leased frames and heightfields are also validated
 once per published value instead of once per draw.

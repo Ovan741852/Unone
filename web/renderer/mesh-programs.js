@@ -12,6 +12,7 @@
 // finish() is false for a program that failed. Every material is compiled through it, also one a mesh needs at once,
 // so that they share programs. A host that cannot compile leaves it out and never calls prepare().
 import {replaceSamplers} from './shader-materials.js';
+import {declarationsOf} from '../shared/shader-definitions.mjs';
 // Drivers compile on several threads. More at once would only make a shader a mesh needs now wait behind others.
 const AT_ONCE=4;
 const sameSource=(a,b)=>a.vertex===b.vertex&&a.fragment===b.fragment&&a.layout===b.layout;
@@ -19,7 +20,7 @@ const keyOf=source=>source.side+' '+source.shader,shaderOf=key=>key.slice(key.in
 
 export function createMeshPrograms(THREE,{blank,create,compile}){
   const idle=new Map(),prepared=new Map(),sides=new Set();
-  // kept, settled: the shader_materials that retain() and prepare() have nothing left to do for.
+  // kept, settled: the declarations of the shader_materials that retain() and prepare() have nothing left to do for.
   const compiling=[];
   // unstarted: the scene's programs prepare() has still to start, as of its last call.
   let output=null,kept=null,settled=null,probe=null,unstarted=0;
@@ -54,8 +55,9 @@ export function createMeshPrograms(THREE,{blank,create,compile}){
   }
   // Lets go of what belongs to shaders the scene no longer has. Call it after every draw.
   function retain(materials){
-    if(kept===materials)return;
-    kept=materials;
+    const declared=declarationsOf(materials);
+    if(kept===declared)return;
+    kept=declared;
     for(const key of new Set([...idle.keys(),...prepared.keys()]))if(!materials||!Object.hasOwn(materials,shaderOf(key))){
       idle.get(key)?.material.dispose();idle.delete(key);prepared.delete(key);
     }
@@ -70,7 +72,8 @@ export function createMeshPrograms(THREE,{blank,create,compile}){
       if(program.finish()){source.ready=true;release(source,material);}else material.dispose();
     }
     if(output!==nextOutput){output=nextOutput;prepared.clear();settled=null;}
-    if(!sides.size||!materials||settled===materials){unstarted=0;return;}
+    const declared=declarationsOf(materials);
+    if(!sides.size||!materials||settled===declared){unstarted=0;return;}
     if(compiling.length>=AT_ONCE)return;
     let started=false;unstarted=0;
     for(const side of sides)for(const [shader,definition]of Object.entries(materials)){
@@ -86,7 +89,7 @@ export function createMeshPrograms(THREE,{blank,create,compile}){
       }catch{continue;}
       started=true;
     }
-    if(!started)settled=materials;
+    if(!started)settled=declared;
   }
   const owned=()=>[...[...idle.values()].map(spare=>spare.material),...compiling.map(job=>job.material)];
   function reset(){idle.clear();prepared.clear();compiling.length=0;output=kept=settled=null;unstarted=0;}

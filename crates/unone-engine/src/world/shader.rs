@@ -63,14 +63,16 @@ impl ShaderMaterials {
         if !value.valid() {
             return Err("SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into());
         }
-        let definition =
-            crate::Shared::make_mut(&mut self.0).get_mut(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
-        let current =
-            definition.uniforms.get_mut(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
+        let definition = self.0.get(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
+        let current = definition.uniforms.get(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
         if !current.same_type(&value) {
             return Err(format!("SHADER_UNIFORM_TYPE: '{material}.{name}' must retain its declared scalar/vector width"));
         }
-        *current = value;
+        // Setting what is there already leaves the snapshots their shared copy.
+        if *current != value {
+            let changed = Shared::make_mut(&mut self.0).get_mut(material).and_then(|definition| definition.uniforms.get_mut(name));
+            *changed.expect("checked above") = value;
+        }
         Ok(())
     }
 

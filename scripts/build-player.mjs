@@ -49,7 +49,8 @@ function library(name,paths){
  return file;
 }
 const core=library('core',['runtime-core.mjs','load-project.js','job-binary.mjs','instance-transfer.mjs','particle-rows.mjs',
- 'retained-image-generation.mjs','save-publication.mjs','ui-tree-publication.mjs','world-field-publication.mjs','world-tables.mjs'].map(p=>'shared/'+p));
+ 'retained-image-generation.mjs','save-publication.mjs','ui-tree-publication.mjs','world-field-publication.mjs','world-tables.mjs',
+ 'shader-definitions.mjs'].map(p=>'shared/'+p));
 build([core]);
 redirect(inputs['out/'+core],core);
 // Stable module names for replay tools. Workers can import the same core directly.

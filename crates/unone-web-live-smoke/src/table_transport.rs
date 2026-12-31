@@ -6,14 +6,24 @@
 use super::sight_transport::Listed;
 use super::*;
 use std::{collections::BTreeMap, sync::Arc};
-use unone_engine::Geometry3DPlacement;
+use unone_engine::{Geometry3DPlacement, ShaderMaterialDefinition, Shared};
 
-pub(super) const TABLES: [&str; 6] =
-    ["geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures", "geometry3d_shown", "picture"];
+/// `shader_uniforms` holds the values of the materials in `shader_materials`, which come without them: a game may
+/// change a value in every tick, and the text of a shader hardly ever.
+pub(super) const TABLES: [&str; 8] = [
+    "geometry3d",
+    "geometry3d_instances",
+    "geometry3d_placements",
+    "data_textures",
+    "geometry3d_shown",
+    "picture",
+    "shader_materials",
+    "shader_uniforms",
+];
 
 /// What tells an entry of the last publication from the present one. A mesh, its packed copies and a data texture
-/// issue a revision with every change; a placement, what is shown of a mesh and an item's place have none and are
-/// compared.
+/// issue a revision with every change; a placement, what is shown of a mesh, an item's place and a material have none
+/// and are compared.
 #[derive(Default)]
 struct Known {
     meshes: BTreeMap<String, u64>,
@@ -22,6 +32,7 @@ struct Known {
     textures: BTreeMap<String, u64>,
     shown: BTreeMap<String, super::sight_transport::Row>,
     picture: Arc<Listed>,
+    materials: Shared<BTreeMap<String, ShaderMaterialDefinition>>,
 }
 #[derive(Default)]
 struct State {
@@ -83,7 +94,7 @@ pub(super) struct Prepared<'a> {
     base: Option<u32>,
     revision: u32,
     memory: bool,
-    tables: [Change<'a>; 6],
+    tables: [Change<'a>; TABLES.len()],
 }
 impl<'a> Prepared<'a> {
     pub(super) fn prepare(snapshot: &'a WorldSnapshot, sight: &'a super::sight_transport::Prepared<'_>) -> Option<Self> {
@@ -97,6 +108,13 @@ impl<'a> Prepared<'a> {
                 state.known = None;
             }
             let known = state.known.as_ref();
+            // Most ticks change no material, and then both snapshots share one table of them.
+            let (now, before) = (&snapshot.shader_materials, known.map(|k| &k.materials));
+            let same = before.is_some_and(|before| Shared::ptr_eq(before, now));
+            let materials = |equal: fn(&ShaderMaterialDefinition, &ShaderMaterialDefinition) -> bool| match same {
+                true => Change::default(),
+                false => Change::between(before.map(|before| &**before), now, equal),
+            };
             let tables = [
                 Change::between(known.map(|k| &k.meshes), &sight.meshes.geometry3d, |&revision, mesh| revision == mesh.revision),
                 Change::between(known.map(|k| &k.copies), &sight.meshes.instances, |&revision, copies| revision == copies.revision),
@@ -108,6 +126,8 @@ impl<'a> Prepared<'a> {
                     (_, Some(now)) => Change::between(known.map(|k| &k.picture.places), &now.places, |old, new| old == new),
                     (_, None) => Change::default(),
                 },
+                materials(|old, new| old.differs_only_in_values(new)),
+                materials(|old, new| old.uniforms == new.uniforms),
             ];
             // 0 names no publication.
             let revision = state.revision.checked_add(1).unwrap_or(1);
@@ -121,13 +141,14 @@ impl<'a> Prepared<'a> {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
             let known = state.known.get_or_insert_default();
-            let [meshes, copies, placements, textures, shown, _] = &self.tables;
+            let [meshes, copies, placements, textures, shown, ..] = &self.tables;
             meshes.settle(&mut known.meshes, &sight.meshes.geometry3d, |mesh| mesh.revision);
             copies.settle(&mut known.copies, &sight.meshes.instances, |copies| copies.revision);
             placements.settle(&mut known.placements, &sight.meshes.placements, Clone::clone);
             textures.settle(&mut known.textures, &snapshot.data_textures, |texture| texture.revision);
             shown.settle(&mut known.shown, &sight.rows, Clone::clone);
             known.picture = sight.listed.clone().unwrap_or_default();
+            known.materials = snapshot.shader_materials.clone();
             (state.revision, state.memory) = (self.revision, self.memory);
         });
     }
@@ -236,6 +257,38 @@ mod tests {
         let carried = output();
         assert!(carried["world_tables"].get("base").is_none(), "entries that carry their bytes are other entries");
         assert!(carried["world"]["geometry3d"]["c"]["vertices"].is_string());
+    }
+    // Ticks: 1 nothing; 2 sets the glow to what it is; 3 changes it; 4 gives a texture; then nothing.
+    #[test]
+    fn a_material_and_its_values_cross_apart_and_a_changed_value_brings_nothing_else() {
+        let script = r#"local n=0
+   return {start=function() end,update=function(api) n+=1
+     if n==2 then api.shader.setUniform('fire','glow',1)
+     elseif n==3 then api.shader.setUniform('fire','glow',5) end end}"#;
+        let shade = "vec4 unoneShade(vec2 uv,vec4 color){return color*glow;}";
+        let material = |glow: f64| serde_json::json!({"fragment": shade, "uniforms": {"glow": glow}});
+        let scene = serde_json::json!({"entities": [], "shader_materials": {"fire": material(1.0), "ice": material(2.0)}});
+        let project = serde_json::json!({"config":{"name":"materials","entry_script":"main.luau"},"scene":scene,"script":script});
+        let bytes = serde_json::to_vec(&project).unwrap();
+        assert_eq!(unsafe { super::super::unone_web_load_project(bytes.as_ptr(), bytes.len(), 42) }, 0, "{}", output());
+        assert_eq!(super::super::unone_web_set_observation_digest(0), 0);
+        let complete = tick();
+        assert_eq!(complete["world"]["shader_materials"]["ice"]["uniforms"]["glow"], 2.0, "a complete world has whole materials");
+        assert!(complete["world"].get("shader_uniforms").is_none());
+        unone_web_world_tables_read(0);
+        assert_eq!(ui_transport::unone_web_set_ui_transport(1), 0);
+        let whole = output();
+        assert_eq!(whole["world"]["shader_materials"]["fire"]["fragment"], shade);
+        assert!(whole["world"]["shader_materials"]["fire"].get("uniforms").is_none(), "{whole}");
+        assert_eq!(whole["world"]["shader_uniforms"], serde_json::json!({"fire": {"glow": 1.0}, "ice": {"glow": 2.0}}));
+        let mut read = |revision: u32| {
+            unone_web_world_tables_read(revision);
+            let next = tick();
+            (ids(&next["world"]["shader_materials"]).len(), next["world"]["shader_uniforms"].clone())
+        };
+        assert_eq!(read(1), (0, serde_json::json!({})), "the value it has already");
+        assert_eq!(read(2), (0, serde_json::json!({"fire": {"glow": 5.0}})));
+        assert_eq!(read(3), (0, serde_json::json!({})));
     }
     #[test]
     fn what_is_gone_is_named_and_a_digest_or_a_new_project_brings_the_complete_world_back() {

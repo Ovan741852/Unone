@@ -3,6 +3,7 @@
 //! presented world, and the instance world of complete-JSON publications.
 use super::byte_transport::{
     DataTextureTransport, FxTransport, Geometry3DInstanceTransport, Geometry3DPlacementTransport, Geometry3DTransport, InstanceTransport,
+    MaterialTransport, UniformTransport,
 };
 use super::table_transport::{Prepared as Tables, TABLES};
 use super::*;
@@ -169,6 +170,12 @@ impl<S: serde::ser::SerializeStruct> FilterStruct<'_, S> {
             && let Some(world) = self.fields.instances
         {
             self.serializer.serialize_field(key, &DataTextureTransport(world, change))
+        } else if key == "shader_materials"
+            && let Some(world) = self.fields.instances
+            && let (Some(materials), Some(values)) = (change, self.fields.tables.and_then(|tables| tables.change("shader_uniforms")))
+        {
+            self.serializer.serialize_field(key, &MaterialTransport(world, materials))?;
+            self.serializer.serialize_field("shader_uniforms", &UniformTransport(world, values))
         } else if key == "fx"
             && let Some(world) = self.fields.instances
             && let Some(draw) = &world.fx_draw

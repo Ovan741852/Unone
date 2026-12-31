@@ -5,17 +5,21 @@ import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {uiTreePublication} from '../shared/ui-tree-publication.mjs';
 import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
 import {keepTable,lastStep} from '../shared/world-tables.mjs';
+import {createMaterialJoin} from '../shared/shader-definitions.mjs';
 import {publishParticles} from '../shared/particle-rows.mjs';
 
 // Explicit allow-list: a new Core field stays private until reviewed here.
 const fields = [
-  'frame','time_seconds','camera','camera3d','lighting','materials','shader_materials',
+  'frame','time_seconds','camera','camera3d','lighting','materials',
   'projected_geometry','projected_frame','projected_viewport','projected_world_visible',
   'heightfields','effects','fx_kinds','particle_effects','render_pipeline','geometry3d_shown_aspect',
   'ui','ui_image_batches','ui_cursor',
 ];
 // Tables of entries; those whose bytes cross have a `memory`.
-const tables = ['instances3d','geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown','picture','fx_draw'];
+const tables = ['instances3d','geometry3d','geometry3d_instances','geometry3d_placements','data_textures','geometry3d_shown','picture','fx_draw',
+  'shader_materials','shader_uniforms'];
+// Without kept entries these may still be one leased value, which its readers know again.
+const leasedWhole = new Set(['geometry3d_placements','shader_materials']);
 const entityFields = ['id','name','transform','rotation','scale','transform3d','sprite','shader_material',
   'sprite_uniforms','sprite_appearance','mesh3d','animation'];
 const own = Object.hasOwn;
@@ -102,7 +106,7 @@ export function createRenderWorld(interpolator) {
   // held: per table its last source generation, the projection and, by id, each entry's source, value and bytes.
   // kept: descriptors of kept entries, which stay valid as long as their entry; the others live for one publication.
   let latest=null, held=new Map(), handles=new WeakMap(), serial=0;
-  const kept=new WeakMap();
+  const kept=new WeakMap(), joinMaterials=createMaterialJoin();
   function bytesFor({memory},table=handles) {
     const bytes=table.get(memory)??kept.get(memory);
     if (!bytes) throw Error('RENDER_MEMORY_STALE_OR_FOREIGN');
@@ -137,8 +141,7 @@ export function createRenderWorld(interpolator) {
     function project(field,source){
       const step=lastStep(source), old=newSession?null:held.get(field), stays=step!==undefined&&old?.generation!==undefined;
       if(stays&&old.generation===step.generation)return old;
-      // Without kept entries placements may still be one leased value, which its readers know again.
-      if(!step&&field==='geometry3d_placements')return {entries:new Map(),table:copy(source)};
+      if(!step&&leasedWhole.has(field))return {entries:new Map(),table:copy(source)};
       const entries=new Map(), target=step?kept:incoming;
       for(const id of Object.keys(source)){
         const entry=source[id], prior=old?.entries.get(id);
@@ -164,6 +167,8 @@ export function createRenderWorld(interpolator) {
       const projection=project(field,input[field]);
       next.set(field,projection);world[field]=projection.table;
     }
+    if (lastStep(input.shader_materials)) world.shader_materials=joinMaterials(world.shader_materials,world.shader_uniforms);
+    delete world.shader_uniforms;
     const publication=freeze({world:freeze(world)});
     if (reset || newSession) interpolator.reset();
     interpolator.accept(publication,({memory})=>incoming.get(memory));

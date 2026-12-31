@@ -8,6 +8,7 @@ import {blendState,meshShaderLayout,createMeshShaderMaterial,blendMeshShaderMate
 import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {keepsEntries} from '../shared/world-tables.mjs';
+import {declarationOf} from '../shared/shader-definitions.mjs';
 import {placesOf} from '../shared/picture-list.mjs';
 import {cloneTexture} from './texture-cache-policy.js';
 import {IMAGE_STAGE_PENDING,uploadStaged} from '../shared/image-staging.mjs';
@@ -245,13 +246,14 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
   const interfaces=new WeakMap();
   function shaderInterface(definition,leased){
     if(!definition)return null;
-    if(leased&&interfaces.has(definition))return interfaces.get(definition);
+    // The publication owns a deeply frozen tree. Other callers may mutate a
+    // definition in place, so their interface must be read on every draw.
+    const sealed=declarationOf(definition)??(leased?definition:null);
+    if(sealed&&interfaces.has(sealed))return interfaces.get(sealed);
     const key=JSON.stringify([definition.attributes??[],definition.varyings??[],
       Object.entries(definition.uniforms??{}).map(([name,value])=>[name,Array.isArray(value)?value.length:1]),
       Object.entries(definition.samplers??{}).map(([name,sampler])=>[name,sampler.type??'float'])]);
-    // The publication owns a deeply frozen tree. Other callers may mutate a
-    // definition in place, so their interface must be read on every draw.
-    if(leased)interfaces.set(definition,key);
+    if(sealed)interfaces.set(sealed,key);
     return key;
   }
   // Points each declared sampler at its bound texture; false while an asset loads.
@@ -536,7 +538,11 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       const shader=mesh.material?.shader,definition=materials?.[shader];
       const unseen=(count===0||placement?.visible===false)&&(mesh.texture!=null||Object.keys(definition?.samplers??{}).length>0),later=pictures.postpones(unseen);
       let ready=true;
-      if(shader){applyMeshShaderValues(record.mesh.material,definition);ready=!later&&bindSamplers(record.mesh.material,definition,specs);}
+      if(shader){
+        // A definition that was joined from its parts is another object when a value changed.
+        if(record.valued!==definition||!declarationOf(definition)){applyMeshShaderValues(record.mesh.material,definition);record.valued=definition;}
+        ready=!later&&bindSamplers(record.mesh.material,definition,specs);
+      }
       if(packed)setPacked(record,packed);
       else{setTransforms(record,transforms,leased);setColors(record,placement?.colors??null,leased);}
       // An untextured mesh draws at once; a textured one waits for its image.

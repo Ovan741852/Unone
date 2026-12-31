@@ -4,6 +4,7 @@
 use super::sight_transport::{Meshes, Prepared};
 use super::table_transport::Change;
 use super::*;
+use std::collections::BTreeMap;
 // Instance batches publish their presentation transport in place of the
 // canonical {asset,count,format} entries: a Wasm memory view or base64 bytes,
 // encoded directly instead of re-parsing and re-encoding the whole world.
@@ -110,6 +111,38 @@ impl Serialize for Geometry3DTransport<'_> {
 }
 // Canonical data textures carry shape and revision; the wire adds their
 // texels as a memory view or base64 encoded once per revision, like meshes.
+/// The materials without their uniform values, or those values alone (`shader_uniforms`).
+pub(super) struct MaterialTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) &'a Change<'a>);
+pub(super) struct UniformTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) &'a Change<'a>);
+impl Serialize for MaterialTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // The canonical encoding of a material, less one field.
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            fragment: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            vertex: Option<&'a str>,
+            #[serde(skip_serializing_if = "<[_]>::is_empty")]
+            attributes: &'a [unone_engine::ShaderAttribute],
+            #[serde(skip_serializing_if = "<[_]>::is_empty")]
+            varyings: &'a [unone_engine::ShaderVarying],
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            samplers: &'a BTreeMap<String, unone_engine::ShaderSampler>,
+        }
+        let rows = super::table_transport::rows(&self.0.shader_materials, Some(self.1));
+        serializer.collect_map(rows.map(|(id, material)| {
+            // A field that is added here has to be written here.
+            let unone_engine::ShaderMaterialDefinition { fragment, vertex, uniforms: _, attributes, varyings, samplers } = material;
+            (id, Entry { fragment, vertex: vertex.as_deref(), attributes, varyings, samplers })
+        }))
+    }
+}
+impl Serialize for UniformTransport<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let rows = super::table_transport::rows(&self.0.shader_materials, Some(self.1));
+        serializer.collect_map(rows.map(|(id, material)| (id, &material.uniforms)))
+    }
+}
 pub(super) struct DataTextureTransport<'a>(pub(super) &'a WorldSnapshot, pub(super) Option<&'a Change<'a>>);
 impl Serialize for DataTextureTransport<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

@@ -806,6 +806,7 @@ mod tests {
                 "ui-tree-publication.mjs",
                 "world-field-publication.mjs",
                 "world-tables.mjs",
+                "shader-definitions.mjs",
                 "entity-poses.mjs",
                 "particle-rows.mjs",
                 "picture-list.mjs",

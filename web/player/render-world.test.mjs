@@ -94,7 +94,39 @@ test('entries of a kept table that did not change stay the same objects, are not
  // A complete world has no kept entries, and a new session takes none over.
  publish({geometry3d:{a:mesh(1)},geometry3d_placements:{a:place(0)}});assert(!keepsEntries(draw().geometry3d));
  publish();const before=draw();publish(undefined,{newSession:true});assert.equal(reads,4);assert.notEqual(draw().geometry3d.b,before.geometry3d.b);
- assert.deepEqual(TABLE_FIELDS.filter(field=>!keepsEntries((publish({[field]:keepTable({})}),draw()[field]))),[]);
+ // Values are joined with their materials (below); every other table is there by its own name.
+ assert.deepEqual(TABLE_FIELDS.filter(field=>!keepsEntries((publish({[field]:keepTable({})}),draw()[field]))),['shader_uniforms']);
+ renderer.clear();
+});
+test('materials and their values cross apart and are drawn as one definition; a changed value touches nothing else',()=>{
+ const shade='vec4 unoneShade(vec2 uv,vec4 color){return color*glow;}',frames=make(),reader=frames.createReader(),scene=new THREE.Scene();
+ const heap=new Uint8Array(4096),at=(offset,byte_length)=>({offset,byte_length});new Uint32Array(heap.buffer,108,3).set([0,1,2]);
+ const mesh=(revision,shader)=>({format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision,material:{shader},memory:{vertices:at(0,108),indices:at(108,12)}});
+ const geometry3d=keepTable({a:mesh(1,'fire'),b:mesh(2,'ice')});
+ const shader_materials=keepTable({fire:{fragment:shade},ice:{fragment:shade}}),shader_uniforms=keepTable({fire:{glow:1,tint:[1,2]},ice:{glow:2,tint:[3,4]}});
+ const started=[],renderer=createGeometry3DRenderer(THREE,scene,{textureFor(){},curvature:createWorldCurvature(),memory:reader.memory,
+  compileMesh(mesh){started.push(mesh.material.name);return {ready:()=>true,finish:()=>true};}});
+ const place={transforms:[{position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}],visible:true},geometry3d_placements=keepTable({a:place,b:place});
+ const publish=(world,options)=>{frames.publish({world:{geometry3d,geometry3d_placements,...world}},()=>heap.buffer,options);return reader.submit(true,({world})=>{renderer.draw(world.geometry3d,world.geometry3d_placements,new Map(),world);renderer.prepare(world,'screen');return world;});};
+ const glow=()=>scene.children.map(({material})=>material.uniforms.glow.value);
+ const first=publish({shader_materials,shader_uniforms});
+ assert.deepEqual(first.shader_materials,{fire:{fragment:shade,uniforms:{glow:1,tint:[1,2]}},ice:{fragment:shade,uniforms:{glow:2,tint:[3,4]}}});
+ assert(!Object.hasOwn(first,'shader_uniforms')&&Object.isFrozen(first.shader_materials.fire.uniforms.tint));
+ assert.equal(publish({shader_materials,shader_uniforms}).shader_materials,first.shader_materials,'nothing changed: the same table');
+ for(let i=0;i<4;i++)publish({shader_materials,shader_uniforms});
+ const {stringify}=JSON,compiled=started.length;let texts=0;JSON.stringify=(...args)=>{texts++;return stringify(...args);};
+ advanceTable(shader_uniforms,{fire:{glow:5,tint:[1,2]}});
+ let next;try{next=publish({shader_materials,shader_uniforms});}finally{JSON.stringify=stringify;}
+ assert.deepEqual([texts,started.length],[0,compiled],'the program is not looked at again');
+ assert.notEqual(next.shader_materials.fire,first.shader_materials.fire);assert.equal(next.shader_materials.ice,first.shader_materials.ice);
+ assert.deepEqual(glow(),[5,2]);assert.equal(first.shader_materials.fire.uniforms.glow,1,'an earlier frame stays as it was');
+ // Another text is another program.
+ advanceTable(shader_materials,{ice:{fragment:shade+' '}});assert.equal(publish({shader_materials,shader_uniforms}).shader_materials.fire,next.shader_materials.fire);
+ assert(started.length>compiled);
+ // A complete world carries whole definitions, as does one that begins a new session with its parts.
+ const whole=publish({shader_materials:{fire:{fragment:shade,uniforms:{glow:7,tint:[0,0]}},ice:{fragment:shade,uniforms:{glow:8,tint:[0,0]}}}});
+ assert(!keepsEntries(whole.shader_materials));assert.deepEqual(glow(),[7,8]);
+ publish({shader_materials,shader_uniforms},{newSession:true});assert.deepEqual(glow(),[5,2]);
  renderer.clear();
 });
 test('particles over the UI stay rows; the complete list is there for a renderer that asks',()=>{
