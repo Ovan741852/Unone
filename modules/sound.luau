@@ -1,6 +1,6 @@
 --!nonstrict
 -- Every sound of a game. The same sound is heard once per gap, all of them share a budget, and one song at a time follows how loud
--- it should be. Categories: "sfx" and "bgm".
+-- it should be. For a wild stretch another song takes over at once, and the first goes on where it would be. Categories: "sfx" and "bgm".
 --
 --   Sound.start(api, {songs={night=.3}, gaps={tap=.04}})
 --
@@ -10,6 +10,7 @@ local audio: any
 local at, loops = {}, {}
 local now, heat, count, duck, level = 0, 0, 0, 0, 0
 local music: any
+local over: any -- {h, v, name}: the song on top; without a name it is on its way out
 
 function Sound.start(api: any, options: any)
 	audio = api.audio
@@ -20,6 +21,7 @@ end
 function Sound.apply()
 	audio.setCategoryVolume("sfx", if Sound.on.sfx then 1 else 0)
 	audio.setCategoryVolume("bgm", if Sound.on.bgm then 1 else 0)
+	audio.setCategoryVolume("bgm_over", if Sound.on.bgm then 1 else 0)
 end
 local function heard(name: string, volume: number): boolean
 	if not Sound.on.sfx or Sound.mute then return false end
@@ -53,10 +55,31 @@ function Sound.hum(name: string, volume: number, speed: number?)
 	end
 end
 function Sound.song(name: string?)
+	Sound.over(nil)
 	if Sound.name == name then return end
 	if music then audio.stop(music) end
 	Sound.name, level = name, 0
 	music = if name then audio.loop("audio://" .. name, {volume = 0, category = "bgm"}) else nil
+end
+-- A song on top, loud from its first beat: the one below goes on unheard and comes back when this one is over (nil).
+-- It has a category of its own, "bgm_over": where "bgm" is exclusive, a second song in it would end the first. A project that
+-- lists its audio.categories lists this one too.
+function Sound.over(name: string?)
+	if over and over.name == name then return end
+	if not name then
+		if over then over.name = nil end
+		return
+	end
+	if over then audio.stop(over.h) end
+	local v = Sound.songs[name] or .3
+	over = {h = audio.loop("audio://" .. name, {volume = v, category = "bgm_over"}), v = v, name = name}
+end
+local function top(dt: number)
+	if not over or over.name then return end
+	over.v -= dt * 1.2
+	if over.v > 0 then return audio.set(over.h, {volume = over.v}) end
+	audio.stop(over.h)
+	over = nil
 end
 -- The song steps back for t seconds, so that something else is heard.
 function Sound.hush(t: number) duck = math.max(duck, t) end
@@ -64,10 +87,12 @@ function Sound.update(dt: number)
 	now += dt
 	heat = math.max(0, heat - dt * 12)
 	duck = math.max(0, duck - dt)
+	top(dt)
 	if not music then return end
-	local want = (Sound.songs[Sound.name] or .3) * (if duck > 0 then .3 else 1) * Sound.low
+	local below = over ~= nil and over.name ~= nil
+	local want = if below then 0 else (Sound.songs[Sound.name] or .3) * (if duck > 0 then .3 else 1) * Sound.low
 	if math.abs(want - level) > .004 then
-		level += (want - level) * math.min(1, dt * 2.5)
+		level += (want - level) * math.min(1, dt * (if below then 14 else 2.5))
 		audio.set(music, {volume = level})
 	end
 end

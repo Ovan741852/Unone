@@ -20,7 +20,7 @@ hot reload, exports and a plain `luau` test see ordinary files, and an export ru
 |---|---|
 | `scenes` | Loading what a scene needs, and the curtain between scenes. See [Scenes and bundles](scenes.md) |
 | `words` | The words of a game in every language it speaks; fetches only the language that is spoken |
-| `sound` | Sounds with a gap and a budget, sounds that go on, and one song that steps back when something else is heard |
+| `sound` | Sounds with a gap and a budget, sounds that go on, one song that steps back when something else is heard, and a wilder one on top of it for a while (`Sound.over`) |
 | `canvas` | Menus on one canvas: atlas pictures, text that fits, buttons, bubbles, lessons, and what a finger presses |
 | `bursts` | Particle effects over such a canvas, and pictures that fly along a bow to a counter |
 | `page` | What the page or App around the game knows: language, device, clock, what the site can do. See [Host data](host-data.md) |

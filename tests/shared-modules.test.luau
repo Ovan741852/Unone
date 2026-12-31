@@ -44,9 +44,9 @@ end
 -- sound: a gap, a budget, one song
 do
 	local S = require("./unone/sound")
-	local played, set = {}, {}
+	local played, set, songs = {}, {}, {}
 	S.start({audio = {
-		setCategoryVolume = function() end, stop = function() end, loop = function(id) return id end,
+		setCategoryVolume = function() end, stop = function(h) set[h] = nil end, loop = function(id, v) set[id], songs[id] = v.volume, v.category return id end,
 		play = function(id) table.insert(played, id) end, set = function(h, v) set[h] = v.volume end,
 	}}, {gaps = {tap = .5}, songs = {night = .4}})
 	S.play("tap")
@@ -62,6 +62,21 @@ do
 	S.song("night")
 	for _ = 1, 200 do S.update(1 / 60) end
 	assert(math.abs(set["audio://night"] - .4) < .02, "the song reaches its volume")
+	S.over("wild")
+	same(set["audio://wild"], .3)
+	assert(songs["audio://wild"] ~= songs["audio://night"], "an exclusive category would end the song below")
+	for _ = 1, 30 do S.update(1 / 60) end
+	assert(set["audio://night"] < .01, "the song below goes on unheard")
+	S.over(nil)
+	for _ = 1, 10 do S.update(1 / 60) end
+	assert(set["audio://wild"] < .3 and set["audio://wild"] > 0, "it fades, it does not break off")
+	for _ = 1, 200 do S.update(1 / 60) end
+	same(set["audio://wild"], nil)
+	assert(math.abs(set["audio://night"] - .4) < .02, "the song below is back")
+	S.over("wild")
+	S.song("day")
+	for _ = 1, 200 do S.update(1 / 60) end
+	assert(not set["audio://wild"] and not set["audio://night"] and set["audio://day"] > .29, "a new song ends both")
 end
 
 -- canvas: numbers, line breaks, a cut picture, and a tap that comes and goes within one tick
