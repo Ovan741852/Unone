@@ -48,6 +48,15 @@ function systemAudioContext() {
   return globalThis.webkitAudioContext ? () => new globalThis.webkitAudioContext() : null;
 }
 
+/**
+ * An iPhone treats the sound of a page like the click of a button: gone while the ring switch is off, however loud the volume.
+ * A game is heard whenever the volume is up. Safari listens to the outermost page only, so a page that shows a game in a
+ * frame says the same itself (docs/audio-voices.md).
+ */
+export function heardInSilentMode(session = globalThis.navigator?.audioSession) {
+  try { if (session) session.type = "playback"; } catch (_error) { /* a browser without that type plays as before */ }
+}
+
 /** Fetches one declared sound and decodes it. A failure comes back as `error`, never as a rejection. */
 function soundDecoder({ context, loadAssetBytes, projectRoot, fetchImpl }) {
   async function read(asset, priority) {
@@ -315,6 +324,7 @@ export async function createAudioPlayback({
 
   let context;
   let master;
+  heardInSilentMode();
   try {
     context = await contextFactory();
     master = context.createGain();

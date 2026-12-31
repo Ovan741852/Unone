@@ -36,6 +36,8 @@ winit = "0.30.12"
 [target.'cfg(target_os = "ios")'.dependencies]
 # UIApplication.idleTimerDisabled (keep_awake); the same objc2 that wgpu already links.
 objc2 = "0.6"
+# The sound session (audio/session.rs); the same crate the sound output already links.
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 [target.'cfg(target_os = "android")'.dependencies]

@@ -21,6 +21,7 @@ use unone_engine::{AudioPhase, WorldSnapshot};
 
 use crate::Package;
 
+mod session;
 mod sounds;
 use sounds::Sounds;
 
@@ -102,6 +103,7 @@ pub struct NativeAudio {
 }
 
 fn open_output() -> Result<MixerDeviceSink, String> {
+    session::heard_in_silent_mode();
     DeviceSinkBuilder::open_default_sink().map_err(|error| format!("native output device unavailable: {error}"))
 }
 

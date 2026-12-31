@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAudioPlayback } from "./audio-playback.js";
+import { createAudioPlayback, heardInSilentMode } from "./audio-playback.js";
 
 function fakeContext() {
   const log = [];
@@ -207,4 +207,24 @@ test("a group's sounds load when it is held, go when it is released, and play on
   await settle();
   assert.equal(started(context).length, 1, "a released sound still plays when asked for");
   assert.deepEqual(state.report().played, ["bell"]);
+});
+
+test("a phone in silent mode still plays the game, as loud as its volume", async () => {
+  const session = { type: "auto" };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { audioSession: session } });
+  try {
+    await playback([{ id: "a", kind: "audio", source: "a.wav", encoding: wav }]);
+    assert.equal(session.type, "playback");
+    session.type = "auto";
+    await createAudioPlayback({ assetManifest: { assets: [] } });
+    assert.equal(session.type, "auto", "a game without sounds changes nothing");
+  } finally {
+    if (before) Object.defineProperty(globalThis, "navigator", before); else delete globalThis.navigator;
+  }
+});
+
+test("a browser that knows nothing of silent mode, or refuses, plays as before", () => {
+  heardInSilentMode(undefined);
+  heardInSilentMode({ set type(_value) { throw new TypeError("no such type"); } });
 });

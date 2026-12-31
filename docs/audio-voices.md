@@ -36,3 +36,17 @@ The Web host fetches and decodes such an asset the first time it is played. A on
 waits for its decode; a voice or loop starts on the first sync after it. Either way the
 first use starts late by as long as the decode takes. The native host decodes each
 play anyway, so the flag changes nothing there.
+
+## A phone in silent mode
+
+A game is heard whenever the phone's volume is up, also while its ring switch is off. Nothing has to be set for it, and
+there is no setting to turn it off: that is what the volume is for.
+
+- **iPhone, native player:** before the first sound the player gives the app's audio session the category `playback`,
+  mixed with others, so the player's own music goes on (`src/audio/session.rs`). A host app that set a category itself
+  keeps it.
+- **iPhone, Web:** `navigator.audioSession.type = "playback"` (Safari 16.4 and newer). Safari takes it from the outermost
+  page only and silently ignores a frame. A site that shows a game in an `iframe` sets it on its own page while the game
+  runs, and back to `"auto"` when the game goes or the page is hidden: with `playback` a page may sound in the
+  background. The Web player itself is silent on a hidden page.
+- **Android:** a game's sound is media sound and never followed the ring switch.
