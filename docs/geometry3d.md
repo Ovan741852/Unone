@@ -131,7 +131,9 @@ its own projection on the GPU, and its declared `attributes` extend each
 vertex: the 36 bytes above, then each attribute's floats in declared order
 (`f32le-p3-uv2-rgba4-attr-u32-v1`). Uniform values set with
 `api.shader.setUniform` reach every mesh using the material on the next frame.
-Billboards keep the built-in material.
+Billboards keep the built-in material. A shader material may have a `blend` and
+sides of its own; a mesh with it that leaves `blend` or `double_sided` out gets
+those ([how a material is drawn](shader-materials.md#how-a-material-is-drawn)).
 
 Limits: 3..262144 vertices and 3..1572864 indices (a multiple of 3) per mesh,
 1024 meshes and 2097152 vertices per world. Positions stay within +/-1000000,
@@ -344,13 +346,16 @@ as `geometry3d_sampler_builds` and `geometry3d_sampler_disposes`.
 ## Shader programs
 
 Compiling one effect's shader can take the driver 50 to 300 ms, and a mesh
-that needs the program before it exists waits for it inside that frame. The
-official WebGL2 player keeps that wait out of play:
+that needs the program before it exists waits for it inside that frame. Say in
+each shader material [how it is drawn](shader-materials.md#how-a-material-is-drawn),
+and every player builds the programs before they are needed. Without that they
+guess. The official WebGL2 player keeps the wait out of play so:
 
-- Once the game has its first shader mesh, visible or not, the player compiles
-  the scene's other `shader_materials` for meshes in the background, a few at a
-  time, for the culling modes (`double_sided`) the game's meshes have. To
-  start early, add one small shader mesh while loading or in the menu.
+- From the first picture on it compiles, in the background and a few at a time,
+  the materials that say how they are drawn, those with `prepare_first` first.
+- Once the game has its first shader mesh, visible or not, it compiles the
+  scene's other `shader_materials` for meshes too, for the culling modes
+  (`double_sided`) the game's meshes have.
 - A sprite with a `shader_material` appears once its program is linked, a few
   frames later the first time; the game goes on meanwhile. Draw each once in the
   menu, a hundredth of a unit wide, when it must show on its first frame.
@@ -370,11 +375,12 @@ as fit 4 ms and one at least: a 1024×1024 picture takes 6 to 8 ms, and a scene
 that opens with a dozen would hold one frame for 100 ms. A mesh whose picture
 waits its turn is not drawn yet, as while the picture loads.
 
-The native player builds programs on threads beside the frames as well. Once a
+The native player builds programs on threads beside the frames as well, two at a
+time and in the same order; there the blend is part of the program. A material
+that does not say how it is drawn is tried as `transparent` and two-sided. Once a
 game runs, an additive or transparent mesh is left out until its program is
-ready, some frames later the first time; ground and people, whose place would
-be a hole, are waited for. Build theirs early, with a small mesh while loading.
-Tool runs wait for every one.
+ready, some frames later the first time; ground, people and sprites, whose place
+would be a hole, are waited for. Tool runs wait for every one.
 
 In the Web player a mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile

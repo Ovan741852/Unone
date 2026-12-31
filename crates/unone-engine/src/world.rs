@@ -41,6 +41,7 @@ mod physics2d;
 mod physics3d;
 mod projection;
 mod shader;
+mod shader_looks;
 mod snapshot;
 mod tweens;
 mod ui_images;
@@ -139,6 +140,7 @@ impl World {
             None => CameraState::from_orthographic(scene.camera),
         };
         for entity in scene.entities {
+            entity.shader_material.iter().for_each(|material| self.shader_materials.drawn_on_sprite(material));
             self.entities.add(entity, &self.clock);
         }
         #[cfg(feature = "physics3d")]
@@ -187,6 +189,7 @@ impl World {
                 "SHADER_MATERIAL_REFERENCE_INVALID: Entity '{id}' needs a sprite and a declared shader material '{material}'"
             ));
         }
+        entity.shader_material.iter().for_each(|material| self.shader_materials.drawn_on_sprite(material));
         self.entities.add(entity, &self.clock);
         Ok(id)
     }
@@ -220,7 +223,9 @@ impl World {
     /// Draws a sprite with a declared shader material.
     pub(crate) fn set_shader_material(&mut self, entity: &str, material: &str) -> Result<(), String> {
         self.shader_materials.for_sprite(material)?;
-        self.entities.set_shader_material(entity, material)
+        self.entities.set_shader_material(entity, material)?;
+        self.shader_materials.drawn_on_sprite(material);
+        Ok(())
     }
 
     /// Whether the 3D solver decides where this entity stands.
@@ -248,6 +253,7 @@ impl World {
 /// Meshes and the shader materials that lay out and read their data.
 impl World {
     pub(crate) fn set_mesh(&mut self, id: String, content: Geometry3DContent) -> Result<(), String> {
+        self.shader_materials.drawn_on_mesh(&content.material);
         self.meshes.set(id, content, &self.shader_materials)
     }
 

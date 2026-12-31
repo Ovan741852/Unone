@@ -2,8 +2,9 @@
 //
 // A driver takes 50 to 300 ms to compile an effect's shader, and three.js waits for it inside the first draw that
 // needs it. Two things keep that wait out of play:
-// - prepare() compiles the scene's shader materials in the background, a few at once, for the culling the game's own
-//   shader meshes have used. It starts with the game's first shader mesh, so a game without any pays nothing.
+// - prepare() compiles the scene's shader materials in the background, a few at once: those that say how they are drawn
+//   for the sides they name, from the first picture on, and the others for the sides the game's own shader meshes have
+//   shown, from the first of those on.
 // - a material whose mesh is gone stays here, one per shader and culling, and serves the next mesh. Its program stays
 //   linked until the scene drops the shader.
 // A mesh drawn before its program is prepared waits for it as before.
@@ -12,7 +13,7 @@
 // finish() is false for a program that failed. Every material is compiled through it, also one a mesh needs at once,
 // so that they share programs. A host that cannot compile leaves it out and never calls prepare().
 import {replaceSamplers} from './shader-materials.js';
-import {declarationsOf} from '../shared/shader-definitions.mjs';
+import {declarationsOf,declaredSides} from '../shared/shader-definitions.mjs';
 // Drivers compile on several threads. More at once would only make a shader a mesh needs now wait behind others.
 const AT_ONCE=4;
 const sameSource=(a,b)=>a.vertex===b.vertex&&a.fragment===b.fragment&&a.layout===b.layout;
@@ -38,6 +39,18 @@ export function createMeshPrograms(THREE,{blank,create,compile}){
     if(!spare)return null;
     idle.delete(key);if(sameSource(spare.source,source))return spare.material;
     spare.material.dispose();return null;
+  }
+  // The programs the scene needs, in the order to build them: what its materials say, those to prepare first before the
+  // others, then the materials that say nothing.
+  function planOf(materials){
+    const first=[],said=[],silent=[];
+    for(const [shader,definition]of Object.entries(materials)){
+      const both=declaredSides(definition);
+      if(!both)silent.push([shader,definition]);
+      else for(const side of both)(definition.prepare_first?first:said).push([shader,definition,side?THREE.DoubleSide:THREE.FrontSide]);
+    }
+    for(const side of sides)for(const [shader,definition]of silent)said.push([shader,definition,side]);
+    return [...first,...said];
   }
   function compiled(material){
     try{return compile?.(probeMesh(material));}catch(error){material.dispose();throw error;}
@@ -73,10 +86,10 @@ export function createMeshPrograms(THREE,{blank,create,compile}){
     }
     if(output!==nextOutput){output=nextOutput;prepared.clear();settled=null;}
     const declared=declarationsOf(materials);
-    if(!sides.size||!materials||settled===declared){unstarted=0;return;}
+    if(!materials||settled===declared){unstarted=0;return;}
     if(compiling.length>=AT_ONCE)return;
     let started=false;unstarted=0;
-    for(const side of sides)for(const [shader,definition]of Object.entries(materials)){
+    for(const [shader,definition,side]of planOf(materials)){
       const source={shader,side,layout:layoutOf(definition),vertex:definition.vertex??null,fragment:definition.fragment??null,ready:false},key=keyOf(source);
       const known=prepared.get(key);
       if(known&&sameSource(known,source))continue;

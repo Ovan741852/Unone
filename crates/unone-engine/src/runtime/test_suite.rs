@@ -99,7 +99,8 @@ fn run_tests(project_root: &Path, selection: &TestSelection) -> EngineResult<Tes
 
 /// What a suite's cases reported, as the suite reports it wherever they ran: why
 /// a case could not load or run (each once, though many cases fail alike), then
-/// one warning, from the case that saw the most.
+/// one warning of a kind: every undeclared shader look, and the input actions of
+/// the case that saw the most.
 pub fn test_suite_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let (errors, warnings): (Vec<Diagnostic>, Vec<Diagnostic>) = diagnostics.into_iter().partition(crate::input_actions::is_error);
     let mut suite: Vec<Diagnostic> = Vec::new();
@@ -108,6 +109,8 @@ pub fn test_suite_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
             suite.push(error);
         }
     }
+    let (looks, warnings) = warnings.into_iter().partition(super::shader_looks::is_warning);
+    suite.extend(super::shader_looks::suite_warning(looks));
     suite.extend(crate::input_actions::suite_warning(warnings));
     suite
 }

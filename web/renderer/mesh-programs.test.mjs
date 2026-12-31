@@ -126,3 +126,18 @@ test('another output target compiles its own programs, and clear and context los
   assert(retired.includes(lost.started[0].material),'a compile under way goes with the context');
   lost.prepare();assert.equal(lost.started.length,2,'the meshes are still there, so preparing goes on');
 });
+
+test('what the materials say compiles from the first picture on, for the sides they name, and the silent ones wait for a mesh',()=>{
+  const both=THREE.DoubleSide,one=THREE.FrontSide;
+  const lab=setup({glow:{...glow,blend:'additive'},poisoned:{...smoke,blend:'cutout',double_sided:true,also_drawn:[{blend:'opaque'},{double_sided:false}]},
+    flash:{...smoke,on_sprites:true},silent:smoke,sky:{...water,blend:'opaque',prepare_first:true}});
+  lab.draw({plain:mesh(null)});
+  for(let i=0;i<9;i++){lab.prepare();lab.started.at(-1).done=true;}
+  const programs=()=>lab.started.map(job=>[job.name,job.material.side]);
+  assert.deepEqual(programs(),[['sky',one],['glow',one],['poisoned',both],['poisoned',one]]);
+  assert.equal(lab.renderer.metrics().geometry3d_programs_waiting,0);
+  lab.draw({ill:mesh('poisoned',{blend:'cutout'})});
+  assert.deepEqual(lab.needed,[],'the first who is poisoned waits for nothing');
+  for(let i=0;i<4;i++){lab.prepare();lab.started.at(-1).done=true;}
+  assert.deepEqual(programs().slice(4),[['silent',both]],'what a mesh shows is no news for the others');
+});

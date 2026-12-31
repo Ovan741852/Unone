@@ -128,12 +128,46 @@ impl Serialize for MaterialTransport<'_> {
             varyings: &'a [unone_engine::ShaderVarying],
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
             samplers: &'a BTreeMap<String, unone_engine::ShaderSampler>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            blend: Option<unone_engine::Geometry3DBlend>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            double_sided: Option<bool>,
+            #[serde(skip_serializing_if = "<[_]>::is_empty")]
+            also_drawn: &'a [unone_engine::ShaderLook],
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            on_sprites: bool,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            prepare_first: bool,
         }
         let rows = super::table_transport::rows(&self.0.shader_materials, Some(self.1));
         serializer.collect_map(rows.map(|(id, material)| {
             // A field that is added here has to be written here.
-            let unone_engine::ShaderMaterialDefinition { fragment, vertex, uniforms: _, attributes, varyings, samplers } = material;
-            (id, Entry { fragment, vertex: vertex.as_deref(), attributes, varyings, samplers })
+            let unone_engine::ShaderMaterialDefinition {
+                fragment,
+                vertex,
+                uniforms: _,
+                attributes,
+                varyings,
+                samplers,
+                blend,
+                double_sided,
+                also_drawn,
+                on_sprites,
+                prepare_first,
+            } = material;
+            let entry = Entry {
+                fragment,
+                vertex: vertex.as_deref(),
+                attributes,
+                varyings,
+                samplers,
+                blend: *blend,
+                double_sided: *double_sided,
+                also_drawn,
+                on_sprites: *on_sprites,
+                prepare_first: *prepare_first,
+            };
+            (id, entry)
         }))
     }
 }

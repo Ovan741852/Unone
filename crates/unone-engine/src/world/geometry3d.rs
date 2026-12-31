@@ -430,10 +430,8 @@ mod tests {
         let exact = ShaderMaterialDefinition {
             fragment: "vec4 unoneShade(vec2 uv, vec4 color) { return color; }".into(),
             vertex: Some("vec4 unoneVertex(vec3 position, mat4 model) { return vec4(cell.xy, corner, 1.0); }".into()),
-            uniforms: Default::default(),
             attributes: vec![ShaderAttribute { name: "cell".into(), size: 3 }, ShaderAttribute { name: "corner".into(), size: 1 }],
-            varyings: vec![],
-            samplers: Default::default(),
+            ..Default::default()
         };
         exact.validate().unwrap();
         world.shader_materials.declare("exact", exact.clone());
@@ -553,7 +551,7 @@ mod tests {
     #[test]
     fn additive_blending_is_a_material_choice() {
         let material: Geometry3DMaterial = serde_json::from_value(serde_json::json!({"blend":"additive","order":3})).unwrap();
-        assert_eq!((material.blend, material.order), (Geometry3DBlend::Additive, 3));
+        assert_eq!((material.blend, material.order), (crate::Geometry3DBlend::Additive, 3));
         assert_eq!(serde_json::to_value(&material).unwrap()["blend"], "additive");
     }
     #[test]

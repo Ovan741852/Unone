@@ -230,6 +230,11 @@ impl Game {
         self.rules.ask(|game| game.save.report())
     }
 
+    /// Shader materials drawn as the scene does not say, so that their programs could not be built ahead.
+    pub(crate) fn undeclared_shader_looks(&self) -> Vec<String> {
+        self.rules.ask(|game| game.runtime.undeclared_shader_looks())
+    }
+
     pub(crate) fn spatial_report(&self) -> Value {
         self.rules.ask(|game| game.runtime.spatial().report())
     }

@@ -138,6 +138,13 @@ impl ApiState {
         self.trace.borrow_mut().push(TraceEvent { frame, event: event.into(), details });
     }
 
+    /// One such line for each message.
+    pub(super) fn note_each(&self, frame: u64, event: &str, messages: Vec<String>) {
+        for message in messages {
+            self.note(frame, event, serde_json::json!({"message": message}));
+        }
+    }
+
     /// Spatial batches and jobs accept work once a script generation has loaded.
     pub(super) fn loaded(&self) {
         self.spatial.borrow_mut().loaded();

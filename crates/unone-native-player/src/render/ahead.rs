@@ -48,7 +48,7 @@ mod building {
     use crate::{
         Package,
         render::{
-            R, effects2d,
+            R, declared::declared, effects2d,
             gpu::{Device, bright_format, samples},
             keeps_bright_light, meshes2d, presentation_flag,
             program_store::in_parallel,
@@ -62,13 +62,15 @@ mod building {
     /// The format an iOS view is drawn in (Gpu::on takes the first sRGB one it offers).
     const VIEW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
-    /// The programs `s` is drawn with, also those of what nobody sees yet or whose picture is not there.
+    /// The programs `s` is drawn with, also those of what nobody sees yet or whose picture is not there, and then those it
+    /// says it will need.
     fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
         let mut wanted = effects2d::wanted(s)?;
         wanted.extend(meshes2d::wanted(s.geometry3d.values(), s));
         let materials: BTreeSet<&str> = s.entities.values().filter_map(|entity| entity.shader_material.as_deref()).collect();
         let is_2d = s.camera3d.is_none();
         wanted.extend(materials.into_iter().map(|id| Wanted { look: sprite_look(id, is_2d), material: s.shader_materials.get(id), seen: true }));
+        wanted.extend(declared(s));
         Ok(wanted)
     }
 

@@ -35,6 +35,8 @@ mod host_time;
 mod jobs;
 mod random;
 mod save_state;
+#[cfg(feature = "dev-tools")]
+mod shader_looks;
 mod spatial;
 mod spatial_metrics;
 mod sprite_resources;
@@ -51,6 +53,7 @@ mod analyzer;
 mod memory;
 #[cfg(feature = "preview-tools")]
 mod preview;
+mod profile_marks;
 #[cfg(feature = "preview-tools")]
 mod profiling;
 #[cfg(feature = "dev-tools")]
@@ -76,6 +79,7 @@ pub(crate) use host_time::require_replayable;
 pub use host_work::{JobsHost, SpatialHost};
 #[cfg(feature = "preview-tools")]
 pub use preview::{DebugControl, DebugTab, PreviewRequest};
+pub use profile_marks::ProfileMarks;
 #[cfg(feature = "dev-tools")]
 pub use replay_adapter::ReplayAdapter;
 pub use reports::{CheckReport, RunReport, TestCaseReport, TestFailure, TestSuiteReport, TraceEvent, TypeCheckReport};
@@ -166,16 +170,15 @@ impl EngineRuntime {
         self.cells.image_groups.borrow().plan_since(after)
     }
 
-    /// Changes only when the game records an `api.profile.mark`, so a host can
-    /// poll it every frame and read the marks themselves only then.
-    pub fn profile_marks_revision(&self) -> u64 {
-        self.cells.script_profile.borrow().marks_revision()
+    /// The game's milestones, for the host that reports them.
+    pub fn profile_marks(&self) -> ProfileMarks<'_> {
+        ProfileMarks(self)
     }
 
-    /// The game's `api.profile.mark` milestones after sequence `after` (0 for all),
-    /// with their world frames. Outside World: never part of a snapshot or digest.
-    pub fn profile_marks_since(&self, after: u64) -> crate::ProfileMarksUpdate {
-        self.cells.script_profile.borrow().marks_since(after)
+    /// Each way a shader material was drawn that the scene does not say, once, with the line that is missing. Empty in a
+    /// scene that says none.
+    pub fn undeclared_shader_looks(&self) -> Vec<String> {
+        self.cells.world.borrow().shader_materials.undeclared().messages()
     }
 
     /// Bytes the main Luau VM holds right now, garbage not yet collected

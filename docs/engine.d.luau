@@ -101,7 +101,8 @@ export type Geometry3DMaterial = {
     -- their pixel size facing the screen; depth_bias moves only the depth test toward the camera.
     billboard: ("none" | "screen")?, depth_bias: number?,
     -- A scene.shader_materials ID: its fragment stage shades the mesh, its optional
-    -- vertex stage places it, and its declared attributes follow each vertex's RGBA.
+    -- vertex stage places it, and its declared attributes follow each vertex's RGBA. blend and
+    -- double_sided left out here are the ones that material has.
     shader: string?,
 }
 export type Geometry3D = {

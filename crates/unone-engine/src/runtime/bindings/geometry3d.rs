@@ -21,8 +21,9 @@ fn transform(value: Value) -> mlua::Result<crate::Transform3DData> {
 }
 
 pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
-    ns.change("set", |sim, (id, Content(mut content, vertices)): (String, Content)| {
+    ns.change("set", |sim, (id, Content(mut content, vertices, said)): (String, Content)| {
         let mut world = sim.world_mut();
+        world.shader_materials.complete(&mut content.material, said);
         content.vertices =
             vertices.exact(world.shader_materials.mesh_vertex_bytes(&content.material).map_err(mlua::Error::RuntimeError)?)?;
         world.set_mesh(id, content).map_err(mlua::Error::RuntimeError)
@@ -53,8 +54,8 @@ pub(super) fn geometry3d(ns: &Namespace<'_, Ungated>) -> mlua::Result<()> {
     ns.change("remove", |sim, id: String| sim.world_mut().meshes.remove(&id).map_err(mlua::Error::RuntimeError))
 }
 
-/// The mesh of `set`, read after its keys are checked, and its vertices.
-struct Content(crate::Geometry3DContent, Vertices);
+/// The mesh of `set`, read after its keys are checked, its vertices, and which of blend and sides the script said.
+struct Content(crate::Geometry3DContent, Vertices, crate::ShaderLook);
 
 /// The vertex bytes read from the VM. With `vertex_count` only the first part is read: as
 /// many bytes as that many vertices can take, since a shader material's attributes, and
@@ -143,9 +144,17 @@ impl Arg for Content {
             Value::String(s) => Some(s.to_str()?.to_owned()),
             _ => return Err(error("texture must be an asset ID string")),
         };
-        let material: crate::Geometry3DMaterial = match t.get::<Value>("material")? {
+        let (material, said): (crate::Geometry3DMaterial, _) = match t.get::<Value>("material")? {
             Value::Nil => Default::default(),
-            value => json(value, "material")?,
+            Value::Table(table) => {
+                let has = |key| table.contains_key(key);
+                let (blend, sides) = (has("blend")?, has("double_sided")?);
+                let material: crate::Geometry3DMaterial = json(Value::Table(table), "material")?;
+                let said =
+                    crate::ShaderLook { blend: blend.then_some(material.blend), double_sided: sides.then_some(material.double_sided) };
+                (material, said)
+            }
+            value => (json(value, "material")?, Default::default()),
         };
         let vertices = Vertices::read(vertices, vertex_count, &material)?;
         let visible = match t.get::<Value>("visible")? {
@@ -163,6 +172,7 @@ impl Arg for Content {
                 indices,
             },
             vertices,
+            said,
         ))
     }
 }

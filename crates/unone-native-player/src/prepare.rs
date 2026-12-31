@@ -40,7 +40,7 @@ mod tests {
     use super::*;
     use crate::{hash, render::ahead::{built, take}};
 
-    /// Draws a shield seen from the start, and has a storm nobody sees yet.
+    /// Draws a shield seen from the start, has a storm nobody sees yet, and says that there will be rain.
     const SCRIPT: &str = "return {
         start = function(api)
             local corners, order = buffer.create(3 * 36), buffer.create(3 * 4)
@@ -56,9 +56,11 @@ mod tests {
     #[ignore = "requires a native GPU; run explicitly on a verified host"]
     fn a_game_made_ready_leaves_its_programs_to_the_player_that_opens_it() {
         let material = json!({"fragment": "vec4 unoneShade(vec2 uv, vec4 color) { return color; }"});
+        let mut rain = material.clone();
+        rain["blend"] = json!("additive");
         let project = json!({
             "config": {"name": "ready", "entry_script": "main.luau"},
-            "scene": {"shader_materials": {"shield": material, "storm": material}},
+            "scene": {"shader_materials": {"shield": material, "storm": material, "rain": rain}},
             "script": SCRIPT,
         })
         .to_string()
@@ -74,7 +76,7 @@ mod tests {
         let nowhere = || save::Store::ReadOnly(std::env::temp_dir().join("unone-nothing-is-saved-here"));
         prepare(read, Settings::default(), nowhere(), Some(Vec::new())).unwrap();
         assert!(take("another package").is_none());
-        assert_eq!(take(&digest).map(|device| built(&device)), Some(2), "the shield and the storm");
+        assert_eq!(take(&digest).map(|device| built(&device)), Some(11), "the shield, the storm, the rain, and meshes without a shader");
         assert!(take(&digest).is_none(), "one player takes it");
         let early = Turn::begin(&digest);
         assert!(take(&digest).is_none() && early.over(), "a player that opens first does everything itself");

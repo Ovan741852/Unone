@@ -136,7 +136,7 @@ return {
     assert_eq!(run.observation_digest, unmarked.observation_digest, "marks never change the run");
     assert!(unmarked.performance.marks.is_empty());
     assert!(!serde_json::to_value(&run).unwrap()["world"].to_string().contains("city.interactive"), "marks never reach the world");
-    assert_eq!(runtime.profile_marks_since(1).marks.len(), 1);
+    assert_eq!(runtime.profile_marks().since(1).marks.len(), 1);
 }
 
 #[test]
@@ -150,7 +150,7 @@ return {
     let run = runtime.run(1, 42).value.unwrap();
     assert_eq!(run.performance.marks.len(), unone_engine::MAX_PROFILE_MARKS);
     assert!(run.performance.notes.iter().any(|note| note.contains("44 later marks were dropped")), "{:?}", run.performance.notes);
-    let update = runtime.profile_marks_since(0);
+    let update = runtime.profile_marks().since(0);
     assert_eq!((update.dropped, update.revision), (44, unone_engine::MAX_PROFILE_MARKS as u64 + 1));
     let mut invalid = EngineRuntime::load_source(
         "marks",

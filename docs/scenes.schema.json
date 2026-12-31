@@ -1,37 +1,94 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://unone.dev/schema/scenes.schema.json",
-  "title": "player.scenes.json",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["version", "start", "bundles", "scenes"],
   "$defs": {
-    "names": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "names": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
     "scene": {
-      "type": "object",
       "additionalProperties": false,
-      "required": ["bundles"],
       "properties": {
-        "bundles": {"$ref": "#/$defs/names", "description": "Load and hold these bundles."},
-        "next": {"$ref": "#/$defs/names", "description": "Warm these scenes in order."},
-        "fetch": {"$ref": "#/$defs/names", "description": "Download these bundles after warming, without decoding or holding them."}
-      }
+        "bundles": {
+          "$ref": "#/$defs/names",
+          "description": "Load and hold these bundles."
+        },
+        "fetch": {
+          "$ref": "#/$defs/names",
+          "description": "Download these bundles after warming, without decoding or holding them."
+        },
+        "next": {
+          "$ref": "#/$defs/names",
+          "description": "Warm these scenes in order."
+        }
+      },
+      "required": [
+        "bundles"
+      ],
+      "type": "object"
     }
   },
+  "$id": "https://unone.dev/schema/scenes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "properties": {
-    "version": {"const": 1},
-    "start": {"type": "string", "minLength": 1},
-    "bundles": {"type": "object", "maxProperties": 128, "propertyNames": {"minLength": 1}, "additionalProperties": {"$ref": "#/$defs/names"}},
-    "scenes": {"type": "object", "propertyNames": {"minLength": 1}, "additionalProperties": {"$ref": "#/$defs/scene"}},
-    "loose": {"$ref": "#/$defs/names"},
-    "packs": {"type": "boolean", "default": true},
     "budget": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
-        "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1073741824},
-        "max_entries": {"type": "integer", "minimum": 1, "maximum": 65536}
-      }
+        "max_bytes": {
+          "maximum": 1073741824,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_entries": {
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "bundles": {
+      "additionalProperties": {
+        "$ref": "#/$defs/names"
+      },
+      "maxProperties": 128,
+      "propertyNames": {
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "loose": {
+      "$ref": "#/$defs/names"
+    },
+    "packs": {
+      "default": true,
+      "type": "boolean"
+    },
+    "scenes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/scene"
+      },
+      "propertyNames": {
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "start": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "version": {
+      "const": 1
     }
-  }
+  },
+  "required": [
+    "version",
+    "start",
+    "bundles",
+    "scenes"
+  ],
+  "title": "player.scenes.json",
+  "type": "object"
 }

@@ -3,14 +3,16 @@
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use unone_engine::{
-    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DLevel, ShaderMaterialDefinition, ShaderTextureSource, WorldSnapshot,
+    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBillboard, Geometry3DLevel, MeshLook, ShaderMaterialDefinition, ShaderTextureSource,
+    WorldSnapshot,
     sight::{Ball, Shown, View, packed_copies, shown},
 };
 use unone_shader::Draw;
 
 use super::{
     R, Stats,
-    programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
+    declared::mesh_look,
+    programs::{Look, Programs, Retained, Wanted, cutoff},
     scene2d::Frame,
     textures::Sampling,
 };
@@ -117,10 +119,7 @@ impl Meshes2d {
         self.meshes.retain(|id, _| drawn.contains_key(id));
         let wanted = wanted(drawn.values(), s);
         frame.programs.build_ahead(&wanted)?;
-        if let Some(shaded) = wanted.iter().find(|wanted| wanted.material.is_some()) {
-            frame.programs.build_others(&s.shader_materials, shaded.look.depth);
-        }
-        Ok(())
+        frame.programs.build_planned(s, wanted.iter().any(|wanted| wanted.material.is_some()))
     }
 
     /// Uploads what changed of a mesh. None while a picture of it is still being downloaded, and when no copy is in sight.
@@ -271,7 +270,7 @@ fn numbered(copies: &[u8], numbers: impl ExactSizeIterator<Item = u16>) -> Vec<u
 
 fn look(mesh: &Geometry3D) -> Look {
     let m = &mesh.material;
-    Look { shape: Shape::Mesh, material: m.shader.clone(), blend: Blend::of(m.blend), double_sided: m.double_sided, depth: true }
+    mesh_look(m.shader.as_deref(), MeshLook { blend: m.blend, double_sided: m.double_sided })
 }
 
 #[cfg(test)]

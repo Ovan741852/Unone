@@ -1,6 +1,30 @@
 {
   "$comment": "Generated from Rust deserialization types by game schema. Do not edit. Runtime semantic validators additionally check ranges, references, formats and capabilities.",
   "$defs": {
+    "Geometry3DBlend": {
+      "oneOf": [
+        {
+          "const": "opaque",
+          "description": "Writes depth; texture alpha is ignored.",
+          "type": "string"
+        },
+        {
+          "const": "cutout",
+          "description": "Writes depth; discards fragments whose alpha is below `alpha_cutoff`.",
+          "type": "string"
+        },
+        {
+          "const": "transparent",
+          "description": "Alpha-blended over earlier draws without writing depth, in `order`.",
+          "type": "string"
+        },
+        {
+          "const": "additive",
+          "description": "Adds color times alpha to earlier draws without writing depth, in\n`order`: light, glow and energy that only ever brighten the picture.",
+          "type": "string"
+        }
+      ]
+    },
     "ScenePicture": {
       "description": "What a mesh may read of the picture it is drawn into. It is taken once a frame, when the first mesh that reads it\nis due, and such meshes come after everything else that is solid (`crate::picture`).",
       "oneOf": [
@@ -49,6 +73,29 @@
           "type": "string"
         }
       ]
+    },
+    "ShaderLook": {
+      "additionalProperties": false,
+      "description": "Blend and sides as a game writes them. What is left out is the material's own.",
+      "properties": {
+        "blend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Geometry3DBlend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "double_sided": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "ShaderSampler": {
       "additionalProperties": false,
@@ -194,6 +241,13 @@
   "additionalProperties": false,
   "description": "A declared material: the stages and the interface between mesh data, the\nvertex stage and the fragment stage. Sprites use only the fragment stage.",
   "properties": {
+    "also_drawn": {
+      "description": "Every other way meshes are drawn with it, each as a script writes it: what is left out is the material's own.",
+      "items": {
+        "$ref": "#/$defs/ShaderLook"
+      },
+      "type": "array"
+    },
     "attributes": {
       "description": "Extra floats each vertex of a mesh using this material carries after\nits color, in this order; the vertex stage reads them by name.",
       "items": {
@@ -201,9 +255,35 @@
       },
       "type": "array"
     },
+    "blend": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Geometry3DBlend"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How geometry3d meshes with it meet the picture. A script that names no blend gets this one, and players build\nits program before a mesh needs it. Without it no mesh is said to be drawn with this material."
+    },
+    "double_sided": {
+      "description": "Whether both sides of those meshes show; false when left out.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "fragment": {
       "description": "GLSL ES 1.00 function: vec4 unoneShade(vec2 uv, vec4 color).",
       "type": "string"
+    },
+    "on_sprites": {
+      "description": "Whether entities' sprites are drawn with it.",
+      "type": "boolean"
+    },
+    "prepare_first": {
+      "description": "Its programs are built before those of the others: for what the first page shows.",
+      "type": "boolean"
     },
     "samplers": {
       "additionalProperties": {

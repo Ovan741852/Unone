@@ -4,6 +4,11 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
+use crate::Geometry3DBlend;
+
+mod look;
+pub use look::{MeshLook, ShaderLook};
+
 pub const MAX_SHADER_MATERIALS: usize = 64;
 pub const MAX_SHADER_UNIFORMS: usize = 32;
 pub const MAX_SHADER_SOURCE_BYTES: usize = 16_384;
@@ -121,6 +126,7 @@ pub struct ShaderSampler {
 /// A declared material: the stages and the interface between mesh data, the
 /// vertex stage and the fragment stage. Sprites use only the fragment stage.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ShaderMaterialDefinition {
@@ -143,6 +149,22 @@ pub struct ShaderMaterialDefinition {
     /// Texture inputs of both stages: lookup tables, palettes, data maps.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub samplers: BTreeMap<String, ShaderSampler>,
+    /// How geometry3d meshes with it meet the picture. A script that names no blend gets this one, and players build
+    /// its program before a mesh needs it. Without it no mesh is said to be drawn with this material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<Geometry3DBlend>,
+    /// Whether both sides of those meshes show; false when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_sided: Option<bool>,
+    /// Every other way meshes are drawn with it, each as a script writes it: what is left out is the material's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_drawn: Vec<ShaderLook>,
+    /// Whether entities' sprites are drawn with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_sprites: bool,
+    /// Its programs are built before those of the others: for what the first page shows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prepare_first: bool,
 }
 
 pub(crate) fn valid_identifier(id: &str) -> bool {
@@ -214,12 +236,15 @@ impl ShaderMaterialDefinition {
     /// Whether `other` is this material with other uniform values: everything a program is built from, and what its
     /// samplers read, is the same.
     pub fn differs_only_in_values(&self, other: &Self) -> bool {
-        let Self { fragment, vertex, uniforms, attributes, varyings, samplers } = self;
+        let Self { fragment, vertex, uniforms, attributes, varyings, samplers, blend, double_sided, also_drawn, on_sprites, prepare_first } =
+            self;
         *fragment == other.fragment
             && *vertex == other.vertex
             && *attributes == other.attributes
             && *varyings == other.varyings
             && *samplers == other.samplers
+            && (blend, double_sided, also_drawn) == (&other.blend, &other.double_sided, &other.also_drawn)
+            && (on_sprites, prepare_first) == (&other.on_sprites, &other.prepare_first)
             && uniforms.len() == other.uniforms.len()
             && uniforms.iter().zip(&other.uniforms).all(|((name, value), (known, old))| name == known && value.same_type(old))
     }
@@ -306,7 +331,8 @@ impl ShaderMaterialDefinition {
                 ));
             }
         }
-        self.validate_interface()
+        self.validate_interface()?;
+        self.validate_looks()
     }
 }
 

@@ -106,6 +106,8 @@ fn run(runtime: &mut EngineRuntime, frames: u64, seed: u64, input_sequence: Opti
         result.ok = !crate::input_actions::is_error(&diagnostic);
         result.diagnostics.push(diagnostic);
     }
+    #[cfg(feature = "dev-tools")]
+    result.diagnostics.extend(super::shader_looks::warning(&runtime.undeclared_shader_looks()));
     result
 }
 

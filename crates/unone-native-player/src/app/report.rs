@@ -85,6 +85,7 @@ impl App {
             "observations": snapshot.observations,
             "heightfield_revisions": snapshot.heightfields.iter().map(|(id, field)| (id, field.revision())).collect::<BTreeMap<_, _>>(),
             "presentation_warnings": self.unsupported.warnings(),
+            "undeclared_shader_looks": self.game.undeclared_shader_looks(),
         })
     }
 

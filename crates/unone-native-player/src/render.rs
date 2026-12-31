@@ -5,6 +5,7 @@ mod assets;
 mod batches;
 mod capture;
 mod clock;
+mod declared;
 mod effects2d;
 mod flat_particles;
 mod gpu;

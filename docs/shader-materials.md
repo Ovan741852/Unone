@@ -82,6 +82,43 @@ renderer reports `SHADER_BACKEND_UNSUPPORTED` for non-WebGL bindings and
 `SHADER_COMPILE_FAILED` for compilation failures; native export reports
 `HOST_SHADER_UNSUPPORTED` with the material's name when it does not translate.
 
+## How a material is drawn
+
+A driver takes 50 to 300 ms to build a program, and builds one for a shader together with how its meshes meet the
+picture and whether both sides show. Say it in the material, and the players build every program while the game begins,
+before anything needs it:
+
+```json
+"shader_materials": {
+  "poisoned":   {"fragment": "...", "blend": "cutout", "double_sided": true},
+  "ocean_wave": {"fragment": "...", "vertex": "...", "blend": "transparent", "double_sided": true,
+                 "also_drawn": [{"blend": "cutout"}]},
+  "title_sky":  {"fragment": "...", "blend": "opaque", "prepare_first": true},
+  "hit_flash":  {"fragment": "...", "on_sprites": true}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `blend` | How meshes with it meet the picture: `opaque`, `cutout`, `transparent` or `additive`. |
+| `double_sided` | Whether both sides of those meshes show. `false` when left out. |
+| `also_drawn` | Every other way meshes are drawn with it, each as a script writes it: a field an entry leaves out is the material's own, so the entry above is `cutout` and two-sided. The order has no meaning. |
+| `on_sprites` | `true`: entities' sprites are drawn with it. Not for a material with a vertex stage or samplers. The fields above are about meshes only. |
+| `prepare_first` | `true`: its programs are built before those of the others. For what the first page shows. |
+
+A script leaves out what the material says. `material = {shader = "poisoned", order = 11}` is `cutout` and two-sided;
+`{shader = "ocean_wave", blend = "cutout"}` is `cutout` and two-sided. Each field counts by itself: to say only
+`double_sided = false` changes no blend. With a material that has no `blend`, a field left out is `opaque` or one-sided,
+as in a mesh without a shader.
+
+A mesh or a sprite drawn in a way its material does not say is still drawn, and may hold a frame up. As soon as one
+material of the scene has `blend` or `on_sprites`, the engine tells which line is missing, once for each way:
+`SHADER_LOOK_UNDECLARED`, a warning of `game run` and `game test`, `shader_look_undeclared` in the trace, and
+`undeclared_shader_looks` in a native `--report`. Only what a run draws can be told, so let a test show every effect.
+
+Without these fields the players guess, see [shader programs](geometry3d.md#shader-programs). Design and alternatives:
+[decision 0062](decisions/0062-a-shader-material-says-how-it-is-drawn.md).
+
 ## Native players
 
 The same source runs in native players: `crates/unone-shader` translates the

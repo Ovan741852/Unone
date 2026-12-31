@@ -172,7 +172,7 @@ impl Scene2d {
                 }
                 What::Sprites(layer) => {
                     while let Some(run) = runs.next_if(|run| run.layer == *layer) {
-                        items.extend(sprite_draw(run, s, *is_2d, frame.programs)?.map(Item::Sprites));
+                        items.push(Item::Sprites(sprite_draw(run, s, *is_2d, frame.programs)?));
                     }
                 }
             }
@@ -242,20 +242,19 @@ impl Scene2d {
     }
 }
 
-/// None while the program of its material is built beside the frames.
-fn sprite_draw(run: &Run, s: &WorldSnapshot, is_2d: bool, programs: &mut Programs) -> R<Option<SpriteDraw>> {
+fn sprite_draw(run: &Run, s: &WorldSnapshot, is_2d: bool, programs: &mut Programs) -> R<SpriteDraw> {
     let material = match &run.material {
         None => None,
         Some(id) => {
             let definition = s.shader_materials.get(id).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: {id}"))?;
-            let Some(pipeline) = programs.pipeline(&sprite_look(id, is_2d), Some(definition))? else { return Ok(None) };
+            let pipeline = programs.pipeline_now(&sprite_look(id, is_2d), Some(definition))?;
             // A prepared appearance has values of its own (api.sprite); other sprites read the material's.
             let own = run.owner.as_ref().and_then(|entity| s.entities.get(entity)).map(|entity| &entity.sprite_uniforms);
             let draw = Draw { alpha_cutoff: -1., ..Default::default() };
             Some((pipeline, programs.block(draw, Some(definition), |name| own.and_then(|own| own.get(name)))))
         }
     };
-    Ok(Some(SpriteDraw::new(run.asset.clone(), run.start..run.start + run.count, material)))
+    Ok(SpriteDraw::new(run.asset.clone(), run.start..run.start + run.count, material))
 }
 
 /// Whether a visible mesh has a material that reads the picture.

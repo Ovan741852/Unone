@@ -1,6 +1,6 @@
 //! The programs of scene shader materials and timed effects (unone-shader), their pipelines, and the uniforms they read.
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     sync::Arc,
     thread::JoinHandle,
 };
@@ -8,7 +8,7 @@ use std::{
 use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, WorldSnapshot};
 use unone_shader::{Draw, FxDefines};
 
-use super::{Gpu, R, Stats, program_builder::Builder, program_store::in_parallel};
+use super::{Gpu, R, Stats, declared::Plan, program_builder::Builder, program_store::in_parallel};
 use crate::lod::View;
 
 /// The largest group 1 block: `Draw` and 32 vec4 uniforms, rounded up to an offset's alignment.
@@ -88,6 +88,8 @@ pub(super) struct Programs {
     pipelines: HashMap<Look, Arc<wgpu::RenderPipeline>>,
     /// Those of meshes nobody sees yet, built beside the frames.
     coming: HashMap<Look, JoinHandle<R<wgpu::RenderPipeline>>>,
+    /// What the scene will need and no mesh asked for yet.
+    plan: Plan,
     /// Whether the game goes on without what can be seen through while its program is built.
     patient: bool,
     waited: Waited,
@@ -157,14 +159,15 @@ impl Programs {
             built: HashMap::new(),
             pipelines: HashMap::new(),
             coming: HashMap::new(),
+            plan: Plan::default(),
             patient: false,
             waited: Waited::default(),
         }
     }
 
     /// Whether every program is waited for, or what can be seen through comes a moment later than its program is asked
-    /// for: a game that has begun would rather miss a flash for some frames than stand still. Ground and people are
-    /// always waited for.
+    /// for: a game that has begun would rather miss a flash for some frames than stand still. Ground, people and sprites
+    /// are always waited for: where they should be there would be a hole.
     pub(super) fn wait_for_all(&mut self, wait: bool) {
         self.patient = !wait;
     }
@@ -233,15 +236,20 @@ impl Programs {
         pass.set_bind_group(1, &self.draws.as_ref().expect("uploaded in prepare").1, &[offset]);
     }
 
-    /// The pipeline of `look`, built the first time or after its material's stages changed. None while it is built beside
-    /// the frames.
+    /// The pipeline of `look`. None while it is built beside the frames.
     pub(super) fn pipeline(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<Option<Arc<wgpu::RenderPipeline>>> {
         self.forget_changed(look, material);
-        if let Some(pipeline) = self.pipelines.get(look) {
-            return Ok(Some(pipeline.clone()));
-        }
-        if self.patient && !look.blend.solid() && self.is_beside(look, material) {
+        if self.patient && !look.blend.solid() && !self.pipelines.contains_key(look) && self.is_beside(look, material) {
             return Ok(None);
+        }
+        self.pipeline_now(look, material).map(Some)
+    }
+
+    /// The same, waited for: built the first time or after its material's stages changed.
+    pub(super) fn pipeline_now(&mut self, look: &Look, material: Option<&ShaderMaterialDefinition>) -> R<Arc<wgpu::RenderPipeline>> {
+        self.forget_changed(look, material);
+        if let Some(pipeline) = self.pipelines.get(look) {
+            return Ok(pipeline.clone());
         }
         let begun = std::time::Instant::now();
         let pipeline = Arc::new(match self.coming.remove(look) {
@@ -250,7 +258,7 @@ impl Programs {
         });
         self.waited.add(begun, std::iter::once(look));
         self.pipelines.insert(look.clone(), pipeline.clone());
-        Ok(Some(pipeline))
+        Ok(pipeline)
     }
 
     /// Whether a program is being built beside the frames, or begins to be, unless it is there. What is drawn now does
@@ -282,6 +290,7 @@ impl Programs {
             self.pipelines.retain(|known, _| known.material != look.material);
             self.coming.retain(|known, _| known.material != look.material);
             self.builder.programs.forget(id);
+            self.plan.again();
         }
         self.built.insert(id.clone(), material.clone());
     }
@@ -337,17 +346,28 @@ impl Programs {
 }
 
 impl Programs {
-    /// Builds the scene's other materials for meshes, one at a time while nothing else is built: a program takes a driver
-    /// half a second the first time, and in another blend or from one side a small part of that afterwards.
-    pub(super) fn build_others(&mut self, materials: &BTreeMap<String, ShaderMaterialDefinition>, depth: bool) {
-        if !self.patient || !self.coming.is_empty() {
-            return;
+    /// Builds what the scene will need, beside the frames of a game that runs and after what its meshes ask for.
+    /// `shaded`: whether one of them has a shader. What fails to build is reported when something is drawn with it.
+    pub(super) fn build_planned(&mut self, s: &WorldSnapshot, shaded: bool) -> R<()> {
+        if !self.patient {
+            return Ok(());
         }
-        if let Some((id, material)) = materials.iter().find(|(id, _)| !self.built.contains_key(*id)) {
-            let look = Look { shape: Shape::Mesh, material: Some(id.clone()), blend: Blend::Over, double_sided: true, depth };
-            self.forget_changed(&look, Some(material));
-            self.begin_beside(&look, Some(material));
+        self.plan.follow(s, shaded);
+        while self.coming.len() < BESIDE {
+            let Some(look) = self.plan.next(|id| self.built.contains_key(id)) else { break };
+            if self.pipelines.contains_key(&look) || self.coming.contains_key(&look) {
+                continue;
+            }
+            let material = look.material.as_deref().and_then(|id| s.shader_materials.get(id));
+            self.forget_changed(&look, material);
+            if self.builder.has(&look, material) {
+                let built = self.builder.build(&look, material)?;
+                self.pipelines.insert(look, Arc::new(built));
+            } else {
+                self.begin_beside(&look, material);
+            }
         }
+        Ok(())
     }
 }
 
@@ -449,6 +469,7 @@ mod tests {
         programs.wait_for_all(false);
         assert!(programs.pipeline(&look(Blend::Opaque), Some(&material)).unwrap().is_some(), "ground is never missing");
         assert_eq!(programs.waited().materials(), ["storm", "storm"]);
+        programs.pipeline_now(&Look { shape: Shape::Sprite, ..look(Blend::Over) }, Some(&material)).expect("nor is a sprite");
         assert!(programs.pipeline(&look(Blend::Add), Some(&material)).unwrap().is_none(), "the flash is not there yet");
         let begun = std::time::Instant::now();
         while programs.pipeline(&look(Blend::Add), Some(&material)).unwrap().is_none() {

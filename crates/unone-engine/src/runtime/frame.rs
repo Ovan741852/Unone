@@ -242,9 +242,7 @@ impl<'a> Frame<'a> {
         let ((), elapsed) = timed(|| world.step_tweens());
         self.cells.script_profile.borrow_mut().span(SPAN, elapsed, 0);
         let frame = world.clock.frame() + 1;
-        for message in world.tweens.take_warnings() {
-            self.cells.note(frame, "tween_warning", serde_json::json!({"message": message}));
-        }
+        self.cells.note_each(frame, "tween_warning", world.tweens.take_warnings());
     }
 
     /// Strict policy: any update error fails the tick. Under
@@ -333,9 +331,8 @@ impl<'a> Frame<'a> {
         world.fx.advance(FIXED_DT);
         world.tweens.advance_clocks(FIXED_DT);
         let frame = world.clock.frame();
-        for message in world.fx.take_warnings() {
-            self.cells.note(frame, "fx_dropped", serde_json::json!({"message": message}));
-        }
+        self.cells.note_each(frame, "fx_dropped", world.fx.take_warnings());
+        self.cells.note_each(frame, "shader_look_undeclared", world.shader_materials.take_warnings());
         #[cfg(feature = "audio")]
         if self.systems.is_enabled("audio") {
             world.audio.end_frame(frame);

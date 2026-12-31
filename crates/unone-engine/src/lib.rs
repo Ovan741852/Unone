@@ -29,15 +29,17 @@ pub use sprite_resources::{
 /// Backend-independent packed geometry batches and reference query semantics.
 pub mod spatial;
 pub use shader::{
-    ScenePicture, ShaderAttribute, ShaderInterpolation, ShaderMaterialDefinition, ShaderSampler, ShaderSamplerType, ShaderTextureSource,
-    ShaderUniform, ShaderVarying,
+    MeshLook, ScenePicture, ShaderAttribute, ShaderInterpolation, ShaderLook, ShaderMaterialDefinition, ShaderSampler, ShaderSamplerType,
+    ShaderTextureSource, ShaderUniform, ShaderVarying,
 };
 mod lua;
 mod mesh;
 pub use mesh::{MeshAsset, MeshLod, validate_mesh_geometry};
+mod blend;
 mod data_texture;
 mod geometry3d;
 mod heightfield;
+pub use blend::Geometry3DBlend;
 pub use data_texture::{
     DataTexture, DataTextureFormat, DataTextureRegion, MAX_DATA_TEXTURE_BYTES, MAX_DATA_TEXTURE_SIZE, MAX_DATA_TEXTURES,
     MAX_WORLD_DATA_TEXTURE_BYTES,
@@ -45,9 +47,9 @@ pub use data_texture::{
 pub use geometry3d::{
     GEOMETRY3D_ATTRIBUTE_FORMAT, GEOMETRY3D_BILLBOARD_FORMAT, GEOMETRY3D_BILLBOARD_VERTEX_BYTES, GEOMETRY3D_FORMAT,
     GEOMETRY3D_INSTANCE_BYTES, GEOMETRY3D_INSTANCE_FORMAT, GEOMETRY3D_VERTEX_BYTES, Geometry3D, Geometry3DAddress, Geometry3DBillboard,
-    Geometry3DBlend, Geometry3DBounds, Geometry3DContent, Geometry3DFilter, Geometry3DInstances, Geometry3DLevel, Geometry3DMaterial,
-    Geometry3DPlacement, MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_LEVELS, MAX_GEOMETRY3D_MESHES,
-    MAX_GEOMETRY3D_VERTEX_BYTES, MAX_GEOMETRY3D_VERTICES,
+    Geometry3DBounds, Geometry3DContent, Geometry3DFilter, Geometry3DInstances, Geometry3DLevel, Geometry3DMaterial, Geometry3DPlacement,
+    MAX_GEOMETRY3D_INDICES, MAX_GEOMETRY3D_INSTANCES, MAX_GEOMETRY3D_LEVELS, MAX_GEOMETRY3D_MESHES, MAX_GEOMETRY3D_VERTEX_BYTES,
+    MAX_GEOMETRY3D_VERTICES,
 };
 pub mod batch;
 pub mod picture;
@@ -238,9 +240,9 @@ pub use project::{
 pub use project::{AspectMode, DisplayConfig, PixelUnit};
 pub use project::{HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, valid_host_data_channel};
 pub use runtime::{
-    CheckReport, Checkpoint, DataHost, EngineRuntime, HostTimeReading, JobsHost, MAX_SCRIPT_MODULES, RunReport, ScriptModuleSources,
-    SourceProject, SpatialHost, SpatialTask, TestCaseReport, TestFailure, TestSuiteReport, TypeCheckReport, encode_observation,
-    observation_digest,
+    CheckReport, Checkpoint, DataHost, EngineRuntime, HostTimeReading, JobsHost, MAX_SCRIPT_MODULES, ProfileMarks, RunReport,
+    ScriptModuleSources, SourceProject, SpatialHost, SpatialTask, TestCaseReport, TestFailure, TestSuiteReport, TypeCheckReport,
+    encode_observation, observation_digest,
 };
 #[cfg(feature = "dev-tools")]
 pub use runtime::{ReplayAdapter, SelectedTest, TestSelection, read_script_modules, test_suite_diagnostics};

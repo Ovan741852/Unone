@@ -165,3 +165,78 @@ return G"#,
     let error = HostProject::parse(&serde_json::to_vec(&sprite).unwrap()).and_then(|p| p.into_runtime(42).map(|_| ()));
     assert!(format!("{error:?}").contains("SHADER_MATERIAL_REFERENCE_INVALID"), "{error:?}");
 }
+
+const SHADE: &str = "vec4 unoneShade(vec2 uv, vec4 color){return color;}";
+
+/// Three meshes and a sprite of materials that say how they are drawn, and one that is used as it does not say.
+fn drawn_as_declared(poisoned: serde_json::Value) -> serde_json::Value {
+    let mut payload = project(
+        r#"
+local function mesh(api,id,material)
+ local vertices,indices=buffer.create(3*36),buffer.create(3*4)
+ for corner=1,2 do buffer.writeu32(indices,corner*4,corner) end
+ api.geometry3d.set(id,{vertices=vertices,indices=indices,material=material})
+end
+return {start=function(api)
+ mesh(api,"wave",{shader="wave",order=3})
+ mesh(api,"crest",{shader="wave",blend="cutout"})
+ mesh(api,"plain",{blend="additive"})
+ mesh(api,"person",{shader="poisoned",double_sided=true})
+ mesh(api,"person",{shader="poisoned",double_sided=true})
+ api.shader.setMaterial("ship","shield")
+end,update=function() end}"#,
+    );
+    let materials = &mut payload["scene"]["shader_materials"];
+    materials["shield"]["on_sprites"] = json!(true);
+    materials["wave"] = json!({"fragment":SHADE,"blend":"transparent","double_sided":true,"also_drawn":[{"blend":"cutout"}]});
+    materials["poisoned"] = poisoned;
+    payload
+}
+
+#[test]
+fn a_mesh_is_drawn_as_its_material_says_unless_the_script_does() {
+    let payload = drawn_as_declared(json!({"fragment":SHADE,"blend":"cutout","double_sided":true}));
+    let mut runtime = HostProject::parse(&serde_json::to_vec(&payload).unwrap()).unwrap().into_runtime(42).unwrap();
+    let world = serde_json::to_value(runtime.tick().unwrap()).unwrap();
+    let look =
+        |id: &str| (world["geometry3d"][id]["material"]["blend"].clone(), world["geometry3d"][id]["material"]["double_sided"].clone());
+    assert_eq!(look("wave"), (json!("transparent"), json!(true)));
+    assert_eq!(look("crest"), (json!("cutout"), json!(true)));
+    assert_eq!(look("plain"), (json!("additive"), json!(false)));
+    assert_eq!(look("person"), (json!("cutout"), json!(true)));
+    assert_eq!(world["geometry3d"]["wave"]["material"]["order"], 3);
+    assert!(runtime.undeclared_shader_looks().is_empty(), "{:?}", runtime.undeclared_shader_looks());
+}
+
+#[test]
+fn what_the_scene_does_not_say_is_drawn_and_told_once_with_the_line_to_add() {
+    let run = |payload: &serde_json::Value| {
+        let mut runtime = HostProject::parse(&serde_json::to_vec(payload).unwrap()).unwrap().into_runtime(42).unwrap();
+        runtime.run(3, 42)
+    };
+    let told = |payload: &serde_json::Value| {
+        let result = run(payload);
+        let notes: Vec<_> = result.value.unwrap().trace.into_iter().filter(|event| event.event == "shader_look_undeclared").collect();
+        assert_eq!(notes.len(), result.diagnostics.iter().map(|warning| warning.facts["looks"].as_array().unwrap().len()).sum::<usize>());
+        notes.into_iter().map(|note| note.details["message"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    // It says nothing, and it says something else.
+    let [silent, other] =
+        [json!({"fragment":SHADE}), json!({"fragment":SHADE,"blend":"cutout"})].map(|poisoned| told(&drawn_as_declared(poisoned)));
+    assert_eq!(silent.len(), 1, "{silent:?}");
+    assert!(
+        silent[0].contains("'poisoned' as opaque, from both sides: say so in it: {\"blend\":\"opaque\",\"double_sided\":true}"),
+        "{silent:?}"
+    );
+    assert_eq!(other.len(), 1, "{other:?}");
+    assert!(other[0].contains("add {\"blend\":\"cutout\",\"double_sided\":true} to its also_drawn"), "{other:?}");
+
+    // A sprite's material, and a scene in which no material says anything.
+    let mut payload = drawn_as_declared(json!({"fragment":SHADE,"blend":"cutout","double_sided":true}));
+    payload["scene"]["shader_materials"]["shield"].as_object_mut().unwrap().remove("on_sprites");
+    assert!(told(&payload)[0].contains("'shield': give it \"on_sprites\": true"));
+    for material in ["wave", "poisoned"] {
+        payload["scene"]["shader_materials"][material] = json!({"fragment":SHADE});
+    }
+    assert!(told(&payload).is_empty());
+}

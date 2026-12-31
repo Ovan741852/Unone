@@ -163,8 +163,9 @@ pub unsafe extern "C" fn unone_web_image_groups_request(pointer: *const u8, leng
 /// marks themselves only when it changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_web_profile_marks_revision() -> u32 {
-    RUNTIME
-        .with(|runtime| runtime.borrow().as_ref().map_or(0, |runtime| u32::try_from(runtime.profile_marks_revision()).unwrap_or(u32::MAX)))
+    RUNTIME.with(|runtime| {
+        runtime.borrow().as_ref().map_or(0, |runtime| u32::try_from(runtime.profile_marks().revision()).unwrap_or(u32::MAX))
+    })
 }
 
 /// Bytes the main Luau VM holds, uncollected garbage included; -1 without a
@@ -192,7 +193,7 @@ pub unsafe extern "C" fn unone_web_profile_marks_request(pointer: *const u8, len
             if after > 9_007_199_254_740_991 {
                 return Err("PROFILE_MARKS_REQUEST_INVALID: after must be a safe integer".into());
             }
-            serde_json::to_value(runtime.profile_marks_since(after)).map_err(|e| e.to_string())
+            serde_json::to_value(runtime.profile_marks().since(after)).map_err(|e| e.to_string())
         })
     })();
     reply(result)
