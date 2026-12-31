@@ -167,6 +167,20 @@ test("a voice plays once, follows pan and volume, and stops with its handle", as
   assert.ok(context.log.some((entry) => entry.stopped === node));
 });
 
+test("a paused sound stands still where it is and goes on from there", async () => {
+  const { state, context } = await playback([{ id: "talk", kind: "audio", source: "talk.wav", encoding: wav }]);
+  const talk = { handle: "h1", asset: "talk", volume: 1, speed: 1.5, once: true };
+  state.sync({ audio_loops: [{ ...talk, paused: true }] });
+  const [node] = started(context);
+  assert.equal(node.playbackRate.value, 0, "paused from the start");
+  state.sync({ audio_loops: [talk] });
+  assert.equal(node.playbackRate.value, 1.5);
+  state.sync({ audio_loops: [{ ...talk, paused: true }] });
+  assert.equal(node.playbackRate.value, 0);
+  assert.equal(state.live.get("h1").gain.gain.value, 0);
+  assert.equal(started(context).length, 1, "it is not started anew");
+});
+
 test("a loop still loops and an on-demand voice starts when decoded", async () => {
   const { state, context } = await playback([
     { id: "a", kind: "audio", source: "a.wav", encoding: { ...wav, on_demand: true } },

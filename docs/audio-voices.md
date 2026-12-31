@@ -16,6 +16,7 @@ api.audio.stop(voice)
 - Its play and stop events in `world.audio_events` say `loop = true` (a live source,
   not a one-shot) and `once = true`, like its record.
 - It counts toward the 64 live sources, like a loop.
+- `audio.pause` holds it where it is, and `audio.resume` goes on from there, on every player.
 - `audio.set` also works on a loop. It answers whether the handle is live.
 - `pan` is left (-1) to right (1) on `audio.play`, `audio.loop` and `audio.voice`.
   Centre is left out of the observation, so a game that never pans keeps its digests.

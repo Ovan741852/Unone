@@ -247,9 +247,9 @@ function createVoices({ context, master, declaredLevels, sounds, fail }) {
       if (!playing) {
         playing = startLoop(handle, source);
         if (!playing) continue;
-      } else if (playing.node.playbackRate) {
-        playing.node.playbackRate.value = source.speed ?? 1;
       }
+      // Paused, it stands still where it is. Only silent it would play on, and a voice would be over when it is resumed.
+      if (playing.node.playbackRate) playing.node.playbackRate.value = source.paused ? 0 : source.speed ?? 1;
       playing.gain.gain.value = audioLoopGain(world, source, declaredLevels);
       if (playing.panner) playing.panner.pan.value = source.pan ?? 0;
     }
